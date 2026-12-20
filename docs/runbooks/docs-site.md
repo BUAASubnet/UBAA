@@ -10,7 +10,7 @@
 
 ## 前提
 
-- Node.js 与 npm：主版本与 CI 一致，见 `scripts/tools/versions.env`。依赖由根目录 `package-lock.json` 锁定。
+- Node.js 与 npm：主版本与 CI 一致，见 `scripts/tools/versions.env`。脚本依赖由根目录 `package-lock.json` 锁定，文档站 VitePress 依赖由 `docs/site/package-lock.json` 独立锁定。
 - 网站内容的分工：
   - `docs/site/` 保存面向用户的使用说明，首页、下载页和安装指南是主要入口。
   - `docs/site/.vitepress/config.mts` 维护导航、全站共用的侧栏、中文主题、搜索、站点地图、规范地址与分享卡片；`docs/site/.vitepress/theme/` 维护品牌色和首页标题区样式。
@@ -26,6 +26,7 @@
 
 ```bash
 npm ci
+npm --prefix docs/site ci
 npm run docs:dev
 npm run docs:build
 npm run docs:preview

@@ -61,7 +61,7 @@ just setup
 
 ### 按需准备的其他环境
 
-- 文档站：执行 `npm ci` 和 `npm run docs:build`。
+- 文档站：执行 `npm ci && npm --prefix docs/site ci` 和 `npm run docs:build`。
 - 应用服务：`just app-service-check` 按应用服务的独立锁文件安装依赖并运行检查。此检查需要 PostgreSQL 17 工具（macOS 可用 `brew install postgresql@17`），会自动启动和清理隔离测试数据库。
 - 原生构建：安装对应平台工具，再执行 `just flutter doctor -v`。
 - OHOS：安装上述 fork 与 DevEco/API26，配置下表中的路径，执行 `rustup target add aarch64-unknown-linux-ohos`，然后运行 `bash apps/ubaa_ohos/scripts/check-toolchain.sh` 预检。

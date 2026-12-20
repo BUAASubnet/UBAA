@@ -148,6 +148,7 @@ ux-e2e:
 # 校验发布内容，并用合成内容构建网站、用假 CLI 验证发布边界。
 app-service-content-check:
     bash scripts/check/app_service/npm-install.sh .
+    bash scripts/check/app_service/npm-install.sh docs/site
     node scripts/check/app_service/content.mjs
     node --test scripts/tests/app_service/content_test.mjs scripts/tests/app_service/announcements_site_test.mjs scripts/tests/app_service/release_test.mjs
 

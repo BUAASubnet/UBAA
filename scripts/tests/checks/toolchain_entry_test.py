@@ -263,11 +263,11 @@ class ToolchainEntryTest(unittest.TestCase):
         (self.sdk / 'bin/flutter').write_text(
             '#!/usr/bin/env python3\nimport json,os,sys\n'
             'print(json.dumps([sys.argv[1], os.environ.get("ANDROID_KEY_PASSWORD"), '
-            'os.environ.get("OHOS_KEY_PASSWORD"), os.environ.get("CLOUDFLARE_API_TOKEN")]))\n')
+            'os.environ.get("OHOS_KEY_PASSWORD"), os.environ.get("UBAA_TEST_PASSWORD")]))\n')
         self.environment.update({'ANDROID_STORE_FILE': '/ci/release.jks',
                                  'ANDROID_STORE_PASSWORD': 'synthetic-store', 'ANDROID_KEY_ALIAS': 'release',
                                  'ANDROID_KEY_PASSWORD': 'synthetic-ci', 'OHOS_KEY_PASSWORD': 'synthetic-other',
-                                 'CLOUDFLARE_API_TOKEN': 'synthetic-cloud'})
+                                 'UBAA_TEST_PASSWORD': 'synthetic-school'})
         for direct in (False, True):
             command = ['bash', 'scripts/build/flutter.sh'] if direct else ['just', 'flutter-build']
             result = subprocess.run([*command, 'android-apk', 'release'], cwd=self.root,
@@ -299,16 +299,14 @@ class ToolchainEntryTest(unittest.TestCase):
         (self.root / '.env').write_text(
             f'UBAA_FLUTTER_HOME="{self.sdk}"\n'
             'UBAA_APP_SERVICE_URL=https://service.example.invalid\n'
-            'UBAA_DISTRIBUTION_CHANNEL="${CLOUDFLARE_API_TOKEN}${UBAA_TEST_USERNAME}"\n'
+            'UBAA_DISTRIBUTION_CHANNEL="${UBAA_TEST_USERNAME}"\n'
             'UBAA_TEST_' + 'USERNAME=synthetic-user\n'
-            'CLOUDFLARE_API_' + 'TOKEN=synthetic-token\n'
             'IGNORED_FILE_KEY=synthetic-unknown\n')
         self.environment.update({'UBAA_TEST_USERNAME': 'external-user', 'UBAA_PASSWORD': 'external-password',
-                                 'CLOUDFLARE_API_TOKEN': 'external-token',
                                  'UBAA_APP_SERVICE_URL': 'https://override.example.invalid'})
         probe = ('#!/usr/bin/env python3\nimport json,os\n'
                  'keys = ("UBAA_TEST_USERNAME", "UBAA_TEST_PASSWORD", "UBAA_USERNAME", "UBAA_PASSWORD", '
-                 '"CLOUDFLARE_API_TOKEN", "IGNORED_FILE_KEY", "UBAA_APP_SERVICE_URL", "UBAA_DISTRIBUTION_CHANNEL")\n'
+                 '"IGNORED_FILE_KEY", "UBAA_APP_SERVICE_URL", "UBAA_DISTRIBUTION_CHANNEL")\n'
                  'print(json.dumps([os.environ.get(k) for k in keys]))\n')
         (self.sdk / 'bin/dart').write_text(probe)
         for command, direct in [('dart', False), ('dart', True)]:
@@ -316,18 +314,17 @@ class ToolchainEntryTest(unittest.TestCase):
                 result = self.run_entry(command, direct=direct)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout),
-                                 [None] * 6 + ['https://override.example.invalid', ''])
+                                 [None] * 5 + ['https://override.example.invalid', ''])
 
-    def test_部署配方不再传递Cloudflare或学校凭据(self):
+    def test_部署配方不再传递学校凭据(self):
         (self.root / '.env').write_text(
-            'UBAA_APP_SERVICE_WORKER_NAME=synthetic-worker\n'
-            'UBAA_TEST_' + 'PASSWORD=synthetic-password\n'
-            'CLOUDFLARE_API_' + 'TOKEN=synthetic-token\n')
+            'UBAA_APP_SERVICE_URL=https://service.example.invalid\n'
+            'UBAA_TEST_' + 'PASSWORD=synthetic-password\n')
         self.environment.update({'UBAA_TEST_USERNAME': 'external-user', 'UBAA_USERNAME': 'external-old-user'})
         node = self.root / 'node'
         node.write_text('#!/usr/bin/env python3\nimport json,os,sys\n'
                         'keys = ("UBAA_TEST_USERNAME", "UBAA_TEST_PASSWORD", "UBAA_USERNAME", "UBAA_PASSWORD", '
-                        '"CLOUDFLARE_API_TOKEN", "UBAA_APP_SERVICE_WORKER_NAME")\n'
+                        '"UBAA_APP_SERVICE_URL")\n'
                         'print(json.dumps([sys.argv[-1], [os.environ.get(k) for k in keys]]))\n')
         node.chmod(0o755)
         self.environment['PATH'] = str(self.root) + os.pathsep + self.environment['PATH']
@@ -336,7 +333,7 @@ class ToolchainEntryTest(unittest.TestCase):
                 result = self.run_entry(f'app-service-{operation}')
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout),
-                                 [operation, [None] * 5 + ['synthetic-worker']])
+                                 [operation, [None] * 4 + ['https://service.example.invalid']])
 
     def test_配置缺失仍可列出配方且SDK命令明确报错(self):
         result = self.run_entry('--list')

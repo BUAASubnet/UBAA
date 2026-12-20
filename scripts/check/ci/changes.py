@@ -136,7 +136,8 @@ def select(paths):
         'cargokit': cargokit,
         'worker': shared or any(path.startswith(('services/app_service/', 'docs/contracts/app-service',
                                                  'docs/site/announcements/')) or
-                               path in {'package.json', 'package-lock.json'} for path in paths),
+                               path in {'package.json', 'package-lock.json',
+                                        'docs/site/package.json', 'docs/site/package-lock.json'} for path in paths),
     }
 
 

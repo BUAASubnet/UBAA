@@ -32,7 +32,9 @@ jobs:
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           cache: npm
-          cache-dependency-path: package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            docs/site/package-lock.json
       - name: 校验渠道配置与正式公告
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp

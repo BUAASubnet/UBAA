@@ -140,6 +140,7 @@ jobs:
           cache: npm
           cache-dependency-path: |-
             package-lock.json
+            docs/site/package-lock.json
             services/app_service/package-lock.json
       - name: 检查应用服务与发布内容
         env:

@@ -1,22 +1,20 @@
 {
-  "name": "ubaa-docs",
+  "name": "ubaa-scripts",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=26.13.1"
+  },
   "scripts": {
-    "docs:dev": "vitepress dev docs/site",
-    "docs:build": "npm run docs:test && vitepress build docs/site",
-    "docs:preview": "vitepress preview docs/site",
-    "docs:test": "node --test docs/site/tests/*.test.mjs"
+    "docs:dev": "npm --prefix docs/site run dev",
+    "docs:build": "npm --prefix docs/site run build",
+    "docs:preview": "npm --prefix docs/site run preview",
+    "docs:test": "npm --prefix docs/site run test"
   },
   "devDependencies": {
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
-    "artalk": "2.10.1",
     "markdown-it": "15.0.3",
-    "vitepress": "2.0.0-alpha.21",
     "yaml": "2.9.1"
-  },
-  "engines": {
-    "node": ">=26.13.1"
   }
 }

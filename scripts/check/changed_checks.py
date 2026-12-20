@@ -279,6 +279,7 @@ SITE_INPUTS = {
 }
 APP_SERVICE_CONTENT_INPUTS = SITE_INPUTS | {
     'docs/contracts/app-service.md', 'services/app_service/config/channels.json',
+    'docs/site/package.json', 'docs/site/package-lock.json',
     'scripts/tests/app_service/content_test.mjs', 'scripts/tests/app_service/announcements_site_test.mjs',
     'scripts/tests/app_service/release_test.mjs',
     'justfile', 'scripts/lib/recipe.py',
