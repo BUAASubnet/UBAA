@@ -38,18 +38,18 @@
 
 全量单测、多端构建与完整代码验收由远端 CI 承担，本地不强制运行 L1、L1+ 或完整验收，也不因涉及认证、写入、存储、Bridge 或签名而自动扩大本地重型检查范围。（避免重复远端重型验收、阻塞日常开发）
 
-但本地提交和推送前必须执行按改动域裁剪的秒级静态快检（`just check-fast` / `just check-fast push`，并由 `.githooks` 兜底）。（防止格式、行数/参数结构守卫、`flutter analyze`、`cargo clippy --locked` 等低级静态错误带入远端 CI 反复返工）
+但本地提交和推送前必须执行按改动域裁剪的秒级静态快检（`just check-fast` / `just check-fast push`，并由 `.githooks` 兜底）。（防止敏感材料、格式、`flutter analyze`、`cargo clippy --locked` 等低级静态错误带入远端 CI 反复返工）
 
 | 场景 | 执行方式 |
 |---|---|
 | 本地开发 | 按具体改动补齐并运行所需聚焦测试（含受影响的检查脚本）；纯文案、样式、文档复用已有覆盖 |
-| 本地提交 | 运行 `just check-fast`（涵盖 `check-sensitive`、差异空白、改动域格式化、布局/目录/模块/Dart AST 守卫与文档/Shell 轻检查），审阅明确 pathspec 对应的差异；改动 Bridge API 时补跑 `UBAA_FRB_BASELINE=worktree just flutter-codegen-check` |
-| 本地推送 | 运行 `just check-fast push`（在 `check-fast` 基础上按改动域补跑 `flutter analyze`、`cargo clippy --locked` 与 `rust_guard`） |
+| 本地提交 | 运行 `just check-fast`（涵盖 `check-sensitive`、差异空白、改动域格式化、合同版本与文档/Shell 轻检查），审阅明确 pathspec 对应的差异；改动 Bridge API 时先运行 `just flutter-codegen` 更新绑定 |
+| 本地推送 | 运行 `just check-fast push`（在 `check-fast` 基础上按改动域补跑 `flutter analyze` 与 `cargo clippy --locked`） |
 | 远端 CI | dev 推送执行对应检查，dev 夜间和 main 执行完整验收 |
 | 按需复现 CI | 维护者明确要求或诊断具体 CI 失败时，使用 `check-plan`、`check-changed` 或对应专项命令；本地 `mode=full` 仅在维护者明确要求时运行 |
 
 - 报告结果时，代码检查、设备验证、真实账号验证、远端 CI 分开说明。未运行或未完成的 CI 必须如实标明，不能以本地聚焦测试代替。
-- **批量诊断、同域清零**：多文件改动或收尾验证时，先用不短路方式一次性跑完受影响的静态检查（`just check-fast push` 默认不短路）与相关测试套件，汇总并集中修复改动域内的全部同类问题（编译错、lint、接口变更、结构守卫违例），再统一终验。（防止逐条试错、反复空等构建）
+- **批量诊断、同域清零**：多文件改动或收尾验证时，先用不短路方式一次性跑完受影响的静态检查（`just check-fast push` 默认不短路）与相关测试套件，汇总并集中修复改动域内的全部同类问题（编译错、lint、接口变更、格式问题），再统一终验。（防止逐条试错、反复空等构建）
 - **跨层重构必须端到端全链核对**：涉及 Core、Bridge、Store、Host、UI 跨层架构改动或替换数据链路时，合并与打包前必须覆盖受影响层级的测试套件，并核对受影响的核心业务入口数据接线。（防止单层通过但端到端回归流出到真机）
 
 ## 协议门禁

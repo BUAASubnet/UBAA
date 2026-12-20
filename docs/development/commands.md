@@ -45,7 +45,7 @@ just campus-sim macos --no-build --reset
 
 ## 检查选择与完成条件
 
-本地开发运行所需的聚焦测试；提交前运行 `just check-fast`，推送前运行 `just check-fast push`（或通过 `.githooks` 自动拦截）以提前拦住敏感信息、格式、结构守卫与静态分析问题。全量单测、多端构建与完整验收由远端 CI 承担，具体规则见 [AGENTS.md](../../AGENTS.md#验收)。
+本地开发运行所需的聚焦测试；提交前运行 `just check-fast`，推送前运行 `just check-fast push`（或通过 `.githooks` 自动拦截）以提前拦住敏感信息、格式、合同版本与静态分析问题。全量单测、多端构建与完整验收由远端 CI 承担，具体规则见 [AGENTS.md](../../AGENTS.md#验收)。
 
 以下入口用于按需查看检查范围或复现 CI。基线传入开始工作时的提交，这样即使工作树已干净，已提交的改动也会被纳入：
 
@@ -55,18 +55,17 @@ just check-changed base=<阶段开始提交>
 ```
 
 - `just check-changed` 默认覆盖暂存、未暂存、未跟踪、移动与删除；显式基线还覆盖分支上的提交。它调用 `scripts/check/changed_checks.py`，自动选择 L1 或 L1+。
-- 手写源码或自有 Dart 包的 pubspec 改动会选中 `just structure-source-check`。手写 Dart 源码、Pub 清单或 Dart AST 检查器改动还会选中 `just structure-dart-check`。手写 Rust 源码、Cargo 工作区配置或 Rust 结构检查器改动会选中 `just structure-rust-check`。脚本或完整验收已包含的检查只执行一次。
 - `mode=full` 用于完整确定性验收，本地仅在维护者明确要求时运行。仓库没有 `mode=push`。
 
 | 改动 | 按需运行 `check-changed` 时的选择范围 |
 |---|---|
-| 根目录或已知工程目录中的 Markdown、文档图片 | L1：敏感扫描、差异空白、文档断链与静态 Cargo 命令锁定扫描。文档站及其 npm 配置另运行站点构建 |
-| 普通脚本、justfile、workflow | L1：敏感扫描、差异空白、`just script-check scoped` 和 Cargo 命令锁定扫描。按路径追加专项检查 |
+| 根目录或已知工程目录中的 Markdown、文档图片 | L1：敏感扫描、差异空白、文档断链。文档站及其 npm 配置另运行站点构建 |
+| 普通脚本、justfile、workflow | L1：敏感扫描、差异空白、`just script-check scoped`。按路径追加专项检查 |
 | 应用服务源码、配置、Schema、共享样例及相关门禁脚本 | 在原有检查范围上增加 `just app-service-check`；Schema 和共享样例仍触发完整验收 |
 | 公告来源、渠道配置、应用服务发布工具或内容校验及其依赖 | 运行 `just app-service-content-check`；公告来源、站点代码或共用解析器变化时另构建文档站 |
 | 网站隐私政策或应用内政策生成物 | 检查正文摘要、元数据和生成物；完整与脚本门禁已包含政策检查 |
-| 普通 Rust / CLI 展示代码 | L1：敏感扫描、差异空白、`just structure-source-check`、`just structure-rust-check` 和 `just check` |
-| 普通 Dart 展示代码、资源或测试 | Dart 手写源码执行结构检查。生产代码沿本地普通依赖和开发依赖选择消费者，普通测试只检查所属包 |
+| 普通 Rust / CLI 展示代码 | L1：敏感扫描、差异空白和 `just check` |
+| 普通 Dart 展示代码、资源或测试 | 生产代码沿本地普通依赖和开发依赖选择消费者，普通测试只检查所属包 |
 | 原生平台目录或原生测试 | 官方宿主按路径选择 Flutter 包和对应原生集成用例。FFI 或安全边界按高风险路径追加专项检查，OHOS 另行验证 |
 | 安全、协议、并发、存储、公共合同、跨语言边界、依赖配置或未知影响 | L1+ 或完整确定性验收，由选择脚本按路径和依赖结果决定；无法判断时进入完整验收 |
 
@@ -92,7 +91,7 @@ just check-changed base=<阶段开始提交> mode=full
 
 该入口依次运行敏感扫描、差异空白、应用服务内容检查、应用服务检查、一次 `check-strict`、全部 Flutter 包、原生集成和一次 FRB 生成检查。文档站受影响时再构建站点。
 
-- `check-strict` 已包含布局、脚本合同、版本及文档检查，不再另跑普通 `check`、`script-check` 或默认 `check-changed`。
+- `check-strict` 已包含脚本合同、版本及文档检查，不再另跑普通 `check`、`script-check` 或默认 `check-changed`。
 - 维护者明确要求时，空工作树也可执行 `mode=full`。
 - `check` 是 L1 的 Rust 部分，`check-risk` 是 L1+ 的 Rust 部分；`check-strict` 供 CI 和完整验收使用。
 - PR/CI 保留完整相关检查，发布验收继续执行完整清单与平台专项。
@@ -103,12 +102,7 @@ just check-changed base=<阶段开始提交> mode=full
 
 | 入口 | 实际范围和失败条件 |
 |---|---|
-| `just check-fast [commit\|push]` | 按改动域执行本地快检：`commit` 覆盖敏感扫描、差异空白、格式检查、布局/目录/模块/Dart AST 守卫与文档/Shell 轻检查；`push` 追加 `flutter analyze`、`cargo clippy --locked` 与 `rust_guard`，不跑全量单测与原生构建 |
-| `just structure-check` | 运行源码布局、Dart 依赖图、Dart AST 和 Rust 结构检查 |
-| `just structure-source-check` | 运行 `layout-check` 和 `module-check` |
-| `just structure-dart-check` | 用根 Pub 工作区的 analyzer 核对手写生产 Dart 的函数行数、参数数、构造参数数和自有枚举或 sealed 类型的 switch 兜底 |
-| `just structure-rust-check` | 离线运行 Clippy 枚举通配专项，检查 Rust lint 抑制属性的理由 |
-| `just layout-check` | 手写源码 1000 行以及目录命名。现有超限由 A1 baseline 限定 |
+| `just check-fast [commit\|push]` | 按改动域执行本地快检：`commit` 覆盖敏感扫描、差异空白、格式检查、合同版本与文档/Shell 轻检查；`push` 追加 `flutter analyze` 与 `cargo clippy --locked`，不跑全量单测与原生构建 |
 | `just check-sensitive` | 分别扫描 index blob 与未忽略工作区候选；读取或工具失败非零 |
 | `just docs-link-check` | 只读检查 Markdown 相对目标、站内路由及标题锚点；历史范围见下文 |
 | `just tool-version-check` | 校验版本镜像及全部第三方 Action 的 SHA 锁定 |
@@ -121,26 +115,16 @@ just check-changed base=<阶段开始提交> mode=full
 | `just privacy-policy-generate` | 更新应用内的 Dart 政策常量，供各宿主编译使用。修改正文后按校验提示更新来源摘要，按[合同第 3.1 节](../contracts/app-service.md#31-状态)判断是否升版，再生成并提交。正文使用标题、段落、无序列表及普通行内标记；加粗样式和外部链接的可读地址均保留 |
 | `just app-service-e2e` | 显式联调 Core、真实 Dart FFI 与宿主。先准备锁定 Node 主版本、应用服务依赖（`just app-service-check`）和 Flutter 依赖（`just flutter-dependencies`）。用 Debug 构建、回环 HTTP 和隔离的本地 PostgreSQL/JSON 配置验证上传、丢响应重试、关闭清理、删除交错、跨进程重启、更新门控及公告已读；用本机 `openssl` 生成自签证书检查 TLS 拒绝。`CI` 非空或 `UBAA_TELEMETRY=0` 时直接失败，普通检查和 CI 不调用 |
 | `just shell-check` / `just shell-check-strict` | 全部候选 Shell 运行 bash -n；严格模式必须存在 ShellCheck 0.12.0，宽松模式缺失时明确 SKIP |
-| `just cargo-lock-check` | 静态扫描文档、Shell、workflow 与 justfile 中的 Cargo 命令锁定要求，与 CLI 二进制合同使用相同范围和规则，无需编译 Rust |
-| `just script-check` | 严格 ShellCheck、脚本自测、原生清单、源码布局和依赖图、合同版本。默认还执行文档、版本、Cargo 命令锁定和脚本专项，`scoped` 由选择器按变更补专项 |
+| `just script-check` | 严格 ShellCheck、脚本自测、原生清单、构建输入闭合和合同版本。默认还执行文档、版本和脚本专项，`scoped` 由选择器按变更补专项 |
 | `just check` | Rust 格式、选定 crate 的 Clippy 和测试 |
 | `just check-risk` | 追加 Core 测试边界合同和选定 crate 的高风险检查 |
 | `just check-strict` | 严格 ShellCheck、全套脚本检查和 Rust workspace 完整验收 |
 | `just flutter-check` | 对根 Pub workspace 的八个成员执行一次锁定 pub get、一次 format 检查和一次多目录 analyze，再逐包 test（`UBAA_FLUTTER_TEST_JOBS` 可设并行包数，默认 1：8 核本机并行反而更慢）；golden 使用 macOS 基准 |
-| `just flutter-codegen-check` | 锁定 FRB codegen 2.13.0 重生成，只写 FRB 生成路径并格式化生成 Rust 文件，默认以 HEAD 检查 index、工作区及未跟踪生成文件。验收尚未提交的候选时，设置 `UBAA_FRB_BASELINE=worktree` 比较重生成前后的文件。禁用 Web 输出 |
+| `just flutter-codegen` | 用锁定 FRB codegen 2.13.0 重新生成 Rust 与 Dart 绑定并格式化 `frb_generated.rs`（本地改动 Bridge API 后运行，禁用 Web 输出） |
+| `just flutter-codegen-check` | 重新生成 FRB 绑定并检查生成路径与 HEAD 完全一致（供 CI 防止漏生成或手改生成文件） |
 | `git diff --check` | 检查当前差异中的空白错误；提交前另查 `git diff --cached --check`，验收提交范围时传入基线 |
 
-`script-check` 与 `check-strict` 共用 `_script-contracts`，执行脚本自测、原生清单、源码布局和依赖图、合同版本和差异空白检查。两者也通过 `_script-specialized` 执行维护与 live launcher 合同、隐私政策、文档断链、工具版本、产品版本和 Cargo 命令锁定检查。`script-check scoped` 由按改动检查分开选择专项。`check-strict` 还执行 Dart AST 与 Rust 结构检查、Cargo metadata、fmt、Clippy、Core 合同、其余 workspace 测试、构建和 Rustdoc。
-
-结构 baseline 放在 `scripts/check/structure/baseline/`。实测值超过默认阈值且没有存量额度，或超过已登记额度时，检查失败。实测值降低后可收紧额度，额度清空后保留内容为 `{}` 的文件。按改动检查将显式基线用于比较额度，默认与本地 HEAD 比较。dev 推送检查使用推送前提交，PR 使用目标提交。各规则的执行入口和失败夹具见[结构与合同规则登记](guard-rules.md)。
-
-Dart AST 检查复用 `just flutter-dependencies` 准备的根包配置，分别核对暂存区与工作区。A3 的函数行数上限是 100，B1 的普通形参上限是 7，B2 的构造形参上限是 15。B2 同时冻结 `UbaaMainShell`、`FeatureDetailView`、`FeatureDetailList`、`UbaaAppHost` 和 `AgendaView` 的构造形参名，可以删除既有名称。Dart C1 按声明、被分派表达式和显式分支比对 AST，阻断相对于比较提交新增的自有枚举或 sealed 类型无条件 `default:` 或 `_` 兜底。确需兜底时，在对应分支紧上一行写 `// structure: open-set <理由>`，该分支会从计数中排除。
-
-Rust C1 读取当前平台上 Cargo 工作区各构建目标的 Clippy JSON 诊断，只计手写源码中直接报告的自有枚举通配。dev 推送及完整验收的 Rust C1 作业使用 Linux 编译目标，覆盖范围不含 Windows、Android 专属代码及宏展开。F1 在同一作业检查手写 Rust 中的 `allow` 和 `expect` 属性，包括 `cfg_attr` 里的条件属性。新增抑制在属性内写非空的 `reason`。
-
-`just check-fast push` 用一次工作区 Clippy 的 JSON 诊断同时检查 `-D warnings` 和 C1-Rust 的两项 `--force-warn` 规则。暂存区或基准提交的 Rust 源码不同时，结构守卫按需单独测量。
-
-P3 通过 `just script-check` 核对 CLI JSON Schema，通过 `just structure-dart-check` 核对已生成的 Bridge Dart 公开 DTO 与签名。检查脚本从 `UBAA_STRUCTURE_BASE` 指定的提交（默认 `HEAD`）提取合同形状和版本，分别与工作区、暂存区比较。合同形状变化时必须提升 `CLI_JSON_SCHEMA_VERSION` 或 `BRIDGE_CONTRACT_VERSION`，版本不得回退。Bridge 变更还需按 [Bridge 合同](../contracts/flutter-bridge.md)同步 Rust 与 Dart，用 `just flutter-codegen-check` 核对生成结果。
+`script-check` 与 `check-strict` 共用 `_script-contracts`，执行脚本自测、原生清单、构建输入闭合、合同版本和差异空白检查。两者也通过 `_script-specialized` 执行维护与 live launcher 合同、隐私政策、文档断链、工具版本和产品版本检查。`script-check scoped` 由按改动检查分开选择专项。`check-strict` 还执行 Cargo metadata、fmt、Clippy、Core 合同、其余 workspace 测试、构建和 Rustdoc。
 
 live launcher 合同使用假程序和虚构凭据，不请求学校。
 
@@ -163,7 +147,6 @@ live launcher 合同使用假程序和虚构凭据，不请求学校。
 | `just command-build host debug` | 单独构建当前平台的 Rust 命令，不需要 Flutter、Dart 或 FRB。打包和输出位置见[桌面命令构建](#桌面命令构建) |
 | `just core-test-contract` | 默认 Core 编译/Rustdoc、启用 test-contract 的全目标测试，以及注入关闭时的预期编译失败合同 |
 | `just test` / `just fmt` | 前者执行 Core test-contract 合同及其余 workspace 测试；后者仅执行 Cargo 格式检查，不写文件 |
-| `just module-check` | 全量自有 Dart library 聚合行数与 part 归属，生产包依赖方向，以及全部自有 Dart library 的依赖环。依赖环零容忍。使用锁定的 Python 质量工具 |
 | `just integration-check` / `just integration-list` | 校验并查看保留的原生能力和宿主 smoke 入口 |
 | `just integration-test` | 默认 macOS：宿主 smoke、网络恢复、插件、FFI 缓存、共享账号生命周期、命令输入边界。按清单生成一个临时聚合入口，一次构建、一次启动依次运行，`suite=ci-isolated` 改为逐文件运行以便定位 |
 | `just integration-test suite=synthetic/cache/bridge_test.dart platform=macos` | 按精确路径与平台执行；device 未填时回退为平台 |
@@ -264,7 +247,7 @@ Android/OHOS 构建的签名参数统一从根 `.env` 或同名进程变量读�
 
 认证、读取或写入功能变更先按[协议依据目录](../protocol/README.md)完成对照，补齐来源差异并通过失败反例和聚焦回归。之后：
 
-1. 本地提交与推送按 [AGENTS.md](../../AGENTS.md#验收)执行 `just check-fast` / `just check-fast push`（含敏感扫描、`flutter analyze`、`cargo clippy --locked` 与结构守卫）；完整确定性验收交给远端 CI，或仅在维护者明确要求时于本地运行 `just check-changed mode=full`。
+1. 本地提交与推送按 [AGENTS.md](../../AGENTS.md#验收)执行 `just check-fast` / `just check-fast push`（含敏感扫描、格式化、`flutter analyze` 与 `cargo clippy --locked`）；完整确定性验收交给远端 CI，或仅在维护者明确要求时于本地运行 `just check-changed mode=full`。
 2. 桌面产品 CLI 二进制端到端证据由平台构建流程与桌面命令验收测试（`.github/workflows/flutter-platforms.yml`、`scripts/tests/platform/desktop_command.py`）覆盖，不包含在 `just check-strict` 内。
 3. 取得 Direct/WebVPN 两条路线的真实只读证据，按 [来源对照与真实验证](commands.md#来源对照与真实验证)执行：
 

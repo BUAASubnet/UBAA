@@ -31,6 +31,6 @@
 
 ## 生成绑定与验收
 
-1. 用版本锁定的 Flutter、Rust 和 FRB 工具，从 `packages/ubaa_bindings` 的 `flutter_rust_bridge.yaml` 重新生成 Rust 和 Dart 绑定。原生绑定整理与生成文件格式化步骤以仓库的 [codegen 脚本](../../scripts/check/flutter-codegen.sh) 为准。
-2. 合同变化时同步更新 Rust、Dart 版本和 [Bridge 合同](../contracts/flutter-bridge.md)，运行 `python3 scripts/check/structure/contract_shape.py bridge` 检查升版，用 `just flutter-codegen-check` 验证零漂移。
+1. 运行 `just flutter-codegen`，用版本锁定的工具从 `packages/ubaa_bindings/flutter_rust_bridge.yaml` 重新生成 Rust 和 Dart 绑定（实现见 [codegen 脚本](../../scripts/check/flutter-codegen.sh)）。
+2. 合同变化时同步更新 Rust、Dart 版本和 [Bridge 合同](../contracts/flutter-bridge.md)，运行 `just contract-version-check` 核对版本一致。
 3. 运行相关的 Core、Bridge、Dart 聚焦测试，提交前运行 `just check-sensitive`。安装包使用仓库的[开发与构建命令](../development/commands.md)。分别报告本地检查、远端开发检查、设备和真实账号验证。

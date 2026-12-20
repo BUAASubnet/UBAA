@@ -1,4 +1,4 @@
-"""结构检查共用的源码候选和分类。"""
+"""共用的源码候选和分类。"""
 from pathlib import Path
 import subprocess
 import sys
@@ -95,14 +95,6 @@ def classify(path, read):
     if all(marker in header for marker in markers):
         return 'generated'
     return 'handwritten'
-
-
-def dart_ui_test(path):
-    parts = Path(path).parts
-    return len(parts) >= 4 and path.endswith('.dart') and (
-        path.startswith(('packages/ubaa_ui/test/', 'packages/ubaa_host/test/'))
-        or (parts[0] == 'apps' and parts[2] in {'test', 'test_ux', 'integration_test'})
-    )
 
 
 def handwritten_paths(root):

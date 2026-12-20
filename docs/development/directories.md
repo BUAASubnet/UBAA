@@ -1,6 +1,6 @@
 # 目录命名
 
-本页供新增或移动目录的贡献者使用，说明目录命名规则、保留原名的例外和检查方式。
+本页供新增或移动目录的贡献者使用，说明目录命名规则和保留原名的例外。
 
 项目自有目录统一用下划线分隔单词，例如 `crates/ubaa_core`、`crates/ubaa_flutter_bridge`、`scripts/live/offline_startup`。新目录也遵循这条规则。文件名、Cargo 包名、发布名称、命令名和外部链接不属于目录命名，不随目录迁移改名。
 
@@ -12,8 +12,6 @@
 
 - `packages/ubaa_bindings/cargokit/` 是第三方工具源码。
 - Android 的 `res/drawable-v21`、`res/mipmap-hdpi` 等资源限定目录由框架识别。
-
-`just layout-check` 检查 Git 跟踪文件和非忽略的新文件所在目录。`just script-test` 验证规则，确保例外不会扩展到同级自有目录或资源目录中的任意子目录。构建缓存、临时目录、其他 worktree 和仓库外材料不在检查范围内。
 
 Cargo 包名（如 `ubaa-core`、`ubaa-command`）保持原值。历史证据目录及其原始 JSON、哈希清单不改写。
 

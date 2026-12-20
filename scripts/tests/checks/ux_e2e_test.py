@@ -82,9 +82,12 @@ class UxCommandTest(unittest.TestCase):
 
     def test_模型只使用本轮声明的工具并根据上下文读取作业详情(self):
         choose = runpy.run_path(str(ROOT / 'apps/ubaa_flutter/test_ux/assistant/model.py'))['choose']
-        request = {'role': 'user', 'content': '查实验作业'}
+        request = {'role': 'user', 'content': '查实验作业 2026-12-15 到 2026-12-20'}
         names = {'get_schedule', 'get_item_detail'}
         self.assertIsNone(choose([request], set()))
         self.assertEqual(choose([request], names)[0], 'get_schedule')
-        result = {'role': 'tool', 'content': '{"data":{"items":[{"ref":"assignment_7"}]}}'}
+        result = {
+            'role': 'tool',
+            'content': '{"data":{"items":[{"ref":"assignment_7","source":"spoc","title":"矩阵练习"}]}}',
+        }
         self.assertEqual(choose([request, result], names), ('get_item_detail', {'target_ref': 'assignment_7'}))

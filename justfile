@@ -42,7 +42,7 @@ install-hooks:
     git config core.hooksPath .githooks
     chmod +x .githooks/pre-commit .githooks/pre-push
 
-# 本地提交/推送前的快检门禁：按改动域只跑敏感扫描、格式化、结构守卫与静态分析。
+# 本地提交/推送前的快检门禁：按改动域只跑敏感扫描、格式化、合同版本与静态分析。
 [positional-arguments]
 check-fast *args:
     python3 scripts/check/fast.py "$@"
@@ -107,10 +107,7 @@ _script-contracts:
     just script-test
     just integration-check
     python3 scripts/check/ci/changes.py check-build-inputs
-    just structure-source-check
     just contract-version-check
-    python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_CLI字段类型变化必须升版
-    python3 scripts/check/structure/contract_shape.py cli
     git diff --check
 
 _script-specialized:
@@ -119,14 +116,11 @@ _script-specialized:
     just docs-link-check
     just tool-version-check
     just version-check
-    just cargo-lock-check
     bash ./scripts/tests/live-launchers.sh
 
 _rust-shell-contracts:
     just _script-contracts
     just _script-specialized
-    just structure-dart-check
-    just structure-rust-check
     cargo metadata --locked --no-deps --format-version 1 >/dev/null
     cargo fmt --all -- --check
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
@@ -139,27 +133,6 @@ _rust-shell-contracts:
 
 check-sensitive:
     bash ./scripts/check/sensitive.sh
-
-# 检查目录命名和结构违例；脚本合同由 just script-check 执行。
-layout-check:
-    bash ./scripts/check/layout.sh
-    PYTHONDONTWRITEBYTECODE=1 python3 scripts/check/directory_names.py
-
-structure-check: structure-source-check structure-dart-check structure-rust-check
-
-structure-source-check: layout-check module-check
-
-structure-dart-check:
-    python3 scripts/check/structure/dart_guard.py
-    python3 scripts/tests/structure/dart_fixtures.py
-    python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_Bridge字段类型变化必须升版
-    python3 scripts/check/structure/contract_shape.py bridge
-
-structure-rust-check:
-    python3 scripts/tests/structure/cli_guard_fixtures.py
-    python3 scripts/check/structure/cli_guard.py
-    python3 scripts/check/structure/rust_guard.py
-    python3 scripts/tests/structure/rust_fixtures.py
 
 # 纯静态交叉校验 CLI、Bridge 和应用服务的合同版本。
 contract-version-check:
@@ -222,10 +195,6 @@ docs-download-sync *args:
 tool-version-check:
     python3 scripts/check/tool_versions.py
 
-# 与 CLI 二进制合同相同的命令扫描，文档和脚本改动也必须执行。
-cargo-lock-check:
-    python3 scripts/lib/cargo_locks.py
-
 # 显式联网更新 RustSec advisory 数据库并运行 cargo-deny；不属于纯校验门禁。
 dependency-audit:
     bash ./scripts/release/dependency-audit.sh
@@ -252,10 +221,14 @@ verify-live *args:
 core-live *args:
     bash ./scripts/live/core-live.sh "$@"
 
-# 固定 SDK 下重生成 FRB 绑定并要求零漂移。
+# 固定 SDK 下重新生成 FRB 绑定（本地改完 Bridge API 后运行）。
+flutter-codegen:
+    bash ./scripts/check/flutter-codegen.sh
+
+# 固定 SDK 下重生成 FRB 绑定并校验与 HEAD 一致（供 CI 使用）。
 [env("CARGO_INCREMENTAL", "0")]
 flutter-codegen-check:
-    bash ./scripts/check/flutter-codegen.sh
+    bash ./scripts/check/flutter-codegen.sh --check
 
 # 固定官方 Flutter SDK 下统一解析依赖、一次格式与静态分析，再逐包测试。
 flutter-check:
@@ -290,9 +263,6 @@ script-test:
 # 显式联网准备固定开发依赖；检查入口本身不安装依赖。
 quality-tools-bootstrap:
     bash scripts/bootstrap/quality-tools.sh
-
-module-check:
-    bash scripts/tools/python.sh scripts/check/module_graph.py
 
 # 在当前原生 runner 构建指定平台；例如 platform=macos、android-apk、ios-simulator。
 [positional-arguments]

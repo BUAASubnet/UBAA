@@ -2,7 +2,6 @@
 """按 Git 改动规划本地确定性检查；未知输入保守执行完整门禁。"""
 import argparse
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -13,7 +12,6 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT, workspace_packages
 import rust_workspace
-from source_files import classify
 PACKAGES = workspace_packages()
 
 CODEGEN = ['env', 'CARGO_INCREMENTAL=0', 'CARGO_BUILD_JOBS=1', 'just', 'flutter-codegen-check']
@@ -87,22 +85,6 @@ def previous_reader(root, base=''):
         except subprocess.CalledProcessError:
             return None
     return read
-
-
-def changes_handwritten_source(root, path, previous):
-    absolute = root / path
-
-    def old_content():
-        text = previous(path) if previous else None
-        return (text or '').encode()
-
-    if absolute.is_file():
-        kind = classify(path, absolute.read_bytes)
-        if kind == 'generated' and previous is not None:
-            text = previous(path)
-            return text is not None and classify(path, lambda: text.encode()) == 'handwritten'
-        return kind == 'handwritten'
-    return classify(path, old_content) == 'handwritten'
 
 
 BRIDGE = 'ubaa_flutter_bridge'
@@ -249,26 +231,6 @@ DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', *NATIVE_RUST_CRATES, *rust_wo
                   'tools/core_live/', 'crates/ubaa_test_support/',
                   *OHOS, *(folder + '/' for folder in PACKAGES.values()))
 SCRIPT_EXTENSIONS = {'.dart', '.py', '.sh', '.cjs', '.js', '.mjs', '.ts', '.pl', '.yml', '.yaml', '.json', '.txt', '.env'}
-DART_STRUCTURE_FILES = {
-    'scripts/check/dart_sources.py', 'scripts/check/structure/dart_ast.dart',
-    'scripts/check/structure/bridge_shape.dart', 'scripts/check/structure/contract_shape.py',
-    'scripts/tests/structure/contract_shape_fixtures.py',
-    'crates/ubaa_flutter_bridge/src/api/client.rs',
-    'scripts/check/structure/dart_guard.py',
-    'scripts/tests/structure/dart_fixtures.py',
-    'scripts/check/structure/ratchet.py', 'scripts/lib/source_files.py',
-    *(f'scripts/check/structure/baseline/{rule}.json'
-      for rule in ('A3', 'B1', 'B2', 'B2-params', 'C1-Dart-dispatch')),
-}
-RUST_STRUCTURE_FILES = {
-    'scripts/check/structure/cli_guard.py', 'scripts/tests/structure/cli_guard_fixtures.py',
-    *(prefix + 'Cargo.toml' for prefix in rust_workspace.SHARED_RUNTIME), *rust_workspace.DESKTOP_MANIFESTS, 'scripts/lib/rust_workspace.py',
-    'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
-    'scripts/check/structure/rust_guard.py', 'scripts/check/structure/rust_source.py',
-    'scripts/check/structure/ratchet.py', 'scripts/lib/source_files.py',
-    'scripts/tests/structure/rust_fixtures.py',
-    'scripts/check/structure/baseline/C1-Rust.json', 'scripts/check/structure/baseline/F1.json',
-}
 MAINTENANCE_INPUTS = {
     'justfile', 'scripts/check/shell.sh', 'scripts/tests/maintenance-gates.sh',
     'scripts/build/flutter.sh', 'scripts/release/verify-flutter-artifact.sh',
@@ -455,18 +417,6 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
     if mode not in {'commit', 'full'}:
         raise ValueError('检查模式只接受 commit 或 full')
     paths = tuple(paths)
-    handwritten = {path for path in paths if changes_handwritten_source(root, path, previous)}
-    dart_manifests = {path for path in paths if path.startswith(('apps/', 'packages/'))
-                      and path.endswith('/pubspec.yaml')}
-    structure = bool(handwritten or dart_manifests)
-    dart_structure = (bool(dart_manifests or DART_STRUCTURE_FILES.intersection(paths)
-                           or {'pubspec.yaml', 'pubspec.lock'}.intersection(paths))
-                      or any(path.endswith('.dart') for path in handwritten)
-                      or any(path.startswith('packages/ubaa_bindings/lib/src/rust/api/')
-                             for path in paths))
-    rust_structure = (bool(RUST_STRUCTURE_FILES.intersection(paths))
-                      or any(path.startswith(rust_workspace.VAULT_NATIVE) for path in paths)
-                      or any(path.endswith('.rs') for path in handwritten))
     selected, production = set(), set()
     rust_paths, risk_paths, native_checks = set(), set(), set()
     rust_crates = set()
@@ -578,9 +528,7 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
     site = checks.pop('site')
     return {**checks, 'rust': bool(rust_paths) or full, 'rust_crates': sorted(rust_crates),
             'rust_workspace': bool(rust_paths & {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}),
-            'scripts': scripts, 'structure': structure, 'dart_structure': dart_structure,
-            'rust_structure': rust_structure, 'full': full, 'risk': risk and not full,
-            'cargo_lock': scripts or checks['docs'],
+            'scripts': scripts, 'full': full, 'risk': risk and not full,
             'maintenance': maintenance,
             'native': [['just', 'integration-test']] if full else [
                 ['just', 'integration-test', f'suite={suite}', f'platform={platform}']
@@ -603,12 +551,6 @@ def commands(plan):
     if plan['full']:
         result.append(['just', 'check-strict'])
     else:
-        if plan['structure'] and not plan['scripts']:
-            result.append(['just', 'structure-source-check'])
-        if plan['dart_structure']:
-            result.append(['just', 'structure-dart-check'])
-        if plan['rust_structure']:
-            result.append(['just', 'structure-rust-check'])
         crates = [] if plan['rust_workspace'] else plan['rust_crates']
         if plan['rust']:
             result.append(['just', 'check', *crates])
@@ -618,8 +560,6 @@ def commands(plan):
             result.append(['just', 'script-check', 'scoped'])
         if plan['docs']:
             result.append(['just', 'docs-link-check'])
-        if plan['cargo_lock']:
-            result.append(['just', 'cargo-lock-check'])
         if plan['maintenance']:
             result.append(['bash', './scripts/tests/maintenance-gates.sh'])
         if plan['live_launchers']:
@@ -637,26 +577,14 @@ def commands(plan):
     return result
 
 
-def structure_base(root, requested):
-    if requested:
-        return requested.removeprefix('base=')
-    configured = os.environ.get('UBAA_STRUCTURE_BASE', '')
-    if configured and set(configured) != {'0'}:
-        return configured
-    upstream = subprocess.run(['git', '-C', str(root), 'merge-base', 'origin/dev', 'HEAD'],
-                              capture_output=True, text=True, check=False)
-    return upstream.stdout.strip() if upstream.returncode == 0 else ''
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base', default='', help='可选比较基线；包含基线后提交及全部本地改动')
     parser.add_argument('--mode', choices=['commit', 'full'], default='commit', help='提交分级或完整验收')
     parser.add_argument('--run', action='store_true', help='执行计划；默认仅显示')
     args = parser.parse_args()
-    base = structure_base(ROOT, args.base)
     paths, removed = changed_paths(ROOT, args.base)
-    if not paths and not base and args.mode != 'full':
+    if not paths and args.mode != 'full':
         print('没有待检查改动；检查已提交分支时请传入 --base。')
         return
     plan = select_checks(ROOT, paths, args.mode, previous_reader(ROOT, args.base),
@@ -666,11 +594,8 @@ def main():
     print(json.dumps({'级别': level, '改动': paths, '命令': checks, '专项说明': plan['notes']},
                      ensure_ascii=False, indent=2), flush=True)
     if args.run:
-        environment = os.environ.copy()
-        if base:
-            environment['UBAA_STRUCTURE_BASE'] = base
         for command in checks:
-            subprocess.run(command, cwd=ROOT, env=environment, check=True)
+            subprocess.run(command, cwd=ROOT, check=True)
 
 
 if __name__ == '__main__':

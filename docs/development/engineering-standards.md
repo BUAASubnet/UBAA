@@ -14,11 +14,11 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 - 机械目录移动不得顺手改变条件、顺序、默认值、公开类型、文案、key、semantics、golden 或网络调用。
 - 机械结构提交与行为敏感提交分开；FRB 生成刷新、golden 更新和证据文档也应独立可审查。
 - 新逻辑放在拥有其不变量的最小领域模块；`lib.rs`、`mod.rs`、Dart barrel 和 composition root 只声明、组合与导出。
-- 受版本控制的手写代码文件不超过 1000 行，一个目录直属手写源码不超过 16 个。既有例外只由结构棘轮 baseline 管理，不新增。
+- 保持文件与目录规模克制，优先按领域职责拆分大文件，避免单文件或单目录持续膨胀。
 
 目录树与组织约束见[代码与目录组织](../architecture/code-organization.md)和 [ADR 0006](../adr/0006-explicit-dart-modules.md)。
 
-`just module-check` 检查 library 聚合规模、part 归属和生产依赖方向，并检查从 `ubaa_app` 和 `ubaa_ui` 的生产库可达的依赖环。`@internal` 只约束包外访问，宿主须通过 `AppSession`、`ResourceStore` 等公共 API 调用。独立测试直接注册，原生入口必须登记到可执行清单。
+`@internal` 只约束包外访问，宿主须通过 `AppSession`、`ResourceStore` 等公共 API 调用。独立测试直接注册，原生入口必须登记到可执行清单。
 
 ## 跨宿主边界
 

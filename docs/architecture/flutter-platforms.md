@@ -126,7 +126,7 @@ Linux 安全存储的依赖：
 
 ```sh
 # 在仓库根目录执行
-just flutter-codegen-check
+just flutter-codegen
 just flutter-check
 just flutter-build platform=macos mode=debug
 just flutter-build platform=android-apk mode=debug
@@ -143,7 +143,7 @@ UBAA_OHOS_NO_CODESIGN=1 just ohos-check mode=debug
 - 接线说明和历史版本见 [Bindings 说明](../../packages/ubaa_bindings/README.md)和 [Bindings 更新日志](../../packages/ubaa_bindings/CHANGELOG.md)。
 - `packages/ubaa_bindings/lib/src/rust/` 与 `crates/ubaa_flutter_bridge/src/frb_generated.rs` 是 FRB 2.13.0 的机械生成输出，禁止手改。
 - 生成的 FFI 编解码需要 `unsafe`。仓库只在私有 `frb_generated` 模块上局部允许 `unsafe_code` 与生成噪声，bridge crate 的手写模块保持 `unsafe_code=deny` 和严格 Clippy。
-- `just flutter-codegen-check` 重新生成，以锁定 Rust toolchain 机械执行 `cargo fmt --all`，并要求零漂移，防止例外扩散到业务代码。
+- 本地修改 Bridge API 后运行 `just flutter-codegen` 更新绑定并格式化 `frb_generated.rs`；CI 运行 `just flutter-codegen-check` 校验生成文件与提交一致。
 
 ## 7. FFI 依赖
 

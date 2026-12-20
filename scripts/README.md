@@ -5,7 +5,7 @@
 | 目录或文件 | 职责 |
 |---|---|
 | `bootstrap/` | 显式安装 CI 固定 Flutter 和带版本及哈希锁的 Python 质量环境，提供本机安装入口 `setup.sh` 与只读版本检查 `doctor.py` |
-| `check/` | 布局、目录、敏感材料、版本、工具链、依赖闭包、集成登记及按改动检查 |
+| `check/` | 敏感材料、版本、工具链、依赖闭包、集成登记、快检及按改动检查 |
 | `build/` | 官方 Flutter 平台与 OHOS HAP 构建，以及构建缓存占用查看与分范围清理 `cache.py` |
 | `live/` | 显式获授权的学校只读验证及历史离线测量分析，不提供真实业务写入入口 |
 | `release/` | 依赖/许可证与显式联网 cargo-deny 审计、源码与产物摘要、macOS 权限、无签名发布前置报告及应用服务的显式发布和部署 |
@@ -14,9 +14,9 @@
 | `server/` | 自有 Debian 服务器固定部署脚本 `deploy.py`、systemd 单元、Nginx 配置、内容/备份/通知辅助 |
 | `tools/` | Python 质量环境定位/执行、锁定 requirements 及其上游记录 |
 
-`lib/source_files.py` 提供共享的手写、生成和第三方源码分类。布局、Dart 依赖闭包、按改动检查和 `just source-files` 共用这份规则。`just structure-check` 调度布局、Dart 模块依赖图、Dart AST 棘轮及 Rust 结构检查，`check/structure/baseline/` 按规则记录存量额度。Dart AST 复用根 Pub 工作区包配置，比较暂存区和工作区中的手写生产 Dart。Rust 检查读取离线 Clippy 诊断和手写源码中的 lint 抑制属性。
+`lib/source_files.py` 提供共享的手写、生成和第三方源码分类。Dart 依赖闭包、CI 构建输入闭合检查和 `just source-files` 共用这份规则。
 
-`check/dart_sources.py` 是 Dart 指令与源码依赖闭包解析支持；`changed_checks.py` 编排检查计划，`module_graph.py`、`integration_catalog.py` 复用解析结果。`sensitive.py` 分别读取 index 和工作区，工具/读取错误失败关闭，不读取被忽略凭据。
+`check/dart_sources.py` 是 Dart 指令与源码依赖闭包解析支持，供 `integration_catalog.py` 复用；`changed_checks.py` 编排按改动检查计划；`fast.py` 提供本地提交与推送前的快检入口。`sensitive.py` 分别读取 index 和工作区，工具/读取错误失败关闭，不读取被忽略凭据。
 
 `check/app_service/privacy_policy.py` 从网站隐私政策生成应用离线使用的 Dart 常量。默认只读检查，显式传入 `--write` 才更新生成物。
 
