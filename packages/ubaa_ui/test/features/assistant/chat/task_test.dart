@@ -199,9 +199,10 @@ void main() {
     emit(const AiTaskFinished(stop: AiTaskStop.finished));
     await _end(tester, service);
     expect(find.textContaining('执行回执'), findsNWidgets(3));
+    expect(find.text('执行回执 · 已取消办理'), findsOneWidget);
     expect(find.textContaining('共 3 门课'), findsNothing);
-    await tester.ensureVisible(find.text('已调用 2 个工具'));
-    await tapChatText(tester, '已调用 2 个工具');
+    await tester.ensureVisible(find.text('已调用 2 个工具（1 项失败）'));
+    await tapChatText(tester, '已调用 2 个工具（1 项失败）');
     expect(find.textContaining('共 3 门课'), findsOneWidget);
     expect(find.textContaining('暂不可用'), findsOneWidget);
     expect(find.text('查询借阅'), findsOneWidget);

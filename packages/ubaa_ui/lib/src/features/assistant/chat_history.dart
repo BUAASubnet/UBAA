@@ -185,29 +185,39 @@ class _ChatHistoryCardState extends State<ChatHistoryCard>
                 onRecording: widget.onRecording,
               ),
             ],
-            if (_message case final message?) Text(message),
-            Wrap(
-              spacing: 8,
-              children: [
-                if (rows.length > 3)
-                  TextButton.icon(
-                    onPressed: () => setState(() => _expanded = !_expanded),
-                    icon: Icon(
-                      _expanded ? Icons.expand_less : Icons.expand_more,
-                      size: 18,
+            if (_message case final message?) ...[
+              const SizedBox(height: 6),
+              Text(message),
+            ],
+            if (rows.length > 3 ||
+                (allowed && card.linked) ||
+                open != null) ...[
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (rows.length > 3)
+                    TextButton.icon(
+                      onPressed: () => setState(() => _expanded = !_expanded),
+                      icon: Icon(
+                        _expanded ? Icons.expand_less : Icons.expand_more,
+                        size: 18,
+                      ),
+                      label: Text(
+                        _expanded ? '收起' : '展开其余 ${rows.length - 3} 条',
+                      ),
                     ),
-                    label: Text(_expanded ? '收起' : '展开其余 ${rows.length - 3} 条'),
-                  ),
-                if (allowed && card.linked)
-                  TextButton.icon(
-                    onPressed: _loading ? null : _refresh,
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: Text(_loading ? '正在复查…' : '刷新原事项'),
-                  ),
-                if (open != null)
-                  TextButton(onPressed: open, child: const Text('去原页查看')),
-              ],
-            ),
+                  if (allowed && card.linked)
+                    TextButton.icon(
+                      onPressed: _loading ? null : _refresh,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: Text(_loading ? '正在复查…' : '刷新原事项'),
+                    ),
+                  if (open != null)
+                    TextButton(onPressed: open, child: const Text('去原页查看')),
+                ],
+              ),
+            ],
           ],
         ),
       ),

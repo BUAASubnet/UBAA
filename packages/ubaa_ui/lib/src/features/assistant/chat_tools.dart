@@ -34,7 +34,7 @@ class AiToolProgress {
       AiPhase.confirmation => '等待你确认',
       AiPhase.interaction => '等待你操作',
       AiPhase.suggestion => '等待你确认是否保存',
-      AiPhase.declined => '已拒绝',
+      AiPhase.declined => '已取消',
       AiPhase.submitting => '正在提交',
       AiPhase.applied => '已执行',
       AiPhase.unknown => '结果待核对，请勿重复提交',

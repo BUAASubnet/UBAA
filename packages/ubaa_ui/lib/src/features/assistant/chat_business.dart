@@ -39,19 +39,17 @@ AiBusinessInteraction businessInteraction(
         : (target, check) async => current()
               ? await scan(target, () async => current() && await check())
               : null,
-    sport: sport.pickPhoto == null
-        ? null
-        : (items) async {
-            if (!current()) return null;
-            return uiCollectYgdkForm(
-              context,
-              items: items,
-              initialAction: items.singleOrNull?.action<YgdkSubmitAction>(),
-              onPickPhoto: sport.pickPhoto,
-              onCapturePhoto: sport.capturePhoto,
-              generationSignal: generation,
-            );
-          },
+    sport: (items) async {
+      if (!current()) return null;
+      return uiCollectYgdkForm(
+        context,
+        items: items,
+        initialAction: items.singleOrNull?.action<YgdkSubmitAction>(),
+        onPickPhoto: sport.pickPhoto,
+        onCapturePhoto: sport.capturePhoto,
+        generationSignal: generation,
+      );
+    },
     venue: (request) async {
       if (!current()) return null;
       final draft = CgyyFormDraft();

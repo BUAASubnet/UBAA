@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_ui/src/app/navigation/shell_inputs.dart';
 import 'package:ubaa_ui/src/features/assistant/assistant_shell.dart';
+import 'package:ubaa_ui/src/features/assistant/chat_business.dart';
 import 'package:ubaa_ui/src/features/assistant/host_actions.dart';
+import 'package:ubaa_ui/src/features/ygdk/access.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
 void main() {
@@ -41,5 +43,18 @@ void main() {
     current = false;
     expect(await light!.run(), isNull);
     expect(themes, [ThemeMode.dark]);
+  });
+
+  testWidgets('无选图回调时仍开放阳光打卡表单入口', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    final generation = ValueNotifier(0);
+    addTearDown(generation.dispose);
+    final interaction = businessInteraction(
+      tester.element(find.byType(Scaffold)),
+      generation,
+      () => true,
+      sport: const YgdkDetailAccess(),
+    );
+    expect(interaction.sport, isNotNull);
   });
 }

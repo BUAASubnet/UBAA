@@ -73,8 +73,15 @@ Widget _tag(BuildContext context, String text) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
   final (background, foreground) = switch (text) {
-    '可预约' || '有座' => (colors.primaryContainer, colors.onPrimaryContainer),
-    '已逾期' || '未能读取' => (colors.errorContainer, colors.onErrorContainer),
+    '可预约' ||
+    '有座' ||
+    '进行中' ||
+    '已预约' ||
+    '审批通过' => (colors.primaryContainer, colors.onPrimaryContainer),
+    '已逾期' ||
+    '未能读取' ||
+    '失败' ||
+    '已驳回' => (colors.errorContainer, colors.onErrorContainer),
     _ => (colors.surfaceContainerHighest, colors.onSurfaceVariant),
   };
   return Container(

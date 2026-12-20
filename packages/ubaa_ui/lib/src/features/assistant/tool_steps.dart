@@ -96,27 +96,37 @@ class ToolSteps extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final running = steps.where(
-      (step) => step.state == AiToolStepState.running,
-    );
+    final list = steps.toList(growable: false);
+    final running = list.where((step) => step.state == AiToolStepState.running);
+    final failed = list
+        .where((step) => step.state == AiToolStepState.failed)
+        .length;
     final busy = active && running.isNotEmpty;
+    final label = busy
+        ? '正在${running.first.title}…'
+        : list.length == 1
+        ? '${failed > 0 ? '未完成' : '已完成'}：${list.first.title}'
+        : failed > 0
+        ? '已调用 ${list.length} 个工具（$failed 项失败）'
+        : '已调用 ${list.length} 个工具';
     return ChatDisclosure(
-      key: ValueKey(busy),
-      label: busy ? '正在${running.first.title}…' : '已调用 ${steps.length} 个工具',
+      label: label,
       leading: busy
           ? const SizedBox.square(
               dimension: 14,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : const Icon(Icons.check_rounded),
-      content: Column(
-        children: [for (final step in steps) _row(context, step)],
-      ),
+          : Icon(
+              failed > 0 ? Icons.error_outline : Icons.check_rounded,
+              color: failed > 0 ? Theme.of(context).colorScheme.error : null,
+            ),
+      content: Column(children: [for (final step in list) _row(context, step)]),
     );
   }
 
   Widget _row(BuildContext context, AiToolStep step) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final (icon, status, color) = switch (step.state) {
       AiToolStepState.running when active => (
         Icons.pending_outlined,
@@ -138,14 +148,43 @@ class ToolSteps extends StatelessWidget {
     final details = [
       step.summary,
       step.detail,
-    ].nonNulls.where((text) => text.isNotEmpty).join('\n');
-    return ListTile(
+    ].nonNulls.where((text) => text.isNotEmpty).join(' · ');
+    return Padding(
       key: ValueKey(step.stepId),
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, color: color, size: 18, semanticLabel: status),
-      title: Text(step.title),
-      subtitle: details.isEmpty ? null : Text(details),
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, color: color, size: 16, semanticLabel: status),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  step.title,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (details.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    details,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

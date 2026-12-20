@@ -9,10 +9,11 @@ class LedgerCard extends StatelessWidget {
     final label = switch (item.state) {
       AiLedgerState.succeeded => '已核实生效',
       AiLedgerState.failed => '办理失败',
-      AiLedgerState.declined => '已拒绝办理',
+      AiLedgerState.declined => '已取消办理',
       AiLedgerState.uncertain => '结果未知，请勿重复提交，可前往原页或通过查询确认',
     };
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final (icon, tint) = switch (item.state) {
       AiLedgerState.succeeded => (Icons.check_circle_outline, colors.primary),
       AiLedgerState.failed => (Icons.error_outline, colors.error),
@@ -29,31 +30,56 @@ class LedgerCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: tint.withValues(alpha: .25)),
+        side: BorderSide(color: tint.withValues(alpha: .28)),
       ),
       color: item.attention
           ? colors.errorContainer
           : colors.surfaceContainerLow,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(icon, color: tint, size: 20),
+                Icon(icon, color: tint, size: 18),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     '执行回执 · $label',
-                    style: Theme.of(context).textTheme.titleMedium,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: item.attention
+                          ? colors.onErrorContainer
+                          : colors.onSurface,
+                    ),
                   ),
                 ),
                 ChatCopy('卡片摘要', () => '执行回执 · $label'),
               ],
             ),
-            Text(item.target),
-            if (item.reason case final reason?) Text(reason),
+            const SizedBox(height: 6),
+            Text(
+              item.target,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: item.attention
+                    ? colors.onErrorContainer
+                    : colors.onSurface,
+                height: 1.4,
+              ),
+            ),
+            if (item.reason case final reason?
+                when reason.trim().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                reason,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: item.attention
+                      ? colors.onErrorContainer
+                      : colors.onSurfaceVariant,
+                ),
+              ),
+            ],
           ],
         ),
       ),

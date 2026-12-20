@@ -11,26 +11,38 @@ extension _InlineChoices on ChatTaskPanel {
           onChoice: (value) => answer(() => step.respond(value)),
         );
       case AiTaskApproval():
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
         return _inlineCard(
           context,
           Icons.fact_check_outlined,
           '请确认${step.operation}',
           [
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                color: colors.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: colors.outlineVariant.withValues(alpha: .45),
+                ),
               ),
-              child: SelectionArea(child: Text(step.target)),
+              child: SelectionArea(
+                child: Text(
+                  step.target,
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+                ),
+              ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             Wrap(
-              spacing: 8,
+              spacing: 10,
+              runSpacing: 8,
               children: [
-                FilledButton(
+                FilledButton.icon(
                   onPressed: () => answer(() => step.respond(true)),
-                  child: Text(step.accept),
+                  icon: const Icon(Icons.check_rounded, size: 18),
+                  label: Text(step.accept),
                 ),
                 OutlinedButton(
                   onPressed: () => answer(() => step.respond(false)),
@@ -141,26 +153,27 @@ class _QuestionCardState extends State<_QuestionCard> {
       Icons.help_outline_rounded,
       step.question,
       [
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            for (final option in step.options)
-              FilledButton.tonal(
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
+        if (step.options.isNotEmpty)
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final option in step.options)
+                FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    shape: const StadiumBorder(),
                   ),
-                  shape: const StadiumBorder(),
+                  onPressed: () => widget.onChoice(option),
+                  child: Text(option),
                 ),
-                onPressed: () => widget.onChoice(option),
-                child: Text(option),
-              ),
-          ],
-        ),
+            ],
+          ),
         if (step.allowCustom) ...[
-          const SizedBox(height: 10),
+          if (step.options.isNotEmpty) const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
