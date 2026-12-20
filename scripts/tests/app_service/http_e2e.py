@@ -297,7 +297,6 @@ def prepare():
     node = run(["node", "--version"], cwd=ROOT, capture=True).stdout.strip()
     require(node.startswith(f"v{locked}."), f"请切换到仓库锁定的 Node {locked}")
     require(SERVER.is_file(), "缺少本地服务构建，请先运行 just app-service-check")
-    run(["node", "scripts/compile-schema.mjs"], cwd=SERVICE)
 
 
 @contextmanager

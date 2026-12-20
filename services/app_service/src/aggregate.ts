@@ -1,6 +1,7 @@
-import type { Database } from "./database";
-import type { Statement } from "./database";
+import type pg from "pg";
 import { campusDay, campusMinute, shiftDay } from "./campus_time";
+import { withTransaction } from "./database";
+import { logError } from "./log";
 
 const JOB = "aggregate";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -32,18 +33,23 @@ const COUNT_KEYS = {
   timing: "day, app_version, metric, feature, route, bucket",
 };
 
-type Prepare = (sql: string) => Statement;
+type QueryEntry = [sql: string, values: unknown[]];
 
-function activeStatements(prepare: Prepare, monthly: boolean) {
+function activeStatements(
+  boundsValues: unknown[],
+  monthly: boolean,
+): QueryEntry[] {
   const period = monthly ? "month" : "day";
   const table = monthly ? "active_monthly" : "active_daily";
   const periodValue = monthly ? "SUBSTR(day, 1, 7)" : "day";
   const detailRange = monthly ? MONTHLY_DETAIL_RANGE : DAILY_RANGE;
   return [
-    prepare(
-      `DELETE FROM ${table} WHERE ${monthly ? MONTHLY_RANGE : DAILY_RANGE}`,
-    ),
-    prepare(`
+    [
+      `${BOUNDS} DELETE FROM ${table} WHERE ${monthly ? MONTHLY_RANGE : DAILY_RANGE}`,
+      boundsValues,
+    ],
+    [
+      `${BOUNDS}
       , dimensions(dimension) AS (
         VALUES ('all'), ('platform'), ('channel'), ('app_version'), ('cohort')
       )
@@ -62,18 +68,27 @@ function activeStatements(prepare: Prepare, monthly: boolean) {
       FROM active_days CROSS JOIN dimensions
       WHERE ${detailRange}
       GROUP BY period, dimension, value
-    `),
+    `,
+      boundsValues,
+    ],
   ];
 }
 
-function countStatements(prepare: Prepare, name: string, key: string) {
+function countStatements(
+  boundsValues: unknown[],
+  name: string,
+  key: string,
+): QueryEntry[] {
   return [
-    prepare(`DELETE FROM ${name}_daily WHERE ${DAILY_RANGE}`),
-    prepare(`
+    [`${BOUNDS} DELETE FROM ${name}_daily WHERE ${DAILY_RANGE}`, boundsValues],
+    [
+      `${BOUNDS}
       INSERT INTO ${name}_daily (${key}, count, devices)
       SELECT ${key}, SUM(count), COUNT(DISTINCT install_id)
       FROM ${name}_days WHERE ${DAILY_RANGE} GROUP BY ${key}
-    `),
+    `,
+      boundsValues,
+    ],
   ];
 }
 
@@ -101,80 +116,93 @@ function activeRetentionStart(day: string): string {
   return date.toISOString().slice(0, 10);
 }
 
+async function runBatch(pool: pg.Pool, queries: QueryEntry[]): Promise<void> {
+  await withTransaction(pool, undefined, async (client) => {
+    for (const [sql, values] of queries) {
+      await client.query(sql, values);
+    }
+  });
+}
+
 export async function runAggregation(
-  db: Database,
+  pool: pg.Pool,
   scheduledTime: number,
 ): Promise<void> {
-  const day = campusDay(new Date(scheduledTime));
-  const firstDay = shiftDay(day, -8);
-  const lastDay = shiftDay(day, 1);
-  const activeCutoff = activeRetentionStart(day);
-  const countCutoff = shiftDay(day, -90);
-  const lastSuccess = await db
-    .prepare("SELECT last_success_day FROM job_state WHERE job = $1")
-    .bind(JOB)
-    .first<string>("last_success_day");
-  if (lastSuccess !== null && lastSuccess > day) return;
-  const firstUnfinalized =
-    lastSuccess === null ? firstDay : shiftDay(lastSuccess, -7);
-  const activeFirst =
-    activeCutoff > firstUnfinalized ? activeCutoff : firstUnfinalized;
-  const countFirst =
-    countCutoff > firstUnfinalized ? countCutoff : firstUnfinalized;
-  // 用 L 规划批次范围；每批 SQL 再检查 L，较旧的触发不会改写已定稿结果。
-  const prepare =
-    (start: string, end: string): Prepare =>
-    (sql) =>
-      db.prepare(BOUNDS + sql).bind(day, firstDay, start, end);
-  const timestampCutoff = (days: number) =>
-    new Date(scheduledTime - days * DAY_MS);
-  const thirtyDayCutoff = timestampCutoff(30);
-  const cleanup = (table: string, column: string, cutoff: string): Statement =>
-    db
-      .prepare(
-        `
+  try {
+    const day = campusDay(new Date(scheduledTime));
+    const firstDay = shiftDay(day, -8);
+    const lastDay = shiftDay(day, 1);
+    const activeCutoff = activeRetentionStart(day);
+    const countCutoff = shiftDay(day, -90);
+    const lastSuccessResult = await pool.query<{ last_success_day: string }>(
+      "SELECT last_success_day FROM job_state WHERE job = $1",
+      [JOB],
+    );
+    const lastSuccess = lastSuccessResult.rows[0]?.last_success_day ?? null;
+    if (lastSuccess !== null && lastSuccess > day) return;
+    const firstUnfinalized =
+      lastSuccess === null ? firstDay : shiftDay(lastSuccess, -7);
+    const activeFirst =
+      activeCutoff > firstUnfinalized ? activeCutoff : firstUnfinalized;
+    const countFirst =
+      countCutoff > firstUnfinalized ? countCutoff : firstUnfinalized;
+    // 用 L 规划批次范围；每批 SQL 再检查 L，较旧的触发不会改写已定稿结果。
+    const bounds = (start: string, end: string) => [day, firstDay, start, end];
+    const timestampCutoff = (days: number) =>
+      new Date(scheduledTime - days * DAY_MS);
+    const thirtyDayCutoff = timestampCutoff(30);
+    const cleanup = (
+      table: string,
+      column: string,
+      cutoff: string,
+    ): QueryEntry => [
+      `
         DELETE FROM ${table} WHERE ${column} < $1
           AND COALESCE(${LAST_SUCCESS}, $2) <= $3
       `,
-      )
-      .bind(cutoff, day, day);
+      [cutoff, day, day],
+    ];
 
-  // 每批只覆盖一张表的有限日期范围，避免漏跑时整个汇总占用数据库事务过久。
-  for (const [start, end] of dailyWindows(activeFirst, lastDay)) {
-    await db.batch(activeStatements(prepare(start, end), false));
-  }
-  for (const [name, key] of Object.entries(COUNT_KEYS)) {
-    for (const [start, end] of dailyWindows(countFirst, lastDay)) {
-      await db.batch(countStatements(prepare(start, end), name, key));
+    // 每批只覆盖一张表的有限日期范围，避免漏跑时整个汇总占用数据库事务过久。
+    for (const [start, end] of dailyWindows(activeFirst, lastDay)) {
+      await runBatch(pool, activeStatements(bounds(start, end), false));
     }
-  }
-  for (let start = activeFirst; start <= lastDay;) {
-    const next = nextMonthStart(start);
-    const end = shiftDay(next, -1);
-    await db.batch(
-      activeStatements(prepare(start, end < lastDay ? end : lastDay), true),
-    );
-    start = next;
-  }
+    for (const [name, key] of Object.entries(COUNT_KEYS)) {
+      for (const [start, end] of dailyWindows(countFirst, lastDay)) {
+        await runBatch(pool, countStatements(bounds(start, end), name, key));
+      }
+    }
+    for (let start = activeFirst; start <= lastDay;) {
+      const next = nextMonthStart(start);
+      const end = shiftDay(next, -1);
+      await runBatch(
+        pool,
+        activeStatements(bounds(start, end < lastDay ? end : lastDay), true),
+      );
+      start = next;
+    }
 
-  // 已写入的聚合可覆盖重算；只有全部汇总成功，才原子地清理和推进 L。
-  await db.batch([
-    cleanup("active_days", "day", activeCutoff),
-    ...Object.keys(COUNT_KEYS).map((name) =>
-      cleanup(`${name}_days`, "day", countCutoff),
-    ),
-    cleanup("error_samples", "day", shiftDay(day, -14)),
-    cleanup("batches", "received_at", timestampCutoff(14).toISOString()),
-    cleanup("erased_installs", "erased_at", thirtyDayCutoff.toISOString()),
-    cleanup("minute_counts", "minute_at", campusMinute(thirtyDayCutoff)),
-    db
-      .prepare(
+    // 已写入的聚合可覆盖重算；只有全部汇总成功，才原子地清理和推进 L。
+    await runBatch(pool, [
+      cleanup("active_days", "day", activeCutoff),
+      ...Object.keys(COUNT_KEYS).map((name) =>
+        cleanup(`${name}_days`, "day", countCutoff),
+      ),
+      cleanup("error_samples", "day", shiftDay(day, -14)),
+      cleanup("batches", "received_at", timestampCutoff(14).toISOString()),
+      cleanup("erased_installs", "erased_at", thirtyDayCutoff.toISOString()),
+      cleanup("minute_counts", "minute_at", campusMinute(thirtyDayCutoff)),
+      [
         `
-        INSERT INTO job_state (job, last_success_day) VALUES ($1, $2)
-        ON CONFLICT (job) DO UPDATE SET last_success_day = excluded.last_success_day
-        WHERE job_state.last_success_day < excluded.last_success_day
-      `,
-      )
-      .bind(JOB, day),
-  ]);
+          INSERT INTO job_state (job, last_success_day) VALUES ($1, $2)
+          ON CONFLICT (job) DO UPDATE SET last_success_day = excluded.last_success_day
+          WHERE job_state.last_success_day < excluded.last_success_day
+        `,
+        [JOB, day],
+      ],
+    ]);
+  } catch (error) {
+    logError("aggregate_failed", error);
+    throw new Error("统计汇总任务失败");
+  }
 }

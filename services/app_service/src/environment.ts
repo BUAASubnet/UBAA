@@ -1,5 +1,3 @@
-import type { Database } from "./database";
-
 export class RateLimit {
   private readonly windows = new Map<
     string,
@@ -10,7 +8,7 @@ export class RateLimit {
     private readonly period = 60_000,
     private readonly maxEntries = 10_000,
   ) {}
-  async limit({ key }: { key: string }) {
+  allow(key: string): boolean {
     const now = Date.now();
     for (const [id, entry] of this.windows) {
       if (entry.start + this.period <= now) this.windows.delete(id);
@@ -27,43 +25,44 @@ export class RateLimit {
       }
       this.windows.set(key, entry);
     }
-    return { success: ++entry.count <= this.maximum };
+    return ++entry.count <= this.maximum;
   }
 }
 
-export class ResponseCache {
+export type RateLimiter = Pick<RateLimit, "allow">;
+
+export class BootstrapCache {
   private readonly entries = new Map<
     string,
-    { expires: number; response: Response }
+    { expires: number; body: string }
   >();
-  async match(request: Request) {
-    const entry = this.entries.get(request.url);
-    return entry && entry.expires > Date.now()
-      ? entry.response.clone()
-      : undefined;
+  constructor(
+    private readonly ttlMs = 300_000,
+    private readonly maxEntries = 1000,
+  ) {}
+  get(key: string): string | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    if (entry.expires <= Date.now()) {
+      this.entries.delete(key);
+      return undefined;
+    }
+    return entry.body;
   }
-  async put(request: Request, response: Response) {
+  set(key: string, body: string): void {
     // 请求版本可以无限变化，限制进程内缓存占用。
-    if (this.entries.size >= 1000)
-      this.entries.delete(this.entries.keys().next().value!);
-    this.entries.set(request.url, {
-      expires: Date.now() + 300_000,
-      response: response.clone(),
+    if (this.entries.has(key)) {
+      this.entries.delete(key);
+    } else if (this.entries.size >= this.maxEntries) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest !== undefined) this.entries.delete(oldest);
+    }
+    this.entries.set(key, {
+      expires: Date.now() + this.ttlMs,
+      body,
     });
   }
-}
-
-export interface Environment {
-  DB: Database;
-  USER_KEY_SECRET: string;
-  TELEMETRY_LIMIT: Pick<RateLimit, "limit">;
-  TELEMETRY_IP_LIMIT?: Pick<RateLimit, "limit">;
-  ERASE_LIMIT: Pick<RateLimit, "limit">;
-  ERASE_IP_LIMIT?: Pick<RateLimit, "limit">;
-  BOOTSTRAP_LIMIT: Pick<RateLimit, "limit">;
-  APP_CONFIG: { get(key: string, type: "json"): Promise<unknown> };
-  CACHE: ResponseCache;
-}
-export interface WaitContext {
-  waitUntil(promise: Promise<unknown>): void;
+  clear(): void {
+    this.entries.clear();
+  }
 }

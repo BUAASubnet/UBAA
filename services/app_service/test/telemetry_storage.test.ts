@@ -1,8 +1,6 @@
-import type { Statement } from "../src/database";
-import { env } from "./runtime";
 import { beforeAll, expect, it, vi } from "vitest";
 import { campusDay } from "../src/campus_time";
-import { reportTelemetry } from "../src/telemetry";
+import { pool, startServer, USER_KEY_SECRET } from "./runtime";
 import {
   createBatch,
   erase,
@@ -10,7 +8,6 @@ import {
   postTelemetry,
   relativeDay,
   syntheticKey,
-  uploadRequest,
 } from "./telemetry_support";
 
 beforeAll(migrate);
@@ -21,15 +18,16 @@ const detailTables = [
   "error_days",
   "timing_days",
 ];
+
 async function detailCounts(installId: string) {
   return Promise.all(
-    detailTables.map((table) =>
-      env.DB.prepare(
+    detailTables.map(async (table) => {
+      const result = await pool.query<{ rows: number }>(
         `SELECT COUNT(*) AS rows FROM ${table} WHERE install_id = $1`,
-      )
-        .bind(installId)
-        .first<number>("rows"),
-    ),
+        [installId],
+      );
+      return result.rows[0]?.rows ?? null;
+    }),
   );
 }
 
@@ -43,10 +41,12 @@ function minuteCount(minute: number, count = 2) {
   };
 }
 
-function storedMinute(minuteAt: string) {
-  return env.DB.prepare("SELECT * FROM minute_counts WHERE minute_at = $1")
-    .bind(minuteAt)
-    .first();
+async function storedMinute(minuteAt: string) {
+  const result = await pool.query(
+    "SELECT * FROM minute_counts WHERE minute_at = $1",
+    [minuteAt],
+  );
+  return result.rows[0] ?? null;
 }
 
 it("功能打开按天和分钟累加，与同批加载分开", async () => {
@@ -68,18 +68,14 @@ it("功能打开按天和分钟累加，与同批加载分开", async () => {
         .status,
     ).toBe(204);
   }
-  expect(
-    await env.DB.prepare(
-      "SELECT event, count FROM counter_days WHERE install_id=$1 ORDER BY event",
-    )
-      .bind(payload.install_id)
-      .all(),
-  ).toMatchObject({
-    results: [
-      { event: "feature_loaded", count: 6 },
-      { event: "feature_opened", count: 2 },
-    ],
-  });
+  const counters = await pool.query(
+    "SELECT event, count FROM counter_days WHERE install_id=$1 ORDER BY event",
+    [payload.install_id],
+  );
+  expect(counters.rows).toEqual([
+    { event: "feature_loaded", count: 6 },
+    { event: "feature_opened", count: 2 },
+  ]);
   expect(await storedMinute(`${day.day}T13:13`)).toMatchObject({
     event: "feature_opened",
     count: 2,
@@ -108,13 +104,11 @@ it("接收健康云打开并写入日与分钟计数", async () => {
     ).status,
   ).toBe(400);
   expect((await postTelemetry({ ...payload, days })).status).toBe(204);
-  expect(
-    await env.DB.prepare(
-      "SELECT event, feature, route, result, count FROM counter_days WHERE install_id=$1",
-    )
-      .bind(payload.install_id)
-      .first(),
-  ).toEqual(counter);
+  const stored = await pool.query(
+    "SELECT event, feature, route, result, count FROM counter_days WHERE install_id=$1",
+    [payload.install_id],
+  );
+  expect(stored.rows[0]).toEqual(counter);
   expect(await storedMinute(`${day.day}T13:14`)).toMatchObject(opened);
 });
 
@@ -133,22 +127,20 @@ it.each(["顺序", "并发"])("%s重发同一批次只累加一次", async (orde
   }
   expect(statuses).toEqual([204, 204]);
   const counts = await Promise.all(
-    detailTables
-      .slice(1)
-      .map((table) =>
-        env.DB.prepare(`SELECT count FROM ${table} WHERE install_id = $1`)
-          .bind(payload.install_id)
-          .first<number>("count"),
-      ),
+    detailTables.slice(1).map(async (table) => {
+      const result = await pool.query<{ count: number }>(
+        `SELECT count FROM ${table} WHERE install_id = $1`,
+        [payload.install_id],
+      );
+      return result.rows[0]?.count ?? null;
+    }),
   );
   expect(counts).toEqual([3, 1, 2]);
-  expect(
-    await env.DB.prepare(
-      "SELECT LENGTH(nonce) AS length FROM batches WHERE batch_id = $1",
-    )
-      .bind(payload.batch_id)
-      .first<number>("length"),
-  ).toBe(36);
+  const nonce = await pool.query<{ length: number }>(
+    "SELECT LENGTH(nonce) AS length FROM batches WHERE batch_id = $1",
+    [payload.batch_id],
+  );
+  expect(nonce.rows[0]?.length).toBe(36);
 });
 
 it("旧批次兼容；分钟计数跨版本累加、按批次去重且删除仅清空明细", async () => {
@@ -248,13 +240,11 @@ it("多个日期版本组合各含 512 个分钟键时仍可在一个批次落�
   });
   expect(response.status).toBe(204);
   for (const date of [day.day, secondDay]) {
-    expect(
-      await env.DB.prepare(
-        "SELECT COUNT(*) AS rows FROM minute_counts WHERE minute_at BETWEEN $1 AND $2",
-      )
-        .bind(`${date}T00:00`, `${date}T08:31`)
-        .first<number>("rows"),
-    ).toBe(512);
+    const count = await pool.query<{ rows: number }>(
+      "SELECT COUNT(*) AS rows FROM minute_counts WHERE minute_at BETWEEN $1 AND $2",
+      [`${date}T00:00`, `${date}T08:31`],
+    );
+    expect(count.rows[0]?.rows).toBe(512);
     expect(await storedMinute(`${date}T00:00`)).toMatchObject({ count: 2 });
     expect(await storedMinute(`${date}T08:31`)).toMatchObject({ count: 2 });
   }
@@ -269,14 +259,11 @@ it("仅接受校园日期窗口中的条目，窗口两端均包含", async () =
     minutes: [minuteCount(780)],
   }));
   expect((await postTelemetry({ ...payload, days })).status).toBe(204);
-  const rows = await env.DB.prepare(
+  const rows = await pool.query<{ day: string }>(
     "SELECT day FROM active_days WHERE install_id = $1 ORDER BY day",
-  )
-    .bind(payload.install_id)
-    .all<{ day: string }>();
-  expect(rows.results.map(({ day }) => day)).toEqual(
-    [-7, 0, 1].map(relativeDay),
+    [payload.install_id],
   );
+  expect(rows.rows.map(({ day }) => day)).toEqual([-7, 0, 1].map(relativeDay));
   expect(await detailCounts(payload.install_id)).toEqual([3, 3, 3, 3]);
   for (const offset of [-8, -7, 0, 1, 2]) {
     const stored = await storedMinute(`${relativeDay(offset)}T13:00`);
@@ -294,19 +281,18 @@ it("离线八天且期间升级，拆成八加一个组合后全部落库", asyn
     app_version: "2.1.0-rc.1+15",
   }));
   groups.push({ ...day, day: "2025-02-08", app_version: "2.1.0+16" });
+  vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2025-02-08T04:00:00Z"));
   try {
-    const response = await reportTelemetry(
-      uploadRequest({ ...payload, days: groups }),
-      env,
-    );
+    const response = await postTelemetry({ ...payload, days: groups });
     expect(response.status).toBe(400);
     expect(await detailCounts(payload.install_id)).toEqual([0, 0, 0, 0]);
     for (const days of [groups.slice(0, 8), groups.slice(8)]) {
-      const response = await reportTelemetry(
-        uploadRequest({ ...payload, batch_id: crypto.randomUUID(), days }),
-        env,
-      );
+      const response = await postTelemetry({
+        ...payload,
+        batch_id: crypto.randomUUID(),
+        days,
+      });
       expect(response.status).toBe(204);
     }
   } finally {
@@ -341,7 +327,7 @@ it("只落库 HMAC 用户标识，旧版本批次晚到仍保留两个版本并�
   const encoder = new TextEncoder();
   const secret = await crypto.subtle.importKey(
     "raw",
-    encoder.encode(env.USER_KEY_SECRET),
+    encoder.encode(USER_KEY_SECRET),
     {
       name: "HMAC",
       hash: "SHA-256",
@@ -349,19 +335,18 @@ it("只落库 HMAC 用户标识，旧版本批次晚到仍保留两个版本并�
     false,
     ["verify"],
   );
-  const rows = await env.DB.prepare(
+  const rows = await pool.query<{
+    app_version: string;
+    user_key: string;
+    cohort_type: string;
+    cohort_year: string;
+    surface_mask: number;
+  }>(
     "SELECT app_version, user_key, cohort_type, cohort_year, surface_mask FROM active_days WHERE install_id = $1 ORDER BY app_version",
-  )
-    .bind(payload.install_id)
-    .all<{
-      app_version: string;
-      user_key: string;
-      cohort_type: string;
-      cohort_year: number;
-      surface_mask: number;
-    }>();
+    [payload.install_id],
+  );
   const safeRows = [];
-  for (const { user_key, ...safe } of rows.results) {
+  for (const { user_key, ...safe } of rows.rows) {
     const digest = Uint8Array.from(user_key.match(/../g) ?? [], (hex) =>
       Number.parseInt(hex, 16),
     );
@@ -417,25 +402,22 @@ it.each([
       ...batch,
       days: [{ ...day, minutes: [minuteCount(minute)] }],
     };
-    await env.DB.prepare(
-      `CREATE TRIGGER abort_telemetry
+    await pool.query(`CREATE TRIGGER abort_telemetry
       BEFORE INSERT ON ${table}
-      FOR EACH ROW EXECUTE FUNCTION synthetic_failure()`,
-    ).run();
+      FOR EACH ROW EXECUTE FUNCTION synthetic_failure()`);
     try {
       const failed = await postTelemetry(payload);
       expect(failed.status).toBe(500);
       expect(await failed.text()).toBe("");
-      const recorded = await env.DB.prepare(
+      const recorded = await pool.query(
         "SELECT 1 FROM batches WHERE batch_id = $1",
-      )
-        .bind(payload.batch_id)
-        .first();
-      expect(recorded).toBeNull();
+        [payload.batch_id],
+      );
+      expect(recorded.rows).toHaveLength(0);
       expect(await detailCounts(payload.install_id)).toEqual([0, 0, 0, 0]);
       expect(await storedMinute(minuteAt)).toBeNull();
     } finally {
-      await env.DB.prepare(`DROP TRIGGER abort_telemetry ON ${table}`).run();
+      await pool.query(`DROP TRIGGER abort_telemetry ON ${table}`);
     }
     expect((await postTelemetry(payload)).status).toBe(204);
     expect(await detailCounts(payload.install_id)).toEqual([1, 1, 1, 1]);
@@ -448,58 +430,59 @@ it("预查未命中后删除先提交，迟到的上报返回 410 且不写入",
   const [day] = payload.days;
   const days = [{ ...day, minutes: [minuteCount(900)] }];
   let erasedBeforeBatch = false;
-  const db = new Proxy(env.DB, {
+  const proxiedPool = new Proxy(pool, {
     get(target, key, receiver) {
-      if (key === "batch") {
-        return async (statements: Statement[]) => {
-          expect((await erase(payload.install_id)).status).toBe(204);
-          erasedBeforeBatch = true;
-          return target.batch(statements);
+      if (key === "connect") {
+        return async () => {
+          if (!erasedBeforeBatch) {
+            erasedBeforeBatch = true;
+            expect((await erase(payload.install_id)).status).toBe(204);
+          }
+          return target.connect();
         };
       }
       const value = Reflect.get(target, key, receiver);
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const rejected = await reportTelemetry(uploadRequest({ ...payload, days }), {
-    DB: db,
-    USER_KEY_SECRET: env.USER_KEY_SECRET,
-    TELEMETRY_LIMIT: env.TELEMETRY_LIMIT,
-  });
-  expect(erasedBeforeBatch).toBe(true);
-  expect(rejected.status).toBe(410);
-  expect(await rejected.json()).toBe("install_erased");
-  expect(await detailCounts(payload.install_id)).toEqual([0, 0, 0, 0]);
-  expect(await storedMinute(`${day.day}T15:00`)).toBeNull();
-  const recorded = await env.DB.prepare(
-    "SELECT 1 FROM batches WHERE batch_id = $1",
-  )
-    .bind(payload.batch_id)
-    .first();
-  expect(recorded).toBeNull();
+  const server = await startServer({ pool: proxiedPool });
+  try {
+    const rejected = await postTelemetry(
+      { ...payload, days },
+      undefined,
+      server.url,
+    );
+    expect(erasedBeforeBatch).toBe(true);
+    expect(rejected.status).toBe(410);
+    expect(await rejected.json()).toBe("install_erased");
+    expect(await detailCounts(payload.install_id)).toEqual([0, 0, 0, 0]);
+    expect(await storedMinute(`${day.day}T15:00`)).toBeNull();
+    const recorded = await pool.query(
+      "SELECT 1 FROM batches WHERE batch_id = $1",
+      [payload.batch_id],
+    );
+    expect(recorded.rows).toHaveLength(0);
+  } finally {
+    await server.close();
+  }
 });
 
 it("删除中途失败时保留原明细且不写入墓碑", async () => {
   const payload = createBatch();
   expect((await postTelemetry(payload)).status).toBe(204);
-  await env.DB.prepare(
-    `CREATE TRIGGER step_three_abort_timing
+  await pool.query(`CREATE TRIGGER step_three_abort_timing
     BEFORE DELETE ON timing_days
-    FOR EACH ROW EXECUTE FUNCTION synthetic_failure()`,
-  ).run();
+    FOR EACH ROW EXECUTE FUNCTION synthetic_failure()`);
   try {
     expect((await erase(payload.install_id)).status).toBe(500);
     expect(await detailCounts(payload.install_id)).toEqual([1, 1, 1, 1]);
-    const tombstone = await env.DB.prepare(
+    const tombstone = await pool.query(
       "SELECT 1 FROM erased_installs WHERE install_id = $1",
-    )
-      .bind(payload.install_id)
-      .first();
-    expect(tombstone).toBeNull();
+      [payload.install_id],
+    );
+    expect(tombstone.rows).toHaveLength(0);
   } finally {
-    await env.DB.prepare(
-      "DROP TRIGGER step_three_abort_timing ON timing_days",
-    ).run();
+    await pool.query("DROP TRIGGER step_three_abort_timing ON timing_days");
   }
   expect((await erase(payload.install_id)).status).toBe(204);
   expect(await detailCounts(payload.install_id)).toEqual([0, 0, 0, 0]);
@@ -508,23 +491,21 @@ it("删除中途失败时保留原明细且不写入墓碑", async () => {
 it("没有绑定账号时保留设备活跃，缺失维度写入空字符串", async () => {
   const payload = createBatch();
   expect((await postTelemetry(payload)).status).toBe(204);
-  const device = await env.DB.prepare(
+  const device = await pool.query(
     "SELECT user_key, cohort_type, cohort_year, surface_mask FROM active_days WHERE install_id = $1",
-  )
-    .bind(payload.install_id)
-    .first();
-  expect(device).toEqual({
+    [payload.install_id],
+  );
+  expect(device.rows[0]).toEqual({
     user_key: "",
     cohort_type: "",
     cohort_year: "",
     surface_mask: 1,
   });
-  const failure = await env.DB.prepare(
+  const failure = await pool.query(
     "SELECT source, retryable FROM error_days WHERE install_id = $1",
-  )
-    .bind(payload.install_id)
-    .first();
-  expect(failure).toEqual({ source: "", retryable: 0 });
+    [payload.install_id],
+  );
+  expect(failure.rows[0]).toEqual({ source: "", retryable: 0 });
 });
 
 it("校园日期在北京时间午夜切换", () => {
@@ -557,18 +538,15 @@ it("诊断样本与计数分开保存并随安装删除", async () => {
   Object.assign(payload.days[0].errors[0], { diagnostic });
   expect((await postTelemetry(payload)).status).toBe(204);
   expect((await postTelemetry(payload)).status).toBe(204);
-  const row = await env.DB.prepare(
+  const row = await pool.query<{ diagnostic: typeof diagnostic }>(
     "SELECT diagnostic FROM error_samples WHERE install_id = $1",
-  )
-    .bind(payload.install_id)
-    .first<{ diagnostic: typeof diagnostic }>();
-  expect(row?.diagnostic).toEqual(diagnostic);
+    [payload.install_id],
+  );
+  expect(row.rows[0]?.diagnostic).toEqual(diagnostic);
   expect((await erase(payload.install_id)).status).toBe(204);
-  expect(
-    await env.DB.prepare(
-      "SELECT diagnostic FROM error_samples WHERE install_id = $1",
-    )
-      .bind(payload.install_id)
-      .first(),
-  ).toBeNull();
+  const deleted = await pool.query(
+    "SELECT diagnostic FROM error_samples WHERE install_id = $1",
+    [payload.install_id],
+  );
+  expect(deleted.rows).toHaveLength(0);
 });

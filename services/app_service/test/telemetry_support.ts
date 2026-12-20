@@ -1,30 +1,35 @@
-import { env, exports, migrate } from "./runtime";
 import { APP_SERVICE_SCHEMA_VERSION } from "../src/schema";
+import { getServerUrl, migrate } from "./runtime";
+
 export { migrate };
-export function uploadRequest(payload: unknown) {
-  return new Request("https://app-service.invalid/v1/telemetry", {
+
+export async function postTelemetry(
+  payload: unknown,
+  headers?: HeadersInit,
+  baseUrl?: string,
+): Promise<Response> {
+  const url = baseUrl ?? (await getServerUrl());
+  return fetch(`${url}/v1/telemetry`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: headers ?? { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
 }
 
-export function postTelemetry(payload: unknown) {
-  return exports.default.fetch(uploadRequest(payload));
-}
-
-export function erase(installId: string) {
-  return exports.default.fetch(
-    "https://app-service.invalid/v1/telemetry/erase",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        schema: APP_SERVICE_SCHEMA_VERSION,
-        install_id: installId,
-      }),
-    },
-  );
+export async function erase(
+  installId: string,
+  headers?: HeadersInit,
+  baseUrl?: string,
+): Promise<Response> {
+  const url = baseUrl ?? (await getServerUrl());
+  return fetch(`${url}/v1/telemetry/erase`, {
+    method: "POST",
+    headers: headers ?? { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      schema: APP_SERVICE_SCHEMA_VERSION,
+      install_id: installId,
+    }),
+  });
 }
 
 export function relativeDay(offset: number) {
