@@ -8,8 +8,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
 use ubaa_tools::backend::ReadQuery;
-pub(super) fn register(registry: &mut ToolRegistry) {
-    registry.register(Read);
+pub(super) fn register(registry: &mut ToolRegistry, academic: super::Academic) {
+    registry.register(Read(academic));
     registry.register(Write);
 }
 #[derive(Deserialize)]
@@ -37,7 +37,7 @@ const SCOPES: &[&str] = &[
     "evaluations",
     "course_materials",
 ];
-struct Read;
+struct Read(super::Academic);
 impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
@@ -49,6 +49,12 @@ impl ToolHandler for Read {
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let query: AcademicFilter = parse(&args)?;
         let scope = query.scope.as_str();
+        if self.0 == super::Academic::Graduate && scope.starts_with("boya_") {
+            return Err(ToolError::new(
+                crate::agent::protocol::ErrorCode::Unsupported,
+                "研究生账号没有博雅课程",
+            ));
+        }
         if !SCOPES.contains(&scope)
             || query.term.as_ref().is_some_and(|term| {
                 term.trim().is_empty() || scope != "grades" || query.all_terms == Some(true)

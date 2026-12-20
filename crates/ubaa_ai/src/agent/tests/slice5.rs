@@ -123,7 +123,9 @@ fn host(need: AgentNeed, log: &Mutex<Vec<Value>>) -> AgentReply {
                     }
                     .into(),
                 ),
-                InteractiveRequest::Venue { .. } | InteractiveRequest::HangzhouCancel(_) => {
+                InteractiveRequest::Question { .. }
+                | InteractiveRequest::Venue { .. }
+                | InteractiveRequest::HangzhouCancel(_) => {
                     panic!()
                 }
             }))

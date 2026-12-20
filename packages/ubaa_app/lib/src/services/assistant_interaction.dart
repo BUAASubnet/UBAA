@@ -30,13 +30,32 @@ extension _Interaction on _AssistantChat {
           approved: await accepted.future,
         );
       case BridgeAgentNeedKind.interactiveInput:
+        final input = need.input;
+        if (input == null) return UiHost.cancelled;
+        if (input.kind == BridgeInteractiveKind.question) {
+          final answer = Completer<String?>();
+          tools.onTask(
+            AiTaskQuestion(
+              question: input.question!,
+              options: input.options,
+              allowCustom: input.allowCustom,
+              respond: (value) {
+                if (current && !answer.isCompleted) answer.complete(value);
+              },
+            ),
+          );
+          return BridgeAgentReply(
+            kind: UiHost.kind,
+            answer: await answer.future,
+          );
+        }
         if (tools.readOnly) return UiHost.cancelled;
         final business = owner.service.business;
         final ui = interaction ??= tools.onBusiness?.call();
         final store = owner.service.resources;
         if (business == null || store == null || ui == null)
           return UiHost.cancelled;
-        return UiHost(business, store, ui, valid).collect(need.input!);
+        return UiHost(business, store, ui, valid).collect(input);
       case BridgeAgentNeedKind.appAction:
         return appActions.runAppAction(
           need.app!,

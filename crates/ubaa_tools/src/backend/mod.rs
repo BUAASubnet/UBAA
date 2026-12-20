@@ -27,14 +27,16 @@ use ubaa_core::facade::{
     UbaaError,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReadError {
+    Business(String),
     AuthRequired,
     Stale,
     Unavailable,
 }
 impl From<UbaaError> for ReadError {
     fn from(error: UbaaError) -> Self {
+        use ubaa_core::facade::ErrorCode;
         if error.is_client_closed()
             || error.is_shared_account_conflict()
             || error.is_session_conflict()
@@ -42,6 +44,11 @@ impl From<UbaaError> for ReadError {
             Self::Stale
         } else if error.permits_primary_reauth() || error.is_captcha_required() {
             Self::AuthRequired
+        } else if matches!(
+            error.code,
+            ErrorCode::BusinessUnavailable | ErrorCode::BusinessRejected
+        ) {
+            Self::Business(error.message)
         } else {
             Self::Unavailable
         }
@@ -155,7 +162,7 @@ impl CampusClient {
         if self.online {
             match fetch.await {
                 Ok(data) => return Ok((data, false)),
-                Err(ReadError::Unavailable) => {}
+                Err(ReadError::Unavailable | ReadError::Business(_)) if cached.is_some() => {}
                 Err(error) => return Err(error),
             }
         }

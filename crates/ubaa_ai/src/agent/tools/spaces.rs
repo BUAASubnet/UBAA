@@ -17,9 +17,9 @@ use std::num::NonZeroU32;
 use ubaa_tools::backend::{BookingChange, BookingInput, CampusWrite, ReadQuery};
 use ubaa_tools::snapshot::campus_matches;
 
-pub(super) struct Spaces;
+pub(super) struct Spaces(pub super::Campus);
 pub(super) struct Booking;
-pub(super) struct Book(pub bool);
+pub(super) struct Book;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Filter {
@@ -43,6 +43,8 @@ struct Target {
 }
 #[derive(Deserialize)]
 struct List {
+    #[serde(default)]
+    summaries: Vec<ubaa_tools::backend::SeatAreaSummary>,
     items: Vec<Space>,
     rooms: Option<Vec<Room>>,
     #[serde(default)]
@@ -140,6 +142,21 @@ impl Filter {
         let (start, end) = free_slots::times(&row.start, &row.end)?;
         let minutes = (end - start).num_minutes();
         let name = format!("{} {} {}", row.campus, row.building, row.title).to_lowercase();
+        let time_matches = if self.scope == "library_seats" {
+            ubaa_tools::snapshot::seat_slot_overlaps(
+                row.start.as_str(),
+                row.end.as_str(),
+                self.start_time.as_ref().map(ClockTime::as_str),
+                self.end_time.as_ref().map(ClockTime::as_str),
+            )
+        } else {
+            self.start_time
+                .as_ref()
+                .is_none_or(|time| time.as_str() <= &row.start.as_str()[11..16])
+                && self.end_time.as_ref().is_none_or(|time| {
+                    format!("{}:00", time.as_str()).as_str() >= &row.end.as_str()[11..]
+                })
+        };
         Ok(start.date() == end.date()
             && minutes > 0
             && !row.id.is_empty()
@@ -147,13 +164,7 @@ impl Filter {
                 .date
                 .as_ref()
                 .is_none_or(|day| day.as_str() == &row.start.as_str()[..10])
-            && self
-                .start_time
-                .as_ref()
-                .is_none_or(|time| time.as_str() <= &row.start.as_str()[11..16])
-            && self.end_time.as_ref().is_none_or(|time| {
-                format!("{}:00", time.as_str()).as_str() >= &row.end.as_str()[11..]
-            })
+            && time_matches
             && self
                 .campus
                 .as_deref()
@@ -224,6 +235,12 @@ impl ToolHandler for Spaces {
                 "hangzhou" => "杭州",
                 _ => name,
             });
+        } else {
+            match self.0 {
+                super::Campus::Beijing => args["campus"] = json!("北京"),
+                super::Campus::Hangzhou => args["campus"] = json!("杭州"),
+                super::Campus::Unknown => {}
+            }
         }
         if query
             .start_time
@@ -272,7 +289,27 @@ impl ToolHandler for Spaces {
                     rows.push(row.listed(kind));
                 }
             }
-            page(rows, query.page, query.limit, list.missing_sources)
+            let mut projection = page(rows, query.page, query.limit, list.missing_sources)?;
+            list.summaries.retain(|summary| {
+                query
+                    .campus
+                    .as_deref()
+                    .is_none_or(|campus| campus_matches(campus, &summary.campus))
+            });
+            if !list.summaries.is_empty() {
+                let view = &mut projection.model_view;
+                let summaries = json!(list.summaries);
+                if !crate::agent::protocol::safe(&summaries) {
+                    return Err(ToolError::unavailable());
+                }
+                view.data.as_mut().ok_or_else(ToolError::unavailable)?["summaries"] = summaries;
+                if let Some(info) = &mut view.coverage
+                    && info.state == super::CoverageState::Empty
+                {
+                    info.state = super::CoverageState::Complete;
+                }
+            }
+            Ok(projection)
         })
     }
 }
@@ -323,7 +360,7 @@ impl DetailResolver for Booking {
 impl Book {
     async fn conflicts(&self, ctx: &TurnContext, row: &Space) -> Result<Vec<String>, ToolError> {
         let day = &row.start.as_str()[..10];
-        let list = schedule::timeline(ctx, &schedule::occupied(self.0), day, day).await?;
+        let list = schedule::timeline(ctx, &schedule::occupied(), day, day).await?;
         let mut conflicts = free_slots::conflicts(&list, free_slots::times(&row.start, &row.end)?);
         if list.stale || !list.missing_sources.is_empty() {
             conflicts.push("部分日程未能更新，冲突检查可能不完整".into());

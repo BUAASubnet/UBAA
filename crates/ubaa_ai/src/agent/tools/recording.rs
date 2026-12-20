@@ -226,7 +226,8 @@ impl Evidence {
         let excerpt: String = text.chars().take(240).collect();
         self.partial |= excerpt.len() < text.len();
         self.rows.push(HistoryRow {
-            title: format!("{kind} · {excerpt}").chars().take(96).collect(),
+            title: kind.into(),
+            subtitle: Some(excerpt.chars().take(96).collect()),
             recording: seconds.map(|seconds| RecordingPoint {
                 kcid: self.kcid.clone(),
                 course_id: recording.course_id.clone(),

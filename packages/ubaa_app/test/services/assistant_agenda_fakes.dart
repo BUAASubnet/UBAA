@@ -24,6 +24,16 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
     return response.future;
   }
 
+  final interaction = Completer<BridgeAgentReply>();
+  @override
+  Future<bool> replyInteraction({
+    required BridgeAgentTicket ticket,
+    required BridgeAgentReply reply,
+  }) async {
+    interaction.complete(reply);
+    return true;
+  }
+
   final prompts = <String>[];
   BridgeAgentTurnInput? lastInput;
   final started = Completer<void>();

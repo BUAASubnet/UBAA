@@ -23,6 +23,8 @@ AiHistoryCard _citation(ClassroomFixture fixture) => (
       date: null,
       start: null,
       end: null,
+      subtitle: null,
+      badge: null,
       notArranged: false,
       remaining: null,
       available: null,

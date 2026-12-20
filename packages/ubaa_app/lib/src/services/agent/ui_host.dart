@@ -19,6 +19,8 @@ final class UiHost {
   Future<BridgeAgentReply> collect(BridgeInteractiveRequest request) async {
     if (!await valid()) return cancelled;
     switch (request.kind) {
+      case BridgeInteractiveKind.question:
+        throw StateError('澄清问题应由对话处理');
       case BridgeInteractiveKind.scan:
         return _scan();
       case BridgeInteractiveKind.exercise:

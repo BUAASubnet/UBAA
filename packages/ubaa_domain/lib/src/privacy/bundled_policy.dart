@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 25,
+  version: 26,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -286,8 +286,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '个人记忆默认关闭。 在“设置 → 模型服务 → 个人记忆”可启用并管理偏好、目标和学习经历，无须配置模型。类别、主题和正文按账号在本机加密保存。开关、记录编号和更新时间不加密。在普通对话中保存或删除记忆前，应用会展示内容，请您确认。',
-      bold: <(int, int)>[(0, 9)],
+          '普通对话默认开启个人记忆，已有设置保持不变。 您可随时在“设置 → 模型服务 → 个人记忆”中关闭或清空记忆，无须配置模型。临时对话不读写个人记忆。类别、主题和正文按账号使用 AES-256-GCM 在本机加密保存。开关、记录编号和更新时间不加密。在普通对话中保存或删除记忆前，应用会展示内容，请您确认。',
+      bold: <(int, int)>[(0, 22)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -494,5 +494,5 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '文档网站无需学校账号，不提供校园登录表单。访问网站时，托管与网络服务商可能按其服务规则处理访问日志；这与应用中的学校登录和业务数据处理分别发生。',
     ),
   ],
-  changes: <String>['模型连接测试新增图片识别检查，使用固定的合成图片，不读取您的图片。'],
+  changes: <String>['普通对话首次使用个人记忆时默认开启，已有开关设置保持不变。'],
 );

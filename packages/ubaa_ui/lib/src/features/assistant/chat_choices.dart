@@ -4,6 +4,33 @@ extension _InlineChoices on ChatTaskPanel {
   Widget _question(AiChatTurn turn, AiTaskEvent step) {
     void answer(VoidCallback reply) => onAnswer(step, reply);
     switch (step) {
+      case AiTaskQuestion():
+        return _inlineCard(step.question, [
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final option in step.options)
+                OutlinedButton(
+                  onPressed: () => answer(() => step.respond(option)),
+                  child: Text(option),
+                ),
+              TextButton(
+                onPressed: () => answer(() => step.respond(null)),
+                child: const Text('跳过'),
+              ),
+            ],
+          ),
+          if (step.allowCustom)
+            TextField(
+              key: ObjectKey(step),
+              decoration: const InputDecoration(hintText: '自填答案，按回车发送'),
+              textInputAction: TextInputAction.send,
+              onSubmitted: (value) {
+                if (value.trim().isNotEmpty)
+                  answer(() => step.respond(value.trim()));
+              },
+            ),
+        ]);
       case AiTaskApproval():
         return _inlineCard('请确认${step.operation}', [
           SelectionArea(child: Text(step.target)),

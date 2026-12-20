@@ -1,6 +1,6 @@
 use super::{
     CampusClient, ReadError, ReadResult, route,
-    space_types::{RoomAvailability, Space, SpaceQuery, SpaceScope, Spaces},
+    space_types::{RoomAvailability, SeatAreaSummary, Space, SpaceQuery, SpaceScope, Spaces},
 };
 use crate::snapshot::OrderEvidence;
 use ubaa_core::facade::ActionEligibility;
@@ -24,31 +24,114 @@ fn label(first: &str, second: &str) -> String {
         .join(" · ")
 }
 fn campus(name: &str) -> String {
-    ["杭州", "学院路", "沙河"]
+    ["杭州", "沙河", "学院路", "主馆", "总馆", "旧馆", "新馆"]
         .into_iter()
         .find(|part| name.contains(part))
-        .unwrap_or("北京")
+        .map_or("北京", |name| match name {
+            "杭州" | "沙河" => name,
+            _ => "学院路",
+        })
         .into()
 }
+struct SeatArea<'area> {
+    site: &'area str,
+    id: &'area str,
+    campus: &'area str,
+    building: &'area str,
+    mode: ubaa_core::facade::ConnectionMode,
+}
 impl Spaces {
-    fn merge(&mut self, name: &str, result: ReadResult<Vec<Space>>) -> ReadResult<()> {
+    fn summarize(
+        &mut self,
+        library: &ubaa_core::facade::LibBookLibrary,
+        campus: &str,
+        filter: &str,
+    ) {
+        let summary = |storey, free_num, total_num| SeatAreaSummary {
+            library: library.name.clone(),
+            campus: campus.to_owned(),
+            storey,
+            free_num,
+            total_num,
+        };
+        if library.name.contains(filter) {
+            self.summaries
+                .push(summary(None, library.free_num, library.total_num));
+        }
+        for floor in &library.storeys {
+            if label(&library.name, &floor.name).contains(filter) {
+                self.summaries.push(summary(
+                    Some(floor.name.clone()),
+                    floor.free_num,
+                    floor.total_num,
+                ));
+            }
+        }
+    }
+
+    fn source<Value>(
+        &mut self,
+        name: &str,
+        targeted: bool,
+        result: ReadResult<Value>,
+    ) -> ReadResult<Option<Value>> {
         match result {
-            Ok(rows) => self.items.extend(rows),
-            Err(ReadError::Unavailable) => self.missing_sources.push(name.into()),
-            Err(error) => return Err(error),
+            Ok(data) => Ok(Some(data)),
+            Err(error @ (ReadError::Unavailable | ReadError::Business(_))) if !targeted => {
+                let missing = if let ReadError::Business(reason) = error {
+                    label(name, &reason)
+                } else {
+                    name.to_owned()
+                };
+                if !self.missing_sources.contains(&missing) {
+                    self.missing_sources.push(missing);
+                }
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+    fn merge(&mut self, name: &str, result: ReadResult<Vec<Space>>) -> ReadResult<()> {
+        if let Some(rows) = self.source(name, false, result)? {
+            self.items.extend(rows);
         }
         Ok(())
     }
+}
+#[test]
+fn branches_and_unavailable_areas_are_independent() {
+    assert_eq!(campus("沙河新馆"), "沙河");
+    assert_eq!(campus("杭州主馆"), "杭州");
+    assert_eq!(campus("总馆"), "学院路");
+    assert_eq!(campus("图书馆"), "北京");
+    let mut result = Spaces::default();
+    let reason = ReadError::from(ubaa_core::facade::UbaaError::business_unavailable(
+        "当前无法预约",
+    ));
+    assert_eq!(result.source::<()>("三层", false, Err(reason)), Ok(None));
+    assert_eq!(result.missing_sources, ["三层 · 当前无法预约"]);
+    assert_eq!(result.source("四层", false, Ok(4)), Ok(Some(4)));
+    for error in [ReadError::Stale, ReadError::AuthRequired] {
+        assert_eq!(
+            result.source::<()>("五层", false, Err(error.clone())),
+            Err(error)
+        );
+    }
+    assert_eq!(
+        result.source::<()>("目标", true, Err(ReadError::Unavailable)),
+        Err(ReadError::Unavailable)
+    );
 }
 impl CampusClient {
     pub(super) async fn spaces(&self, query: SpaceQuery) -> ReadResult<Spaces> {
         let mut output = Spaces::default();
         let day = query.date.as_deref().unwrap_or_default();
         let wanted = |name: &str| {
-            query
-                .campuses
-                .as_ref()
-                .is_none_or(|names| names.iter().any(|item| item == name))
+            query.campuses.as_ref().is_none_or(|names| {
+                names
+                    .iter()
+                    .any(|item| crate::snapshot::campus_matches(item, name))
+            })
         };
         match query.scope {
             SpaceScope::FreeClassrooms => {
@@ -77,7 +160,9 @@ impl CampusClient {
                                 }
                             }
                         }
-                        Err(ReadError::Unavailable) => output.missing_sources.push(name.into()),
+                        Err(ReadError::Unavailable | ReadError::Business(_)) => {
+                            output.missing_sources.push(name.into());
+                        }
                         Err(error) => return Err(error),
                     }
                 }
@@ -88,12 +173,14 @@ impl CampusClient {
                     if (provider == "hangzhou" && wanted("杭州"))
                         || (provider == "beijing" && (wanted("沙河") || wanted("学院路")))
                     {
-                        output.merge(provider, self.venues(provider, day, &query, None).await)?;
+                        let result = self.venues(provider, day, &query, None, &mut output).await;
+                        output.merge(provider, result)?;
                     }
                 }
             }
             SpaceScope::LibrarySeats => {
-                output.merge("library_seats", self.seats(day, &query, None).await)?;
+                let result = self.seats(day, &query, None, &mut output).await;
+                output.merge("library_seats", result)?;
             }
             SpaceScope::MyBookings => {
                 for provider in ["beijing", "hangzhou", "seat"] {
@@ -118,6 +205,7 @@ impl CampusClient {
             start_time: None,
             end_time: None,
         };
+        let mut output = Spaces::default();
         let mut items = if booking {
             if target.provider == "beijing" {
                 let result = self
@@ -137,9 +225,9 @@ impl CampusClient {
                 self.orders(&target.provider).await?
             }
         } else if target.provider == "seat" {
-            self.seats(day, &query, Some(&target)).await?
+            self.seats(day, &query, Some(&target), &mut output).await?
         } else {
-            self.venues(&target.provider, day, &query, Some(&target))
+            self.venues(&target.provider, day, &query, Some(&target), &mut output)
                 .await?
         };
         items.retain(|item| {
@@ -262,6 +350,7 @@ impl CampusClient {
         day: &str,
         query: &SpaceQuery,
         target: Option<&Space>,
+        output: &mut Spaces,
     ) -> ReadResult<Vec<Space>> {
         let hz = provider == "hangzhou";
         let mut rows = vec![];
@@ -276,7 +365,7 @@ impl CampusClient {
                 && query.campuses.as_ref().is_some_and(|names| {
                     !names
                         .iter()
-                        .any(|name| site.campus_name.trim_end_matches("校区") == name)
+                        .any(|name| crate::snapshot::campus_matches(name, &site.campus_name))
                 })
                 || target.is_some_and(|row| row.site.as_ref() != Some(&id))
                 || !site
@@ -286,15 +375,23 @@ impl CampusClient {
                 continue;
             }
             let result = if hz {
-                self.client.hangzhou_cgyy_day_info(site.id, day).await?
+                self.client.hangzhou_cgyy_day_info(site.id, day).await
             } else {
-                self.client.cgyy_day_info(site.id, day).await?
+                self.client.cgyy_day_info(site.id, day).await
+            };
+            let Some(result) = output.source(
+                &label(&site.venue_name, &site.site_name),
+                target.is_some(),
+                result.map_err(Into::into),
+            )?
+            else {
+                continue;
             };
             let data = result.data;
-            if result.resolution.mode != sites.resolution.mode
-                || data.venue_site_id != site.id
-                || data.reservation_date != day
-            {
+            if result.resolution.mode != sites.resolution.mode {
+                return Err(ReadError::Stale);
+            }
+            if data.venue_site_id != site.id || data.reservation_date != day {
                 return Err(ReadError::Unavailable);
             }
             if hz && data.reservation_total_num.unwrap_or(1) > 1 {
@@ -347,109 +444,173 @@ impl CampusClient {
         day: &str,
         query: &SpaceQuery,
         target: Option<&Space>,
+        output: &mut Spaces,
     ) -> ReadResult<Vec<Space>> {
         let libraries = self.client.libbook_libraries(day).await?;
         let mode = libraries.resolution.mode;
         let mut rows = vec![];
+        let targeted = target.is_some();
+        let sample = !targeted && query.building.is_none();
+        let filter = query.building.as_deref().unwrap_or_default();
         for library in libraries.data {
             let campus = campus(&library.name);
             if target.is_some_and(|row| row.site.as_ref() != Some(&library.id))
-                || query
-                    .campuses
-                    .as_ref()
-                    .is_some_and(|names| !names.contains(&campus))
+                || query.campuses.as_ref().is_some_and(|names| {
+                    !names
+                        .iter()
+                        .any(|name| crate::snapshot::campus_matches(name, &campus))
+                })
             {
                 continue;
             }
-            let floors = storeys(library.storeys.iter().map(|floor| floor.id.as_str()));
+            if !targeted {
+                output.summarize(&library, &campus, filter);
+                if library.total_num > 0 && library.free_num <= 0 {
+                    continue;
+                }
+            }
+            let floors = library
+                .storeys
+                .iter()
+                .map(Some)
+                .chain(library.storeys.is_empty().then_some(None));
             for floor in floors {
-                let areas = self.client.libbook_areas(&library.id, floor, day).await?;
+                if sample && rows.len() >= 24 {
+                    break;
+                }
+                if !targeted
+                    && floor.is_some_and(|floor| floor.total_num > 0 && floor.free_num <= 0)
+                {
+                    continue;
+                }
+                let location = label(&library.name, floor.map_or("", |floor| &floor.name));
+                let areas = self
+                    .client
+                    .libbook_areas(&library.id, floor.map(|floor| floor.id.as_str()), day)
+                    .await;
+                let Some(areas) = output.source(&location, targeted, areas.map_err(Into::into))?
+                else {
+                    continue;
+                };
                 if areas.resolution.mode != mode {
                     return Err(ReadError::Stale);
                 }
                 for area in areas.data {
+                    if sample && rows.len() >= 24 {
+                        break;
+                    }
+                    if !targeted && area.total_num > 0 && area.free_num <= 0 {
+                        continue;
+                    }
                     if target.is_some_and(|row| row.area.as_ref() != Some(&area.id))
                         || !area.premises_id.is_empty() && area.premises_id != library.id
                     {
                         continue;
                     }
                     let building = label(
-                        &library.name,
+                        &location,
                         if area.area_name.is_empty() {
                             &area.name
                         } else {
                             &area.area_name
                         },
                     );
-                    if !building.contains(query.building.as_deref().unwrap_or_default()) {
+                    if !building.contains(filter) {
                         continue;
                     }
-                    let result = self.client.libbook_area_detail(&area.id).await?;
-                    if result.resolution.mode != mode {
-                        return Err(ReadError::Stale);
-                    }
-                    let Some(schedule) = result
-                        .data
-                        .schedule
-                        .and_then(|schedule| schedule.days.into_iter().find(|row| row.day == day))
-                    else {
-                        continue;
+                    let area = SeatArea {
+                        site: &library.id,
+                        id: &area.id,
+                        campus: &campus,
+                        building: &building,
+                        mode,
                     };
-                    for slot in schedule.time_slots {
-                        if target.is_some_and(|row| row.segment.as_ref() != Some(&slot.id))
-                            || query
-                                .start_time
-                                .as_ref()
-                                .is_some_and(|start| slot.start < *start)
-                            || query
-                                .end_time
-                                .as_ref()
-                                .is_some_and(|end| slot.end.as_str().get(..5) > Some(end.as_str()))
-                        {
-                            continue;
-                        }
-                        let seats = self
-                            .client
-                            .libbook_seats(&area.id, day, &slot.start, &slot.end)
-                            .await?;
-                        if seats.resolution.mode != mode {
-                            return Err(ReadError::Stale);
-                        }
-                        for seat in seats.data {
-                            if seat.reserve_eligibility != ActionEligibility::Allowed
-                                || seat.reserve_target.as_ref() != Some(&seat.id)
-                            {
-                                continue;
-                            }
-                            rows.push(Space {
-                                provider: "seat".into(),
-                                id: seat.id,
-                                site: Some(library.id.clone()),
-                                area: Some(area.id.clone()),
-                                segment: Some(slot.id.clone()),
-                                page: None,
-                                title: seat.no,
-                                building: building.clone(),
-                                campus: campus.clone(),
-                                start: stamp(day, &slot.start).ok_or(ReadError::Unavailable)?,
-                                end: stamp(day, &slot.end).ok_or(ReadError::Unavailable)?,
-                                route: route(mode),
-                                eligible: true,
-                                status: "可预约".into(),
-                            });
-                        }
-                    }
+                    self.area_seats(day, query, target, area, output, &mut rows)
+                        .await?;
                 }
             }
         }
         Ok(rows)
     }
-}
 
-fn storeys<'name>(names: impl Iterator<Item = &'name str>) -> Vec<Option<&'name str>> {
-    let mut floors: Vec<_> = names.map(Some).collect();
-    if floors.is_empty() {
-        floors.push(None);
+    async fn area_seats(
+        &self,
+        day: &str,
+        query: &SpaceQuery,
+        target: Option<&Space>,
+        area: SeatArea<'_>,
+        output: &mut Spaces,
+        rows: &mut Vec<Space>,
+    ) -> ReadResult<()> {
+        let targeted = target.is_some();
+        let area_limit = if !targeted && query.building.is_none() {
+            (rows.len() + 4).min(24)
+        } else {
+            usize::MAX
+        };
+        let result = self.client.libbook_area_schedule(area.id).await;
+        let Some(result) = output.source(area.building, targeted, result.map_err(Into::into))?
+        else {
+            return Ok(());
+        };
+        if result.resolution.mode != area.mode {
+            return Err(ReadError::Stale);
+        }
+        let Some(schedule) = result.data.days.into_iter().find(|row| row.day == day) else {
+            return Ok(());
+        };
+        for slot in schedule.time_slots {
+            if rows.len() >= area_limit {
+                break;
+            }
+            if target.is_some_and(|row| row.segment.as_ref() != Some(&slot.id))
+                || !crate::snapshot::seat_slot_overlaps(
+                    &slot.start,
+                    &slot.end,
+                    query.start_time.as_deref(),
+                    query.end_time.as_deref(),
+                )
+            {
+                continue;
+            }
+            let seats = self
+                .client
+                .libbook_seats(area.id, day, &slot.start, &slot.end)
+                .await;
+            let Some(seats) = output.source(area.building, targeted, seats.map_err(Into::into))?
+            else {
+                continue;
+            };
+            if seats.resolution.mode != area.mode {
+                return Err(ReadError::Stale);
+            }
+            for seat in seats.data {
+                if rows.len() >= area_limit {
+                    break;
+                }
+                if seat.reserve_eligibility != ActionEligibility::Allowed
+                    || seat.reserve_target.as_ref() != Some(&seat.id)
+                {
+                    continue;
+                }
+                rows.push(Space {
+                    provider: "seat".into(),
+                    id: seat.id,
+                    site: Some(area.site.to_owned()),
+                    area: Some(area.id.to_owned()),
+                    segment: Some(slot.id.clone()),
+                    page: None,
+                    title: seat.no,
+                    building: area.building.to_owned(),
+                    campus: area.campus.to_owned(),
+                    start: stamp(day, &slot.start).ok_or(ReadError::Unavailable)?,
+                    end: stamp(day, &slot.end).ok_or(ReadError::Unavailable)?,
+                    route: route(area.mode),
+                    eligible: true,
+                    status: "可预约".into(),
+                });
+            }
+        }
+        Ok(())
     }
-    floors
 }

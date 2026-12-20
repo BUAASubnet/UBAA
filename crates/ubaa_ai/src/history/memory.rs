@@ -59,7 +59,7 @@ impl PersonalMemories {
     pub fn account_alias(&self) -> Result<String, AiError> {
         self.history.account_alias()
     }
-    /// 从账号已有的业务缓存密钥派生记忆专用密钥。首次使用时在同一事务中建表并默认关闭。
+    /// 从账号已有的业务缓存密钥派生记忆专用密钥。首次使用时在同一事务中建表并默认开启。
     ///
     /// # Errors
     /// 密钥错误、记忆表不完整或数据库不可用时返回 `AiError::History`，不重建已有数据。
@@ -89,7 +89,7 @@ impl PersonalMemories {
                     );",
                 )?;
                 tx.execute(
-                    "INSERT INTO memory_settings VALUES(1,0,?1)",
+                    "INSERT INTO memory_settings VALUES(1,1,?1)",
                     [cipher.seal(KEY_CHECK, b"")?],
                 )?;
             }
@@ -110,7 +110,7 @@ impl PersonalMemories {
         })
     }
 
-    /// 当前账号是否允许保存和检索个人记忆，默认关闭。
+    /// 当前账号是否允许保存和检索个人记忆，默认开启。
     ///
     /// # Errors
     /// 无法读取账号设置。

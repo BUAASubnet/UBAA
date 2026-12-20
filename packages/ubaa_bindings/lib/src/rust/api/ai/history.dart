@@ -11,7 +11,7 @@ import '../shared_account.dart';
 import 'agent/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `stored_read`, `task`, `time`
+// These functions are ignored because they are not marked as `pub`: `local_time`, `stored_read`, `task`, `time`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentHistoryTurn>>
@@ -258,6 +258,8 @@ class BridgeAiSummary {
 enum BridgeHistoryCoverage { complete, partial, stale, failed, unsupported }
 
 class BridgeHistoryRow {
+  final String? subtitle;
+  final String? badge;
   final BridgeRecordingPoint? recording;
   final String title;
   final String? date;
@@ -268,6 +270,8 @@ class BridgeHistoryRow {
   final bool? available;
 
   const BridgeHistoryRow({
+    this.subtitle,
+    this.badge,
     this.recording,
     required this.title,
     this.date,
@@ -283,6 +287,8 @@ class BridgeHistoryRow {
 
   @override
   int get hashCode =>
+      subtitle.hashCode ^
+      badge.hashCode ^
       recording.hashCode ^
       title.hashCode ^
       date.hashCode ^
@@ -297,6 +303,8 @@ class BridgeHistoryRow {
       identical(this, other) ||
       other is BridgeHistoryRow &&
           runtimeType == other.runtimeType &&
+          subtitle == other.subtitle &&
+          badge == other.badge &&
           recording == other.recording &&
           title == other.title &&
           date == other.date &&

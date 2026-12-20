@@ -79,6 +79,8 @@ pub fn writes(session: &AgentSession, handler: impl Fn(Value) -> bool + Send + S
 
 pub fn binding(generation: u64) -> AgentBinding {
     AgentBinding {
+        campus: crate::agent::tools::Campus::Unknown,
+        academic: crate::agent::tools::Academic::Unknown,
         account_id: "甲".into(),
         auth_generation: generation,
         recipient_id: "模型甲".into(),

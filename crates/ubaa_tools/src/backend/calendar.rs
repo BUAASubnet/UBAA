@@ -112,7 +112,39 @@ impl CampusClient {
         }
         Ok(())
     }
-    async fn refresh_orders(&self) -> ReadResult<()> {
+    async fn hangzhou_bookings(&self, input: &TimelineQuery) -> ReadResult<Vec<TimelineRow>> {
+        if !self.online {
+            return Err(ReadError::Unavailable);
+        }
+        let start = format!("{}T00:00:00", input.start_date);
+        let end = input.end_date.to_string();
+        let now = Utc::now()
+            .with_timezone(&chrono_tz::Asia::Shanghai)
+            .format("%FT%T")
+            .to_string();
+        let mut rows = Vec::new();
+        for (order, evidence) in self.order_evidence("hangzhou").await? {
+            if evidence.outcome(false, false) == crate::snapshot::OrderResult::Rejected
+                || order.end <= now
+                || order.end <= start
+                || order.start.get(..10) > Some(end.as_str())
+            {
+                continue;
+            }
+            rows.push(TimelineRow {
+                source: "bookings".into(),
+                id: Some(order.id),
+                title: order.title,
+                location: Some(order.building),
+                start: Some(order.start),
+                end: Some(order.end),
+                status: "scheduled".into(),
+                ..Default::default()
+            });
+        }
+        Ok(rows)
+    }
+    async fn refresh_beijing_orders(&self) -> ReadResult<()> {
         let first = self.client.cgyy_orders(0, 20).await?;
         for number in 1..first.data.total_pages {
             self.cached(
@@ -146,7 +178,7 @@ impl CampusClient {
                 .await
                 .map(|_| ())
                 .map_err(ReadError::from),
-            Feature::Cgyy => self.refresh_orders().await,
+            Feature::Cgyy => self.refresh_beijing_orders().await,
             Feature::Schedule | Feature::Exam => Ok(()),
             Feature::Portal
             | Feature::Network
@@ -167,8 +199,9 @@ impl CampusClient {
     }
     pub(super) async fn timeline(&self, input: TimelineQuery) -> ReadResult<Timeline> {
         let agenda = self.agenda.as_ref().ok_or(ReadError::Unavailable)?;
+        let hangzhou = matches!(self.campus.as_str(), "杭州" | "hangzhou");
         let wanted = |name: &str| {
-            (name != "bookings" || self.campus == "北京")
+            (name != "bookings" || matches!(self.campus.as_str(), "北京" | "beijing"))
                 && input.sources.iter().any(|item| item == name)
         };
         let features: Vec<_> = SOURCES
@@ -179,7 +212,7 @@ impl CampusClient {
         let term = if wanted("courses") || wanted("exams") {
             match self.term().await {
                 Ok(term) => term,
-                Err(ReadError::Unavailable) => String::new(),
+                Err(ReadError::Unavailable | ReadError::Business(_)) => String::new(),
                 Err(error) => return Err(error),
             }
         } else {
@@ -223,6 +256,16 @@ impl CampusClient {
             })
         };
         let mut output = Timeline::default();
+        if hangzhou && input.sources.iter().any(|name| name == "bookings") && !query.include_hidden
+        {
+            match self.hangzhou_bookings(&input).await {
+                Ok(items) => output.items.extend(items),
+                Err(ReadError::Unavailable | ReadError::Business(_)) => {
+                    output.missing_sources.push("bookings".into());
+                }
+                Err(error) => return Err(error),
+            }
+        }
         for (name, feature) in SOURCES {
             if !wanted(name) || covered(&data, feature) {
                 continue;

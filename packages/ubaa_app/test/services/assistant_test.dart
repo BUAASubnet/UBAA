@@ -265,6 +265,55 @@ void main() {
     expect(history.lastPage.savedPrompt, '读图\n[附 1 张图片]');
   });
 
+  for (final answer in ['沙河', null]) {
+    test('澄清问题通过原票据回复：$answer', () async {
+      final output = service
+          .chat(
+            '找教室',
+            conversationId: '对话',
+            expectedProfile: selected,
+            tools: testChatTools((event) {
+              if (event is AiTaskQuestion) {
+                expect(event.question, '哪个校区？');
+                expect(event.options, ['学院路', '沙河']);
+                expect(event.allowCustom, isTrue);
+                event.respond(answer);
+              }
+            }),
+          )
+          .toList();
+      await turn.started.future;
+      expect(configSent.memoryEnabled, isTrue);
+      turn.replies.add(
+        BridgeAgentEvent(
+          turnId: BigInt.one,
+          kind: BridgeAgentEventKind.need,
+          need: BridgeAgentNeed(
+            ticket: BridgeAgentTicket(
+              turnId: BigInt.one,
+              ticketId: BigInt.two,
+              authGeneration: configSent.authGeneration,
+            ),
+            kind: BridgeAgentNeedKind.interactiveInput,
+            confirmations: const [],
+            input: const BridgeInteractiveRequest(
+              kind: BridgeInteractiveKind.question,
+              question: '哪个校区？',
+              options: ['学院路', '沙河'],
+              allowCustom: true,
+              conflicts: [],
+            ),
+          ),
+        ),
+      );
+      final reply = await turn.interaction.future;
+      expect(reply.kind, BridgeAgentReplyKind.interactiveInput);
+      expect(reply.answer, answer);
+      turn.finish('完成');
+      await turn.replies.close();
+      expect(await output, ['完成']);
+    });
+  }
   for (final (temporary, enabled) in [
     (true, true),
     (false, false),
@@ -322,7 +371,7 @@ void main() {
     await service.clearConversations();
     expect(memoryKey, isNull);
     final snapshot = await service.memories.read();
-    expect(snapshot.enabled, isFalse);
+    expect(snapshot.enabled, isTrue);
     expect(snapshot.items.single.kind, AiMemoryKind.preference);
     expect(snapshot.items.single.text, '尽量简短');
     expect(memoryKey!, everyElement(0));

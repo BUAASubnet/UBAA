@@ -173,7 +173,7 @@ impl CampusClient {
     async fn courses(&self, page: &mut AcademicPage) -> ReadResult<()> {
         let term = match self.term().await {
             Ok(term) => Some(term),
-            Err(ReadError::Unavailable) => None,
+            Err(ReadError::Unavailable | ReadError::Business(_)) => None,
             Err(error) => return Err(error),
         };
         let mut courses = Vec::new();
@@ -216,7 +216,9 @@ impl CampusClient {
                         }
                     }
                 }
-                Err(ReadError::Unavailable) if !courses.is_empty() => page.partial = true,
+                Err(ReadError::Unavailable | ReadError::Business(_)) if !courses.is_empty() => {
+                    page.partial = true;
+                }
                 Err(error) => return Err(error),
             }
         } else if courses.is_empty() {

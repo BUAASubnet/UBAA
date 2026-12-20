@@ -82,6 +82,12 @@ impl ToolRegistry {
     }
 
     pub(crate) async fn batch(&self, ctx: &TurnContext, calls: Vec<ToolCall>) -> Vec<ToolOutput> {
+        if calls.len() > 1 && calls.iter().any(|call| call.name == "ask_user") {
+            return vec![
+                ToolError::new(ErrorCode::InvalidArgs, "请单独调用 ask_user").into();
+                calls.len()
+            ];
+        }
         let plans: Vec<_> = calls
             .into_iter()
             .map(|call| {
@@ -236,6 +242,7 @@ impl TurnContext {
         let facts = result.map_err(|error| match error {
             ReadError::AuthRequired => ToolError::new(ErrorCode::AuthRequired, "请重新登录"),
             ReadError::Stale => ToolError::stale(),
+            ReadError::Business(message) => ToolError::new(ErrorCode::Unavailable, &message),
             ReadError::Unavailable => ToolError::unavailable(),
         })?;
         Ok(facts)

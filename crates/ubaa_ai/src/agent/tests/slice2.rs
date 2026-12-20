@@ -46,7 +46,7 @@ async fn hangzhou_slots() {
         let ReadQuery::Timeline(query) = query else {
             panic!()
         };
-        assert_eq!(query.sources, ["courses", "exams", "agenda"]);
+        assert_eq!(query.sources, ["courses", "exams", "agenda", "bookings"]);
         CampusFacts::Timeline(from_value(timeline()).unwrap())
     });
     let turn = automatic(&session, |_| panic!());

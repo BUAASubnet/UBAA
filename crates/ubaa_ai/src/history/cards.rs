@@ -58,6 +58,10 @@ pub enum HistoryCoverage {
 pub struct HistoryRow {
     pub recording: Option<RecordingPoint>,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
     pub date: Option<NaiveDate>,
     pub start: Option<NaiveDateTime>,
     pub end: Option<NaiveDateTime>,
@@ -151,6 +155,8 @@ impl HistoryCard {
             .take(20)
             .map(|row| HistoryRow {
                 title: label(&row.title),
+                subtitle: row.subtitle.as_deref().map(label),
+                badge: row.badge.as_deref().map(label),
                 recording: row.recording.filter(|point| {
                     view.kind == HistoryCardKind::Recording
                         && !point.kcid.trim().is_empty()
@@ -162,7 +168,7 @@ impl HistoryCard {
                                 && id.bytes().all(|byte| byte.is_ascii_digit())
                         })
                 }),
-                ..HistoryRow::default()
+                ..row
             })
             .collect();
         Self(StoredCard {

@@ -20,7 +20,8 @@ fn writes_require_an_enabled_account_and_consent_for_each_change() {
     let memory = memories(&root, ALIAS);
     let other = memories(&root, ALIAS);
     let kind = MemoryKind::Preference;
-    assert!(!memory.memory_enabled().unwrap());
+    assert!(memory.memory_enabled().unwrap());
+    memory.set_memory_enabled(false).unwrap();
     assert!(
         memory
             .add_memory(kind, "回复", "使用中文", REQUEST)
@@ -139,8 +140,7 @@ async fn encrypted_account_memory_is_separate_from_rig_history_and_requests() {
     let id = memory
         .add_memory(kind, "独立主题", "已完成编译实验", CONFIRMED)
         .unwrap();
-    assert!(!other.memory_enabled().unwrap());
-    other.set_memory_enabled(true).unwrap();
+    assert!(other.memory_enabled().unwrap());
     assert!(other.list_memories().unwrap().is_empty());
     assert!(
         other
@@ -250,7 +250,7 @@ async fn wrong_key_never_reinitializes_empty_or_populated_memory_and_history_sta
         .await
         .unwrap();
     let memory = PersonalMemories::open(&history, KEY).unwrap();
-    assert!(!memory.memory_enabled().unwrap());
+    assert!(memory.memory_enabled().unwrap());
     assert!(matches!(
         PersonalMemories::open(&history, [9; 32]),
         Err(AiError::History)

@@ -25,7 +25,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 
 ## 校园能力和执行条件
 
-[工具注册入口](../../crates/ubaa_ai/src/agent/tools/mod.rs) 按校区和宿主能力装配，完整目录共 18 个工具。首期不接入 iHome。
+[工具注册入口](../../crates/ubaa_ai/src/agent/tools/mod.rs) 按校区、学段和宿主能力装配，完整目录共 19 个工具。研究生账号不注册阳光打卡，博雅查询会提示学段不适用。首期不接入 iHome。
 
 | 工具 | 用途 |
 |---|---|
@@ -33,6 +33,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 | `find_free_slots` | 按校区读取适用的占用来源，计算空档和时段冲突 |
 | `get_academic_info` | 查课程、成绩、学分、博雅、评教和课程资料 |
 | `get_library_loans` | 查在借图书、应还日和续借条件 |
+| `ask_user` | 关键条件缺失时单独询问，提供一至三个选项，可允许自填或跳过。不能替代写入确认 |
 | `get_spaces` | 查空教室、京杭场馆、图书馆座位和已有预约 |
 | `get_campus_info` | 查个人概况、校园卡、网络、未读邮件数、打卡进度、财务、体测、校园指南和应用状态 |
 | `list_files` | 列出云盘、云打印和教学文件 |
@@ -93,7 +94,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 ## 对话和个人记忆
 
 - **历史**：普通问答和办理状态按账号明文保存在本机 SQLite。同账号可切换已授权服务直接续聊。保存时核对账号与修订号，更新关联服务。切换服务重建会话，不复用 `RefStore` 或挂起票据。临时对话离开即清除。
-- **个人记忆**：按账号独立开关，默认关闭，使用按账号派生的密钥和 AES-256-GCM 加密。仅当普通对话已开启记忆时，宿主传入 `memoryEnabled: true`。Rust 按 `memory_enabled` 注册 `recall_memory` 和 `manage_memory`。关闭记忆或使用临时对话时，两项工具都不注册。
+- **个人记忆**：普通对话默认开启，已有账号保留原设置。记忆内容使用按账号派生的密钥和 AES-256-GCM 在本机加密。对话中保存或删除记忆需要逐次确认。用户可随时在“个人记忆”中关闭或清空，临时对话不读写记忆。仅当普通对话已开启记忆时，宿主传入 `memoryEnabled: true`。Rust 按 `memory_enabled` 注册 `recall_memory` 和 `manage_memory`。关闭记忆或使用临时对话时，两项工具都不注册。
 
 ## 首页建议
 

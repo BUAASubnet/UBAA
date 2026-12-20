@@ -2,8 +2,8 @@ use super::{
     super::{BridgeAiError, BridgeSharedAccount},
     convert, interaction,
     types::{
-        BridgeAgentConfig, BridgeAgentEvent, BridgeAgentHistory, BridgeAgentLimits,
-        BridgeAgentReply, BridgeAgentTicket,
+        BridgeAgentAcademic, BridgeAgentConfig, BridgeAgentEvent, BridgeAgentHistory,
+        BridgeAgentLimits, BridgeAgentReply, BridgeAgentTicket,
     },
 };
 use super::{
@@ -31,7 +31,7 @@ use ubaa_ai::{
             AgentBinding, AgentEvent, AgentHistory, AgentLimits, AgentSession, HistoryExchange,
             ToolRegistry,
         },
-        tools::{AppCapabilities, Campus, register_with_host},
+        tools::{Academic, AppCapabilities, Campus, register_scoped},
     },
 };
 
@@ -40,6 +40,7 @@ pub struct BridgeAgentSession {
     challenges: std::sync::Mutex<crate::hangzhou_challenge::ChallengeStore>,
     capabilities: AppCapabilities,
     campus: Campus,
+    academic: Academic,
     pub(super) inner: AgentSession,
     recipient: String,
     session_id: String,
@@ -127,7 +128,19 @@ impl BridgeAgentSession {
         ])
         .to_string();
         let session_id = config.session_id;
+        let campus = match config.campus {
+            super::types::BridgeAgentCampus::Beijing => Campus::Beijing,
+            super::types::BridgeAgentCampus::Hangzhou => Campus::Hangzhou,
+            super::types::BridgeAgentCampus::Unknown => Campus::Unknown,
+        };
+        let academic = match config.academic.unwrap_or(BridgeAgentAcademic::Unknown) {
+            BridgeAgentAcademic::Unknown => Academic::Unknown,
+            BridgeAgentAcademic::Undergraduate => Academic::Undergraduate,
+            BridgeAgentAcademic::Graduate => Academic::Graduate,
+        };
         let mut binding = AgentBinding {
+            campus,
+            academic,
             backend: None,
             writes: None,
             memories: None,
@@ -136,11 +149,6 @@ impl BridgeAgentSession {
             recipient_id: recipient.clone(),
             session_id: session_id.clone(),
             guard: Some(scope.guard.clone()),
-        };
-        let campus = match config.campus {
-            super::types::BridgeAgentCampus::Beijing => Campus::Beijing,
-            super::types::BridgeAgentCampus::Hangzhou => Campus::Hangzhou,
-            super::types::BridgeAgentCampus::Unknown => Campus::Unknown,
         };
         attach(&mut binding, campus, config.memory_enabled)?;
         let history = history.map_or_else(
@@ -185,6 +193,7 @@ impl BridgeAgentSession {
                 memory_enabled: config.memory_enabled,
             },
             campus,
+            academic,
             inner: AgentSession::with_history(assistant, binding, history)?,
             recipient,
             session_id,
@@ -242,6 +251,8 @@ impl BridgeAgentSession {
         access: BridgeAgentAccess,
     ) -> bool {
         let mut binding = AgentBinding {
+            campus: self.campus,
+            academic: self.academic,
             account_id: access.account_id,
             auth_generation: access.auth_generation,
             recipient_id: self.recipient.clone(),
@@ -305,7 +316,7 @@ impl BridgeAgentSession {
             return;
         }
         let mut registry = ToolRegistry::default();
-        register_with_host(&mut registry, self.campus, self.capabilities);
+        register_scoped(&mut registry, self.campus, self.academic, self.capabilities);
         let _ = turn.run(&registry).await;
     }
 }

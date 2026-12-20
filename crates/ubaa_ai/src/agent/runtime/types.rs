@@ -17,6 +17,8 @@ pub enum ExecutionMode {
 
 #[derive(Clone)]
 pub struct AgentBinding {
+    pub campus: crate::agent::tools::Campus,
+    pub academic: crate::agent::tools::Academic,
     pub account_id: String,
     pub auth_generation: u64,
     pub recipient_id: String,
@@ -63,6 +65,11 @@ pub struct InteractionTicket {
 }
 
 pub enum InteractiveRequest {
+    Question {
+        question: String,
+        options: Vec<String>,
+        allow_custom: bool,
+    },
     Venue {
         space: Box<ubaa_tools::backend::Space>,
         conflicts: Vec<String>,
@@ -72,6 +79,7 @@ pub enum InteractiveRequest {
     Scan,
 }
 pub enum InteractiveInput {
+    Answer(String),
     Booking(Box<ubaa_tools::backend::BookingInput>),
     Exercise(std::sync::Arc<ubaa_tools::backend::ExerciseInput>),
     Scan(std::sync::Arc<ubaa_tools::backend::ScanInput>),

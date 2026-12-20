@@ -46,6 +46,8 @@ AiHistoryCard _card(AiHistoryCardKind kind) => (
       date: '2026-12-21',
       start: null,
       end: null,
+      subtitle: null,
+      badge: null,
       notArranged: false,
       remaining: null,
       available: null,

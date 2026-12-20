@@ -6,7 +6,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v158）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 158`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 158`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。桌面 GUI 通过 `BridgeDesktopAccounts` 解析目录、对账并读写账号、凭据、缓存密钥和助手设置。阻塞操作在 Rust 工作线程执行，材料锁内核对代次和待替换的助手原值。移动端和 OHOS 使用 `MobileAccountStateStore` 和 `BridgeSharedAccount.memory`。同一授权的副本共享撤销状态，不依赖文件锁。`account-state.v1` 记录归属、恢复许可、版本和待完成操作，旧索引只用于首次继承。SQLite 文件名和加密格式不变。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v159）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 159`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 159`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。桌面 GUI 通过 `BridgeDesktopAccounts` 解析目录、对账并读写账号、凭据、缓存密钥和助手设置。阻塞操作在 Rust 工作线程执行，材料锁内核对代次和待替换的助手原值。移动端和 OHOS 使用 `MobileAccountStateStore` 和 `BridgeSharedAccount.memory`。同一授权的副本共享撤销状态，不依赖文件锁。`account-state.v1` 记录归属、恢复许可、版本和待完成操作，旧索引只用于首次继承。SQLite 文件名和加密格式不变。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。图形宿主在绑定共享账号前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
@@ -40,7 +40,9 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 校园助手
 
-### Agent v3（v158）
+### Agent v3（v159）
+
+`BridgeAgentConfig` 传入校区 `campus` 和学段 `academic`。`interactiveInput` 的 `question` 请求包含问题、1 至 3 个选项和 `allowCustom`。宿主用 `answer` 回复，跳过时传空值。澄清回答不能代替写入确认。`BridgeHistoryRow` 的 `subtitle` 和 `badge` 分别保存补充说明和状态，日期、时段与剩余次数独立保存。
 
 `BridgeAgentSession.open` 和 `openSaved` 绑定共享账号、客户端、日程和个人记忆。`startTurn(input, limits)` 接受 `BridgeAgentTurnInput`。仅 `userMessage` 接受 `images` 字节数组，限 JPEG、PNG，每轮至多 4 张，单张至多 4 MiB，合计至多 10 MiB，`importNotice` 把通知作为不可信资料，`commitDraft` 按草稿和勾选项引用直接办理。草稿提交不请求模型，历史保存可见摘要、零次请求和逐项回执。
 
@@ -127,7 +129,7 @@ v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当�
 
 v151 的 `BridgeAiMemory` 只包含记录 ID、类别、主题、正文和更新时间。类别为偏好、目标或学习经历。
 
-`snapshot()` 供本机管理页读取开关和记录，普通对话据此决定是否启用记忆工具。`setEnabled` 控制保存和检索，默认关闭。`save` 仅用于用户主动保存，来源为 `ExplicitRequest`，传入 ID 时更新原记录。关闭后仍可查看、`delete` 或 `clear`。清空记忆保留开关和对话。清空对话不清除个人记忆。
+`snapshot()` 供本机管理页读取开关和记录，普通对话据此决定是否启用记忆工具。`setEnabled` 控制保存和检索，首次建库时默认开启，保留既有设置。`save` 仅用于用户主动保存，来源为 `ExplicitRequest`，传入 ID 时更新原记录。关闭后仍可查看、`delete` 或 `clear`。清空记忆保留开关和对话。清空对话不清除个人记忆。
 
 普通对话可以检索多条匹配记录。保存、修改和删除前在本机展示具体记录并确认。临时对话不注册记忆工具。
 

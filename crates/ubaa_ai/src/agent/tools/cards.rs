@@ -29,7 +29,8 @@ fn read_cards_do_not_modify_model_data_or_copy_refs() {
             panic!()
         };
         assert_eq!(card.kind, kind);
-        assert_eq!(card.rows[0].title, "数学 · 应还2026-12-12");
+        assert_eq!(card.rows[0].title, "数学");
+        assert_eq!(card.rows[0].date.unwrap().to_string(), "2026-12-12");
     }
 }
 
@@ -44,6 +45,22 @@ impl ToolProjection {
             return;
         };
         let mut groups: Vec<(Kind, Vec<HistoryRow>)> = Vec::new();
+        if name == "get_spaces"
+            && args["scope"] == "library_seats"
+            && let Some(summaries) = self
+                .model_view
+                .data
+                .as_ref()
+                .and_then(|data| data["summaries"].as_array())
+        {
+            let mut rows = Vec::new();
+            for row in summaries.iter().filter_map(summary_row) {
+                if !rows.contains(&row) {
+                    rows.push(row);
+                }
+            }
+            groups.push((Kind::Seats, rows));
+        }
         for item in items {
             let kind = match name {
                 "get_schedule" => match item["source"].as_str() {
@@ -68,13 +85,8 @@ impl ToolProjection {
                 },
                 _ => return,
             };
-            let title = description(kind, item);
-            if title.is_empty() {
+            let Some(row) = structured_row(kind, item) else {
                 continue;
-            }
-            let row = HistoryRow {
-                title,
-                ..HistoryRow::default()
             };
             if let Some((_, rows)) = groups.iter_mut().find(|entry| entry.0 == kind) {
                 rows.push(row);
@@ -111,62 +123,130 @@ impl ToolProjection {
     }
 }
 
-fn description(kind: Kind, item: &Value) -> String {
-    let mut fields = Vec::new();
-    for (key, label) in [
-        ("title", ""),
-        ("name", ""),
-        ("course", ""),
-        ("category", ""),
-        ("term", ""),
-        ("teacher", ""),
-        ("start", ""),
-        ("end", "至"),
-        ("due", "截止"),
-        ("due_date", "应还"),
-        ("remaining_renewals", "可续借次数"),
-        ("location", ""),
-        ("building", ""),
-        ("campus", ""),
-        ("score", "成绩"),
-        ("credits", "学分"),
-        ("credit", "学分"),
-        ("total_credits", "总学分"),
-        ("gpa", "绩点"),
-        ("completed", "已完成"),
-        ("required", "要求"),
-    ] {
-        let value = &item[key];
-        if let Some(text) = value.as_str().filter(|text| !text.is_empty()) {
-            fields.push(format!("{label}{text}"));
-        } else if value.is_number() {
-            fields.push(format!("{label}{value}"));
-        }
-    }
-    for (key, yes, no) in [
-        ("evaluated", "已评教", "未评教"),
-        ("overdue", "已逾期", "未逾期"),
-    ] {
-        if let Some(value) = item[key].as_bool() {
-            fields.push(if value { yes } else { no }.into());
-        }
-    }
-    if let Some(status) = item["status"].as_str().filter(|status| !status.is_empty()) {
-        fields.push(
-            match status {
-                "pending" => "待完成",
-                "submitted" => "已提交",
-                "scheduled" => "已安排",
-                "completed" => "已完成",
-                "hidden" => "已隐藏",
-                "unknown" => "状态未知",
-                other => other,
+fn summary_row(item: &Value) -> Option<HistoryRow> {
+    let library = item["library"].as_str()?;
+    let free = item["free_num"].as_i64()?;
+    let total = item["total_num"].as_i64()?;
+    let title = match item["storey"].as_str().filter(|name| !name.is_empty()) {
+        Some(name) => format!("{library} · {name}"),
+        None => library.to_owned(),
+    };
+    Some(HistoryRow {
+        title,
+        subtitle: Some(format!("剩余 {free} / {total} 座")),
+        badge: Some(
+            if free > 0 {
+                "有座"
+            } else if total > 0 {
+                "已满"
+            } else {
+                "余量未知"
             }
             .into(),
-        );
+        ),
+        available: (total > 0 || free > 0).then_some(free > 0),
+        ..HistoryRow::default()
+    })
+}
+
+fn structured_row(kind: Kind, item: &Value) -> Option<HistoryRow> {
+    let title = ["title", "name", "course", "category", "term"]
+        .into_iter()
+        .find_map(|key| {
+            item[key]
+                .as_str()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+        })
+        .or_else(|| (kind == Kind::Grades).then_some("成绩统计"))?;
+    let mut fields = Vec::new();
+    for (key, label) in [
+        ("building", ""),
+        ("campus", ""),
+        ("location", ""),
+        ("course", ""),
+        ("teacher", ""),
+        ("category", ""),
+        ("term", ""),
+        ("score", "成绩 "),
+        ("credits", "学分 "),
+        ("credit", "学分 "),
+        ("total_credits", "总学分 "),
+        ("gpa", "绩点 "),
+        ("completed", "已完成 "),
+        ("required", "要求 "),
+    ] {
+        let value = match &item[key] {
+            Value::String(text) if !text.trim().is_empty() => text.trim().to_owned(),
+            Value::Number(number) => number.to_string(),
+            _ => continue,
+        };
+        let field = format!("{label}{value}");
+        if field != title && !fields.contains(&field) {
+            fields.push(field);
+        }
     }
-    if matches!(kind, Kind::Seats | Kind::Venues) && item["eligible"] == true {
-        fields.push("可预约".into());
-    }
-    fields.join(" · ").chars().take(96).collect()
+    let available = item["available"].as_bool().or_else(|| {
+        if matches!(kind, Kind::Seats | Kind::Venues) {
+            item["eligible"].as_bool()
+        } else {
+            None
+        }
+    });
+    let badge = if let Some(evaluated) = item["evaluated"].as_bool() {
+        Some(if evaluated { "已评教" } else { "未评教" })
+    } else if item["overdue"] == true {
+        Some("已逾期")
+    } else {
+        match item["status"].as_str().map(str::trim) {
+            Some("available") => Some("可选"),
+            Some("enrolled") => Some("已选"),
+            Some("pending") => Some("待完成"),
+            Some("submitted") => Some("已提交"),
+            Some("scheduled") => Some("已安排"),
+            Some("completed") => Some("已完成"),
+            Some("hidden") => Some("已隐藏"),
+            Some("unknown") => Some("状态未知"),
+            Some("") | None => available.map(|free| if free { "可预约" } else { "不可预约" }),
+            other => other,
+        }
+    };
+    let time = |key: &str| item[key].as_str()?.parse::<chrono::NaiveDateTime>().ok();
+    Some(HistoryRow {
+        title: title.into(),
+        subtitle: (!fields.is_empty()).then(|| fields.join(" · ")),
+        badge: badge.map(str::to_owned),
+        start: time("start"),
+        end: time("end").or_else(|| time("due")),
+        date: ["due_date", "date"]
+            .into_iter()
+            .find_map(|key| item[key].as_str()?.parse().ok()),
+        remaining: item["remaining_renewals"]
+            .as_u64()
+            .and_then(|number| number.try_into().ok()),
+        not_arranged: item["not_arranged"] == true,
+        available,
+        ..HistoryRow::default()
+    })
+}
+
+#[test]
+fn seats_show_summaries_before_timed_rows_with_one_badge() {
+    use crate::agent::protocol::ToolOutput;
+    use serde_json::json;
+    let data = json!({"summaries":[{"library":"主馆","storey":"三层","free_num":42,"total_num":120}],
+        "items":[{"title":"01","building":"主馆","status":"可预约","eligible":true,
+        "start":"2026-12-21T07:30:00","end":"2026-12-21T22:30:00"}]});
+    let mut projection = ToolProjection::new(ToolOutput::ok(data)).unwrap();
+    projection.attach_read_cards("get_spaces", &json!({"scope":"library_seats"}));
+    let [UiCard::Read(card)] = projection.ui_cards.as_slice() else {
+        panic!()
+    };
+    assert_eq!(card.rows[0].title, "主馆 · 三层");
+    assert_eq!(card.rows[0].subtitle.as_deref(), Some("剩余 42 / 120 座"));
+    let seat = &card.rows[1];
+    assert_eq!(seat.title, "01");
+    assert_eq!(seat.badge.as_deref(), Some("可预约"));
+    assert_eq!(seat.subtitle.as_deref(), Some("主馆"));
+    assert!(seat.start.unwrap() < seat.end.unwrap());
 }

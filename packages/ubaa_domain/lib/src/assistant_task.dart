@@ -67,6 +67,19 @@ final class AiToolStep extends AiTaskEvent {
   final String? summary, detail;
 }
 
+final class AiTaskQuestion extends AiTaskEvent {
+  const AiTaskQuestion({
+    required this.question,
+    required this.options,
+    required this.allowCustom,
+    required this.respond,
+  });
+  final String question;
+  final List<String> options;
+  final bool allowCustom;
+  final void Function(String? answer) respond;
+}
+
 final class AiTaskApproval extends AiTaskEvent {
   const AiTaskApproval(
     this.operation,
@@ -99,6 +112,8 @@ typedef AiRecordingPoint = ({
 });
 
 typedef AiTaskRow = ({
+  String? subtitle,
+  String? badge,
   AiRecordingPoint? recording,
   String title,
   String? reference,

@@ -89,6 +89,8 @@ async fn check_handles(revoke: bool) {
     let store = AgendaStore::open_shared(&root, account, scope.guard.clone()).unwrap();
     store.activate().unwrap();
     let mut binding = AgentBinding {
+        campus: ubaa_ai::agent::tools::Campus::Unknown,
+        academic: ubaa_ai::agent::tools::Academic::Unknown,
         account_id: account.into(),
         auth_generation: 1,
         recipient_id: "模型".into(),

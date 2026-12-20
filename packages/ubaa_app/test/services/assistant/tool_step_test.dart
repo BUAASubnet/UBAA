@@ -56,7 +56,14 @@ void main() {
       kind: BridgeAiHistoryCardKind.loans,
       fetchedAtMs: 123,
       linked: false,
-      rows: const [BridgeHistoryRow(title: '图书甲', notArranged: false)],
+      rows: const [
+        BridgeHistoryRow(
+          title: '图书甲',
+          subtitle: '主馆',
+          badge: '已逾期',
+          notArranged: false,
+        ),
+      ],
     );
     for (final card in [
       BridgeAgentCard(
@@ -126,7 +133,10 @@ void main() {
     expect(history.lastPage.savedReads.single, read);
     expect(history.lastPage.savedOutcomes.single.target, '图书甲');
     expect(events.whereType<AiReasoningDelta>().single.text, '仅本轮思考');
-    expect(events.whereType<AiReadCard>().single.card.rows.single.title, '图书甲');
+    final row = events.whereType<AiReadCard>().single.card.rows.single;
+    expect(row.title, '图书甲');
+    expect(row.subtitle, '主馆');
+    expect(row.badge, '已逾期');
     expect(events.whereType<AiTextReset>(), hasLength(1));
     final steps = events.whereType<AiToolStep>();
     expect(steps.map((step) => step.state), [

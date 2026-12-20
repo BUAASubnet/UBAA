@@ -19,6 +19,11 @@ pub enum BridgeDataScope {
     SchoolCache,
 }
 
+pub enum BridgeAgentAcademic {
+    Unknown,
+    Undergraduate,
+    Graduate,
+}
 pub enum BridgeAgentCampus {
     Beijing,
     Hangzhou,
@@ -36,6 +41,7 @@ pub struct BridgeAgentConfig {
     pub app_actions: Option<bool>,
     pub memory_enabled: bool,
     pub campus: BridgeAgentCampus,
+    pub academic: Option<BridgeAgentAcademic>,
     pub account_id: String,
     pub auth_generation: u64,
     pub session_id: String,
@@ -162,12 +168,16 @@ pub struct BridgeAgentNeed {
     pub app: Option<super::app::BridgeAppRequest>,
 }
 pub enum BridgeInteractiveKind {
+    Question,
     Venue,
     HangzhouCancel,
     Exercise,
     Scan,
 }
 pub struct BridgeInteractiveRequest {
+    pub question: Option<String>,
+    pub options: Vec<String>,
+    pub allow_custom: bool,
     pub kind: BridgeInteractiveKind,
     pub space: Option<BridgeAgentSpace>,
     pub conflicts: Vec<String>,
@@ -202,6 +212,7 @@ pub enum BridgeAppResult {
     Unknown,
 }
 pub struct BridgeAgentReply {
+    pub answer: Option<String>,
     pub kind: BridgeAgentReplyKind,
     pub approved: Option<bool>,
     pub result: Option<BridgeAppResult>,

@@ -7,6 +7,57 @@ fn tool(name: &str, arguments: Value) -> ToolCall {
         arguments,
     }
 }
+#[tokio::test]
+async fn questions_are_standalone_and_only_forward_safe_answers() {
+    let (session, _) = session([]);
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
+    let turn = automatic(&session, |need| {
+        let AgentNeed::InteractiveInput(InteractiveRequest::Question {
+            question,
+            options,
+            allow_custom,
+        }) = need
+        else {
+            panic!()
+        };
+        assert!(allow_custom);
+        assert_eq!(options, ["沙河", "学院路"]);
+        AgentReply::InteractiveInput(match question.as_str() {
+            "跳过" => None,
+            "敏感" => Some(InteractiveInput::Answer("Cookie: session=private".into())),
+            "校区" => Some(InteractiveInput::Answer(" 沙河 ".into())),
+            _ => panic!(),
+        })
+    });
+    let ask = |question: &str| {
+        tool(
+            "ask_user",
+            json!({"question":question,"options":[" 沙河 ", "学院路"]}),
+        )
+    };
+    let mixed = tools.batch(&turn.ctx, vec![ask("并发"), ask("并发")]).await;
+    assert!(mixed.iter().all(|output| output.status == Status::Error));
+    let invalid = tool(
+        "ask_user",
+        json!({"question":"重复","options":["沙河", " 沙河"]}),
+    );
+    assert_eq!(
+        tools.batch(&turn.ctx, vec![invalid]).await[0].status,
+        Status::Error
+    );
+    assert_eq!(
+        tools.batch(&turn.ctx, vec![ask("跳过")]).await[0].status,
+        Status::Declined
+    );
+    let private = tools.batch(&turn.ctx, vec![ask("敏感")]).await;
+    assert_eq!(private[0].status, Status::Error);
+    assert!(!json!(private).to_string().contains("private"));
+    assert_eq!(
+        json!(tools.batch(&turn.ctx, vec![ask(" 校区 ")]).await)[0]["data"]["answer"],
+        "沙河"
+    );
+}
 fn spaces(campus: &str) -> ToolCall {
     tool(
         "get_spaces",
@@ -77,7 +128,8 @@ fn setup(session: &AgentSession, log: Arc<Mutex<Vec<Value>>>) -> (ToolRegistry, 
         AgentNeed::AppAction(_)
         | AgentNeed::Reauth
         | AgentNeed::InteractiveInput(
-            InteractiveRequest::Exercise
+            InteractiveRequest::Question { .. }
+            | InteractiveRequest::Exercise
             | InteractiveRequest::Scan
             | InteractiveRequest::HangzhouCancel(_),
         ) => panic!(),
@@ -151,16 +203,50 @@ async fn library_seats_filter_by_host_campus_not_library_name() {
         panic!()
     });
     let turn = automatic(&session, |_| panic!());
-    for (campus, building) in [("beijing", "主馆"), ("hangzhou", "杭州馆")] {
+    for (campus, building) in [
+        (None, "主馆"),
+        (Some("beijing"), "主馆"),
+        (Some("hangzhou"), "杭州馆"),
+    ] {
         let call = tool(
             "get_spaces",
-            json!({"scope":"library_seats","date":"2026-12-18","campus":campus}),
+            json!({"scope":"library_seats","date":"2026-12-18","campus":campus,"start_time":"09:15","end_time":"09:45"}),
         );
         let result = json!(tools.batch(&turn.ctx, vec![call]).await);
         let rows = result[0]["data"]["items"].as_array().unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["building"], building);
     }
+}
+#[tokio::test]
+async fn full_libraries_still_have_coverage_and_default_to_account_campus() {
+    let (session, _) = session([]);
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, crate::agent::tools::Campus::Hangzhou);
+    backend(&session, |query| {
+        let ReadQuery::Spaces(query) = query else {
+            panic!()
+        };
+        assert_eq!(query.campuses.unwrap(), ["杭州"]);
+        CampusFacts::Spaces(Spaces {
+            summaries: vec![ubaa_tools::backend::SeatAreaSummary {
+                library: "杭州馆".into(),
+                campus: "杭州".into(),
+                storey: None,
+                free_num: 0,
+                total_num: 100,
+            }],
+            ..Default::default()
+        })
+    });
+    let turn = automatic(&session, |_| panic!());
+    let call = tool(
+        "get_spaces",
+        json!({"scope":"library_seats", "date":"2026-12-21"}),
+    );
+    let result = json!(tools.batch(&turn.ctx, vec![call]).await);
+    assert_eq!(result[0]["coverage"]["state"], "complete");
+    assert_eq!(result[0]["data"]["summaries"][0]["free_num"], 0);
 }
 #[tokio::test]
 async fn independent_rooms_and_reminders() {

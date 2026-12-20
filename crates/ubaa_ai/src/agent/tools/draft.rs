@@ -113,7 +113,7 @@ pub(super) fn requests(call: &Invocation<'_>) -> Result<Vec<Value>, ToolError> {
         .map(|item| json!({"action":"create","all_day":item.all_day,"title":item.title,"start":item.start,"end":item.end}))
         .collect())
 }
-async fn check(ctx: &TurnContext, items: &[Item], beijing: bool) -> Result<List, ToolError> {
+async fn check(ctx: &TurnContext, items: &[Item]) -> Result<List, ToolError> {
     let first = items
         .iter()
         .map(|item| item.start.as_str())
@@ -124,14 +124,11 @@ async fn check(ctx: &TurnContext, items: &[Item], beijing: bool) -> Result<List,
         .map(|item| item.end.as_str())
         .max()
         .ok_or_else(invalid)?;
-    timeline(ctx, &occupied(beijing), &first[..10], &last[..10]).await
+    timeline(ctx, &occupied(), &first[..10], &last[..10]).await
 }
-pub(super) async fn preview(
-    call: &Invocation<'_>,
-    beijing: bool,
-) -> Result<ToolProjection, ToolError> {
+pub(super) async fn preview(call: &Invocation<'_>) -> Result<ToolProjection, ToolError> {
     let rows = resolve(call)?;
-    let list = check(call.context, &rows, beijing).await?;
+    let list = check(call.context, &rows).await?;
     let mut records = vec![];
     let mut items = vec![];
     let mut view = vec![];

@@ -29,6 +29,23 @@ Future<void> _end(WidgetTester tester, ChatTestService service) async {
 }
 
 void main() {
+  testWidgets('澄清卡点选后回复并关闭，不出现办理确认', (tester) async {
+    final service = await _ask(tester, '找个教室');
+    final answers = <String?>[];
+    service.lastTools!.onTask(
+      AiTaskQuestion(
+        question: '哪个校区？',
+        options: const ['学院路', '沙河'],
+        allowCustom: true,
+        respond: answers.add,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('确认办理'), findsNothing);
+    await tapChatText(tester, '沙河');
+    expect(answers, ['沙河']);
+    await _end(tester, service);
+  });
   testWidgets('办理任务同时展示核对清单与学校给出的拒绝原因', (tester) async {
     final service = await _ask(tester, '帮我办理');
     final tools = service.lastTools!;

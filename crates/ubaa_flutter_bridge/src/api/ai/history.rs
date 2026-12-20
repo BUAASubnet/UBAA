@@ -226,6 +226,8 @@ pub enum BridgeHistoryCoverage {
 }
 #[derive(Default)]
 pub struct BridgeHistoryRow {
+    pub subtitle: Option<String>,
+    pub badge: Option<String>,
     pub recording: Option<BridgeRecordingPoint>,
     pub title: String,
     pub date: Option<String>,
@@ -288,6 +290,11 @@ pub struct BridgeAiHistoryCard {
     pub coverage: Option<BridgeHistoryCoverage>,
     pub linked: bool,
 }
+fn local_time(time: &BridgeAgendaTime) -> Option<NaiveDateTime> {
+    chrono::DateTime::parse_from_rfc3339(&time.rfc3339)
+        .ok()
+        .map(|value| value.naive_local())
+}
 fn stored_read(card: BridgeAiHistoryCard) -> HistoryCard {
     use BridgeAiHistoryCardKind as Kind;
     HistoryCard::read(HistoryCardView {
@@ -333,7 +340,14 @@ fn stored_read(card: BridgeAiHistoryCard) -> HistoryCard {
                     sub_id: point.sub_id,
                     seconds: point.seconds,
                 }),
-                ..HistoryRow::default()
+                subtitle: row.subtitle,
+                badge: row.badge,
+                date: row.date.and_then(|value| value.parse().ok()),
+                start: row.start.as_ref().and_then(local_time),
+                end: row.end.as_ref().and_then(local_time),
+                remaining: row.remaining,
+                available: row.available,
+                not_arranged: row.not_arranged,
             })
             .collect(),
     })
@@ -376,6 +390,8 @@ impl From<HistoryCardView> for BridgeAiHistoryCard {
                         seconds: point.seconds,
                     }),
                     title: row.title,
+                    subtitle: row.subtitle,
+                    badge: row.badge,
                     date: row.date.map(|d| d.to_string()),
                     start: row.start.map(time),
                     end: row.end.map(time),

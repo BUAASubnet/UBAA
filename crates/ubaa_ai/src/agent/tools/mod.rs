@@ -1,6 +1,7 @@
 mod academic;
 mod agenda;
 mod app;
+mod ask;
 mod campus;
 mod cards;
 mod detail;
@@ -50,10 +51,18 @@ impl DetailRegistry {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Academic {
+    #[default]
+    Unknown,
+    Undergraduate,
+    Graduate,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Campus {
     Beijing,
     Hangzhou,
+    #[default]
     Unknown,
 }
 
@@ -66,10 +75,21 @@ pub fn register_with_host(
     campus: Campus,
     capabilities: AppCapabilities,
 ) {
+    register_scoped(registry, campus, Academic::Unknown, capabilities);
+}
+pub fn register_scoped(
+    registry: &mut ToolRegistry,
+    campus: Campus,
+    academic: Academic,
+    capabilities: AppCapabilities,
+) {
+    registry.register(ask::AskUser);
     let mut details = DetailRegistry::default();
-    academic::register(registry);
+    academic::register(registry, academic);
     campus::register(registry);
-    exercise::register(registry);
+    if academic != Academic::Graduate {
+        exercise::register(registry);
+    }
     files::register(registry, &mut details);
     app::register(registry, capabilities);
     details.register("assignment", detail::Spoc);
@@ -77,7 +97,7 @@ pub fn register_with_host(
     registry.register(recording::Read);
     registry.register(loans::Loans);
     registry.register(loans::Renew);
-    registry.register(spaces::Spaces);
+    registry.register(spaces::Spaces(campus));
     if capabilities.memory_enabled {
         registry.register(memory::Recall);
         registry.register(memory::Manage);
@@ -88,10 +108,10 @@ pub fn register_with_host(
         Campus::Hangzhou => false,
         Campus::Unknown => return,
     };
-    registry.register(spaces::Book(beijing));
-    registry.register(schedule::Schedule(beijing));
+    registry.register(spaces::Book);
+    registry.register(schedule::Schedule);
     registry.register(free_slots::Slots(beijing));
-    registry.register(agenda::Agenda(beijing));
+    registry.register(agenda::Agenda);
 }
 
 fn invalid() -> ToolError {

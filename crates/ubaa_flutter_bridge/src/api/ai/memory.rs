@@ -175,8 +175,8 @@ mod tests {
     use std::fs;
 
     #[tokio::test]
-    async fn 记忆默认关闭且换号后拒绝访问() {
-        let root = ubaa_test_support::test_temp_dir("bridge_memory_off").unwrap();
+    async fn 记忆默认开启且换号后拒绝访问() {
+        let root = ubaa_test_support::test_temp_dir("bridge_memory_on").unwrap();
         for (name, value) in [
             ("materials.lock", ""),
             ("transaction.v1", "UBAA1:C"),
@@ -190,8 +190,7 @@ mod tests {
         let db = BridgeAiMemories::open(&history, &scope, vec![7; 32])
             .await
             .unwrap();
-        assert!(!db.snapshot().await.unwrap().enabled);
-        db.set_enabled(true).await.unwrap();
+        assert!(db.snapshot().await.unwrap().enabled);
         db.save(
             None,
             BridgeAiMemoryKind::Goal,

@@ -104,6 +104,26 @@ pub fn review_agenda(
 }
 
 #[must_use]
+pub fn seat_slot_overlaps(start: &str, end: &str, from: Option<&str>, until: Option<&str>) -> bool {
+    fn clock(value: &str) -> Option<&str> {
+        value.rsplit(['T', ' ']).next()?.get(..5)
+    }
+    let (Some(start), Some(end)) = (clock(start), clock(end)) else {
+        return false;
+    };
+    from.is_none_or(|time| end > time) && until.is_none_or(|time| start < time)
+}
+
+#[test]
+fn library_windows_exclude_adjacent_slots() {
+    let overlaps =
+        |from, until| seat_slot_overlaps("07:30:00", "22:30:00", Some(from), Some(until));
+    assert!(overlaps("09:00", "11:00"));
+    assert!(!overlaps("07:00", "07:30"));
+    assert!(!overlaps("22:30", "23:00"));
+}
+
+#[must_use]
 pub fn campus_matches(campus: &str, actual: &str) -> bool {
     let actual = actual.trim_end_matches("校区");
     let hangzhou = actual.contains("杭州") || actual.eq_ignore_ascii_case("hangzhou");

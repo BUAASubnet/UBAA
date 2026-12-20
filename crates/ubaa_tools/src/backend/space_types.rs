@@ -44,8 +44,18 @@ pub struct Space {
     pub segment: Option<String>,
     pub page: Option<u32>,
 }
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SeatAreaSummary {
+    pub library: String,
+    pub storey: Option<String>,
+    pub campus: String,
+    pub free_num: i32,
+    pub total_num: i32,
+}
 #[derive(serde::Serialize, Default)]
 pub struct Spaces {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub summaries: Vec<SeatAreaSummary>,
     pub rooms: Option<Vec<RoomAvailability>>,
     pub items: Vec<Space>,
     pub missing_sources: Vec<String>,

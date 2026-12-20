@@ -12,7 +12,7 @@ use ubaa_tools::backend::ReadQuery;
 
 use super::detail::external;
 use chrono::NaiveDateTime;
-pub(super) struct Schedule(pub bool);
+pub(super) struct Schedule;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Query {
@@ -22,12 +22,10 @@ struct Query {
     status: Option<String>,
 }
 
-pub(super) fn occupied(beijing: bool) -> Vec<String> {
-    let mut names = vec!["courses".into(), "exams".into(), "agenda".into()];
-    if beijing {
-        names.push("bookings".into());
-    }
-    names
+pub(super) fn occupied() -> Vec<String> {
+    ["courses", "exams", "agenda", "bookings"]
+        .map(String::from)
+        .into()
 }
 pub(super) fn range(start: &IsoDate, end: &IsoDate) -> String {
     if start == end {
@@ -37,9 +35,9 @@ pub(super) fn range(start: &IsoDate, end: &IsoDate) -> String {
     }
 }
 impl Schedule {
-    fn query(&self, value: &Value) -> Result<Query, ToolError> {
+    fn query(value: &Value) -> Result<Query, ToolError> {
         let mut query: Query = parse(value)?;
-        let mut valid = occupied(self.0);
+        let mut valid = occupied();
         valid.push("assignments".into());
         let sources = query.sources.get_or_insert_with(|| valid.clone());
         if query.start_date.as_str() > query.end_date.as_str()
@@ -205,7 +203,7 @@ impl ToolHandler for Schedule {
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
-        let query = self.query(&args)?;
+        let query = Self::query(&args)?;
         let title = match query.sources.as_deref() {
             Some([source]) if source == "assignments" => "查询作业",
             Some([source]) if source == "courses" => "查询课表",
@@ -219,7 +217,7 @@ impl ToolHandler for Schedule {
     }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
-            let query = self.query(&call.arguments)?;
+            let query = Self::query(&call.arguments)?;
             let mut sources = query.sources.unwrap();
             let assignments = sources.iter().any(|name| name == "assignments");
             sources.retain(|name| name != "assignments");

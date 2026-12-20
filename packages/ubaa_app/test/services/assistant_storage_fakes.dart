@@ -115,7 +115,7 @@ class FakeAiMemories implements BridgeAiMemories {
     savedText = text;
   }
 
-  bool enabled = false;
+  bool enabled = true;
   int clears = 0;
   @override
   Future<void> setEnabled({required bool enabled}) async =>

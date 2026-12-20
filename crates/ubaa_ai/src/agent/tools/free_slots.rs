@@ -178,7 +178,7 @@ impl ToolHandler for Slots {
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
             let query: Query = parse(&call.arguments)?;
-            let sources = occupied(self.0);
+            let sources = occupied();
             let list = schedule::timeline(
                 call.context,
                 &sources,

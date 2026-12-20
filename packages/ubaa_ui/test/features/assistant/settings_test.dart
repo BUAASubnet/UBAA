@@ -211,12 +211,12 @@ Future<void> _fill(WidgetTester tester, String label, String value) async {
 
 void main() {
   _memoryTests();
-  testWidgets('没有模型服务也能管理个人记忆，初次打开默认关闭', (tester) async {
+  testWidgets('没有模型服务也能管理个人记忆，初次打开默认开启', (tester) async {
     final service = _Service();
     await _mount(tester, service);
     await _tap(tester, find.text('个人记忆'));
     expect(find.text('使用个人记忆'), findsOneWidget);
-    expect(find.text('添加记忆'), findsNothing);
+    expect(find.text('添加记忆'), findsOneWidget);
     expect(service.tests, isEmpty);
   });
 

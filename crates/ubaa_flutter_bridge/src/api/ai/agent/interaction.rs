@@ -10,6 +10,20 @@ use ubaa_tools::backend::{BookingInput, ExerciseInput, ScanInput};
 pub(super) fn request(input: InteractiveRequest) -> Option<BridgeInteractiveRequest> {
     use BridgeInteractiveKind as Kind;
     let (kind, space, conflicts) = match input {
+        InteractiveRequest::Question {
+            question,
+            options,
+            allow_custom,
+        } => {
+            return Some(BridgeInteractiveRequest {
+                kind: Kind::Question,
+                question: Some(question),
+                options,
+                allow_custom,
+                space: None,
+                conflicts: vec![],
+            });
+        }
         InteractiveRequest::Venue { space, conflicts } => (Kind::Venue, Some(space), conflicts),
         InteractiveRequest::HangzhouCancel(space) => (Kind::HangzhouCancel, Some(space), vec![]),
         InteractiveRequest::Scan => (Kind::Scan, None, vec![]),
@@ -17,6 +31,9 @@ pub(super) fn request(input: InteractiveRequest) -> Option<BridgeInteractiveRequ
     };
     Some(BridgeInteractiveRequest {
         kind,
+        question: None,
+        options: vec![],
+        allow_custom: false,
         space: serde_json::from_value(serde_json::to_value(space).ok()?).ok()?,
         conflicts,
     })
@@ -50,7 +67,8 @@ pub(super) fn reply(
                 data.qr,
                 data.course_id,
             ) {
-                (None, None, None, None, None, None) => None,
+                (None, None, None, None, None, None) => data.answer.map(InteractiveInput::Answer),
+                _ if data.answer.is_some() => return None,
                 (Some(form), None, None, None, None, None) => {
                     Some(InteractiveInput::Booking(Box::new(BookingInput::Beijing(
                         validation::validate_cgyy_submit(&form).ok()?,

@@ -16,6 +16,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`
 
+enum BridgeAgentAcademic { unknown, undergraduate, graduate }
+
 class BridgeAgentAccess {
   final String accountId;
   final BigInt authGeneration;
@@ -96,6 +98,7 @@ class BridgeAgentConfig {
   final bool? appActions;
   final bool memoryEnabled;
   final BridgeAgentCampus campus;
+  final BridgeAgentAcademic? academic;
   final String accountId;
   final BigInt authGeneration;
   final String sessionId;
@@ -110,6 +113,7 @@ class BridgeAgentConfig {
     this.appActions,
     required this.memoryEnabled,
     required this.campus,
+    this.academic,
     required this.accountId,
     required this.authGeneration,
     required this.sessionId,
@@ -126,6 +130,7 @@ class BridgeAgentConfig {
       appActions.hashCode ^
       memoryEnabled.hashCode ^
       campus.hashCode ^
+      academic.hashCode ^
       accountId.hashCode ^
       authGeneration.hashCode ^
       sessionId.hashCode ^
@@ -144,6 +149,7 @@ class BridgeAgentConfig {
           appActions == other.appActions &&
           memoryEnabled == other.memoryEnabled &&
           campus == other.campus &&
+          academic == other.academic &&
           accountId == other.accountId &&
           authGeneration == other.authGeneration &&
           sessionId == other.sessionId &&
@@ -434,6 +440,7 @@ class BridgeAgentReceiptView {
 }
 
 class BridgeAgentReply {
+  final String? answer;
   final BridgeAgentReplyKind kind;
   final bool? approved;
   final BridgeAppResult? result;
@@ -447,6 +454,7 @@ class BridgeAgentReply {
   final BridgeConnectionMode? route;
 
   const BridgeAgentReply({
+    this.answer,
     required this.kind,
     this.approved,
     this.result,
@@ -462,6 +470,7 @@ class BridgeAgentReply {
 
   @override
   int get hashCode =>
+      answer.hashCode ^
       kind.hashCode ^
       approved.hashCode ^
       result.hashCode ^
@@ -479,6 +488,7 @@ class BridgeAgentReply {
       identical(this, other) ||
       other is BridgeAgentReply &&
           runtimeType == other.runtimeType &&
+          answer == other.answer &&
           kind == other.kind &&
           approved == other.approved &&
           result == other.result &&
@@ -709,27 +719,42 @@ enum BridgeAppResult { prepared, verified, rejected, unknown }
 
 enum BridgeDataScope { agenda, memory, schoolCache }
 
-enum BridgeInteractiveKind { venue, hangzhouCancel, exercise, scan }
+enum BridgeInteractiveKind { question, venue, hangzhouCancel, exercise, scan }
 
 class BridgeInteractiveRequest {
+  final String? question;
+  final List<String> options;
+  final bool allowCustom;
   final BridgeInteractiveKind kind;
   final BridgeAgentSpace? space;
   final List<String> conflicts;
 
   const BridgeInteractiveRequest({
+    this.question,
+    required this.options,
+    required this.allowCustom,
     required this.kind,
     this.space,
     required this.conflicts,
   });
 
   @override
-  int get hashCode => kind.hashCode ^ space.hashCode ^ conflicts.hashCode;
+  int get hashCode =>
+      question.hashCode ^
+      options.hashCode ^
+      allowCustom.hashCode ^
+      kind.hashCode ^
+      space.hashCode ^
+      conflicts.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeInteractiveRequest &&
           runtimeType == other.runtimeType &&
+          question == other.question &&
+          options == other.options &&
+          allowCustom == other.allowCustom &&
           kind == other.kind &&
           space == other.space &&
           conflicts == other.conflicts;

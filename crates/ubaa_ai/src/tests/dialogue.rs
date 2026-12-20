@@ -3,6 +3,8 @@ use std::sync::{Arc, Mutex};
 
 fn binding(ai: &Assistant) -> AgentBinding {
     AgentBinding {
+        campus: crate::agent::tools::Campus::Unknown,
+        academic: crate::agent::tools::Academic::Unknown,
         account_id: "fixture".into(),
         recipient_id: "model".into(),
         session_id: "page".into(),

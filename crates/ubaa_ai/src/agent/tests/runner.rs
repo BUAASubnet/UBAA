@@ -1,6 +1,46 @@
 use super::*;
 
 #[tokio::test]
+async fn graduate_scope_controls_prompt_and_tool_availability() {
+    use crate::agent::tools::{Academic, Campus, register_scoped};
+    let http = SequencedHttpClient::new([response(&[])]);
+    let assistant = Assistant::with_http(
+        "https://example.org/v1",
+        "demo",
+        "fixture-model-credential".into(),
+        http.clone(),
+    )
+    .unwrap();
+    let mut account = binding(1);
+    account.campus = Campus::Hangzhou;
+    account.academic = Academic::Graduate;
+    let mut tools = ToolRegistry::default();
+    register_scoped(
+        &mut tools,
+        account.campus,
+        account.academic,
+        crate::agent::tools::AppCapabilities::default(),
+    );
+    let session = AgentSession::new(assistant, account);
+    let turn = automatic(&session, |_| panic!());
+    let call = ToolCall {
+        name: "get_academic_info".into(),
+        arguments: json!({"scope":"boya_progress"}),
+    };
+    let result = tools.batch(&turn.ctx, vec![call]).await;
+    assert_eq!(
+        result[0].error.as_ref().unwrap().code,
+        ErrorCode::Unsupported
+    );
+    turn.run_message("查询", &tools).await.unwrap();
+    let wire = request(&http, 0);
+    let messages = wire["messages"].to_string();
+    assert!(messages.contains("杭州国际校园") && messages.contains("当前账号学段：研究生"));
+    let catalog = wire["tools"].to_string();
+    assert!(catalog.contains("ask_user") && !catalog.contains("submit_exercise_checkin"));
+}
+
+#[tokio::test]
 async fn image_only_turn_keeps_only_placeholder_in_dialogue() {
     let (session, http) = session([response(&[]), response(&[])]);
     for input in [

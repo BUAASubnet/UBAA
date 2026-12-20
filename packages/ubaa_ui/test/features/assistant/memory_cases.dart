@@ -1,7 +1,7 @@
 part of 'settings_test.dart';
 
 class _Memories implements AiMemoryService {
-  bool enabled = false;
+  bool enabled = true;
   int reads = 0;
   final items = <AiMemory>[];
   Object? error;
@@ -97,6 +97,7 @@ void _memoryTests() {
 
   testWidgets('关闭记忆时撤销不自动启用，离开页面后丢弃旧内容', (tester) async {
     final service = _Service();
+    await service.memories.setEnabled(false);
     await service.memories.save(
       kind: AiMemoryKind.goal,
       topic: '目标',
@@ -137,7 +138,7 @@ void _memoryTests() {
 
   testWidgets('启用前说明外发范围，取消不生效；手动增改后关闭仍可查看和删除', (tester) async {
     final service = _Service();
-    final memory = service.memories;
+    final memory = service.memories..enabled = false;
     await _mount(tester, service);
     expect(memory.reads, 0);
     Future<void> tap(String label) => _tap(tester, find.text(label).last);
@@ -187,6 +188,7 @@ void _memoryTests() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final service = _Service();
+    await service.memories.setEnabled(false);
     await service.memories.save(
       kind: AiMemoryKind.preference,
       topic: '格式',

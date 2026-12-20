@@ -22,12 +22,16 @@ String _agendaDetails(AgendaContent item) => [
 ].join('\n');
 
 String _rowDetails(AiTaskRow row, {bool loan = false}) => [
+  ?row.subtitle,
   if (row.notArranged) '尚未排期',
   if (row.date != null && row.start == null)
     loan ? '应还 ${row.date}' : row.date!,
   if (row.start != null || row.end != null) _timeRange(row.start, row.end),
   if (row.remaining case final n?) '剩余续借 $n 次',
-  if (row.available case final available?) available ? '可预约' : '不可预约',
+  if (row.badge case final badge?)
+    badge
+  else if (row.available case final available?)
+    available ? '可预约' : '不可预约',
   ?row.restriction,
 ].join(' · ');
 

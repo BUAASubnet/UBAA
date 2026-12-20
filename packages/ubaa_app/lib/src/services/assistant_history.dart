@@ -5,6 +5,8 @@ import '../bridge/agenda/models.dart';
 
 AiTaskRow _row(BridgeHistoryRow row) => (
   title: row.title,
+  subtitle: row.subtitle,
+  badge: row.badge,
   recording: switch (row.recording) {
     null => null,
     final point => (

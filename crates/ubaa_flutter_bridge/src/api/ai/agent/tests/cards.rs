@@ -28,14 +28,21 @@ fn live_and_saved_cards_keep_only_display_data_and_business_location() {
         fetched_at_ms: 123,
         rows: vec![
             HistoryRow {
-                title: "字幕 · 求导".into(),
+                title: "求导".into(),
+                subtitle: Some("微积分".into()),
+                badge: Some("已安排".into()),
+                date: Some("2026-12-21".parse().unwrap()),
+                start: Some("2026-12-21T08:00:00".parse().unwrap()),
+                end: Some("2026-12-21T09:35:00".parse().unwrap()),
+                remaining: Some(2),
+                available: Some(true),
+                not_arranged: true,
                 recording: Some(RecordingPoint {
                     kcid: "course".into(),
                     course_id: "100".into(),
                     sub_id: "200".into(),
                     seconds: 42,
                 }),
-                ..Default::default()
             },
             HistoryRow {
                 title: "https://example.invalid/media".into(),
@@ -63,7 +70,16 @@ fn live_and_saved_cards_keep_only_display_data_and_business_location() {
     .unwrap();
     let (_, entries) = db.preview_cards(&id).unwrap();
     let cards = &entries[0].cards;
-    assert_eq!(cards[0].rows[0].title, "字幕 · 求导");
+    let saved = &cards[0].rows[0];
+    assert_eq!(saved.title, "求导");
+    assert_eq!(saved.subtitle.as_deref(), Some("微积分"));
+    assert_eq!(saved.badge.as_deref(), Some("已安排"));
+    assert_eq!(saved.date.unwrap().to_string(), "2026-12-21");
+    assert_eq!(saved.start.unwrap().to_string(), "2026-12-21 08:00:00");
+    assert_eq!(saved.end.unwrap().to_string(), "2026-12-21 09:35:00");
+    assert_eq!(saved.remaining, Some(2));
+    assert_eq!(saved.available, Some(true));
+    assert!(saved.not_arranged);
     assert_eq!(cards[0].rows[0].recording.as_ref().unwrap().seconds, 42);
     assert!(!cards[0].linked);
     assert_eq!(cards[1].rows[0].title, "已核实生效 · 图书甲");

@@ -11,7 +11,7 @@ use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub(super) struct Agenda(pub bool);
+pub(super) struct Agenda;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -250,7 +250,7 @@ impl ToolHandler for Agenda {
         Ok(result)
     }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
-        Box::pin(draft::preview(call, self.0))
+        Box::pin(draft::preview(call))
     }
     fn prepare<'call>(
         &'call self,

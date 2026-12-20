@@ -101,7 +101,9 @@ impl CampusClient {
                         page.partial |= !valid;
                         page.stale |= stale;
                     }
-                    Err(ReadError::Unavailable) if all => page.partial = true,
+                    Err(ReadError::Unavailable | ReadError::Business(_)) if all => {
+                        page.partial = true;
+                    }
                     Err(error) => return Err(error),
                     _ => return Err(ReadError::Unavailable),
                 }

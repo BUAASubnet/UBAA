@@ -15,6 +15,13 @@ import 'assistant_memories.dart';
 
 part 'assistant_interaction.dart';
 
+BridgeAgentAcademic agentAcademic(ResourceStore? store) =>
+    switch (store?.accountScopeSnapshot.academic) {
+      null => BridgeAgentAcademic.unknown,
+      StudentKind.undergraduate => BridgeAgentAcademic.undergraduate,
+      StudentKind.graduate => BridgeAgentAcademic.graduate,
+    };
+
 BridgeAgentCampus agentCampus(ResourceStore? store) =>
     switch (store?.accountScopeSnapshot.effectiveCampus) {
       null => BridgeAgentCampus.unknown,
@@ -342,6 +349,7 @@ final class _AssistantChat {
     profile.protocol,
     binding.generation,
     agentCampus(owner.service.resources),
+    agentAcademic(owner.service.resources),
   );
 
   Future<void> connect() async {
@@ -393,6 +401,7 @@ final class _AssistantChat {
           nonStreaming: saved.probe?.nonStreaming == true,
         ),
         campus: agentCampus(owner.service.resources),
+        academic: agentAcademic(owner.service.resources),
         appActions: tools.hostActions != null,
         memoryEnabled: memoryEnabled,
         offline: offline,

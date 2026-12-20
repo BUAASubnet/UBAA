@@ -100,14 +100,12 @@ impl CampusClient {
         use crate::backend::spaces::stamp;
         let area_id = row.area.as_ref().ok_or(ReadError::Stale)?;
         let day = row.start.get(..10).ok_or(ReadError::Stale)?;
-        let result = self.client.libbook_area_detail(area_id).await?;
+        let result = self.client.libbook_area_schedule(area_id).await?;
         if crate::backend::route(result.resolution.mode) != row.route {
             return Err(ReadError::Stale);
         }
         let slot = result
             .data
-            .schedule
-            .ok_or(ReadError::Stale)?
             .days
             .into_iter()
             .find(|entry| entry.day == day)

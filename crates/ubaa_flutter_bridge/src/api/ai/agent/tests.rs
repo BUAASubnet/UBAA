@@ -120,6 +120,7 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
                 route: None,
                 offline: Some(true),
                 memory_enabled: false,
+                academic: None,
                 campus: BridgeAgentCampus::Beijing,
                 account_id: "甲".into(),
                 session_id: "对话".into(),
@@ -139,6 +140,7 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
 fn empty_reply() -> BridgeAgentReply {
     BridgeAgentReply {
         kind: BridgeAgentReplyKind::Confirm,
+        answer: None,
         approved: None,
         result: None,
         impact: None,
@@ -150,6 +152,29 @@ fn empty_reply() -> BridgeAgentReply {
         course_id: None,
         route: None,
     }
+}
+#[test]
+fn question_round_trip_uses_an_answer_not_approval() {
+    use ubaa_ai::agent::runtime::{AgentReply, InteractiveInput, InteractiveRequest};
+    let input = super::interaction::request(InteractiveRequest::Question {
+        question: "校区？".into(),
+        options: vec!["沙河".into()],
+        allow_custom: true,
+    })
+    .unwrap();
+    assert!(matches!(input.kind, BridgeInteractiveKind::Question));
+    assert_eq!(input.question.as_deref(), Some("校区？"));
+    assert_eq!(input.options, ["沙河"]);
+    assert!(input.allow_custom);
+    let reply = BridgeAgentReply {
+        kind: BridgeAgentReplyKind::InteractiveInput,
+        answer: Some("学院路".into()),
+        ..empty_reply()
+    };
+    let store = crate::hangzhou_challenge::ChallengeStore::new();
+    assert!(
+        matches!(super::interaction::reply(reply, &store), Some(AgentReply::InteractiveInput(Some(InteractiveInput::Answer(text)))) if text == "学院路")
+    );
 }
 fn answer(need: &BridgeAgentNeed) -> BridgeAgentReply {
     assert!(matches!(need.kind, BridgeAgentNeedKind::Confirm));

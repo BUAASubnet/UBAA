@@ -51,6 +51,7 @@ impl TurnContext {
             .map_err(|error| match error {
                 ReadError::Stale => ToolError::stale(),
                 ReadError::AuthRequired => ToolError::new(ErrorCode::AuthRequired, "请重新登录"),
+                ReadError::Business(message) => ToolError::new(ErrorCode::Unavailable, &message),
                 ReadError::Unavailable => ToolError::unavailable(),
             })?;
         if self.binding()?.auth_generation != binding.auth_generation {
