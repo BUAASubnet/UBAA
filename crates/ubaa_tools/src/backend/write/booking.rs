@@ -290,15 +290,6 @@ fn format_booking_target(row: &Space) -> String {
     } else {
         format!("{} · {}", row.building.trim(), row.title.trim())
     };
-    let span = match (
-        row.start.get(..10),
-        row.start.get(11..16),
-        row.end.get(..10),
-        row.end.get(11..16),
-    ) {
-        (Some(d1), Some(t1), Some(d2), Some(t2)) if d1 == d2 => format!("{d1} {t1}–{t2}"),
-        (Some(d1), Some(t1), Some(d2), Some(t2)) => format!("{d1} {t1} 至 {d2} {t2}"),
-        _ => format!("{} 至 {}", row.start, row.end),
-    };
+    let span = crate::snapshot::display_span(&row.start, Some(&row.end), false);
     format!("{place}（{span}）")
 }

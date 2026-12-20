@@ -114,11 +114,27 @@ pub fn register_scoped(
     registry.register(agenda::Agenda);
 }
 
+fn invalid_arg(message: &'static str) -> ToolError {
+    ToolError::new(ErrorCode::InvalidArgs, message)
+}
+fn invalid_detail(message: String) -> ToolError {
+    ToolError {
+        code: ErrorCode::InvalidArgs,
+        message,
+    }
+}
 fn invalid() -> ToolError {
     ToolError::new(ErrorCode::InvalidArgs, "请按工具定义检查参数和时间范围")
 }
 
 type Listed = (Value, Option<super::runtime::RefRecord>);
+#[test]
+fn page_counts_all_matches_before_slicing() {
+    let rows = (0..21).map(|index| (Value::from(index), None)).collect();
+    let output = page(rows, None, None, vec![]).unwrap().model_view;
+    assert_eq!(output.data.unwrap()["total_count"], 21);
+    assert_eq!(output.coverage.unwrap().next_page.unwrap().get(), 2);
+}
 fn page(
     rows: Vec<Listed>,
     number: Option<std::num::NonZeroU32>,
@@ -128,7 +144,8 @@ fn page(
     let number = number.map_or(1, std::num::NonZeroU32::get);
     let limit = limit.map_or(20, std::num::NonZeroU32::get);
     let offset = ((number - 1) as usize).saturating_mul(limit as usize);
-    let more = rows.len() > offset.saturating_add(limit as usize);
+    let total = rows.len();
+    let more = total > offset.saturating_add(limit as usize);
     let mut items = vec![];
     let mut refs = vec![];
     for (item, record) in rows.into_iter().skip(offset).take(limit as usize) {
@@ -136,7 +153,7 @@ fn page(
         refs.extend(record);
     }
     let mut output = super::protocol::ToolOutput::ok(
-        serde_json::json!({"items":items,"page":number,"limit":limit}),
+        serde_json::json!({"items":items,"page":number,"limit":limit,"total_count":total}),
     );
     let mut info = coverage(items.is_empty(), missing, false, more);
     if more {
@@ -149,7 +166,19 @@ fn page(
 }
 
 fn parse<Input: DeserializeOwned>(value: &Value) -> Result<Input, ToolError> {
-    serde_json::from_value(value.clone()).map_err(|_| invalid())
+    serde_json::from_value(value.clone()).map_err(|_| {
+        if ["page", "limit"].into_iter().any(|key| {
+            value.get(key).is_some_and(|entry| {
+                entry
+                    .as_u64()
+                    .is_none_or(|number| number == 0 || number > u64::from(u32::MAX))
+            })
+        }) {
+            invalid_arg("page 和 limit 必须是从 1 开始的正整数")
+        } else {
+            invalid()
+        }
+    })
 }
 fn plan(arguments: Value, refs: Vec<RefId>, title: &'static str) -> CallPlan {
     CallPlan {

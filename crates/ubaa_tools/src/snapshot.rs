@@ -44,8 +44,42 @@ pub struct AgendaFact<'row> {
     pub start: &'row str,
     pub end: Option<&'row str>,
     pub inactive: bool,
+    pub all_day: bool,
 }
 
+pub(crate) fn display_span(start: &str, end: Option<&str>, all_day: bool) -> String {
+    let parse = |raw: &str| {
+        raw.parse::<NaiveDateTime>()
+            .or_else(|_| NaiveDateTime::parse_from_str(raw, "%F %T"))
+            .or_else(|_| NaiveDateTime::parse_from_str(raw, "%F %R"))
+            .ok()
+    };
+    let Some(from) = parse(start) else {
+        return end.map_or_else(|| start.to_owned(), |to| format!("{start} 至 {to}"));
+    };
+    if all_day {
+        return format!("{}（全天）", from.date());
+    }
+    let left = from.format("%F %R");
+    match end.and_then(parse) {
+        Some(to) if from.date() == to.date() => format!("{left}–{}", to.format("%R")),
+        Some(to) => format!("{left} 至 {}", to.format("%F %R")),
+        None => end.map_or_else(|| left.to_string(), |to| format!("{left} 至 {to}")),
+    }
+}
+#[test]
+fn display_local_ranges_without_seconds() {
+    let start = "2026-12-20T09:15:00";
+    assert_eq!(
+        display_span(start, Some("2026-12-20T10:00:00"), false),
+        "2026-12-20 09:15–10:00"
+    );
+    assert_eq!(
+        display_span(start, Some("2026-12-21T10:00:00"), false),
+        "2026-12-20 09:15 至 2026-12-21 10:00"
+    );
+    assert_eq!(display_span(start, None, true), "2026-12-20（全天）");
+}
 impl AgendaFact<'_> {
     fn same_content(self, other: Self) -> bool {
         (self.title, self.start, self.end) == (other.title, other.start, other.end)
@@ -94,9 +128,11 @@ pub fn review_agenda(
             && let Some((start, end)) = row.span()
             && window.is_some_and(|span| overlaps(span, (start, end)))
         {
-            review
-                .conflicts
-                .push(format!("{} {start:?} 至 {end:?}", row.title));
+            review.conflicts.push(format!(
+                "{} {}",
+                row.title,
+                display_span(row.start, row.end, row.all_day)
+            ));
         }
     }
     review.conflicts.sort_unstable();

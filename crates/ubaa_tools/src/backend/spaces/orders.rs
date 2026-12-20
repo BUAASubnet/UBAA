@@ -81,3 +81,72 @@ fn hangzhou_cancel_requires_an_active_order() {
     assert!(!hangzhou(Some(2), None, true).1);
     assert!(!hangzhou(Some(1), Some(1), false).1);
 }
+
+pub(super) fn sort_bookings(rows: &mut [Space], now: &str) {
+    let group = |row: &Space| {
+        if [
+            "取消",
+            "拒绝",
+            "驳回",
+            "爽约",
+            "违约",
+            "失约",
+            "已失效",
+            "未通过",
+        ]
+        .iter()
+        .any(|word| row.status.contains(word))
+        {
+            2
+        } else {
+            u8::from(
+                row.end.as_str() <= now
+                    || ["已结束", "已完成", "已签退"]
+                        .iter()
+                        .any(|word| row.status.contains(word)),
+            )
+        }
+    };
+    rows.sort_by(|left, right| {
+        let rank = group(left);
+        rank.cmp(&group(right)).then_with(|| {
+            if rank == 0 {
+                left.start.cmp(&right.start)
+            } else {
+                right.start.cmp(&left.start)
+            }
+        })
+    });
+}
+#[test]
+fn cancelled_future_order_follows_completed_orders() {
+    let booking = |day: &str, status: &str| {
+        let mut row = order(
+            CgyyOrder {
+                reservation_date: Some(day.into()),
+                reservation_start_date: Some("10:00".into()),
+                reservation_end_date: Some("11:00".into()),
+                ..Default::default()
+            },
+            "beijing",
+            String::new(),
+            1,
+        )
+        .unwrap();
+        row.status = status.into();
+        row.eligible = status == "已取消";
+        row
+    };
+    let mut rows = [
+        booking("2026-12-21", "已取消"),
+        booking("2026-12-19", "已完成"),
+        booking("2026-12-22", "审批通过"),
+        booking("2026-12-20", "进行中"),
+        booking("2026-12-18", "正常"),
+    ];
+    sort_bookings(&mut rows, "2026-12-20T10:30:00");
+    assert_eq!(
+        rows.each_ref().map(|row| row.status.as_str()),
+        ["进行中", "审批通过", "已完成", "正常", "已取消"]
+    );
+}

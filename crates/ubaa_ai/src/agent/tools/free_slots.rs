@@ -53,7 +53,9 @@ impl Query {
         let left = clock(self.start_time.as_ref())?;
         let right = clock(self.end_time.as_ref())?;
         if day > last || self.end_time.is_some() && left >= right {
-            return Err(invalid());
+            return Err(super::invalid_arg(
+                "start_date 不能晚于 end_date，start_time 必须早于 end_time",
+            ));
         }
         let mut windows = vec![];
         while day <= last {
@@ -66,7 +68,9 @@ impl Query {
         }
         if let Some(slots) = &self.candidate_slots {
             if slots.is_empty() {
-                return Err(invalid());
+                return Err(super::invalid_arg(
+                    "candidate_slots 不能为空，请提供候选时段或省略该参数",
+                ));
             }
             return slots
                 .iter()
@@ -76,7 +80,9 @@ impl Query {
                         .iter()
                         .any(|&(left, right)| left <= start && end <= right)
                     {
-                        return Err(invalid());
+                        return Err(super::invalid_arg(
+                            "candidate_slots 中的每个时段都必须在查询日期和每日时间范围内",
+                        ));
                     }
                     Ok((start, end))
                 })
@@ -87,7 +93,9 @@ impl Query {
 }
 pub(super) fn times(start: &BeijingDateTime, end: &BeijingDateTime) -> Result<Span, ToolError> {
     if start.as_str() >= end.as_str() {
-        return Err(invalid());
+        return Err(super::invalid_arg(
+            "start 必须早于 end，使用北京时间 YYYY-MM-DDTHH:MM:SS",
+        ));
     }
     Ok((
         start.as_str().parse().map_err(|_| invalid())?,
@@ -168,7 +176,9 @@ impl ToolHandler for Slots {
             .as_deref()
             .is_some_and(|name| name != if self.0 { "beijing" } else { "hangzhou" })
         {
-            return Err(invalid());
+            return Err(super::invalid_arg(
+                "campus 必须与账号校区一致（beijing 或 hangzhou），也可省略",
+            ));
         }
         query.windows()?;
         let mut result = plan(args, vec![], "查找空闲时段");

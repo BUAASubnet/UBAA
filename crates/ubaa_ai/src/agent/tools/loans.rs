@@ -1,4 +1,4 @@
-use super::{facts, invalid, page, parse, plan};
+use super::{facts, page, parse, plan};
 use crate::agent::{
     protocol::{ErrorCode, RefId, ToolError, ToolProjection},
     runtime::{
@@ -147,7 +147,7 @@ impl ToolHandler for Renew {
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let targets: Targets = parse(&args)?;
         if targets.target_refs.is_empty() {
-            return Err(invalid());
+            return Err(super::invalid_arg("target_refs 至少需要一个在借图书引用"));
         }
         let mut result = plan(args, targets.target_refs, "续借图书");
         result.mode = ExecutionMode::Mutating;

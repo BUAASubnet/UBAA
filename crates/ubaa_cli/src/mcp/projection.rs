@@ -45,10 +45,13 @@ pub(super) fn output(
             }).collect();
             Ok(json!({"items":rows}))
         }
-        CampusFacts::Academic(_)
-        | CampusFacts::Files(_)
-        | CampusFacts::Info(_)
-        | CampusFacts::Detail(_) => serde_json::to_value(facts).map_err(|_| unavailable()),
+        CampusFacts::Academic(mut page) => {
+            page.term_summaries = None;
+            serde_json::to_value(page).map_err(|_| unavailable())
+        }
+        CampusFacts::Files(_) | CampusFacts::Info(_) | CampusFacts::Detail(_) => {
+            serde_json::to_value(facts).map_err(|_| unavailable())
+        }
         CampusFacts::Timeline(_) => Err(unavailable()),
     }
 }
@@ -159,6 +162,30 @@ fn private(text: &str, owner: &str) -> bool {
 mod tests {
     use super::*;
     use ubaa_core::facade::{Transcript, TranscriptSegment};
+
+    #[test]
+    fn 学期摘要不改变原有成绩输出() {
+        use ubaa_tools::backend::{AcademicPage, GradeTotals};
+        let page = AcademicPage {
+            statistics: Some(GradeTotals {
+                course_count: 2,
+                ..Default::default()
+            }),
+            term_summaries: Some(vec![GradeTotals::default()]),
+            ..Default::default()
+        };
+        let value = output(
+            CampusFacts::Academic(Box::new(page)),
+            &McpScope::default(),
+            None,
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            value,
+            json!({"statistics":{"course_count":2},"partial":false,"stale":false})
+        );
+    }
 
     #[test]
     fn 只交付单课节有界片段且截断前排除敏感正文() {

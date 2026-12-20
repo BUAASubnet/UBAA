@@ -56,26 +56,56 @@ impl ToolStep {
 fn overview(output: &ToolOutput) -> String {
     let mut parts = Vec::new();
     if let Some(coverage) = &output.coverage {
-        match coverage.state {
-            CoverageState::Empty => parts.push("没有符合条件的结果".into()),
-            CoverageState::Partial => parts.push("仅显示部分结果".into()),
-            CoverageState::Complete => (),
+        if !coverage.missing_sources.is_empty() {
+            parts.push("部分来源暂不可用".into());
+        } else if coverage.state == CoverageState::Empty {
+            parts.push("没有符合条件的结果".into());
         }
         if coverage.stale {
-            parts.push("缓存已过期".into());
+            parts.push("使用旧缓存".into());
         }
     }
-    if let Some(items) = output
-        .data
-        .as_ref()
-        .and_then(|data| data["items"].as_array())
+    if let Some(data) = &output.data
+        && let Some(items) = data["items"].as_array()
         && !items.is_empty()
     {
-        parts.push(format!("返回 {} 条结果", items.len()));
+        let count = items.len();
+        parts.push(match data["total_count"].as_u64() {
+            Some(total) if total > count as u64 => format!("返回 {count} 条（共 {total} 条）"),
+            _ if output.coverage.as_ref().is_some_and(|info| info.has_more) => {
+                format!("返回 {count} 条，还有更多")
+            }
+            _ => format!("返回 {count} 条"),
+        });
     }
     if parts.is_empty() {
         "已完成".into()
     } else {
         parts.join("，")
     }
+}
+
+#[test]
+fn pagination_is_not_a_source_failure() {
+    use crate::agent::protocol::Coverage;
+    let mut output = ToolOutput::ok(serde_json::json!({"items":[1,2],"total_count":5}));
+    output.coverage = Some(Coverage {
+        state: CoverageState::Partial,
+        missing_sources: vec![],
+        stale: false,
+        truncated: true,
+        has_more: true,
+        next_page: std::num::NonZeroU32::new(2),
+    });
+    assert_eq!(overview(&output), "返回 2 条（共 5 条）");
+    output.data = Some(serde_json::json!({"items":[1,2]}));
+    assert_eq!(overview(&output), "返回 2 条，还有更多");
+    output.data = Some(serde_json::json!({"items":[1,2],"total_count":5}));
+    let info = output.coverage.as_mut().unwrap();
+    info.missing_sources.push("courses".into());
+    info.stale = true;
+    assert_eq!(
+        overview(&output),
+        "部分来源暂不可用，使用旧缓存，返回 2 条（共 5 条）"
+    );
 }

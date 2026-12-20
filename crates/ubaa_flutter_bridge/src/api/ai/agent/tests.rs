@@ -212,7 +212,7 @@ async fn typed_stream() {
                     if step.title == "查询作业" {
                         assert_eq!(step.summary.as_deref(), Some("2026-12-14 至 2026-12-17"));
                         if matches!(step.state, BridgeAgentToolStepState::Done) {
-                            assert_eq!(step.detail.as_deref(), Some("返回 1 条结果"));
+                            assert_eq!(step.detail.as_deref(), Some("返回 1 条"));
                         }
                     }
                     match step.state {

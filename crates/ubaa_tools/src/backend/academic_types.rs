@@ -46,7 +46,7 @@ pub struct CourseFact {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub credits: Option<f64>,
 }
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct GradeFact {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub course_type: Option<String>,
@@ -63,6 +63,8 @@ pub struct GradeFact {
 }
 #[derive(Serialize, Default)]
 pub struct GradeTotals {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub term_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arithmetic_average: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -132,6 +134,8 @@ pub struct AcademicPage {
     pub grades: Option<Vec<GradeFact>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub statistics: Option<GradeTotals>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub term_summaries: Option<Vec<GradeTotals>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub boya: Option<Vec<BoyaFact>>,
     #[serde(skip_serializing_if = "Option::is_none")]

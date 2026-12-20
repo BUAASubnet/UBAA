@@ -4719,6 +4719,7 @@ version = "2.3.0"
 dependencies = [
  "chrono",
  "chrono-tz",
+ "futures-util",
  "schemars",
  "serde",
  "serde_json",

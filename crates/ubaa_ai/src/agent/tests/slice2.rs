@@ -266,17 +266,11 @@ async fn confirmation_includes_overlapping_but_not_adjacent_batch_items() {
     assert_eq!(seen.confirms, [3]);
     assert_eq!(
         seen.conflicts[0],
-        [
-            "冲突",
-            "同批日程：计划10 2026-12-15T09:30:00 至 2026-12-15T11:00:00"
-        ]
+        ["冲突", "同批日程：计划10 2026-12-15 09:30–11:00"]
     );
     assert_eq!(
         seen.conflicts[1],
-        [
-            "冲突",
-            "同批日程：计划9 2026-12-15T09:00:00 至 2026-12-15T10:00:00"
-        ]
+        ["冲突", "同批日程：计划9 2026-12-15 09:00–10:00"]
     );
     assert_eq!(seen.conflicts[2], ["冲突"]);
 }

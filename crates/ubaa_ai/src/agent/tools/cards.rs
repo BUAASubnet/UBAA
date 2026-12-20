@@ -149,6 +149,36 @@ fn summary_row(item: &Value) -> Option<HistoryRow> {
     })
 }
 
+fn format_number(value: f64) -> String {
+    let rounded = format!("{value:.2}");
+    let text = rounded.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" {
+        "0".into()
+    } else {
+        text.into()
+    }
+}
+#[test]
+fn card_numbers_use_at_most_two_decimal_places() {
+    for (value, expected) in [
+        (23.700_000_000_000_003, "23.7"),
+        (-0.0, "0"),
+        (-0.001, "0"),
+        (100.0, "100"),
+        (3.456, "3.46"),
+    ] {
+        assert_eq!(format_number(value), expected);
+    }
+    let item =
+        serde_json::json!({"title":"校园卡","balance":{"value":"23.700000000000003","unit":"元"}});
+    assert_eq!(
+        structured_row(Kind::Academic, &item)
+            .unwrap()
+            .subtitle
+            .as_deref(),
+        Some("余额 23.7元")
+    );
+}
 fn structured_row(kind: Kind, item: &Value) -> Option<HistoryRow> {
     let title = ["title", "name", "course", "category", "term"]
         .into_iter()
@@ -168,6 +198,7 @@ fn structured_row(kind: Kind, item: &Value) -> Option<HistoryRow> {
         ("teacher", ""),
         ("category", ""),
         ("term", ""),
+        ("balance", "余额 "),
         ("score", "成绩 "),
         ("credits", "学分 "),
         ("credit", "学分 "),
@@ -177,7 +208,28 @@ fn structured_row(kind: Kind, item: &Value) -> Option<HistoryRow> {
         ("required", "要求 "),
     ] {
         let value = match &item[key] {
+            Value::Object(amount) if key == "balance" => {
+                let Some(raw) = amount["value"].as_str() else {
+                    continue;
+                };
+                let number = raw
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|value| value.is_finite())
+                    .map_or_else(|| raw.to_owned(), format_number);
+                format!("{number}{}", amount["unit"].as_str().unwrap_or_default())
+            }
+            Value::String(text)
+                if matches!(
+                    key,
+                    "score" | "gpa" | "balance" | "credits" | "credit" | "total_credits"
+                ) && let Ok(value) = text.trim().parse::<f64>()
+                    && value.is_finite() =>
+            {
+                format_number(value)
+            }
             Value::String(text) if !text.trim().is_empty() => text.trim().to_owned(),
+            Value::Number(number) if number.is_f64() => format_number(number.as_f64()?),
             Value::Number(number) => number.to_string(),
             _ => continue,
         };

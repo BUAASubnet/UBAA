@@ -44,19 +44,25 @@ impl ToolHandler for Read {
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
+        if args["scope"]
+            .as_str()
+            .is_none_or(|scope| !SCOPES.contains(&scope))
+        {
+            return Err(super::invalid_detail(format!(
+                "scope 可选：{}",
+                SCOPES.join("、")
+            )));
+        }
         let query: CampusFilter = parse(&args)?;
         let scope = query.scope.as_str();
-        if !SCOPES.contains(&scope)
-            || query
-                .term
-                .as_ref()
-                .is_some_and(|term| term.trim().is_empty() || scope != "fitness")
+        if query
+            .term
+            .as_ref()
+            .is_some_and(|term| term.trim().is_empty() || scope != "fitness")
         {
-            return Err(invalid());
+            return Err(super::invalid_arg("term 仅用于 fitness，学期不能为空"));
         }
-        let mut result = plan(args, vec![], "查询校园信息");
-        result.summary = Some(campus_fields(scope)?.1.into());
-        Ok(result)
+        Ok(plan(args, vec![], campus_fields(scope)?.1))
     }
 
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
@@ -90,11 +96,15 @@ impl ToolHandler for Read {
 }
 fn campus_fields(scope: &str) -> Result<projection::Fields, ToolError> {
     Ok(match scope {
-        "profile" => ("profile", "个人资料", ["department", "campus"].as_slice()),
-        "campus_card" => ("campus_card", "校园卡", ["balance"].as_slice()),
+        "profile" => (
+            "profile",
+            "查询个人资料",
+            ["department", "campus"].as_slice(),
+        ),
+        "campus_card" => ("campus_card", "查询校园卡", ["balance"].as_slice()),
         "network" => (
             "network",
-            "校园网",
+            "查询校园网",
             [
                 "product",
                 "used",
@@ -104,26 +114,30 @@ fn campus_fields(scope: &str) -> Result<projection::Fields, ToolError> {
             ]
             .as_slice(),
         ),
-        "unread_mail_count" => ("unread_mail_count", "邮件", ["unread_count"].as_slice()),
+        "unread_mail_count" => ("unread_mail_count", "查询邮件", ["unread_count"].as_slice()),
         "exercise_progress" => (
             "exercise_progress",
-            "运动进度",
+            "查询运动进度",
             ["period", "completed_count", "target_count"].as_slice(),
         ),
-        "campus_guide" => ("campus_guide", "校园指南", ["topic", "summary"].as_slice()),
+        "campus_guide" => (
+            "campus_guide",
+            "查询校园指南",
+            ["topic", "summary"].as_slice(),
+        ),
         "app_status" => (
             "app_status",
-            "应用状态",
+            "查询应用状态",
             ["route", "online", "campus"].as_slice(),
         ),
         "finance" => (
             "finance",
-            "收入",
+            "查询收入",
             ["date", "category", "amount", "paid"].as_slice(),
         ),
         "fitness" => (
             "fitness",
-            "体测",
+            "查询体测",
             ["term", "item", "score", "level", "result"].as_slice(),
         ),
         _ => return Err(invalid()),

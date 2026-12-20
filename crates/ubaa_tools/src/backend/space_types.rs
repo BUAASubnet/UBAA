@@ -52,8 +52,26 @@ pub struct SeatAreaSummary {
     pub free_num: i32,
     pub total_num: i32,
 }
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct VenueSiteSummary {
+    pub campus: String,
+    pub building: String,
+    pub site_name: String,
+    pub available_slots: usize,
+    pub status: String,
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct ClassroomBuildingSummary {
+    pub campus: String,
+    pub building: String,
+    pub room_count: usize,
+}
 #[derive(serde::Serialize, Default)]
 pub struct Spaces {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub venue_summaries: Vec<VenueSiteSummary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classroom_summaries: Vec<ClassroomBuildingSummary>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub summaries: Vec<SeatAreaSummary>,
     pub rooms: Option<Vec<RoomAvailability>>,

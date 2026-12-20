@@ -61,7 +61,9 @@ impl ToolHandler for Read {
             )
             || query.target_ref.is_some() && scope == "cloud_print"
         {
-            return Err(invalid());
+            return Err(super::invalid_arg(
+                "view 按 scope 选择：bhpan 用 directory、shares 或 trash，cloud_print 用 documents 或 scans 且不传 target_ref，spoc_files 用 courses、assignments 或 classroom",
+            ));
         }
         let title = match scope {
             "bhpan" => "查询云盘文件",

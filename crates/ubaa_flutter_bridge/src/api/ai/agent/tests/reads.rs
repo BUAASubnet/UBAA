@@ -225,6 +225,7 @@ impl CampusReadBackend for Reads {
                     courses: None,
                     grades: None,
                     statistics: None,
+                    term_summaries: None,
                     progress: None,
                     evaluations: None,
                     materials: None,

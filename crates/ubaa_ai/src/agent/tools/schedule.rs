@@ -40,26 +40,29 @@ impl Schedule {
         let mut valid = occupied();
         valid.push("assignments".into());
         let sources = query.sources.get_or_insert_with(|| valid.clone());
-        if query.start_date.as_str() > query.end_date.as_str()
-            || sources.is_empty()
+        if query.start_date.as_str() > query.end_date.as_str() {
+            return Err(super::invalid_arg("start_date 不能晚于 end_date"));
+        }
+        if sources.is_empty()
             || sources
                 .iter()
                 .enumerate()
                 .any(|(index, name)| !valid.contains(name) || sources[..index].contains(name))
-            || !matches!(
-                query.status.as_deref(),
-                None | Some(
-                    "pending"
-                        | "submitted"
-                        | "all"
-                        | "scheduled"
-                        | "completed"
-                        | "unknown"
-                        | "hidden"
-                )
-            )
         {
-            return Err(invalid());
+            return Err(super::invalid_detail(format!(
+                "sources 不能为空或重复，可选：{}",
+                valid.join("、")
+            )));
+        }
+        if !matches!(
+            query.status.as_deref(),
+            None | Some(
+                "pending" | "submitted" | "all" | "scheduled" | "completed" | "unknown" | "hidden"
+            )
+        ) {
+            return Err(super::invalid_arg(
+                "status 可选：pending、submitted、all、scheduled、completed、unknown、hidden",
+            ));
         }
         Ok(query)
     }

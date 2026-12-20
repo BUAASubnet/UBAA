@@ -249,6 +249,28 @@ async fn full_libraries_still_have_coverage_and_default_to_account_campus() {
     assert_eq!(result[0]["data"]["summaries"][0]["free_num"], 0);
 }
 #[tokio::test]
+async fn site_summaries_survive_empty_slot_pages() {
+    let (session, _) = session([]);
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
+    backend(&session, |_| {
+        CampusFacts::Spaces(Spaces {
+            venue_summaries: vec![ubaa_tools::backend::VenueSiteSummary {
+                campus: "沙河".into(),
+                building: "体育馆".into(),
+                site_name: "篮球".into(),
+                available_slots: 0,
+                status: "full".into(),
+            }],
+            ..Default::default()
+        })
+    });
+    let turn = automatic(&session, |_| panic!());
+    let result = json!(tools.batch(&turn.ctx, vec![spaces("沙河")]).await);
+    assert_eq!(result[0]["data"]["venue_summaries"][0]["status"], "full");
+    assert_eq!(result[0]["coverage"]["state"], "complete");
+}
+#[tokio::test]
 async fn independent_rooms_and_reminders() {
     let (session, _) = session([]);
     let log = Arc::default();

@@ -61,15 +61,18 @@ impl CampusClient {
         let mut term = query.term;
         if data.graduate {
             if let Some(name) = term {
-                let mut matching = std::mem::take(&mut data.terms)
-                    .into_iter()
+                let mut matching = data
+                    .terms
+                    .iter()
                     .filter(|row| row.term_code == name || row.term_name == name);
                 let selected = matching.next().ok_or(ReadError::Unavailable)?;
                 if matching.next().is_some() {
                     return Err(ReadError::Unavailable);
                 }
-                data.statistics = Some(selected.statistics);
-                term = Some(selected.term_code);
+                data.statistics = Some(selected.statistics.clone());
+                term = Some(selected.term_code.clone());
+                data.terms
+                    .retain(|row| Some(&row.term_code) == term.as_ref());
                 data.grades.retain(|row| row.term_code == term);
             }
         } else {
@@ -95,7 +98,10 @@ impl CampusClient {
                     })
                     .await;
                 match result {
-                    Ok((CachePayload::Grades(rows), stale)) => {
+                    Ok((payload, stale)) => {
+                        let CachePayload::Grades(rows) = payload else {
+                            return Err(ReadError::Unavailable);
+                        };
                         let valid = append(&mut data, &code, rows);
                         verified |= valid;
                         page.partial |= !valid;
@@ -105,7 +111,6 @@ impl CampusClient {
                         page.partial = true;
                     }
                     Err(error) => return Err(error),
-                    _ => return Err(ReadError::Unavailable),
                 }
             }
             if !verified {
@@ -117,42 +122,128 @@ impl CampusClient {
 }
 fn project(data: GradeOverview, term: Option<String>, mut page: AcademicPage) -> AcademicPage {
     page.graduate = Some(data.graduate);
-    let totals = crate::grades::statistics(
-        data.grades
-            .iter()
-            .map(|row| (row.credit, row.score.as_deref())),
-    );
-    let mut summary = GradeTotals {
-        term,
-        course_count: totals.course_count,
-        total_credits: totals.total_credits,
-        arithmetic_average: totals.arithmetic_average,
-        ..Default::default()
-    };
+    let rows: Vec<_> = data
+        .grades
+        .into_iter()
+        .map(|row| GradeFact {
+            course_type: row.course_type,
+            term: row.term_code,
+            course: row.course_name,
+            credit: row.credit,
+            score: row.score,
+            gpa: row.grade_point,
+        })
+        .collect();
+    let (mut summary, mut terms) = GradeTotals::summarize(&rows, term, data.graduate);
     if let Some(info) = data.statistics {
-        summary.gpa = info.gpa;
-        summary.gpa_credits = Some(info.gpa_credits);
-        summary.average_credits = Some(info.average_credits);
-        summary.weighted_average = info.average_score;
-    } else if !data.graduate {
-        summary.gpa = totals.gpa;
-        summary.weighted_average = totals.weighted_average;
+        summary.official(&info);
+    }
+    if data.graduate {
+        for entry in data.terms {
+            let mut totals = GradeTotals::count(
+                rows.iter()
+                    .filter(|row| row.term.as_ref() == Some(&entry.term_code)),
+                true,
+            );
+            totals.term = Some(entry.term_code);
+            totals.term_name = Some(entry.term_name);
+            totals.official(&entry.statistics);
+            terms.push(totals);
+        }
     }
     page.statistics = Some(summary);
-    page.grades = Some(
-        data.grades
-            .into_iter()
-            .map(|row| GradeFact {
-                course_type: row.course_type,
-                term: row.term_code,
-                course: row.course_name,
-                credit: row.credit,
-                score: row.score,
-                gpa: row.grade_point,
-            })
-            .collect(),
-    );
+    page.term_summaries = Some(terms);
+    page.grades = Some(rows);
     page
+}
+impl GradeTotals {
+    fn official(&mut self, info: &ubaa_core::facade::GradeStatistics) {
+        self.gpa = info.gpa;
+        self.gpa_credits = Some(info.gpa_credits);
+        self.average_credits = Some(info.average_credits);
+        self.weighted_average = info.average_score;
+    }
+    fn count<'row>(rows: impl Iterator<Item = &'row GradeFact>, graduate: bool) -> Self {
+        let stats = crate::grades::statistics(rows.map(|row| {
+            (
+                row.credit,
+                if graduate { None } else { row.score.as_deref() },
+            )
+        }));
+        Self {
+            course_count: stats.course_count,
+            total_credits: stats.total_credits,
+            arithmetic_average: stats.arithmetic_average,
+            gpa: stats.gpa,
+            weighted_average: stats.weighted_average,
+            ..Default::default()
+        }
+    }
+    #[must_use]
+    pub fn summarize(
+        rows: &[GradeFact],
+        term: Option<String>,
+        graduate: bool,
+    ) -> (Self, Vec<Self>) {
+        let mut total = Self::count(rows.iter(), graduate);
+        total.term = term;
+        let mut grouped = std::collections::BTreeMap::new();
+        if !graduate {
+            for row in rows {
+                if let Some(code) = &row.term {
+                    grouped.entry(code).or_insert_with(Vec::new).push(row);
+                }
+            }
+        }
+        let terms = grouped
+            .into_iter()
+            .rev()
+            .map(|(code, group)| Self {
+                term: Some(code.clone()),
+                ..Self::count(group.into_iter(), false)
+            })
+            .collect();
+        (total, terms)
+    }
+}
+#[test]
+fn term_totals_distinguish_undergraduate_and_official_scores() {
+    use ubaa_core::facade::{Grade, GradeStatistics, GradeTermStatistics};
+    let mut data = GradeOverview::default();
+    for (code, score) in [("01", "60"), ("02", "100"), ("02", "80")] {
+        data.grades.push(Grade {
+            term_code: Some(code.into()),
+            credit: Some(2.0),
+            score: Some(score.into()),
+            ..Default::default()
+        });
+    }
+    let terms = project(data.clone(), None, AcademicPage::default())
+        .term_summaries
+        .unwrap();
+    assert_eq!(terms.len(), 2);
+    assert_eq!(terms[0].term.as_deref(), Some("02"));
+    assert_eq!(terms[0].course_count, 2);
+    assert_eq!(terms[0].total_credits, Some(4.0));
+    assert_eq!(terms[0].arithmetic_average, Some(90.0));
+    assert_eq!(terms[1].gpa, Some(1.0));
+    data.graduate = true;
+    data.terms.push(GradeTermStatistics {
+        term_code: "02".into(),
+        term_name: "春季".into(),
+        statistics: GradeStatistics {
+            gpa: Some(3.17),
+            average_score: Some(83.0),
+            gpa_credits: 7.0,
+            average_credits: 6.0,
+        },
+    });
+    let terms = project(data, None, AcademicPage::default())
+        .term_summaries
+        .unwrap();
+    assert_eq!(terms[0].gpa, Some(3.17));
+    assert_eq!(terms[0].weighted_average, Some(83.0));
+    assert_eq!(terms[0].gpa_credits, Some(7.0));
 }
 
 #[test]

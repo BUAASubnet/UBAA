@@ -229,32 +229,22 @@ impl CampusClient {
             AgendaTime::new(now.fixed_offset()),
         );
         query.include_hidden = input.hidden_only.unwrap_or(false);
-        let load = || {
+        let load = |query: &AgendaQuery| {
             self.cache
                 .as_ref()
                 .filter(|_| !features.is_empty())
-                .and_then(|cache| cache.query_agenda_sources(agenda, &query, &features).ok())
+                .and_then(|cache| cache.query_agenda_sources(agenda, query, &features).ok())
                 .map_or_else(
                     || {
                         agenda
-                            .query_local_agenda(&query)
+                            .query_local_agenda(query)
                             .map_err(|_| ReadError::Unavailable)
                     },
                     Ok,
                 )
         };
-        let mut data = load()?;
-        let covered = |data: &ubaa_core::facade::AgendaQueryResult, feature| {
-            data.sources.iter().any(|row| {
-                row.feature == feature
-                    && row.state == AgendaSourceState::Cached
-                    && !row.observations.is_empty()
-                    && row
-                        .observations
-                        .iter()
-                        .all(|obs| obs.is_fresh(now.timestamp(), ttl(feature)))
-            })
-        };
+        let mut data = load(&query)?;
+        let mut refreshed = false;
         let mut output = Timeline::default();
         if hangzhou && input.sources.iter().any(|name| name == "bookings") && !query.include_hidden
         {
@@ -267,7 +257,7 @@ impl CampusClient {
             }
         }
         for (name, feature) in SOURCES {
-            if !wanted(name) || covered(&data, feature) {
+            if !wanted(name) || covered(&data, feature, now.timestamp()) {
                 continue;
             }
             if self.online && self.cache.is_some() {
@@ -275,21 +265,85 @@ impl CampusClient {
                 if let Err(error @ (ReadError::AuthRequired | ReadError::Stale)) = result {
                     return Err(error);
                 }
-                data = load()?;
-            }
-            if !covered(&data, feature) {
-                output.missing_sources.push(name.into());
-                output.stale |= data.sources.iter().any(|row| {
-                    row.feature == feature
-                        && row
-                            .observations
-                            .iter()
-                            .any(|obs| !obs.is_fresh(now.timestamp(), ttl(feature)))
-                });
+                refreshed = true;
             }
         }
+        let check_now = Utc::now()
+            .with_nanosecond(0)
+            .ok_or(ReadError::Unavailable)?;
+        if refreshed {
+            query.now = AgendaTime::new(check_now.fixed_offset());
+            data = load(&query)?;
+        }
+        check_sources(&data, &mut output, wanted, check_now.timestamp());
         Ok(project(data, output, query.include_hidden, wanted))
     }
+}
+fn covered(data: &ubaa_core::facade::AgendaQueryResult, feature: Feature, now: i64) -> bool {
+    data.sources.iter().any(|row| {
+        row.feature == feature
+            && row.state == AgendaSourceState::Cached
+            && !row.observations.is_empty()
+            && row
+                .observations
+                .iter()
+                .all(|obs| obs.is_fresh(now, ttl(feature)))
+    })
+}
+fn check_sources(
+    data: &ubaa_core::facade::AgendaQueryResult,
+    output: &mut Timeline,
+    wanted: impl Fn(&str) -> bool,
+    now: i64,
+) {
+    for (name, feature) in SOURCES {
+        if wanted(name) && !covered(data, feature, now) {
+            output.missing_sources.push(name.into());
+            output.stale |= data.sources.iter().any(|row| {
+                row.feature == feature
+                    && row
+                        .observations
+                        .iter()
+                        .any(|obs| !obs.is_fresh(now, ttl(feature)))
+            });
+        }
+    }
+}
+#[test]
+fn refreshed_observations_use_the_post_refresh_clock() {
+    use ubaa_core::facade::{
+        AgendaCacheObservation, AgendaQueryResult, AgendaSourceAvailability, CacheCompleteness,
+        CacheScope, ConnectionMode,
+    };
+    let data = AgendaQueryResult {
+        entries: vec![],
+        sources: vec![AgendaSourceAvailability {
+            feature: Feature::Schedule,
+            state: AgendaSourceState::Cached,
+            missing_scopes: vec![],
+            semester_imported: None,
+            unprojectable_count: 0,
+            observations: vec![AgendaCacheObservation {
+                scope: CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: CacheQuery::ScheduleTerms,
+                },
+                fetched_at: 101,
+                last_verified_at: 101,
+                last_attempt_at: 101,
+                last_attempt_succeeded: true,
+                completeness: CacheCompleteness::Complete,
+            }],
+        }],
+    };
+    let check = |now| {
+        let mut output = Timeline::default();
+        check_sources(&data, &mut output, |name| name == "courses", now);
+        output
+    };
+    assert!(check(100).stale);
+    let current = check(102);
+    assert!(!current.stale && current.missing_sources.is_empty());
 }
 fn project(
     data: ubaa_core::facade::AgendaQueryResult,

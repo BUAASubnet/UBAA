@@ -55,6 +55,7 @@ fn event<'row>(
         start,
         end,
         inactive: false,
+        all_day: false,
     }
 }
 
@@ -75,10 +76,7 @@ fn review_preserves_identity_and_only_ignores_unchanged_batch_writes() {
         ..target
     };
     let review = review_agenda(target, &[prior, adjacent, edited, same], &[prior]);
-    assert_eq!(
-        review.conflicts,
-        ["改名 2026-12-19T10:00:00 至 2026-12-19T11:00:00"]
-    );
+    assert_eq!(review.conflicts, ["改名 2026-12-19 10:00–11:00"]);
     assert_eq!(review.matches, ["3"]);
     assert_eq!(
         review_agenda(prior, &[prior], &[]).conflicts,

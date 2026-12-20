@@ -47,6 +47,15 @@ impl ToolHandler for Read {
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
+        if args["scope"]
+            .as_str()
+            .is_none_or(|scope| !SCOPES.contains(&scope))
+        {
+            return Err(super::invalid_detail(format!(
+                "scope 可选：{}",
+                SCOPES.join("、")
+            )));
+        }
         let query: AcademicFilter = parse(&args)?;
         let scope = query.scope.as_str();
         if self.0 == super::Academic::Graduate && scope.starts_with("boya_") {
@@ -55,23 +64,23 @@ impl ToolHandler for Read {
                 "研究生账号没有博雅课程",
             ));
         }
-        if !SCOPES.contains(&scope)
-            || query.term.as_ref().is_some_and(|term| {
-                term.trim().is_empty() || scope != "grades" || query.all_terms == Some(true)
-            })
-            || query.all_terms.is_some() && scope != "grades"
+        if query.term.as_ref().is_some_and(|term| {
+            term.trim().is_empty() || scope != "grades" || query.all_terms == Some(true)
+        }) || query.all_terms.is_some() && scope != "grades"
             || query.fit_free.is_some() && scope != "boya_available"
             || query.target_ref.is_some() && scope != "course_materials"
         {
-            return Err(invalid());
+            return Err(super::invalid_arg(
+                "grades 可指定非空 term 或 all_terms=true，不能同时使用；fit_free 仅用于 boya_available，target_ref 仅用于 course_materials",
+            ));
         }
-        let mut result = plan(args, query.target_ref.into_iter().collect(), "查询教学资料");
         let (_, title, _) = academic_fields(scope)?;
-        result.summary = Some(match (query.all_terms, query.fit_free) {
-            (Some(true), _) => format!("{title} · 全部学期"),
-            (_, Some(true)) => format!("{title} · 仅空闲时段"),
-            _ => title.into(),
-        });
+        let mut result = plan(args, query.target_ref.into_iter().collect(), title);
+        result.summary = match (query.all_terms, query.fit_free) {
+            (Some(true), _) => Some("全部学期".into()),
+            (_, Some(true)) => Some("仅空闲时段".into()),
+            _ => None,
+        };
         Ok(result)
     }
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
@@ -113,6 +122,18 @@ impl ToolHandler for Read {
                     return Err(ToolError::unavailable());
                 }
                 output["statistics"] = totals;
+                if let Some(terms) = data["term_summaries"].as_array() {
+                    let terms = json!(
+                        terms
+                            .iter()
+                            .map(|term| projection::fields_for("credits", term, fields))
+                            .collect::<Vec<_>>()
+                    );
+                    if !crate::agent::protocol::safe(&terms) {
+                        return Err(ToolError::unavailable());
+                    }
+                    output["term_summaries"] = terms;
+                }
             }
             Ok(result)
         })
@@ -145,15 +166,16 @@ impl ToolHandler for Write {
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let input: AcademicCommand = parse(&args)?;
         let action = input.action.as_str();
-        if !ACTIONS.contains(&action)
-            || input
-                .target_refs
-                .as_ref()
-                .is_some_and(|refs| action != "submit_evaluation" || refs.is_empty())
+        if input
+            .target_refs
+            .as_ref()
+            .is_some_and(|refs| action != "submit_evaluation" || refs.is_empty())
             || usize::from(input.target_ref.is_some()) + usize::from(input.target_refs.is_some())
                 != usize::from(action != "classroom_qr_signin")
         {
-            return Err(invalid());
+            return Err(super::invalid_arg(
+                "课堂扫码无需引用，其他操作需要 target_ref，批量评教可改用非空 target_refs",
+            ));
         }
         let mut result = plan(
             args,
@@ -163,7 +185,20 @@ impl ToolHandler for Write {
                 .into_iter()
                 .chain(input.target_ref)
                 .collect(),
-            "办理教学事务",
+            match action {
+                "boya_select" => "博雅选课",
+                "boya_drop" => "博雅退课",
+                "boya_signin" => "博雅签到",
+                "boya_signout" => "博雅签退",
+                "submit_evaluation" => "提交评教",
+                "classroom_qr_signin" => "课堂扫码签到",
+                _ => {
+                    return Err(super::invalid_detail(format!(
+                        "action 可选：{}",
+                        ACTIONS.join("、")
+                    )));
+                }
+            },
         );
         result.mode = ExecutionMode::Mutating;
         Ok(result)
@@ -241,24 +276,19 @@ fn select_grades(data: &mut Value, query: &str) -> Result<(), ToolError> {
             })
         });
     }
-    let stats = ubaa_tools::grades::statistics(
-        rows.iter()
-            .map(|row| (row["credit"].as_f64(), row["score"].as_str())),
-    );
-    let total = rows
-        .iter()
-        .all(|row| row["credit"].is_number())
-        .then_some(stats.total_credits)
-        .flatten();
-    let totals = &mut data["statistics"];
-    totals["course_count"] = json!(stats.course_count);
-    totals["total_credits"] = json!(total);
-    if !query.is_empty() || totals["gpa_credits"].is_null() {
-        totals["gpa"] = json!(if graduate { None } else { stats.gpa });
-        totals["weighted_average"] = json!(stats.weighted_average);
-        totals["gpa_credits"] = Value::Null;
-        totals["average_credits"] = Value::Null;
+    if query.is_empty() && data["statistics"].is_object() {
+        return Ok(());
     }
+    let selected: Vec<ubaa_tools::backend::GradeFact> =
+        serde_json::from_value(data["grades"].clone()).map_err(|_| ToolError::unavailable())?;
+    let term = data["statistics"]["term"].as_str().map(str::to_owned);
+    let (mut totals, terms) =
+        ubaa_tools::backend::GradeTotals::summarize(&selected, term, graduate);
+    if selected.iter().any(|row| row.credit.is_none()) {
+        totals.total_credits = None;
+    }
+    data["statistics"] = json!(totals);
+    data["term_summaries"] = json!(terms);
     Ok(())
 }
 
@@ -266,19 +296,21 @@ fn academic_fields(scope: &str) -> Result<projection::Fields, ToolError> {
     Ok(match scope {
         "courses" => (
             "courses",
-            "课程",
+            "查询课程",
             ["name", "term", "teacher", "credits"].as_slice(),
         ),
         "grades" => (
             "grades",
-            "成绩",
+            "查询成绩",
             ["term", "course", "credit", "score", "gpa"].as_slice(),
         ),
         "credits" => (
             "statistics",
-            "学分",
+            "查询学分",
             [
                 "term",
+                "term_name",
+                "arithmetic_average",
                 "course_count",
                 "total_credits",
                 "gpa",
@@ -290,7 +322,7 @@ fn academic_fields(scope: &str) -> Result<projection::Fields, ToolError> {
         ),
         "boya_available" | "boya_enrolled" => (
             "boya",
-            "博雅课程",
+            "查询博雅课程",
             [
                 "title", "category", "start", "end", "campus", "location", "status", "capacity",
                 "selected", "state", "checkin",
@@ -299,17 +331,17 @@ fn academic_fields(scope: &str) -> Result<projection::Fields, ToolError> {
         ),
         "boya_progress" => (
             "progress",
-            "博雅进度",
+            "查询博雅进度",
             ["category", "completed", "required"].as_slice(),
         ),
         "evaluations" => (
             "evaluations",
-            "评教",
+            "查询评教",
             ["course", "teacher", "evaluated"].as_slice(),
         ),
         "course_materials" => (
             "materials",
-            "课程资料",
+            "查询课程资料",
             ["course", "title", "kind", "size", "updated_at", "folder"].as_slice(),
         ),
         _ => return Err(invalid()),
@@ -322,18 +354,24 @@ mod tests {
 
     #[test]
     fn grade_scope_is_filtered_before_aggregation_and_pagination() {
-        let mut page = json!({"grades":[{"course":"代数","course_type":"Math","credit":1,"score":"100"},{"credit":2,"score":"通过"},{"credit":3,"score":"60"}]});
+        let mut page = json!({"grades":[{"course":"代数","term":"02","course_type":"Math","credit":1,"score":"100"},{"credit":2,"score":"通过"},{"credit":3,"score":"60"}]});
         select_grades(&mut page, "").unwrap();
         assert_eq!(page["statistics"]["gpa"], 1.75);
         assert_eq!(page["statistics"]["total_credits"], 6.0);
         select_grades(&mut page, " math ").unwrap();
         assert_eq!(page["grades"].as_array().unwrap().len(), 1);
         assert_eq!(page["statistics"]["gpa"], 4.0);
+        assert_eq!(page["term_summaries"][0]["gpa"], 4.0);
+        assert_eq!(page["statistics"]["arithmetic_average"], 100.0);
         page["graduate"] = json!(true);
         page["statistics"] = json!({"gpa":3.2,"gpa_credits":1.0,"weighted_average":85.0});
         select_grades(&mut page, "").unwrap();
         assert_eq!(page["statistics"]["gpa"], 3.2);
         select_grades(&mut page, "代数").unwrap();
         assert!(page["statistics"]["gpa"].is_null());
+        assert!(page["statistics"]["weighted_average"].is_null());
+        select_grades(&mut page, "无匹配").unwrap();
+        assert_eq!(page["statistics"]["course_count"], 0);
+        assert_eq!(page["term_summaries"], json!([]));
     }
 }

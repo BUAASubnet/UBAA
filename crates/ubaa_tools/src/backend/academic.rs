@@ -152,9 +152,6 @@ impl CampusClient {
                     already_selected: row.selected,
                     checkin: None,
                 };
-                if fit && !self.fits(page, &fact).await? {
-                    continue;
-                }
                 rows.push(fact);
             }
             if number >= data.total_pages {
@@ -165,6 +162,9 @@ impl CampusClient {
                 break;
             }
             number += 1;
+        }
+        if fit {
+            rows = fit_free(rows, page, &self.campus, |query| self.timeline(query)).await?;
         }
         page.boya = Some(rows);
         Ok(())
@@ -261,57 +261,111 @@ impl CampusClient {
         );
         Ok(())
     }
-    async fn fits(&self, page: &mut AcademicPage, fact: &BoyaFact) -> ReadResult<bool> {
-        let Some((start, end)) = fact
+}
+async fn fit_free(
+    rows: Vec<BoyaFact>,
+    page: &mut AcademicPage,
+    campus: &str,
+    load: impl AsyncFnOnce(TimelineQuery) -> ReadResult<super::Timeline>,
+) -> ReadResult<Vec<BoyaFact>> {
+    let now = chrono::Utc::now()
+        .with_timezone(&chrono_tz::Asia::Shanghai)
+        .naive_local();
+    let parse = |raw: &str| {
+        super::assignments::date(raw)?
+            .parse::<chrono::NaiveDateTime>()
+            .ok()
+    };
+    let mut candidates = Vec::new();
+    for row in rows {
+        let Some((start, end)) = row
             .start
             .as_deref()
-            .and_then(super::assignments::date)
-            .zip(fact.end.as_deref().and_then(super::assignments::date))
+            .and_then(parse)
+            .zip(row.end.as_deref().and_then(parse))
+            .filter(|(start, end)| start < end)
         else {
             page.partial = true;
-            return Ok(false);
+            continue;
         };
-        let Some(day) = start.get(..10).and_then(|day| day.parse().ok()) else {
-            page.partial = true;
-            return Ok(false);
-        };
-        if start >= end
-            || start
-                <= chrono::Utc::now()
-                    .with_timezone(&chrono_tz::Asia::Shanghai)
-                    .format("%FT%T")
-                    .to_string()
-        {
-            return Ok(false);
+        if start > now {
+            candidates.push((start, end, row));
         }
-        let mut sources = vec![
-            "courses".into(),
-            "exams".into(),
-            "agenda".into(),
-            "boya".into(),
-        ];
-        if self.campus == "北京" {
-            sources.push("bookings".into());
-        }
-        let timeline = self
-            .timeline(TimelineQuery {
-                start_date: day,
-                end_date: day,
-                sources,
-                hidden_only: None,
-            })
-            .await?;
-        if timeline.stale || !timeline.missing_sources.is_empty() {
-            page.partial = true;
-            return Ok(false);
-        }
-        Ok(!timeline.items.iter().any(|row| {
-            row.status != "completed"
-                && row
-                    .start
-                    .as_deref()
-                    .zip(row.end.as_deref())
-                    .is_some_and(|(left, right)| left < end.as_str() && right > start.as_str())
-        }))
     }
+    let Some(start_date) = candidates.iter().map(|(start, _, _)| start.date()).min() else {
+        return Ok(vec![]);
+    };
+    let end_date = candidates
+        .iter()
+        .map(|(_, end, _)| (*end - chrono::TimeDelta::seconds(1)).date())
+        .max()
+        .unwrap_or(start_date);
+    let mut sources = vec![
+        "courses".into(),
+        "exams".into(),
+        "agenda".into(),
+        "boya".into(),
+    ];
+    if matches!(campus, "北京" | "beijing" | "杭州" | "hangzhou") {
+        sources.push("bookings".into());
+    }
+    let timeline = load(TimelineQuery {
+        start_date,
+        end_date,
+        sources,
+        hidden_only: None,
+    })
+    .await?;
+    if timeline.stale || !timeline.missing_sources.is_empty() {
+        page.partial = true;
+        return Ok(vec![]);
+    }
+    let busy: Vec<_> = timeline
+        .items
+        .iter()
+        .filter(|row| row.status != "completed")
+        .filter_map(|row| Some((parse(row.start.as_deref()?)?, parse(row.end.as_deref()?)?)))
+        .collect();
+    Ok(candidates
+        .into_iter()
+        .filter(|(start, end, _)| {
+            !busy
+                .iter()
+                .any(|span| crate::campus::overlaps((*start, *end), *span))
+        })
+        .map(|(_, _, row)| row)
+        .collect())
+}
+#[test]
+fn one_timeline_filters_multiple_courses_in_beijing_time() {
+    use futures_util::FutureExt;
+    let course = |start: &str, end: &str| BoyaFact {
+        start: Some(start.into()),
+        end: Some(end.into()),
+        ..Default::default()
+    };
+    let rows = vec![
+        course("2099-01-01T16:00:00Z", "2099-01-01T17:00:00Z"),
+        course("2099-01-02 01:00", "2099-01-03 02:00"),
+    ];
+    let mut calls = 0;
+    let result = fit_free(rows, &mut AcademicPage::default(), "北京", async |query| {
+        calls += 1;
+        assert_eq!(query.start_date.to_string(), "2099-01-02");
+        assert_eq!(query.end_date.to_string(), "2099-01-03");
+        Ok(super::Timeline {
+            items: vec![super::TimelineRow {
+                start: Some("2099-01-02T00:30:00".into()),
+                end: Some("2099-01-02T01:00:00".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+    })
+    .now_or_never()
+    .unwrap()
+    .unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].start.as_deref(), Some("2099-01-02 01:00"));
 }

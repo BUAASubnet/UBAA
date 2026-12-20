@@ -5,6 +5,7 @@ use super::{
 use crate::snapshot::OrderEvidence;
 use ubaa_core::facade::ActionEligibility;
 mod orders;
+mod venues;
 use orders::order;
 pub(super) fn stamp(day: &str, time: &str) -> Option<String> {
     let time = time.rsplit(['T', ' ']).next()?;
@@ -41,6 +42,38 @@ struct SeatArea<'area> {
     mode: ubaa_core::facade::ConnectionMode,
 }
 impl Spaces {
+    fn summarize_rooms(
+        &mut self,
+        campus: &str,
+        building: &str,
+        rows: &[ubaa_core::facade::ClassroomInfo],
+        query: &SpaceQuery,
+    ) {
+        use chrono::Timelike;
+        if !building.contains(query.building.as_deref().unwrap_or_default()) {
+            return;
+        }
+        let clock = |raw: &str| {
+            let time = chrono::NaiveTime::parse_from_str(raw, "%R").ok()?;
+            u16::try_from(time.num_seconds_from_midnight() / 60).ok()
+        };
+        let start = query.start_time.as_deref().and_then(clock).unwrap_or(0);
+        let end = query.end_time.as_deref().and_then(clock).unwrap_or(1440);
+        let room_count = rows
+            .iter()
+            .filter(|row| {
+                !crate::classrooms::free_runs(&row.available_sections, start, end).is_empty()
+            })
+            .count();
+        if room_count > 0 {
+            self.classroom_summaries
+                .push(super::ClassroomBuildingSummary {
+                    campus: campus.into(),
+                    building: building.into(),
+                    room_count,
+                });
+        }
+    }
     fn summarize(
         &mut self,
         library: &ubaa_core::facade::LibBookLibrary,
@@ -99,6 +132,20 @@ impl Spaces {
     }
 }
 #[test]
+fn building_summary_counts_distinct_rooms_in_the_time_window() {
+    let query: SpaceQuery = serde_json::from_value(
+        serde_json::json!({"scope":"free_classrooms","start_time":"08:00","end_time":"12:00"}),
+    )
+    .unwrap();
+    let rows = ["1,3", "6", "2"].map(|sections| ubaa_core::facade::ClassroomInfo {
+        available_sections: sections.into(),
+        ..Default::default()
+    });
+    let mut output = Spaces::default();
+    output.summarize_rooms("沙河", "主楼", &rows, &query);
+    assert_eq!(output.classroom_summaries[0].room_count, 2);
+}
+#[test]
 fn branches_and_unavailable_areas_are_independent() {
     assert_eq!(campus("沙河新馆"), "沙河");
     assert_eq!(campus("杭州主馆"), "杭州");
@@ -148,6 +195,7 @@ impl CampusClient {
                     {
                         Ok(result) => {
                             for (building, rows) in result.data.floors {
+                                output.summarize_rooms(name, &building, &rows, &query);
                                 for row in rows {
                                     rooms.push(RoomAvailability {
                                         id: row.id,
@@ -191,6 +239,11 @@ impl CampusClient {
                     }
                     output.merge(provider, self.orders(provider).await)?;
                 }
+                let now = chrono::Utc::now()
+                    .with_timezone(&chrono_tz::Asia::Shanghai)
+                    .format("%FT%T")
+                    .to_string();
+                orders::sort_bookings(&mut output.items, &now);
             }
         }
         Ok(output)
@@ -346,101 +399,6 @@ impl CampusClient {
                 }
             }
             page += 1;
-        }
-        Ok(rows)
-    }
-    async fn venues(
-        &self,
-        provider: &str,
-        day: &str,
-        query: &SpaceQuery,
-        target: Option<&Space>,
-        output: &mut Spaces,
-    ) -> ReadResult<Vec<Space>> {
-        let hz = provider == "hangzhou";
-        let mut rows = vec![];
-        let sites = if hz {
-            self.client.hangzhou_cgyy_sites().await?
-        } else {
-            self.client.cgyy_sites().await?
-        };
-        for site in sites.data {
-            let id = site.id.to_string();
-            if !hz
-                && query.campuses.as_ref().is_some_and(|names| {
-                    !names
-                        .iter()
-                        .any(|name| crate::snapshot::campus_matches(name, &site.campus_name))
-                })
-                || target.is_some_and(|row| row.site.as_ref() != Some(&id))
-                || !site
-                    .venue_name
-                    .contains(query.building.as_deref().unwrap_or_default())
-            {
-                continue;
-            }
-            let result = if hz {
-                self.client.hangzhou_cgyy_day_info(site.id, day).await
-            } else {
-                self.client.cgyy_day_info(site.id, day).await
-            };
-            let Some(result) = output.source(
-                &label(&site.venue_name, &site.site_name),
-                target.is_some(),
-                result.map_err(Into::into),
-            )?
-            else {
-                continue;
-            };
-            let data = result.data;
-            if result.resolution.mode != sites.resolution.mode {
-                return Err(ReadError::Stale);
-            }
-            if data.venue_site_id != site.id || data.reservation_date != day {
-                return Err(ReadError::Unavailable);
-            }
-            if hz && data.reservation_total_num.unwrap_or(1) > 1 {
-                continue;
-            }
-            for space in data.spaces {
-                for slot in space.slots {
-                    let Some(action) = slot.reservation_target.filter(|action| {
-                        slot.reservation_eligibility == ActionEligibility::Allowed
-                            && action.venue_site_id == site.id
-                            && action.reservation_date == day
-                            && action.space_id == space.space_id
-                            && action.time_id == slot.time_id
-                    }) else {
-                        continue;
-                    };
-                    let Some(time) = data.time_slots.iter().find(|time| time.id == slot.time_id)
-                    else {
-                        continue;
-                    };
-                    let group = action
-                        .venue_space_group_id
-                        .map_or_else(|| "null".into(), |value| value.to_string());
-                    rows.push(Space {
-                        provider: provider.into(),
-                        id: space.space_id.to_string(),
-                        site: Some(id.clone()),
-                        area: None,
-                        page: None,
-                        segment: Some(format!(
-                            "{}:{}:{group}",
-                            action.time_id, action.time_ordinal
-                        )),
-                        title: label(&site.site_name, &space.space_name),
-                        campus: site.campus_name.clone(),
-                        building: site.venue_name.clone(),
-                        start: stamp(day, &time.begin_time).ok_or(ReadError::Unavailable)?,
-                        end: stamp(day, &time.end_time).ok_or(ReadError::Unavailable)?,
-                        route: route(result.resolution.mode),
-                        eligible: true,
-                        status: "可预约".into(),
-                    });
-                }
-            }
         }
         Ok(rows)
     }

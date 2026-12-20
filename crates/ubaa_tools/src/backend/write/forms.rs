@@ -26,8 +26,13 @@ impl CampusClient {
         }
         Ok(PreparedWrite {
             target: format!(
-                "{} · {} 至 {}",
-                check.data.item_name, input.request.start_time, input.request.end_time
+                "{} · {}",
+                check.data.item_name,
+                crate::snapshot::display_span(
+                    &input.request.start_time,
+                    Some(&input.request.end_time),
+                    false
+                )
             ),
             consequence: "提交所选照片和锻炼记录".into(),
             command: CampusWrite::Exercise(input),
@@ -91,8 +96,13 @@ impl CampusClient {
         }
         Ok(PreparedWrite {
             target: format!(
-                "{} · {} 至 {}",
-                row.course_name, row.class_begin_time, row.class_end_time
+                "{} · {}",
+                row.course_name,
+                crate::snapshot::display_span(
+                    &row.class_begin_time,
+                    Some(&row.class_end_time),
+                    false
+                )
             ),
             consequence: "提交课堂签到".into(),
             command: CampusWrite::Scan(input),

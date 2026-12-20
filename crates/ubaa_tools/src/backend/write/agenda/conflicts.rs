@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     backend::{TimelineQuery, TimelineRow},
-    snapshot::{AgendaFact, review_agenda},
+    snapshot::{AgendaFact, display_span, review_agenda},
 };
 
 fn fact(row: &TimelineRow) -> Option<AgendaFact<'_>> {
@@ -13,6 +13,7 @@ fn fact(row: &TimelineRow) -> Option<AgendaFact<'_>> {
         title: &row.title,
         start: row.start.as_deref().or(row.due.as_deref())?,
         end: row.end.as_deref(),
+        all_day: row.all_day.unwrap_or(false),
         inactive: matches!(row.status.as_str(), "completed" | "hidden"),
     })
 }
@@ -43,7 +44,13 @@ impl AgendaChange {
                             crate::campus::overlaps((&row.start, to), (&peer.start, &end))
                         })
                     })
-                    .then(|| format!("同批日程：{} {} 至 {end}", peer.title, peer.start))
+                    .then(|| {
+                        format!(
+                            "同批日程：{} {}",
+                            peer.title,
+                            display_span(&peer.start, Some(&end), other.all_day.unwrap_or(false))
+                        )
+                    })
             })
             .collect()
     }
@@ -138,6 +145,7 @@ impl CampusClient {
                 title: &row.title,
                 start: &row.start,
                 end: row.end.as_deref(),
+                all_day: false,
                 inactive: false,
             })
             .collect();
@@ -146,7 +154,14 @@ impl CampusClient {
         for target in targets {
             let start = target.anchor().ok_or(ReadError::Stale)?;
             if last.is_some_and(|end| end > start) {
-                conflicts.insert(format!("系列内时段重叠：{}", stamp(start)));
+                conflicts.insert(format!(
+                    "系列内时段重叠：{}",
+                    display_span(
+                        &stamp(start),
+                        target.end.map(stamp).as_deref(),
+                        target.all_day
+                    )
+                ));
             }
             last = target.end;
             let review = review_agenda(
@@ -155,6 +170,7 @@ impl CampusClient {
                     title: &target.title,
                     start: &stamp(start),
                     end: target.end.map(stamp).as_deref(),
+                    all_day: target.all_day,
                     inactive: false,
                 },
                 &rows,

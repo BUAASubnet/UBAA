@@ -81,24 +81,83 @@ const PAGES: &[&str] = &[
     "feedback",
     "userGroup",
 ];
-const SETTINGS: &[&str] = &[
-    "theme",
-    "color",
-    "campus",
-    "reminder",
-    "telemetry",
-    "maintenance",
+const SETTINGS: &[(&str, &[&str])] = &[
+    ("theme", &["light", "dark", "systemTheme"]),
+    (
+        "color",
+        &["blue", "indigo", "teal", "purple", "rose", "graphite"],
+    ),
+    ("campus", &["autoCampus", "beijing", "hangzhou"]),
+    ("reminder", &["enableReminder", "disableReminder"]),
+    ("telemetry", &["disableTelemetry"]),
+    (
+        "maintenance",
+        &["resetRoute", "resetRecent", "resetBoya", "clearCache"],
+    ),
 ];
 struct AppAction;
+#[test]
+fn setting_choices_are_specific_to_the_setting() {
+    for (setting, value) in [
+        ("theme", "systemTheme"),
+        ("color", "rose"),
+        ("maintenance", "resetBoya"),
+        ("campus", "autoCampus"),
+        ("reminder", "enableReminder"),
+        ("telemetry", "disableTelemetry"),
+    ] {
+        let mut args = json!({"action":"update_setting","setting":setting,"value":value});
+        assert!(AppAction.plan(args.clone()).is_ok());
+        args["value"] = json!("replay");
+        assert!(AppAction.plan(args).err().unwrap().message.contains(value));
+    }
+}
 impl ToolHandler for AppAction {
     fn definition(&self) -> ToolDefinition {
+        let settings: Vec<_> = SETTINGS.iter().map(|entry| entry.0).collect();
+        let values: Vec<_> = SETTINGS
+            .iter()
+            .flat_map(|entry| entry.1.iter().copied())
+            .chain(["live", "replay"])
+            .collect();
+        let choices = SETTINGS
+            .iter()
+            .map(|(name, options)| format!("{name}: {}", options.join(", ")))
+            .collect::<Vec<_>>()
+            .join("；");
         ToolDefinition::new(
             "run_app_action".try_into().unwrap(),
-            "打开业务页（page）、修改设置（setting 和 value）、导出日程（可同时传 start_date 和 end_date，格式 YYYY-MM-DD）或按课程名称 name 打开直播回放（value 为 live 或 replay）。仅修改设置和导出日程需要用户确认。",
-            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"name":{"type":"string"},"page":{"type":"string","enum":PAGES},"setting":{"type":"string","enum":SETTINGS},"value":{"type":"string"},"start_date":{"type":"string"},"end_date":{"type":"string"},"session":{"type":"string"},"include_completed":{"type":"boolean"}}}),
+            format!(
+                "打开业务页（page）、修改设置（setting 和 value）、导出日程（可同时传 start_date 和 end_date，格式 YYYY-MM-DD）或按课程名称 name 打开直播回放（value 为 live 或 replay）。仅修改设置和导出日程需要用户确认。setting 与 value 的对应关系：{choices}。"
+            ),
+            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"name":{"type":"string"},"page":{"type":"string","enum":PAGES},"setting":{"type":"string","enum":settings},"value":{"type":"string","enum":values,"description":choices},"start_date":{"type":"string"},"end_date":{"type":"string"},"session":{"type":"string"},"include_completed":{"type":"boolean"}}}),
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
+        if args["action"] == "update_setting" {
+            let Some((name, options)) = SETTINGS
+                .iter()
+                .find(|entry| Some(entry.0) == args["setting"].as_str())
+            else {
+                return Err(super::invalid_detail(format!(
+                    "setting 必须是以下选项之一：{}",
+                    SETTINGS
+                        .iter()
+                        .map(|entry| entry.0)
+                        .collect::<Vec<_>>()
+                        .join("、")
+                )));
+            };
+            if args["value"]
+                .as_str()
+                .is_none_or(|choice| !options.contains(&choice))
+            {
+                return Err(super::invalid_detail(format!(
+                    "{name} 的 value 可选：{}",
+                    options.join("、")
+                )));
+            }
+        }
         let input: AppCommand = parse(&args)?;
         let action = input.action.as_str();
         if !ACTIONS.contains(&action)
@@ -113,10 +172,6 @@ impl ToolHandler for AppAction {
                 .page
                 .as_deref()
                 .is_some_and(|page| !PAGES.contains(&page))
-            || input
-                .setting
-                .as_deref()
-                .is_some_and(|setting| !SETTINGS.contains(&setting))
             || (input.start_date.is_some()
                 || input.end_date.is_some()
                 || input.include_completed.is_some())
@@ -138,12 +193,15 @@ impl ToolHandler for AppAction {
             .flatten()
             .any(|text| text.trim().is_empty() || text.contains(['/', '\\']) || !safe(&json!(text)))
         {
-            return Err(invalid());
+            return Err(super::invalid_arg(
+                "请按 action 提供参数：open_page 需要 page，open_live_or_replay 需要 name 和 value（live 或 replay），export_ics 的起止日期须成对且有序",
+            ));
         }
         let title = match action {
             "open_live_or_replay" => "打开直播或回放",
             "export_ics" => "导出日历",
-            _ => "操作应用",
+            "update_setting" => "修改应用设置",
+            _ => "打开应用页面",
         };
         let mut result = plan(args, vec![], title);
         if matches!(action, "update_setting" | "export_ics") {

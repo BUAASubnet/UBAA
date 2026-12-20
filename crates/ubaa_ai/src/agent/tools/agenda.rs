@@ -72,7 +72,9 @@ fn arguments(value: &Value) -> Result<Args, ToolError> {
         })
         || (args.scope.as_deref() == Some("this") && args.rrule.is_some())
     {
-        return Err(invalid());
+        return Err(super::invalid_arg(
+            "hidden 和 note 仅用于 set_overlay；scope 仅用于 update 或 delete，可选 this、this_and_future、all，this 不可修改 rrule",
+        ));
     }
     let valid = match args.action.as_str() {
         "create" => {
@@ -108,7 +110,9 @@ fn arguments(value: &Value) -> Result<Args, ToolError> {
             .as_ref()
             .is_some_and(|title| title.trim().is_empty())
     {
-        return Err(invalid());
+        return Err(super::invalid_arg(
+            "create 需要非空 title 和 start 或 anchor_ref 二选一，修改已有日程需要 target_ref，set_completion 还需 completed",
+        ));
     }
     Ok(args)
 }

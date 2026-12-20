@@ -82,6 +82,22 @@ fn time(value: &str) -> ReadResult<AgendaTime> {
         .map(AgendaTime::new)
         .map_err(|_| ReadError::Stale)
 }
+fn describe_change(effect: &str, scope: &str, rule: Option<&str>) -> String {
+    [effect, scope, rule.unwrap_or_default()]
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+#[test]
+fn change_description_omits_empty_parts() {
+    assert_eq!(describe_change("创建日程", "", None), "创建日程");
+    assert_eq!(
+        describe_change("修改日程", "仅本次", Some(" ")),
+        "修改日程 仅本次"
+    );
+}
 fn stamp(value: AgendaTime) -> String {
     value.datetime.format("%FT%T").to_string()
 }
@@ -276,23 +292,16 @@ impl CampusClient {
             Some(AgendaScope::All) => "整个系列",
             None => "",
         };
-        let target = format!(
-            "{} · {}{}{}",
-            content.title,
+        let span = crate::snapshot::display_span(
             change.start.as_deref().ok_or(ReadError::Stale)?,
-            change
-                .end
-                .as_ref()
-                .map_or_else(String::new, |end| format!(" 至 {end}")),
-            if content.all_day { "（全天）" } else { "" }
+            change.end.as_deref(),
+            content.all_day,
         );
+        let target = format!("{} · {span}", content.title);
         let conflicts = self
             .agenda_conflicts(&mut change, previous, content)
             .await?;
-        let consequence = format!(
-            "{effect} {scope} {}",
-            change.rrule.as_deref().unwrap_or_default()
-        );
+        let consequence = describe_change(effect, scope, change.rrule.as_deref());
         Ok(PreparedWrite {
             command: CampusWrite::Agenda(change),
             target,

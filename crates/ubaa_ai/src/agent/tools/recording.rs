@@ -43,7 +43,11 @@ impl ToolHandler for Read {
             {
                 "检索课节字幕"
             }
-            _ => return Err(invalid()),
+            _ => {
+                return Err(super::invalid_arg(
+                    "list 可传 page，summary 不传 page 或 query，search 需要 1 至 80 字的 query 且不传 page",
+                ));
+            }
         };
         Ok(plan(args, vec![input.target_ref], title))
     }

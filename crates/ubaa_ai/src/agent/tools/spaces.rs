@@ -45,6 +45,10 @@ struct Target {
 struct List {
     #[serde(default)]
     summaries: Vec<ubaa_tools::backend::SeatAreaSummary>,
+    #[serde(default)]
+    venue_summaries: Vec<ubaa_tools::backend::VenueSiteSummary>,
+    #[serde(default)]
+    classroom_summaries: Vec<ubaa_tools::backend::ClassroomBuildingSummary>,
     items: Vec<Space>,
     rooms: Option<Vec<Room>>,
     #[serde(default)]
@@ -232,6 +236,14 @@ impl ToolHandler for Spaces {
         )
     }
     fn plan(&self, mut args: Value) -> Result<CallPlan, ToolError> {
+        if !matches!(
+            args["scope"].as_str(),
+            Some("my_bookings" | "free_classrooms" | "venues" | "library_seats")
+        ) {
+            return Err(super::invalid_arg(
+                "scope 可选：my_bookings、free_classrooms、venues、library_seats",
+            ));
+        }
         let query: Filter = parse(&args)?;
         if let Some(campus) = &query.campus {
             let name = campus.trim().trim_end_matches("校区");
@@ -252,15 +264,25 @@ impl ToolHandler for Spaces {
             .as_ref()
             .zip(query.end_time.as_ref())
             .is_some_and(|(start, end)| start.as_str() >= end.as_str())
-            || query.duration_minutes.is_some() && query.min_duration_minutes.is_some()
-            || query.scope != "my_bookings" && query.date.is_none()
         {
-            return Err(invalid());
+            return Err(super::invalid_arg(
+                "start_time 必须早于 end_time，格式为 HH:MM",
+            ));
+        }
+        if query.duration_minutes.is_some() && query.min_duration_minutes.is_some() {
+            return Err(super::invalid_arg(
+                "duration_minutes 和 min_duration_minutes 只能传一个",
+            ));
+        }
+        if query.scope != "my_bookings" && query.date.is_none() {
+            return Err(super::invalid_arg(
+                "除 my_bookings 外必须提供 date，格式为 YYYY-MM-DD",
+            ));
         }
         let title = match query.scope.as_str() {
             "my_bookings" => "查询我的预约",
             "free_classrooms" => "查询空闲教室",
-            "venues" => "查询可预约场馆",
+            "venues" => "查询场馆预约",
             "library_seats" => "查询图书馆座位",
             _ => return Err(invalid()),
         };
@@ -286,8 +308,10 @@ impl ToolHandler for Spaces {
             {
                 list.items.extend(query.classrooms(rooms)?);
             }
-            list.items
-                .sort_by(|left, right| left.start.as_str().cmp(right.start.as_str()));
+            if kind != "booking" {
+                list.items
+                    .sort_by(|left, right| left.start.as_str().cmp(right.start.as_str()));
+            }
             let mut rows = vec![];
             for row in list.items {
                 if query.matches(&row)? && (kind != "space" || row.eligible) {
@@ -301,13 +325,19 @@ impl ToolHandler for Spaces {
                     .as_deref()
                     .is_none_or(|campus| campus_matches(campus, &summary.campus))
             });
-            if !list.summaries.is_empty() {
+            for (key, summaries) in [
+                ("summaries", json!(list.summaries)),
+                ("venue_summaries", json!(list.venue_summaries)),
+                ("classroom_summaries", json!(list.classroom_summaries)),
+            ] {
+                if summaries.as_array().is_none_or(Vec::is_empty) {
+                    continue;
+                }
                 let view = &mut projection.model_view;
-                let summaries = json!(list.summaries);
                 if !crate::agent::protocol::safe(&summaries) {
                     return Err(ToolError::unavailable());
                 }
-                view.data.as_mut().ok_or_else(ToolError::unavailable)?["summaries"] = summaries;
+                view.data.as_mut().ok_or_else(ToolError::unavailable)?[key] = summaries;
                 if let Some(info) = &mut view.coverage
                     && info.state == super::CoverageState::Empty
                 {
@@ -386,7 +416,7 @@ impl ToolHandler for Book {
         let title = match target.action.as_str() {
             "reserve" => "预约场地",
             "cancel" => "取消预约",
-            _ => return Err(invalid()),
+            _ => return Err(super::invalid_arg("action 只能是 reserve 或 cancel")),
         };
         let mut result = plan(args, vec![target.target_ref], title);
         result.mode = ExecutionMode::Mutating;
