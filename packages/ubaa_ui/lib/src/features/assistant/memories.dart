@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../../common/section.dart';
 import '../../common/search_field.dart';
+import '../../common/section.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/form_page.dart';
 import '../../shared/dialogs/scope_boundary.dart';
@@ -36,7 +36,7 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
     super.dispose();
   }
 
-  AiMemorySnapshot? _data;
+  List<AiMemory>? _items;
   String? _error;
   bool _busy = false;
 
@@ -64,10 +64,10 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
         completed = success;
       }
       if (!mounted) return;
-      final data = await widget.service.read();
-      if (mounted) _data = data;
+      final items = await widget.service.read();
+      if (mounted) _items = items;
     } on Object catch (error) {
-      _data = null;
+      _items = null;
       final message = error is AiException ? error.message : '无法访问个人记忆，请重试';
       _error = completed == null ? message : '$completed。$message';
     } finally {
@@ -107,28 +107,11 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
       ) ==
       true;
 
-  Future<void> _toggle(bool value) async {
-    if (value &&
-        !await _confirm(
-          '启用个人记忆？',
-          '偏好、目标和学习经历按账号加密保存在本机。普通对话中，保存和删除都要逐次确认。助手会按需将相关记忆正文发送给所选模型服务。\n\n临时对话不读写个人记忆。关闭后停止使用，已有记录仍可查看和删除。',
-          '同意并启用',
-        )) {
-      return;
-    }
-    if (_current) {
-      await _reload(
-        () => widget.service.setEnabled(value),
-        value ? null : '个人记忆已关闭',
-      );
-    }
-  }
-
   Future<void> _delete([AiMemory? item]) async {
     final confirmed = await _confirm(
       item == null ? '清空个人记忆？' : '删除这条记忆？',
       item == null
-          ? '将清空当前账号的全部个人记忆。此操作不删除对话，也不改变记忆开关。清空后无法恢复。'
+          ? '将清空当前账号的全部个人记忆。此操作不删除历史对话，清空后无法恢复。'
           : '立即删除这条记忆，不影响其他记忆和对话。在本页可撤销最近一次删除，离开后无法恢复。',
       item == null ? '确认清空' : '确认删除',
       danger: true,
@@ -147,31 +130,25 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
     }, item == null ? '个人记忆已清空' : null);
   }
 
-  Widget _undo(AiMemory old, {required bool deleted, required bool enabled}) =>
-      ListTile(
-        title: Text(deleted ? '已删除一条记忆' : '已修改一条记忆'),
-        subtitle: Text(
-          enabled
-              ? (deleted ? '撤销会把原内容作为新记忆主动保存。' : '撤销会把原内容重新保存到这条记忆。')
-              : '启用后可撤销，离开本页后无法恢复。',
-        ),
-        trailing: enabled
-            ? TextButton(
-                onPressed: _busy
-                    ? null
-                    : () => _reload(() async {
-                        await widget.service.save(
-                          id: deleted ? null : old.id,
-                          kind: old.kind,
-                          topic: old.topic,
-                          text: old.text,
-                        );
-                        _undoable = null;
-                      }, '已恢复记忆'),
-                child: Text(deleted ? '撤销删除' : '撤销编辑'),
-              )
-            : null,
-      );
+  Widget _undo(AiMemory old, {required bool deleted}) => Card.outlined(
+    margin: const EdgeInsets.only(bottom: 12),
+    child: ListTile(
+      title: Text(deleted ? '已删除一条记忆' : '已修改一条记忆'),
+      subtitle: Text(deleted ? '撤销会把原内容重新保存为一条记忆。' : '撤销会把原内容恢复到这条记忆。'),
+      trailing: TextButton(
+        onPressed: _busy
+            ? null
+            : () => _reload(() async {
+                await widget.service.save(
+                  id: deleted ? null : old.id,
+                  content: old.content,
+                );
+                _undoable = null;
+              }, '已恢复记忆'),
+        child: Text(deleted ? '撤销删除' : '撤销编辑'),
+      ),
+    ),
+  );
 
   Future<void> _edit([AiMemory? item]) async {
     final saved = await showUiPage<bool>(
@@ -193,12 +170,12 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final data = _data;
+    final items = _items;
     return Scaffold(
       appBar: AppBar(
         title: const Text('个人记忆'),
         actions: [
-          if (_showSearch || data?.items.isNotEmpty == true)
+          if (_showSearch || items?.isNotEmpty == true)
             IconButton(
               tooltip: _showSearch ? '关闭搜索' : '搜索记忆',
               onPressed: _busy
@@ -209,7 +186,7 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
                     }),
               icon: Icon(_showSearch ? Icons.close : Icons.search),
             ),
-          if (data != null && data.items.isNotEmpty)
+          if (items != null && items.isNotEmpty)
             IconButton(
               tooltip: '清空记忆',
               onPressed: _busy ? null : _delete,
@@ -237,10 +214,6 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
                               child: const Text('重试'),
                             ),
                             TextButton(
-                              onPressed: () => _toggle(false),
-                              child: const Text('关闭个人记忆'),
-                            ),
-                            TextButton(
                               onPressed: _delete,
                               child: const Text('清空记忆'),
                             ),
@@ -249,116 +222,100 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
                       ],
                     ),
                   )
-                : data == null
+                : items == null
                 ? const LoadingPlaceholder()
-                : _list(data),
+                : _list(items),
           ),
         ),
       ),
     );
   }
 
-  Widget _list(AiMemorySnapshot data) {
+  Widget _list(List<AiMemory> all) {
     final query = _search.text.trim().toLowerCase();
     final items = query.isEmpty
-        ? data.items
-        : data.items
-              .where(
-                (item) =>
-                    item.kind.label.contains(query) ||
-                    item.topic.toLowerCase().contains(query) ||
-                    item.text.toLowerCase().contains(query),
-              )
+        ? all
+        : all
+              .where((item) => item.content.toLowerCase().contains(query))
               .toList();
     return ListView(
       padding: EdgeInsets.all(
         UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
       ),
       children: [
-        Card(
-          child: SwitchListTile.adaptive(
-            value: data.enabled,
-            onChanged: _busy ? null : _toggle,
-            title: const Text('使用个人记忆'),
-            subtitle: Text(
-              data.enabled
-                  ? '允许普通对话使用相关记忆，临时对话不读写记忆。'
-                  : '已关闭。已有记忆仍可查看和删除，不会用于对话。',
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
         UiSectionHeader(
           title: '本机记忆',
-          subtitle: '按账号加密保存。请勿记录密码、验证码等敏感信息。',
-          trailing: data.enabled
-              ? FilledButton.tonalIcon(
-                  onPressed: _busy ? null : _edit,
-                  icon: const Icon(Icons.add),
-                  label: const Text('添加记忆'),
-                )
-              : null,
+          subtitle: '按账号保存在本机，助手会在对话中自动参考和维护。',
+          trailing: FilledButton.tonalIcon(
+            onPressed: _busy ? null : _edit,
+            icon: const Icon(Icons.add),
+            label: const Text('添加记忆'),
+          ),
         ),
         if (_showSearch)
-          UiSearchField(
-            controller: _search,
-            hintText: '搜索类别、主题或内容',
-            onChanged: (_) => setState(() {}),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: UiSearchField(
+              controller: _search,
+              hintText: '搜索记忆内容',
+              onChanged: (_) => setState(() {}),
+            ),
           ),
-        if (_undoable case final undo?)
-          _undo(undo.item, deleted: undo.deleted, enabled: data.enabled),
+        if (_undoable case final undo?) _undo(undo.item, deleted: undo.deleted),
         if (_busy) const LinearProgressIndicator(),
-        if (data.items.isNotEmpty && items.isEmpty)
-          const Center(child: Text('没有匹配的记忆')),
-        if (data.items.isEmpty)
+        if (all.isNotEmpty && items.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 36),
+            child: Center(child: Text('没有匹配的记忆')),
+          ),
+        if (all.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 36),
             child: Center(child: Text('还没有个人记忆')),
           ),
-        for (final item in items) _card(item, data.enabled),
+        for (final item in items) _card(item),
       ],
     );
   }
 
-  Widget _card(AiMemory item, bool enabled) => Card(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 8, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  item.kind.label,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
+  Widget _card(AiMemory item) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(item.content, style: theme.textTheme.bodyLarge),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    MaterialLocalizations.of(
+                      context,
+                    ).formatCompactDate(item.updatedAt),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
-              ),
-              if (enabled)
                 IconButton(
                   tooltip: '编辑记忆',
                   onPressed: _busy ? null : () => _edit(item),
-                  icon: const Icon(Icons.edit_outlined),
+                  icon: const Icon(Icons.edit_outlined, size: 20),
                 ),
-              IconButton(
-                tooltip: '删除记忆',
-                onPressed: _busy ? null : () => _delete(item),
-                icon: const Icon(Icons.delete_outline),
-              ),
-            ],
-          ),
-          Text(item.topic, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 6),
-          Text(item.text),
-          const SizedBox(height: 10),
-          Text(
-            MaterialLocalizations.of(context).formatCompactDate(item.updatedAt),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
+                IconButton(
+                  tooltip: '删除记忆',
+                  onPressed: _busy ? null : () => _delete(item),
+                  icon: const Icon(Icons.delete_outline, size: 20),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

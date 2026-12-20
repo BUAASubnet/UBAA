@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:ubaa_domain/ai_endpoint.dart';
 import 'package:ubaa_domain/ubaa_domain.dart' show AiProbeRecord;
@@ -247,25 +246,7 @@ final class AiProfileStore {
   Future<SharedAccountBinding> _bindOwner(LocalAccountSnapshot owner) =>
       _accounts.bindSnapshot(owner, requireRestore: false);
 
-  /// 只在打开个人记忆时读取已核实账号的缓存密钥。离开材料锁后再调用原生层。
-  Future<T> withMemoryKey<T>(
-    Future<T> Function(SharedAccountBinding, Uint8List) open,
-  ) async {
-    Uint8List? key;
-    try {
-      final binding = await _access((owner) async {
-        final current = await _bindOwner(owner);
-        final accounts = _accounts;
-        key = accounts is DesktopAccountStore
-            ? await accounts.boundCacheKey(owner)
-            : await accounts.cacheKey(current.account);
-        return current;
-      });
-      return await open(binding, key!);
-    } finally {
-      if (key case final bytes?) bytes.fillRange(0, bytes.length, 0);
-    }
-  }
+  Future<SharedAccountBinding> bindOwner() => _access(_bindOwner);
 
   /// 用同一账号代次签发绑定并读取模型密钥，异步开连接时不重新捕获账号。
   Future<({List<AiProfile> profiles, SharedAccountBinding binding})>

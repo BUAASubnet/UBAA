@@ -51,8 +51,11 @@ void main() {
       createAssistant: (profiles) => AccountAssistant(
         profiles,
         configDir: '/fixture',
-        checkInput: ({required text}) => false,
         capture: (_) async => FakeAccount(),
+        openHistory: ({required configDir, required accountId}) async =>
+            FakeAiHistory(),
+        openMemories: ({required history, required binding}) async =>
+            FakeAiMemories(),
         openAgent: (scope, config, history, handles) async {
           await hit('/model');
           return turn;
@@ -87,6 +90,7 @@ void main() {
     final response = service
         .chat(
           '我还借了哪些书',
+          conversationId: '对话',
           expectedProfile: selected,
           tools: AiTurnTools(
             onTask: (_) => fail('关闭后不得再交付'),
@@ -103,7 +107,12 @@ void main() {
     expect(turn.released, isTrue);
     expect(
       await service
-          .chat('新请求', expectedProfile: selected, tools: testChatTools())
+          .chat(
+            '新请求',
+            conversationId: '对话',
+            expectedProfile: selected,
+            tools: testChatTools(),
+          )
           .toList(),
       isEmpty,
     );

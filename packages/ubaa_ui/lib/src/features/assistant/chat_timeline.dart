@@ -285,11 +285,6 @@ extension _Timeline on _AiChatPageState {
           ),
         if (failed)
           TextButton(onPressed: _settings, child: const Text('检查模型服务')),
-        if (!_temporary && turn.error != null)
-          TextButton(
-            onPressed: () => _temporaryDraft(turn),
-            child: const Text('改用临时对话'),
-          ),
       ],
     );
   }

@@ -1,4 +1,4 @@
-//! 本机历史归账号，续聊句柄绑定接收方，临时对话仅保留在内存中。
+//! 本机历史按账号保存，续聊句柄绑定接收方。
 use super::{BridgeAiError, BridgeSharedAccount, agent::types::BridgeAgentWriteState};
 use std::path::Path;
 use ubaa_ai::{

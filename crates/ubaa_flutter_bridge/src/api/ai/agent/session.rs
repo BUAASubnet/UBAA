@@ -59,7 +59,7 @@ impl BridgeAgentSession {
         Self::build(
             scope,
             client.hangzhou_challenges.clone(),
-            move |binding, campus, enabled| {
+            move |binding, campus| {
                 Handles {
                     client,
                     agenda,
@@ -67,7 +67,7 @@ impl BridgeAgentSession {
                     route: config.route,
                     offline: config.offline.unwrap_or(false),
                 }
-                .attach(binding, campus, enabled)
+                .attach(binding, campus)
             },
             config,
             history,
@@ -87,7 +87,7 @@ impl BridgeAgentSession {
         Self::build(
             scope,
             client.hangzhou_challenges.clone(),
-            move |binding, campus, enabled| {
+            move |binding, campus| {
                 Handles {
                     client,
                     agenda,
@@ -95,7 +95,7 @@ impl BridgeAgentSession {
                     route: config.route,
                     offline: config.offline.unwrap_or(false),
                 }
-                .attach(binding, campus, enabled)
+                .attach(binding, campus)
             },
             config,
             None,
@@ -106,7 +106,7 @@ impl BridgeAgentSession {
     pub(super) fn build(
         scope: &BridgeSharedAccount,
         challenges: crate::hangzhou_challenge::ChallengeStore,
-        attach: impl FnOnce(&mut AgentBinding, Campus, bool) -> Result<(), AiError>,
+        attach: impl FnOnce(&mut AgentBinding, Campus) -> Result<(), AiError>,
         config: BridgeAgentConfig,
         history: Option<BridgeAgentHistory>,
         saved: Option<&super::super::history::BridgeAgentHistoryTurn>,
@@ -149,7 +149,7 @@ impl BridgeAgentSession {
             session_id: session_id.clone(),
             guard: Some(scope.guard.clone()),
         };
-        attach(&mut binding, campus, config.memory_enabled)?;
+        attach(&mut binding, campus)?;
         let history = history.map_or_else(
             || AgentHistory {
                 account_id: binding.account_id.clone(),
@@ -189,7 +189,6 @@ impl BridgeAgentSession {
             challenges: std::sync::Mutex::new(challenges),
             capabilities: AppCapabilities {
                 enabled: config.app_actions.unwrap_or(false),
-                memory_enabled: config.memory_enabled,
             },
             campus,
             academic,
@@ -270,9 +269,7 @@ impl BridgeAgentSession {
         let Ok(mut challenges) = self.challenges.lock() else {
             return false;
         };
-        let accepted = handles
-            .attach(&mut binding, self.campus, self.capabilities.memory_enabled)
-            .is_ok()
+        let accepted = handles.attach(&mut binding, self.campus).is_ok()
             && self.inner.handoff(ticket.into(), binding);
         if accepted {
             *challenges = client.hangzhou_challenges.clone();

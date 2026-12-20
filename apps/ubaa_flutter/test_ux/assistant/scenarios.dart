@@ -82,7 +82,6 @@ Future<void> _scenarios(ChatDriver driver) async {
     scope: scope,
     config: BridgeAgentConfig(
       campus: BridgeAgentCampus.beijing,
-      memoryEnabled: false,
       accountId: account,
       offline: true,
       authGeneration: BigInt.one,

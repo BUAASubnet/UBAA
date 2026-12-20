@@ -107,12 +107,12 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
             ..Default::default()
         }),
         ReadQuery::BoyaDetail(42) => CampusFacts::Detail(Detail {
-            body: "主讲人：甲\n提取码：private".into(),
+            body: "主讲人：甲\npassword=private".into(),
             attachments: vec![],
             stale: false,
         }),
         ReadQuery::FileDetail(_) => CampusFacts::Detail(Detail {
-            body: "外部内容 /tmp/private 提取码：fixture".into(),
+            body: "外部内容 password=private Cookie: fixture".into(),
             attachments: vec![],
             stale: false,
         }),

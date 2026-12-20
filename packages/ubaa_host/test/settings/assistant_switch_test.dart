@@ -109,8 +109,6 @@ class _OfflineAssistant extends Fake implements AiService {
   Future<void> save(AiModelProfile profile, String? apiKey) =>
       account.save(profile, apiKey);
   @override
-  bool sensitiveInput(String text) => text.contains('合成密钥');
-  @override
   Future<String> createConversation(
     String title, {
     required String serviceId,
@@ -124,11 +122,11 @@ class _OfflineAssistant extends Fake implements AiService {
     String prompt, {
     List<AiImageAttachment> images = const [],
     required AiModelProfile expectedProfile,
-    String? conversationId,
-    AiTurnTools? tools,
+    required String conversationId,
+    required AiTurnTools tools,
   }) {
     expect(conversationId, 'fixture-thread');
-    questions.add((prompt, expectedProfile, tools?.readOnly));
+    questions.add((prompt, expectedProfile, tools.readOnly));
     return Stream.value('已收到首问');
   }
 }

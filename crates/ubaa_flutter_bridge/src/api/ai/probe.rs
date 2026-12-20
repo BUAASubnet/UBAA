@@ -181,13 +181,6 @@ impl BridgeAiTurn {
     }
 }
 
-/// 本机检查在生成标题、确认接收方和创建对话前执行，不发起网络请求。
-#[flutter_rust_bridge::frb(sync)]
-#[must_use]
-pub fn bridge_ai_sensitive_input(text: String) -> bool {
-    ubaa_ai::privacy::sensitive_input(&text)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,13 +195,5 @@ mod tests {
         });
         assert_eq!(plain.dialect, Dialect::Moonshot);
         assert_eq!(plain.stream, StreamMode::NonStreaming);
-    }
-
-    #[test]
-    fn local_validation_needs_no_model_or_account() {
-        assert!(bridge_ai_sensitive_input(
-            "我的登录密码是DemoOnly237".into()
-        ));
-        assert!(!bridge_ai_sensitive_input("密码学 2026-12-13 10:00".into()));
     }
 }

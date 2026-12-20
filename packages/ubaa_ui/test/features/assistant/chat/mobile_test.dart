@@ -127,25 +127,19 @@ void main() {
     expect(service.prompts, ['原问题']);
   });
 
-  testWidgets('半屏进行中点击遮罩保留任务，停止后允许关闭并清理临时会话', (tester) async {
+  testWidgets('半屏进行中点击遮罩保留任务，停止后允许关闭', (tester) async {
     final service = await _openPhoneChat(tester);
-    await pressChatButton(tester, '临时对话');
-    expect(find.text('临时对话 · 不保存历史'), findsOneWidget);
-    final resets = service.resets;
-    await askChat(tester, '临时问题');
+    await askChat(tester, '半屏问题');
     expect(service.output.hasListener, isTrue);
     await tester.tapAt(tester.getCenter(find.text('下层操作')));
     await tester.pumpAndSettle();
     expect(service.output.hasListener, isTrue);
-    expect(service.resets, resets);
     await pressChatButton(tester, '停止生成');
     await tester.tapAt(tester.getCenter(find.text('下层操作')));
     await tester.pumpAndSettle();
     expect(find.byType(AiChatPage), findsNothing);
     expect(service.output.hasListener, isFalse);
-    expect(service.resets, resets + 1);
-    expect(service.created, isEmpty);
-    expect(service.prompts, ['临时问题']);
+    expect(service.prompts, ['半屏问题']);
   });
 
   testWidgets('半屏下拉不打断任务，点击遮罩不提交待办', (tester) async {

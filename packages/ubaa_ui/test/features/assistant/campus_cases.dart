@@ -28,19 +28,19 @@ void _campusTests() {
     expect(service.ids[0], service.ids[1]);
     await _reply(tester, service, '明天上午有高数');
   });
-  testWidgets('取消修改记忆，临时对话可另行提问', (tester) async {
+  testWidgets('取消办理确认后，新会话可另行提问', (tester) async {
     final service = _Service();
     await _mount(tester, service);
-    await _ask(tester, '修改我的复习笔记');
+    await _ask(tester, '帮我续借图书');
 
     final emit = service.lastTools!.onTask;
     bool? accepted;
     emit(
       AiTaskApproval(
-        '修改记忆',
-        '一段笔记\n第二行',
+        '续借图书',
+        '第一本\n第二行',
         (v) => accepted = v,
-        accept: '保存修改',
+        accept: '确认办理',
         reject: '取消',
       ),
     );
@@ -55,10 +55,10 @@ void _campusTests() {
       ),
     );
     await _reply(tester, service, '');
-    await _press(tester, '临时对话');
-    await _ask(tester, '临时提问');
+    await _press(tester, '新会话');
+    await _ask(tester, '继续提问');
 
-    expect(service.prompts, ['修改我的复习笔记', '临时提问']);
+    expect(service.prompts, ['帮我续借图书', '继续提问']);
     await _reply(tester, service, '回答');
   });
 }

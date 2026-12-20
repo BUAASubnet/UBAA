@@ -1,8 +1,5 @@
 use super::{RefId, ToolError, ToolOutput};
-use crate::{
-    agent::runtime::{DraftItem, ReceiptView, RefRecord},
-    privacy,
-};
+use crate::agent::runtime::{DraftItem, ReceiptView, RefRecord};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -38,7 +35,7 @@ pub struct ToolProjection {
 
 impl ToolProjection {
     /// # Errors
-    /// 模型视图含凭据、身份信息或本机路径。
+    /// 模型视图含禁止向模型发送的内部字段。
     pub fn new(model_view: ToolOutput) -> Result<Self, ToolError> {
         if !safe(&serde_json::json!(model_view)) {
             return Err(ToolError::unavailable());
@@ -57,10 +54,6 @@ impl ToolProjection {
 }
 
 pub(crate) fn safe(value: &Value) -> bool {
-    privacy::check(&value.to_string()).is_ok() && safe_fields(value)
-}
-
-fn safe_fields(value: &Value) -> bool {
     match value {
         Value::Object(fields) => fields.iter().all(|(key, value)| {
             !matches!(
@@ -72,9 +65,6 @@ fn safe_fields(value: &Value) -> bool {
                     | "authorization"
                     | "apikey"
                     | "idcard"
-                    | "sharecode"
-                    | "extractioncode"
-                    | "pickupcode"
                     | "schoolid"
                     | "identitynumber"
                     | "rawresponse"
@@ -83,32 +73,9 @@ fn safe_fields(value: &Value) -> bool {
                     | "orderid"
                     | "canonicalobjectkey"
                     | "hostresourcetoken"
-            ) && privacy::check(key).is_ok()
-                && safe_fields(value)
+            ) && safe(value)
         }),
-        Value::Array(items) => items.iter().all(safe_fields),
-        Value::String(text) => {
-            privacy::check(text).is_ok()
-                && ![
-                    "/Users/",
-                    "/home/",
-                    "/private/",
-                    "/tmp/",
-                    "/storage/emulated/",
-                    "/data/user/",
-                    "/var/mobile/",
-                    "content://",
-                    "file://",
-                    ":\\",
-                    "提取码",
-                ]
-                .iter()
-                .any(|part| text.contains(part))
-                && !serde_json::from_str::<Value>(text).is_ok_and(|inner| {
-                    matches!(inner, Value::Array(_) | Value::Object(_)) && !safe(&inner)
-                })
-        }
-        Value::Number(number) => privacy::check(&number.to_string()).is_ok(),
-        Value::Bool(_) | Value::Null => true,
+        Value::Array(items) => items.iter().all(safe),
+        _ => true,
     }
 }

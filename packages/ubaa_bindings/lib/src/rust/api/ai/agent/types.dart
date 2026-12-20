@@ -96,7 +96,6 @@ class BridgeAgentConfig {
   final BridgeConnectionMode? route;
   final bool? offline;
   final bool? appActions;
-  final bool memoryEnabled;
   final BridgeAgentCampus campus;
   final BridgeAgentAcademic? academic;
   final String accountId;
@@ -111,7 +110,6 @@ class BridgeAgentConfig {
     this.route,
     this.offline,
     this.appActions,
-    required this.memoryEnabled,
     required this.campus,
     this.academic,
     required this.accountId,
@@ -128,7 +126,6 @@ class BridgeAgentConfig {
       route.hashCode ^
       offline.hashCode ^
       appActions.hashCode ^
-      memoryEnabled.hashCode ^
       campus.hashCode ^
       academic.hashCode ^
       accountId.hashCode ^
@@ -147,7 +144,6 @@ class BridgeAgentConfig {
           route == other.route &&
           offline == other.offline &&
           appActions == other.appActions &&
-          memoryEnabled == other.memoryEnabled &&
           campus == other.campus &&
           academic == other.academic &&
           accountId == other.accountId &&

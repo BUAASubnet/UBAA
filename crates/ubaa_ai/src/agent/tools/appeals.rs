@@ -1,6 +1,5 @@
 use super::{
-    DetailRegistry, DetailResolver, ToolRegistry, coverage, detail::external, invalid, invalid_arg,
-    page, parse, plan,
+    DetailRegistry, DetailResolver, ToolRegistry, coverage, invalid, invalid_arg, page, parse, plan,
 };
 use crate::agent::{
     protocol::{RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent, safe},
@@ -24,21 +23,8 @@ pub(super) fn register(registry: &mut ToolRegistry, details: &mut DetailRegistry
     details.register("appeal", Detail);
     details.register("ihome_notice", Detail);
 }
-fn clean(text: &str) -> String {
-    let value = external(text);
-    if value.contains('@')
-        || value
-            .split(|character: char| !character.is_ascii_digit())
-            .any(|part| part.len() >= 11)
-        || !safe(&json!(value))
-    {
-        "[已隐藏]".into()
-    } else {
-        value
-    }
-}
 fn ugc(text: &str) -> UntrustedContent {
-    UntrustedContent::new(clean(text))
+    UntrustedContent::new(text)
 }
 fn appeal(value: &IhomeAppeal) -> Value {
     let replies: Vec<_> = value.replies.iter().map(|row| {
@@ -291,7 +277,9 @@ impl ToolHandler for React {
                 .await?;
             action.confirmation.target = format!(
                 "iHome 诉求：{}",
-                clean(&action.confirmation.target)
+                action
+                    .confirmation
+                    .target
                     .chars()
                     .take(80)
                     .collect::<String>()

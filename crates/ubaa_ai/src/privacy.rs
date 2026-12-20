@@ -1,34 +1,18 @@
-//! Rig 编码前检查消息语义，发送前核对认证头与请求正文。
+//! Rig 编码前检查模型密钥是否出现在消息中，发送前核对认证头与请求正文。
 use crate::AiError;
 use rig_agent::completion::PromptError;
+use rig_core::completion::CompletionRequest;
 use rig_core::{
     ProviderError,
     http_client::{self, Bytes, DynHttpClient, Exchange, HeaderMap, HttpClientExt, HttpMiddleware},
     wasm_compat::WasmBoxedFuture,
-};
-use rig_core::{
-    completion::CompletionRequest,
-    message::{AssistantContent, Message, UserContent},
 };
 use serde_json::Value;
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) use crate::history::input::history_text;
-pub use crate::history::input::sensitive_input;
-
-pub(crate) fn check(input: &str) -> Result<(), AiError> {
-    if sensitive_input(input) {
-        Err(AiError::SensitiveInput)
-    } else {
-        Ok(())
-    }
-}
-
 pub(crate) fn configuration(address: &str, model: &str, key: &str) -> Result<(), AiError> {
-    check(model)?;
-    check(address)?;
     if !key.is_empty() && (address.contains(key) || model.contains(key)) {
         return Err(AiError::SensitiveInput);
     }
@@ -76,94 +60,29 @@ pub(crate) fn guard(http: impl HttpClientExt + 'static) -> DynHttpClient {
 }
 
 pub(crate) fn outbound(request: &CompletionRequest, key: &str) -> Result<(), Blocked> {
-    let key = (!key.is_empty()).then_some(key);
-    let inspect = |value: Value| {
-        if blocked(&value, key) {
-            Err(Blocked)
-        } else {
-            Ok(())
-        }
-    };
-    for message in &request.chat_history {
-        match message.as_ref() {
-            Message::System { content } => inspect(Value::String(content.clone()))?,
-            Message::User { content } => {
-                for part in content {
-                    if !matches!(part, UserContent::Image(_)) {
-                        inspect(serde_json::to_value(part).map_err(|_| Blocked)?)?;
-                    }
-                }
-            }
-            Message::Assistant(turn) => {
-                for part in &turn.content {
-                    match part {
-                        AssistantContent::Text(text) => inspect(Value::String(text.text.clone()))?,
-                        AssistantContent::Reasoning(reasoning) => {
-                            inspect(Value::String(reasoning.text.clone()))?;
-                        }
-                        AssistantContent::ToolCall(call) => {
-                            inspect(Value::String(
-                                serde_json::to_string(&call.function).map_err(|_| Blocked)?,
-                            ))?;
-                        }
-                        AssistantContent::Image(_) | AssistantContent::Opaque(_) => (),
-                        _ => inspect(serde_json::to_value(part).map_err(|_| Blocked)?)?,
-                    }
-                }
-            }
-        }
+    if key.is_empty() {
+        return Ok(());
     }
-    inspect(serde_json::to_value((&request.documents, &request.tools)).map_err(|_| Blocked)?)
-}
-
-fn blocked(value: &Value, key: Option<&str>) -> bool {
-    match value {
-        Value::String(s) => {
-            if key.is_some_and(|key| s.contains(key)) || sensitive_input(s) {
-                return true;
-            }
-            // 工具结果和参数是 JSON 字符串。未注册工具时，Rig 还会在正文前加上工具名。
-            let json = s
-                .strip_prefix("[tool ")
-                .and_then(|v| v.split_once("] "))
-                .map_or(s.as_str(), |(_, content)| content)
-                .trim_start();
-            json.starts_with(['{', '['])
-                && serde_json::from_str::<Value>(json).is_ok_and(|inner| blocked(&inner, key))
-        }
-        Value::Array(items) => items.iter().any(|item| blocked(item, key)),
-        Value::Object(fields) => fields.values().any(|item| blocked(item, key)),
-        _ => false,
+    let payload = serde_json::to_value((&request.chat_history, &request.documents, &request.tools))
+        .map_err(|_| Blocked)?;
+    if contains_key(&payload, key) {
+        return Err(Blocked);
     }
+    Ok(())
 }
 
 impl HttpMiddleware for Protect {
     fn before_request_body<'a>(
         &'a self,
-        exchange: Exchange<'a>,
+        _exchange: Exchange<'a>,
         headers: &'a HeaderMap,
         body: Bytes,
     ) -> WasmBoxedFuture<'a, http_client::Result<Bytes>> {
         Box::pin(async move {
-            if exchange.method == "GET"
-                && exchange.uri.path().ends_with("/models")
-                && body.is_empty()
-            {
+            if body.is_empty() {
                 return Ok(body);
             }
-            let request: Value = serde_json::from_slice(&body).map_err(|_| blocked_error())?;
-            if exchange.method != "POST"
-                || !request
-                    .as_object()
-                    .is_some_and(|fields| fields.values().any(Value::is_array))
-            {
-                return Err(blocked_error());
-            }
-            let auth = ["authorization", "x-api-key", "x-goog-api-key"];
-            if !auth.iter().any(|name| headers.contains_key(*name)) && blocked(&request, None) {
-                return Err(blocked_error());
-            }
-            for name in auth {
+            for name in ["authorization", "x-api-key", "x-goog-api-key"] {
                 if let Some(header) = headers.get(name) {
                     let value = header.to_str().map_err(|_| blocked_error())?;
                     let key = if name == "authorization" {
@@ -171,8 +90,11 @@ impl HttpMiddleware for Protect {
                     } else {
                         value
                     };
-                    if !key.is_empty() && contains_key(&request, key) {
-                        return Err(blocked_error());
+                    if !key.is_empty() {
+                        let request = serde_json::from_slice(&body).map_err(|_| blocked_error())?;
+                        if contains_key(&request, key) {
+                            return Err(blocked_error());
+                        }
                     }
                 }
             }

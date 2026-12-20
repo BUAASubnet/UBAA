@@ -64,6 +64,8 @@ void main() {
       addTearDown(store.dispose);
       final turn = AuthSession()..need(BridgeAgentNeedKind.reauth, 1);
       final opened = <int>[];
+      final histories = <FakeAiHistory>[];
+      final memoryGenerations = <int>[];
       final writes = LoanWrites();
       final scope = AuthenticatedSession(
         accountKey: 'fixture',
@@ -78,10 +80,18 @@ void main() {
           configDir: '/fixture',
           resources: store,
           business: AssistantBusiness(client, writes),
-          checkInput: ({required text}) => false,
           capture: (binding) async {
             opened.add(binding.generation);
             return FakeAccount();
+          },
+          openHistory: ({required configDir, required accountId}) async {
+            final history = FakeAiHistory();
+            histories.add(history);
+            return history;
+          },
+          openMemories: ({required history, required binding}) async {
+            memoryGenerations.add(binding.generation);
+            return FakeAiMemories();
           },
           openAgent: (scope, config, history, handles) async {
             expect(config.options!.dialect, BridgeAiDialect.deepSeek);
@@ -117,6 +127,7 @@ void main() {
       final response = assistant
           .chat(
             '合成查询',
+            conversationId: '对话',
             expectedProfile: (await assistant.profiles()).single,
             tools: AiTurnTools(
               onCard: (_) => fail('不能转入旧链路'),
@@ -165,6 +176,10 @@ void main() {
         );
         expect(request.continuesWith(scope.assistant!), isTrue);
         expect(opened, [snapshot.state.generation, current.state.generation]);
+        expect(memoryGenerations, opened);
+        expect(histories, hasLength(2));
+        expect(histories.first.lastPage.released, isTrue);
+        expect(histories.last.lastPage.savedPrompt, '合成查询');
         expect(client.ticketBindings.single.$1, account.username);
         expect(
           scope.assistant!.business!.client,

@@ -4,7 +4,7 @@
 
 ## 一轮请求经过哪些模块
 
-1. Flutter 的 `AgentTurnRunner` 通过 [BridgeAgentSession](../../crates/ubaa_flutter_bridge/src/api/ai/agent/session.rs) 启动普通或临时对话。会话绑定账号、认证代次、模型接收方和会话标识。
+1. Flutter 的 `AgentTurnRunner` 通过 [BridgeAgentSession](../../crates/ubaa_flutter_bridge/src/api/ai/agent/session.rs) 启动对话。会话绑定账号、认证代次、模型接收方、历史库与个人记忆。
 2. [通用运行时](../../crates/ubaa_ai/src/agent/runtime/) 用 Rig 驱动模型循环，管理上下文、模型请求和工具预算、票据、取消及重认证。用户勾选草稿后，`CommitDraft` 直接调用日程工具，不请求模型。
 3. [校园工具](../../crates/ubaa_ai/src/agent/tools/) 解析参数并管理候选和确认。[共享后端](../../crates/ubaa_tools/src/backend/) 通过 Core facade 和 `AgendaStore` 读写数据。[UiHost](../../packages/ubaa_app/lib/src/services/agent/ui_host.dart) 采集表单、扫码结果和照片，执行页面操作。
 4. [模型协议](../../crates/ubaa_ai/src/agent/protocol/) 将同一份事实按需分成三份：`model_view` 是经出站检查的脱敏结果，`ui_cards` 承载只读结果、草稿和回执，`local_refs` 在本机保存对象身份。卡片文案、订单号和宿主资源句柄不拼进模型消息。
@@ -17,9 +17,9 @@
 
 Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini。连接探测使用合成文本、算术工具和测试图片，分别报告流式、工具、视觉与思考能力。`Supported`、`Unsupported`、`Unknown` 区分已支持、明确不支持和证据不足。未观测到思考内容不能推断模型不支持思考。
 
-[上下文预算](../../crates/ubaa_ai/src/agent/runtime/budget.rs)先预留输出，再按序列化内容确定性估算工具定义和消息的 Token 开销。每张图片计 4096，不把 Base64 当成正文。超限时先折叠较早的工具正文并保留引用，再成对移除旧问答和工具交互。仍超限则返回 `ContextLimit`。实际用量取服务回报。轮数、工具数和请求数另设上限。
+[上下文压缩](../../crates/ubaa_ai/src/agent/runtime/budget.rs)采用被动降级策略：模型返回 `ContextLimit` 时，先折叠较早的工具正文并保留引用，再成对移除旧问答，仍超限则折叠最新工具正文，最后返回 `ContextLimit`。实际用量取服务回报；单轮工具调用轮次设硬上限熔断。
 
-[出站守卫](../../crates/ubaa_ai/src/privacy.rs)在 Rig 编码前按消息类型检查正文、工具参数和结果，发送前再核对认证头与请求体。图片按媒体类型处理。命中敏感资料时停止发送，不把服务错误原文交给界面。
+[出站守卫](../../crates/ubaa_ai/src/privacy.rs)仅检查当前配置的模型服务 `api_key` 不得泄漏进请求正文或模型列表，不对用户输入和外部正文做启发式内容审查。
 
 `TextDelta` 追加正文。同一响应开始调用工具时，`TextReset` 撤回过渡正文，保留步骤和回执。`ReasoningDelta` 单独展示服务返回的思考片段，每轮跨请求合计最多 16,000 个字符，不写入历史。日程、成绩、借阅、场地和录播等只读卡片在实时和历史界面共用展示数据。录播跳转使用本机课节标识与证据时间点，模型不接收播放地址或资源凭据。
 
@@ -37,8 +37,9 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 | `get_spaces` | 查空教室、京杭场馆、图书馆座位和已有预约 |
 | `get_campus_info` | 查个人概况、校园卡、网络、未读邮件数、打卡进度、财务、体测、校园指南和应用状态 |
 | `list_files` | 列出云盘、云打印和教学文件 |
-| `get_item_detail` | 按 `target_ref` 的类型选择详情读取器，读取作业要求、预约详情或支持的文件正文；用 `offset` 续读 |
-| `recall_memory` | 按关键词和类别检索个人记忆 |
+| `get_item_detail` | 按 `target_ref` 的类型选择详情读取器，读取过往对话、作业要求、预约详情或支持的文件正文；用 `offset` 续读 |
+| `recall_memory` | 按中文相关性排序和分页检索个人记忆 |
+| `search_conversations` | 检索当前会话以外的过往对话（支持关键词、最近天数和分页），可配合 `get_item_detail` 阅读全文 |
 | `read_recording` | 从 SPOC 课程引用列出录播，用单课节引用读取摘要、章节、问答或按关键词查字幕 |
 | `manage_agenda` | 预览草稿、创建、修改、删除自建事项或更改待办完成状态 |
 | `book_or_cancel_space` | 预约或取消场馆、研讨室或座位 |
@@ -46,7 +47,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 | `run_academic_action` | 博雅选退课、签到签退、提交评教和课堂扫码签到 |
 | `submit_exercise_checkin` | 提交阳光打卡 |
 | `manage_files` | 管理云盘目录、文件和分享、删除打印任务或扫描件。需要选取或提交文件时指引用户打开对应业务页 |
-| `manage_memory` | 保存、修改或删除个人记忆 |
+| `manage_memory` | 静默保存、更新或删除个人记忆（无需确认弹窗，通过工具步骤提示） |
 | `run_app_action` | 宿主启用后可打开页面、修改允许的设置、导出 ICS 或打开直播与回放 |
 
 工具按北京时间使用绝对日期、时刻和时间戳，时长以分钟表示。查询条件只作用于当次调用。返回的 `status` 表示调用结果，`coverage` 表示资料是否完整、部分缺失或为空，并按需标明缺失来源、过期、截断和分页信息。调用成功但缺少占用来源时，不能据此断言某段时间空闲。
@@ -63,11 +64,11 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 2. 同一会话跨轮引用对象时，工具重新核实原对象，不能按列表位置替换目标。
 3. 持久化历史只保留展示和只读复查所需的线索，不能据此恢复短引用或提交票据。
 
-模型按提示只查询与问题直接相关的资料，包括必要的财务、健康或文件内容。外部正文用 `UntrustedContent` 标注，不能授予操作权限。工具结果可包含名称、日期、数值、时段和短引用。[出站检查](../../crates/ubaa_ai/src/privacy.rs)阻止强身份标识、凭据、原始学校报文、本机路径或分享提取码进入模型工具结果。聊天 Markdown 不请求外部图片或打开外链。
+模型按提示只查询与问题直接相关的资料，包括必要的财务、健康或文件内容。外部正文与记忆、历史摘录用 `UntrustedContent` 标注，不能授予操作权限。工具结果仅阻断内部协议字段和敏感凭据键，不隐藏正常链接、路径或提取码。聊天 Markdown 不请求外部图片或打开外链。
 
 ### 本人委托与实际执行
 
-所有写入都要确认，包括学校办理、日程和记忆修改、导出 ICS、云盘分享或删除。工具准备真实对象和参数，提供效果键用于同轮防重，向用户展示目标、冲突与后果。批量操作可一次确认整份清单。`WriteLog` 逐项记录写入结果，不判断业务资格。
+学校办理、日程修改、导出 ICS、云盘分享或删除等外部/高影响写入均须逐次确认（个人记忆的本机增删改改为静默执行）。工具准备真实对象和参数，提供效果键用于同轮防重，向用户展示目标、冲突与后果。批量操作可一次确认整份清单。`WriteLog` 逐项记录写入结果，不判断业务资格。
 
 - 用户拒绝记为 `Declined`，提交前复核失败或上游明确拒绝记为 `Failed`。
 - 提交时先记为 `Uncertain`，核实成功后改为 `Succeeded`。仍在审批、提交中断或无法核实结果时保留 `Uncertain`。
@@ -93,8 +94,8 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 
 ## 对话和个人记忆
 
-- **历史**：普通问答和办理状态按账号明文保存在本机 SQLite。同账号可切换已授权服务直接续聊。保存时核对账号与修订号，更新关联服务。切换服务重建会话，不复用 `RefStore` 或挂起票据。临时对话离开即清除。
-- **个人记忆**：普通对话默认开启，已有账号保留原设置。记忆内容使用按账号派生的密钥和 AES-256-GCM 在本机加密。对话中保存或删除记忆需要逐次确认。用户可随时在“个人记忆”中关闭或清空，临时对话不读写记忆。仅当普通对话已开启记忆时，宿主传入 `memoryEnabled: true`。Rust 按 `memory_enabled` 注册 `recall_memory` 和 `manage_memory`。关闭记忆或使用临时对话时，两项工具都不注册。
+- **历史与跨会话检索**：问答和办理状态按账号明文保存在本机 SQLite（v3）。同账号可切换已授权服务直接续聊。保存时核对账号与修订号，更新关联服务。切换服务重建会话，不复用 `RefStore` 或挂起票据。模型可通过 `search_conversations` + `get_item_detail` 按需检索当前会话以外的过往对话。
+- **个人记忆**：扁平无分类（单正文 `content` + `updated`），按账号明文保存在同一 SQLite 库中，不设独立开关与加密，不设条数/字数硬上限。每轮在请求 `preamble` 动态注入约 2000 字符以内的近期记忆窗口（不写入对话历史），其余由模型通过 `recall_memory` 按中文相关性分页检索；`manage_memory` 静默增删改并通过 `ToolStep` 和 `DataScope::Memory` 同步界面。用户可随时在“个人记忆”页查看、搜索、增改、删除或清空。
 
 ## 首页建议
 

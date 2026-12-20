@@ -122,9 +122,8 @@ mod tests;
 mod vision;
 
 fn clean(text: &str, recording: &Recording) -> String {
-    let text = crate::privacy::history_text(text);
     if recording.resource_guid.is_empty() {
-        text.into_owned()
+        text.to_owned()
     } else {
         text.replace(&recording.resource_guid, "[已隐藏]")
     }

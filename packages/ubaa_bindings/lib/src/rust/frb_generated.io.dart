@@ -1253,12 +1253,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiMemory dco_decode_bridge_ai_memory(dynamic raw);
 
   @protected
-  BridgeAiMemoryKind dco_decode_bridge_ai_memory_kind(dynamic raw);
-
-  @protected
-  BridgeAiMemorySnapshot dco_decode_bridge_ai_memory_snapshot(dynamic raw);
-
-  @protected
   BridgeAiMessage dco_decode_bridge_ai_message(dynamic raw);
 
   @protected
@@ -4870,16 +4864,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiMemory sse_decode_bridge_ai_memory(SseDeserializer deserializer);
-
-  @protected
-  BridgeAiMemoryKind sse_decode_bridge_ai_memory_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiMemorySnapshot sse_decode_bridge_ai_memory_snapshot(
-    SseDeserializer deserializer,
-  );
 
   @protected
   BridgeAiMessage sse_decode_bridge_ai_message(SseDeserializer deserializer);
@@ -9412,18 +9396,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ai_memory(
     BridgeAiMemory self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ai_memory_kind(
-    BridgeAiMemoryKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ai_memory_snapshot(
-    BridgeAiMemorySnapshot self,
     SseSerializer serializer,
   );
 

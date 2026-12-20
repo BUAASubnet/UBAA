@@ -10,7 +10,7 @@ import '../support/host_harness.dart';
 
 void main() {
   _modelSettingsTests();
-  _temporaryChatTests();
+  _chatOverlayTests();
 }
 
 void _modelSettingsTests() {
@@ -71,8 +71,8 @@ void _modelSettingsTests() {
   });
 }
 
-void _temporaryChatTests() {
-  testWidgets('从正式首页打开临时聊天，工具能力说明记忆隔离，账号失效后随会话关闭', (tester) async {
+void _chatOverlayTests() {
+  testWidgets('从正式首页打开助手并查看工具能力，账号失效后随会话关闭', (tester) async {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
@@ -103,31 +103,21 @@ void _temporaryChatTests() {
 
       await tap(find.byTooltip('打开 UBAA 助手'));
       await tap(find.byTooltip('更多操作'));
-      await tap(find.text('临时对话'));
       await pumpRecoveryUntil(
         tester,
-        () => find.text('临时对话 · 不保存历史').evaluate().isNotEmpty,
+        () => find.text('工具能力').evaluate().isNotEmpty,
       );
-      await tap(find.byTooltip('更多操作'));
-      await pumpRecoveryUntil(
-        tester,
-        () => find.text('退出临时对话').evaluate().isNotEmpty,
-      );
-      expect(find.text('工具能力'), findsOneWidget);
-      expect(find.text('本轮参考记忆'), findsNothing);
-      expect(find.text('校园查询'), findsNothing);
-      expect(find.text('单笔办理'), findsNothing);
+      expect(find.text('临时对话'), findsNothing);
+      expect(find.text('个人记忆'), findsOneWidget);
       await tap(find.text('工具能力'));
-      final isolation = find.textContaining('临时对话不使用个人记忆');
-      await pumpRecoveryUntil(tester, () => isolation.evaluate().isNotEmpty);
-      expect(find.textContaining('均经本机核实并由你逐笔确认'), findsOneWidget);
+      final confirmNote = find.textContaining('均经本机核实并由你逐笔确认');
+      await pumpRecoveryUntil(tester, () => confirmNote.evaluate().isNotEmpty);
       client.emitEvent(const AccountInvalidatedEvent(reason: '已退出账号'));
       await pumpRecoveryUntil(
         tester,
         () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
       );
-      expect(isolation, findsNothing);
-      expect(find.text('退出临时对话'), findsNothing);
+      expect(confirmNote, findsNothing);
     });
   });
 }

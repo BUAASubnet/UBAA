@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
@@ -63,26 +62,26 @@ void main() {
     expect(await assistant.profiles(), isEmpty);
     expect(await db.exists(), isFalse);
     final memories = assistant.memories;
-    expect((await memories.read()).enabled, isFalse);
-    await memories.setEnabled(true);
+    expect(await memories.read(), isEmpty);
+    await memories.save(content: '尽量简短');
     await assistant.clearConversations();
-    expect((await memories.read()).enabled, isTrue);
+    expect((await memories.read()).single.content, '尽量简短');
     expect(await db.exists(), isTrue);
     await assistant.clearLocalData();
-    expect((await memories.read()).enabled, isFalse);
-    await memories.setEnabled(true);
+    expect(await memories.read(), isEmpty);
+    await memories.save(content: '先看例题');
     await session.setAssistantEnabled(false);
     await session.clearAssistantLocalData();
     expect(session.assistant, isNull);
     await session.setAssistantEnabled(true);
-    expect((await session.assistant!.memories.read()).enabled, isFalse);
+    expect(await session.assistant!.memories.read(), isEmpty);
     await session.logout(clearAccount: true);
     expect(await db.exists(), isFalse);
     await expectLater(memories.read(), throwsException);
     expect(await db.exists(), isFalse);
   });
 
-  test('原生个人记忆默认关闭，关闭后保留，错误密钥或其他进程撤销时不能覆盖', () async {
+  test('原生个人记忆跨句柄保留修改，其他进程撤销账号后禁止访问', () async {
     final dir = await Directory.systemTemp.createTemp('ubaa_memory_');
     addTearDown(() => dir.delete(recursive: true));
     await File('${dir.path}/materials.lock').create();
@@ -100,56 +99,33 @@ void main() {
       accountId: '0123456789abcdef0123456789abcdef',
     );
     addTearDown(history.dispose);
-    Future<BridgeAiMemories> open(int value) async {
-      final key = Uint8List(32)..fillRange(0, 32, value);
-      try {
-        return await BridgeAiMemories.open(
-          scope: scope,
-          history: history,
-          accountKey: key,
-        );
-      } finally {
-        key.fillRange(0, 32, 0);
-      }
-    }
+    Future<BridgeAiMemories> open() =>
+        BridgeAiMemories.open(scope: scope, history: history);
 
-    final store = await open(5);
+    final store = await open();
     addTearDown(store.dispose);
-    expect((await store.snapshot()).enabled, isFalse);
-    Future<void> save([String? id]) => store.save(
-      id: id,
-      kind: BridgeAiMemoryKind.goal,
-      topic: '合成主题',
-      text: id == null ? '示例' : '修改',
-    );
-    await expectLater(save(), throwsA(isA<BridgeAiError>()));
-    await store.setEnabled(enabled: true);
-    await save();
-    final row = (await store.snapshot()).items.single;
-    expect(row.kind, BridgeAiMemoryKind.goal);
-    await save(row.id);
+    expect(await store.list(), isEmpty);
+    await store.save(content: '示例');
+    final row = (await store.list()).single;
+    expect(row.content, '示例');
+    await store.save(id: row.id, content: '修改');
     await history.clear();
-    await store.setEnabled(enabled: false);
-    await expectLater(open(6), throwsA(isA<BridgeAiError>()));
-    final reopened = await open(5);
+    final reopened = await open();
     addTearDown(reopened.dispose);
-    final result = await reopened.snapshot();
-    expect(result.enabled, isFalse);
-    expect(result.items.single.text, '修改');
+    final result = (await reopened.list()).single;
+    expect(result.id, row.id);
+    expect(result.content, '修改');
     await reopened.delete(id: row.id);
-    expect((await store.snapshot()).items, isEmpty);
-    await store.setEnabled(enabled: true);
-    await save();
+    expect(await store.list(), isEmpty);
+    await store.save(content: '清空示例');
     await store.clearLocalData();
-    expect((await reopened.snapshot()).items, isEmpty);
-    expect((await reopened.snapshot()).enabled, isFalse);
-    await store.setEnabled(enabled: true);
-    await save();
+    expect(await reopened.list(), isEmpty);
+    await store.save(content: '撤销示例');
     await generation.writeAsString('UBAA1:2');
     await expectLater(store.clearLocalData(), throwsA(isA<BridgeAiError>()));
     await expectLater(store.clear(), throwsA(isA<BridgeAiError>()));
-    await expectLater(reopened.snapshot(), throwsA(isA<BridgeAiError>()));
-    await expectLater(open(5), throwsA(isA<BridgeAiError>()));
+    await expectLater(reopened.list(), throwsA(isA<BridgeAiError>()));
+    await expectLater(open(), throwsA(isA<BridgeAiError>()));
   });
 
   test('原生历史绑定创建时的代次，外部撤销后不发请求、不保存首轮标题', () async {

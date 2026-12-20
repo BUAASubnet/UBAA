@@ -121,7 +121,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           title: const Text('清除本机 AI 数据？'),
           scrollable: true,
           content: const Text(
-            '将删除当前账号在此设备上的全部对话、个人记忆、模型服务配置和 API 密钥，并关闭个人记忆。此操作无法撤销。\n\n不退出账号，不删除日程或服务商已收到的数据。',
+            '将删除当前账号在此设备上的全部对话、个人记忆、模型服务配置和 API 密钥。此操作无法撤销。\n\n不退出账号，不删除日程或服务商已收到的数据。',
           ),
           actions: [
             TextButton(

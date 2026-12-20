@@ -37,8 +37,10 @@ fn scripted(rounds: usize, campus: bool, catalog: bool) -> String {
             reader.read_exact(&mut body).unwrap();
             let request: Value = serde_json::from_slice(&body).unwrap();
             assert!(!request.to_string().contains("本机编号"));
-            let tools = request["tools"].to_string();
-            assert!(!tools.contains("recall_memory") && !tools.contains("manage_memory"));
+            let tools = request["tools"].as_array().unwrap();
+            for name in ["recall_memory", "manage_memory", "search_conversations"] {
+                assert!(tools.iter().any(|tool| tool["function"]["name"] == name));
+            }
             if index == 1 {
                 let last = request["messages"].as_array().unwrap().last().unwrap();
                 let result: Value =
@@ -110,7 +112,7 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
         BridgeAgentSession::build(
             &scope,
             crate::hangzhou_challenge::ChallengeStore::new(),
-            |binding, _, _| {
+            |binding, _| {
                 binding.backend = Some(Arc::new(reads::Reads));
                 binding.writes = Some(Arc::new(reads::Reads));
                 Ok(())
@@ -119,7 +121,6 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
                 app_actions: Some(true),
                 route: None,
                 offline: Some(true),
-                memory_enabled: false,
                 academic: None,
                 campus: BridgeAgentCampus::Beijing,
                 account_id: "甲".into(),

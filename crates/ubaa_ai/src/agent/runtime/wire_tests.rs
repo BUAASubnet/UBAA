@@ -131,10 +131,7 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
     register_with_host(
         &mut registry,
         Campus::Beijing,
-        AppCapabilities {
-            enabled: true,
-            memory_enabled: true,
-        },
+        AppCapabilities { enabled: true },
     );
     for protocol in FAMILIES {
         for count in [1, 2] {
@@ -258,7 +255,6 @@ async fn listing_and_semantic_refusal_share_each_transport() {
             CompletionRequest::new(KEY),
             CompletionRequest::new("提问").preamble(KEY),
             CompletionRequest::new("提问").message(Message::assistant(KEY)),
-            CompletionRequest::new("验证码为 731092"),
             tool_exchange(KEY, "结果"),
             tool_exchange("查询", KEY),
         ] {

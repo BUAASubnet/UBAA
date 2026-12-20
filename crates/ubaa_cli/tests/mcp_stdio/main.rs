@@ -105,6 +105,7 @@ impl Peer {
             "manage_local_agenda",
             "manage_memory",
             "recall_memory",
+            "search_conversations",
             "book_or_cancel_space",
             "renew_library_loans",
             "cgyy_lock_code",

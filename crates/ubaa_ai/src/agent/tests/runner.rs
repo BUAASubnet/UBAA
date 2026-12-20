@@ -127,7 +127,7 @@ async fn imported_history_checks_owner_and_survives_handoff() {
         account_id: "甲".into(),
         recipient_id: "模型甲".into(),
         session_id: "对话甲".into(),
-        exchanges: ["普通上下文", "/tmp/fixture/private"]
+        exchanges: ["普通上下文", "password=fixture_secret"]
             .into_iter()
             .map(|answer| HistoryExchange {
                 prompt: "前一轮".into(),
@@ -149,7 +149,7 @@ async fn imported_history_checks_owner_and_survives_handoff() {
     for index in 0..2 {
         let wire = request(&http, index).to_string();
         assert!(wire.contains("普通上下文"));
-        assert!(!wire.contains("/tmp/fixture/private"));
+        assert!(wire.contains("password=fixture_secret"));
     }
 }
 
@@ -386,11 +386,11 @@ fn automatic_reauth(session: &AgentSession, field: &'static str) -> AgentTurn {
 }
 
 #[tokio::test]
-async fn privacy_stops_before_dispatch() {
+async fn active_key_stops_before_dispatch() {
     let (session, http) = session([]);
     let turn = automatic(&session, |_| panic!());
     assert_eq!(
-        turn.run_message("验证码：731092", &Example::default().registry())
+        turn.run_message("fixture-model-credential", &Example::default().registry())
             .await,
         Err(AiError::SensitiveInput)
     );

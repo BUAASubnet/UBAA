@@ -114,12 +114,10 @@ async fn check_handles(revoke: bool) {
     let foreign = BridgeSharedAccount::memory(1, true);
     assert!(
         attach(store.clone().with_shared_account(foreign.guard))
-            .attach(&mut binding, Campus::Beijing, false)
+            .attach(&mut binding, Campus::Beijing)
             .is_err()
     );
-    attach(store)
-        .attach(&mut binding, Campus::Beijing, false)
-        .unwrap();
+    attach(store).attach(&mut binding, Campus::Beijing).unwrap();
     let backend = binding.backend.unwrap();
     let query = || {
         ReadQuery::Timeline(TimelineQuery {

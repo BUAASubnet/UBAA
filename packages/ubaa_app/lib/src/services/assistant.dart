@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -26,7 +25,6 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     this.campus,
     this.resources,
     this.business,
-    this.checkInput = bridgeAiSensitiveInput,
     this.open = openAssistantTurn,
     this.capture = captureNativeAccount,
     this.openAgent = openAgentSession,
@@ -34,7 +32,6 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     this.openHistory = BridgeAiHistory.open,
     this.openMemories = openAccountMemories,
   });
-  final bool Function({required String text}) checkInput;
   final String configDir;
   final AssistantCampus? campus;
   @override
@@ -44,7 +41,6 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   final Future<BridgeAiMemories> Function({
     required SharedAccountBinding binding,
     required BridgeAiHistory history,
-    required Uint8List accountKey,
   })
   openMemories;
   @override
@@ -88,7 +84,7 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   void _cancel() {
     _revision++;
     _connections.cancel();
-    resetTemporary();
+    _chat.reset();
   }
 
   void stopAcceptingRequests() => _closed = true;
@@ -186,20 +182,15 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     }
   }
 
-  /// 按账号借用记忆句柄，仅在回调期间有效。普通历史和临时对话不走此路径。
+  /// 按账号借用记忆句柄，仅在回调期间有效。
   @override
   Future<T> withMemories<T>(Future<T> Function(BridgeAiMemories) action) =>
       _saved((history) async {
         final revision = _revision;
         try {
-          final handle = await _store.withMemoryKey((binding, key) {
-            _check(revision);
-            return openMemories(
-              history: history,
-              binding: binding,
-              accountKey: key,
-            );
-          });
+          final binding = await _store.bindOwner();
+          _check(revision);
+          final handle = await openMemories(history: history, binding: binding);
           try {
             await _validateOwner(revision);
             return await action(handle);
@@ -322,15 +313,11 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   Future<void> clearLocalData() async {
     _cancel();
     final revision = _revision;
-    // 在同一事务中关闭记忆并清除对话和记忆。
     await withMemories((h) => h.clearLocalData());
     _check(revision);
     await _access(_store.clear);
     _cancel();
   }
-
-  @override
-  void resetTemporary() => _chat.reset();
 
   Future<void> _checkTitle(String title) async {
     final revision = _revision;
@@ -357,14 +344,11 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   }) => _connections.listModels(profile, apiKey, cancellation: cancellation);
 
   @override
-  bool sensitiveInput(String text) => checkInput(text: text);
-
-  @override
   Stream<String> chat(
     String prompt, {
     List<AiImageAttachment> images = const [],
     required AiModelProfile expectedProfile,
-    String? conversationId,
+    required String conversationId,
     required AiTurnTools tools,
   }) => _chat.send(prompt, expectedProfile, conversationId, tools, images);
 }

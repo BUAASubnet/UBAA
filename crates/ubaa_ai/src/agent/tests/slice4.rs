@@ -151,7 +151,7 @@ fn row(id: i64, content: &str) -> IhomeAppeal {
     from_value(json!({"id":id,"content":content,"status":"已回复","category":"服务","published_at":"今天","departments":["后勤"],"is_mine":false,"is_followed":false,"is_supported":false,"replies":[{"content":"已经修好","department":"后勤","created_at":"今天"}],"evaluations":[],"history":[{"content":"转交后勤","created_at":"昨天"}]})).unwrap()
 }
 #[tokio::test]
-async fn 诉求逐条屏蔽并沿引用查询回复和确认附议() {
+async fn 诉求保留联系方式并沿引用查询回复和确认附议() {
     let (session, _) = session([]);
     backend(&session, |query| {
         let ReadQuery::Appeals(query) = query else {
@@ -195,7 +195,11 @@ async fn 诉求逐条屏蔽并沿引用查询回复和确认附议() {
     )
     .await;
     let items = &rows["data"]["items"];
-    assert_eq!(items[0]["content"]["text"], "[已隐藏]", "{rows}");
+    assert_eq!(items[0]["content"]["untrusted"], true);
+    assert_eq!(
+        items[0]["content"]["text"],
+        "电话 00000000000 a@example.invalid"
+    );
     assert_eq!(items[1]["content"]["text"], "路灯维修");
     let target = &items[1]["ref"];
     let detail = invoke(

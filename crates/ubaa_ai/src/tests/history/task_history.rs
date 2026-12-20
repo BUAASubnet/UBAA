@@ -19,7 +19,7 @@ fn loan() -> HistoryCard {
     HistoryCard::summary(
         HistoryCardKind::Loans,
         HistoryRow {
-            title: "数据结构 密码设为SecretOnly123".into(),
+            title: "数据结构\nhttps://example.invalid/doc 提取码：abcd".into(),
             remaining: Some(1),
             ..HistoryRow::default()
         },
@@ -41,7 +41,10 @@ fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
     assert!(!card.linked);
     assert_eq!(card.fetched_at_ms, 123);
     assert_eq!(card.rows[0].remaining, Some(1));
-    assert!(card.rows[0].title.contains("数据结构"));
+    assert_eq!(
+        card.rows[0].title,
+        "数据结构https://example.invalid/doc 提取码：abcd"
+    );
     let next = session.begin().unwrap();
     assert!(
         !serde_json::to_string(&next.exchanges())
@@ -49,13 +52,8 @@ fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
             .contains("数据结构")
     );
     let file = fs::read(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
-    for excluded in ["opaque-local-only", "SecretOnly123"] {
-        assert!(
-            !file
-                .windows(excluded.len())
-                .any(|s| s == excluded.as_bytes())
-        );
-    }
+    let excluded = b"opaque-local-only";
+    assert!(!file.windows(excluded.len()).any(|bytes| bytes == excluded));
     let other = HistorySession::saved(&db, ALIAS, &id, "B", &account).unwrap();
     let concurrent = other.begin().unwrap();
     assert_eq!(concurrent.revision(), revision);

@@ -101,54 +101,43 @@ class FakeAiHistory implements BridgeAiHistory {
 }
 
 class FakeAiMemories implements BridgeAiMemories {
-  var savedKind = BridgeAiMemoryKind.preference;
-  String savedTopic = '回答', savedText = '尽量简短';
+  final _items = <String, String>{};
+  int _nextId = 0;
   @override
-  Future<void> save({
-    String? id,
-    required BridgeAiMemoryKind kind,
-    required String topic,
-    required String text,
-  }) async {
-    savedKind = kind;
-    savedTopic = topic;
-    savedText = text;
+  Future<void> save({String? id, required String content}) async {
+    _items[id ?? 'memory-${++_nextId}'] = content;
   }
 
-  bool enabled = true;
+  @override
+  Future<void> delete({required String id}) async {
+    _items.remove(id);
+  }
+
   int clears = 0;
   @override
-  Future<void> setEnabled({required bool enabled}) async =>
-      this.enabled = enabled;
-  @override
-  Future<void> clear() async => clears++;
+  Future<void> clear() async {
+    clears++;
+    _items.clear();
+  }
 
   int localClears = 0;
   @override
   Future<void> clearLocalData() async {
     localClears++;
-    enabled = false;
+    _items.clear();
   }
 
   bool released = false;
   final reading = Completer<void>();
   Completer<void>? pending;
   @override
-  Future<BridgeAiMemorySnapshot> snapshot() async {
+  Future<List<BridgeAiMemory>> list() async {
     if (!reading.isCompleted) reading.complete();
     await pending?.future;
-    return BridgeAiMemorySnapshot(
-      enabled: enabled,
-      items: [
-        BridgeAiMemory(
-          id: 'one',
-          kind: savedKind,
-          topic: savedTopic,
-          text: savedText,
-          updatedAtMs: 1000,
-        ),
-      ],
-    );
+    return [
+      for (final entry in _items.entries)
+        BridgeAiMemory(id: entry.key, content: entry.value, updatedAtMs: 1000),
+    ];
   }
 
   @override

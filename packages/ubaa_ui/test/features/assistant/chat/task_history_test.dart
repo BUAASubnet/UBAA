@@ -182,21 +182,18 @@ void main() {
     expect(service.messageReads, 1);
   });
 
-  testWidgets('临时会话打开历史再返回保留原回答和草稿', (tester) async {
+  testWidgets('打开历史再返回保留原回答和草稿', (tester) async {
     final service = ChatTestService();
     await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
     await tester.pumpAndSettle();
-    await pressChatButton(tester, '临时对话');
     await askChat(tester, '第一问');
     await replyToChat(tester, service, '首轮回答');
     await tester.enterText(chatInput, '第二问');
-    final resets = service.resets;
     await pressChatButton(tester, '历史对话');
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(service.resets, resets);
-    expect(find.text('第一问'), findsOneWidget);
+    expect(find.text('首轮回答'), findsOneWidget);
     expect(tester.widget<TextField>(chatInput).controller!.text, '第二问');
-    expect(service.ids, [null]);
+    expect(service.ids, ['saved-1']);
   });
 }

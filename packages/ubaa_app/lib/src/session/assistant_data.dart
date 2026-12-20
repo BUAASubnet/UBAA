@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
@@ -19,7 +17,6 @@ Future<void> clearStoredAssistantData(
   Future<BridgeAiMemories> Function({
         required SharedAccountBinding binding,
         required BridgeAiHistory history,
-        required Uint8List accountKey,
       })
       openMemories =
       openAccountMemories,
@@ -35,21 +32,16 @@ Future<void> clearStoredAssistantData(
     accountId: profiles.accountId,
   );
   try {
-    await profiles.withMemoryKey((binding, key) async {
+    final binding = await profiles.bindOwner();
+    check();
+    final memories = await openMemories(binding: binding, history: history);
+    try {
+      await binding.validate();
       check();
-      final memories = await openMemories(
-        binding: binding,
-        history: history,
-        accountKey: key,
-      );
-      try {
-        await binding.validate();
-        check();
-        await memories.clearLocalData();
-      } finally {
-        memories.dispose();
-      }
-    });
+      await memories.clearLocalData();
+    } finally {
+      memories.dispose();
+    }
     check();
     await profiles.clear();
   } finally {

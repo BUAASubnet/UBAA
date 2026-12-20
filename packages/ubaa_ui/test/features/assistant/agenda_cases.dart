@@ -131,7 +131,7 @@ void _agendaTests() {
     expect(second.session, same(first.session));
     expect(second.number, greaterThan(first.number));
     await _reply(tester, service, '没有目标');
-    await _press(tester, '临时对话');
+    await _press(tester, '新会话');
     await _ask(tester, '取消刚才');
     expect(service.lastTools!.agenda!.session, isNot(same(first.session)));
     old.onTask(

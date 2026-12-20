@@ -86,7 +86,6 @@ class ChatDriver {
   }) async {
     final port = int.parse(Platform.environment['UBAA_SCENARIO_PORT']!);
     await startHost(picker: picker);
-    // 预置测试账号的模型服务和记忆开关；业务只能由输入框触发。
     await tester.runAsync(() async {
       final profile = AiModelProfile(
         consentConfirmed: true,
@@ -99,7 +98,6 @@ class ChatDriver {
         profile,
         Platform.environment['UBAA_SCENARIO_TOKEN']!,
       );
-      await assistant.memories.setEnabled(true);
     });
     await tap(find.byTooltip('打开 UBAA 助手'));
     await wait(find.byTooltip('发送'));

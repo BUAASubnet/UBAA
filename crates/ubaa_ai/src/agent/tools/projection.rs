@@ -1,4 +1,4 @@
-use super::{detail::external, invalid, page};
+use super::{invalid, page};
 use crate::agent::{
     protocol::{ToolError, ToolProjection},
     runtime::{Invocation, OpaqueLocal, RefKind, RefRecord},
@@ -22,25 +22,7 @@ pub(super) fn fields_for(item: &Value, fields: &[&str]) -> Value {
         if value.is_null() {
             continue;
         }
-        model[key] = if let Some(text) = value.as_str()
-            && matches!(
-                key,
-                "name"
-                    | "title"
-                    | "course"
-                    | "teacher"
-                    | "summary"
-                    | "topic"
-                    | "category"
-                    | "department"
-                    | "location"
-                    | "product"
-                    | "item"
-            ) {
-            json!(external(text))
-        } else {
-            value.clone()
-        };
+        model[key] = value.clone();
     }
     model
 }

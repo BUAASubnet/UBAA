@@ -84,34 +84,33 @@ fn reopening_reads_only_committed_turns() {
 }
 
 #[test]
-fn recognizable_secrets_do_not_enter_titles_history_or_recovered_messages() {
-    let root = test_temp_dir("ubaa_rig_sanitize").unwrap();
+fn history_preserves_titles_service_and_visible_text() {
+    let root = test_temp_dir("ubaa_rig_text").unwrap();
     let db = History::open(&root, ALIAS).unwrap();
-    let secret = ["API_KEY=", &"synthetic".repeat(4)].concat();
+    let service = "password=fixture";
+    let prompt = "https://example.invalid/doc 提取码：abcd";
+    let answer = format!("验证码：731092 /tmp/doc a@example.invalid {}00000000", 138);
     assert!(matches!(
-        db.create(&secret, "标题"),
+        db.create("  ", prompt),
         Err(AiError::Configuration)
     ));
-    let id = db.create("A", &secret).unwrap();
-    db.append(&id, "A", 0, &secret, &secret, 1).unwrap();
-    assert_eq!(
-        db.append(&id, &secret, 1, "问", "答", 1),
-        Err(AiError::Configuration)
-    );
-    db.rename(&id, &secret).unwrap();
-    assert!(!db.list().unwrap()[0].title.contains("synthetic"));
-    assert_eq!(
-        db.search_messages("synthetic").unwrap(),
-        Vec::<String>::new()
-    );
-    assert!(
-        !serde_json::to_string(&db.snapshot(&id, "A").unwrap().pairs)
-            .unwrap()
-            .contains("synthetic")
-    );
+    let id = db.create(service, &answer).unwrap();
+    db.append(&id, service, 0, prompt, &answer, 1).unwrap();
+    assert_eq!(db.list().unwrap()[0].title, answer);
+    db.rename(&id, service).unwrap();
     drop(db);
-    let bytes = std::fs::read(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
-    assert!(!bytes.windows(9).any(|w| w == b"synthetic"));
+    let db = History::open(&root, ALIAS).unwrap();
+    let chat = &db.list().unwrap()[0];
+    assert_eq!(chat.title, service);
+    assert_eq!(chat.service, service);
+    assert_eq!(
+        db.search_messages("731092").unwrap(),
+        std::slice::from_ref(&id)
+    );
+    assert_eq!(
+        db.snapshot(&id, service).unwrap().pairs,
+        [(prompt.to_owned(), answer)]
+    );
 }
 
 #[test]

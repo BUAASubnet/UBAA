@@ -32,13 +32,13 @@ BridgeAgentCampus agentCampus(ResourceStore? store) =>
 typedef AgentHandles = ({
   BridgeClient? client,
   BridgeAgendaStore? agenda,
-  BridgeAiMemories? memories,
+  BridgeAiMemories memories,
 });
 typedef OpenAgent =
     Future<BridgeAgentSession> Function(
       BridgeSharedAccount,
       BridgeAgentConfig,
-      BridgeAgentHistoryTurn?,
+      BridgeAgentHistoryTurn,
       AgentHandles,
     );
 
@@ -92,7 +92,7 @@ final class AssistantChat {
   Stream<String> send(
     String prompt,
     AiModelProfile profile,
-    String? id,
+    String id,
     AiTurnTools tools,
     List<AiImageAttachment> images,
   ) => _AssistantChat(
@@ -108,24 +108,16 @@ final class AssistantChat {
 Future<BridgeAgentSession> openAgentSession(
   BridgeSharedAccount scope,
   BridgeAgentConfig config,
-  BridgeAgentHistoryTurn? history,
+  BridgeAgentHistoryTurn history,
   AgentHandles handles,
-) => history == null
-    ? BridgeAgentSession.open(
-        scope: scope,
-        client: handles.client!,
-        agenda: handles.agenda,
-        memories: handles.memories,
-        config: config,
-      )
-    : BridgeAgentSession.openSaved(
-        scope: scope,
-        config: config,
-        client: handles.client!,
-        agenda: handles.agenda,
-        memories: handles.memories,
-        saved: history,
-      );
+) => BridgeAgentSession.openSaved(
+  scope: scope,
+  config: config,
+  client: handles.client!,
+  agenda: handles.agenda,
+  memories: handles.memories,
+  saved: history,
+);
 
 final class _AssistantChat {
   _AssistantChat(
@@ -140,8 +132,7 @@ final class _AssistantChat {
   AssistantChat owner;
   final String prompt;
   final AiModelProfile profile;
-  final String? id;
-  late final bool memoryEnabled;
+  final String id;
   final AiTurnTools tools;
   late final output = StreamController<String>(
     sync: true,
@@ -210,8 +201,6 @@ final class _AssistantChat {
         return true;
       });
       tools.onEvent?.call(AiActivity.assistant, AiPhase.started);
-      if (owner.service.sensitiveInput(prompt))
-        throw const AiException('请删除消息中的凭据。密钥和密码只能在本机设置页填写。');
       if (owner._stopping case final pending?) await pending;
       if (!current) return;
       await connect();
@@ -283,10 +272,8 @@ final class _AssistantChat {
   }
 
   Future<bool> save() async {
-    final turn = history;
-    if (turn == null) return false;
     try {
-      await turn.finish(
+      await history!.finish(
         prompt: AiImageAttachment.history(prompt, images.length),
         answer: answer.isEmpty ? '已在本机展示结果。' : answer.toString(),
         calls: usage!.requests,
@@ -304,7 +291,7 @@ final class _AssistantChat {
     final source =
         owner.service.business?.client ??
         owner.service.resources?.activeBridgeClient;
-    Future<T> run(BridgeAiMemories? memories) async {
+    Future<T> run(BridgeAiMemories memories) async {
       await binding.validate();
       if (!current || generation != owner.service.resources?.sessionGeneration)
         throw const AiException('会话已变更');
@@ -320,7 +307,7 @@ final class _AssistantChat {
       ));
     }
 
-    return memoryEnabled ? owner.service.withMemories(run) : run(null);
+    return owner.service.withMemories(run);
   }
 
   Object get sessionIdentity => (
@@ -328,7 +315,6 @@ final class _AssistantChat {
     owner.service.resources?.sessionGeneration,
     id,
     tools.agenda?.session,
-    memoryEnabled,
     profile.id,
     profile.protocol,
     binding.generation,
@@ -351,26 +337,23 @@ final class _AssistantChat {
     checkProfileKeys(bound.profiles, [prompt, saved.baseUrl, saved.model]);
     final key = connectionKey(saved, saved.baseUrl.trim(), null);
     usesKey = (other) => other == key;
-    memoryEnabled = id != null && (await owner.service.memories.read()).enabled;
     if (!current) return;
     final scope = await owner.service.capture(binding);
     try {
       if (!current) return;
-      if (id != null) {
-        final db = await owner._database();
-        if (!current) return;
-        history = await db.beginAgent(
-          scope: scope,
-          account: binding.account.id,
-          service: profile.id,
-          id: id!,
-        );
-      }
+      final db = await owner._database();
+      if (!current) return;
+      final turn = history = await db.beginAgent(
+        scope: scope,
+        account: binding.account.id,
+        service: profile.id,
+        id: id,
+      );
       if (!current) return;
       final config = BridgeAgentConfig(
         accountId: binding.account.id,
         authGeneration: BigInt.from(binding.generation),
-        sessionId: id ?? 'temporary',
+        sessionId: id,
         baseUrl: saved.baseUrl.trim(),
         model: saved.model,
         apiKey: key,
@@ -382,7 +365,6 @@ final class _AssistantChat {
         campus: agentCampus(owner.service.resources),
         academic: agentAcademic(owner.service.resources),
         appActions: tools.hostActions != null,
-        memoryEnabled: memoryEnabled,
         offline: offline,
       );
       final identity = sessionIdentity;
@@ -393,7 +375,7 @@ final class _AssistantChat {
           owner._agentProfile?.probe != profile.probe ||
           !owner._agentUsesKey(key)) {
         final fresh = await withHandles(
-          (handles) => owner.service.openAgent(scope, config, history, handles),
+          (handles) => owner.service.openAgent(scope, config, turn, handles),
         );
         if (!current) {
           fresh.dispose();

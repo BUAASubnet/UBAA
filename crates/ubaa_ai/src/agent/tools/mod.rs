@@ -5,6 +5,7 @@ mod appeals;
 mod ask;
 mod campus;
 mod cards;
+mod conversations;
 mod detail;
 mod draft;
 mod exercise;
@@ -16,9 +17,11 @@ mod memory;
 mod projection;
 mod recording;
 mod schedule;
+mod search;
 mod spaces;
 
 pub use app::AppCapabilities;
+pub(crate) use detail::external;
 
 use super::{
     protocol::{Coverage, CoverageState, ErrorCode, RefId, ToolError, ToolProjection},
@@ -105,10 +108,10 @@ pub fn register_scoped(
     registry.register(loans::Renew);
     registry.register(spaces::MyBookings);
     registry.register(spaces::Spaces(campus));
-    if capabilities.memory_enabled {
-        registry.register(memory::Recall);
-        registry.register(memory::Manage);
-    }
+    registry.register(memory::Recall);
+    registry.register(memory::Manage);
+    registry.register(conversations::Search);
+    details.register("conversation", conversations::Conversation);
     registry.register(details);
     let beijing = match campus {
         Campus::Beijing => true,

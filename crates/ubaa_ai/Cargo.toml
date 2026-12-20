@@ -12,12 +12,9 @@ ux-sim = ["ubaa-core/ux-sim"]
 
 [dependencies]
 base64.workspace = true
-aes-gcm = { workspace = true, features = ["zeroize"] }
 chrono.workspace = true
 chrono-tz.workspace = true
 futures-util.workspace = true
-hmac = { workspace = true, features = ["zeroize"] }
-rand.workspace = true
 reqwest.workspace = true
 rig-agent = { version = "=0.47.2", default-features = false }
 rig-core = { version = "=0.47.2", default-features = false }
@@ -26,13 +23,11 @@ rusqlite = { workspace = true, features = ["functions"] }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2 = { workspace = true, features = ["zeroize"] }
 tokio = { workspace = true, features = ["rt", "sync"] }
 ubaa-core = { path = "../ubaa_core" }
 ubaa-tools = { path = "../ubaa_tools" }
 url.workspace = true
 uuid.workspace = true
-zeroize.workspace = true
 
 [dev-dependencies]
 rig-http = { version = "=0.47.2", features = ["test-utils"] }

@@ -8,7 +8,7 @@ fn tool(name: &str, arguments: Value) -> ToolCall {
     }
 }
 #[tokio::test]
-async fn questions_are_standalone_and_only_forward_safe_answers() {
+async fn questions_are_standalone_and_forward_custom_answers() {
     let (session, _) = session([]);
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
@@ -25,7 +25,7 @@ async fn questions_are_standalone_and_only_forward_safe_answers() {
         assert_eq!(options, ["沙河", "学院路"]);
         AgentReply::InteractiveInput(match question.as_str() {
             "跳过" => None,
-            "敏感" => Some(InteractiveInput::Answer("Cookie: session=private".into())),
+            "自定义" => Some(InteractiveInput::Answer("Cookie: session=private".into())),
             "校区" => Some(InteractiveInput::Answer(" 沙河 ".into())),
             _ => panic!(),
         })
@@ -50,9 +50,11 @@ async fn questions_are_standalone_and_only_forward_safe_answers() {
         tools.batch(&turn.ctx, vec![ask("跳过")]).await[0].status,
         Status::Declined
     );
-    let private = tools.batch(&turn.ctx, vec![ask("敏感")]).await;
-    assert_eq!(private[0].status, Status::Error);
-    assert!(!json!(private).to_string().contains("private"));
+    let private = tools.batch(&turn.ctx, vec![ask("自定义")]).await;
+    assert_eq!(
+        json!(private)[0]["data"]["answer"],
+        "Cookie: session=private"
+    );
     assert_eq!(
         json!(tools.batch(&turn.ctx, vec![ask(" 校区 ")]).await)[0]["data"]["answer"],
         "沙河"

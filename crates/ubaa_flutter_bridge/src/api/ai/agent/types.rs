@@ -37,7 +37,6 @@ pub struct BridgeAgentConfig {
     pub route: Option<crate::api::client::BridgeConnectionMode>,
     pub offline: Option<bool>,
     pub app_actions: Option<bool>,
-    pub memory_enabled: bool,
     pub campus: BridgeAgentCampus,
     pub academic: Option<BridgeAgentAcademic>,
     pub account_id: String,

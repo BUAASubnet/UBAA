@@ -33,7 +33,7 @@ void main() {
   late BridgeAgentConfig configSent;
   late FakeAiHistory history;
   late FakeAiMemories memories;
-  List<int>? memoryKey;
+  late int memoryOpens;
   bool openFails = false;
   late AiModelProfile selected;
   SharedAccountBinding? captured;
@@ -43,32 +43,30 @@ void main() {
     turn = FakeAssistantTurn();
     history = FakeAiHistory();
     memories = FakeAiMemories();
-    memoryKey = null;
+    memoryOpens = 0;
     openFails = false;
     captured = null;
     requests = 0;
     service = AccountAssistant(
       AiProfileStore(accounts.materials, account.id),
       configDir: '/fixture',
-      checkInput: ({required text}) => false,
       capture: (binding) async {
         captured = binding;
         return FakeAccount();
       },
-      openAgent: (scope, config, history, handles) async {
+      openAgent: (scope, config, page, handles) async {
+        expect(page, same(history.lastPage));
+        expect(handles.memories, same(memories));
         configSent = config;
         requests++;
         return turn;
       },
-      openMemories:
-          ({required history, required binding, required accountKey}) async {
-            expect(binding.account.id, account.id);
-            memoryKey = accountKey;
-            expect(accountKey, hasLength(32));
-            expect(accountKey.any((b) => b != 0), isTrue);
-            if (openFails) throw StateError('私有异常');
-            return memories;
-          },
+      openMemories: ({required history, required binding}) async {
+        expect(binding.account.id, account.id);
+        memoryOpens++;
+        if (openFails) throw StateError('私有异常');
+        return memories;
+      },
       openHistory: ({required configDir, required accountId}) async {
         expect(accountId, account.id);
         history.opened = true;
@@ -103,7 +101,7 @@ void main() {
   probeCases(
     () => (service: service, turn: turn, selected: selected, history: history),
     switchOwner,
-    () => (requests: requests, key: memoryKey),
+    () => (requests: requests, memoryOpens: memoryOpens),
   );
   test('只交付本账号搜索命中的 ID，切号丢弃在途结果', () async {
     history.delayRead = Completer<void>();
@@ -122,22 +120,29 @@ void main() {
     expect(requests, 0);
   });
 
-  test('目标记忆保留类别、主题和正文', () async {
-    await service.memories.save(
-      kind: AiMemoryKind.goal,
-      topic: '高数',
-      text: '原文',
-    );
-    final item = (await service.memories.read()).items.single;
-    expect((item.kind, item.topic, item.text), (AiMemoryKind.goal, '高数', '原文'));
+  test('个人记忆保留正文和更新时间，按 ID 修改和删除', () async {
+    await service.memories.save(content: '高数复习\n先看例题');
+    final item = (await service.memories.read()).single;
+    expect(item.content, '高数复习\n先看例题');
+    expect(item.updatedAt.millisecondsSinceEpoch, 1000);
+    await service.memories.save(id: item.id, content: '先看定义');
+    final edited = (await service.memories.read()).single;
+    expect((edited.id, edited.content), (item.id, '先看定义'));
+    await service.memories.delete(item.id);
+    expect(await service.memories.read(), isEmpty);
     expect(requests, 0);
   });
 
-  test('清除本机 AI 数据停止请求、关闭记忆并清空内容，不动账号与其他密钥', () async {
+  test('清除本机 AI 数据停止请求并清空内容，不动账号与其他密钥', () async {
     final account = (await accounts.read())!.account!;
     final key = await accounts.cacheKey(account);
     final output = service
-        .chat('临时', expectedProfile: selected, tools: testChatTools())
+        .chat(
+          '提问',
+          conversationId: '对话',
+          expectedProfile: selected,
+          tools: testChatTools(),
+        )
         .toList();
     await turn.started.future;
     await service.clearLocalData();
@@ -146,8 +151,6 @@ void main() {
     expect(history.clears, 0);
     expect(memories.clears, 0);
     expect(memories.localClears, 1);
-    expect(memories.enabled, isFalse);
-    expect(memoryKey!, everyElement(0));
     expect(await service.profiles(), isEmpty);
     expect((await accounts.read())!.account!.id, account.id);
     expect(await accounts.cacheKey(account), key);
@@ -213,7 +216,6 @@ void main() {
           )
           .toList();
       await turn.started.future;
-      expect(configSent.memoryEnabled, isTrue);
       turn.replies.add(
         BridgeAgentEvent(
           turnId: BigInt.one,
@@ -244,30 +246,26 @@ void main() {
       expect(await output, ['完成']);
     });
   }
-  for (final (temporary, enabled) in [
-    (true, true),
-    (false, false),
-    (false, true),
-  ]) {
-    test('仅普通会话按开关挂载记忆工具：临时=$temporary，开关=$enabled', () async {
-      memories.enabled = enabled;
-      final result = service
-          .chat(
-            '请按我的偏好安排',
-            conversationId: temporary ? null : '对话',
-            expectedProfile: selected,
-            tools: testChatTools(),
-          )
-          .toList();
-      await turn.started.future;
-      expect(history.opened, !temporary);
-      expect(memoryKey == null, temporary);
-      expect(configSent.memoryEnabled, !temporary && enabled);
-      turn.finish('请补充日期。');
-      await turn.replies.close();
-      expect(await result, ['请补充日期。']);
-    });
-  }
+  test('聊天绑定指定对话和记忆句柄，不预读全部记忆', () async {
+    final result = service
+        .chat(
+          '请按我的偏好安排',
+          conversationId: '复习计划',
+          expectedProfile: selected,
+          tools: testChatTools(),
+        )
+        .toList();
+    await turn.started.future;
+    expect(configSent.sessionId, '复习计划');
+    expect(history.receivers, [('复习计划', selected.id)]);
+    expect(memoryOpens, 1);
+    expect(memories.reading.isCompleted, isFalse);
+    turn.finish('请补充日期。');
+    await turn.replies.close();
+    expect(await result, ['请补充日期。']);
+    expect(history.lastPage.savedAnswer, '请补充日期。');
+    expect(history.lastPage.released, isTrue);
+  });
   test('旧版服务即使与期望配置完全相同也不能直接开始聊天', () async {
     await AiProfileStore(
       accounts.materials,
@@ -285,6 +283,7 @@ void main() {
     await expectLater(
       service.chat(
         '取消刚才',
+        conversationId: '对话',
         expectedProfile: (await service.profiles()).single,
         tools: AiTurnTools(
           onTask: (_) {},
@@ -296,19 +295,18 @@ void main() {
     );
     expect(requests, 0);
   });
-  test('无模型时打开记忆并清零临时密钥，不影响普通历史', () async {
+  test('无模型时可管理记忆，清除对话不打开记忆库', () async {
     await service.delete(selected.id);
     await service.clearConversations();
-    expect(memoryKey, isNull);
-    final snapshot = await service.memories.read();
-    expect(snapshot.enabled, isTrue);
-    expect(snapshot.items.single.kind, AiMemoryKind.preference);
-    expect(snapshot.items.single.text, '尽量简短');
-    expect(memoryKey!, everyElement(0));
+    expect(memoryOpens, 0);
+    await service.memories.save(content: '尽量简短');
+    expect((await service.memories.read()).single.content, '尽量简短');
+    await service.memories.clear();
+    expect(await service.memories.read(), isEmpty);
     expect(memories.released, isTrue);
     expect(requests, 0);
   });
-  test('个人记忆开库失败也清零密钥，安全提示不外泄', () async {
+  test('个人记忆开库失败只显示安全提示', () async {
     openFails = true;
     await expectLater(
       service.memories.read(),
@@ -316,43 +314,50 @@ void main() {
         isA<AiException>().having((e) => e.message, '提示', contains('个人记忆')),
       ),
     );
-    expect(memoryKey!, everyElement(0));
     expect(requests, 0);
   });
   test('读取个人记忆中切换账号，不交付旧结果，释放句柄', () async {
     memories.pending = Completer<void>();
     final pending = service.memories.read();
     await memories.reading.future;
-    expect(memoryKey!, everyElement(0));
     await switchOwner();
     memories.pending!.complete();
     await expectLater(pending, throwsA(isA<AiException>()));
     expect(memories.released, isTrue);
-    memoryKey = null;
     await expectLater(service.memories.clear(), throwsA(isA<AiException>()));
-    expect(memoryKey, isNull);
+    expect(memoryOpens, 1);
   });
-  test('缓存密钥缺失不妨碍普通历史浏览，临时对话不读取记忆', () async {
+  test('缓存密钥缺失时仍可浏览历史、聊天和管理记忆', () async {
     final account = (await accounts.read())!.account!;
     await accounts.cacheKey(account);
     await accounts.materials.delete('cache-key.${account.id}');
     history.created.add(selected.id);
     expect((await service.conversations()).single.title, '示例标题');
     final pending = service
-        .chat('临时', expectedProfile: selected, tools: testChatTools())
+        .chat(
+          '提问',
+          conversationId: '对话',
+          expectedProfile: selected,
+          tools: testChatTools(),
+        )
         .toList();
     await turn.started.future;
     turn.finish();
     await turn.replies.close();
     await pending;
-    expect(memoryKey, isNull);
-    await expectLater(service.memories.read(), throwsA(isA<AiException>()));
-    expect(memoryKey, isNull);
+    await service.memories.save(content: '尽量简短');
+    expect((await service.memories.read()).single.content, '尽量简短');
+    expect(await accounts.materials.read('cache-key.${account.id}'), isNull);
   });
   test('每轮模型请求在创建时就绑定读取密钥的账号代次', () async {
     final snapshot = (await accounts.capture())!;
     final pending = service
-        .chat('示例', expectedProfile: selected, tools: testChatTools())
+        .chat(
+          '示例',
+          conversationId: '对话',
+          expectedProfile: selected,
+          tools: testChatTools(),
+        )
         .toList();
     await turn.started.future;
     turn.finish();
@@ -435,7 +440,12 @@ void main() {
     final id = (await service.profiles()).single.id;
     await service.createConversation('重认证前', serviceId: selected.id);
     final pending = service
-        .chat('提问', expectedProfile: selected, tools: testChatTools())
+        .chat(
+          '提问',
+          conversationId: '对话',
+          expectedProfile: selected,
+          tools: testChatTools(),
+        )
         .toList();
     await turn.started.future;
     await accounts.retain(account.username, retainSession: false);
@@ -444,13 +454,18 @@ void main() {
       requireRestore: false,
     );
     scope.rebindAfterReauth(binding);
-    expect(scope.assistant!.checkInput, same(service.checkInput));
+    expect(scope.assistant!.open, same(service.open));
     expect(turn.cancelled, isTrue);
     expect(await pending, isEmpty);
     expect(history.released, isTrue);
     await expectLater(
       service
-          .chat('新提问', expectedProfile: selected, tools: testChatTools())
+          .chat(
+            '新提问',
+            conversationId: '对话',
+            expectedProfile: selected,
+            tools: testChatTools(),
+          )
           .toList(),
       completion(isEmpty),
     );
@@ -519,18 +534,22 @@ void main() {
     await turn.replies.close();
     await answer;
   });
-  test('临时对话不打开历史库，退出页面后丢弃上下文', () async {
+  test('修改模型配置后释放已结束对话的上下文', () async {
     final answer = service
-        .chat('测试', expectedProfile: selected, tools: testChatTools())
+        .chat(
+          '测试',
+          conversationId: '对话',
+          expectedProfile: selected,
+          tools: testChatTools(),
+        )
         .toList();
     await turn.started.future;
     turn.finish('回答');
     await turn.replies.close();
     expect(await answer, ['回答']);
     expect(turn.released, isFalse);
-    service.resetTemporary();
+    await service.save(selected, 'new-fixture-secret');
     expect(turn.released, isTrue);
-    expect(history.opened, isFalse);
   });
   test('编辑连接地址后，测试连接不能把旧密钥发送给新服务', () async {
     final old = (await service.profiles()).single;
@@ -546,7 +565,12 @@ void main() {
   });
   test('退出后立即中断等待中的回答，旧页面无法发起新任务', () async {
     final answer = service
-        .chat('测试', expectedProfile: selected, tools: testChatTools())
+        .chat(
+          '测试',
+          conversationId: '对话',
+          expectedProfile: selected,
+          tools: testChatTools(),
+        )
         .toList();
     await turn.started.future;
     service.dispose();
@@ -555,7 +579,12 @@ void main() {
     expect(turn.released, isTrue);
     expect(
       await service
-          .chat('新提问', expectedProfile: selected, tools: testChatTools())
+          .chat(
+            '新提问',
+            conversationId: '对话',
+            expectedProfile: selected,
+            tools: testChatTools(),
+          )
           .toList(),
       isEmpty,
     );
@@ -563,7 +592,12 @@ void main() {
   });
   test('用户停止等待时不必等模型返回下一段', () async {
     final sub = service
-        .chat('提问', expectedProfile: selected, tools: testChatTools())
+        .chat(
+          '提问',
+          conversationId: '对话',
+          expectedProfile: selected,
+          tools: testChatTools(),
+        )
         .listen((_) {});
     await turn.started.future;
     await sub.cancel();
@@ -572,7 +606,12 @@ void main() {
   test('服务限流只在结束回执交付安全提示', () async {
     final events = <AiTaskEvent>[];
     final done = service
-        .chat('提问', expectedProfile: selected, tools: testChatTools(events.add))
+        .chat(
+          '提问',
+          conversationId: '对话',
+          expectedProfile: selected,
+          tools: testChatTools(events.add),
+        )
         .toList();
     await turn.started.future;
     final check = expectLater(
@@ -597,6 +636,7 @@ void main() {
   test('只向界面交付安全错误，不带服务异常原文', () async {
     final stream = service.chat(
       '提问',
+      conversationId: '对话',
       expectedProfile: selected,
       tools: testChatTools(),
     );

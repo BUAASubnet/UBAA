@@ -1,6 +1,6 @@
 use super::{DetailRegistry, DetailResolver, coverage, facts, invalid, parse, plan};
 use crate::agent::{
-    protocol::{ErrorCode, RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent, safe},
+    protocol::{ErrorCode, RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent},
     runtime::{CallPlan, Invocation, OpaqueLocal, ToolFuture, ToolHandler},
 };
 use rig_core::completion::ToolDefinition;
@@ -24,7 +24,7 @@ impl ToolHandler for DetailRegistry {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "get_item_detail".try_into().unwrap(),
-            "读取 iHome 诉求与部门回复、平台公告、预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、课程资料或文件正文，长正文按 next_offset 续读。",
+            "读取过往对话、iHome 诉求与部门回复、平台公告、预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、课程资料或文件正文，长正文按 next_offset 续读。",
             json!({"type":"object","additionalProperties":false,"required":["target_ref"],"properties":{"target_ref":{"type":"string"},"offset":{"type":"integer","minimum":0}}}),
         )
     }
@@ -51,26 +51,8 @@ struct Detail {
     stale: bool,
 }
 
-pub(super) fn external(text: &str) -> String {
-    if crate::privacy::check(text).is_err() || text.contains("提取码") {
-        return "[已隐藏]".into();
-    }
-    text.split_inclusive(char::is_whitespace)
-        .map(|word| {
-            if word.contains("://")
-                || [
-                    "~/", "../", "./", "/opt/", "/var/", "/etc/", "mailto:", "data:", "tel:",
-                ]
-                .iter()
-                .any(|prefix| word.starts_with(prefix))
-                || !safe(&json!(word))
-            {
-                "[已隐藏] "
-            } else {
-                word
-            }
-        })
-        .collect()
+pub(crate) fn external(text: &str) -> String {
+    text.to_owned()
 }
 
 impl DetailResolver for Body {
@@ -111,56 +93,54 @@ impl DetailResolver for Body {
                 return Err(unsupported());
             };
             let detail: Detail = facts(call.context, request).await?;
-            let text = detail
-                .body
-                .split('\n')
-                .map(external)
-                .collect::<Vec<_>>()
-                .join("\n");
-            let mut chars = text.chars().skip(offset);
-            let chunk: String = chars.by_ref().take(2048).collect();
-            if offset > 0 && chunk.is_empty() {
-                return Err(invalid());
-            }
-            let more = chars.next().is_some();
-            let names: Vec<_> = detail
-                .attachments
-                .iter()
-                .map(|name| UntrustedContent::new(external(name)))
-                .collect();
-            let mut data = json!({
-                "body":UntrustedContent::new(&chunk),
-                "attachments":names
-            });
-            if more {
-                data["next_offset"] = json!(offset + 2048);
-            }
-            let mut output = ToolOutput::ok(data);
-            output.coverage = Some(coverage(
-                chunk.is_empty() && names.is_empty(),
-                vec![],
-                detail.stale,
-                more,
-            ));
-            ToolProjection::new(output)
+            chunk(&detail.body, offset, &detail.attachments, detail.stale)
         })
     }
 }
 
+pub(super) fn chunk(
+    text: &str,
+    offset: usize,
+    attachments: &[String],
+    stale: bool,
+) -> Result<ToolProjection, ToolError> {
+    let mut chars = text.chars().skip(offset);
+    let chunk: String = chars.by_ref().take(2048).collect();
+    if offset > 0 && chunk.is_empty() {
+        return Err(invalid());
+    }
+    let more = chars.next().is_some();
+    let names: Vec<_> = attachments
+        .iter()
+        .map(|name| UntrustedContent::new(external(name)))
+        .collect();
+    let mut data = json!({"body":UntrustedContent::new(&chunk),"attachments":names});
+    if more {
+        data["next_offset"] = json!(offset + 2048);
+    }
+    let mut output = ToolOutput::ok(data);
+    output.coverage = Some(coverage(
+        chunk.is_empty() && names.is_empty(),
+        vec![],
+        stale,
+        more,
+    ));
+    ToolProjection::new(output)
+}
+
 #[test]
-fn external_keeps_campus_text_and_hides_private_material() {
-    let text = "2026/05/01 3/4 A/B测试 学院路/沙河";
-    assert_eq!(external(text), text);
-    for value in [
-        "/private/var/example",
-        "/tmp/private",
-        "file:///private",
+fn external_preserves_text() {
+    for text in [
+        "2026/05/01 3/4 A/B测试 学院路/沙河",
+        "https://example.invalid/doc",
         "mailto:demo@example.invalid",
-        "~/Documents/private",
-        "https://example.invalid/private",
+        "~/Documents/notes.md",
+        "/tmp/demo",
         "提取码：abcd",
         "password=private",
+        "验证码：731092",
+        "Cookie: session=abc",
     ] {
-        assert!(external(value).contains("[已隐藏]"), "{value}");
+        assert_eq!(external(text), text, "{text}");
     }
 }

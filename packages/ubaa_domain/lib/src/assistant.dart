@@ -66,35 +66,20 @@ final class AiMessage {
   final bool fromUser;
 }
 
-enum AiMemoryKind { preference, goal, learningExperience }
-
 final class AiMemory {
   const AiMemory({
     required this.id,
-    required this.kind,
-    required this.topic,
-    required this.text,
+    required this.content,
     required this.updatedAt,
   });
   final String id;
-  final AiMemoryKind kind;
-  final String topic;
-  final String text;
+  final String content;
   final DateTime updatedAt;
 }
 
-typedef AiMemorySnapshot = ({bool enabled, List<AiMemory> items});
-
-/// 仅供本机管理。关闭后仍可读取和删除，不允许新增或编辑。
 abstract interface class AiMemoryService {
-  Future<AiMemorySnapshot> read();
-  Future<void> setEnabled(bool enabled);
-  Future<void> save({
-    String? id,
-    required AiMemoryKind kind,
-    required String topic,
-    required String text,
-  });
+  Future<List<AiMemory>> read();
+  Future<void> save({String? id, required String content});
   Future<void> delete(String id);
   Future<void> clear();
 }
@@ -139,7 +124,6 @@ abstract interface class AiService {
   Future<void> save(AiModelProfile profile, String? apiKey);
   Future<void> select(String id);
   Future<void> delete(String id);
-  bool sensitiveInput(String text);
   Future<AiCapabilities> test(
     AiModelProfile profile,
     String? apiKey, {
@@ -163,15 +147,13 @@ abstract interface class AiService {
   /// 清除本机对话、记忆和模型配置。
   Future<void> clearLocalData();
 
-  /// 不传会话 ID 时使用临时上下文，不写入历史记录。
   Stream<String> chat(
     String prompt, {
     List<AiImageAttachment> images = const [],
     required AiModelProfile expectedProfile,
-    String? conversationId,
+    required String conversationId,
     required AiTurnTools tools,
   });
-  void resetTemporary();
 }
 
 /// 用户在本轮查询中选择的校区。未选时不推测校区。

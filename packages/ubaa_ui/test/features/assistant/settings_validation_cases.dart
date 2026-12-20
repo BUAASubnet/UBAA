@@ -1,26 +1,27 @@
 part of 'settings_test.dart';
 
 void _validationTests() {
-  testWidgets('检测前拦截模型名和服务名中的密钥，不能保存或反射原文', (tester) async {
+  testWidgets('检测前拦截模型名和服务名中的已填 API 密钥，不能保存', (tester) async {
     final service = _Service()..items.add(_second);
     await _mount(tester, service);
     await _tap(tester, find.byTooltip('编辑服务'));
-    await _fill(tester, '模型名称', '演示凭据值');
+    await _fill(tester, 'API 密钥', 'fixture-secret-key');
+    await _fill(tester, '模型名称', 'fixture-secret-key');
     await _tap(tester, find.text('测试连接'));
     expect(service.tests, isEmpty);
-    expect(find.textContaining('凭据'), findsWidgets);
+    expect(find.textContaining('API 密钥'), findsWidgets);
     await _tap(tester, find.text('保存'));
     expect(service.saves, isEmpty);
     await _fill(tester, '模型名称', 'model-b');
     await _tap(tester, find.text('高级选项'));
-    await _fill(tester, '服务名称', '演示凭据值');
+    await _fill(tester, '服务名称', 'fixture-secret-key');
     await _tap(tester, find.text('保存'));
     expect(service.saves, isEmpty);
     await _fill(tester, '服务名称', '新名称');
     await _tap(tester, find.text('保存'));
     expect(service.saves.single.$1.name, '新名称');
     expect(service.saves.single.$1.consentConfirmed, isTrue);
-    expect(service.saves.single.$2, isNull);
+    expect(service.saves.single.$2, 'fixture-secret-key');
   });
   testWidgets('地址必须使用 HTTPS，不能夹带账号或查询参数', (tester) async {
     final service = _Service()..items.add(_first);

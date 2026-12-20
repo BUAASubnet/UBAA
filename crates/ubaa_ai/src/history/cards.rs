@@ -1,5 +1,5 @@
 //! 历史卡片只投影核实过的展示字段，查询条件与事项版本仅供本机复查。
-use super::{AiError, History, input};
+use super::{AiError, History};
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
@@ -137,14 +137,7 @@ impl Link {
 }
 
 fn label(text: &str) -> String {
-    if text.contains("://") {
-        return "内容已隐藏".into();
-    }
-    input::history_text(text)
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(96)
-        .collect()
+    text.chars().filter(|c| !c.is_control()).take(96).collect()
 }
 impl HistoryCard {
     #[must_use]

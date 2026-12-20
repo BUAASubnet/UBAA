@@ -110,14 +110,6 @@ extension on _AiChatPageState {
     final service = widget.service;
     final profile = _profileError == null ? _profile : null;
     final actions = <(String, IconData, VoidCallback)>[
-      if (profile != null)
-        (
-          _temporary ? '退出临时对话' : '临时对话',
-          _temporary
-              ? Icons.visibility_outlined
-              : Icons.visibility_off_outlined,
-          _toggleTemporary,
-        ),
       ('个人记忆', Icons.bookmarks_outlined, () => _settings(true)),
       ('模型服务', Icons.tune_outlined, _settings),
       if (profile != null)
@@ -232,15 +224,11 @@ extension on _AiChatPageState {
       Expanded(
         child: _turns.isEmpty && _restored.isEmpty
             ? _notice(
-                icon: _temporary
-                    ? Icons.visibility_off_outlined
-                    : Icons.auto_awesome_outlined,
+                icon: Icons.auto_awesome_outlined,
                 title: widget.initialDraft.isNotEmpty && _input.text.isNotEmpty
                     ? '可先修改问题再发送'
                     : '有什么想问的？',
-                description: _temporary
-                    ? '退出后清空对话，已办理的事项会保留。'
-                    : '对话保存在本机。请勿输入密码、密钥或验证码。',
+                description: '对话保存在本机，助手会自动参考个人记忆和过往对话。',
                 action: profile == null ? null : _examples(),
               )
             : _timeline(),

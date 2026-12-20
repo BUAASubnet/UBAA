@@ -30,6 +30,20 @@ pub struct AgentBinding {
 }
 
 impl AgentBinding {
+    pub(crate) fn with_memories<Output>(
+        &self,
+        operation: impl FnOnce(&crate::PersonalMemories) -> Result<Output, crate::AiError>,
+    ) -> Result<Output, crate::AiError> {
+        let memories = self.memories.as_ref().ok_or(crate::AiError::Unavailable)?;
+        if let Some(guard) = &self.guard {
+            guard
+                .with_current(|| operation(memories))
+                .map_err(|_| crate::AiError::Cancelled)?
+        } else {
+            operation(memories)
+        }
+    }
+
     pub(super) fn valid(&self) -> bool {
         !self.account_id.trim().is_empty()
             && !self.recipient_id.trim().is_empty()

@@ -4,22 +4,10 @@ void _historyTests() {
   _firstRoundTests();
   _persistenceTests();
   _historyManagementTests();
-  _temporaryTests();
   _interruptionTests();
 }
 
 void _firstRoundTests() {
-  testWidgets('首轮限流后转临时对话不残留原问题标题', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _ask(tester, '不应留下的标题');
-    service.output.addError(const AiException('限流'));
-    await tester.pumpAndSettle();
-    await _tapText(tester, '改用临时对话');
-    expect(service.history, isEmpty);
-    expect(service.prompts, hasLength(1));
-  });
-
   for (final exit in [true, false]) {
     testWidgets('首轮收到片段后${exit ? '离开' : '停止'}，不留下空会话', (tester) async {
       final service = _Service();
@@ -242,81 +230,6 @@ void _historyManagementTests() {
     await tester.pumpAndSettle();
     await _ask(tester, '新问题');
     expect(service.ids.last, 'saved-2');
-  });
-}
-
-void _temporaryTests() {
-  testWidgets('退出临时对话时清除草稿，避免带入常规对话', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _press(tester, '临时对话');
-    await tester.enterText(find.byType(TextField), '临时草稿');
-    await _press(tester, '退出临时对话');
-    expect(find.text('临时草稿'), findsNothing);
-    expect(service.created, isEmpty);
-  });
-
-  testWidgets('临时对话支持本页多轮，开启新对话及离开时重置，不写历史', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _press(tester, '临时对话');
-    final resets = service.resets;
-    await _ask(tester, '第一次');
-    await _reply(tester, service, '回答一');
-    await _ask(tester, '继续');
-    await _reply(tester, service, '回答二');
-    expect(service.ids, [null, null]);
-    expect(service.created, isEmpty);
-    expect(service.resets, resets);
-    expect(find.byType(MarkdownBody), findsNWidgets(2));
-    await _press(tester, '新会话');
-    expect(service.resets, greaterThan(resets));
-    expect(find.byType(MarkdownBody), findsNothing);
-    await _ask(tester, '仍是临时对话');
-    expect(service.ids.last, isNull);
-    final beforeExit = service.resets;
-    await tester.pumpWidget(const SizedBox.shrink());
-    expect(service.output.hasListener, isFalse);
-    expect(service.resets, greaterThan(beforeExit));
-  });
-
-  testWidgets('建会话失败不自动发送，改为临时对话后由用户决定是否发送原文', (tester) async {
-    final service = _Service()..createError = const AiException('无法保存会话');
-    await _mount(tester, service);
-    await _ask(tester, '保留提问');
-    await tester.pumpAndSettle();
-    expect(service.prompts, isEmpty);
-    expect(find.text('无法保存会话'), findsOneWidget);
-    await _tapText(tester, '改用临时对话');
-    expect(service.prompts, isEmpty);
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '保留提问',
-    );
-    await _press(tester, '发送');
-    expect(service.ids, [null]);
-    await _press(tester, '停止生成');
-    await _press(tester, '退出临时对话');
-    service.createError = null;
-    await _ask(tester, '常规问题');
-    expect(service.ids.last, isNotNull);
-  });
-
-  testWidgets('历史读取失败可重试，恢复失败可切换到临时对话', (tester) async {
-    final service = _Service()
-      ..history.add(_item('old', '旧会话'))
-      ..historyError = const AiException('无法读取历史');
-    await _mount(tester, service);
-    await _press(tester, '历史对话');
-    expect(find.text('无法读取历史'), findsOneWidget);
-    service.historyError = null;
-    service.messagesError = const AiException('读取内容失败');
-    await _tapText(tester, '重试');
-    await _tapText(tester, '旧会话');
-    expect(find.text('读取内容失败'), findsOneWidget);
-    await _tapText(tester, '改用临时对话');
-    await _ask(tester, '临时提问');
-    expect(service.ids, [null]);
   });
 }
 

@@ -16,35 +16,33 @@ void probeCases(
   Function()
   fixture,
   Future<void> Function() switchOwner,
-  ({int requests, List<int>? key}) Function() counts,
+  ({int requests, int memoryOpens}) Function() counts,
 ) {
   for (final prompt in [
     'fn login(password: &str) -> bool { !password.is_empty() }',
     "API_KEY = os.getenv('MODEL_KEY')",
   ]) {
-    for (final id in [null, '对话']) {
-      test('普通和临时聊天不把编程示例当作办理参数：$id $prompt', () async {
-        final (:service, :turn, :selected, history: _) = fixture();
-        final result = service
-            .chat(
-              prompt,
-              expectedProfile: selected,
-              tools: testChatTools(),
-              conversationId: id,
-            )
-            .toList();
-        turn.finish('解释');
-        turn.replies.close();
-        expect(await result, ['解释']);
-        expect(turn.prompts, [prompt]);
-      });
-    }
+    test('聊天不把编程示例当作办理参数：$prompt', () async {
+      final (:service, :turn, :selected, history: _) = fixture();
+      final result = service
+          .chat(
+            prompt,
+            expectedProfile: selected,
+            tools: testChatTools(),
+            conversationId: '对话',
+          )
+          .toList();
+      turn.finish('解释');
+      turn.replies.close();
+      expect(await result, ['解释']);
+      expect(turn.prompts, [prompt]);
+    });
   }
   test('测试模型连接不绑定个人记忆', () async {
     final (:service, :turn, :selected, :history) = fixture();
     final result = service.test(selected, null);
     await turn.started.future;
-    expect(counts().key, isNull);
+    expect(counts().memoryOpens, 0);
     expect(turn.probes, 1);
     expect(history.opened, isFalse);
     turn.capability.complete(

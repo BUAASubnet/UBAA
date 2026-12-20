@@ -21,12 +21,7 @@ pub(super) fn recent(conn: &Connection, id: &str, revision: i64) -> Result<Windo
         ..Window::default()
     };
     while let Some(row) = rows.next()? {
-        let prompt: String = row.get(0)?;
-        let answer: String = row.get(1)?;
-        window.pairs.push((
-            super::input::history_text(&prompt).into_owned(),
-            super::input::history_text(&answer).into_owned(),
-        ));
+        window.pairs.push((row.get(0)?, row.get(1)?));
     }
     if window.pairs.is_empty() {
         return Err(AiError::History);
@@ -36,7 +31,7 @@ pub(super) fn recent(conn: &Connection, id: &str, revision: i64) -> Result<Windo
 }
 
 #[test]
-fn saved_context_masks_credentials_from_old_rows() {
+fn saved_context_preserves_old_rows() {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE turns(seq INTEGER PRIMARY KEY,conversation TEXT,prompt TEXT,answer TEXT,local_meta TEXT);",
@@ -50,7 +45,5 @@ fn saved_context_masks_credentials_from_old_rows() {
     )
     .unwrap();
     let window = recent(&conn, "chat", 1).unwrap();
-    let wire = serde_json::to_string(&window.pairs).unwrap();
-    assert!(!wire.contains("731092") && !wire.contains("DemoOnly"));
-    assert!(wire.contains("继续复习") && wire.contains("稍后再查"));
+    assert_eq!(window.pairs, [(prompt.to_owned(), answer.to_owned())]);
 }

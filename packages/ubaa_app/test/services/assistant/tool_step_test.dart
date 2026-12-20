@@ -16,13 +16,11 @@ void main() {
     final service = AccountAssistant(
       AiProfileStore(accounts.materials, account.id),
       configDir: '/fixture',
-      checkInput: ({required text}) => false,
       capture: (binding) async => FakeAccount(),
       openAgent: (scope, config, history, handles) async => turn,
       openHistory: ({required configDir, required accountId}) async => history,
-      openMemories:
-          ({required history, required binding, required accountKey}) async =>
-              FakeAiMemories(),
+      openMemories: ({required history, required binding}) async =>
+          FakeAiMemories(),
     );
     addTearDown(service.dispose);
     await service.save(

@@ -1,6 +1,5 @@
-use crate::{CONTEXT_TURNS, agent::protocol::safe};
+use crate::CONTEXT_TURNS;
 use rig_core::message::Message;
-use serde_json::json;
 use std::collections::VecDeque;
 
 pub struct AgentHistory {
@@ -21,9 +20,6 @@ pub(super) struct Dialogue(VecDeque<[Message; 2]>);
 impl Dialogue {
     pub fn remember(&mut self, exchange: HistoryExchange) {
         if exchange.prompt.trim().is_empty() || exchange.answer.trim().is_empty() {
-            return;
-        }
-        if !safe(&json!([exchange.prompt, exchange.answer])) {
             return;
         }
         if self.0.len() == usize::from(CONTEXT_TURNS) {

@@ -33,8 +33,6 @@ const _second = AiModelProfile(
 
 class _Service implements AiService {
   @override
-  bool sensitiveInput(String text) => text.contains('演示凭据值');
-  @override
   final _Memories memories = _Memories();
   final items = <AiModelProfile>[];
   final saves = <(AiModelProfile, String?)>[];
@@ -131,8 +129,8 @@ class _Service implements AiService {
     String prompt, {
     List<AiImageAttachment> images = const [],
     required AiModelProfile expectedProfile,
-    String? conversationId,
-    AiTurnTools? tools,
+    required String conversationId,
+    required AiTurnTools tools,
   }) {
     questions.add((prompt, expectedProfile));
     return Stream.value('首问已收到');
@@ -168,12 +166,8 @@ class _Service implements AiService {
     localClears++;
     if (clearError case final error?) throw error;
     items.clear();
-    await memories.setEnabled(false);
     await memories.clear();
   }
-
-  @override
-  void resetTemporary() => throw UnimplementedError();
 }
 
 Future<void> _mount(WidgetTester tester, _Service service) async {
@@ -207,11 +201,11 @@ Future<void> _fill(WidgetTester tester, String label, String value) async {
 
 void main() {
   _memoryTests();
-  testWidgets('没有模型服务也能管理个人记忆，初次打开默认开启', (tester) async {
+  testWidgets('没有模型服务也能管理个人记忆', (tester) async {
     final service = _Service();
     await _mount(tester, service);
     await _tap(tester, find.text('个人记忆'));
-    expect(find.text('使用个人记忆'), findsOneWidget);
+    expect(find.text('使用个人记忆'), findsNothing);
     expect(find.text('添加记忆'), findsOneWidget);
     expect(service.tests, isEmpty);
   });

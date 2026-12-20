@@ -1,17 +1,13 @@
 use super::*;
-use crate::agent::tools::{AppCapabilities, register_tools, register_with_host};
+use crate::agent::tools::register_tools;
 fn registry(beijing: bool) -> ToolRegistry {
     let mut tools = ToolRegistry::default();
-    register_with_host(
+    register_tools(
         &mut tools,
         if beijing {
             crate::agent::tools::Campus::Beijing
         } else {
             crate::agent::tools::Campus::Hangzhou
-        },
-        AppCapabilities {
-            enabled: false,
-            memory_enabled: true,
         },
     );
     tools
@@ -92,16 +88,8 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool) -> AgentTur
     let reads = seen.clone();
     let root = ubaa_test_support::test_temp_dir("agent_recall").unwrap();
     let db = crate::History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
-    let memories = crate::PersonalMemories::open(&db, [51; 32]).unwrap();
-    memories.set_memory_enabled(true).unwrap();
-    memories
-        .add_memory(
-            crate::MemoryKind::Preference,
-            "时间",
-            "上午",
-            crate::MemorySource::ExplicitRequest,
-        )
-        .unwrap();
+    let memories = crate::PersonalMemories::open(&db).unwrap();
+    memories.add_memory("偏好上午").unwrap();
     session.set_reads(
         Arc::new(FakeCampusReadBackend(move |query| match query {
             ReadQuery::Timeline(_) => {
@@ -308,7 +296,7 @@ async fn planning_and_batch() {
     let outputs = results(&http, 1);
     assert_eq!(outputs[0]["coverage"]["state"], "partial");
     assert!(!json!(outputs).to_string().contains("内部"));
-    assert_eq!(outputs[2]["data"]["items"][0]["text"]["untrusted"], true);
+    assert_eq!(outputs[2]["data"]["items"][0]["content"]["untrusted"], true);
     let data = &results(&http, 2)[3]["data"];
     assert_eq!(data["draft_ref"], "draft_1");
     assert_eq!(data["items"][2]["item_ref"], "item_3");
@@ -362,7 +350,7 @@ async fn stop_batch() {
 }
 
 #[tokio::test]
-async fn disabled_memory_is_absent_from_schema_and_cannot_be_called() {
+async fn personal_tools_are_registered_even_without_a_bound_store() {
     let (session, http) = session([response(&[])]);
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
@@ -370,80 +358,33 @@ async fn disabled_memory_is_absent_from_schema_and_cannot_be_called() {
         .run_message("查课表", &tools)
         .await
         .unwrap();
-    let wire = request(&http, 0).to_string();
-    assert!(wire.contains("get_schedule"));
-    assert!(wire.contains("仅查询与当前问题直接相关的资料"));
+    let wire = request(&http, 0);
+    assert!(wire["tools"].to_string().contains("get_schedule"));
+    assert!(
+        wire["messages"]
+            .to_string()
+            .contains("仅查询与当前问题直接相关的资料")
+    );
     let turn = automatic(&session, |_| panic!());
-    for name in ["recall_memory", "manage_memory"] {
-        assert!(!wire.contains(name));
-        let output = tools.batch(&turn.ctx, vec![tool(name, json!({}))]).await;
+    for (name, args) in [
+        ("recall_memory", json!({})),
+        ("manage_memory", json!({"action":"save","content":"上午"})),
+        ("search_conversations", json!({})),
+    ] {
+        assert!(
+            wire["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["function"]["name"] == name)
+        );
+        let output = tools.batch(&turn.ctx, vec![tool(name, args)]).await;
         assert_eq!(
             output[0].error.as_ref().unwrap().code,
-            ErrorCode::Unsupported
+            ErrorCode::Unavailable
         );
     }
 }
-#[tokio::test]
-async fn memories() {
-    let (session, _) = session([]);
-    let seen = Arc::new(Mutex::new(Seen::default()));
-    let turn = start(&session, seen.clone(), false);
-    let tools = registry(true);
-    let all = tools
-        .batch(&turn.ctx, vec![tool("recall_memory", json!({}))])
-        .await;
-    assert_eq!(json!(all[0])["data"]["items"][0]["text"]["text"], "上午");
-    let data = json!(
-        tools
-            .batch(
-                &turn.ctx,
-                vec![tool(
-                    "recall_memory",
-                    json!({"query":"时间 上午","kind":"preference","limit":1})
-                )]
-            )
-            .await
-    );
-    let target = &data[0]["data"]["items"][0]["ref"];
-    for args in [
-        json!({"action":"save","kind":"goal","topic":"健身","text":"跑步"}),
-        json!({"action":"update","target_ref":target,"text":"下午"}),
-    ] {
-        assert_eq!(
-            tools
-                .batch(&turn.ctx, vec![tool("manage_memory", args)])
-                .await[0]
-                .status,
-            Status::Ok
-        );
-    }
-    let delete = |id: &Value| {
-        tools.batch(
-            &turn.ctx,
-            vec![tool(
-                "manage_memory",
-                json!({"action":"delete","target_ref":id}),
-            )],
-        )
-    };
-    assert_eq!(delete(target).await[0].status, Status::Error);
-    let refreshed = json!(
-        tools
-            .batch(
-                &turn.ctx,
-                vec![tool("recall_memory", json!({"query":"下午"}))]
-            )
-            .await
-    );
-    assert_eq!(
-        delete(&refreshed[0]["data"]["items"][0]["ref"]).await[0].status,
-        Status::Ok
-    );
-    assert_eq!(seen.lock().unwrap().submitted.len(), 0);
-    assert_eq!(seen.lock().unwrap().confirms, [1, 1, 1]);
-    assert_eq!(session.receipts().len(), 3);
-}
-
 #[tokio::test]
 async fn revise_and_select_only_current_draft_items() {
     let (session, _) = session([]);

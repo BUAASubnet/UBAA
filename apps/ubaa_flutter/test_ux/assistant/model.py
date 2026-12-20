@@ -111,7 +111,7 @@ def completion(body, msg):
     return 'application/json', payload.encode()
 
 
-TASK_TOOLS = set('get_schedule find_free_slots get_academic_info get_library_loans get_spaces get_campus_info list_files get_item_detail recall_memory manage_agenda book_or_cancel_space renew_library_loans run_academic_action submit_exercise_checkin manage_files manage_memory run_app_action'.split())
+TASK_TOOLS = set('get_schedule find_free_slots get_academic_info get_library_loans get_spaces get_campus_info list_files get_item_detail recall_memory search_conversations manage_agenda book_or_cancel_space renew_library_loans run_academic_action submit_exercise_checkin manage_files manage_memory run_app_action'.split())
 DEFAULT_TOTAL_REQUESTS = 48
 
 
@@ -275,7 +275,7 @@ class Measurement:
             status=status,
             **self.usage,
         )
-        row['memoryTool'] = 'remember' in self.allowed
+        row['memoryTool'] = 'manage_memory' in self.allowed
         with (folder / 'counts').open('a') as stream:
             print(json.dumps(row), file=stream)
 

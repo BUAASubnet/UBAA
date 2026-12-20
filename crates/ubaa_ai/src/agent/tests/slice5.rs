@@ -54,7 +54,10 @@ async fn scopes_filters_and_privacy() {
             )
             .await;
             assert_eq!(detail["data"]["body"]["untrusted"], true);
-            assert_eq!(detail["data"]["body"]["text"], "主讲人：甲\n[已隐藏]");
+            assert_eq!(
+                detail["data"]["body"]["text"],
+                "主讲人：甲\npassword=private"
+            );
         }
         if scope == "courses" {
             assert_eq!(result["data"]["items"][0]["name"], "数学");
@@ -231,9 +234,12 @@ async fn evaluation_stops_on_uncertainty() {
 
 #[tokio::test]
 async fn files_have_distinct_destinations_and_sensitive_detail() {
-    assert!(!safe(&json!({"share_code":"abcd"})));
-    assert!(!safe(&json!({"text":"提取码：abcd"})));
-    assert!(!safe(&json!({"text":"/private/var/mobile/photo.jpg"})));
+    assert!(safe(
+        &json!({"share_code":"abcd","extraction_code":"abcd","pickup_code":"abcd"})
+    ));
+    assert!(safe(&json!({"text":"password=fixture"})));
+    assert!(safe(&json!({"text":"提取码：abcd"})));
+    assert!(safe(&json!({"text":"/private/var/mobile/photo.jpg"})));
     let (session, _) = session([]);
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
@@ -258,7 +264,10 @@ async fn files_have_distinct_destinations_and_sensitive_detail() {
     )
     .await;
     assert_eq!(body["data"]["body"]["untrusted"], true);
-    assert!(!body.to_string().contains("private") && !body.to_string().contains("fixture"));
+    assert_eq!(
+        body["data"]["body"]["text"],
+        "外部内容 password=private Cookie: fixture"
+    );
     let mut share = json!({"action":"create_share","target_ref":source,"share":{"title":"讲义","expires_at":"2027-01-03T00:00:00+08:00","limited_times":2,"permissions":["display","preview"]}});
     assert_eq!(
         invoke(&tools, &turn, "manage_files", share.clone()).await["status"],
@@ -324,10 +333,7 @@ async fn app_schema_exposes_supported_options_to_model() {
     crate::agent::tools::register_with_host(
         &mut tools,
         crate::agent::tools::Campus::Beijing,
-        crate::agent::tools::AppCapabilities {
-            enabled: true,
-            memory_enabled: false,
-        },
+        crate::agent::tools::AppCapabilities { enabled: true },
     );
     automatic(&session, |_| panic!())
         .run_message("查看工具", &tools)
@@ -366,10 +372,7 @@ async fn app_dates_and_pages() {
     crate::agent::tools::register_with_host(
         &mut tools,
         crate::agent::tools::Campus::Beijing,
-        crate::agent::tools::AppCapabilities {
-            enabled: true,
-            memory_enabled: false,
-        },
+        crate::agent::tools::AppCapabilities { enabled: true },
     );
     let turn = automatic(&session, |need| {
         if let AgentNeed::AppAction(AppActionRequest::ExportIcs { from, through, .. }) = &need {
@@ -462,10 +465,7 @@ async fn host_actions_are_confirmed_and_app_is_optional() {
     crate::agent::tools::register_with_host(
         &mut tools,
         crate::agent::tools::Campus::Beijing,
-        crate::agent::tools::AppCapabilities {
-            enabled: true,
-            memory_enabled: false,
-        },
+        crate::agent::tools::AppCapabilities { enabled: true },
     );
     let rows = invoke(
         &tools,

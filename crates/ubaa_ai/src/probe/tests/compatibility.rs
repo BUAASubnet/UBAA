@@ -164,7 +164,10 @@ async fn diagnostics_distinguish_status_without_provider_text() {
 #[tokio::test]
 async fn model_list_uses_the_service_prefix_and_filters_credential_echoes() {
     let (ai,http) = configured(ProviderOptions::default(), [MockHttpResponse::success(json!({"data":[{"id":"deepseek-flash"},{"id":"  "},{"id":"fixture-model-credential"},{"id":"密码设为DemoOnly_147"}]}).to_string())]);
-    assert_eq!(ai.provider.list_models().await.unwrap(), ["deepseek-flash"]);
+    assert_eq!(
+        ai.provider.list_models().await.unwrap(),
+        ["deepseek-flash", "密码设为DemoOnly_147"]
+    );
     let calls = http.requests();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].uri, "https://example.org/gateway/v1/models");
@@ -239,20 +242,16 @@ async fn gateway_returning_plain_json_instead_of_sse_can_be_probed() {
 }
 
 #[tokio::test]
-async fn model_listing_does_not_exempt_posts_or_nonempty_bodies_from_privacy_checks() {
+async fn guard_forwards_unkeyed_text_without_inspecting_its_format() {
     use rig_core::http_client::{Bytes, HttpClientExt, Request};
-    let http = SequencedHttpClient::new([]);
+    let http = SequencedHttpClient::new([MockHttpResponse::success("{}")]);
     let guard = crate::privacy::guard(http.clone());
-    let url = "https://example.org/v1/models";
-    for request in [
-        Request::post(url).body(Bytes::new()).unwrap(),
-        Request::get(url).body(Bytes::from_static(b"{}")).unwrap(),
-        Request::post("https://example.org/v1/chat/completions").body(Bytes::from_static(b"{\"model\":\"example\"}")).unwrap(),
-        Request::post("https://example.org/v1/chat/completions").body(Bytes::from(json!({"messages":[{"role":"system","content":[{"type":"text","text":"验证码是（731092）"}]}]}).to_string())).unwrap(),
-    ] {
-        assert!(guard.send(request).await.is_err());
-    }
-    assert_eq!(http.requests().len(), 0);
+    let body = Bytes::from(json!({"messages":[{"content":"验证码是（731092）"}]}).to_string());
+    let request = Request::post("https://example.org/v1/chat/completions")
+        .body(body.clone())
+        .unwrap();
+    guard.send(request).await.unwrap();
+    assert_eq!(http.requests()[0].body, body);
 }
 
 #[tokio::test]

@@ -1,7 +1,5 @@
 //! 按账号管理历史，保存问答时记录本机使用的服务。
 mod cards;
-mod crypto;
-pub(crate) mod input;
 mod memory;
 mod session;
 mod store;
@@ -15,7 +13,7 @@ pub use cards::{
 
 pub use turn::{HistorySession, HistoryTurn};
 
-pub use memory::{MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
+pub use memory::{PersonalMemories, PersonalMemory};
 
 use std::{
     collections::HashMap,
@@ -42,6 +40,14 @@ pub struct ConversationSummary {
 pub enum VisibleMessage {
     User(String),
     Assistant(String),
+}
+
+pub(crate) struct PastConversation {
+    pub id: String,
+    pub title: String,
+    pub updated_at_ms: i64,
+    pub turn_count: i64,
+    pub turns: Vec<(String, String)>,
 }
 
 struct Database {
@@ -93,13 +99,11 @@ impl History {
     /// 预建对话。首轮成功前只在活跃句柄中保留标题，可用同一 ID 重试。
     ///
     /// # Errors
-    /// 服务配置 ID 为空、包含凭据或历史不可用。
+    /// 服务配置 ID 为空或历史不可用。
     pub fn create(&self, service: &str, title: &str) -> Result<String, AiError> {
         validate_service(service)?;
         let id = Uuid::new_v4().simple().to_string();
-        self.db()?
-            .drafts
-            .insert(id.clone(), input::history_text(title).into_owned());
+        self.db()?.drafts.insert(id.clone(), title.to_owned());
         Ok(id)
     }
 
@@ -121,6 +125,41 @@ impl History {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(crate) fn past_conversations(
+        &self,
+        exclude_conversation_id: &str,
+        since_ms: Option<i64>,
+        include_turns: bool,
+    ) -> Result<Vec<PastConversation>, AiError> {
+        let db = self.db()?;
+        let mut stmt = db.conn.prepare(
+            "SELECT id,title,updated,revision FROM conversations
+             WHERE id<>?1 AND (?2 IS NULL OR updated>=?2) ORDER BY updated DESC,rowid DESC",
+        )?;
+        let mut rows = stmt.query(params![exclude_conversation_id, since_ms])?;
+        let mut conversations = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let turns = if include_turns {
+                store::messages(&db.conn, &id)?
+            } else {
+                Vec::new()
+            };
+            conversations.push(PastConversation {
+                id,
+                title: row.get(1)?,
+                updated_at_ms: row.get(2)?,
+                turn_count: row.get(3)?,
+                turns,
+            });
+        }
+        Ok(conversations)
+    }
+
+    pub(crate) fn visible_turns(&self, id: &str) -> Result<Vec<(String, String)>, AiError> {
+        store::messages(&self.db()?.conn, id)
     }
 
     /// 在当前账号内按字面子串搜索已保存的问答，一个会话只返回一次 ID。
@@ -152,7 +191,7 @@ impl History {
         if db.drafts.contains_key(id) {
             return Ok(Vec::new());
         }
-        store::messages(&db.conn, id)
+        store::visible_messages(&db.conn, id)
     }
 
     /// 在同一快照内读取已保存的正文和版本。
@@ -170,20 +209,19 @@ impl History {
             [id],
             |r| r.get(0),
         )?;
-        let messages = store::messages(&tx, id)?;
+        let messages = store::visible_messages(&tx, id)?;
         tx.commit()?;
         Ok((revision, messages))
     }
 
-    /// 修改标题，不把标题发送给模型。
+    /// 修改对话标题。
     ///
     /// # Errors
     /// 对话不存在或无法写入。
     pub fn rename(&self, id: &str, title: &str) -> Result<(), AiError> {
         let mut db = self.db()?;
-        let title = input::history_text(title);
         if let Some(draft) = db.drafts.get_mut(id) {
-            *draft = title.into_owned();
+            title.clone_into(draft);
         } else if db.conn.execute(
             "UPDATE conversations SET title=?2,updated=?3 WHERE id=?1",
             params![id, title, Utc::now().timestamp_millis()],
@@ -279,8 +317,6 @@ impl History {
     ) -> Result<(), AiError> {
         let local_meta = serde_json::to_string(meta).map_err(|_| AiError::History)?;
         validate_service(service)?;
-        let prompt = input::history_text(prompt);
-        let answer = input::history_text(answer);
         let mut db = self.db()?;
         let model_calls = i64::try_from(model_calls).map_err(|_| AiError::History)?;
         let Database { conn, drafts, .. } = &mut *db;
@@ -312,7 +348,7 @@ impl History {
 }
 
 fn validate_service(service: &str) -> Result<(), AiError> {
-    if service.trim().is_empty() || input::sensitive_input(service) {
+    if service.trim().is_empty() {
         return Err(AiError::Configuration);
     }
     Ok(())

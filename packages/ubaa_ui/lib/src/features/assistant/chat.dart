@@ -80,7 +80,6 @@ class _AiChatPageState extends State<AiChatPage> {
   bool _loading = true;
   final _chunks = ValueNotifier(0);
   final _away = ValueNotifier(false);
-  bool _temporary = false;
   bool _expanded = false;
   String? _conversationId;
   String? _title;
@@ -116,7 +115,7 @@ class _AiChatPageState extends State<AiChatPage> {
       }
       _availablePlan = null;
     } else {
-      _reset(owner: oldWidget.service);
+      _reset();
       _profile = null;
       _profiles = const [];
     }
@@ -126,7 +125,6 @@ class _AiChatPageState extends State<AiChatPage> {
   @override
   void dispose() {
     _cancel();
-    if (_temporary) widget.service.resetTemporary();
     _scope.value++;
     _scope.dispose();
     _input.dispose();
@@ -137,11 +135,9 @@ class _AiChatPageState extends State<AiChatPage> {
     super.dispose();
   }
 
-  void _reset({AiService? owner, bool temporary = false, String draft = ''}) {
+  void _reset({String draft = ''}) {
     _images.clear();
     _cancel();
-    if (_temporary || temporary) (owner ?? widget.service).resetTemporary();
-    _temporary = temporary;
     _conversationId = null;
     _title = null;
     _preview = null;
@@ -188,14 +184,7 @@ class _AiChatPageState extends State<AiChatPage> {
       if (!mounted || !identical(service, widget.service)) return;
       _profiles = profiles;
       final next = profiles.firstOrNull;
-      final old = _profile;
       _availablePlan = null;
-      if (old != null &&
-          (old.id != next?.id ||
-              old.baseUrl != next?.baseUrl ||
-              old.model != next?.model)) {
-        if (_temporary) _reset(temporary: true, draft: _input.text);
-      }
       _profile = next;
       if (entering && next != null && !next.consentConfirmed) {
         _setLoading(false);
@@ -276,9 +265,9 @@ class _AiChatPageState extends State<AiChatPage> {
     }
     setState(() {
       final item = result.conversation;
-      _reset(temporary: item == null);
-      _conversationId = item?.id;
-      _title = item?.title;
+      _reset();
+      _conversationId = item.id;
+      _title = item.title;
       _preview = result.preview;
       for (final (index, message) in _restored.indexed) {
         if (!message.fromUser) _indices[index] = _indices.length;
@@ -451,18 +440,12 @@ class _AiChatPageState extends State<AiChatPage> {
       return;
     }
     final service = widget.service;
-    if (service.sensitiveInput(prompt)) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('内容可能含凭据，请移除密钥、密码或令牌后再试')));
-      return;
-    }
     if (_active case final activeTurn?) {
       if (selection != null) return;
       _replacing = true;
       try {
         final preserved = activeTurn.control.supersede();
-        if (preserved && !_temporary) {
+        if (preserved) {
           _title ??= aiConversationTitle(activeTurn.prompt);
         }
         await _stop();
@@ -523,7 +506,7 @@ class _AiChatPageState extends State<AiChatPage> {
       _toBottom();
     });
     try {
-      if (!_temporary && _conversationId == null) {
+      if (_conversationId == null) {
         final title = aiConversationTitle(turn.prompt);
         final id = await service.createConversation(
           title,
@@ -537,7 +520,7 @@ class _AiChatPageState extends State<AiChatPage> {
             prompt,
             images: images,
             expectedProfile: profile,
-            conversationId: _conversationId,
+            conversationId: _conversationId!,
             tools: tools,
           )
           .listen(
@@ -570,8 +553,7 @@ class _AiChatPageState extends State<AiChatPage> {
             : '回答中断。';
       } else if (!turn.delivered) {
         turn.error = turn.blocksReplay ? '请先核对业务结果，不要重复提交。' : '没有收到回答，请重新提问';
-      } else if (!_temporary &&
-          (task == null || task.finish?.historySaved == true)) {
+      } else if (task == null || task.finish?.historySaved == true) {
         _title ??= aiConversationTitle(turn.prompt);
       }
       if (turn.error == null) {
@@ -670,13 +652,13 @@ class _AiChatPageState extends State<AiChatPage> {
 
   void _toggleSize() => setState(() => _expanded = !_expanded);
 
-  void _newChat() => setState(() => _reset(temporary: _temporary));
+  void _newChat() => setState(_reset);
 
   Widget _page({bool canShrink = false}) {
     final touch = uiIsTouchPlatform(context);
     final bar = AppBar(
       automaticallyImplyLeading: !_busy,
-      title: AiChatTitle(_title ?? 'UBAA 助手', temporary: _temporary),
+      title: AiChatTitle(_title ?? 'UBAA 助手'),
       centerTitle: false,
       titleSpacing: 8,
       actions: [
@@ -719,23 +701,11 @@ class _AiChatPageState extends State<AiChatPage> {
       ? ScrollViewKeyboardDismissBehavior.onDrag
       : null;
 
-  void _toggleTemporary() => setState(
-    () => _reset(temporary: !_temporary, draft: _temporary ? '' : _input.text),
-  );
-
-  void _temporaryDraft(AiChatTurn turn) => setState(
-    () => _reset(
-      temporary: true,
-      draft: _input.text.isEmpty ? turn.prompt : _input.text,
-    ),
-  );
-
   void _showTools(AiModelProfile profile) {
     final turns = _turns.where((turn) => turn.profile.matchesTask(profile));
     showToolEvidence(
       context,
       _scope,
-      temporary: _temporary,
       observed: turns.any((turn) => turn.hasToolActivity),
     );
   }

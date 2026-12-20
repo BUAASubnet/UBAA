@@ -43,48 +43,10 @@ class _AiHalfScreenBarState extends State<AiHalfScreenBar> {
 }
 
 class AiChatTitle extends StatelessWidget {
-  const AiChatTitle(this.title, {required this.temporary, super.key});
+  const AiChatTitle(this.title, {super.key});
   final String title;
-  final bool temporary;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final name = Text(title, maxLines: 1, overflow: TextOverflow.ellipsis);
-    if (!temporary) return name;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Flexible(child: name),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.secondaryContainer,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.visibility_off_outlined,
-                  size: 14,
-                  color: theme.colorScheme.onSecondaryContainer,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  '临时对话 · 不保存历史',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSecondaryContainer,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) =>
+      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis);
 }

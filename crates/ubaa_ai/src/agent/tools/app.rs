@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy, Default)]
 pub struct AppCapabilities {
     pub enabled: bool,
-    pub memory_enabled: bool,
 }
 
 pub(super) fn register(registry: &mut ToolRegistry, capabilities: AppCapabilities) {
@@ -20,7 +19,7 @@ pub(super) fn register(registry: &mut ToolRegistry, capabilities: AppCapabilitie
         registry.register(AppAction);
     }
 }
-use crate::agent::protocol::{IsoDate, safe};
+use crate::agent::protocol::IsoDate;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AppCommand {
@@ -191,7 +190,7 @@ impl ToolHandler for AppAction {
             ]
             .into_iter()
             .flatten()
-            .any(|text| text.trim().is_empty() || text.contains(['/', '\\']) || !safe(&json!(text)))
+            .any(|text| text.trim().is_empty() || text.contains(['/', '\\']))
         {
             return Err(super::invalid_arg(
                 "请按 action 提供参数：open_page 需要 page，open_live_or_replay 需要 name 和 value（live 或 replay），export_ics 的起止日期须成对且有序",

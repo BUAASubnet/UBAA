@@ -78,15 +78,9 @@ pub(super) struct Handles<'source> {
     pub offline: bool,
 }
 impl Handles<'_> {
-    pub(super) fn attach(
-        self,
-        binding: &mut AgentBinding,
-        campus: Campus,
-        enabled: bool,
-    ) -> Result<(), AiError> {
+    pub(super) fn attach(self, binding: &mut AgentBinding, campus: Campus) -> Result<(), AiError> {
         let guard = binding.guard.as_ref().ok_or(AiError::Cancelled)?;
-        if enabled {
-            let handle = self.memories.ok_or(AiError::Cancelled)?;
+        if let Some(handle) = self.memories {
             let memories = handle.try_read().map_err(|_| AiError::Cancelled)?;
             if !guard.same_scope(&memories.guard)
                 || memories.guard.check().is_err()

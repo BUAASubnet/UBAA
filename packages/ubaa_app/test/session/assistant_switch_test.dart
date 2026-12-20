@@ -194,9 +194,7 @@ void main() {
         expect(accountId, session.localAccountId);
         return history;
       },
-      openMemories:
-          ({required binding, required history, required accountKey}) async =>
-              memories,
+      openMemories: ({required binding, required history}) async => memories,
     );
     expect(memories.localClears, 1);
     expect(memories.released && history.released, isTrue);

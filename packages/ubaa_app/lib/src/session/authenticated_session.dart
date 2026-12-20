@@ -174,7 +174,6 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
       campus: previous.campus,
       resources: previous.resources,
       business: previous.business,
-      checkInput: previous.checkInput,
       open: previous.open,
       capture: previous.capture,
       openAgent: previous.openAgent,

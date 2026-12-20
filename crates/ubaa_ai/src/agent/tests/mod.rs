@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 mod catalog;
 mod fixture;
 mod input;
+mod memory;
 mod reads;
 mod recording;
 mod runner;
@@ -97,16 +98,15 @@ fn strict_inputs_and_orthogonal_coverage() {
 #[test]
 fn projection_rejects_secrets_and_marks_external_text() {
     for data in [
-        json!({"body":"验证码：731092"}),
         json!({"password":"fixture"}),
-        json!({"嵌套":[{"密码":"fixture"}]}),
-        json!({"file":"/tmp/fixture/private"}),
+        json!({"嵌套":[{"account_id":"fixture"}]}),
+        json!({"local_path":"/tmp/fixture/private"}),
     ] {
         assert!(ToolProjection::new(ToolOutput::ok(data)).is_err());
     }
     assert!(
         ToolProjection::new(ToolOutput::ok(
-            json!({"phone":"138 0000 0000","student_id":12_345_678})
+            json!({"body":"验证码：731092","phone":"138 0000 0000","student_id":12_345_678})
         ))
         .is_ok()
     );

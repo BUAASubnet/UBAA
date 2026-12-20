@@ -1,6 +1,6 @@
 use super::{invalid, parse, plan};
 use crate::agent::{
-    protocol::{ErrorCode, Status, ToolError, ToolOutput, ToolProjection},
+    protocol::{Status, ToolError, ToolOutput, ToolProjection},
     runtime::{
         CallPlan, InteractiveInput, InteractiveRequest, Invocation, ToolFuture, ToolHandler,
     },
@@ -69,9 +69,6 @@ impl ToolHandler for AskUser {
                     {
                         return Err(invalid());
                     }
-                    crate::privacy::check(text).map_err(|_| {
-                        ToolError::new(ErrorCode::InvalidArgs, "回答包含敏感信息，未发送")
-                    })?;
                     ToolProjection::new(ToolOutput::ok(json!({"answer":text})))
                 }
                 Some(

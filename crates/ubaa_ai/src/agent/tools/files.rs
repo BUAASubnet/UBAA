@@ -212,11 +212,10 @@ impl ToolHandler for Write {
                     )
             || input.destination_ref.is_some() != matches!(action, "copy" | "move")
             || input.name.is_some() != matches!(action, "create_folder" | "rename")
-            || input.name.as_ref().is_some_and(|text| {
-                text.trim().is_empty()
-                    || text.contains(['/', '\\'])
-                    || !crate::agent::protocol::safe(&json!(text))
-            })
+            || input
+                .name
+                .as_ref()
+                .is_some_and(|text| text.trim().is_empty() || text.contains(['/', '\\']))
         {
             return Err(invalid());
         }

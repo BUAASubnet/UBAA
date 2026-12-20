@@ -65,12 +65,14 @@ pub(super) fn open(path: &Path, alias: &str) -> Result<Connection, AiError> {
             CREATE TABLE turns(seq INTEGER PRIMARY KEY,conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
                 prompt TEXT NOT NULL,answer TEXT NOT NULL,model_calls INTEGER NOT NULL,local_meta TEXT NOT NULL);
             CREATE INDEX conversation_turns ON turns(conversation,seq);
-            PRAGMA user_version=2;")?;
+            CREATE TABLE personal_memories(id TEXT PRIMARY KEY NOT NULL,content TEXT NOT NULL,updated INTEGER NOT NULL);
+            CREATE INDEX personal_memories_updated ON personal_memories(updated);
+            PRAGMA user_version=3;")?;
         tx.execute("INSERT INTO history_meta VALUES(1,?1)", [alias])?;
         tx.commit()?;
     } else {
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version != 2 {
+        if version != 3 {
             return Err(AiError::History);
         }
         let owner: String =
@@ -82,18 +84,33 @@ pub(super) fn open(path: &Path, alias: &str) -> Result<Connection, AiError> {
         }
         conn.prepare("SELECT id,title,updated,service,revision FROM conversations")?;
         conn.prepare("SELECT seq,conversation,prompt,answer,model_calls,local_meta FROM turns")?;
+        conn.prepare("SELECT id,content,updated FROM personal_memories")?;
     }
     Ok(conn)
 }
 
-pub(super) fn messages(conn: &Connection, id: &str) -> Result<Vec<VisibleMessage>, AiError> {
+pub(super) fn visible_messages(
+    conn: &Connection,
+    id: &str,
+) -> Result<Vec<VisibleMessage>, AiError> {
+    Ok(messages(conn, id)?
+        .into_iter()
+        .flat_map(|(prompt, answer)| {
+            [
+                VisibleMessage::User(prompt),
+                VisibleMessage::Assistant(answer),
+            ]
+        })
+        .collect())
+}
+
+pub(super) fn messages(conn: &Connection, id: &str) -> Result<Vec<(String, String)>, AiError> {
     let mut stmt =
-        conn.prepare("SELECT prompt,answer FROM turns WHERE conversation=?1 ORDER BY seq")?;
+        conn.prepare_cached("SELECT prompt,answer FROM turns WHERE conversation=?1 ORDER BY seq")?;
     let mut rows = stmt.query([id])?;
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
-        result.push(VisibleMessage::User(row.get(0)?));
-        result.push(VisibleMessage::Assistant(row.get(1)?));
+        result.push((row.get(0)?, row.get(1)?));
     }
     if result.is_empty() {
         return Err(AiError::History);

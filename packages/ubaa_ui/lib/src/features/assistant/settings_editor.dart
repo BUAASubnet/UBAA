@@ -191,10 +191,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     if (!listOnly && _model.text.trim().isEmpty) _errors[_model] = '请输入模型名称';
     for (final field in [_name, _address, if (!listOnly) _model]) {
       final text = field.text.trim();
-      if (text.isNotEmpty &&
-          (widget.service.sensitiveInput(text) ||
-              (key != null && text.contains(key)))) {
-        _errors.putIfAbsent(field, () => '此处可能含凭据，请只在 API 密钥栏填写');
+      if (text.isNotEmpty && key != null && text.contains(key)) {
+        _errors.putIfAbsent(field, () => '此处包含 API 密钥，请只在 API 密钥栏填写');
       }
     }
     setState(() => _error = null);

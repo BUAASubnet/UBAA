@@ -22,10 +22,7 @@ const secondaryProfile = AiModelProfile(
 
 class ChatTestService implements AiService {
   @override
-  bool sensitiveInput(String text) => text.contains('演示凭据值');
-  @override
-  AiMemoryService get memories =>
-      memory ?? (throw StateError('普通对话和临时对话不应打开个人记忆'));
+  AiMemoryService get memories => memory ?? (throw StateError('测试未配置个人记忆'));
   AiMemoryService? memory;
   List<AiModelProfile> items = [primaryProfile, secondaryProfile];
   AiTurnTools? lastTools;
@@ -117,9 +114,6 @@ class ChatTestService implements AiService {
   }
 
   @override
-  void resetTemporary() => resets++;
-
-  @override
   Future<List<AiModelProfile>> profiles() async {
     reads++;
     if (readError case final error?) throw error;
@@ -139,8 +133,8 @@ class ChatTestService implements AiService {
     String prompt, {
     List<AiImageAttachment> images = const [],
     required AiModelProfile expectedProfile,
-    String? conversationId,
-    AiTurnTools? tools,
+    required String conversationId,
+    required AiTurnTools tools,
   }) {
     expect(expectedProfile, items.first);
     recipients.add(expectedProfile.id);
@@ -193,8 +187,6 @@ Future<void> pressChatButton(WidgetTester tester, String tooltip) async {
     '工具能力',
     '展开全屏',
     '切换半屏',
-    '临时对话',
-    '退出临时对话',
     '个人记忆',
   }.contains(tooltip)) {
     await tester.tap(find.byTooltip('更多操作'));

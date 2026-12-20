@@ -38,20 +38,6 @@ Future<void> _mount(WidgetTester tester, _Service service) async {
 
 void main() {
   _experienceTests();
-  testWidgets('含凭据的问题在创建标题及发送前停止，保留可修改草稿', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    const input = '这段话足够长，凭据在标题截断位置之后也必须拦住。演示凭据值';
-    await _ask(tester, input);
-    await tester.pump();
-    expect(service.created, isEmpty);
-    expect(service.prompts, isEmpty);
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      input,
-    );
-    expect(find.textContaining('移除密钥'), findsOneWidget);
-  });
   testWidgets('历史消息不能重提，本次普通提问只回填草稿', (tester) async {
     final service = _Service()..history.add(_item('old', '借阅'));
     service.records['old'] = const [

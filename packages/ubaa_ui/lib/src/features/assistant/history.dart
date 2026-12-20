@@ -9,11 +9,8 @@ import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
 
-/// 返回空结果表示取消，未选会话表示改用临时对话。
-typedef AiHistorySelection = ({
-  AiConversation? conversation,
-  AiPreview? preview,
-});
+/// 返回空结果表示取消。
+typedef AiHistorySelection = ({AiConversation conversation, AiPreview preview});
 
 class AiHistoryPage extends StatefulWidget {
   const AiHistoryPage({
@@ -342,13 +339,6 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
                 onPressed: _load,
                 child: Text(_items == null ? '重试' : '刷新列表'),
               ),
-            FilledButton.tonal(
-              onPressed: () => Navigator.pop<AiHistorySelection>(context, (
-                conversation: null,
-                preview: null,
-              )),
-              child: const Text('改用临时对话'),
-            ),
           ],
         ),
       ],

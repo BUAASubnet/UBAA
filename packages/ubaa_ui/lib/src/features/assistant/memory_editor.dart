@@ -4,14 +4,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/dialogs/form_page.dart';
 
-extension AiMemoryLabel on AiMemoryKind {
-  String get label => switch (this) {
-    AiMemoryKind.preference => '偏好',
-    AiMemoryKind.goal => '目标',
-    AiMemoryKind.learningExperience => '学习经历',
-  };
-}
-
 class AiMemoryEditor extends StatefulWidget {
   const AiMemoryEditor({
     required this.service,
@@ -27,25 +19,21 @@ class AiMemoryEditor extends StatefulWidget {
 }
 
 class _AiMemoryEditorState extends State<AiMemoryEditor> {
-  late final _topic = TextEditingController(text: widget.item?.topic);
-  late final _text = TextEditingController(text: widget.item?.text);
-  late AiMemoryKind _kind = widget.item?.kind ?? AiMemoryKind.preference;
+  late final _content = TextEditingController(text: widget.item?.content);
   bool _saving = false;
   String? _error;
 
   @override
   void dispose() {
-    _topic.dispose();
-    _text.dispose();
+    _content.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     if (_saving) return;
-    final topic = _topic.text.trim();
-    final text = _text.text.trim();
-    if (topic.isEmpty || text.isEmpty) {
-      setState(() => _error = '请填写主题和内容');
+    final content = _content.text.trim();
+    if (content.isEmpty) {
+      setState(() => _error = '请填写记忆内容');
       return;
     }
     setState(() {
@@ -53,12 +41,7 @@ class _AiMemoryEditorState extends State<AiMemoryEditor> {
       _error = null;
     });
     try {
-      await widget.service.save(
-        id: widget.item?.id,
-        kind: _kind,
-        topic: topic,
-        text: text,
-      );
+      await widget.service.save(id: widget.item?.id, content: content);
       if (mounted && ModalRoute.isCurrentOf(context) == true) {
         Navigator.of(context).pop(true);
       }
@@ -84,45 +67,19 @@ class _AiMemoryEditorState extends State<AiMemoryEditor> {
         child: Text(_saving ? '保存中…' : '保存'),
       ),
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final kind in AiMemoryKind.values)
-              ChoiceChip(
-                label: Text(kind.label),
-                selected: kind == _kind,
-                onSelected: _saving
-                    ? null
-                    : (_) => setState(() => _kind = kind),
-              ),
-          ],
-        ),
-        const SizedBox(height: 16),
         TextField(
-          controller: _topic,
+          controller: _content,
           enabled: !_saving,
-          textInputAction: TextInputAction.next,
-          decoration: InputDecoration(
-            labelText: '主题',
-            hintText: _kind == AiMemoryKind.learningExperience
-                ? '写下知识点，例如：向量'
-                : '例如：复习安排',
-          ),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _text,
-          enabled: !_saving,
-          minLines: 3,
-          maxLines: 8,
+          autofocus: true,
+          minLines: 4,
+          maxLines: 10,
           decoration: const InputDecoration(
-            labelText: '内容',
-            hintText: '写下希望助手记住的信息',
+            labelText: '记忆内容',
+            hintText: '写下希望助手记住的偏好、习惯、目标或背景信息',
           ),
         ),
         const SizedBox(height: 12),
-        const Text('开启个人记忆后，模型服务可能收到匹配的正文。'),
+        const Text('本机记忆会在对话中按需提供给所选模型服务，你可随时在此修改或删除。'),
       ],
     ),
   );

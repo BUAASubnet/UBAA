@@ -81,7 +81,6 @@ class AiToolProgress {
 Future<void> showToolEvidence(
   BuildContext context,
   ValueNotifier<int> scope, {
-  required bool temporary,
   required bool observed,
 }) => showDialog<void>(
   context: context,
@@ -92,8 +91,8 @@ Future<void> showToolEvidence(
       scrollable: true,
       content: Text(
         '直接说你想做什么。可以查课表、作业、成绩、借阅和场地，也可以让助手结合空档安排复习。助手按需向当前模型服务发送相关资料。\n\n'
-        '所有写操作（改日程、续借、选课、预约等）均经本机核实并由你逐笔确认。'
-        '上传、下载和提交文件请前往云盘、云打印或作业页。${temporary ? '临时对话不使用个人记忆。' : ''}\n\n'
+        '所有学校办理与日程修改（改日程、续借、选课、预约等）均经本机核实并由你逐笔确认。'
+        '上传、下载和提交文件请前往云盘、云打印或作业页。\n\n'
         '工具调用：${observed ? '已收到工具事件，详情见对应对话' : '尚未验证'}\n\n'
         '上方记录来自当前对话，打开此页不会联网。未收到事件不代表模型不支持。可在模型服务中点击「测试连接」，单独检测流式输出和工具调用。',
       ),

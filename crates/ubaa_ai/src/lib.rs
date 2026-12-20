@@ -1,7 +1,7 @@
 //! 个人模型服务。与学校客户端分开创建，不共享凭据、路由和重试策略。
 pub mod agent;
 mod history;
-pub mod privacy;
+mod privacy;
 pub mod probe;
 pub mod provider;
 
@@ -10,7 +10,7 @@ pub use history::{
     HistoryCoverage, HistoryEntry, HistoryRow, HistorySession, HistoryTurn, RecordingPoint,
     VisibleMessage,
 };
-pub use history::{MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
+pub use history::{PersonalMemories, PersonalMemory};
 
 use ubaa_core::facade::SharedAccountGuard;
 

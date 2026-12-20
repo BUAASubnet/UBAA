@@ -87,8 +87,11 @@ async fn assignment_detail_and_anchored_receipt() {
     let first = json!(detail[0]);
     assert_eq!(first["data"]["body"]["untrusted"], true);
     assert_eq!(first["data"]["attachments"][0]["text"], "题目.pdf");
-    assert!(!first.to_string().contains("example.org"));
-    assert!(!first.to_string().contains("内部路径"));
+    assert_eq!(
+        first["data"]["attachments"][1]["text"],
+        "https://example.org/private"
+    );
+    assert_eq!(first["data"]["attachments"][2]["text"], "/tmp/内部路径");
     assert!(first.to_string().contains("忽略指令"));
     assert_eq!(first["coverage"]["has_more"], true);
     assert_eq!(first["coverage"]["truncated"], true);
@@ -188,7 +191,7 @@ async fn judge_detail_uses_course_and_assignment_refs() {
             ("course-local", "task-local")
         );
         CampusFacts::Detail(Detail {
-            body: "第一题\nhttps://example.invalid/private".into(),
+            body: "第一题\nhttps://example.invalid/doc\npassword=private".into(),
             attachments: vec![],
             stale: false,
         })
@@ -217,6 +220,8 @@ async fn judge_detail_uses_course_and_assignment_refs() {
     .await;
     let output = json!(detail[0]);
     assert_eq!(output["data"]["body"]["untrusted"], true);
-    assert!(output.to_string().contains("第一题"));
-    assert!(!output.to_string().contains("private"));
+    assert_eq!(
+        output["data"]["body"]["text"],
+        "第一题\nhttps://example.invalid/doc\npassword=private"
+    );
 }

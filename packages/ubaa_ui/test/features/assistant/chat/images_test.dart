@@ -94,7 +94,7 @@ void main() {
     expect(find.byTooltip('移除图片 1'), findsNothing);
   });
 
-  testWidgets('进入临时对话丢弃已选图片和迟到结果', (tester) async {
+  testWidgets('新建会话丢弃已选图片和迟到结果', (tester) async {
     final pending = Completer<AiImageAttachment?>();
     var calls = 0;
     await _open(
@@ -104,7 +104,7 @@ void main() {
     );
     await pressChatButton(tester, '添加图片');
     await pressChatButton(tester, '添加图片');
-    await pressChatButton(tester, '临时对话');
+    await pressChatButton(tester, '新会话');
     pending.complete(_image);
     await tester.pumpAndSettle();
     expect(find.byTooltip('移除图片 1'), findsNothing);

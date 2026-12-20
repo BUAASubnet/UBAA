@@ -8,10 +8,6 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`
 
-/// 本机检查在生成标题、确认接收方和创建对话前执行，不发起网络请求。
-bool bridgeAiSensitiveInput({required String text}) =>
-    RustLib.instance.api.crateApiAiProbeBridgeAiSensitiveInput(text: text);
-
 class BridgeAiCapabilities {
   final BridgeAiSupport streaming;
   final BridgeAiSupport tools;

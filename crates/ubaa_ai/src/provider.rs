@@ -325,10 +325,7 @@ impl Client {
         let mut ids = Vec::new();
         for model in models.data {
             let id = model.id.trim();
-            if id.is_empty()
-                || privacy::sensitive_input(id)
-                || (!key.is_empty() && id.contains(key))
-            {
+            if id.is_empty() || (!key.is_empty() && id.contains(key)) {
                 continue;
             }
             ids.push(id.to_owned());

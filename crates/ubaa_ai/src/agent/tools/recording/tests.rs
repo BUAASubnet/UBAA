@@ -23,7 +23,7 @@ fn scope() -> (TestTempDir, TranscriptScope) {
 }
 
 #[test]
-fn links_are_searchable_after_masking_before_excerpting() {
+fn transcript_search_preserves_text_but_excludes_resource_guid() {
     let (_root, mut scope) = scope();
     let line = "https://github.com/sk-demo private-guid 密码：DemoOnly123";
     let transcript = Transcript {
@@ -37,9 +37,8 @@ fn links_are_searchable_after_masking_before_excerpting() {
     let hits = index.search(&scope, "https://github.com/sk-demo").unwrap();
     assert_eq!(hits[0].begin_ms, 1234);
     assert!(hits[0].excerpt.contains("https://github.com/sk-demo"));
-    for hidden in ["private-guid", "DemoOnly123"] {
-        assert!(index.search(&scope, hidden).unwrap().is_empty());
-    }
+    assert!(index.search(&scope, "private-guid").unwrap().is_empty());
+    assert_eq!(index.search(&scope, "DemoOnly123").unwrap().len(), 1);
     scope.recording.resource_guid.clear();
     assert_eq!(
         super::clean("https://github.com/sk-demo", &scope.recording),
