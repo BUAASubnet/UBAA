@@ -388,14 +388,26 @@ async fn 两条路线从冷启动读取同名课程与全部课堂数据且导�
     }
 }
 fn assert_private_export(export: &str) {
-    assert!(export.contains("get-sub-info"));
+    for visible in [
+        "get-sub-info",
+        "测试课程",
+        "未找到任务信息",
+        "course_id=100001",
+        "190019011T000000001001",
+        "1000000001",
+        "1000000002",
+    ] {
+        assert!(export.contains(visible), "导出缺少课堂业务信息：{visible}");
+    }
     for secret in [
         "TEST_JWT",
         "ST-TEST",
         "fixture-spoc-secret",
         "测试学生",
         "测试教师",
-        "190019011T000000001001",
+        "TEST_TEACHER.stream",
+        "TEST_STUDENT.stream",
+        "TEST_TEACHER_1920_1080.mp4",
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "cccccccccccccccccccccccccccccccc",
@@ -405,8 +417,6 @@ fn assert_private_export(export: &str) {
         "91024683",
         "92024683",
         "%E6%B5%8B%E8%AF%95%E5%AD%A6%E7%94%9F",
-        "1000000001",
-        "1000000002",
     ] {
         assert!(!export.contains(secret), "导出包含敏感夹具值：{secret}");
     }

@@ -1,120 +1,143 @@
-use super::{HIDDEN, HttpResponse, targets::media_type};
-use scraper::{ElementRef, Html};
+use super::{HIDDEN, HttpResponse, redact};
+use regex::{Captures, Regex};
 use serde_json::{Value, json};
-use url::Url;
+use std::sync::LazyLock;
 
-mod fields;
+const LIMIT: usize = 64 * 1024;
+const TRUNCATED: &str = "...[已截断]";
 
-pub(super) fn project(response: &HttpResponse, target: Option<&Url>) -> Value {
+pub(super) fn project(response: &HttpResponse, path: &str, pii: &[String]) -> String {
     let bytes = &response.body;
     let kind = response
         .header_first("Content-Type")
-        .map_or_else(String::new, |value| media_type(value).to_ascii_lowercase());
-    let mut category = match kind.as_str() {
-        "text/html" | "application/xhtml+xml" => "html",
-        "application/x-www-form-urlencoded" | "multipart/form-data" => "form",
-        "application/json" => "invalid_json",
-        "application/xml" | "text/xml" => "xml",
-        "application/x-protobuf"
-        | "application/octet-stream"
-        | "application/pdf"
-        | "image/png"
-        | "image/jpeg" => "binary",
-        _ => "text",
-    };
-    let html = if let Ok(text) = std::str::from_utf8(bytes) {
-        let trimmed = text.trim_start();
-        if matches!(category, "text" | "invalid_json") {
-            if let Some(projected) = fields::project(trimmed, target) {
-                return projected;
-            }
-            if trimmed.starts_with(['{', '[']) {
-                category = "invalid_json";
-            }
-            if category == "text" {
-                category = markup_kind(trimmed);
-            }
-        }
-        (category == "html").then_some(text)
-    } else {
-        if category == "text" {
-            category = "binary";
-        }
-        None
-    };
-    let mut summary =
-        json!({"category": category, "body_bytes": bytes.len(), "empty": bytes.is_empty()});
-    if let Some(html) = html.filter(|text| !text.is_empty()) {
-        let mut skeleton = Skeleton::default();
-        summary["root"] = json!(skeleton.node(Html::parse_document(html).root_element(), 1));
-        summary["truncated"] = json!(skeleton.truncated);
-    }
-    summary
-}
-
-fn markup_kind(text: &str) -> &'static str {
-    if text.starts_with("<?xml") {
-        return "xml";
-    }
-    let tag = text
-        .strip_prefix('<')
         .unwrap_or_default()
-        .split(|ch: char| ch.is_ascii_whitespace() || ch == '>')
+        .split(';')
         .next()
         .unwrap_or_default()
+        .trim()
         .to_ascii_lowercase();
-    if matches!(
-        tag.as_str(),
-        "!doctype" | "html" | "head" | "body" | "form" | "div" | "table"
-    ) {
-        "html"
-    } else {
-        "text"
+    let binary = matches!(
+        kind.as_str(),
+        "application/x-protobuf"
+            | "application/octet-stream"
+            | "application/pdf"
+            | "application/zip"
+    ) || kind.starts_with("image/")
+        || kind.starts_with("audio/")
+        || kind.starts_with("video/");
+    let Some(text) = std::str::from_utf8(bytes).ok().filter(|_| !binary) else {
+        return json!({"category":"binary", "body_bytes":bytes.len(), "empty":bytes.is_empty()})
+            .to_string();
+    };
+    if path == "/wengine-vpn/cookie"
+        || (path.ends_with("/oscompleteupload") && text.starts_with("--"))
+    {
+        return HIDDEN.into();
     }
+    let mut projected = if let Ok(mut value) = serde_json::from_str(text) {
+        sanitize_json(&mut value, path, pii);
+        value.to_string()
+    } else {
+        sanitize_markup(text, pii)
+    };
+    if projected.len() > LIMIT {
+        projected.truncate(projected.floor_char_boundary(LIMIT - TRUNCATED.len()));
+        projected.push_str(TRUNCATED);
+    }
+    projected
 }
 
-#[derive(Default)]
-struct Skeleton {
-    nodes: usize,
-    truncated: bool,
-}
-
-impl Skeleton {
-    fn node(&mut self, element: ElementRef<'_>, depth: usize) -> Option<Value> {
-        if depth > 32 || self.nodes == 2000 {
-            self.truncated = true;
-            return None;
-        }
-        self.nodes += 1;
-        let tag = element.value().name();
-        let mut node = json!({"tag": tag});
-        for key in ["id", "class", "name"] {
-            if let Some(value) = element.value().attr(key) {
-                let safe = if value.len() <= 40
-                    && value
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'-'))
+pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[String]) {
+    match value {
+        Value::Object(fields) => {
+            for (key, field) in fields {
+                let key = redact::normalized(key);
+                if redact::sensitive(&key)
+                    || (path == "/app/course/stu_scan_sign.action"
+                        && key == "code"
+                        && field
+                            .as_str()
+                            .is_some_and(|code| code.parse::<i64>().is_err()))
+                    || matches!(
+                        (path, key.as_str()),
+                        ("/api/uc/userinfo" | "/serviceValidate", "name")
+                            | ("/app/user/login.action" | "/sscv/getUserProfile", "id")
+                            | ("/venue-zhjs-server/api/orders/lock/code", "data")
+                            | ("/api/efast/v1/file/batchdownload", "url")
+                            | (
+                                "/app/course/get_sign_secret.action"
+                                    | "/app/course/stu_scan_sign.action",
+                                "taskid"
+                            )
+                    )
                 {
-                    value
+                    *field = Value::String(HIDDEN.into());
                 } else {
-                    HIDDEN
-                };
-                node[key] = json!(safe);
-            }
-        }
-        let mut children = Vec::new();
-        if !matches!(tag, "script" | "style") {
-            for child in element.child_elements() {
-                if let Some(node) = self.node(child, depth + 1) {
-                    children.push(node);
-                } else {
-                    break;
+                    sanitize_json(field, path, pii);
                 }
             }
         }
-        if !children.is_empty() {
-            node["children"] = json!(children);
+        Value::Array(items) => {
+            for item in items {
+                sanitize_json(item, path, pii);
+            }
         }
-        Some(node)
+        Value::String(text) => {
+            if text.contains("/stu_scan_sign.action?") {
+                *text = HIDDEN.into();
+            } else if text.trim_start().starts_with(['{', '['])
+                && let Ok(mut nested) = serde_json::from_str(text)
+            {
+                sanitize_json(&mut nested, path, pii);
+                *text = nested.to_string();
+            } else {
+                *text = sanitize_markup(text, pii);
+            }
+        }
+        Value::Number(number) => {
+            if let Some(number) = number.as_u64() {
+                let digits = number.to_string();
+                if pii.contains(&digits) || redact::personal_number(&digits) {
+                    *value = Value::String(HIDDEN.into());
+                }
+            }
+        }
+        Value::Null | Value::Bool(_) => {}
     }
+}
+
+static TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?is)<(?:input|meta)\b(?:[^>"']|"[^"]*"|'[^']*')*>"#).unwrap());
+static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\s(type|name|value|content)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)"#).unwrap()
+});
+static CHALLENGE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)captcha\s*=\s*\{[^}]*\}").unwrap());
+
+fn sanitize_markup(text: &str, pii: &[String]) -> String {
+    if !text.contains('<') {
+        return redact::text(text, pii);
+    }
+    let html = TAG.replace_all(text, |tag: &Captures<'_>| {
+        let sensitive = ATTRIBUTE.captures_iter(&tag[0]).any(|attr| {
+            let value = attr[2].trim_matches(['\'', '"']);
+            (attr[1].eq_ignore_ascii_case("type") && value.eq_ignore_ascii_case("password"))
+                || (attr[1].eq_ignore_ascii_case("name")
+                    && redact::sensitive(&redact::normalized(value)))
+        });
+        if !sensitive {
+            return tag[0].to_owned();
+        }
+        ATTRIBUTE
+            .replace_all(&tag[0], |attr: &Captures<'_>| {
+                if attr[1].eq_ignore_ascii_case("value") || attr[1].eq_ignore_ascii_case("content")
+                {
+                    format!(" {}=\"{HIDDEN}\"", &attr[1])
+                } else {
+                    attr[0].to_owned()
+                }
+            })
+            .into_owned()
+    });
+    redact::text(&CHALLENGE.replace_all(&html, HIDDEN), pii)
 }

@@ -110,47 +110,29 @@ async fn 业务认证诊断遮蔽已证端点的凭据和身份字段() {
             assert!(record["elapsed_ms"].is_u64());
             assert_eq!(record["response"]["status"], 200);
         }
-        assert_eq!(
-            response_json(&records[0])["data"]["reservationTotalNum"],
-            "[已隐藏:数字:1-4]"
-        );
-        assert_eq!(
-            response_json(&records[1])["data"]["success"],
-            "[已隐藏:布尔]"
-        );
-        assert_eq!(
-            response_json(&records[2])["data"]["keep"],
-            "[已隐藏:字符串:1-4:含中文]"
-        );
-        assert_eq!(response_json(&records[3])["code"], "[已隐藏:数字:1-4]");
-        assert_eq!(
-            response_json(&records[3])["data"]["uid"],
-            "[已隐藏:数字:1-4]"
-        );
+        assert_eq!(response_json(&records[0])["data"]["reservationTotalNum"], 4);
+        assert_eq!(response_json(&records[1])["data"]["success"], true);
+        assert_eq!(response_json(&records[2])["data"]["keep"], "财务登录");
+        assert_eq!(response_json(&records[3])["code"], 200);
+        assert_eq!(response_json(&records[3])["data"]["uid"], 7);
         assert_eq!(response_json(&records[5])["STATUS"], "0");
         assert_eq!(
             response_json(&records[7])["data"]["idCardTypeName"],
-            "[已隐藏:字符串:5-16:含中文]"
+            "示例证件类型"
         );
         assert_eq!(response_json(&records[8])["code"], "0");
-        assert_eq!(
-            response_json(&records[9])["data"]["id"],
-            "[已隐藏:数字:1-4]"
-        );
+        assert_eq!(response_json(&records[9])["data"]["id"], "[已隐藏]");
         assert_eq!(
             response_json(&records[9])["data"]["college"]["collegeName"],
-            "[已隐藏:字符串:1-4:含中文]"
+            "示例学院"
         );
         assert!(!text.contains("ordinary-code"));
-        assert_eq!(
-            response_json(&records[10])["data"]["token"],
-            "[已隐藏:字符串:5-16:其他]"
-        );
+        assert_eq!(response_json(&records[10])["data"]["token"], "[已隐藏]");
     }
 }
 
 #[tokio::test]
-async fn 诊断删除认证跳转查询和片段并保留已知路由() {
+async fn 诊断遮蔽认证跳转凭据并保留普通查询() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let routed = |direct| route_url(route, direct);
         let finance = routed(
@@ -203,12 +185,12 @@ async fn 诊断删除认证跳转查询和片段并保留已知路由() {
             records[0]["url"]
                 .as_str()
                 .unwrap()
-                .ends_with("icw.buaa.edu.cn/jump.aspx")
+                .ends_with("icw.buaa.edu.cn/jump.aspx?sysid=wscx")
         );
         for (index, expected) in [
             "https://chaxun.icw.buaa.edu.cn/gxzhcxzhb/login",
             "https://ygdk.buaa.edu.cn/",
-            "https://booking.lib.buaa.edu.cn/[已隐藏]/index.html",
+            "https://booking.lib.buaa.edu.cn/h5/index.html",
             "https://iclass.buaa.edu.cn:8346/",
             "https://print.lib.buaa.edu.cn/api/client/Auth/UniEntry",
             "https://ygdk.buaa.edu.cn/",
@@ -219,11 +201,15 @@ async fn 诊断删除认证跳转查询和片段并保留已知路由() {
             let target = records[index]["response"]["headers"]["Location"][0]
                 .as_str()
                 .unwrap();
-            assert!(target.ends_with(expected), "{route:?}：{target}");
-            assert!(!target.contains(['?', '#']));
+            assert!(
+                target.split('?').next().unwrap().ends_with(expected),
+                "{route:?}：{target}"
+            );
+            assert!(!target.contains('#'));
         }
-        assert!(!text.contains("sysid"));
-        assert!(!text.contains("ordinary-"));
+        assert!(text.contains("sysid=wscx"));
+        assert!(text.contains("Func=ordinary-function"));
+        assert!(!text.contains("ordinary-fragment"));
     }
 }
 
@@ -442,24 +428,15 @@ async fn 云盘诊断遮盖签名地址对象授权与分享材料() {
         }
         assert_eq!(records[0]["response"]["status"], 302);
         assert_eq!(records[2]["response"]["status"], 200);
-        assert_eq!(
-            response_json(&records[2])["docid"],
-            "[已隐藏:字符串:5-16:其他]"
-        );
-        assert_eq!(
-            response_json(&records[3])["rev"],
-            "[已隐藏:字符串:5-16:其他]"
-        );
+        assert_eq!(response_json(&records[2])["docid"], "ordinary-doc");
+        assert_eq!(response_json(&records[3])["rev"], "ordinary-rev");
         assert_eq!(records[5]["response"]["body_capture"], "complete");
-        assert_eq!(response_json(&records[6])["keep"], "[已隐藏:布尔]");
+        assert_eq!(response_json(&records[6])["keep"], true);
         assert_eq!(
             response_json(&records[7])["entries"][0]["link_configs"][0]["title"],
-            "[已隐藏:字符串:1-4:含中文]"
+            "示例分享"
         );
-        assert_eq!(
-            response_json(&records[8])[0]["id"],
-            "[已隐藏:字符串:5-16:其他]"
-        );
+        assert_eq!(response_json(&records[8])[0]["id"], "ordinary-share");
     }
 }
 
@@ -497,9 +474,9 @@ async fn 云打印诊断遮盖引导会话和登录账号() {
             response_json(&records[0])["result"]
                 .as_str()
                 .unwrap()
-                .ends_with(":网址]")
+                .contains("targetPageUrl=[已隐藏]")
         );
-        assert!(!text.contains("redirectUrl="));
+        assert!(text.contains("redirectUrl="));
         assert_eq!(response_json(&records[1])["code"], 0);
     }
 }
