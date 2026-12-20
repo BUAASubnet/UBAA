@@ -192,8 +192,9 @@ impl CampusClient {
         if crate::backend::route(mode) != row.route {
             return Err(ReadError::Stale);
         }
+        let target = format_booking_target(row);
         Ok(PreparedWrite {
-            target: format!("{} · {} 至 {}", row.title, row.start, row.end),
+            target,
             consequence: if cancel {
                 "取消后将释放原时段"
             } else {
@@ -281,4 +282,23 @@ impl CampusClient {
             OrderResult::Unknown => CampusOutcome::Uncertain,
         }
     }
+}
+
+fn format_booking_target(row: &Space) -> String {
+    let place = if row.building.trim().is_empty() || row.title.contains(row.building.trim()) {
+        row.title.trim().to_owned()
+    } else {
+        format!("{} · {}", row.building.trim(), row.title.trim())
+    };
+    let span = match (
+        row.start.get(..10),
+        row.start.get(11..16),
+        row.end.get(..10),
+        row.end.get(11..16),
+    ) {
+        (Some(d1), Some(t1), Some(d2), Some(t2)) if d1 == d2 => format!("{d1} {t1}–{t2}"),
+        (Some(d1), Some(t1), Some(d2), Some(t2)) => format!("{d1} {t1} 至 {d2} {t2}"),
+        _ => format!("{} 至 {}", row.start, row.end),
+    };
+    format!("{place}（{span}）")
 }

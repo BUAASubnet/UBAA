@@ -112,10 +112,15 @@ impl Filter {
             .unwrap_or(1440);
         let mut items = Vec::new();
         for room in rooms {
-            for section in ubaa_tools::classrooms::free_sections(&room.sections, start, end) {
+            let id = if room.id.is_empty() {
+                format!("{}:{}", room.building, room.title)
+            } else {
+                room.id.clone()
+            };
+            for section in ubaa_tools::classrooms::free_runs(&room.sections, start, end) {
                 items.push(Space {
                     provider: "classroom".into(),
-                    id: room.id.clone(),
+                    id: id.clone(),
                     title: room.title.clone(),
                     campus: room.campus.clone(),
                     building: room.building.clone(),

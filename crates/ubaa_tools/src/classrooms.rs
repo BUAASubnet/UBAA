@@ -1,6 +1,6 @@
 //! 以宿主指定的校区和北京时间查询空教室，只累计窗口内的空闲课时。
 mod sections;
-pub use sections::free_sections;
+pub use sections::{free_runs, free_sections};
 
 use chrono::{Datelike, Days, Timelike};
 use schemars::JsonSchema;

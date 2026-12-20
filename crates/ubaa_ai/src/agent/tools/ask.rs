@@ -23,7 +23,7 @@ impl ToolHandler for AskUser {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "ask_user".try_into().unwrap(),
-            "向用户提出一个简短澄清问题，并提供 1 到 3 个选项及可选自定义输入，供用户在卡片上点选。仅在缺少关键条件时使用，不得替代写操作确认。",
+            "向用户提出一个简短澄清问题，并提供 1 到 3 个选项及可选自定义输入，供用户在卡片上点选。卡片自带自定义输入框，不要把「其他/请填写」写入 options。仅在缺少关键条件时使用，不得替代写操作确认。",
             json!({"type":"object","additionalProperties":false,"required":["question","options"],"properties":{
                 "question":{"type":"string","minLength":1,"maxLength":200},
                 "options":{"type":"array","minItems":1,"maxItems":3,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":40}},
