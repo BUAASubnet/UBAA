@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'format.dart';
-import 'page/notice_sheet.dart';
 import '../../shared/dialogs/form_page.dart';
 
 /// 编辑器只收集校园时区输入，重复规则由 Core 校验和展开。
@@ -18,11 +17,9 @@ class AgendaEditor extends StatefulWidget {
     required this.now,
     required this.boundary,
     this.findConflicts,
-    this.extractNotice,
     this.courseHub,
   });
   final AgendaService service;
-  final AgendaNoticeTarget? extractNotice;
   final bool Function() isCurrent;
   final AgendaItem? item;
   final AgendaOccurrence? occurrence;
@@ -552,54 +549,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
     );
   }
 
-  Future<void> _fromNotice() async {
-    final target = widget.service;
-    final generation = target.accountGeneration;
-    bool current() =>
-        mounted &&
-        widget.item == null &&
-        widget.extractNotice != null &&
-        widget.isCurrent() &&
-        target == widget.service &&
-        generation == target.accountGeneration;
-    if (_busy || !current()) return;
-    final content = await showAgendaNoticeSheet(
-      context,
-      boundary: widget.boundary,
-      isCurrent: current,
-      target: widget.extractNotice!,
-    );
-    if (content == null || !current()) return;
-    setState(() {
-      _error = null;
-      _kind = content.kind;
-      _allDay = content.allDay;
-      _undated = _kind == AgendaKind.task && content.due == null;
-      field('title', '').text = content.title;
-      field('location', '').text = content.location ?? '';
-      if (content.notes case final notes?) field('notes', '').text = notes;
-      for (final (key, time) in [
-        ('start', content.start),
-        ('end', content.end),
-        ('due', content.due),
-      ]) {
-        if (agendaValue(time) case final value?) {
-          field(key, '').text = initialTime(null, value);
-        }
-      }
-    });
-  }
-
   List<Widget> _header() => [
-    if (widget.item == null && widget.extractNotice != null)
-      Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: OutlinedButton.icon(
-          onPressed: _busy || !widget.isCurrent() ? null : _fromNotice,
-          icon: const Icon(Icons.auto_awesome_outlined),
-          label: const Text('从通知提取'),
-        ),
-      ),
     SegmentedButton<AgendaKind>(
       showSelectedIcon: false,
       segments: const [

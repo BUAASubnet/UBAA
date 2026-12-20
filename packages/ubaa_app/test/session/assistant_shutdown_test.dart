@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
@@ -109,10 +108,6 @@ void main() {
       isEmpty,
     );
     final stopped = throwsA(isA<AiException>());
-    await expectLater(
-      service.recognizeSlide(Uint8List(0), expectedProfile: selected).toList(),
-      stopped,
-    );
     await expectLater(service.memories.read(), stopped);
     expect(requests, ['/model']);
     await client.fetchDynamicSlot(const LibraryLoansKey(), forceRefresh: true);

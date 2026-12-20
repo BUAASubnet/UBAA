@@ -19,7 +19,6 @@ import 'api/ai/agent/types.dart';
 import 'api/ai/history.dart';
 import 'api/ai/memory.dart';
 import 'api/ai/probe.dart';
-import 'api/ai/recording.dart';
 import 'api/app_service.dart';
 import 'api/app_service/models.dart';
 import 'api/bhpan.dart';
@@ -833,16 +832,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_box_autoadd_bridge_cgyy_submit_reservation_request(dynamic raw);
 
   @protected
-  BridgeClassroomSummary dco_decode_box_autoadd_bridge_classroom_summary(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeClassroomTranscript dco_decode_box_autoadd_bridge_classroom_transcript(
-    dynamic raw,
-  );
-
-  @protected
   BridgeConnectionMode dco_decode_box_autoadd_bridge_connection_mode(
     dynamic raw,
   );
@@ -961,16 +950,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeRecordingPoint dco_decode_box_autoadd_bridge_recording_point(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRecordingRequest dco_decode_box_autoadd_bridge_recording_request(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRecordingSlide dco_decode_box_autoadd_bridge_recording_slide(
     dynamic raw,
   );
 
@@ -2278,22 +2257,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgePrintStation dco_decode_bridge_print_station(dynamic raw);
 
   @protected
-  BridgeRecordingCitation dco_decode_bridge_recording_citation(dynamic raw);
-
-  @protected
   BridgeRecordingPoint dco_decode_bridge_recording_point(dynamic raw);
-
-  @protected
-  BridgeRecordingReply dco_decode_bridge_recording_reply(dynamic raw);
-
-  @protected
-  BridgeRecordingRequest dco_decode_bridge_recording_request(dynamic raw);
-
-  @protected
-  BridgeRecordingSlide dco_decode_bridge_recording_slide(dynamic raw);
-
-  @protected
-  BridgeRecordingTask dco_decode_bridge_recording_task(dynamic raw);
 
   @protected
   BridgeRouteDecision dco_decode_bridge_route_decision(dynamic raw);
@@ -3014,11 +2978,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BridgePrintStation> dco_decode_list_bridge_print_station(dynamic raw);
 
   @protected
-  List<BridgeRecordingCitation> dco_decode_list_bridge_recording_citation(
-    dynamic raw,
-  );
-
-  @protected
   List<BridgeRouteLoginResult> dco_decode_list_bridge_route_login_result(
     dynamic raw,
   );
@@ -3067,9 +3026,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
-
-  @protected
-  List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
 
   @protected
   BridgeAgendaStore?
@@ -3362,15 +3318,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeClassroomSummary? dco_decode_opt_box_autoadd_bridge_classroom_summary(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeClassroomTranscript?
-  dco_decode_opt_box_autoadd_bridge_classroom_transcript(dynamic raw);
-
-  @protected
   BridgeConnectionMode? dco_decode_opt_box_autoadd_bridge_connection_mode(
     dynamic raw,
   );
@@ -3458,11 +3405,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeRecordingSlide? dco_decode_opt_box_autoadd_bridge_recording_slide(
-    dynamic raw,
-  );
-
-  @protected
   BridgeSafeError? dco_decode_opt_box_autoadd_bridge_safe_error(dynamic raw);
 
   @protected
@@ -3544,9 +3486,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
-
-  @protected
-  (String, String) dco_decode_record_string_string(dynamic raw);
 
   @protected
   int dco_decode_u_16(dynamic raw);
@@ -4368,16 +4307,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeClassroomSummary sse_decode_box_autoadd_bridge_classroom_summary(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomTranscript sse_decode_box_autoadd_bridge_classroom_transcript(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeConnectionMode sse_decode_box_autoadd_bridge_connection_mode(
     SseDeserializer deserializer,
   );
@@ -4526,16 +4455,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeRecordingPoint sse_decode_box_autoadd_bridge_recording_point(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRecordingRequest sse_decode_box_autoadd_bridge_recording_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRecordingSlide sse_decode_box_autoadd_bridge_recording_slide(
     SseDeserializer deserializer,
   );
 
@@ -6283,32 +6202,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeRecordingCitation sse_decode_bridge_recording_citation(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeRecordingPoint sse_decode_bridge_recording_point(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRecordingReply sse_decode_bridge_recording_reply(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRecordingRequest sse_decode_bridge_recording_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRecordingSlide sse_decode_bridge_recording_slide(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRecordingTask sse_decode_bridge_recording_task(
     SseDeserializer deserializer,
   );
 
@@ -7251,11 +7145,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<BridgeRecordingCitation> sse_decode_list_bridge_recording_citation(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<BridgeRouteLoginResult> sse_decode_list_bridge_route_login_result(
     SseDeserializer deserializer,
   );
@@ -7320,11 +7209,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
-
-  @protected
-  List<(String, String)> sse_decode_list_record_string_string(
-    SseDeserializer deserializer,
-  );
 
   @protected
   BridgeAgendaStore?
@@ -7693,17 +7577,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeClassroomSummary? sse_decode_opt_box_autoadd_bridge_classroom_summary(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomTranscript?
-  sse_decode_opt_box_autoadd_bridge_classroom_transcript(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeConnectionMode? sse_decode_opt_box_autoadd_bridge_connection_mode(
     SseDeserializer deserializer,
   );
@@ -7807,11 +7680,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeRecordingSlide? sse_decode_opt_box_autoadd_bridge_recording_slide(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeSafeError? sse_decode_opt_box_autoadd_bridge_safe_error(
     SseDeserializer deserializer,
   );
@@ -7911,11 +7779,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
-
-  @protected
-  (String, String) sse_decode_record_string_string(
-    SseDeserializer deserializer,
-  );
 
   @protected
   int sse_decode_u_16(SseDeserializer deserializer);
@@ -8864,18 +8727,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_classroom_summary(
-    BridgeClassroomSummary self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_classroom_transcript(
-    BridgeClassroomTranscript self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_connection_mode(
     BridgeConnectionMode self,
     SseSerializer serializer,
@@ -9046,18 +8897,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_recording_point(
     BridgeRecordingPoint self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_recording_request(
-    BridgeRecordingRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_recording_slide(
-    BridgeRecordingSlide self,
     SseSerializer serializer,
   );
 
@@ -11273,38 +11112,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_recording_citation(
-    BridgeRecordingCitation self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_recording_point(
     BridgeRecordingPoint self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_recording_reply(
-    BridgeRecordingReply self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_recording_request(
-    BridgeRecordingRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_recording_slide(
-    BridgeRecordingSlide self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_recording_task(
-    BridgeRecordingTask self,
     SseSerializer serializer,
   );
 
@@ -12455,12 +12264,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_bridge_recording_citation(
-    List<BridgeRecordingCitation> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_bridge_route_login_result(
     List<BridgeRouteLoginResult> self,
     SseSerializer serializer,
@@ -12544,12 +12347,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_record_string_string(
-    List<(String, String)> self,
     SseSerializer serializer,
   );
 
@@ -12959,18 +12756,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_classroom_summary(
-    BridgeClassroomSummary? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_classroom_transcript(
-    BridgeClassroomTranscript? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_connection_mode(
     BridgeConnectionMode? self,
     SseSerializer serializer,
@@ -13081,12 +12866,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_recording_point(
     BridgeRecordingPoint? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_recording_slide(
-    BridgeRecordingSlide? self,
     SseSerializer serializer,
   );
 
@@ -13204,12 +12983,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_list_prim_u_8_strict(
     Uint8List? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_record_string_string(
-    (String, String) self,
     SseSerializer serializer,
   );
 

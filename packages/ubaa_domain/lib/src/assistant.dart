@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 export 'campus_guide.dart';
-import 'assistant_business.dart';
 import 'agenda/models.dart';
+import 'assistant_business.dart';
 
 import 'assistant_profile.dart';
 export 'assistant_profile.dart';
@@ -34,8 +34,7 @@ final class AiImageAttachment {
 
 /// 只包含应用提供的提示，不转发模型服务的原始错误。
 final class AiException implements Exception {
-  const AiException(this.message, {this.clarifyAgenda = false});
-  final bool clarifyAgenda;
+  const AiException(this.message);
   final String message;
   @override
   String toString() => message;
@@ -66,11 +65,6 @@ final class AiMessage {
   final String text;
   final bool fromUser;
 }
-
-typedef AgendaNoticeTarget = ({
-  AiModelProfile profile,
-  AgendaNoticeExtractor extract,
-});
 
 enum AiMemoryKind { preference, goal, learningExperience }
 
@@ -155,10 +149,6 @@ abstract interface class AiService {
     AiModelProfile profile,
     String? apiKey, {
     AiRequestCancellation? cancellation,
-  });
-  Future<AgendaContent> draft(
-    String notice, {
-    required AiModelProfile expectedProfile,
   });
 
   /// 历史记录按本机账号区分，读取和管理不依赖模型配置。
@@ -281,7 +271,6 @@ final class AiTurnTools {
     this.onEvent,
     this.onBusiness,
     this.readOnly = false,
-    this.notice,
     this.hostActions,
     this.agenda,
     this.campus,
@@ -292,7 +281,6 @@ final class AiTurnTools {
   final AiEventSink? onEvent;
   final AiBusinessInteraction Function()? onBusiness;
   final bool readOnly;
-  final String? notice;
   final AssistantHostActions? hostActions;
   final AiAgendaTurn? agenda;
   final AiCampus? campus;

@@ -235,11 +235,12 @@ async fn local_gateway_omits_empty_bearer_and_allows_model_listing() {
 }
 
 #[tokio::test]
-async fn deepseek_flash_keeps_submit_without_forcing_fields_or_tool_choice() {
-    let args = json!({"kind":"event","title":"组会","start":"2026-12-13 16:00","end":"2026-12-13 17:00","all_day":false});
-    let http = SequencedHttpClient::new([plain(
-        &json!({"role":"assistant","tool_calls":[{"id":"submit-1","type":"function","function":{"name":"submit","arguments":args.to_string()}}]}),
-    )]);
+async fn deepseek_flash_probes_tools_without_forcing_tool_choice() {
+    let http = SequencedHttpClient::new([
+        text(),
+        tool("sample_sum", &json!({"left":17,"right":26})),
+        text(),
+    ]);
     let ai = Assistant::with_http(
         "https://api.deepseek.com",
         "deepseek-flash",
@@ -247,21 +248,11 @@ async fn deepseek_flash_keeps_submit_without_forcing_fields_or_tool_choice() {
         http.clone(),
     )
     .unwrap();
-    let now = ubaa_core::facade::AgendaTime::new("2026-12-13T10:00:00+08:00".parse().unwrap());
-    assert_eq!(
-        ai.draft("今天 16-17 点组会", now).await.unwrap().title,
-        "组会"
-    );
-    let requests = http.requests();
-    assert_eq!(requests.len(), 1);
-    let body: Value = serde_json::from_slice(&requests[0].body).unwrap();
+    assert_eq!(ai.probe().await.unwrap().tools, Support::Supported);
+    let body: Value = serde_json::from_slice(&http.requests()[1].body).unwrap();
     assert_eq!(body["model"], "deepseek-flash");
-    assert_eq!(body["tools"][0]["function"]["name"], "submit");
+    assert_eq!(body["tools"][0]["function"]["name"], "sample_sum");
     assert_ne!(body["tool_choice"], "required");
-    let rules = body["messages"][0]["content"].as_str().unwrap();
-    assert!(!rules.contains("fill out every field"));
-    assert!(rules.contains("submit") && rules.contains("留空"));
-    assert!(body["temperature"].as_f64().is_some_and(|t| t <= 0.2));
 }
 
 mod compatibility;

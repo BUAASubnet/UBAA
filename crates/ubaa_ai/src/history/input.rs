@@ -68,13 +68,6 @@ fn example(name: &str, rest: &str, text: &str) -> bool {
     }
 }
 
-// 外部资料在截取前还要排除值不完整的认证字段，保留明确的非凭据示例。
-pub(crate) fn raw_field(name: &str, tail: &str) -> bool {
-    let rest = tail.trim_start();
-    rest.strip_prefix([':', '：', '='])
-        .is_some_and(|value| !example(name, rest, word(value.trim_start())))
-}
-
 // 引号中的空格和标点也可能是凭据的一部分。只在没有引号时按词和句子分隔。
 fn literal(value: &str) -> (&str, Option<char>) {
     let mut chars = value.chars();
@@ -171,7 +164,7 @@ fn recovery_codes(lower: &str) -> impl Iterator<Item = Range<usize>> + '_ {
             let start = lower.len() - rest.len();
             rest = rest.trim_start_matches(|c: char| c.is_ascii_hexdigit());
             let end = lower.len() - rest.len();
-            if end - start >= 64 {
+            if end - start == 64 {
                 let label =
                     lower[..start].trim_end_matches([' ', '\t', '=', ':', '：', '\'', '"', '`']);
                 if !label.ends_with("sha256") && !label.ends_with("sha-256") {
@@ -183,86 +176,18 @@ fn recovery_codes(lower: &str) -> impl Iterator<Item = Range<usize>> + '_ {
     })
 }
 
-// 无标签时只认完整的手机号或带出生日期的身份证号，不能把普通八位课程号当成学号。
-fn standalone_id(value: &str) -> bool {
-    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    match value.as_bytes() {
-        [b'1', b'3'..=b'9', ..] if value.len() == 11 => digits(value),
-        [.., b'0'..=b'9' | b'x'] if value.len() == 18 => {
-            digits(&value[..17])
-                && chrono::NaiveDate::parse_from_str(&value[6..14], "%Y%m%d").is_ok()
-        }
-        _ => false,
-    }
-}
-
-// 手机号常写成三段。只取号码本身，保留后面的课程、日期和时间。
-fn phone_len(value: &str) -> Option<usize> {
-    let local = value
-        .strip_prefix("86")
-        .unwrap_or(value)
-        .trim_start_matches([' ', '-']);
-    let (last, _) = local
-        .bytes()
-        .enumerate()
-        .take_while(|(_, b)| b.is_ascii_digit() || matches!(b, b' ' | b'-'))
-        .filter(|(_, b)| b.is_ascii_digit())
-        .nth(10)?;
-    let end = last + 1;
-    (!local[end..].starts_with(|c: char| c.is_ascii_alphanumeric()))
-        .then_some(value.len() - local.len() + end)
-}
-
-fn identifiers(lower: &str) -> impl Iterator<Item = Range<usize>> + '_ {
-    let separator = |c: char| !c.is_ascii_alphanumeric() && c != '_';
+fn id_cards(lower: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+    let separator = |ch: char| !ch.is_ascii_alphanumeric() && ch != '_';
     let mut offset = 0;
     lower.split_inclusive(separator).filter_map(move |part| {
         let start = offset;
         offset += part.len();
         let value = part.trim_end_matches(separator);
-        if value.is_empty() || !value.bytes().any(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        let label = lower[..start].trim_end_matches(|c: char| {
-            c.is_whitespace() || "是为=:：+（(【[「『\"'`“‘\\".contains(c)
-        });
-        let named = |names: &[&str]| names.iter().any(|name| label.ends_with(name));
-        let phone = named(&[
-            "手机",
-            "手机号",
-            "手机号码",
-            "联系电话",
-            "phone",
-            "mobile",
-            "phone_number",
-        ]);
-        let student = named(&[
-            "学号",
-            "学生证号",
-            "student_id",
-            "studentid",
-            "student_no",
-            "student_number",
-        ]);
-        let card = named(&[
-            "身份证",
-            "身份证号",
-            "身份证号码",
-            "证件号",
-            "证件号码",
-            "id_card_number",
-        ]);
-        let len = if phone {
-            phone_len(&lower[start..])?
-        } else if standalone_id(value)
-            || (student && value.len() >= 5)
-            || (card && matches!(value.len(), 15 | 18))
-        {
-            value.len()
-        } else {
-            return None;
-        };
-        Some(start..start + len)
+        (value.len() == 18
+            && matches!(value.as_bytes()[17], b'0'..=b'9' | b'x')
+            && value[..17].bytes().all(|byte| byte.is_ascii_digit())
+            && chrono::NaiveDate::parse_from_str(&value[6..14], "%Y%m%d").is_ok())
+        .then_some(start..start + value.len())
     })
 }
 
@@ -276,6 +201,7 @@ const NAMES: &[&str] = &[
     "恢复码",
     "令牌",
     "password",
+    "passphrase",
     "passwd",
     "pwd",
     "otp",
@@ -302,21 +228,28 @@ fn spans<'a>(input: &'a str, lower: &'a str) -> impl Iterator<Item = Range<usize
     });
     let known = redact::find(input).filter_map(|hit| {
         (hit.kind != redact::Kind::Assigned
-            || !reference(input[hit.range.start..].lines().next().unwrap_or_default()))
+            || (!reference(&input[hit.range.clone()])
+                && !reference(input[hit.range.start..].lines().next().unwrap_or_default())))
         .then_some(hit.range)
     });
-    let bearer = lower.match_indices("bearer ").filter_map(|(i, prefix)| {
-        let rest = input[i + prefix.len()..].trim_start();
-        let token = word(rest);
-        let start = input.len() - rest.len();
-        (token.len() >= 8
-            && !reference(token)
-            && token
-                .bytes()
-                .take(8)
-                .all(|b| b.is_ascii_alphanumeric() || b"-_./+".contains(&b)))
-        .then_some(start..start + token.len())
-    });
+    let bearer = lower
+        .match_indices("authorization:")
+        .filter_map(|(i, prefix)| {
+            let rest = lower[i + prefix.len()..]
+                .trim_start()
+                .strip_prefix("bearer ")?
+                .trim_start();
+            let rest = &input[input.len() - rest.len()..];
+            let token = word(rest);
+            let start = input.len() - rest.len();
+            (token.len() >= 8
+                && !reference(token)
+                && token
+                    .bytes()
+                    .take(8)
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_./+".contains(&b)))
+            .then_some(start..start + token.len())
+        });
     let fields = NAMES.iter().flat_map(move |&name| {
         lower.match_indices(name).filter_map(move |(i, _)| {
             if name.is_ascii() && embedded(i) {
@@ -327,10 +260,10 @@ fn spans<'a>(input: &'a str, lower: &'a str) -> impl Iterator<Item = Range<usize
             Some(offset + span.start..offset + span.end)
         })
     });
-    recovery_codes(lower)
-        .chain(identifiers(lower))
+    known
         .chain(keys)
-        .chain(known)
+        .chain(recovery_codes(lower))
+        .chain(id_cards(lower))
         .chain(bearer)
         .chain(fields)
 }
@@ -341,7 +274,7 @@ pub fn sensitive_input(input: &str) -> bool {
     spans(input, &input.to_ascii_lowercase()).next().is_some()
 }
 
-pub(super) fn history_text(input: &str) -> Cow<'_, str> {
+pub(crate) fn history_text(input: &str) -> Cow<'_, str> {
     let mut ranges: Vec<_> = spans(input, &input.to_ascii_lowercase()).collect();
     if ranges.is_empty() {
         return Cow::Borrowed(input);

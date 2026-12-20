@@ -127,11 +127,6 @@ class _Service implements AiService {
   }
 
   @override
-  Future<AgendaContent> draft(
-    String notice, {
-    required AiModelProfile expectedProfile,
-  }) => throw UnimplementedError();
-  @override
   Stream<String> chat(
     String prompt, {
     List<AiImageAttachment> images = const [],

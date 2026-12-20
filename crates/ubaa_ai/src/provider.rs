@@ -1,10 +1,8 @@
 //! 单个模型连接的方言、传输和解码设置。凭据只交给 Rig，不进入可展示的配置。
 mod diagnostic;
-mod extraction;
 mod wire;
 
 pub use diagnostic::ProviderIssue;
-pub(crate) use extraction::{extract, extraction_error};
 pub use rig_core::completion::{Effort, Reasoning};
 
 use crate::{AiError, Assistant, privacy};

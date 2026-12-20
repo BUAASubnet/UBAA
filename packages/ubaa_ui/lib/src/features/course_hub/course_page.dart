@@ -18,7 +18,6 @@ import '../coursework/spoc_classroom_access.dart' show SpocClassroomAccess;
 import '../coursework/spoc_files_access.dart' show SpocFilesAccess;
 import 'course_classroom_tab.dart' show CourseClassroomTab;
 import 'course_files_tab.dart' show CourseFilesTab;
-import '../assistant/suggestions.dart';
 import 'course_format.dart';
 import 'local_todo_card.dart';
 
@@ -186,12 +185,6 @@ class _CourseHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ?assistantSuggestion(
-          context,
-          '问助手如何准备这门课',
-          '请帮我为《${course.name}》安排学习步骤。本页显示待交任务 $pending 项。'
-              '${next == null ? '' : '下次上课：北京时间 ${homeDateKey(courseHubCampus(next.start))} ${courseHubClock(next.start)}。'}',
-        ),
         if (meta.isNotEmpty)
           Text(
             meta.join(' · '),

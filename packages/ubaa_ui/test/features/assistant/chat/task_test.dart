@@ -91,8 +91,6 @@ void main() {
       expect(tools.readOnly, isTrue);
 
       expect(tools.onBusiness, isNull);
-
-      expect(tools.notice, isNull);
       expect(tools.agenda?.selection, isNull);
       tools.onTask(const AiTaskFinished(stop: AiTaskStop.finished));
       await _end(tester, service);

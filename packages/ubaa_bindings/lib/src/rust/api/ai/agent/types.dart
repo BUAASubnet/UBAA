@@ -641,7 +641,6 @@ class BridgeAgentTurnInput {
   final List<Uint8List>? images;
   final BridgeAgentTurnKind kind;
   final String? text;
-  final String? notice;
   final String? draftRef;
   final List<String>? selectedItemRefs;
 
@@ -649,7 +648,6 @@ class BridgeAgentTurnInput {
     this.images,
     required this.kind,
     this.text,
-    this.notice,
     this.draftRef,
     this.selectedItemRefs,
   });
@@ -659,7 +657,6 @@ class BridgeAgentTurnInput {
       images.hashCode ^
       kind.hashCode ^
       text.hashCode ^
-      notice.hashCode ^
       draftRef.hashCode ^
       selectedItemRefs.hashCode;
 
@@ -671,12 +668,11 @@ class BridgeAgentTurnInput {
           images == other.images &&
           kind == other.kind &&
           text == other.text &&
-          notice == other.notice &&
           draftRef == other.draftRef &&
           selectedItemRefs == other.selectedItemRefs;
 }
 
-enum BridgeAgentTurnKind { userMessage, commitDraft, importNotice }
+enum BridgeAgentTurnKind { userMessage, commitDraft }
 
 class BridgeAgentUsage {
   final BigInt rounds;

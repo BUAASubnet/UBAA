@@ -2,16 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../agenda/view.dart' show AgendaNoticeScope;
 import '../cgyy/access.dart';
 import '../ygdk/access.dart';
 import 'chat.dart';
 import 'assistant_shell.dart';
 import 'page_scope.dart';
 import 'settings.dart';
-import 'suggestions.dart';
 
-/// 只在已绑定账号的主界面提供助手，导航与日程使用同一模型服务。
+/// 只在已绑定账号的主界面提供助手入口。
 class AssistantEntry extends StatefulWidget {
   const AssistantEntry({
     required this.service,
@@ -91,7 +89,7 @@ class AssistantEntry extends StatefulWidget {
 
 class _AssistantEntryState extends State<AssistantEntry> {
   late final _pages = AssistantPageScope(widget.service);
-  AgendaNoticeTarget? _target;
+  bool _available = false;
   @override
   void dispose() {
     _pages.dispose();
@@ -103,7 +101,7 @@ class _AssistantEntryState extends State<AssistantEntry> {
     super.didUpdateWidget(oldWidget);
     final rebound = !identical(oldWidget.service, widget.service);
     if (!rebound) return;
-    _target = null;
+    _available = false;
     // 此时宿主正在构建，等本帧结束后再通知 Navigator 中的页面。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _pages.rebind(widget.service);
@@ -123,26 +121,10 @@ class _AssistantEntryState extends State<AssistantEntry> {
     try {
       profile = (await service.profiles()).firstOrNull;
     } on AiException {
-      // 临时无法访问安全存储时，日程仍可手动新建，助手页面提供具体错误和重试。
       profile = null;
     }
     if (mounted && service == widget.service) {
-      final recipient = profile;
-      setState(
-        () => _target = recipient == null
-            ? null
-            : (
-                profile: recipient,
-                extract: (notice) =>
-                    service.draft(notice, expectedProfile: recipient),
-              ),
-      );
-    }
-  }
-
-  void _ask(String draft) {
-    if (mounted && _target != null && ModalRoute.isCurrentOf(context) == true) {
-      open(draft: draft);
+      setState(() => _available = profile != null);
     }
   }
 
@@ -161,7 +143,7 @@ class _AssistantEntryState extends State<AssistantEntry> {
     );
     if (ready != true || !current()) return;
     await _refreshAvailability();
-    if (current() && _target != null) await open();
+    if (current() && _available) await open();
   }
 
   Future<void> open({bool settings = false, String draft = ''}) async {
@@ -209,12 +191,6 @@ class _AssistantEntryState extends State<AssistantEntry> {
       const SingleActivator(LogicalKeyboardKey.keyK, meta: true): open,
       const SingleActivator(LogicalKeyboardKey.keyK, control: true): open,
     },
-    child: AgendaNoticeScope(
-      extractNotice: _target,
-      child: AssistantSuggestions(
-        onAsk: _target == null ? null : _ask,
-        child: widget.child,
-      ),
-    ),
+    child: widget.child,
   );
 }

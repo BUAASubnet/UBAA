@@ -167,76 +167,6 @@ void main() {
     expect(requests, 0);
   });
 
-  const question = RecordingStudyRequest(
-    courseId: 'c',
-    subId: 's',
-    resourceGuid: 'g',
-    task: RecordingStudyTask.question,
-    prompt: '什么是矩阵？',
-    transcript: ClassroomTranscript(
-      segments: [
-        ClassroomTranscriptSegment(beginMs: 10, endMs: 2000, text: '矩阵'),
-      ],
-    ),
-  );
-  test('课堂问答使用已确认的模型，保留引用时间精度但不落库', () async {
-    final result = service
-        .askRecording(question, expectedProfile: selected)
-        .single;
-    await turn.started.future;
-    expect(turn.recording!.resourceGuid, 'g');
-    expect(turn.recording!.task, BridgeRecordingTask.question);
-    turn.response.complete(
-      BridgeRecordingReply(
-        answer: '示例 [1]',
-        citations: [
-          BridgeRecordingCitation(
-            number: BigInt.one,
-            source: '逐字稿',
-            beginMs: BigInt.from(4012),
-            excerpt: '示例',
-          ),
-        ],
-      ),
-    );
-    final reply = await result;
-    expect(reply.citations.single.beginMs, 4012);
-    expect(reply.answer, '示例 [1]');
-    expect(history.opened, isFalse);
-    expect(turn.released, isTrue);
-  });
-  test('回放问答不打开历史，换号后丢弃晚到的模型回复', () async {
-    final result = service
-        .askRecording(question, expectedProfile: selected)
-        .single;
-    await turn.started.future;
-    expect(
-      turn.recording!.transcript!.segments.single.beginMs,
-      BigInt.from(10),
-    );
-    expect(history.opened, isFalse);
-    await switchOwner();
-    turn.response.complete(
-      const BridgeRecordingReply(answer: '晚到', citations: []),
-    );
-    await expectLater(result, throwsA(isA<AiException>()));
-    expect(turn.released, isTrue);
-  });
-  test('课堂接收方变更不能借用旧授权，退出问答立即取消当前请求', () async {
-    await expectLater(
-      service.askRecording(question, expectedProfile: profile).single,
-      throwsA(isA<AiException>()),
-    );
-    expect(requests, 0);
-    final sub = service
-        .askRecording(question, expectedProfile: selected)
-        .listen((_) => fail('不应交付'));
-    await turn.started.future;
-    await sub.cancel();
-    expect(turn.cancelled, isTrue);
-    turn.response.complete(const BridgeRecordingReply(citations: []));
-  });
-
   test('清除本机助手数据只调用一次本机清除接口', () async {
     await service.clearLocalData();
     expect(history.clears, 0);
@@ -519,8 +449,10 @@ void main() {
     expect(await pending, isEmpty);
     expect(history.released, isTrue);
     await expectLater(
-      service.draft('合成通知', expectedProfile: selected),
-      throwsA(isA<AiException>()),
+      service
+          .chat('新提问', expectedProfile: selected, tools: testChatTools())
+          .toList(),
+      completion(isEmpty),
     );
     expect(requests, 1);
     history = FakeAiHistory();
@@ -555,13 +487,9 @@ void main() {
     service.dispose();
     expect(history.released, isTrue);
   });
-  test('展示后切换服务，通知和续聊都不能沿用旧快照请求新接收方', () async {
+  test('展示后切换服务，续聊不能沿用旧快照请求新接收方', () async {
     await service.save(profile, 'another-key');
     expect((await service.profiles()).first.id, isNot(selected.id));
-    await expectLater(
-      service.draft('通知', expectedProfile: selected),
-      throwsA(isA<AiException>()),
-    );
     await expectLater(
       service
           .chat(
@@ -625,9 +553,11 @@ void main() {
     expect(turn.cancelled, isTrue);
     expect(await answer, isEmpty);
     expect(turn.released, isTrue);
-    await expectLater(
-      service.draft('通知', expectedProfile: selected),
-      throwsA(isA<AiException>()),
+    expect(
+      await service
+          .chat('新提问', expectedProfile: selected, tools: testChatTools())
+          .toList(),
+      isEmpty,
     );
     expect(requests, 1);
   });

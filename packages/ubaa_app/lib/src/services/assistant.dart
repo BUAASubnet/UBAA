@@ -1,13 +1,11 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:clock/clock.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/agenda/models.dart';
-import '../bridge/features/spoc/recording.dart';
 import '../session/account_lifecycle.dart' show captureNativeAccount;
 import '../store/resource_store.dart';
 import 'assistant_business.dart';
@@ -20,11 +18,8 @@ import 'assistant_history.dart';
 import 'assistant_chat.dart';
 import 'assistant_probe.dart';
 
-part 'assistant_recording.dart';
-
 /// 对外只交付展示配置，密钥从当前账号安全存储直接交给本轮模型。
-final class AccountAssistant
-    implements AssistantChatOwner, AiHistoryActions, RecordingStudyService {
+final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   AccountAssistant(
     this._store, {
     required this.configDir,
@@ -77,7 +72,6 @@ final class AccountAssistant
     () => _revision,
   );
   late final _chat = AssistantChat(this, _store, _database, () => _closed);
-  final _turns = <BridgeAiTurn>{};
   int _revision = 0;
 
   bool waitingForAuthentication(AiTaskAuthentication request) =>
@@ -89,47 +83,22 @@ final class AccountAssistant
   ) => _chat.authenticated(request, next._chat);
 
   bool _closed = false;
-
-  final _recordingChanges = StreamController<void>.broadcast();
-  @override
-  Stream<void> get recordingInvalidated => _recordingChanges.stream;
-
-  @override
-  Stream<RecordingStudyReply> askRecording(
-    RecordingStudyRequest request, {
-    required AiModelProfile expectedProfile,
-  }) => _recordingTurn(
-    this,
-    expectedProfile,
-    (t) => t.studyPage(request),
-    input: request.prompt,
-  );
-
-  @override
-  Stream<String> recognizeSlide(
-    Uint8List png, {
-    required AiModelProfile expectedProfile,
-  }) => _recordingTurn(this, expectedProfile, (t) => t.recognizePage(png));
+  bool _pendingCancelled = false;
 
   void _cancel() {
-    if (!_recordingChanges.isClosed) _recordingChanges.add(null);
     _revision++;
     _connections.cancel();
-
     resetTemporary();
-    for (final turn in _turns) {
-      turn.cancel();
-    }
   }
 
   void stopAcceptingRequests() => _closed = true;
 
   void cancelPending() {
-    if (_recordingChanges.isClosed) return;
+    if (_pendingCancelled) return;
+    _pendingCancelled = true;
     stopAcceptingRequests();
     _cancel();
     memories.dispose();
-    unawaited(_recordingChanges.close());
   }
 
   void dispose() {
@@ -374,22 +343,6 @@ final class AccountAssistant
     }
   }
 
-  Future<ActiveAssistantTurn> _begin({
-    required AiModelProfile expectedProfile,
-    String? input,
-  }) async {
-    final active = await _connections.begin(
-      expectedProfile: expectedProfile,
-      input: input,
-    );
-    _turns.add(active.turn);
-    return active;
-  }
-
-  void _release(BridgeAiTurn? turn) {
-    if (turn != null && _turns.remove(turn)) turn.dispose();
-  }
-
   @override
   Future<AiCapabilities> test(
     AiModelProfile profile,
@@ -405,31 +358,6 @@ final class AccountAssistant
 
   @override
   bool sensitiveInput(String text) => checkInput(text: text);
-
-  @override
-  Future<AgendaContent> draft(
-    String notice, {
-    required AiModelProfile expectedProfile,
-  }) async {
-    final revision = _revision;
-    BridgeAiTurn? turn;
-    try {
-      turn = (await _begin(
-        expectedProfile: expectedProfile,
-        input: notice,
-      )).turn;
-      final result = await turn.draft(
-        notice: notice,
-        now: toAgendaTime(agendaTime(campusDate(clock.now()))),
-      );
-      await _validateOwner(revision);
-      return fromAgendaContent(result);
-    } on Object catch (e) {
-      throw assistantFailure(e);
-    } finally {
-      _release(turn);
-    }
-  }
 
   @override
   Stream<String> chat(

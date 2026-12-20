@@ -123,9 +123,6 @@ pub enum AgentTurnInput {
         draft_ref: crate::agent::protocol::RefId,
         selected_item_refs: Vec<crate::agent::protocol::RefId>,
     },
-    ImportNotice {
-        notice: String,
-    },
 }
 
 impl AgentTurnInput {
@@ -137,7 +134,6 @@ impl AgentTurnInput {
                     .to_owned()
             }
             Self::UserMessage { text, .. } => text.clone(),
-            Self::ImportNotice { .. } => "从通知提取日程草稿".into(),
             Self::CommitDraft { .. } => "将勾选项加入日程".into(),
         }
     }

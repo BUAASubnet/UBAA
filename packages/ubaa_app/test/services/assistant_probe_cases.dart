@@ -83,22 +83,6 @@ void probeCases(
       blocked,
     );
     await expectLater(service.renameConversation('对话', raw), blocked);
-    await expectLater(service.draft(raw, expectedProfile: current), blocked);
-    await expectLater(
-      service
-          .askRecording(
-            const RecordingStudyRequest(
-              courseId: 'demo',
-              subId: 's',
-              resourceGuid: 'r',
-              task: RecordingStudyTask.question,
-              prompt: raw,
-            ),
-            expectedProfile: current,
-          )
-          .drain<void>(),
-      blocked,
-    );
     await expectLater(
       service
           .chat(

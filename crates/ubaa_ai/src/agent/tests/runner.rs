@@ -361,7 +361,7 @@ async fn budgets_and_privacy_stop_before_dispatch() {
         )
         .unwrap();
     assert_eq!(
-        turn.run_message("手机号：138 0000 0000", &registry).await,
+        turn.run_message("验证码：731092", &registry).await,
         Err(AiError::SensitiveInput)
     );
     assert_eq!(http.requests().len(), 0);

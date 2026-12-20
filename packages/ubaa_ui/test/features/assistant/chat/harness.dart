@@ -173,11 +173,6 @@ class ChatTestService implements AiService {
     String? apiKey, {
     AiRequestCancellation? cancellation,
   }) => throw UnimplementedError();
-  @override
-  Future<AgendaContent> draft(
-    String notice, {
-    required AiModelProfile expectedProfile,
-  }) => throw UnimplementedError();
 }
 
 AiConversation chatItem(String id, String title) => AiConversation(

@@ -4,8 +4,6 @@ import '../../theme.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import '../assistant/suggestions.dart';
-import '../../shared/when.dart' show uiParseCampusTime, uiClock;
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/text.dart' show uiHiddenAcademicField;
 import '../../shared/schedule_values.dart' show uiWeekdays;
@@ -157,15 +155,6 @@ class _ClassroomContentState extends State<ClassroomContent> {
           availableBuildings,
           current,
         ),
-        if (filteredDetails.isNotEmpty &&
-            first?.campus == campus &&
-            first?.queryDate == homeDateKey(dateObj))
-          if (_studySuggestion(context, campus, dateObj, campusNow)
-              case final suggestion?)
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: gutter),
-              child: suggestion,
-            ),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) => _buildTable(
@@ -680,30 +669,6 @@ extension on String {
 }
 
 final _classroomTimes = scheduleSectionTimes(courses: const []);
-
-Widget? _studySuggestion(
-  BuildContext context,
-  int campus,
-  DateTime date,
-  DateTime now,
-) {
-  if (AssistantSuggestions.of(context) == null || campus < 1 || campus > 3) {
-    return null;
-  }
-  final start = uiParseCampusTime(_classroomTimes.first.start, day: date);
-  final end = uiParseCampusTime(_classroomTimes.last.end, day: date);
-  if (start == null ||
-      end == null ||
-      end.difference(now) < const Duration(minutes: 45)) {
-    return null;
-  }
-  final campusName = uiClassroomCampusName(campus);
-  return assistantSuggestion(
-    context,
-    '$campusName · 找能自习 45 分钟的教室',
-    '请查 ${homeDateKey(date)} 北京时间 ${uiClock(start)} 至 ${uiClock(end)}，$campusName校区有哪些教室能连续自习 45 分钟？请排除已过时段，说明是否需要跨课间。',
-  );
-}
 
 final _classroomHmPattern = RegExp(r'^(\d{1,2}):(\d{2})');
 

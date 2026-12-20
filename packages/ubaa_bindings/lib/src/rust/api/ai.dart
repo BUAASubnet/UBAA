@@ -4,33 +4,15 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
-import 'agenda/models.dart';
 import 'ai/probe.dart';
-import 'ai/recording.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'read/spoc_classroom.dart';
 import 'shared_account.dart';
 
-// These functions are ignored because they are not marked as `pub`: `while_active`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `fmt`, `fmt`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiTurn>>
 abstract class BridgeAiTurn implements RustOpaqueInterface {
-  /// 只交付核对引用后的最终回答。取消时丢弃模型流和本轮内存索引。
-  /// # Errors
-  /// 账号、接收方、课堂资料或服务不可用。
-  Future<BridgeRecordingReply> askRecording({
-    required BridgeRecordingRequest request,
-  });
-
   void cancel();
-
-  /// # Errors
-  /// 任务被取消、服务不可用或通知未能确定唯一有效的事项。
-  Future<BridgeAgendaContent> draft({
-    required String notice,
-    required BridgeAgendaTime now,
-  });
 
   /// 仅在用户请求时列出模型，无须先填写模型名。
   /// # Errors
@@ -67,11 +49,6 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   /// # Errors
   /// 账号已失效、请求取消或服务未能返回文本回答。
   Future<BridgeAiCapabilities> probe();
-
-  /// 单次选页授权，仅接收当前预览过的 PNG 像素。
-  /// # Errors
-  /// 图片不合法、账号或接收方失效、服务不支持识别。
-  Future<String> recognizeRecordingSlide({required List<int> png});
 }
 
 class BridgeAiError implements FrbException {
@@ -97,7 +74,6 @@ enum BridgeAiFailure {
   rateLimited,
   unavailable,
   invalidResponse,
-  incompleteAgenda,
   cancelled,
   history,
   contextLimit,

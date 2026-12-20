@@ -25,17 +25,11 @@ impl TryFrom<super::types::BridgeAgentTurnInput> for ubaa_ai::agent::runtime::Ag
         match (
             input.kind,
             input.text,
-            input.notice,
             input.draft_ref,
             input.selected_item_refs,
         ) {
-            (Kind::UserMessage, Some(text), None, None, None) => {
-                Ok(Self::UserMessage { text, images })
-            }
-            (Kind::ImportNotice, None, Some(notice), None, None) => {
-                Ok(Self::ImportNotice { notice })
-            }
-            (Kind::CommitDraft, None, None, Some(id), Some(items)) if !items.is_empty() => {
+            (Kind::UserMessage, Some(text), None, None) => Ok(Self::UserMessage { text, images }),
+            (Kind::CommitDraft, None, Some(id), Some(items)) if !items.is_empty() => {
                 Ok(Self::CommitDraft {
                     draft_ref: id.try_into().map_err(invalid)?,
                     selected_item_refs: items
@@ -45,7 +39,7 @@ impl TryFrom<super::types::BridgeAgentTurnInput> for ubaa_ai::agent::runtime::Ag
                         .map_err(invalid)?,
                 })
             }
-            _ => Err(ubaa_ai::AiError::Configuration),
+            (Kind::UserMessage | Kind::CommitDraft, ..) => Err(ubaa_ai::AiError::Configuration),
         }
     }
 }

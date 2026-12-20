@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn long_visible_turns_are_compacted_locally_and_recover_after_reopening() {
+fn long_visible_turns_recover_after_reopening() {
     let root = test_temp_dir("ubaa_rig_context").unwrap();
     let db = History::open(&root, ALIAS).unwrap();
     let id = db.create("A", "学习").unwrap();
@@ -14,18 +14,15 @@ fn long_visible_turns_are_compacted_locally_and_recover_after_reopening() {
     db.append(&id, "A", 1, "最新一问", "最新一答", 1).unwrap();
     drop(db);
     let db = History::open(&root, ALIAS).unwrap();
-    let wire = serde_json::to_string(&db.begin(&id, "A").unwrap().1).unwrap();
-    assert!(!wire.contains("原文中段"));
-    for text in ["高等数学", "周末考试", "按章节梳理", "最新一问", "最新一答"]
-    {
-        assert!(wire.contains(text), "{text}");
-    }
+    let window = db.snapshot(&id, "A").unwrap();
+    assert_eq!(window.pairs[0].0, old);
+    assert_eq!(window.pairs[1].1, "最新一答");
     assert_eq!(db.messages(&id).unwrap()[0], VisibleMessage::User(old));
     assert_eq!(db.search_messages("原文中段").unwrap(), [id]);
 }
 
 #[test]
-fn context_never_includes_evicted_content_or_unrelated_dialogues_even_in_summaries() {
+fn context_never_includes_evicted_content_or_unrelated_dialogues_after_switching_service() {
     let root = test_temp_dir("ubaa_rig_limit").unwrap();
     let db = History::open(&root, ALIAS).unwrap();
     let id = db.create("A", "会话").unwrap();
@@ -44,13 +41,13 @@ fn context_never_includes_evicted_content_or_unrelated_dialogues_even_in_summari
         db.append(&id, "A", n, &format!("本轮{n}问"), &format!("本轮{n}答"), 1)
             .unwrap();
     }
-    let (_, context) = db.begin(&id, "B").unwrap();
-    assert_eq!(context.len(), 20);
+    let context = db.snapshot(&id, "B").unwrap().pairs;
+    assert_eq!(context.len(), 10);
     let wire = serde_json::to_string(&context).unwrap();
     for private in ["不在授权范围内", "未授权答案", "另一会话"] {
         assert!(!wire.contains(private));
     }
-    assert_eq!(db.begin(&id, "A").unwrap().0, 11);
+    assert_eq!(db.snapshot(&id, "A").unwrap().revision, 11);
     assert_eq!(db.messages(&id).unwrap().len(), 22);
 }
 
@@ -73,16 +70,17 @@ fn reopening_reads_only_committed_turns() {
     sql.execute_batch("DROP TRIGGER fail_turn;").unwrap();
     drop(db);
     let db = History::open(&root, ALIAS).unwrap();
-    let (revision, messages) = db.begin(&id, "A").unwrap();
+    let window = db.snapshot(&id, "A").unwrap();
+    let revision = window.revision;
     assert_eq!(revision, 25);
-    assert_eq!(messages.len(), 20);
-    assert_eq!(messages[0].rag_text().as_deref(), Some("问题15"));
-    assert_eq!(db.begin(&id, "B").unwrap().0, revision);
+    assert_eq!(window.pairs.len(), 10);
+    assert_eq!(window.pairs[0].0, "问题15");
+    assert_eq!(db.snapshot(&id, "B").unwrap().revision, revision);
     db.append(&id, "A", revision, "新问题", "新回答", 1)
         .unwrap();
     assert_eq!(db.messages(&id).unwrap().len(), 52);
     db.delete(&id).unwrap();
-    assert!(db.begin(&id, "A").is_err());
+    assert!(db.snapshot(&id, "A").is_err());
 }
 
 #[test]
@@ -107,7 +105,7 @@ fn recognizable_secrets_do_not_enter_titles_history_or_recovered_messages() {
         Vec::<String>::new()
     );
     assert!(
-        !serde_json::to_string(&db.begin(&id, "A").unwrap().1)
+        !serde_json::to_string(&db.snapshot(&id, "A").unwrap().pairs)
             .unwrap()
             .contains("synthetic")
     );
@@ -117,7 +115,7 @@ fn recognizable_secrets_do_not_enter_titles_history_or_recovered_messages() {
 }
 
 #[test]
-fn a_compacted_prefix_expires_on_the_same_turn_as_its_source() {
+fn oldest_pair_expires_when_the_window_advances() {
     let root = test_temp_dir("ubaa_rig_expiry").unwrap();
     let db = History::open(&root, ALIAS).unwrap();
     let id = db.create("A", "合成记录").unwrap();
@@ -126,74 +124,17 @@ fn a_compacted_prefix_expires_on_the_same_turn_as_its_source() {
         let answer = format!("第{n}组回复{}回复结尾", "乙".repeat(2000));
         db.append(&id, "A", n, &prompt, &answer, 1).unwrap();
     }
-    let (_, before) = db.begin(&id, "A").unwrap();
+    let before = db.snapshot(&id, "A").unwrap().pairs;
     let text = serde_json::to_string(&before).unwrap();
     assert!(text.contains("第0组提问") && text.contains("第0组回复"));
-    assert!(
-        matches!(before.last(), Some(rig_core::message::Message::Assistant(reply)) if reply.text().starts_with("第9组回复") && reply.text().contains(&"乙".repeat(2000)))
+    assert_eq!(
+        before.last().unwrap().1,
+        format!("第9组回复{}回复结尾", "乙".repeat(2000))
     );
     db.append(&id, "A", 10, "继续学习", "已更新", 1).unwrap();
-    let (_, after) = db.begin(&id, "B").unwrap();
+    let after = db.snapshot(&id, "B").unwrap().pairs;
     let text = serde_json::to_string(&after).unwrap();
     assert!(!text.contains("第0组"));
     assert!(text.contains("第1组提问") && text.contains("第9组回复") && text.contains("已更新"));
     assert_eq!(db.messages(&id).unwrap().len(), 22);
-}
-
-#[test]
-fn context_keeps_the_latest_chinese_pair_complete_and_excerpt_only_older_pairs() {
-    let root = test_temp_dir("history_budget").unwrap();
-    let db = History::open(&root, ALIAS).unwrap();
-    let id = db.create("A", "窗口").unwrap();
-
-    let older = format!(
-        "早期{}不应保留的中段{}末尾",
-        "甲".repeat(1400),
-        "乙".repeat(1400)
-    );
-    let latest = format!(
-        "新问题{}最新的完整限制{}结束",
-        "丙".repeat(1600),
-        "丁".repeat(1600)
-    );
-    db.append(&id, "A", 0, &older, "回答", 1).unwrap();
-    db.append(&id, "A", 1, &latest, "回答", 1).unwrap();
-    {
-        let wire = serde_json::to_string(&db.begin(&id, "A").unwrap().1).unwrap();
-        assert!(wire.contains("早期") && wire.contains("末尾"));
-        assert!(!wire.contains("不应保留的中段"));
-        assert!(wire.contains(&latest));
-    }
-}
-
-#[test]
-fn latest_oversized_pair_remains_usable_without_rewriting_visible_history() {
-    let root = test_temp_dir("history_too_large").unwrap();
-    let db = History::open(&root, ALIAS).unwrap();
-    for long_reply in [true, false] {
-        let id = db.create("A", "窗口").unwrap();
-        let long = format!(
-            "大纲{}中间省略{}请勿提交",
-            "甲".repeat(6000),
-            "乙".repeat(6000)
-        );
-        let (q, a) = if long_reply {
-            ("只看第二章", long.as_str())
-        } else {
-            (long.as_str(), "只看第二章")
-        };
-        db.append(&id, "A", 0, q, a, 1).unwrap();
-        let wire = serde_json::to_string(&db.begin(&id, "A").unwrap().1).unwrap();
-        for text in ["大纲", "请勿提交", "只看第二章", "摘录"] {
-            assert!(wire.contains(text));
-        }
-        assert!(!wire.contains("中间省略"));
-        assert_eq!(
-            db.messages(&id).unwrap()[..2],
-            [
-                VisibleMessage::User(q.into()),
-                VisibleMessage::Assistant(a.into())
-            ]
-        );
-    }
 }

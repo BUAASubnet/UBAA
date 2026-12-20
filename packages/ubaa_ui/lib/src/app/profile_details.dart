@@ -3,8 +3,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../shared/text.dart' show uiNonBlank;
 import '../shared/layout/rail_identity.dart' show UiUserAvatar;
 
-/// 我的资料：头部显示姓名与学号，下方直接列出资料。
-/// 手机和邮箱上游已打码，原样显示。
+/// 我的资料：头部显示姓名与学号，下方列出用户名与院系。
 class ProfileIdentityCard extends StatelessWidget {
   const ProfileIdentityCard({required this.user});
   final UserSummary? user;
@@ -22,10 +21,6 @@ class ProfileIdentityCard extends StatelessWidget {
           _ProfileRow(label: '用户名', value: login),
         if (uiNonBlank(user.department) case final department?)
           _ProfileRow(label: '院系', value: department),
-        if (uiNonBlank(user.phone) case final phone?)
-          _ProfileRow(label: '手机号', value: phone),
-        if (uiNonBlank(user.email) case final email?)
-          _ProfileRow(label: '邮箱', value: email),
       ],
     ];
     return Column(

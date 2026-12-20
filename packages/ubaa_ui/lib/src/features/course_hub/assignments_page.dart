@@ -10,7 +10,6 @@ import '../../shared/when.dart' show uiCampusNow;
 import '../../theme.dart' show UbaaTheme;
 import '../agenda/format.dart' show AgendaAccess;
 import '../coursework/assignment_content.dart' show AssignmentCard;
-import '../assistant/suggestions.dart';
 import 'course_format.dart';
 import 'entries.dart';
 import 'local_todo_card.dart';
@@ -183,18 +182,10 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
         _buildAssignmentRow(a, labels.assignment, wide);
     Widget localItem(AgendaEntry e) => _buildLocalTodoRow(e, labels.local, now);
     final pending = assignments.pending;
-    final suggestion = pending.isEmpty
-        ? null
-        : assignmentSuggestion(
-            context,
-            pending.length,
-            courseHubDue(pending.first.detail),
-          );
     final rows = <WidgetBuilder>[
       if (courses.length > 1) (_) => _buildCourseChips(courses),
       (_) => const SizedBox(height: 12),
       ...courseHubNoticeRows(notices, onRetry: widget.onRefresh),
-      if (suggestion != null) (_) => suggestion,
       for (final a in pending) (_) => item(a),
       ..._buildPendingLocalRows(localTodos.pending, localItem),
       if (assignments.pending.isEmpty && localTodos.pending.isEmpty)

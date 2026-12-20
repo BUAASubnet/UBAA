@@ -1,17 +1,8 @@
 use super::{
-    Input, Invocation, Recording, ToolError, ToolOutput, ToolProjection, UntrustedContent, json,
-    private,
+    Input, Invocation, Recording, ToolError, ToolOutput, ToolProjection, UntrustedContent, clean,
+    json,
 };
 use ubaa_tools::backend::{SlideContent, SlidePage};
-
-fn clean(text: &str, recording: &Recording) -> String {
-    let cleaned = super::super::detail::external(text);
-    if private(&cleaned, recording) {
-        "[已隐藏]".into()
-    } else {
-        cleaned
-    }
-}
 
 pub(super) fn transcript(
     input: &Input,
@@ -147,7 +138,6 @@ pub(super) async fn slides(
                         | crate::AiError::RateLimited
                         | crate::AiError::Unavailable
                         | crate::AiError::InvalidResponse
-                        | crate::AiError::IncompleteAgenda
                         | crate::AiError::History
                         | crate::AiError::ContextLimit,
                     ) => {

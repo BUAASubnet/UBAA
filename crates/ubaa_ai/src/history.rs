@@ -13,7 +13,6 @@ pub use cards::{
     HistoryRow, RecordingPoint,
 };
 
-pub(crate) use session::chat_context;
 pub use turn::{HistorySession, HistoryTurn};
 
 pub use memory::{MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
@@ -25,8 +24,6 @@ use std::{
 };
 
 use chrono::Utc;
-#[cfg(test)]
-use rig_core::message::Message;
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 
@@ -241,15 +238,6 @@ impl History {
         };
         tx.commit()?;
         Ok(window)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn begin(&self, id: &str, service: &str) -> Result<(i64, Vec<Message>), AiError> {
-        let window = self.snapshot(id, service)?;
-        Ok((
-            window.revision,
-            session::fit(&window.pairs, session::cost("", ""))?,
-        ))
     }
 
     // 工具交互可能等待用户选择。每次继续前只核对会话版本，不重读会话正文。

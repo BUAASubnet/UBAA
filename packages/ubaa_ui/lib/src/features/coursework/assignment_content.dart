@@ -1,8 +1,5 @@
 import 'package:ubaa_ui/src/theme.dart';
 import 'dart:async';
-import '../assistant/suggestions.dart';
-import '../course_hub/course_format.dart'
-    show CourseHubBucket, courseHubBucket, courseHubDue;
 import '../course_hub/entries.dart';
 import 'package:flutter/material.dart';
 import '../../common/detail_fields.dart' show DetailField;
@@ -71,15 +68,6 @@ class AssignmentContent extends StatelessWidget {
   final SpocSubmitFilePicker? pickSpocSubmitFile;
   final bool writesEnabled;
 
-  Widget? _detailSuggestion(BuildContext context) {
-    if (AssistantSuggestions.of(context) == null ||
-        courseHubBucket(details.single, uiCampusNow()) !=
-            CourseHubBucket.pending) {
-      return null;
-    }
-    return assignmentSuggestion(context, 1, courseHubDue(details.single));
-  }
-
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
@@ -105,7 +93,6 @@ class AssignmentContent extends StatelessWidget {
         groups[''] = details;
       }
       final rows = <Object>[
-        if (!summary && details.length == 1) ?_detailSuggestion(context),
         for (final entry in groups.entries) ...[
           if (summary) entry.key,
           ...entry.value,
@@ -117,7 +104,6 @@ class AssignmentContent extends StatelessWidget {
         itemCount: rows.length,
         itemBuilder: (context, index) {
           final row = rows[index];
-          if (row is Widget) return row;
           if (row is String) {
             final group = groups[row] ?? const <FeatureDetail>[];
             // 课件、课堂已移到课程主页；能对上课程时，整行标题可点进入课程。

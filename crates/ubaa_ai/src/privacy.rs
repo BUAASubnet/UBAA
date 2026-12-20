@@ -15,7 +15,7 @@ use serde_json::Value;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use crate::history::input::raw_field;
+pub(crate) use crate::history::input::history_text;
 pub use crate::history::input::sensitive_input;
 
 pub(crate) fn check(input: &str) -> Result<(), AiError> {
@@ -103,10 +103,8 @@ pub(crate) fn outbound(request: &CompletionRequest, key: &str) -> Result<(), Blo
                         }
                         AssistantContent::ToolCall(call) => {
                             inspect(Value::String(
-                                serde_json::to_string(&call.function.arguments)
-                                    .map_err(|_| Blocked)?,
+                                serde_json::to_string(&call.function).map_err(|_| Blocked)?,
                             ))?;
-                            inspect(serde_json::to_value(&call.function).map_err(|_| Blocked)?)?;
                         }
                         AssistantContent::Image(_) | AssistantContent::Opaque(_) => (),
                         _ => inspect(serde_json::to_value(part).map_err(|_| Blocked)?)?,
@@ -121,7 +119,7 @@ pub(crate) fn outbound(request: &CompletionRequest, key: &str) -> Result<(), Blo
 fn blocked(value: &Value, key: Option<&str>) -> bool {
     match value {
         Value::String(s) => {
-            if key.is_some_and(|k| s.contains(k)) || sensitive_input(s) {
+            if key.is_some_and(|key| s.contains(key)) || sensitive_input(s) {
                 return true;
             }
             // 工具结果和参数是 JSON 字符串。未注册工具时，Rig 还会在正文前加上工具名。

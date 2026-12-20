@@ -121,8 +121,6 @@ extension on _AiChatPageState {
       ('个人记忆', Icons.bookmarks_outlined, () => _settings(true)),
       ('模型服务', Icons.tune_outlined, _settings),
       if (profile != null)
-        ('从通知导入', Icons.event_note_outlined, () => _import(profile)),
-      if (profile != null)
         ('工具能力', Icons.info_outline, () => _showTools(profile)),
       if (canShrink)
         (

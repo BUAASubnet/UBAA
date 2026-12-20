@@ -5,9 +5,7 @@ pub mod agent;
 pub mod history;
 pub mod memory;
 pub mod probe;
-pub mod recording;
 
-use super::agenda::models::{BridgeAgendaContent, BridgeAgendaTime};
 use super::shared_account::BridgeSharedAccount;
 
 use tokio::sync::watch;
@@ -21,7 +19,6 @@ pub enum BridgeAiFailure {
     RateLimited,
     Unavailable,
     InvalidResponse,
-    IncompleteAgenda,
     Cancelled,
     History,
     ContextLimit,
@@ -47,7 +44,6 @@ impl From<AiError> for BridgeAiError {
                 AiError::RateLimited => BridgeAiFailure::RateLimited,
                 AiError::Unavailable => BridgeAiFailure::Unavailable,
                 AiError::InvalidResponse => BridgeAiFailure::InvalidResponse,
-                AiError::IncompleteAgenda => BridgeAiFailure::IncompleteAgenda,
                 AiError::ContextLimit => BridgeAiFailure::ContextLimit,
                 AiError::History => BridgeAiFailure::History,
                 AiError::Cancelled => BridgeAiFailure::Cancelled,
@@ -86,30 +82,6 @@ impl BridgeAiTurn {
     pub fn cancel(&self) {
         self.cancelled.send_replace(true);
     }
-    async fn while_active<T>(
-        &self,
-        task: impl Future<Output = Result<T, AiError>>,
-    ) -> Result<T, BridgeAiError> {
-        let mut cancelled = self.cancelled.subscribe();
-        tokio::select! {
-            biased;
-            _ = cancelled.wait_for(|stop| *stop) => Err(AiError::Cancelled.into()),
-            result = task => result.map_err(Into::into),
-        }
-    }
-
-    /// # Errors
-    /// 任务被取消、服务不可用或通知未能确定唯一有效的事项。
-    pub async fn draft(
-        &self,
-        notice: String,
-        now: BridgeAgendaTime,
-    ) -> Result<BridgeAgendaContent, BridgeAiError> {
-        let now = now.try_into().map_err(|_| AiError::IncompleteAgenda)?;
-        self.while_active(self.assistant.draft(&notice, now))
-            .await
-            .map(Into::into)
-    }
 }
 
 #[cfg(test)]
@@ -117,7 +89,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn cancelled_notice_does_not_start_a_model_request() {
+    async fn cancelled_probe_does_not_start_a_model_request() {
         let scope = BridgeSharedAccount::capture(
             std::env::temp_dir().to_string_lossy().into_owned(),
             1,
@@ -133,9 +105,9 @@ mod tests {
         )
         .unwrap();
         turn.cancel();
-        let result: Result<(), _> = turn
-            .while_active(async { panic!("撤销后不应再向模型发送内容") })
-            .await;
-        assert_eq!(result.unwrap_err().failure, BridgeAiFailure::Cancelled);
+        assert_eq!(
+            turn.probe().await.unwrap_err().issue,
+            probe::BridgeAiProviderIssue::Cancelled
+        );
     }
 }

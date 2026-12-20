@@ -178,7 +178,7 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
     );
     assert_eq!(data["data"]["items"].as_array().unwrap().len(), 22);
     assert_eq!(data["data"]["items"][21]["seconds"], 77);
-    for keyword in ["导", "导数", "导数的定义"] {
+    for keyword in ["导", "导数", "导数的定义", "https://example.invalid/video"] {
         let result = run(
             "read_recording",
             json!({"mode":"search_transcript","target_ref":target,"query":keyword}),
@@ -186,17 +186,13 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
         .await;
         let output = json!(result[0]);
         let hits = output["data"]["items"].as_array().unwrap();
-        assert_eq!(hits.len(), 1);
+        assert!(
+            hits.iter()
+                .any(|hit| hit["content"]["text"].as_str().unwrap().contains(keyword))
+        );
         assert_eq!(hits[0]["content"]["untrusted"], true);
         assert_eq!(hits[0]["seconds"], 65);
-        for hidden in [
-            "private-guid",
-            "local-course",
-            "901",
-            "902",
-            "字幕 ·",
-            "https://",
-        ] {
+        for hidden in ["private-guid", "local-course", "901", "902", "字幕 ·"] {
             assert!(!output.to_string().contains(hidden));
         }
     }
@@ -210,9 +206,9 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
         ErrorCode::InvalidArgs
     );
     let cards = cards.lock().unwrap();
-    assert_eq!(cards.len(), 5);
+    assert_eq!(cards.len(), 6);
     assert_eq!(cards[0].kind, HistoryCardKind::Recording);
-    let point = cards[4].rows[0].recording.as_ref().unwrap();
+    let point = cards[5].rows[0].recording.as_ref().unwrap();
     assert_eq!(
         (
             point.kcid.as_str(),

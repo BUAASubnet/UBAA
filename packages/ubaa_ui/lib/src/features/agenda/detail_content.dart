@@ -19,13 +19,10 @@ class AgendaDetailContent extends StatefulWidget {
     required this.onHide,
     required this.onOpenSchool,
     this.onOpenCourse,
-    this.onAsk,
     this.busy = false,
     this.modal = false,
     this.displayEnd,
   });
-
-  final ValueChanged<String>? onAsk;
 
   /// 模态底部面板里由拖动条关闭，不显示关闭按钮。
   final bool modal;
@@ -80,28 +77,6 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
     return (null, null, text);
   }
 
-  Widget _suggest(ValueChanged<String> ask, DateTime? date, String source) {
-    final entry = widget.entry;
-    final type = entry.local == null
-        ? source
-        : entry.local!.content.kind == AgendaKind.task
-        ? '个人待办'
-        : '个人活动';
-    final day = date == null ? '' : '北京时间 ${homeDateKey(date)} ';
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        icon: const Icon(Icons.auto_awesome_outlined),
-        label: const Text('问助手如何安排这项日程'),
-        onPressed: widget.busy
-            ? null
-            : () => ask(
-                '这项$type的时间为$day${when(entry)}，本页显示 ${widget.conflicts.length} 项冲突。请帮我安排准备时间并处理冲突。',
-              ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final entry = widget.entry, school = entry.school;
@@ -134,8 +109,6 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
             when(entry),
           ].join(' · '),
         ),
-        if (widget.onAsk case final ask? when !entry.hidden && !entry.completed)
-          _suggest(ask, date, source),
         if (course != null && course.isNotEmpty)
           UiInfoRow(icon: Icons.book_outlined, text: course),
         if (location != null && location.isNotEmpty)

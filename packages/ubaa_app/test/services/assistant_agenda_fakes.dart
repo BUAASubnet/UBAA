@@ -13,17 +13,6 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
     return capability.future;
   }
 
-  BridgeRecordingRequest? recording;
-  final response = Completer<BridgeRecordingReply>();
-  @override
-  Future<BridgeRecordingReply> askRecording({
-    required BridgeRecordingRequest request,
-  }) {
-    recording = request;
-    started.complete();
-    return response.future;
-  }
-
   final interaction = Completer<BridgeAgentReply>();
   @override
   Future<bool> replyInteraction({
@@ -44,7 +33,7 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
     required BridgeAgentTurnInput input,
     required BridgeAgentLimits limits,
   }) {
-    prompts.add(input.text ?? input.notice ?? input.draftRef!);
+    prompts.add(input.text ?? input.draftRef!);
     lastInput = input;
     started.complete();
     return replies.stream;

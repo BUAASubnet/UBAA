@@ -3,13 +3,11 @@ use super::super::{BridgeAiFailure, probe::BridgeAiProviderOptions};
 pub enum BridgeAgentTurnKind {
     UserMessage,
     CommitDraft,
-    ImportNotice,
 }
 pub struct BridgeAgentTurnInput {
     pub images: Option<Vec<Vec<u8>>>,
     pub kind: BridgeAgentTurnKind,
     pub text: Option<String>,
-    pub notice: Option<String>,
     pub draft_ref: Option<String>,
     pub selected_item_refs: Option<Vec<String>>,
 }

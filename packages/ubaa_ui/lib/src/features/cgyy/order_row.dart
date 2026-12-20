@@ -77,7 +77,6 @@ extension CgyyDetailOrderRows on _CgyyDetailListState {
                     Align(alignment: Alignment.centerRight, child: actions),
                   ],
                 ],
-                ?_reservationSuggestion(context, order),
                 if (isDetail) ...[
                   const SizedBox(height: 12),
                   for (final field in detail.fields)
@@ -170,33 +169,4 @@ String _cgyyOrderWhen(CgyyOrderRecord order) {
     order.reservationStartDate,
     order.reservationEndDate,
   ].whereType<String>().where((s) => s.isNotEmpty).join(' ');
-}
-
-// 时间段可能带房间名前缀。草稿只使用日期和时间，不传原始描述、主题或订单号。
-Widget? _reservationSuggestion(BuildContext context, CgyyOrderRecord order) {
-  final date =
-      homeParseDate(order.reservationDate ?? '') ??
-      homeParseDate(order.reservationDateDetail?.trim() ?? '') ??
-      homeParseDate(order.reservationStartDate ?? '');
-  if (date == null) return null;
-  final time = RegExp(r'\b(?:[01]?\d|2[0-3]):[0-5]\d\b');
-  final detail = time
-      .allMatches(order.reservationDateDetail ?? '')
-      .map((m) => m[0]!)
-      .toList();
-  final times = detail.length == 2
-      ? detail
-      : [
-          for (final raw in [
-            order.reservationStartDate,
-            order.reservationEndDate,
-          ])
-            if (time.firstMatch(raw ?? '') case final m?) m[0]!,
-        ];
-  if (times.length != 2) return null;
-  return assistantSuggestion(
-    context,
-    '问助手如何安排预约时段',
-    '研讨室预约记录的时段为北京时间 ${homeDateKey(date)} ${times.join('–')}。请帮我安排会前准备和讨论节奏，预留收尾时间。',
-  );
 }

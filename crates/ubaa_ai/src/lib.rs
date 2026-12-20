@@ -1,12 +1,9 @@
 //! 个人模型服务。与学校客户端分开创建，不共享凭据、路由和重试策略。
-mod agenda;
 pub mod agent;
 mod history;
 pub mod privacy;
 pub mod probe;
 pub mod provider;
-pub mod transcript;
-mod turn_guard;
 
 pub use history::{
     ConversationSummary, History, HistoryCard, HistoryCardKey, HistoryCardKind, HistoryCardView,
@@ -15,12 +12,6 @@ pub use history::{
 };
 pub use history::{MemoryKind, MemorySource, PersonalMemories, PersonalMemory};
 
-use futures_util::StreamExt;
-use rig_agent::{
-    AgentBuilder,
-    agent::MultiTurnStreamItem,
-    streaming::{Item, StreamEvent},
-};
 use ubaa_core::facade::SharedAccountGuard;
 
 const CONTEXT_TURNS: u16 = 10;
@@ -33,7 +24,6 @@ pub enum AiError {
     RateLimited,
     Unavailable,
     InvalidResponse,
-    IncompleteAgenda,
     Cancelled,
     History,
     ContextLimit,
@@ -57,52 +47,6 @@ impl Assistant {
             guard.check().map_err(|_| AiError::Cancelled)?;
         }
         Ok(())
-    }
-
-    async fn run(
-        &self,
-        messages: Vec<(String, String)>,
-        prompt: &str,
-        tool: transcript::TranscriptTool,
-    ) -> Result<String, AiError> {
-        privacy::check(prompt)?;
-        self.check_account()?;
-        let guard = turn_guard::TurnGuard {
-            account: self.account.clone(),
-        };
-        let builder = AgentBuilder::new(self.provider.chat(&self.model)).add_hook(guard.clone());
-        let agent = builder
-            .tool(tool)
-            .preamble(transcript::INSTRUCTIONS)
-            .default_max_turns(2)
-            .build();
-        let messages = history::chat_context(&messages, prompt, &agent).await?;
-        let mut stream = agent.prompt(prompt).history(messages).stream();
-        while let Some(item) = stream.next().await {
-            let item = match item {
-                Ok(item) => item,
-                Err(error) => {
-                    self.check_account()?;
-                    return Err(provider::ProviderIssue::from_prompt(&error).into());
-                }
-            };
-            match item {
-                MultiTurnStreamItem::StreamAssistantItem(Item::Event(StreamEvent::Text {
-                    ..
-                })) => guard.check()?,
-                MultiTurnStreamItem::FinalResponse(response) => {
-                    guard.check()?;
-                    let answer = response.output();
-                    if answer.trim().is_empty() {
-                        return Err(AiError::InvalidResponse);
-                    }
-                    return Ok(answer);
-                }
-                _ => {}
-            }
-        }
-        self.check_account()?;
-        Err(AiError::InvalidResponse)
     }
 }
 

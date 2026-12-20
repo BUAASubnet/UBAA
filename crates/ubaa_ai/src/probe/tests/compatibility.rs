@@ -347,35 +347,3 @@ async fn ollama_and_openrouter_use_their_native_options() {
     assert_eq!(body["reasoning"]["max_tokens"], 128);
     assert_eq!(body["max_tokens"], 512);
 }
-
-#[tokio::test]
-async fn optional_tool_choice_still_requires_exactly_one_submit_call() {
-    let args = json!({
-        "kind":"event", "title":"组会", "start":"2026-12-13 16:00",
-        "end":"2026-12-13 17:00", "all_day":false
-    })
-    .to_string();
-    let submit = |id: &str| {
-        json!({
-            "id":id, "type":"function", "function":{"name":"submit","arguments":args}
-        })
-    };
-    for message in [
-        json!({"role":"assistant","content":args}),
-        json!({"role":"assistant","content":null,"tool_calls":[submit("1"), submit("2")]}),
-    ] {
-        let (ai, http) = configured(
-            ProviderOptions {
-                dialect: Dialect::DeepSeek,
-                ..ProviderOptions::default()
-            },
-            [plain(&message)],
-        );
-        let now = ubaa_core::facade::AgendaTime::new("2026-12-13T10:00:00+08:00".parse().unwrap());
-        assert_eq!(
-            ai.draft("今天 16-17 点组会", now).await.err(),
-            Some(crate::AiError::InvalidResponse)
-        );
-        assert_eq!(http.requests().len(), 1);
-    }
-}

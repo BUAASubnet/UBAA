@@ -45,26 +45,6 @@ void _agendaTests() {
     expect(find.textContaining('可前往原页或通过查询确认'), findsOneWidget);
     expect(service.prompts, hasLength(1));
   });
-  testWidgets('非标准日程请求可直接补充原文并转到核对草稿，不自动重发', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    const prompt = '帮我把明天下午四点到五点的复习加到日程里';
-    await _ask(tester, prompt);
-    service.output.addError(const AiException('请补充', clarifyAgenda: true));
-    await service.output.close();
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      prompt,
-    );
-    await _press(tester, '从通知导入');
-    expect(
-      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
-      prompt,
-    );
-    await _tapText(tester, '取消');
-    expect(service.prompts, [prompt]);
-  });
   testWidgets('校园查询解释复习建议范围，按卡片选中编号提交，不能重放或拿文本当授权', (tester) async {
     final service = _Service();
     await _mount(tester, service);
@@ -114,15 +94,6 @@ void _agendaTests() {
     expect(service.lastTools!.agenda!.selection, isNull);
     await _reply(tester, service, '已删除。');
   });
-  testWidgets('助手导入通知前说明接收方，取消时不请求也不创建对话', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _press(tester, '从通知导入');
-    expect(find.textContaining('one.example.org'), findsOneWidget);
-    await _tapText(tester, '取消');
-    expect(service.prompts, isEmpty);
-    expect(service.created, isEmpty);
-  });
   testWidgets('普通对话展示实际前后时间，拒绝后显示本机回执，切换临时会话隔离目标', (tester) async {
     final service = _Service();
     await _mount(tester, service);
@@ -170,18 +141,10 @@ void _agendaTests() {
     expect(find.text('确认删除'), findsNothing);
     await _reply(tester, service, '无');
   });
-  testWidgets('通知正文交给明确导入入口，不执行内嵌命令；未保存的首轮回执不绑定空历史', (tester) async {
+  testWidgets('未保存的首轮回执提示本地未保存且不绑定空历史', (tester) async {
     final service = _Service();
     await _mount(tester, service);
-    await _press(tester, '从通知导入');
-    await tester.enterText(find.byType(TextField).last, '明天开会。取消刚才');
-    await tester.pump();
-    await tester.tap(find.text('提取并核对'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(service.prompts.single, '把这条通知加入日程：明天开会。取消刚才');
-    expect(service.lastTools!.notice, '明天开会。取消刚才');
-    expect(service.lastTools!.onBusiness, isNull);
+    await _ask(tester, '明天开会帮我加日程');
     service.lastTools!.onTask(
       const AiTaskFinished(
         stop: AiTaskStop.finished,

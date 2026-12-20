@@ -88,9 +88,7 @@ impl From<AiError> for ProviderIssue {
             AiError::RateLimited => Self::RateLimited,
             AiError::Unavailable => Self::Unavailable,
             AiError::Cancelled => Self::Cancelled,
-            AiError::InvalidResponse | AiError::History | AiError::IncompleteAgenda => {
-                Self::InvalidResponse
-            }
+            AiError::InvalidResponse | AiError::History => Self::InvalidResponse,
         }
     }
 }

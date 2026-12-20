@@ -144,8 +144,17 @@ void _firstQuestionTests() {
           .session;
       final toggle = find.byKey(const ValueKey('assistant-switch'));
       await _tap(tester, find.byKey(const ValueKey('ai-preset')));
+      await tester.pumpAndSettle();
       final preset = AiProviderPreset.deepSeek;
-      await _tap(tester, find.text(preset.label).last);
+      final presetLabel = find.text(preset.label);
+      if (presetLabel.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(
+          presetLabel,
+          -120,
+          scrollable: find.byType(Scrollable).last,
+        );
+      }
+      await _tap(tester, presetLabel.last);
       final key = find.byWidgetPredicate(
         (w) => w is TextField && w.decoration?.labelText == 'API 密钥',
       );

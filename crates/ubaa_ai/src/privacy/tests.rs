@@ -1,11 +1,8 @@
 use crate::tests::dialogue::*;
-use crate::{
-    AiError, Assistant, History,
-    transcript::{Recording, TranscriptTask},
-};
+use crate::{AiError, Assistant, History};
 use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
 use std::fs;
-use ubaa_core::facade::{SharedAccountGuard, Transcript, TranscriptSegment};
+use ubaa_core::facade::SharedAccountGuard;
 use ubaa_test_support::test_temp_dir;
 
 fn text() -> MockHttpResponse {
@@ -41,19 +38,6 @@ fn bound_assistant() -> (
 }
 
 #[tokio::test]
-async fn independent_requests_classify_credentials_before_and_after_serialization() {
-    let (_root, ai, client) = bound_assistant();
-    let now = ubaa_core::facade::AgendaTime::new("2026-12-13T10:00:00+08:00".parse().unwrap());
-    for prompt in ["密码设为DemoOnly_4739", "请解释 synthetic-provider-secret"] {
-        assert_eq!(
-            ai.draft(prompt, now).await.err(),
-            Some(AiError::SensitiveInput)
-        );
-        assert_eq!(client.requests().len(), 0);
-    }
-}
-
-#[tokio::test]
 async fn credentials_stop_before_the_first_request_across_all_entry_points() {
     let (root, ai, client) = bound_assistant();
     let history = History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
@@ -65,39 +49,10 @@ async fn credentials_stop_before_the_first_request_across_all_entry_points() {
     let blocked = Err(AiError::SensitiveInput);
     assert_eq!(ask(&page(&ai), prompt).await, blocked);
     assert_eq!(saved(&ai, &history, "A", &id, prompt).await, blocked);
-    let record = Recording {
-        course_id: "sample".into(),
-        sub_id: "sub".into(),
-        resource_guid: "resource".into(),
-    };
-    let transcript = Transcript {
-        segments: vec![TranscriptSegment {
-            begin_ms: 100,
-            end_ms: 2000,
-            text: "合成课堂片段".into(),
-        }],
-    };
-    let _ = ai
-        .ask_recording(
-            record.clone(),
-            Some(&transcript),
-            None,
-            TranscriptTask::Question(prompt.into()),
-        )
-        .await;
     let protected = "请解释 synthetic-provider-secret";
     assert_eq!(ask(&page(&ai), protected).await, blocked);
     assert_eq!(client.requests().len(), 0);
     assert_eq!(history.messages(&id).unwrap().len(), 2);
-    let _ = ai
-        .ask_recording(
-            record,
-            Some(&transcript),
-            None,
-            TranscriptTask::Question("解释课堂示例 fn login(password: &str) 的参数类型".into()),
-        )
-        .await;
-    assert_eq!(client.requests().len(), 1);
 }
 
 #[tokio::test]
@@ -118,27 +73,43 @@ async fn guard_distinguishes_local_refusal_from_provider_errors() {
 }
 
 #[tokio::test]
-async fn personal_identifiers_never_reach_the_provider() {
+async fn credentials_and_id_cards_never_reach_the_provider() {
     let (_root, ai, client) = bound_assistant();
     for input in [
-        "我的学号是12345678，帮我查课表",
-        "学号：‘SY000001’",
-        "手机号为 138 0000 0000",
-        "手机号码：+86 138-0000-0000",
+        "Authorization: Bearer demo1234",
+        "Set-Cookie: session=fixture",
+        "OTP: 731092",
+        "API_KEY=fixture_value",
+        "MODEL_SECRET=fixture_value",
+        "passphrase=fixture_value",
         "身份证号：00000020000101000X",
-        "身份证号码为 000000000000000",
-        concat!("请联系 ", "138", "00000000"),
         "00000020000101000x",
     ] {
-        let result = ask(&page(&ai), input).await;
+        assert_eq!(
+            ask(&page(&ai), input).await,
+            Err(AiError::SensitiveInput),
+            "{input}"
+        );
         assert_eq!(client.requests().len(), 0);
-        assert_eq!(result, Err(AiError::SensitiveInput));
     }
 }
 
 #[tokio::test]
 async fn normal_numbers_dates_and_programming_reach_the_provider() {
     let inputs = [
+        "我的学号是12345678，帮我查课表",
+        "学号：‘SY000001’",
+        "手机号为 138 0000 0000",
+        "手机号码：+86 138-0000-0000",
+        concat!("请联系 ", "138", "00000000"),
+        "00000020000231000X",
+        "https://github.com/example/sk-demo",
+        "解释 Bearer authentication",
+        "Authorization: Bearer short",
+        "Authorization: Bearer $MODEL_TOKEN",
+        "Cookie: header",
+        "sk-123456789012345",
+        "MODEL_TOKEN=<your-token> 仅供示例",
         "2026-12-20 08:00 的课程 12345678 有几节？",
         "课程号 SY000001，考试时间 2026-12-20 13:30。",
         "课程号 12345678，时间戳 1797120000000。",
@@ -263,16 +234,9 @@ async fn masked_turns_keep_context_without_resending_credentials() {
     assert_eq!(requests.len(), 1);
     let wire = String::from_utf8_lossy(&requests[0].body);
     assert!(wire.contains("再查课表") && wire.contains("下周再查"));
-    for hidden in [
-        "DemoOnly",
-        "测试值",
-        "731092",
-        "试用示例",
-        "SY000001",
-        "138-",
-        "0000",
-        "1000X",
-    ] {
+    assert!(q.contains("SY000001") && a.contains("138-0000-0000"));
+    assert!(wire.contains("SY000001") && wire.contains("138-0000-0000"));
+    for hidden in ["DemoOnly", "测试值", "731092", "试用示例", "1000X"] {
         assert!(!title.contains(hidden) && !q.contains(hidden) && !a.contains(hidden));
         assert!(!wire.contains(hidden));
         assert_eq!(
@@ -284,6 +248,17 @@ async fn masked_turns_keep_context_without_resending_credentials() {
 
 #[test]
 fn visible_secret_values_are_different_from_examples_and_terms() {
+    for secret in [
+        format!("ghp_{}", "demo".repeat(8)),
+        format!("eyJ{}.eyJ{}.demo", "a".repeat(12), "b".repeat(12)),
+        format!(
+            "-----BEGIN {}-----\nfixture\n-----END {}-----",
+            "PRIVATE KEY", "PRIVATE KEY"
+        ),
+    ] {
+        assert!(super::sensitive_input(&secret));
+        assert_eq!(super::history_text(&secret), "<已隐藏>");
+    }
     for secret in [
         "我的密码是Demo_093412",
         "模型 API Key: fixture-key",
@@ -354,7 +329,7 @@ fn titles_and_history_do_not_preserve_plain_credential_assignments_or_destroy_co
         history.search_messages("DemoOnly").unwrap(),
         Vec::<String>::new()
     );
-    let (_, context) = history.begin(&id, "service").unwrap();
+    let context = history.snapshot(&id, "service").unwrap().pairs;
     assert!(
         !serde_json::to_string(&context)
             .unwrap()
@@ -392,8 +367,7 @@ async fn transport_blocks_credentials_embedded_in_tool_results_and_saved_history
         serde_json::json!({"excerpt":"讲义：验证码是\n（731092）！"}),
         serde_json::json!({"excerpt":"转写：密码设为DemoOnly_4321。"}),
         serde_json::json!({"otp": 731_092}),
-        serde_json::json!({"excerpt":"我的学号是12345678"}),
-        serde_json::json!({"student_id": 12_345_678}),
+        serde_json::json!({"excerpt":"身份证号：00000020000101000X"}),
     ]
     .into_iter()
     .enumerate()
@@ -444,7 +418,7 @@ fn recovery_code_in_prose_never_enters_titles_turns_or_rig_context() {
         .unwrap();
     assert!(!history.list().unwrap()[0].title.contains(code.as_str()));
     assert_eq!(history.search_messages(&code).unwrap().len(), 0);
-    let (_, context) = history.begin(&id, "service").unwrap();
+    let context = history.snapshot(&id, "service").unwrap().pairs;
     assert!(
         !serde_json::to_string(&context)
             .unwrap()
@@ -514,4 +488,20 @@ fn digest_labels_apply_only_to_their_own_value() {
             demo_recovery().as_str()
         )));
     }
+}
+
+#[test]
+fn campus_tool_results_pass_outbound() {
+    use rig_core::{
+        completion::CompletionRequest,
+        message::{CallId, Message},
+    };
+    let data = serde_json::json!({"student_id":12_345_678,"phone":"138-0000-0000","course_id":"SY000001","excerpt":"学号是12345678 https://github.com/example/sk-demo"});
+    let result = Message::tool_result(
+        CallId::from_wire("lookup-1"),
+        "lookup".try_into().unwrap(),
+        data.to_string(),
+    );
+    let request = CompletionRequest::new(result);
+    assert!(super::outbound(&request, "fixture-key").is_ok());
 }

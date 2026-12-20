@@ -102,16 +102,18 @@ void _temporaryChatTests() {
       }
 
       await tap(find.byTooltip('打开 UBAA 助手'));
+      await tap(find.byTooltip('更多操作'));
       await tap(find.text('临时对话'));
       await pumpRecoveryUntil(
         tester,
-        () => find.text('退出临时对话').evaluate().isNotEmpty,
+        () => find.text('临时对话 · 不保存历史').evaluate().isNotEmpty,
       );
       await tap(find.byTooltip('更多操作'));
       await pumpRecoveryUntil(
         tester,
-        () => find.text('工具能力').evaluate().isNotEmpty,
+        () => find.text('退出临时对话').evaluate().isNotEmpty,
       );
+      expect(find.text('工具能力'), findsOneWidget);
       expect(find.text('本轮参考记忆'), findsNothing);
       expect(find.text('校园查询'), findsNothing);
       expect(find.text('单笔办理'), findsNothing);

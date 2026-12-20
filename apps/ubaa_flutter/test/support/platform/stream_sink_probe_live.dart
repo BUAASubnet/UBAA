@@ -39,26 +39,6 @@ void main() {
     }
   }
 
-  test('课堂资料为空时原生问答只交付缺失状态，不访问模型', () async {
-    final dir = await Directory.systemTemp.createTemp('ubaa_empty_recording_');
-    addTearDown(() => dir.delete(recursive: true));
-    final turn = await openTurn(dir);
-    addTearDown(turn.dispose);
-    final reply = await turn.askRecording(
-      request: const BridgeRecordingRequest(
-        history: [],
-        courseId: 'demo',
-        subId: 'fixture',
-        resourceGuid: 'recording',
-        task: BridgeRecordingTask.question,
-        prompt: '数组是什么？',
-      ),
-    );
-    expect(reply.answer, isNull);
-    expect(reply.citations, isEmpty);
-    expect(reply.coverage, isNotNull);
-  });
-
   test('合成账号经 App 和原生绑定管理记忆，清历史保留记忆，清账号删除数据库', () async {
     final dir = await Directory.systemTemp.createTemp('ubaa_memory_account_');
     addTearDown(() => dir.delete(recursive: true));

@@ -67,10 +67,6 @@ void main() {
     expect(current, isNot(same(previous)));
     expect((current as AccountAssistant).resources, same(reader));
     await expectLater(previous.profiles(), throwsA(isA<AiException>()));
-    await expectLater(
-      previous.draft('合成通知', expectedProfile: target),
-      throwsA(isA<AiException>()),
-    );
     await session.logout();
     await expectLater(current.profiles(), throwsA(isA<AiException>()));
   });

@@ -156,9 +156,7 @@ extension AgendaDetails on AgendaViewState {
     final openCourse = CourseHubEntries.of(
       context,
     )?.course(entry.local?.content.courseKey);
-    final ask = AssistantSuggestions.of(context);
     return AgendaDetailContent(
-      onAsk: ask == null ? null : (draft) => action(() => ask(draft)),
       key: ValueKey('${agendaEntryKey(entry)}:${entry.note}'),
       entry: entry,
       displayEnd: agendaDisplayEnd(entry, result?.entries ?? []),

@@ -323,8 +323,6 @@ final class HostFeatureAccess {
         ? null
         : SpocClassroomAccess(
             service: classroom,
-            localOcr: classroomLocalOcr,
-            studyBinding: _auth.assistantListenable,
             courses: spocFiles.courses,
             openExternal: (uri) async {
               final opener = currentInputs.urlOpener;

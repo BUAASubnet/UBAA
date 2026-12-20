@@ -121,20 +121,21 @@ void main() {
     expect(clears, 0);
     expect(find.byType(AlertDialog), findsNothing);
   });
-  testWidgets('资料直接显示上游遮罩联系人，返回再进入不触发读取', (tester) async {
+  testWidgets('资料只显示姓名、学号与院系，不显示上游打码手机号和邮箱，返回再进入不触发读取', (tester) async {
     final profile = ValueNotifier<UserSummary?>(_profile);
     addTearDown(profile.dispose);
     final reads = <String>[];
     await _mount(tester, profile, reads);
     expect(find.text('school-fixture'), findsOneWidget);
-    expect(find.text(_profile.email!), findsOneWidget);
-    expect(find.text(_profile.phone!), findsOneWidget);
+    expect(find.text(_profile.email!), findsNothing);
+    expect(find.text(_profile.phone!), findsNothing);
+    expect(find.text('手机号'), findsNothing);
+    expect(find.text('邮箱'), findsNothing);
     expect(reads, isEmpty);
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
     await openUtility(tester, '我的资料');
-    expect(find.text(_profile.email!), findsOneWidget);
-    expect(find.text(_profile.phone!), findsOneWidget);
+    expect(find.text('school-fixture'), findsOneWidget);
     expect(reads, isEmpty);
   });
 
@@ -144,22 +145,18 @@ void main() {
     await _mount(tester, profile, []);
     profile.value = const UserSummary(
       username: 'fixture-login',
-      email: 'new@example.invalid',
-      phone: 'x',
+      department: '新学院',
     );
     await tester.pumpAndSettle();
-    expect(find.text(_profile.email!), findsNothing);
-    expect(find.text('x'), findsOneWidget);
-    expect(find.text('new@example.invalid'), findsOneWidget);
+    expect(find.text('新学院'), findsOneWidget);
     profile.value = const UserSummary(username: 'other-fixture');
     await tester.pumpAndSettle();
-    expect(find.text('new@example.invalid'), findsNothing);
+    expect(find.text('新学院'), findsNothing);
     await openUtility(tester, '我的资料');
     expect(find.text('other-fixture'), findsOneWidget);
     profile.value = null;
     await tester.pumpAndSettle();
-    expect(find.text(_profile.email!), findsNothing);
-    expect(find.text('new@example.invalid'), findsNothing);
+    expect(find.text('other-fixture'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

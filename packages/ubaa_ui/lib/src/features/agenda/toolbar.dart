@@ -8,11 +8,7 @@ extension _AgendaToolbar on AgendaViewState {
       (includeHidden ? 1 : 0);
 
   /// 与外壳标题栏同高、同左边线和同字号，用月份/范围切换替代重复的“日程”字样。
-  Widget _buildToolbar({
-    required bool wide,
-    required ValueChanged<String>? ask,
-  }) {
-    final day = focusDate;
+  Widget _buildToolbar({required bool wide}) {
     final width = MediaQuery.sizeOf(context).width;
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -59,15 +55,8 @@ extension _AgendaToolbar on AgendaViewState {
             PopupMenuButton<String>(
               tooltip: '更多日程操作',
               icon: const Icon(Icons.more_vert),
-              onSelected: (value) => _selectAction(value, ask, day),
+              onSelected: _selectAction,
               itemBuilder: (_) => [
-                if (ask != null)
-                  _menuItem(
-                    'ask',
-                    Icons.auto_awesome_outlined,
-                    '核对${day.month}月${day.day}日安排',
-                    enabled: true,
-                  ),
                 _menuItem(
                   'data',
                   Icons.storage_outlined,
@@ -103,12 +92,8 @@ extension _AgendaToolbar on AgendaViewState {
     );
   }
 
-  void _selectAction(String value, ValueChanged<String>? ask, DateTime day) {
+  void _selectAction(String value) {
     switch (value) {
-      case 'ask':
-        ask?.call(
-          '请帮我核对 ${homeDateKey(day)} 的课程、考试和个人日程有没有时间冲突，提醒我哪些安排之间需要预留路程。无法查看时请先问我。',
-        );
       case 'export':
         unawaited(export());
       case 'refresh':

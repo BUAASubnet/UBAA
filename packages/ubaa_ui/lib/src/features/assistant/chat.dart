@@ -11,7 +11,6 @@ import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../theme.dart';
 import '../cgyy/access.dart';
 import '../ygdk/access.dart';
-import 'chat_agenda.dart';
 import 'recording_link.dart';
 import 'chat_business.dart';
 import 'chat_composer.dart';
@@ -334,19 +333,6 @@ class _AiChatPageState extends State<AiChatPage> {
         : null,
   );
 
-  Future<void> _import(AiModelProfile profile) async {
-    final route = ModalRoute.of(context);
-    final text = await importNotice(context, _scope, profile, _input.text);
-    if (!mounted ||
-        text == null ||
-        route?.isCurrent != true ||
-        _profile != profile) {
-      return;
-    }
-    _input.text = '把这条通知加入日程：$text';
-    await _send(profile, notice: text);
-  }
-
   void _onTask(AiChatTurn turn, AiTaskEvent event) {
     if (!mounted || _active != turn) return;
     final task = turn.task ??= ChatTaskView();
@@ -413,18 +399,16 @@ class _AiChatPageState extends State<AiChatPage> {
     ModalRoute<dynamic>? route,
     AiService service,
     AiDraftSelection? selection,
-    String? notice,
   ) {
     bool active() => mounted && _active == turn && route?.isCurrent == true;
     void event(AiActivity activity, AiPhase phase) =>
         _activity(turn, activity, phase);
 
     final example = turn.prompt == _exampleDraft;
-    final general = !example && notice == null && selection == null;
+    final general = !example && selection == null;
     return AiTurnTools(
       onEvent: event,
       readOnly: example,
-      notice: notice,
       onBusiness: general ? () => _interaction(turn, service) : null,
       onTask: (event) => _onTask(turn, event),
       control: turn.control,
@@ -448,13 +432,12 @@ class _AiChatPageState extends State<AiChatPage> {
   Future<void> _send(
     AiModelProfile profile, {
     AiDraftSelection? selection,
-    String? notice,
   }) async {
     final prompt = selection == null
         ? _input.text.trim()
         : '把日程草稿第 ${selection.numbers.join('、')} 项加入日程';
     final route = ModalRoute.of(context);
-    final images = selection == null && notice == null
+    final images = selection == null
         ? _images.items
         : const <AiImageAttachment>[];
     if (_replacing ||
@@ -468,15 +451,14 @@ class _AiChatPageState extends State<AiChatPage> {
       return;
     }
     final service = widget.service;
-    if (service.sensitiveInput(prompt) ||
-        (notice != null && service.sensitiveInput(notice))) {
+    if (service.sensitiveInput(prompt)) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('内容可能含凭据，请移除密钥、密码或令牌后再试')));
       return;
     }
     if (_active case final activeTurn?) {
-      if (selection != null || notice != null) return;
+      if (selection != null) return;
       _replacing = true;
       try {
         final preserved = activeTurn.control.supersede();
@@ -509,19 +491,16 @@ class _AiChatPageState extends State<AiChatPage> {
       profile = upgraded;
     }
     if (uiIsTouchPlatform(context)) FocusScope.of(context).unfocus();
-    if (selection == null &&
-        notice == null &&
-        !identical(images, _images.items)) {
+    if (selection == null && !identical(images, _images.items)) {
       return;
     }
-    await _startTurn(profile, prompt, selection, notice, images);
+    await _startTurn(profile, prompt, selection, images);
   }
 
   Future<void> _startTurn(
     AiModelProfile profile,
     String prompt,
     AiDraftSelection? selection,
-    String? notice,
     List<AiImageAttachment> images,
   ) async {
     final service = widget.service;
@@ -530,9 +509,9 @@ class _AiChatPageState extends State<AiChatPage> {
       AiImageAttachment.history(prompt, images.length),
       profile,
       AiToolProgress(),
-      dedicated: notice != null || selection != null || images.isNotEmpty,
+      dedicated: selection != null || images.isNotEmpty,
     );
-    final tools = _turnTools(turn, route, service, selection, notice);
+    final tools = _turnTools(turn, route, service, selection);
     _exampleDraft = null;
     _availablePlan = null;
     if (selection == null) _input.clear();
@@ -589,12 +568,6 @@ class _AiChatPageState extends State<AiChatPage> {
             : error is AiException
             ? error.message
             : '回答中断。';
-        if (error is AiException &&
-            error.clarifyAgenda &&
-            turn.replayable &&
-            _input.text.isEmpty) {
-          _input.text = turn.prompt;
-        }
       } else if (!turn.delivered) {
         turn.error = turn.blocksReplay ? '请先核对业务结果，不要重复提交。' : '没有收到回答，请重新提问';
       } else if (!_temporary &&

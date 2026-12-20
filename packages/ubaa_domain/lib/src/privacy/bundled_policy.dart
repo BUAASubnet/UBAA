@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 26,
+  version: 27,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -125,8 +125,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '从首页或业务页带入问题时，可在发送前查看、修改。在普通对话中，模型服务会收到您发送的问题原文和本次对话最近最多 10 轮问答的内容。 较长的历史可能只发送部分轮次或本机摘录。提问中写明的姓名、课程、文件名等也会随原文发送。工具按需使用当前北京时间。同一问题可能因工具调用和后续分析而多次发给该服务，每次请求都可能产生费用。',
-      bold: <(int, int)>[(24, 66)],
+          '在普通对话中，模型服务会收到您发送的问题原文和本次对话最近最多 10 轮问答的内容。 较长的历史可能只发送部分轮次或本机摘录。提问中写明的姓名、课程、文件名等也会随原文发送。工具按需使用当前北京时间。同一问题可能因工具调用和后续分析而多次发给该服务，每次请求都可能产生费用。',
+      bold: <(int, int)>[(0, 42)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -206,26 +206,13 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text:
-          '安排复习等活动时，设备根据课表、考试、本机日程与待办和适用的场地预约计算空档。模型可根据空档和您的要求拟定或调整草稿。设备检查冲突，您确认后才写入日程。',
+          '安排复习或根据聊天文本创建日程时，设备根据课表、考试、本机日程与待办和适用的场地预约计算空档。模型可根据空档和您的要求拟定或调整草稿。设备检查冲突，您确认后才写入日程。开启日程同步后，相关变更也会同步。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text:
-          '从通知导入日程时，模型服务会收到通知原文和当前北京时间，不附带聊天历史。您可在本机核对后决定是否添加。开启日程同步后，相关变更也会同步。',
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.bullet,
-      level: 0,
-      text:
-          '查看课堂回放时，设备按需向学校获取课件。iOS 和 macOS 在本机识别所选 PPT 页的文字。其他平台如需使用支持图片的模型服务，须逐页查看图片、核对接收方并同意。该服务会收到这一页图片上的全部可见内容和识别要求。 不自动发送图片、完整课件、课件链接或账号。识别文字仅供当前课节在本机临时使用。',
-      bold: <(int, int)>[(84, 109)],
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.bullet,
-      level: 0,
-      text:
-          '课堂问答另行征得同意后，向所示服务发送本次问题、复习主题或自述的疑点、此面板最近最多 3 组问答，以及所选范围内最多 3 条相关引文。引文可包含逐字稿、章节、问答、摘要、PPT 识别文字、页码和可用时间。不附带图片、回放标识、播放地址、助手历史或个人记忆。不保存本轮问答。您可另行选择把自己的笔记或收藏保存到个人记忆。',
+          '在对话中查询课堂回放时，助手按需读取该课节的摘要、章节、问答、逐字稿与课件时间轴，并可按需将所选 1 至 3 页幻灯片图片发送给当前支持视觉的模型识字（不发送完整课件、课件链接或播放地址）。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -269,7 +256,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '确认办理不能代替系统授权、现场扫码或本人验证。课堂问答和向模型发送单页课件图片仍分别征得您的同意。',
+      text: '确认办理不能代替系统授权、现场扫码或本人验证。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -280,7 +267,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
       level: 3,
-      text: '个人记忆和建议',
+      text: '个人记忆',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -295,11 +282,6 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       text:
           '启用个人记忆后，普通对话可向模型服务提供匹配记录的类别、主题和正文，可能包含多条记录。 模型可据此参考您的偏好、学习目标和学习经历。管理页的搜索在本机进行。关闭后停止使用和保存记忆，已有记录仍可查看、删除或清空。清空记忆和清空对话互不影响。',
       bold: <(int, int)>[(0, 43)],
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.paragraph,
-      level: 0,
-      text: '首页根据已加载的作业和日程变化在本机生成建议，不在后台调用模型。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -333,7 +315,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '本地诊断保存最近七天内最多 100 条错误记录，用于定位读取、提交和启动的失败阶段和原因。完整诊断报告和本地错误编号不会自动上传。反馈问题前请检查拟发送的文字和截图。',
+          '本地诊断保存最近七天内最多 100 条错误记录，用于定位读取、提交和启动的失败阶段和原因。用户主动导出完整诊断报告时，应用会遮蔽认证凭据、签名链接、验证码与当前账号的直接个人标识（如姓名、学号等），保留排查问题所需的错误详情、业务字段与页面正文。完整诊断报告和本地错误编号不会自动上传。反馈问题前请检查拟发送的文字和截图。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -494,5 +476,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '文档网站无需学校账号，不提供校园登录表单。访问网站时，托管与网络服务商可能按其服务规则处理访问日志；这与应用中的学校登录和业务数据处理分别发生。',
     ),
   ],
-  changes: <String>['普通对话首次使用个人记忆时默认开启，已有开关设置保持不变。'],
+  changes: <String>[
+    '统一由校园助手提供录播学习、幻灯片识字与日程整理能力，移除独立的课堂问答、本机课件识字、通知提取入口与业务页建议条。',
+    '完整诊断导出改为仅遮蔽凭据与直接个人标识，保留错误详情、业务字段与页面正文便于排查。',
+  ],
 );

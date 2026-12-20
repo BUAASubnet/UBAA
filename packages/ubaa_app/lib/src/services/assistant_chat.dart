@@ -210,8 +210,7 @@ final class _AssistantChat {
         return true;
       });
       tools.onEvent?.call(AiActivity.assistant, AiPhase.started);
-      if (owner.service.sensitiveInput(prompt) ||
-          (tools.notice != null && owner.service.sensitiveInput(tools.notice!)))
+      if (owner.service.sensitiveInput(prompt))
         throw const AiException('请删除消息中的凭据。密钥和密码只能在本机设置页填写。');
       if (owner._stopping case final pending?) await pending;
       if (!current) return;
@@ -283,12 +282,6 @@ final class _AssistantChat {
         kind: BridgeAgentTurnKind.commitDraft,
         draftRef: selection.cardId,
         selectedItemRefs: selection.itemRefs,
-      );
-    }
-    if (tools.notice case final notice?) {
-      return BridgeAgentTurnInput(
-        kind: BridgeAgentTurnKind.importNotice,
-        notice: notice,
       );
     }
     return BridgeAgentTurnInput(
@@ -364,12 +357,7 @@ final class _AssistantChat {
         saved.probe != profile.probe ||
         !await owner._store.assistantEnabled())
       throw const AiException('助手已停用或模型服务已变更');
-    checkProfileKeys(bound.profiles, [
-      prompt,
-      ?tools.notice,
-      saved.baseUrl,
-      saved.model,
-    ]);
+    checkProfileKeys(bound.profiles, [prompt, saved.baseUrl, saved.model]);
     final key = connectionKey(saved, saved.baseUrl.trim(), null);
     usesKey = (other) => other == key;
     memoryEnabled = id != null && (await owner.service.memories.read()).enabled;

@@ -4,7 +4,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/assistant/chat.dart';
 import 'package:ubaa_ui/src/features/assistant/controls.dart';
 import 'package:ubaa_ui/src/features/assistant/entry.dart';
-import 'package:ubaa_ui/src/features/assistant/suggestions.dart';
 import 'package:ubaa_ui/src/features/assistant/settings.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
@@ -44,22 +43,9 @@ Future<void> _mount(
 
 void main() {
   for (final enabled in [false, true]) {
-    testWidgets('普通设置在助手${enabled ? '开启' : '关闭'}时独立清理，清除后不再提供旧模型建议', (
-      tester,
-    ) async {
+    testWidgets('普通设置在助手${enabled ? '开启' : '关闭'}时独立清理本机数据', (tester) async {
       final service = ChatTestService();
-      final content = Scaffold(
-        body: Column(
-          children: [
-            const AssistantSettingsCard(),
-            Builder(
-              builder: (context) =>
-                  assistantSuggestion(context, '检查作业', '草稿') ??
-                  const SizedBox.shrink(),
-            ),
-          ],
-        ),
-      );
+      const content = Scaffold(body: AssistantSettingsCard());
       await tester.pumpWidget(
         MaterialApp(
           home: AssistantControls(
@@ -74,7 +60,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('检查作业'), enabled ? findsOneWidget : findsNothing);
       await tester.tap(find.text('清除本机 AI 数据'));
       await tester.pumpAndSettle();
       expect(service.clears, 0);
@@ -82,7 +67,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(service.clears, 1);
       expect(find.text('本机 AI 数据已清除'), findsOneWidget);
-      expect(find.text('检查作业'), findsNothing);
       if (!enabled) expect(service.reads, 0);
     });
   }
@@ -231,14 +215,13 @@ void main() {
     expect(old.clears, 0);
   });
 
-  testWidgets('换号或同名重登移除旧输入弹窗和聊天页，不向新账号交付草稿', (tester) async {
+  testWidgets('换号或同名重登移除旧弹窗和聊天页，不向新账号交付旧页面', (tester) async {
     final old = ChatTestService();
     await _mount(tester, old);
     await pressChatButton(tester, '打开 UBAA 助手');
-    await pressChatButton(tester, '从通知导入');
-    expect(find.text('提取并核对'), findsOneWidget);
+    await pressChatButton(tester, '工具能力');
+    expect(find.byType(AiChatPage, skipOffstage: false), findsOneWidget);
     await _mount(tester, ChatTestService(), generation: 2);
-    expect(find.text('提取并核对'), findsNothing);
     expect(find.byType(AiChatPage, skipOffstage: false), findsNothing);
     expect(find.byTooltip('打开 UBAA 助手'), findsOneWidget);
   });

@@ -152,7 +152,7 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
                 .tool_calls()
                 .enumerate()
                 .map(|(index, call)| {
-                    call.result(vec![ToolResultContent::text(format!("结果{index}"))])
+                    call.result(vec![ToolResultContent::text(format!("结果{index} 学号：12345678 电话：138-0000-0000 https://github.com/example/sk-demo"))])
                 })
                 .collect();
             let request = CompletionRequest::new(Message::tool_results(results))
@@ -163,6 +163,11 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
             let body: Value = serde_json::from_slice(&requests[1].body).unwrap();
             let raw = body.to_string();
             assert!(!raw.contains(KEY));
+            assert!(
+                raw.contains(
+                    "学号：12345678 电话：138-0000-0000 https://github.com/example/sk-demo"
+                )
+            );
             assert!(raw.contains("run_app_action") && raw.contains("recall_memory"));
             if count == 2 {
                 assert!(raw.find("结果0").unwrap() < raw.find("结果1").unwrap());
@@ -248,7 +253,7 @@ async fn listing_and_semantic_refusal_share_each_transport() {
             CompletionRequest::new(KEY),
             CompletionRequest::new("提问").preamble(KEY),
             CompletionRequest::new("提问").message(Message::assistant(KEY)),
-            CompletionRequest::new("手机号为 138 0000 0000"),
+            CompletionRequest::new("验证码为 731092"),
             tool_exchange(KEY, "结果"),
             tool_exchange("查询", KEY),
         ] {

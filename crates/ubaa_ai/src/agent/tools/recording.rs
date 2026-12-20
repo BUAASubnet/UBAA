@@ -1,9 +1,9 @@
+use self::index::{Recording, TranscriptIndex, TranscriptScope};
 use super::{coverage, invalid, page, parse, plan};
 use crate::agent::{
     protocol::{RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent},
     runtime::{CallPlan, Invocation, OpaqueLocal, RefKind, RefRecord, ToolFuture, ToolHandler},
 };
-use crate::transcript::{Recording, TranscriptIndex, TranscriptScope, private};
 use crate::{HistoryCardKind, HistoryRow, RecordingPoint};
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
@@ -115,7 +115,21 @@ impl ToolHandler for List {
     }
 }
 
+mod index;
 mod pages;
+#[cfg(test)]
+mod tests;
+mod vision;
+
+fn clean(text: &str, recording: &Recording) -> String {
+    let text = crate::privacy::history_text(text);
+    if recording.resource_guid.is_empty() {
+        text.into_owned()
+    } else {
+        text.replace(&recording.resource_guid, "[已隐藏]")
+    }
+}
+
 pub(super) struct Read;
 
 #[derive(Deserialize)]
@@ -267,10 +281,10 @@ impl ToolHandler for Read {
                         account: binding.guard.ok_or_else(ToolError::stale)?.into(),
                         recording: recording(resource_guid),
                     };
-                    let result = TranscriptIndex::build(&scope, Some(&transcript), None)
+                    let result = TranscriptIndex::build(&scope, &transcript)
                         .and_then(|index| index.search(&scope, query))
                         .map_err(|_| ToolError::unavailable())?;
-                    for hit in result.hits {
+                    for hit in result {
                         evidence.add(&scope.recording, "字幕", &hit.excerpt, Some(hit.begin_ms));
                     }
                     evidence.finish()
@@ -380,12 +394,12 @@ impl Evidence {
     }
 
     fn add(&mut self, recording: &Recording, kind: &str, text: &str, ms: Option<u64>) {
-        if text.trim().is_empty() || private(text, recording) {
+        if text.trim().is_empty() {
             self.partial = true;
             return;
         }
         let seconds = ms.and_then(|time| u32::try_from(time / 1000).ok());
-        let excerpt = super::detail::external(text);
+        let excerpt = clean(text, recording);
         self.rows.push(HistoryRow {
             title: kind.into(),
             subtitle: Some(excerpt.chars().take(96).collect()),

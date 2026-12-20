@@ -1,4 +1,4 @@
-use super::{answer_sse, notice_response, now};
+use super::answer_sse;
 use crate::tests::dialogue::*;
 use crate::{AiError, Assistant, History};
 use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
@@ -6,7 +6,7 @@ use std::{fs, path::Path};
 use ubaa_core::facade::SharedAccountGuard;
 use ubaa_test_support::{TestTempDir, test_temp_dir};
 
-pub(super) fn account() -> (TestTempDir, SharedAccountGuard) {
+pub(crate) fn account() -> (TestTempDir, SharedAccountGuard) {
     let root = test_temp_dir("ubaa_ai_account").unwrap();
     fs::write(root.join("materials.lock"), "").unwrap();
     fs::write(root.join("transaction.v1"), "UBAA1:C").unwrap();
@@ -88,25 +88,12 @@ async fn switching_after_last_chunk_cancels_the_sqlite_append() {
 }
 
 #[tokio::test]
-async fn revoked_account_does_not_dispatch_chat_or_notice() {
+async fn revoked_account_does_not_dispatch_chat_or_probe() {
     let (root, guard) = account();
     let (mut ai, client) = assistant();
-    let notice = notice_response("2026-12-13 16:00", "2026-12-13 17:00");
-    let mut draft = Assistant::with_http(
-        "https://example.org",
-        "demo",
-        "fixture-credential".into(),
-        notice.clone(),
-    )
-    .unwrap();
-    draft.bind_account(guard.clone());
     ai.bind_account(guard);
     switch_account(&root);
     assert_eq!(ask(&page(&ai), "合成问题").await, Err(AiError::Cancelled));
-    assert_eq!(
-        draft.draft("合成通知", now()).await,
-        Err(AiError::Cancelled)
-    );
+    assert_eq!(ai.probe().await.unwrap_err(), AiError::Cancelled);
     assert_eq!(client.requests().len(), 0);
-    assert_eq!(notice.requests().len(), 0);
 }
