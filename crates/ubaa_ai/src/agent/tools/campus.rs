@@ -19,10 +19,8 @@ struct CampusFilter {
     term: Option<String>,
     #[serde(rename = "query")]
     _query: Option<String>,
-    #[serde(rename = "page")]
-    _page: Option<NonZeroU32>,
-    #[serde(rename = "limit")]
-    _limit: Option<NonZeroU32>,
+    page: Option<NonZeroU32>,
+    limit: Option<NonZeroU32>,
 }
 const SNAPSHOTS: &[&str] = &[
     "profile",
@@ -39,6 +37,7 @@ const SCOPES: &[&str] = &[
     "unread_mail_count",
     "exercise_progress",
     "campus_guide",
+    "exercise_records",
     "app_status",
     "finance",
     "fitness",
@@ -48,7 +47,7 @@ impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "get_campus_info".try_into().unwrap(),
-            "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、收入或体测。单项用 scope，多项无参数快照用 scopes。体测用 term 指定年份。",
+            "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、收入或体测。单项用 scope，多项无参数快照用 scopes。体测用 term 指定年份。历史阳光打卡用单项 exercise_records，按 page、limit 分页。",
             json!({"type":"object","additionalProperties":false,"properties":{"scopes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":SNAPSHOTS}},"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"term":{"type":"string"}}}),
         )
     }
@@ -86,6 +85,9 @@ impl ToolHandler for Read {
         {
             return Err(super::invalid_arg("term 仅用于 fitness，学期不能为空"));
         }
+        if scope == "exercise_records" {
+            return Ok(plan(args, vec![], "查询历史打卡记录"));
+        }
         Ok(plan(args, vec![], campus_fields(scope)?.1))
     }
 
@@ -96,6 +98,9 @@ impl ToolHandler for Read {
                 return batch(call, scopes).await;
             }
             let scope = args["scope"].as_str().ok_or_else(invalid)?;
+            if scope == "exercise_records" {
+                return records(call).await;
+            }
             let data = fetch(call, scope).await?;
             let (key, _, fields) = campus_fields(scope)?;
             let value = &data[key];
@@ -122,6 +127,46 @@ impl ToolHandler for Read {
             Ok(result)
         })
     }
+}
+async fn records(call: &Invocation<'_>) -> Result<ToolProjection, ToolError> {
+    use ubaa_tools::backend::{CampusFacts, CampusInfoRequest, CampusInfoScope};
+    let args: CampusFilter = parse(&call.arguments)?;
+    let number = args.page.map_or(1, NonZeroU32::get);
+    let size = args.limit.map_or(20, NonZeroU32::get);
+    let request = CampusInfoRequest {
+        scope: CampusInfoScope::ExerciseRecords,
+        query: None,
+        term: None,
+        pagination: Some((
+            i32::try_from(number).map_err(|_| invalid())?,
+            i32::try_from(size).map_err(|_| invalid())?,
+        )),
+    };
+    let CampusFacts::Info(page) = call.context.campus_facts(ReadQuery::Info(request)).await? else {
+        return Err(ToolError::unavailable());
+    };
+    let records = page.exercise_records.ok_or_else(ToolError::unavailable)?;
+    let items: Vec<_> = records
+        .content
+        .iter()
+        .map(|row| {
+            json!({
+                "item":row.item_name.as_deref().map(super::detail::external),
+                "place":row.place.as_deref().map(super::detail::external),
+                "start_time":row.start_time,"end_time":row.end_time,
+                "share_to_square":row.is_open,"state":row.state
+            })
+        })
+        .collect();
+    let mut output = ToolOutput::ok(
+        json!({"items":items,"page":number,"limit":size,"total_count":records.total}),
+    );
+    let mut info = super::coverage(items.is_empty(), vec![], false, records.has_more);
+    if records.has_more {
+        info.next_page = NonZeroU32::new(number + 1);
+    }
+    output.coverage = Some(info);
+    ToolProjection::new(output)
 }
 async fn fetch(call: &Invocation<'_>, scope: &str) -> Result<Value, ToolError> {
     let args = &call.arguments;

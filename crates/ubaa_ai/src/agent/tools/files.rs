@@ -112,13 +112,48 @@ fn warning(action: &str) -> &'static str {
         _ => "",
     }
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct ShareOptions {
-    title: String,
-    expires_at: String,
-    limited_times: i64,
-    permissions: Vec<ubaa_core::facade::BhpanPermission>,
+    title: Option<String>,
+    expires_at: Option<String>,
+    limited_times: Option<i64>,
+    permissions: Option<Vec<ubaa_core::facade::BhpanPermission>>,
+}
+impl ShareOptions {
+    fn complete(&self) -> bool {
+        self.title.is_some()
+            && self.expires_at.is_some()
+            && self.limited_times.is_some()
+            && self.permissions.is_some()
+    }
+    fn settings(self, name: Option<&str>, update: bool) -> ubaa_core::facade::BhpanShareSettings {
+        use ubaa_core::facade::{BhpanPermission, BhpanShareSettings, SecretValue};
+        BhpanShareSettings {
+            title: self.title.unwrap_or_else(|| {
+                name.filter(|value| !value.trim().is_empty())
+                    .unwrap_or("文件分享")
+                    .into()
+            }),
+            expires_at: self.expires_at.unwrap_or_else(|| {
+                (chrono::Utc::now() + chrono::Duration::days(7))
+                    .with_timezone(&chrono_tz::Asia::Shanghai)
+                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
+            }),
+            limited_times: self
+                .limited_times
+                .unwrap_or(BhpanShareSettings::UNLIMITED_TIMES),
+            permissions: self.permissions.unwrap_or_else(|| {
+                vec![
+                    BhpanPermission::Display,
+                    BhpanPermission::Preview,
+                    BhpanPermission::Download,
+                ]
+            }),
+            password: SecretValue::new(""),
+            keep_password: update,
+        }
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -159,15 +194,16 @@ impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "manage_files".try_into().unwrap(),
-            "按文件引用办理。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建，指定子目录须传文件夹引用；改名用 name；create_share 和 update_share 须提供 share，新建不设提取码，更新保留原提取码。上传、下载、打印提交和作业提交请引导用户前往对应业务页。不得提供路径或提取码。",
-            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"share":{"type":"object","additionalProperties":false,"required":["title","expires_at","limited_times","permissions"],"properties":{"title":{"type":"string"},"expires_at":{"type":"string","format":"date-time"},"limited_times":{"type":"integer","description":"正整数或 -1（不限）"},"permissions":{"type":"array","items":{"enum":["display","preview","download","create","modify"]}}}},"target_ref":{"type":"string"},"destination_ref":{"type":"string"},"name":{"type":"string"}}}),
+            "按文件引用办理。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建，指定子目录须传文件夹引用；改名用 name；create_share 可省略 share 或部分字段，默认以文件名创建 7 天有效、不限次数、可预览和下载、无需提取码的公开链接。update_share 须提供完整 share，保留原提取码。上传、下载、打印提交和作业提交请引导用户前往对应业务页。不得提供路径或提取码。",
+            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"share":{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"expires_at":{"type":"string","format":"date-time"},"limited_times":{"type":"integer","description":"正整数或 -1（不限）"},"permissions":{"type":"array","items":{"enum":["display","preview","download","create","modify"]}}}},"target_ref":{"type":"string"},"destination_ref":{"type":"string"},"name":{"type":"string"}}}),
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let input: FilesCommand = parse(&args)?;
         let action = input.action.as_str();
         if !ACTIONS.contains(&action)
-            || input.share.is_some() != matches!(action, "create_share" | "update_share")
+            || input.share.is_some() && !matches!(action, "create_share" | "update_share")
+            || action == "update_share" && !input.share.as_ref().is_some_and(ShareOptions::complete)
             || !matches!(action, "upload" | "create_folder")
                 && input.target_ref.is_some()
                     == matches!(
@@ -235,16 +271,21 @@ impl ToolHandler for Write {
             let scope = &target["scope"];
             let request = json!({"domain":"files","scope":scope,"action":input.action,"target":target["target"],"destination":destination.map(|item|&item["target"]),"name":input.name});
             let mut change: Box<ubaa_tools::backend::FileChange> = parse(&request)?;
-            if let Some(options) = input.share {
-                change.settings = Some(ubaa_core::facade::BhpanShareSettings {
-                    title: options.title,
-                    expires_at: options.expires_at,
-                    limited_times: options.limited_times,
-                    permissions: options.permissions,
-                    password: ubaa_core::facade::SecretValue::new(""),
-                    keep_password: input.action == "update_share",
-                });
+            if matches!(input.action.as_str(), "create_share" | "update_share") {
+                change.settings = Some(input.share.unwrap_or_default().settings(
+                    change.target.as_ref().map(|file| file.name.as_str()),
+                    input.action == "update_share",
+                ));
             }
+            let settings = change.settings.as_ref().map(|settings| {
+                json!([
+                    settings.title,
+                    settings.expires_at,
+                    settings.limited_times,
+                    settings.permissions,
+                    settings.keep_password
+                ])
+            });
             let mut prepared = call
                 .context
                 .prepare_campus(ubaa_tools::backend::CampusWrite::Files(change))
@@ -257,7 +298,7 @@ impl ToolHandler for Write {
                 input.action,
                 input.name,
                 request["destination"]["id"],
-                call.arguments["share"]
+                settings
             ])
             .to_string();
             prepared

@@ -95,6 +95,7 @@ fn read(query: ReadQuery) -> CampusFacts {
         ReadQuery::Timeline(_) => CampusFacts::Timeline(Timeline::default()),
         ReadQuery::JudgeDetail { .. }
         | ReadQuery::BoyaDetail(_)
+        | ReadQuery::Appeals(_)
         | ReadQuery::Recording(_)
         | ReadQuery::Assignments
         | ReadQuery::AssignmentDetail { .. }

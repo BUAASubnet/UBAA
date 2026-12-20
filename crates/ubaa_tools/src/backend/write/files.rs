@@ -185,18 +185,7 @@ impl CampusClient {
             CreateShare | UpdateShare => {
                 let settings = change.settings.as_ref().ok_or(ReadError::Stale)?;
                 ubaa_core::facade::UbaaClient::validate_bhpan_share_settings(settings)?;
-                let policy = if change.action == CreateShare {
-                    "创建分享，持有链接者无需提取码即可访问"
-                } else {
-                    "更新分享，保留原提取码设置"
-                };
-                format!(
-                    "{policy}。标题「{}」，到期时间 {}，访问次数 {}，权限 {:?}",
-                    settings.title,
-                    settings.expires_at,
-                    settings.limited_times,
-                    settings.permissions
-                )
+                share_consequence(change.action, settings)
             }
             DeleteScan if file.view == FilesView::Scans => "永久删除扫描件".into(),
             PrintCancel if file.view == FilesView::Documents => "取消云打印任务".into(),
@@ -270,4 +259,28 @@ impl CampusClient {
         }
         CampusOutcome::Applied { id, date: None }
     }
+}
+
+fn share_consequence(action: FileAction, settings: &BhpanShareSettings) -> String {
+    let policy = if action == CreateShare {
+        "创建分享，持有链接者无需提取码即可访问"
+    } else {
+        "更新分享，保留原提取码设置"
+    };
+    format!(
+        "{policy}。标题「{}」，到期时间 {}，访问次数 {}，权限 {:?}",
+        settings.title, settings.expires_at, settings.limited_times, settings.permissions
+    )
+}
+#[test]
+fn 无提取码分享必须提示访问范围() {
+    let settings = BhpanShareSettings {
+        title: "讲义".into(),
+        expires_at: "2026-12-27T18:00:00+08:00".into(),
+        password: ubaa_core::facade::SecretValue::new(""),
+        keep_password: false,
+        limited_times: -1,
+        permissions: vec![ubaa_core::facade::BhpanPermission::Display],
+    };
+    assert!(share_consequence(CreateShare, &settings).contains("持有链接者无需提取码即可访问"));
 }

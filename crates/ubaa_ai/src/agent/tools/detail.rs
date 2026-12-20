@@ -24,7 +24,7 @@ impl ToolHandler for DetailRegistry {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "get_item_detail".try_into().unwrap(),
-            "读取预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、课程资料或文件正文，长正文按 next_offset 续读。",
+            "读取 iHome 诉求与部门回复、平台公告、预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、课程资料或文件正文，长正文按 next_offset 续读。",
             json!({"type":"object","additionalProperties":false,"required":["target_ref"],"properties":{"target_ref":{"type":"string"},"offset":{"type":"integer","minimum":0}}}),
         )
     }

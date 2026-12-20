@@ -16,7 +16,11 @@ impl CampusWriteBackend for Reads {
                 }
                 CampusWrite::Renew(loan) => loan.title.clone(),
                 CampusWrite::Booking(change) => change.space.title.clone(),
-                CampusWrite::Scan(_) | CampusWrite::Exercise(_) | CampusWrite::Files(_) => panic!(),
+                CampusWrite::Scan(_)
+                | CampusWrite::Exercise(_)
+                | CampusWrite::ExerciseAuto(_)
+                | CampusWrite::Appeal(_)
+                | CampusWrite::Files(_) => panic!(),
                 CampusWrite::Academic(action, target) => {
                     assert!(matches!(action, AcademicAction::BoyaSignout));
                     target.title.clone()
@@ -259,6 +263,7 @@ impl CampusReadBackend for Reads {
                 | ReadQuery::JudgeDetail { .. }
                 | ReadQuery::BoyaDetail(_)
                 | ReadQuery::Recording(_)
+                | ReadQuery::Appeals(_)
                 | ReadQuery::Files(_)
                 | ReadQuery::FileDetail(_)
                 | ReadQuery::Booking(_) => panic!(),

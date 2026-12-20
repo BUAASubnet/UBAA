@@ -1,4 +1,5 @@
 use crate::{AiError, Assistant, turn_guard::TurnGuard};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use rig_agent::{AgentBuilder, agent::MultiTurnStreamItem};
 use rig_core::message::{DocumentSourceKind, Image, ImageMediaType, UserContent};
@@ -15,14 +16,38 @@ impl Assistant {
     /// # Errors
     /// 账号过期、图像格式不符、服务拒绝图像或没有返回可解析的识别结果。
     pub async fn recognize_slide(&self, png: String) -> Result<String, AiError> {
-        let account = self.account.clone().ok_or(AiError::Cancelled)?;
+        self.account.as_ref().ok_or(AiError::Cancelled)?;
         self.check_account()?;
         if !png.starts_with("iVBORw0KGgo") || png.len() > 16 * 1024 * 1024 {
             return Err(AiError::Configuration);
         }
+        self.recognize_image(png, ImageMediaType::PNG).await
+    }
+    pub(crate) async fn recognize_slide_bytes(
+        &self,
+        bytes: &[u8],
+        mime: &str,
+    ) -> Result<String, AiError> {
+        let media = match mime {
+            "image/png" => ImageMediaType::PNG,
+            "image/jpeg" => ImageMediaType::JPEG,
+            _ => return Err(AiError::Configuration),
+        };
+        if bytes.len() > 12 * 1024 * 1024 {
+            return Err(AiError::Configuration);
+        }
+        self.recognize_image(STANDARD.encode(bytes), media).await
+    }
+    async fn recognize_image(
+        &self,
+        data: String,
+        media: ImageMediaType,
+    ) -> Result<String, AiError> {
+        let account = self.account.clone().ok_or(AiError::Cancelled)?;
+        self.check_account()?;
         let image = Image {
-            data: DocumentSourceKind::base64(png),
-            media_type: Some(ImageMediaType::PNG),
+            data: DocumentSourceKind::base64(data),
+            media_type: Some(media),
             ..Image::default()
         };
         let agent = AgentBuilder::new(self.provider.chat(&self.model))
@@ -40,8 +65,7 @@ impl Assistant {
             self.check_account()?;
             let event = event.map_err(|e| crate::provider::ProviderIssue::from_prompt(&e))?;
             if let MultiTurnStreamItem::FinalResponse(response) = event {
-                let value: Readback = serde_json::from_str(&response.output())
-                    .map_err(|_| AiError::InvalidResponse)?;
+                let value = readback(&response.output())?;
                 if value.text.chars().count() > 16000 {
                     return Err(AiError::InvalidResponse);
                 }
@@ -50,4 +74,13 @@ impl Assistant {
         }
         Err(AiError::InvalidResponse)
     }
+}
+fn readback(raw: &str) -> Result<Readback, AiError> {
+    let raw = raw.trim();
+    let json = raw
+        .strip_prefix("```json")
+        .or_else(|| raw.strip_prefix("```"))
+        .and_then(|text| text.strip_suffix("```"))
+        .unwrap_or(raw);
+    serde_json::from_str(json.trim()).map_err(|_| AiError::InvalidResponse)
 }

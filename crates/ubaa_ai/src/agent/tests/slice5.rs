@@ -2,7 +2,12 @@ use super::*;
 use crate::agent::tools::register_tools;
 
 use super::catalog::catalog;
-async fn invoke(registry: &ToolRegistry, turn: &AgentTurn, name: &str, arguments: Value) -> Value {
+pub(super) async fn invoke(
+    registry: &ToolRegistry,
+    turn: &AgentTurn,
+    name: &str,
+    arguments: Value,
+) -> Value {
     json!(
         registry
             .batch(
@@ -475,7 +480,7 @@ async fn host_actions_are_confirmed_and_app_is_optional() {
             "run_academic_action",
             json!({"action":"boya_signout","target_ref":rows["data"]["items"][0]["ref"]}),
         ),
-        ("submit_exercise_checkin", json!({})),
+        ("submit_exercise_checkin", json!({"manual_form":true})),
     ] {
         let result = invoke(&tools, &turn, name, args).await;
         assert_eq!(result["status"], "ok", "{result}");
@@ -513,7 +518,7 @@ async fn exercise_receipt_stays_local() {
         host(need, &Mutex::default())
     });
     let tool = "submit_exercise_checkin";
-    let result = invoke(&tools, &turn, tool, json!({})).await;
+    let result = invoke(&tools, &turn, tool, json!({"manual_form":true})).await;
     let item = &result["data"]["items"][0];
     assert_eq!(item["state"], "uncertain");
     assert!(!result.to_string().contains("912345"));

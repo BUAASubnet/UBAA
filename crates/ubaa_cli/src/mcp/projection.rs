@@ -50,6 +50,9 @@ pub(super) fn output(
             serde_json::to_value(page).map_err(|_| unavailable())
         }
         CampusFacts::Info(mut page) => {
+            if page.exercise_records.is_some() {
+                return Err(unavailable());
+            }
             page.fitness_metrics = None;
             if let Some(status) = &mut page.app_status {
                 status.local_sessions = None;
@@ -60,7 +63,7 @@ pub(super) fn output(
         CampusFacts::Files(_) | CampusFacts::Detail(_) => {
             serde_json::to_value(facts).map_err(|_| unavailable())
         }
-        CampusFacts::Timeline(_) => Err(unavailable()),
+        CampusFacts::Timeline(_) | CampusFacts::Appeals(_) => Err(unavailable()),
     }
 }
 
@@ -81,6 +84,7 @@ fn recording(data: RecordingFacts, keyword: Option<&str>, owner: &str) -> Result
         RecordingFacts::Summary(_, summary) => {
             json!({"summary":summary.summary,"keywords":summary.keywords})
         }
+        RecordingFacts::Overview(..) | RecordingFacts::Slides(..) => return Err(unavailable()),
         RecordingFacts::Transcript(_, transcript) => {
             let term = keyword.ok_or_else(invalid)?;
             let hits: Vec<_> = transcript
@@ -176,6 +180,29 @@ fn private(text: &str, owner: &str) -> bool {
 mod tests {
     use super::*;
     use ubaa_core::facade::{Transcript, TranscriptSegment};
+    #[test]
+    fn 助手专用数据不进入只读合同() {
+        use ubaa_tools::backend::{AppealFacts, CampusInfoPage, CampusInfoRequest};
+        assert!(
+            serde_json::from_value::<CampusInfoRequest>(json!({"scope":"exercise_records"}))
+                .is_err()
+        );
+        for facts in [
+            CampusFacts::Appeals(AppealFacts::Notices(vec![])),
+            CampusFacts::Recording(RecordingFacts::Slides(String::new(), 0, vec![])),
+            CampusFacts::Recording(RecordingFacts::Overview(
+                String::new(),
+                Some(ubaa_core::facade::ClassSummary::default()),
+                None,
+            )),
+            CampusFacts::Info(Box::new(CampusInfoPage {
+                exercise_records: Some(ubaa_core::facade::YgdkRecordsPage::default()),
+                ..Default::default()
+            })),
+        ] {
+            assert!(output(facts, &McpScope::default(), None, "本人").is_err());
+        }
+    }
 
     #[test]
     fn 录播目录只返回回放和原有字段() {

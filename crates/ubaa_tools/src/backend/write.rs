@@ -4,10 +4,12 @@ pub use academic::AcademicAction;
 mod booking;
 mod files;
 mod forms;
+mod ihome;
+pub use ihome::AppealChange;
 mod renewal;
 pub use booking::{BookingChange, BookingInput};
 pub use files::{FileAction, FileChange};
-pub use forms::{ExerciseInput, ScanInput};
+pub use forms::{ExerciseAutoInput, ExerciseInput, ScanInput};
 
 use super::{CoreCampusBackend, Loan, ReadError, ReadResult};
 pub use agenda::{AgendaAction, AgendaBatch, AgendaChange, AgendaScope};
@@ -15,10 +17,12 @@ use std::{future::Future, pin::Pin};
 
 #[derive(Clone)]
 pub enum CampusWrite {
+    Appeal(AppealChange),
     Agenda(AgendaChange),
     Renew(Loan),
     Booking(Box<BookingChange>),
     Exercise(std::sync::Arc<ExerciseInput>),
+    ExerciseAuto(ExerciseAutoInput),
     Scan(std::sync::Arc<ScanInput>),
     Files(Box<FileChange>),
     Academic(AcademicAction, super::AcademicTarget),
@@ -92,10 +96,12 @@ impl CampusWriteBackend for CoreCampusBackend {
         Box::pin(async move {
             let client = self.0.borrow(account, generation)?;
             let prepared = match command {
+                CampusWrite::Appeal(change) => client.prepare_appeal(change).await?,
                 CampusWrite::Agenda(change) => client.prepare_agenda(change).await?,
                 CampusWrite::Renew(loan) => client.prepare_renewal(loan).await?,
                 CampusWrite::Booking(change) => client.prepare_booking(change).await?,
                 CampusWrite::Exercise(input) => client.prepare_exercise(input).await?,
+                CampusWrite::ExerciseAuto(input) => client.prepare_auto_exercise(input).await?,
                 CampusWrite::Scan(input) => client.prepare_scan(input).await?,
                 CampusWrite::Files(change) => client.prepare_file(change).await?,
                 CampusWrite::Academic(action, target) => {
@@ -133,12 +139,14 @@ impl CampusWriteBackend for CoreCampusBackend {
                 return CampusOutcome::Rejected;
             };
             match current.command {
+                CampusWrite::Appeal(change) => client.commit_appeal(change).await,
                 CampusWrite::Agenda(change) => client
                     .commit_agenda(change, current.baseline.as_deref())
                     .unwrap_or(CampusOutcome::Rejected),
                 CampusWrite::Renew(loan) => client.commit_renewal(&loan).await,
                 CampusWrite::Booking(change) => client.commit_booking(*change).await,
                 CampusWrite::Exercise(input) => client.commit_exercise(&input).await,
+                CampusWrite::ExerciseAuto(_) => CampusOutcome::Rejected,
                 CampusWrite::Scan(input) => client.commit_scan(&input).await,
                 CampusWrite::Files(change) => client.commit_file(*change).await,
                 CampusWrite::Academic(action, target) => {

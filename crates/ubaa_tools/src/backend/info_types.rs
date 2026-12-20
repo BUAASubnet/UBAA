@@ -7,6 +7,8 @@ pub enum CampusInfoScope {
     Network,
     UnreadMailCount,
     ExerciseProgress,
+    #[serde(skip)]
+    ExerciseRecords,
     CampusGuide,
     AppStatus,
     Finance,
@@ -15,6 +17,8 @@ pub enum CampusInfoScope {
 #[derive(schemars::JsonSchema, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CampusInfoRequest {
+    #[serde(skip)]
+    pub pagination: Option<(i32, i32)>,
     pub query: Option<String>,
     pub scope: CampusInfoScope,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -101,6 +105,8 @@ pub struct FitnessMetrics {
 }
 #[derive(Serialize, Default)]
 pub struct CampusInfoPage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exercise_records: Option<ubaa_core::facade::YgdkRecordsPage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fitness_metrics: Option<FitnessMetrics>,
     #[serde(skip_serializing_if = "Option::is_none")]

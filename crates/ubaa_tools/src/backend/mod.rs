@@ -1,5 +1,5 @@
 mod recording;
-pub use recording::{RecordingFacts, RecordingQuery};
+pub use recording::{RecordingFacts, RecordingQuery, SlideContent, SlidePage};
 mod academic;
 mod write;
 pub use write::*;
@@ -10,7 +10,9 @@ mod file_types;
 mod files;
 mod grades;
 mod guide;
+mod ihome;
 mod info;
+pub use ihome::{AppealFacts, AppealQuery};
 mod info_types;
 mod space_types;
 mod spaces;
@@ -74,6 +76,7 @@ pub trait CampusClientSource: Send + Sync {
     fn borrow(&self, account: &str, generation: u64) -> ReadResult<CampusClient>;
 }
 pub enum ReadQuery {
+    Appeals(AppealQuery),
     Recording(RecordingQuery),
     Timeline(TimelineQuery),
     Assignments,
@@ -98,6 +101,8 @@ pub enum ReadQuery {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum CampusFacts {
+    #[serde(skip)]
+    Appeals(AppealFacts),
     #[serde(skip)]
     Recording(RecordingFacts),
     Timeline(Timeline),
@@ -203,6 +208,7 @@ impl CampusClient {
             return Err(ReadError::Unavailable);
         }
         Ok(match query {
+            ReadQuery::Appeals(query) => CampusFacts::Appeals(self.appeals(query).await?),
             ReadQuery::Recording(query) => CampusFacts::Recording(self.recording(query).await?),
             ReadQuery::Timeline(query) => CampusFacts::Timeline(self.timeline(query).await?),
             ReadQuery::Assignments => CampusFacts::Timeline(self.assignments().await?),

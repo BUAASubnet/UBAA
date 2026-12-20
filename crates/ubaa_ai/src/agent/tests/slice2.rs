@@ -116,6 +116,7 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool) -> AgentTur
             ReadQuery::AssignmentDetail { .. }
             | ReadQuery::JudgeDetail { .. }
             | ReadQuery::BoyaDetail(_)
+            | ReadQuery::Appeals(_)
             | ReadQuery::Recording(_)
             | ReadQuery::Academic(_)
             | ReadQuery::Info(_)

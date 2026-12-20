@@ -60,6 +60,7 @@ impl CampusClient {
                 CampusInfoScope::Profile
                 | CampusInfoScope::Network
                 | CampusInfoScope::ExerciseProgress
+                | CampusInfoScope::ExerciseRecords
                 | CampusInfoScope::CampusGuide
                 | CampusInfoScope::AppStatus
                 | CampusInfoScope::Finance
@@ -105,6 +106,14 @@ impl CampusClient {
             CampusInfoScope::Network => self.network(&mut page).await?,
 
             CampusInfoScope::ExerciseProgress => self.exercise_progress(&mut page).await?,
+            CampusInfoScope::ExerciseRecords => {
+                let (number, size) = request.pagination.unwrap_or((1, 20));
+                let mut records = self.client.ygdk_records(number, size, None).await?.data;
+                for row in &mut records.content {
+                    row.images.clear();
+                }
+                page.exercise_records = Some(records);
+            }
 
             CampusInfoScope::Finance => self.finance(&mut page).await?,
 

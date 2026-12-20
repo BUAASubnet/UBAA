@@ -119,6 +119,7 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
         ReadQuery::JudgeDetail { .. }
         | ReadQuery::BoyaDetail(_)
         | ReadQuery::Timeline(_)
+        | ReadQuery::Appeals(_)
         | ReadQuery::Recording(_)
         | ReadQuery::Assignments
         | ReadQuery::AssignmentDetail { .. }

@@ -301,7 +301,7 @@ impl TurnContext {
         Ok(state)
     }
 
-    pub(super) fn assistant(&self) -> &Assistant {
+    pub(crate) fn assistant(&self) -> &Assistant {
         &self.session.assistant
     }
 

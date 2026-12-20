@@ -28,10 +28,31 @@ impl<Handler: Fn(Value) -> bool + Send + Sync> CampusWriteBackend for Writes<Han
     ) -> WriteFuture<'call, ReadResult<PreparedWrite>> {
         assert_eq!((account, generation), ("甲", 1));
         Box::pin(async move {
+            let mut command = command;
+            let mut consequence = "提交后不可撤回".to_owned();
+            if let CampusWrite::ExerciseAuto(options) = &command {
+                let share = options.share_to_square.unwrap_or(false);
+                consequence = if share {
+                    "公开分享到广场"
+                } else {
+                    "不分享到广场"
+                }
+                .into();
+                command = CampusWrite::Exercise(Arc::new(ubaa_tools::backend::ExerciseInput {
+                    route: ubaa_core::facade::ConnectionMode::Direct,
+                    request: ubaa_core::facade::YgdkClockinSubmitRequest {
+                        share_to_square: share,
+                        ..Default::default()
+                    },
+                }));
+            }
+            if let CampusWrite::Appeal(change) = &mut command {
+                change.route = Some(ubaa_core::facade::ConnectionMode::Direct);
+            }
             Ok(PreparedWrite {
                 command,
                 target: "本机".into(),
-                consequence: "提交后不可撤回".into(),
+                consequence,
                 conflicts: vec!["冲突".into()],
                 baseline: None,
             })
@@ -55,8 +76,16 @@ impl<Handler: Fn(Value) -> bool + Send + Sync> CampusWriteBackend for Writes<Han
                 }
                 CampusWrite::Booking(change) => (json!(change.space), None),
                 CampusWrite::Scan(_) => (json!("scan"), None),
+                CampusWrite::Appeal(change) => (json!([change.reaction, change.enabled]), None),
+                CampusWrite::ExerciseAuto(_) => panic!(),
                 CampusWrite::Exercise(_) => (json!("exercise"), None),
-                CampusWrite::Files(change) => (json!(change), None),
+                CampusWrite::Files(change) => {
+                    let mut value = json!(change);
+                    if let Some(settings) = change.settings {
+                        value["settings"] = json!({"title":settings.title,"limited_times":settings.limited_times,"permissions":settings.permissions,"expires_at":settings.expires_at});
+                    }
+                    (value, None)
+                }
                 CampusWrite::Agenda(row) => (json!(row), None),
                 CampusWrite::Renew(loan) => {
                     (json!({"loan":loan}), Some("2027-01-20".parse().unwrap()))

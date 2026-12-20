@@ -8,6 +8,7 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
+base64.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
 futures-util.workspace = true
@@ -15,6 +16,7 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ubaa-core = { path = "../ubaa_core" }
+uuid.workspace = true
 
 [lints]
 workspace = true

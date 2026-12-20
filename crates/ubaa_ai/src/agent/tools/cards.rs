@@ -64,6 +64,9 @@ impl ToolProjection {
                 card["title"] = Value::from("校园卡");
                 rows.extend(structured_row(Kind::Academic, &card));
             }
+            if args["scope"] == "exercise_records" {
+                rows.extend(items.iter().filter_map(exercise_row));
+            }
             if args["scope"] == "fitness" {
                 rows.extend(
                     items
@@ -171,6 +174,17 @@ fn summary_row(item: &Value) -> Option<HistoryRow> {
             .into(),
         ),
         available: (total > 0 || free > 0).then_some(free > 0),
+        ..HistoryRow::default()
+    })
+}
+
+fn exercise_row(item: &Value) -> Option<HistoryRow> {
+    let time = |key: &str| chrono::NaiveDateTime::parse_from_str(item[key].as_str()?, "%F %R").ok();
+    Some(HistoryRow {
+        title: item["item"].as_str()?.into(),
+        subtitle: item["place"].as_str().map(str::to_owned),
+        start: time("start_time"),
+        end: time("end_time"),
         ..HistoryRow::default()
     })
 }

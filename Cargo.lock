@@ -4717,6 +4717,7 @@ dependencies = [
 name = "ubaa-tools"
 version = "2.3.0"
 dependencies = [
+ "base64",
  "chrono",
  "chrono-tz",
  "futures-util",
@@ -4724,6 +4725,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ubaa-core",
+ "uuid",
 ]
 
 [[package]]

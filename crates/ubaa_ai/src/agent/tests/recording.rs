@@ -44,11 +44,13 @@ fn read(query: ReadQuery) -> CampusFacts {
                 .collect(),
             })
         }
-        RecordingQuery::Summary { course_id, sub_id } => {
+        RecordingQuery::Slides { pages, .. } => slides(pages.is_none()),
+        RecordingQuery::Summary { course_id, sub_id }
+        | RecordingQuery::Overview { course_id, sub_id } => {
             assert_eq!((course_id.as_str(), sub_id.as_str()), ("901", "902"));
-            RecordingFacts::Summary(
+            RecordingFacts::Overview(
                 "private-guid".into(),
-                ClassSummary {
+                Some(ClassSummary {
                     summary: Some("摘要".repeat(300)),
                     keywords: vec!["导数".into()],
                     chapters: (0..11)
@@ -66,7 +68,8 @@ fn read(query: ReadQuery) -> CampusFacts {
                             start_ms: 77000,
                         })
                         .collect(),
-                },
+                }),
+                None,
             )
         }
         RecordingQuery::Transcript { course_id, sub_id } => {
@@ -89,6 +92,25 @@ fn read(query: ReadQuery) -> CampusFacts {
             )
         }
     })
+}
+
+fn slides(timeline: bool) -> RecordingFacts {
+    use ubaa_tools::backend::{SlideContent, SlidePage};
+    let rows = (1..=2)
+        .map(|page| SlidePage {
+            page,
+            seconds: 65,
+            chapter: Some("导数".into()),
+            content: if timeline {
+                SlideContent::Timeline
+            } else if page == 1 {
+                SlideContent::Skipped("课堂签到码页，已跳过")
+            } else {
+                SlideContent::Skipped("黑屏或空白页，已跳过")
+            },
+        })
+        .collect();
+    RecordingFacts::Slides("private-guid".into(), 2, rows)
 }
 
 fn recording_session() -> AgentSession {
@@ -144,6 +166,7 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
     let target = &item["ref"];
     let summary = run("read_recording", json!({"target_ref":target})).await;
     let data = json!(summary[0]);
+    assert_eq!(data["data"].get("slide_count"), Some(&Value::Null));
     assert_eq!(data["coverage"]["truncated"], false);
     assert_eq!(
         data["data"]["items"][0]["content"]["text"]
@@ -201,6 +224,46 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
     );
 }
 
+#[tokio::test]
+async fn 课件只返回时间轴和选页结果() {
+    use super::slice5::invoke;
+    let session = recording_session();
+    let turn = automatic(&session, |_| panic!());
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, Campus::Beijing);
+    let courses = invoke(&tools, &turn, "list_recordings", json!({})).await;
+    let list = invoke(
+        &tools,
+        &turn,
+        "list_recordings",
+        json!({"target_ref":courses["data"]["items"][0]["ref"]}),
+    )
+    .await;
+    let mut args = json!({"mode":"slides","target_ref":list["data"]["items"][0]["ref"]});
+    let timeline = invoke(&tools, &turn, "read_recording", args.clone()).await;
+    assert_eq!(timeline["data"]["total_pages"], 2);
+    assert_eq!(
+        timeline["data"]["items"][0],
+        json!({"page":1,"seconds":65,"chapter":{"untrusted":true,"text":"导数"}})
+    );
+    for pages in [json!([]), json!([0]), json!([1, 2, 3, 4])] {
+        args["pages"] = pages;
+        assert_eq!(
+            invoke(&tools, &turn, "read_recording", args.clone()).await["status"],
+            "error"
+        );
+    }
+    args["pages"] = json!([1, 2]);
+    let result = invoke(&tools, &turn, "read_recording", args).await;
+    assert_eq!(
+        result["data"]["items"][0]["skipped"],
+        "课堂签到码页，已跳过"
+    );
+    assert_eq!(
+        result["data"]["items"][1]["skipped"],
+        "黑屏或空白页，已跳过"
+    );
+}
 #[tokio::test]
 async fn public_reasoning_is_streamed_but_not_remembered() {
     let delta = json!({"id":"test","object":"chat.completion.chunk","created":1,"model":"demo","choices":[{"index":0,"finish_reason":"stop","delta":{"role":"assistant","reasoning_content":"推".repeat(16001),"content":"正文"}}]});

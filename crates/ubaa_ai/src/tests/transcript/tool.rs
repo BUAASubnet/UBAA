@@ -620,6 +620,33 @@ async fn vision_turn_has_only_png_data_and_never_registers_tools_or_history() {
 }
 
 #[tokio::test]
+async fn 识字支持两种图片和带围栏的结果() {
+    let (_dir, scope) = scope();
+    for mime in ["image/png", "image/jpeg"] {
+        let client = SequencedHttpClient::new([turn(
+            &json!({"role":"assistant","content":" ```json\n{\"text\":\"导数\"}\n``` "}),
+            "stop",
+        )]);
+        let mut ai = Assistant::with_http(
+            "https://example.org",
+            "demo",
+            "fixture-credential".into(),
+            client.clone(),
+        )
+        .unwrap();
+        ai.bind_account((*scope.account).clone());
+        assert_eq!(
+            ai.recognize_slide_bytes(&[1, 2, 3], mime).await.unwrap(),
+            "导数"
+        );
+        let body: Value = serde_json::from_slice(&client.requests()[0].body).unwrap();
+        assert_eq!(
+            body["messages"][1]["content"][1]["image_url"]["url"],
+            format!("data:{mime};base64,AQID")
+        );
+    }
+}
+#[tokio::test]
 async fn unsupported_vision_is_not_accepted_as_slide_text_or_retried() {
     let (dir, scope) = scope();
     let client = SequencedHttpClient::new([turn(

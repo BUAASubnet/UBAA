@@ -1,6 +1,7 @@
 mod academic;
 mod agenda;
 mod app;
+mod appeals;
 mod ask;
 mod campus;
 mod cards;
@@ -89,6 +90,7 @@ pub fn register_scoped(
     academic::register(registry, academic);
     registry.register(grades::Grades);
     campus::register(registry);
+    appeals::register(registry, &mut details);
     if academic != Academic::Graduate {
         exercise::register(registry);
     }

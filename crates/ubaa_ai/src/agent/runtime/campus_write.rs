@@ -58,6 +58,11 @@ impl TurnContext {
             return Err(ToolError::stale());
         }
         let (local, route) = match &prepared.command {
+            CampusWrite::Appeal(change) => (
+                json!({"appeal":change.id}),
+                format!("{:?}", change.route.ok_or_else(ToolError::stale)?).to_lowercase(),
+            ),
+            CampusWrite::ExerciseAuto(_) => return Err(ToolError::stale()),
             CampusWrite::Booking(change) => (
                 json!({"space":change.space,"kind":if matches!(change.input,ubaa_tools::backend::BookingInput::Cancel(_)){"cancel"}else{"reserve"}}),
                 change.space.route.clone(),
@@ -166,6 +171,8 @@ impl TurnContext {
                         receipt.end = change.space.end.try_into().ok();
                     }
                     CampusWrite::Exercise(_)
+                    | CampusWrite::Appeal(_)
+                    | CampusWrite::ExerciseAuto(_)
                     | CampusWrite::Scan(_)
                     | CampusWrite::Files(_)
                     | CampusWrite::Academic(..)
