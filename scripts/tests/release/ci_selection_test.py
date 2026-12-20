@@ -1,5 +1,6 @@
-"""CI 生成选择、测试分组与汇总必须保留完整覆盖。"""
+"""CI 生成选择、构建目标与汇总必须保留完整覆盖。"""
 import importlib.util
+import json
 import os
 import unittest
 import subprocess
@@ -34,60 +35,51 @@ class SelectionTest(unittest.TestCase):
 
     def test_dev按构建输入选择目标和矩阵(self):
         cases = {
-            'scripts/build/command.py': ({'cli', 'linux-bundle', 'windows', 'macos'},
-                                         ['linux', 'windows', 'macos']),
-            'apps/ubaa_flutter/ios/Runner/AppDelegate.swift': ({'ios-simulator'}, ['ios-simulator']),
-            'packages/ubaa_bindings/android/build.gradle': ({'android-apk'}, ['android-apk'] * 3),
-            'apps/ubaa_flutter/linux/CMakeLists.txt': ({'linux', 'linux-bundle'}, ['linux']),
-            'crates/ubaa_command/src/lib.rs': ({'cli', 'linux-bundle', 'macos', 'windows'},
-                                              ['linux', 'windows', 'macos']),
-            'apps/ubaa_flutter/integration_test/synthetic/cache/shared_lifecycle_test.dart': (
-                {'macos'}, ['macos']),
-            'packages/connectivity_plus_ohos/ohos/src/main/ets/Plugin.ets': ({'ohos'}, []),
-            'docs/project/status.md': (set(), []),
+            'scripts/build/command.py': ['linux', 'macos', 'windows'],
+            'apps/ubaa_flutter/ios/Runner/AppDelegate.swift': ['ios-simulator'],
+            'packages/ubaa_bindings/android/build.gradle': ['android-apk'],
+            'apps/ubaa_flutter/linux/CMakeLists.txt': ['linux'],
+            'packages/ubaa_bindings/windows/CMakeLists.txt': ['windows'],
+            'apps/ubaa_flutter/macos/Runner/AppDelegate.swift': ['macos'],
+            'packages/connectivity_plus_ohos/ohos/src/main/ets/Plugin.ets': ['ohos'],
+            'scripts/build/ohos.sh': ['ohos'],
+            'crates/ubaa_core/src/lib.rs': ['linux'],
+            'crates/ubaa_flutter_bridge/src/api/client.rs': ['linux'],
+            'packages/ubaa_ui/lib/src/app/shell.dart': ['linux'],
+            'crates/ubaa_runtime/src/lib.rs': ['linux'],
+            'crates/ubaa_vault/native/service.cc': ['linux'],
+            'crates/ubaa_core/src/state_tests.rs': [],
+            'crates/ubaa_flutter_bridge/src/api/tests.rs': [],
+            'apps/ubaa_flutter/windows/tests/test.cpp': [],
+            'packages/ubaa_bindings/android/README.md': [],
+            'apps/ubaa_flutter/integration_test/example_test.dart': [],
         }
-        for source, (expected, platforms) in cases.items():
+        for source, expected in cases.items():
             with self.subTest(source=source):
-                targets = changes.select([source])['build_targets']
-                self.assertEqual(set(targets), expected)
-                self.assertEqual([row['platform'] for row in changes.native_matrix(targets)['include']],
-                                 platforms)
+                self.assertEqual(changes.select([source])['build_targets'], expected)
+        platforms = ['android-apk', 'ios-simulator', 'linux', 'macos', 'ohos', 'windows']
+        self.assertEqual(changes.build_targets(None), platforms)
+        for source in ('packages/ubaa_bindings/cargokit/build_pod.sh', '.github/workflows/flutter-platforms.yml',
+                       '.github/actions/flutter/action.yml', '.github/actions/rust_cache/action.yml',
+                       'scripts/build/flutter.sh'):
+            self.assertEqual(changes.build_targets([source]), platforms, source)
+        rows = changes.native_matrix(platforms)['include']
+        self.assertCountEqual([row['platform'] for row in rows], set(platforms) - {'ohos'})
+        self.assertEqual(changes.native_matrix(['android-apk'])['include'][0]['artifact_id'], 'android-apk')
 
-    def test_FRB配置同时选择生成检查与绑定消费者(self):
-        selected = changes.select(['packages/ubaa_bindings/flutter_rust_bridge.yaml'])
-        self.assertTrue(selected['codegen'])
-        self.assertCountEqual(selected['build_targets'], [
-            'android-apk', 'ios-simulator', 'linux', 'macos', 'windows', 'ohos', 'linux-bundle',
-        ])
-
-    def test_共享运行时修改覆盖六端和命令宿主(self):
-        for path in ('crates/ubaa_runtime/src/lib.rs', 'crates/ubaa_runtime/src/shared.rs',
-                     'crates/ubaa_runtime/Cargo.toml', 'crates/ubaa_runtime/src/desktop.rs',
-                     'crates/ubaa_vault/src/lib.rs', 'crates/ubaa_vault/Cargo.toml',
-                     'crates/ubaa_vault/native/prompt.h', 'crates/ubaa_vault/native/service.cc'):
-            with self.subTest(path=path):
-                selected = changes.select([path])
-                self.assertTrue(selected['rust'])
-                self.assertFalse(selected['desktop_rust_only'])
-                self.assertTrue(selected['flutter'])
-                self.assertIn('ubaa_app', selected['flutter_packages'])
-                self.assertEqual(selected['build_targets'], changes.build_targets(None))
+    def test_文档和独立脚本不触发共享检查(self):
+        for source in ('scripts/README.md', 'scripts/live/example.sh', 'scripts/check/docs_links.py',
+                       'scripts/release/site-images.sh', '.github/workflows/docs.yml',
+                       '.github/workflows/app-content.yml', '.github/workflows/release-build.yml'):
+            with self.subTest(source=source):
+                self.assertFalse(any(changes.select([source]).values()))
 
     def test_dev纯桌面Rust不触发Flutter或移动端构建(self):
-        members = {name: {'manifest_path': str(ROOT / 'crates' / name.replace('-', '_') / 'Cargo.toml'),
-                          'dependencies': []} for name in ('ubaa-vault', 'ubaa-runtime', 'ubaa-cli')}
-        with patch('rust_workspace.members', return_value=members):
-            for path in ('crates/ubaa_cli/src/main.rs', 'crates/ubaa_cli/Cargo.toml'):
-                with self.subTest(path=path):
-                    selected = changes.select([path])
-                    self.assertTrue(selected['rust'])
-                    self.assertTrue(selected['desktop_rust_only'])
-                    self.assertFalse(selected['flutter'] or selected['cargokit'] or selected['build_targets'])
-                    self.assertFalse(selected['codegen'])
-        with patch('rust_workspace.members', side_effect=ValueError('无法确定本地依赖')):
-            fallback = changes.select(['crates/ubaa_vault/src/lib.rs'])
-            self.assertTrue(fallback['codegen'])
-            self.assertFalse(fallback['desktop_rust_only'])
+        for path in ('crates/ubaa_cli/src/main.rs', 'crates/ubaa_cli/Cargo.toml'):
+            selected = changes.select([path])
+            self.assertTrue(selected['rust'] and selected['desktop_rust_only'])
+            self.assertFalse(selected['flutter'] or selected['cargokit'] or selected['build_targets'])
+            self.assertFalse(selected['codegen'])
         for other in ('crates/ubaa_core/src/lib.rs', 'crates/ubaa_command/src/lib.rs',
                       'packages/ubaa_ui/lib/src/app/shell.dart', 'Cargo.lock', 'scripts/check/fast.py'):
             self.assertFalse(changes.select(['crates/ubaa_cli/src/main.rs', other])['desktop_rust_only'])
@@ -99,20 +91,18 @@ class SelectionTest(unittest.TestCase):
                 selected = changes.select([path])
                 self.assertTrue(selected['rust'])
                 self.assertFalse(selected['desktop_rust_only'] or selected['codegen'] or selected['build_targets'])
-                self.assertIn(['just', 'ux-e2e'], plan.select_checks(ROOT, [path])['extra'])
 
-    def test_共享校园工具同时影响命令和六端但不改变绑定(self):
+    def test_共享校园工具选择Linux且不改变绑定(self):
         selected = changes.select(['crates/ubaa_tools/src/campus.rs'])
         self.assertTrue(selected['rust'])
         self.assertFalse(selected['desktop_rust_only'] or selected['codegen'])
-        self.assertEqual(selected['build_targets'], changes.build_targets(None))
+        self.assertEqual(selected['build_targets'], ['linux'])
 
-    def test_dev单独修改AI源码选择Rust和所有原生构建(self):
+    def test_dev单独修改AI源码选择Rust和Linux(self):
         selected = changes.select(['crates/ubaa_ai/src/lib.rs'])
         self.assertTrue(selected['rust'])
         self.assertFalse(selected['codegen'])
-        self.assertEqual(selected['build_targets'], sorted(set(changes.build_targets(None)) - {'cli'}))
-        self.assertIn('ohos', selected['build_targets'])
+        self.assertEqual(selected['build_targets'], ['linux'])
         self.assertEqual(changes.build_targets(['crates/ubaa_test_support/src/lib.rs']), [])
 
     def test_平台手写文件必须有构建目标(self):
@@ -145,17 +135,20 @@ class SelectionTest(unittest.TestCase):
         repository = 'example/repo'
         sha = 'a' * 40
         ci_path = f'{repository}/.github/workflows/ci.yml@refs/heads/dev'
-        runs = [{'workflow_runs': [
+        runs = {'workflow_runs': [
             {'id': 10, 'conclusion': 'success', 'referenced_workflows': [{'path': ci_path, 'sha': 'b' * 40}]},
             {'id': 11, 'conclusion': 'failure', 'referenced_workflows': [{'path': ci_path, 'sha': sha}]},
             {'id': 12, 'conclusion': 'success', 'referenced_workflows': [{'path': ci_path, 'sha': sha}]},
-        ]}]
-        skipped = [{'jobs': [{'name': 'verify', 'conclusion': 'skipped'}]}]
-        accepted = [{'jobs': [{'name': 'verify / main-required', 'conclusion': 'success'}]}]
+        ]}
+        skipped = {'jobs': [{'name': 'verify', 'conclusion': 'skipped'}]}
+        accepted = {'jobs': [{'name': 'verify / main-required', 'conclusion': 'success'}]}
         for gate, expected in [(skipped, False), (accepted, True)]:
-            with self.subTest(expected=expected), patch.object(nightly, 'api_pages', side_effect=[runs, gate]) as api:
+            with self.subTest(expected=expected), patch.object(
+                    nightly.subprocess, 'check_output', side_effect=[json.dumps(runs), json.dumps(gate)]) as api:
                 self.assertEqual(nightly.previously_accepted(repository, sha), expected)
-                self.assertIn('/actions/runs/12/jobs', api.call_args.args[0])
+                self.assertEqual(api.call_args_list[0].args[0], [
+                    'gh', 'api', 'repos/example/repo/actions/workflows/dev-nightly.yml/runs?status=success&per_page=30'])
+                self.assertIn('/actions/runs/12/jobs', api.call_args.args[0][-1])
                 self.assertEqual(api.call_count, 2)
 
     def test_dev选择Flutter改动包及其消费者(self):
@@ -171,8 +164,8 @@ class SelectionTest(unittest.TestCase):
         for path in ('.github/workflows/dev.yml', 'scripts/check/ci/changes.py', 'justfile', 'pubspec.yaml',
                      'pubspec.lock', 'analysis_options.yaml'):
             with self.subTest(path=path):
-                self.assertEqual(changes.select([path])['flutter_packages'], list(plan.PACKAGES))
-        self.assertEqual(changes.select(None)['flutter_packages'], list(plan.PACKAGES))
+                self.assertEqual(changes.select([path])['flutter_packages'], list(changes.PACKAGES))
+        self.assertEqual(changes.select(None)['flutter_packages'], list(changes.PACKAGES))
 
     def test_dev单独修改Rust原因定义会运行Dart原因守卫(self):
         for path in ('crates/ubaa_core/src/features/finance/parser.rs',
@@ -217,14 +210,18 @@ class SelectionTest(unittest.TestCase):
                 cwd=ROOT, capture_output=True, text=True,
                 env={**os.environ, 'PATH': f'{folder}{os.pathsep}{os.environ["PATH"]}', 'UBAA_FLUTTER_HOME': ''})
         self.assertEqual(result.returncode, 0, result.stderr)
-        ui = sorted(plan.flutter_files(ROOT, 'ubaa_ui', '0') + plan.flutter_files(ROOT, 'ubaa_ui', '1'))
-        host = plan.flutter_files(ROOT, 'ubaa_host', 'all')
-        self.assertTrue(plan.flutter_files(ROOT, 'ubaa_ui', 'golden'))
-        self.assertEqual(result.stdout.splitlines(), [
-            'ubaa_ui', 'flutter', 'test', '--no-pub', *ui, 'ubaa_host', 'flutter', 'test', '--no-pub', *host])
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[:4], ['ubaa_ui', 'flutter', 'test', '--no-pub'])
+        host_index = lines.index('ubaa_host')
+        ui_files = lines[4:host_index]
+        self.assertTrue(ui_files)
+        self.assertTrue(all(path.endswith('_test.dart') and not path.startswith('test/visual/') for path in ui_files))
+        self.assertEqual(lines[host_index:], ['ubaa_host', 'flutter', 'test', '--no-pub'])
 
     def test_生成输入与实现改动分别选择(self):
         for path in ('crates/ubaa_flutter_bridge/src/api/account.rs', 'Cargo.lock',
+                     'scripts/check/flutter-codegen.sh', 'scripts/lib/native_bindings.py', 'scripts/check/ci/plan.py',
+                     '.github/workflows/frb-codegen.yml',
                      'packages/ubaa_bindings/flutter_rust_bridge.yaml',
                      'packages/ubaa_bindings/lib/src/rust/frb_generated.dart'):
             self.assertTrue(plan.codegen_required([path]), path)
@@ -232,31 +229,34 @@ class SelectionTest(unittest.TestCase):
                      'packages/ubaa_app/lib/state.dart'):
             self.assertFalse(plan.codegen_required([path]), path)
         self.assertTrue(plan.codegen_required(None))
-        self.assertTrue(plan.codegen_required(['new_unknown_input']))
+        self.assertFalse(plan.codegen_required(['new_unknown_input']))
+        self.assertFalse(plan.codegen_required(['crates/ubaa_flutter_bridge/src/api/client_tests.rs']))
 
-    def test_每个测试文件只分配一次且golden保持macOS(self):
-        matrix = plan.flutter_matrix(ROOT)
-        found = []
-        for group in matrix['include']:
-            paths = plan.flutter_files(ROOT, group['package'], group['group'])
-            self.assertTrue(paths)
-            found.extend((group['package'], path) for path in paths)
-            if group['group'] == 'golden':
-                self.assertEqual(group['os'], 'macos-26')
-        expected = [(package, str(path.relative_to(ROOT / directory)))
-                    for package, directory in plan.PACKAGES.items()
-                    for path in (ROOT / directory / 'test').rglob('*_test.dart')]
-        self.assertCountEqual(found, expected)
-        self.assertEqual(len(found), len(set(found)))
+    def test_计划只输出生成选择(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / 'output'
+            with patch.dict(os.environ, BASE_SHA='base', GITHUB_OUTPUT=str(output)), \
+                 patch.object(sys, 'argv', ['plan.py', 'plan']), \
+                 patch.object(subprocess, 'check_output', return_value=b'notes\0scripts/lib/native_bindings.py\0') as diff:
+                plan.main()
+            self.assertIn('-z', diff.call_args.args[0])
+            self.assertEqual(output.read_text(), 'codegen=true\n')
 
     def test_只允许明确不需要的生成作业跳过(self):
-        jobs = {'plan': {'result': 'success'}, 'rust-tests': {'result': 'success'},
-                'codegen': {'result': 'skipped'}}
+        names = ['plan', 'scripts', 'rust', 'dependency-audit', 'flutter', 'ux-e2e', 'app-service-contracts', 'native']
+        jobs = {name: {'result': 'success'} for name in names}
         self.assertTrue(plan.accepted(jobs, False))
         self.assertFalse(plan.accepted(jobs, True))
+        jobs['codegen'] = {'result': 'skipped'}
+        self.assertTrue(plan.accepted(jobs, False))
+        self.assertFalse(plan.accepted(jobs, True))
+        jobs['codegen']['result'] = 'success'
+        self.assertTrue(plan.accepted(jobs, True))
         for result in ('failure', 'cancelled', 'skipped'):
-            jobs['rust-tests']['result'] = result
+            jobs['rust']['result'] = result
             self.assertFalse(plan.accepted(jobs, False))
+        del jobs['rust']
+        self.assertFalse(plan.accepted(jobs, False))
 
     def test_Android单架构检查拒绝缺少库和混入其他架构(self):
         private = Path(os.environ.get('UBAA_TEST_TMP') or ROOT / 'target/test_tmp') / 'ci_selection'

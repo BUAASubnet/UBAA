@@ -53,6 +53,12 @@ fi
     linux) flutter_build linux --"$mode" ;;
     windows) flutter_build windows --"$mode" ;;
     android-apk)
+      if [[ -n "${ANDROID_ABI:-}" && -n "${ANDROID_TARGET:-}" ]]; then
+        case "$ANDROID_ABI:$ANDROID_TARGET" in
+          arm64-v8a:android-arm64|armeabi-v7a:android-arm|x86_64:android-x64) ;;
+          *) printf 'error: ANDROID_ABI (%s) 与 ANDROID_TARGET (%s) 不匹配\n' "$ANDROID_ABI" "$ANDROID_TARGET" >&2; exit 2 ;;
+        esac
+      fi
       case "${ANDROID_TARGET:-}" in
         '') flutter_build apk --"$mode" ;;
         android-arm|android-arm64|android-x64)

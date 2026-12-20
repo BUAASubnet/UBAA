@@ -21,15 +21,55 @@ export DEVECO_SDK_HOME="$hmos_sdk_home"
 export DEVECO_NODE_HOME="$node_home"
 export PATH="$deveco_hvigor_home/bin:$deveco_ohpm_home/bin:$node_home/bin:$PATH"
 
+artifact=${UBAA_OHOS_ARTIFACT:-hap}
 if [[ "$mode" != debug && "$mode" != release ]]; then
   printf 'error: 构建模式只能是 debug 或 release\n' >&2
   exit 2
 fi
+if [[ "$artifact" != hap && "$artifact" != app ]]; then
+  printf 'error: UBAA_OHOS_ARTIFACT 只能是 hap 或 app\n' >&2
+  exit 2
+fi
+if [[ "${UBAA_OHOS_NO_CODESIGN:-0}" == "1" && "$artifact" == app ]]; then
+  printf 'error: UBAA_OHOS_NO_CODESIGN=1 只允许 hap 构建\n' >&2
+  exit 2
+fi
+
+temp_files=()
+cleanup() {
+  local file
+  for file in "${temp_files[@]+"${temp_files[@]}"}"; do
+    rm -f -- "$file"
+  done
+}
+trap cleanup EXIT
+
+verify_ohos_hap() {
+  local hap_path=$1
+  local bridge_lib bridge_tmp bridge_file
+  bridge_lib=$(unzip -Z1 "$hap_path" | grep -E '^libs/arm64-v8a/libubaa_flutter_bridge\.so$' | head -n 1 || true)
+  if [[ -z "$bridge_lib" ]]; then
+    printf 'error: HAP 内缺少 Dart 实际加载的 arm64 动态库 libubaa_flutter_bridge.so\n' >&2
+    exit 1
+  fi
+  bridge_tmp=$(mktemp)
+  temp_files+=("$bridge_tmp")
+  unzip -p "$hap_path" "$bridge_lib" >"$bridge_tmp"
+  bridge_file=$(file -b "$bridge_tmp")
+  if ! grep -Eq 'ELF 64-bit.*ARM aarch64' <<<"$bridge_file"; then
+    printf 'error: HAP 内 bridge 动态库不是 arm64 ELF（%s）\n' "$bridge_file" >&2
+    exit 1
+  fi
+  rm -f -- "$bridge_tmp"
+  printf 'OHOS HAP 与 arm64 Rust 动态库门禁通过（%s）：%s\n' "$bridge_lib" "$hap_path"
+}
 
 "$repo_root/scripts/check/flutter-toolchains.sh" ohos
 (
   cd "$app_root"
-  "${flutter_command[@]}" pub get --enforce-lockfile
+  if [[ "${UBAA_OHOS_SKIP_PUB_GET:-0}" != "1" ]]; then
+    "${flutter_command[@]}" pub get --enforce-lockfile
+  fi
   "${flutter_command[@]}" analyze
   "${flutter_command[@]}" test
 )
@@ -44,10 +84,10 @@ fi
 
 (
   cd "$app_root"
-  hap_args=(--"$mode" --target-platform ohos-arm64)
+  build_args=(--"$mode" --target-platform ohos-arm64)
   for key in UBAA_APP_SERVICE_URL UBAA_DISTRIBUTION_CHANNEL; do
     if [[ -n "${!key:-}" ]]; then
-      hap_args+=("--dart-define=$key=${!key}")
+      build_args+=("--dart-define=$key=${!key}")
     fi
   done
   if [[ "${UBAA_OHOS_NO_CODESIGN:-0}" == "1" ]]; then
@@ -55,10 +95,10 @@ fi
       printf 'error: UBAA_OHOS_NO_CODESIGN=1 只允许 debug 构建\n' >&2
       exit 2
     fi
-    hap_args+=(--no-codesign)
+    build_args+=(--no-codesign)
     printf 'warning: 以无签名 debug 模式构建 OHOS HAP；该产物不可作为发布或实体设备验收证据\n' >&2
   fi
-  "${flutter_command[@]}" build hap "${hap_args[@]}"
+  "${flutter_command[@]}" build "$artifact" "${build_args[@]}"
 )
 
 # OHOS fork 会移动 buildinfo 模板；从本次配置恢复，保留本地的渲染选项。
@@ -67,23 +107,37 @@ if [[ ! -e "$repo_root/$buildinfo" ]]; then
   cp "$app_root/ohos/entry/src/main/resources/rawfile/buildinfo.json5" "$repo_root/$buildinfo"
 fi
 
-hap_root=$app_root/build/ohos/hap
-hap_path=$(find "$hap_root" -type f -name '*.hap' -print -quit)
-if [[ -z "$hap_path" ]]; then
-  printf 'error: 未生成 HAP\n' >&2
-  exit 1
+if [[ "$artifact" == app ]]; then
+  signed_apps=()
+  while IFS= read -r -d '' candidate; do
+    signed_apps+=("$candidate")
+  done < <(find "$app_root/build/ohos" -type f -name '*-signed.app' -print0)
+  if (( ${#signed_apps[@]} != 1 )); then
+    printf 'error: 未生成唯一的签名 APP（实际 %s 个）\n' "${#signed_apps[@]}" >&2
+    exit 1
+  fi
+  extracted_hap=$(mktemp)
+  temp_files+=("$extracted_hap")
+  python3 - "${signed_apps[0]}" "$extracted_hap" <<'PY'
+import shutil
+import sys
+import zipfile
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    haps = [name for name in archive.namelist() if name.endswith('.hap')]
+    if len(haps) != 1:
+        raise SystemExit(f'error: 签名 APP 中未包含唯一的 HAP（实际 {len(haps)} 个）')
+    with archive.open(haps[0]) as source, open(sys.argv[2], 'wb') as target:
+        shutil.copyfileobj(source, target)
+PY
+  verify_ohos_hap "$extracted_hap"
+else
+  haps=()
+  while IFS= read -r -d '' candidate; do
+    haps+=("$candidate")
+  done < <(find "$app_root/build/ohos/hap" -type f -name '*.hap' -print0)
+  if (( ${#haps[@]} != 1 )); then
+    printf 'error: 未生成唯一的 HAP（实际 %s 个）\n' "${#haps[@]}" >&2
+    exit 1
+  fi
+  verify_ohos_hap "${haps[0]}"
 fi
-bridge_lib=$(unzip -Z1 "$hap_path" | grep -E '^libs/arm64-v8a/libubaa_flutter_bridge\.so$' | head -n 1 || true)
-if [[ -z "$bridge_lib" ]]; then
-  printf 'error: HAP 内缺少 Dart 实际加载的 arm64 动态库 libubaa_flutter_bridge.so\n' >&2
-  exit 1
-fi
-bridge_tmp=$(mktemp)
-trap 'rm -f "$bridge_tmp"' EXIT
-unzip -p "$hap_path" "$bridge_lib" >"$bridge_tmp"
-bridge_file=$(file -b "$bridge_tmp")
-if ! grep -Eq 'ELF 64-bit.*ARM aarch64' <<<"$bridge_file"; then
-  printf 'error: HAP 内 bridge 动态库不是 arm64 ELF（%s）\n' "$bridge_file" >&2
-  exit 1
-fi
-printf 'OHOS HAP 与 arm64 Rust 动态库门禁通过（%s）：%s\n' "$bridge_lib" "$hap_path"

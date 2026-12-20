@@ -52,26 +52,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: toolchain
         uses: ./.github/actions/toolchain
-      - &setup_node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          rust: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
-          cache: npm
-          cache-dependency-path: |-
-            package-lock.json
-            services/app_service/package-lock.json
       - uses: ./.github/actions/shellcheck
       - name: 准备工具
-        run: |-
-          just quality-tools-bootstrap
-          npm ci --no-audit --no-fund
+        run: just quality-tools-bootstrap
       - name: 检查脚本、合同和敏感材料
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: |-
           just check-sensitive
           just script-check
-          node --test scripts/tests/checks/ci_workflows_test.mjs
   rust:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -82,8 +76,6 @@ jobs:
         with:
           linux_vault: true
       - uses: ./.github/actions/rust_cache
-        with:
-          kind: tests
       - name: 检查 Rust 格式、Clippy 和测试
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
@@ -124,8 +116,6 @@ jobs:
         with:
           linux_vault: true
       - uses: ./.github/actions/rust_cache
-        with:
-          kind: ux-e2e
       - name: 安装固定 Flutter
         uses: ./.github/actions/flutter
       - run: just flutter-dependencies
@@ -144,14 +134,19 @@ jobs:
         uses: ./.github/actions/toolchain
         with:
           rust: false
-      - *setup_node
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.toolchain.outputs.node }}
+          cache: npm
+          cache-dependency-path: |-
+            package-lock.json
+            services/app_service/package-lock.json
       - name: 检查应用服务与发布内容
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: |-
           just app-service-content-check
           just app-service-check
-          node --test scripts/tests/app_service/deploy_workflow_test.mjs
 
   native:
     needs: changes

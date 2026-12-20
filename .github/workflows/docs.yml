@@ -30,13 +30,13 @@ on:
       - .github/workflows/docs.yml
       - services/app_service/package.json
       - services/app_service/package-lock.json
-  workflow_dispatch: null
+  workflow_dispatch: {}
 permissions:
   contents: read
   actions: read
 concurrency:
   group: docs-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
     name: 构建并检查文档

@@ -13,17 +13,26 @@ on:
       - scripts/check/app_service/**
       - scripts/release/app_service/**
       - scripts/tests/app_service/**
-      - scripts/lib/toolchain.py
-      - scripts/lib/environment.py
       - docs/contracts/app-service*
       - package.json
       - package-lock.json
       - .github/workflows/worker.yml
-      - .github/actions/**
-      - scripts/tools/versions.env
-      - justfile
   pull_request:
     branches: [main]
+    paths:
+      - services/app_service/**
+      - scripts/server/**
+      - tools/bhpan_publish/**
+      - crates/ubaa_core/**
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/check/app_service/**
+      - scripts/release/app_service/**
+      - scripts/tests/app_service/**
+      - docs/contracts/app-service*
+      - package.json
+      - package-lock.json
+      - .github/workflows/worker.yml
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -41,8 +50,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: toolchain
         uses: ./.github/actions/toolchain
-        with:
-          rust: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
@@ -59,7 +66,7 @@ jobs:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: just app-service-check
       - name: 构建云盘发布工具
-        uses: ./.github/actions/toolchain
+        uses: ./.github/actions/rust_cache
       - run: cargo build --locked --release -p ubaa-bhpan-publish
       - name: 打包服务器应用
         run: |

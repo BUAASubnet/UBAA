@@ -50,13 +50,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - id: toolchain
-        uses: ./.github/actions/toolchain
-        with:
-          rust: false
+      - id: versions
+        uses: ./.github/actions/versions
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ steps.toolchain.outputs.node }}
+          node-version: ${{ steps.versions.outputs.node }}
           cache: npm
           cache-dependency-path: package-lock.json
       - name: 生成服务器内容

@@ -20,8 +20,6 @@ jobs:
         with:
           linux_vault: true
       - uses: ./.github/actions/rust_cache
-        with:
-          kind: codegen
       - uses: ./.github/actions/flutter
       - id: tools
         shell: bash
@@ -34,13 +32,13 @@ jobs:
       - id: frb-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/ci_tools/frb
+          path: ${{ runner.temp }}/frb
           key: frb-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.rust }}-${{ steps.tools.outputs.frb }}
       - name: 准备固定 FRB codegen
         shell: bash
         run: |
           source scripts/tools/versions.env
-          root="$GITHUB_WORKSPACE/target/ci_tools/frb"
+          root="$RUNNER_TEMP/frb"
           if [[ ! -x "$root/bin/flutter_rust_bridge_codegen" ]]; then
             cargo install --locked flutter_rust_bridge_codegen --version "=$FRB_VERSION" --root "$root"
           fi
@@ -50,5 +48,4 @@ jobs:
       - name: 检查 FRB 生成零漂移
         env:
           CARGO_INCREMENTAL: 0
-          CARGO_BUILD_JOBS: 1
         run: just flutter-codegen-check

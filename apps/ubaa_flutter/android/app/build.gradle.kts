@@ -130,7 +130,7 @@ android {
     }
 
     // 指定架构的 CI 与 Release 都只保留目标 ABI，构建号不变。
-    System.getenv("ANDROID_ABI")?.let { abi ->
+    providers.environmentVariable("ANDROID_ABI").orNull?.takeIf { it.isNotBlank() }?.let { abi ->
         require(abi in setOf("armeabi-v7a", "arm64-v8a", "x86_64")) {
             "ANDROID_ABI 不是支持的构建架构"
         }

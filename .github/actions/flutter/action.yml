@@ -5,6 +5,10 @@ inputs:
     description: 是否启用 Flutter SDK 与 Pub 依赖缓存
     required: false
     default: 'true'
+  precache:
+    description: 要预缓存的平台引擎（留空仅缓存基础 SDK 与 Dart）
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -18,16 +22,19 @@ runs:
         if [[ "$RUNNER_KIND" != self-hosted ]]; then
           printf 'PUB_CACHE=%s/pub-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
         fi
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: flutter-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: runner.environment != 'self-hosted' && inputs.use-cache == 'true'
       with:
         path: ${{ runner.temp }}/flutter
-        key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.commit }}
+        key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.commit }}-${{ inputs.precache || 'base' }}
+        restore-keys: |
+          flutter-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.commit }}-base
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: runner.environment != 'self-hosted' && inputs.use-cache == 'true'
       with:
         path: ${{ runner.temp }}/pub-cache
-        key: pub-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.commit }}-${{ hashFiles('**/pubspec.lock') }}
+        key: pub-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.commit }}-${{ hashFiles('pubspec.lock', 'packages/ubaa_bindings/cargokit/build_tool/pubspec.lock') }}
         restore-keys: pub-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.commit }}-
     - name: 核对本机固定 Flutter 与 Dart
       if: runner.environment == 'self-hosted'
@@ -37,3 +44,18 @@ runs:
       if: runner.environment != 'self-hosted'
       shell: bash
       run: bash scripts/bootstrap/flutter.sh
+    - name: 预缓存指定平台 Flutter 产物
+      if: runner.environment != 'self-hosted' && inputs.precache != '' && steps.flutter-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        PRECACHE_TARGET: ${{ inputs.precache }}
+      run: |
+        case "$PRECACHE_TARGET" in
+          android|ios|macos|linux|windows)
+            "$UBAA_FLUTTER_HOME/bin/flutter" precache "--$PRECACHE_TARGET"
+            ;;
+          *)
+            printf 'error: 不支持的 precache 目标：%s\n' "$PRECACHE_TARGET" >&2
+            exit 2
+            ;;
+        esac

@@ -1,14 +1,16 @@
 name: 缓存 Rust 依赖与编译结果
-description: 按操作系统、架构、工具链、锁文件和检查用途隔离缓存
+description: 按操作系统、架构、工具链和锁文件共享缓存
 inputs:
-  kind:
-    description: 检查用途
-    required: true
+  workspaces:
+    description: 需要额外缓存 target 的工作区路径（留空使用根工作区）
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
-        shared-key: ${{ runner.os }}-${{ runner.arch }}-${{ inputs.kind }}
+        shared-key: ${{ runner.os }}-${{ runner.arch }}
+        workspaces: ${{ inputs.workspaces || '.' }}
         cache-bin: false
         cache-on-failure: true

@@ -59,60 +59,45 @@ jobs:
       - *checkout
       - &toolchain
         uses: ./.github/actions/toolchain
-      - &flutter
-        name: 准备固定 Flutter
+      - uses: ./.github/actions/rust_cache
+      - name: 准备固定 Flutter
         uses: ./.github/actions/flutter
         with:
-          use-cache: 'false'
-      - name: 安装 Android 固定组件
-        shell: bash
-        run: |
-          sdkmanager_bin="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          source scripts/tools/versions.env
-          # 仅忽略 yes 在 sdkmanager 正常退出后的 SIGPIPE，保留 sdkmanager 的错误。
-          set +o pipefail
-          yes | "$sdkmanager_bin" --licenses >/dev/null
-          set -o pipefail
-          "$sdkmanager_bin" \
-            "platforms;android-$ANDROID_API" \
-            "build-tools;$ANDROID_BUILD_TOOLS" \
-            "ndk;$ANDROID_NDK" \
-            "cmake;$ANDROID_CMAKE"
-      - name: 准备 Gradle Wrapper
-        shell: bash
-        working-directory: apps/ubaa_flutter/android
-        run: |
-          just flutter precache --android
-          wrapper="$UBAA_FLUTTER_HOME/bin/cache/artifacts/gradle_wrapper"
-          install -m 0755 "$wrapper/gradlew" gradlew
-          install -m 0644 "$wrapper/gradle/wrapper/gradle-wrapper.jar" gradle/wrapper/gradle-wrapper.jar
-          for attempt in 1 2 3; do
-            if ./gradlew --version; then
-              exit 0
-            else
-              status=$?
-            fi
-            if [[ "$attempt" == 3 ]]; then
-              exit "$status"
-            fi
-            printf 'Gradle 发行包准备失败，5 秒后重试（%s/3）\n' "$attempt" >&2
-            sleep 5
-          done
+          precache: android
+      - name: 准备 Android 固定组件与 Gradle Wrapper
+        uses: ./.github/actions/android_setup
+        with:
+          cache-deps: 'false'
       - name: 还原 Android 签名文件
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: python3 scripts/release/platforms/materials.py android
-      - name: 构建并检查单架构 APK
+      - name: 顺序构建并检查 Android 三架构 APK
+        shell: bash
         env:
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_TARGET: ${{ matrix.target }}
-          ANDROID_ABI: ${{ matrix.abi }}
-        run: bash scripts/release/platforms/android.sh
+        run: |
+          set -euo pipefail
+          (cd apps/ubaa_flutter && just flutter pub get --enforce-lockfile)
+          pairs=(
+            'arm64-v8a:android-arm64'
+            'armeabi-v7a:android-arm'
+            'x86_64:android-x64'
+          )
+          for pair in "${pairs[@]}"; do
+            abi=${pair%%:*}
+            target=${pair#*:}
+            printf '::group::Android %s (%s)\n' "$abi" "$target"
+            rm -rf apps/ubaa_flutter/build/ubaa_bindings/jniLibs
+            UBAA_ANDROID_SKIP_PUB_GET=1 ANDROID_ABI="$abi" ANDROID_TARGET="$target" \
+              bash scripts/release/platforms/android.sh
+            printf '::endgroup::\n'
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: public-android-${{ matrix.abi }}
+          name: public-android
           path: dist/release/public/*
           if-no-files-found: error
           retention-days: 7
@@ -122,16 +107,6 @@ jobs:
         if: ${{ always() }}
         shell: bash
         run: rm -rf "${RUNNER_TEMP:?}/ubaa_release_signing" "${RUNNER_TEMP:?}/ubaa_store_api"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - abi: arm64-v8a
-            target: android-arm64
-          - abi: armeabi-v7a
-            target: android-arm
-          - abi: x86_64
-            target: android-x64
     if: ${{ !cancelled() && needs.ready.result == 'success' }}
   linux:
     needs:
@@ -144,11 +119,15 @@ jobs:
     steps:
       - *checkout
       - *toolchain
+      - uses: ./.github/actions/rust_cache
       - name: 准备 Linux 依赖
         run: >-
           sudo apt-get update --error-on=any && sudo apt-get install -y
           clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libglib2.0-dev g++ libmpv-dev libepoxy-dev
-      - *flutter
+      - name: 准备固定 Flutter
+        uses: ./.github/actions/flutter
+        with:
+          precache: linux
       - name: 构建 Linux 发布包
         shell: bash
         env:
@@ -185,7 +164,11 @@ jobs:
     steps:
       - *checkout
       - *toolchain
-      - *flutter
+      - uses: ./.github/actions/rust_cache
+      - name: 准备固定 Flutter
+        uses: ./.github/actions/flutter
+        with:
+          precache: windows
       - name: 构建 Windows 发布包
         shell: bash
         run: |-
@@ -215,7 +198,11 @@ jobs:
     steps:
       - *checkout
       - *toolchain
-      - *flutter
+      - uses: ./.github/actions/rust_cache
+      - name: 准备固定 Flutter
+        uses: ./.github/actions/flutter
+        with:
+          precache: macos
       - name: 准备 Developer ID 签名
         env:
           APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
@@ -269,7 +256,11 @@ jobs:
     steps:
       - *checkout
       - *toolchain
-      - *flutter
+      - uses: ./.github/actions/rust_cache
+      - name: 准备固定 Flutter
+        uses: ./.github/actions/flutter
+        with:
+          precache: ios
       - name: 准备 App Store 签名
         env:
           APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
@@ -317,21 +308,14 @@ jobs:
     env: *release_env
     steps:
       - *checkout
-      - *toolchain
-      - &versions
-        id: versions
-        uses: ./.github/actions/versions
-      - &setup_node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - id: toolchain
+        uses: ./.github/actions/toolchain
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ steps.versions.outputs.node }}
-      - name: 准备 HarmonyOS 托管环境
-        shell: bash
-        run: |-
-          sudo apt-get update --error-on=any && sudo apt-get install -y libgl1 libglu1-mesa libgtk-3-dev libsecret-1-dev ninja-build cmake unzip zip
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
-          bash scripts/bootstrap/ohos.sh
-      - *flutter
+          node-version: ${{ steps.toolchain.outputs.node }}
+      - uses: ./.github/actions/ohos_setup
+      - name: 准备固定 Flutter
+        uses: ./.github/actions/flutter
       - name: 准备发布许可材料
         shell: bash
         run: |-
@@ -359,6 +343,8 @@ jobs:
         run: python3 scripts/release/platforms/materials.py ohos
       - name: 构建 HarmonyOS 商店包与 HAP
         env:
+          GIT_LFS_SKIP_SMUDGE: '1'
+          UBAA_OHOS_SKIP_PUB_GET: '1'
           OHOS_STORE_PASSWORD: ${{ secrets.OHOS_STORE_PASSWORD }}
           OHOS_KEY_ALIAS: ${{ secrets.OHOS_KEY_ALIAS }}
           OHOS_KEY_PASSWORD: ${{ secrets.OHOS_KEY_PASSWORD }}
@@ -445,8 +431,13 @@ jobs:
     steps:
       - *checkout
       - *select_xcode
-      - *versions
-      - *setup_node
+      - &versions
+        id: versions
+        uses: ./.github/actions/versions
+      - &setup_node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.versions.outputs.node }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: store-ios

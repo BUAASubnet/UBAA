@@ -6,9 +6,7 @@
 """
 import argparse
 import json
-import os
 from pathlib import Path
-import re
 import sys
 
 DS = {"type": "grafana-postgresql-datasource", "uid": "ubaa-postgres"}

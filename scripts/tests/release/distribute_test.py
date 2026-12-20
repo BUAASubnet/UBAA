@@ -2,7 +2,6 @@
 from contextlib import chdir
 import hashlib
 import importlib.util
-import io
 import json
 import os
 from pathlib import Path
@@ -52,7 +51,6 @@ class DistributionTest(unittest.TestCase):
         self.uploaded = []
         self.r2 = {}
         self.calls = self.enterContext(patch.object(distribute.subprocess, 'run', side_effect=self.command))
-        self.enterContext(patch.object(distribute.urllib.request, 'urlopen', side_effect=self.download))
 
     def command(self, args, **kwargs):
         if args[:3] == ['gh', 'release', 'view']:
@@ -82,12 +80,6 @@ class DistributionTest(unittest.TestCase):
                 if '--metadata' in args else {}
             self.r2[key] = metadata
         return subprocess.CompletedProcess(args, 0)
-
-    def download(self, request, **kwargs):
-        data = (self.folder / Path(urlparse(request.full_url).path).name).read_bytes()
-        response = io.BytesIO(data)
-        response.headers = {'Content-Length': str(len(data))}
-        return response
 
     def commands(self, *prefix):
         return [call.args[0] for call in self.calls.call_args_list if call.args[0][:len(prefix)] == list(prefix)]
