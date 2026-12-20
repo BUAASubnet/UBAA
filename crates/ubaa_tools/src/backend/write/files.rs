@@ -262,25 +262,61 @@ impl CampusClient {
 }
 
 fn share_consequence(action: FileAction, settings: &BhpanShareSettings) -> String {
+    use ubaa_core::facade::BhpanPermission;
     let policy = if action == CreateShare {
         "创建分享，持有链接者无需提取码即可访问"
     } else {
         "更新分享，保留原提取码设置"
     };
+    let expires = chrono::DateTime::parse_from_rfc3339(&settings.expires_at).map_or_else(
+        |_| settings.expires_at.clone(),
+        |dt| {
+            dt.with_timezone(&chrono_tz::Asia::Shanghai)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        },
+    );
+    let times = if settings.limited_times < 0 {
+        "不限次数".to_owned()
+    } else {
+        format!("{} 次", settings.limited_times)
+    };
+    let perms = settings
+        .permissions
+        .iter()
+        .map(|perm| match perm {
+            BhpanPermission::Create => "上传/新建",
+            BhpanPermission::Modify => "修改",
+            BhpanPermission::Download => "下载",
+            BhpanPermission::Preview => "预览",
+            BhpanPermission::Display => "展示",
+        })
+        .collect::<Vec<_>>()
+        .join("、");
     format!(
-        "{policy}。标题「{}」，到期时间 {}，访问次数 {}，权限 {:?}",
-        settings.title, settings.expires_at, settings.limited_times, settings.permissions
+        "{policy}。标题「{}」，到期 {expires}，访问次数 {times}，权限 {perms}",
+        settings.title
     )
 }
 #[test]
 fn 无提取码分享必须提示访问范围() {
+    use ubaa_core::facade::BhpanPermission;
     let settings = BhpanShareSettings {
         title: "讲义".into(),
         expires_at: "2026-12-27T18:00:00+08:00".into(),
         password: ubaa_core::facade::SecretValue::new(""),
         keep_password: false,
         limited_times: -1,
-        permissions: vec![ubaa_core::facade::BhpanPermission::Display],
+        permissions: vec![
+            BhpanPermission::Display,
+            BhpanPermission::Preview,
+            BhpanPermission::Download,
+        ],
     };
-    assert!(share_consequence(CreateShare, &settings).contains("持有链接者无需提取码即可访问"));
+    let text = share_consequence(CreateShare, &settings);
+    assert!(text.contains("持有链接者无需提取码即可访问"));
+    assert!(text.contains("2026-12-27 18:00"));
+    assert!(text.contains("不限次数"));
+    assert!(text.contains("展示、预览、下载"));
+    assert!(!text.contains("Display"));
 }

@@ -636,7 +636,9 @@ async fn 识字支持两种图片和带围栏的结果() {
         .unwrap();
         ai.bind_account((*scope.account).clone());
         assert_eq!(
-            ai.recognize_slide_bytes(&[1, 2, 3], mime).await.unwrap(),
+            ai.recognize_slide_bytes(&[1, 2, 3], mime, None)
+                .await
+                .unwrap(),
             "导数"
         );
         let body: Value = serde_json::from_slice(&client.requests()[0].body).unwrap();

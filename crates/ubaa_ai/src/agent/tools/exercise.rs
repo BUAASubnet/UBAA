@@ -38,7 +38,7 @@ impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "submit_exercise_checkin".try_into().unwrap(),
-            "阳光打卡默认自动填充项目、北京时间、操场和默认图片，不分享到广场，须本人确认后提交。起止时间同时传 YYYY-MM-DD HH:MM。仅在本人明确要求自选照片时单独传 manual_form=true。",
+            "阳光打卡默认自动填充项目、北京时间、操场和默认图片，不分享到广场，须本人确认后提交。用户未指定项目、时间或地点时直接省略对应参数即可自动填充，无需追问；指定时间须同时传 YYYY-MM-DD HH:MM。仅在本人明确要求自选照片时单独传 manual_form=true。",
             json!({"type":"object","additionalProperties":false,"properties":{"item_query":{"type":"string"},"place":{"type":"string"},"start_time":{"type":"string"},"end_time":{"type":"string"},"share_to_square":{"type":"boolean","default":false},"manual_form":{"type":"boolean","default":false}}}),
         )
     }

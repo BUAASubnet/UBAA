@@ -129,11 +129,11 @@ pub(super) async fn slides(
             SlideContent::Timeline => (),
             SlideContent::Skipped(reason) => item["skipped"] = json!(reason),
             SlideContent::Image(bytes, mime) => {
-                call.context.binding()?;
+                let guard = call.context.binding()?.guard;
                 match call
                     .context
                     .assistant()
-                    .recognize_slide_bytes(&bytes, mime)
+                    .recognize_slide_bytes(&bytes, mime, guard)
                     .await
                 {
                     Ok(text) => {
