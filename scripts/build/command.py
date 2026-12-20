@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """独立命令和桌面 App 都从同一锁文件构建 Rust 控制台程序。"""
 from pathlib import Path
+import platform as host_platform
 import shutil
 import subprocess
 import sys
@@ -73,13 +74,18 @@ def compile_command(platform, mode, output, environment, *, architectures=()):
         else:
             shutil.copy2(sources[0], destination)
     else:
+        triple = environment.get('CARGO_BUILD_TARGET', '')
+        if not triple and platform in ('linux', 'windows'):
+            arch = 'aarch64' if host_platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64'
+            triple = arch + ('-pc-windows-msvc' if windows else '-unknown-linux-gnu')
+            cargo.extend(['--target', triple])
         if windows:
             with tempfile.TemporaryDirectory() as folder:
                 resource = windows_resource(Path(folder), version, build, environment)
                 run([*cargo, '--', '-C', f'link-arg={resource}'], environment)
         else:
             run(cargo, environment)
-        source = target / environment.get('CARGO_BUILD_TARGET', '') / mode / binary
+        source = target / triple / mode / binary
         if source != destination:
             shutil.copy2(source, destination)
     print(f'命令入口：{destination}')

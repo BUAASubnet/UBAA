@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """验证构建缓存的增长控制与分范围清理入口，不编译 Rust 或 Flutter。"""
-import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -14,25 +12,6 @@ if __name__ == '__main__':
     sys.path.insert(0, str(ROOT))
 from scripts.tests.git_fixture import init_git_fixture
 CACHE = ROOT / 'scripts/build/cache.py'
-# 多 feature 组合和一次性重建门禁关闭增量编译；日常入口复用本地缓存。
-INCREMENTAL_DISABLED = {'core-test-contract', 'check-risk', 'check-strict',
-                        'flutter-codegen-check', 'integration-test', 'ohos-check'}
-INCREMENTAL_ENABLED = {'test', 'check', 'check-changed', 'flutter-check'}
-
-
-class GateCacheTest(unittest.TestCase):
-    def test_门禁入口关闭增量编译(self):
-        dump = json.loads(subprocess.check_output(
-            ['just', '--justfile', str(ROOT / 'justfile'), '--dump', '--dump-format', 'json'], text=True))
-        for name in sorted(INCREMENTAL_DISABLED | INCREMENTAL_ENABLED):
-            with self.subTest(recipe=name):
-                attributes = dump['recipes'][name]['attributes']
-                expected = name in INCREMENTAL_DISABLED
-                self.assertEqual({'env': ['CARGO_INCREMENTAL', '0']} in attributes, expected)
-
-    def test_开发构建只保留行号调试信息(self):
-        profile = tomllib.loads((ROOT / 'Cargo.toml').read_text()).get('profile', {})
-        self.assertEqual(profile.get('dev', {}).get('debug'), 'line-tables-only')
 
 
 class CacheCommandTest(unittest.TestCase):

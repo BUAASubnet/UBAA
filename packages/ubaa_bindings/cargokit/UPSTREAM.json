@@ -87,6 +87,11 @@
       "commit": null,
       "path": "gradle/plugin.gradle",
       "summary": "Android 次要 API 版本只取主版本传给 Cargo 环境，SDK/NDK 跟随宿主版本清单。"
+    },
+    {
+      "commit": null,
+      "path": "build_pod.sh、cmake/cargokit.cmake",
+      "summary": "允许宿主指定 Cargo 目标目录，构建工具仍使用独立的临时目录。"
     }
   ]
 }

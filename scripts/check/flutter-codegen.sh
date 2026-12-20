@@ -39,6 +39,7 @@ paths=(crates/ubaa_flutter_bridge/src/frb_generated.rs packages/ubaa_bindings/li
 (
   ubaa_clear_git_context
   cd "$repo_root/packages/ubaa_bindings"
+  rm -rf -- "$repo_root/packages/ubaa_bindings/lib/src/rust"
   PATH="$flutter_root/bin:$PATH" "$codegen" generate --config-file flutter_rust_bridge.yaml
 )
 python3 "$repo_root/scripts/lib/native_bindings.py" "$repo_root/packages/ubaa_bindings/lib/src/rust"

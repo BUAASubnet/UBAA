@@ -8,7 +8,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT
-from rust_workspace import SHARED_RUNTIME, VAULT_NATIVE
+from rust_workspace import SHARED_RUNTIME, VAULT_NATIVE, members
 
 RUST_MANIFESTS = {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}
 DART_MANIFESTS = {'pubspec.yaml', 'pubspec.lock', 'analysis_options.yaml'}
@@ -52,9 +52,12 @@ def collect_changed_paths(root: Path, mode: str, base: str | None) -> list[str]:
     return sorted(paths)
 
 
+def rust_input(path: str) -> bool:
+    return path.endswith('.rs') or Path(path).name in RUST_MANIFESTS or path.startswith(VAULT_NATIVE)
+
+
 def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
-    rust = any(path.endswith('.rs') or Path(path).name in RUST_MANIFESTS or path.startswith(VAULT_NATIVE)
-               for path in paths)
+    rust = any(map(rust_input, paths))
     existing_dart = [
         path for path in paths
         if path.endswith('.dart')
@@ -94,16 +97,27 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
     }
 
 
+def clippy_scope(root: Path, paths: list[str]) -> list[str]:
+    if {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}.intersection(paths):
+        return ['--workspace']
+    inputs = [root / path for path in paths if rust_input(path)]
+    try:
+        workspace_members = members(root)
+    except subprocess.CalledProcessError:
+        return ['--workspace']
+    crates = [name for name, package in workspace_members.items()
+              if any(path.is_relative_to(Path(package['manifest_path']).parent) for path in inputs)]
+    return [argument for name in sorted(crates) for argument in ('-p', name)]
+
+
 def build_plan(
     root: Path,
     mode: str,
     paths: list[str],
-    base: str | None = None,
 ) -> list[tuple[str, list[str], dict[str, str]]]:
-    del base
     flags = classify_paths(root, paths)
     steps: list[tuple[str, list[str], dict[str, str]]] = [
-        ('sensitive', ['just', 'check-sensitive'], {}),
+        ('sensitive', [sys.executable, 'scripts/check/sensitive.py'], {}),
         ('diff-check', ['git', 'diff', '--check'], {}),
         ('diff-cached-check', ['git', 'diff', '--cached', '--check'], {}),
     ]
@@ -125,23 +139,24 @@ def build_plan(
             {},
         ))
     if flags['shell']:
-        steps.append(('shell-check', ['just', 'shell-check'], {}))
+        steps.append(('shell-check', ['bash', 'scripts/check/shell.sh', 'lenient'], {}))
     if flags['docs']:
-        steps.append(('docs-link-check', ['just', 'docs-link-check'], {}))
+        steps.append(('docs-link-check', [sys.executable, 'scripts/check/docs_links.py'], {}))
     if flags['bridge_api'] or flags['cli_api']:
-        steps.append(('contract-version-check', ['just', 'contract-version-check'], {}))
+        steps.append(('contract-version-check', ['bash', 'scripts/check/contract-versions.sh'], {}))
 
     if mode == 'push':
-        if flags['rust']:
+        if flags['rust'] and (scope := clippy_scope(root, paths)):
+            feature_flags = ['--all-features'] if scope[0] == '-p' else []
             steps.append((
                 'rust-clippy',
                 [
                     'cargo',
                     'clippy',
                     '--locked',
-                    '--workspace',
+                    *scope,
                     '--all-targets',
-                    '--all-features',
+                    *feature_flags,
                     '--keep-going',
                     '--',
                     '-D',

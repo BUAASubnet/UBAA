@@ -228,9 +228,6 @@ def main():
             if key not in os.environ:
                 print(f'export {key}={shlex.quote(value)}')
         return
-    if command == 'recipe-shell':
-        hand_off(bash_command('-euo', 'pipefail', '-c', *arguments, environment=environment), environment)
-        return
     if command not in {'dart', 'flutter', 'flutter-ohos'}:
         raise ValueError('未知工具链子命令')
     variable = 'UBAA_OHOS_FLUTTER_HOME' if command == 'flutter-ohos' else 'UBAA_FLUTTER_HOME'

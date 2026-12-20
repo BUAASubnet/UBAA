@@ -11,7 +11,7 @@ if [[ ! -f "$lock_file" ]]; then
   exit 2
 fi
 
-if [[ -n "${CI+x}" || ! -d "$node_modules" || ! -f "$marker" || "$lock_file" -nt "$marker" ]]; then
+if [[ ! -d "$node_modules" || ! -f "$marker" || "$lock_file" -nt "$marker" ]]; then
   npm --prefix "$package_dir" ci --no-audit --no-fund
   mkdir -p "$node_modules"
   touch "$marker"

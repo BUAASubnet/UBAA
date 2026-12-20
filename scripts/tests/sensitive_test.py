@@ -90,7 +90,7 @@ class SensitiveTest(unittest.TestCase):
 
     def test_家目录路径在工作区与暂存区均拒绝且不输出正文(self):
         for prefix in ("/" + "Users/", "/" + "home/", "C:" + "\\Users\\"):
-            for user in ("synthetic-person", "<private-evidence>", "<username>", "private"):
+            for user in ("alice", "bob", "synthetic-person", "private", "<user>suffix"):
                 marker = prefix + user + ("\\" if "\\" in prefix else "/") + "report.txt"
                 with self.subTest(prefix=prefix, user=user):
                     sample = self.root / "personal.txt"
@@ -107,6 +107,7 @@ class SensitiveTest(unittest.TestCase):
     def test_逻辑占位和业务home路径允许(self):
         (self.root / "safe.txt").write_text(
             "<private-evidence>/run/log.txt\n<repo-root>/apps\n"
+            "/Users/<username>/log.txt\n/home/<user>/log.txt\n/home/<private-evidence>/log.txt\n"
             "https://example.invalid/api/home/student/data\n../features/home/reader.dart\n")
         self.assertEqual(self.scan().returncode, 0)
 

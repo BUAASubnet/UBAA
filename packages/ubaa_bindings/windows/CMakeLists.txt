@@ -9,6 +9,13 @@ set(PROJECT_NAME "ubaa_bindings")
 project(${PROJECT_NAME} LANGUAGES CXX)
 
 include("../cargokit/cmake/cargokit.cmake")
+if(NOT DEFINED CARGOKIT_TARGET_TEMP_DIR AND NOT DEFINED ENV{CARGOKIT_TARGET_TEMP_DIR})
+  if(DEFINED ENV{CARGO_TARGET_DIR})
+    set(CARGOKIT_TARGET_TEMP_DIR "$ENV{CARGO_TARGET_DIR}")
+  else()
+    get_filename_component(CARGOKIT_TARGET_TEMP_DIR "${cargokit_cmake_root}/../../../target" ABSOLUTE)
+  endif()
+endif()
 get_filename_component(
   UBAA_RUST_CRATE_DIR
   "${CMAKE_SOURCE_DIR}/../../../crates/ubaa_flutter_bridge"

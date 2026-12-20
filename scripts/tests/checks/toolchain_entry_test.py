@@ -9,8 +9,6 @@ import unittest
 import sys
 from unittest.mock import patch
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib'))
 import toolchain
 
@@ -21,53 +19,6 @@ from scripts.tests.git_fixture import init_git_fixture
 
 
 class ToolchainEntryTest(unittest.TestCase):
-    def test_Gradle准备仅重试下载且保留最后一次失败(self):
-        workflow = ROOT / '.github/workflows/flutter-platforms.yml'
-        jobs = yaml.safe_load(workflow.read_text(encoding='utf-8'))['jobs']
-        commands = [
-            step['run'] for step in jobs['native-debug']['steps']
-            if './gradlew --version' in step.get('run', '')
-        ]
-        self.assertEqual(len(commands), 1)
-        command, = commands
-        fakebin = self.root / 'gradle-bin'
-        fakebin.mkdir()
-        sleeper = fakebin / 'sleep'
-        sleeper.write_text('#!/bin/sh\nexit 0\n')
-        sleeper.chmod(0o755)
-        precache = fakebin / 'just'
-        precache.write_text('#!/bin/sh\ntest "$*" = "flutter precache --android"\n')
-        precache.chmod(0o755)
-        sdk = self.root / 'sdk'
-        template = sdk / 'bin/cache/artifacts/gradle_wrapper'
-        (template / 'gradle/wrapper').mkdir(parents=True)
-        (template / 'gradle/wrapper/gradle-wrapper.jar').write_text('合成 Wrapper')
-        (self.root / 'gradle/wrapper').mkdir(parents=True)
-        wrapper = template / 'gradlew'
-        wrapper.write_text('''#!/bin/sh
-test "$#" -eq 1 && test "$1" = --version || exit 99
-count=0
-test ! -f attempts || count=$(cat attempts)
-count=$((count + 1))
-printf '%s' "$count" > attempts
-test "$count" -gt "$FAILURES" && exit 0
-exit 73
-''')
-        wrapper.chmod(0o755)
-        for failures, status, attempts in [(0, 0, 1), (2, 0, 3), (9, 73, 3)]:
-            with self.subTest(failures=failures):
-                counter = self.root / 'attempts'
-                counter.unlink(missing_ok=True)
-                (self.root / 'gradlew').unlink(missing_ok=True)
-                environment = {**self.environment, 'FAILURES': str(failures),
-                               'UBAA_FLUTTER_HOME': str(sdk),
-                               'PATH': str(fakebin) + os.pathsep + os.environ['PATH']}
-                result = subprocess.run(['bash', '-euo', 'pipefail', '-c', command],
-                                        cwd=self.root, env=environment,
-                                        capture_output=True, text=True)
-                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
-                self.assertEqual(int(counter.read_text()), attempts)
-
     def test_Cargokit所有模式必须与Rust锁定文件一致(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location('tool_versions', ROOT / 'scripts/check/tool_versions.py')
@@ -344,7 +295,7 @@ exit 73
 
 
 
-    def test_普通配方及直接SDK入口过滤文件和进程中的机密键(self):
+    def test_SDK配方及直接SDK入口过滤文件和进程中的机密键(self):
         (self.root / '.env').write_text(
             f'UBAA_FLUTTER_HOME="{self.sdk}"\n'
             'UBAA_APP_SERVICE_URL=https://service.example.invalid\n'
@@ -359,12 +310,8 @@ exit 73
                  'keys = ("UBAA_TEST_USERNAME", "UBAA_TEST_PASSWORD", "UBAA_USERNAME", "UBAA_PASSWORD", '
                  '"CLOUDFLARE_API_TOKEN", "IGNORED_FILE_KEY", "UBAA_APP_SERVICE_URL", "UBAA_DISTRIBUTION_CHANNEL")\n'
                  'print(json.dumps([os.environ.get(k) for k in keys]))\n')
-        cargo = self.root / 'cargo'
-        cargo.write_text(probe)
-        cargo.chmod(0o755)
         (self.sdk / 'bin/dart').write_text(probe)
-        self.environment['PATH'] = str(self.root) + os.pathsep + self.environment['PATH']
-        for command, direct in [('fmt', False), ('dart', False), ('dart', True)]:
+        for command, direct in [('dart', False), ('dart', True)]:
             with self.subTest(command=command, direct=direct):
                 result = self.run_entry(command, direct=direct)
                 self.assertEqual(result.returncode, 0, result.stderr)

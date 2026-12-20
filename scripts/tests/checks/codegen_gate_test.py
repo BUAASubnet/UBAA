@@ -22,6 +22,8 @@ class CodegenGateTest(unittest.TestCase):
             binding = root / 'packages/ubaa_bindings'
             generated = binding / 'lib/src/rust'
             generated.mkdir(parents=True)
+            if mode == 'orphan':
+                (generated / 'orphan.dart').write_text('已删除的 API')
             (generated / 'existing.dart').write_text('原始生成物\n')
             (generated / 'frb_generated.dart').write_text("import 'frb_generated.io.dart';\n")
             rust = root / 'crates/ubaa_flutter_bridge/src'
@@ -45,6 +47,8 @@ import sys
 if '--version' in sys.argv:
     print('flutter_rust_bridge_codegen 2.13.0')
 else:
+    Path('lib/src/rust').mkdir(parents=True, exist_ok=True)
+    Path('lib/src/rust/existing.dart').write_text('原始生成物' + chr(10))
     Path('lib/src/rust/frb_generated.dart').write_text("import 'frb_generated.io.dart' if (dart.library.js_interop) 'frb_generated.web.dart';" + chr(10))
 if '--version' in sys.argv:
     pass
@@ -78,7 +82,15 @@ elif os.environ['CASE'] == 'failure':
                 cmd.append('--check')
             result = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True)
             self.assertEqual(handwritten.read_text(), '未格式化的手写内容')
+            if mode == 'orphan':
+                self.assertFalse((generated / 'orphan.dart').exists())
             return result
+
+    def test_生成清除孤立绑定且检查报告删除(self):
+        self.assertEqual(self.run_gate('orphan', check=False).returncode, 0)
+        result = self.run_gate('orphan')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('orphan.dart', result.stderr)
 
     def test_generate_updates_bindings_and_succeeds(self):
         for mode in ['clean', 'tracked', 'untracked']:

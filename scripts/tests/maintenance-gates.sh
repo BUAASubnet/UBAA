@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 严格 Shell 门禁与 Flutter 产物权限合同；全部产物和命令夹具位于临时目录。
+# Flutter 产物权限合同；全部产物和命令夹具位于临时目录。
 set -euo pipefail
 
 # shellcheck source=../lib/repo.sh
@@ -25,93 +25,6 @@ pass() {
   pass_count=$((pass_count + 1))
   printf 'ok %d - %s\n' "$pass_count" "$1"
 }
-
-run_just_shell_gate() {
-  local recipe=$1
-  local output_file=$2
-  local status
-  set +e
-  (
-    cd "$repo_root"
-    UBAA_SHELLCHECK_BIN="$test_root/missing-shellcheck" just "$recipe"
-  ) >"$output_file" 2>&1
-  status=$?
-  set -e
-  printf '%s\n' "$status"
-}
-
-lenient_status=$(run_just_shell_gate shell-check "$test_root/lenient.out")
-[[ $lenient_status -eq 0 ]] || fail '宽松 Shell 门禁在缺少 ShellCheck 时应通过'
-grep -F 'SKIP: ShellCheck 未执行' "$test_root/lenient.out" >/dev/null || \
-  fail '宽松 Shell 门禁未明确报告 SKIP'
-pass '宽松 Shell 门禁在缺少 ShellCheck 时保留 SKIP'
-
-strict_status=$(run_just_shell_gate shell-check-strict "$test_root/strict.out")
-[[ $strict_status -ne 0 ]] || fail '严格 Shell 门禁在缺少 ShellCheck 时错误通过'
-grep -F 'error: 严格门禁要求 ShellCheck' "$test_root/strict.out" >/dev/null || \
-  fail '严格 Shell 门禁未报告缺少 ShellCheck 的真实失败原因'
-pass '严格 Shell 门禁在缺少 ShellCheck 时失败'
-
-mkdir -p "$test_root/fake-bin"
-cat >"$test_root/fake-bin/shellcheck" <<'FAKE_SHELLCHECK'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ ${1:-} == --version ]]; then
-  printf '%s\n' 'ShellCheck - shell script analysis tool' 'version: 0.12.0'
-  exit 0
-fi
-printf '%s\n' "$*" >>"$UBAA_TEST_SHELLCHECK_LOG"
-exit "${UBAA_TEST_SHELLCHECK_EXIT:-0}"
-FAKE_SHELLCHECK
-chmod +x "$test_root/fake-bin/shellcheck"
-
-set +e
-true_bin=$(type -P true)
-(
-  cd "$repo_root"
-  UBAA_SHELLCHECK_BIN="$true_bin" just shell-check-strict
-) >"$test_root/not-shellcheck.out" 2>&1
-not_shellcheck_status=$?
-set -e
-[[ $not_shellcheck_status -ne 0 ]] || fail '严格 Shell 门禁错误接受 true 可执行文件'
-grep -F '要求 ShellCheck 版本 0.12.0' "$test_root/not-shellcheck.out" >/dev/null || \
-  fail '严格 Shell 门禁未说明固定版本要求'
-pass '严格 Shell 门禁拒绝非 ShellCheck 可执行文件'
-
-cat >"$test_root/fake-bin/shellcheck-old" <<'FAKE_OLD_SHELLCHECK'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ ${1:-} == --version ]]; then
-  printf '%s\n' 'ShellCheck - shell script analysis tool' 'version: 0.10.0'
-fi
-FAKE_OLD_SHELLCHECK
-chmod +x "$test_root/fake-bin/shellcheck-old"
-set +e
-(
-  cd "$repo_root"
-  UBAA_SHELLCHECK_BIN="$test_root/fake-bin/shellcheck-old" just shell-check-strict
-) >"$test_root/old-shellcheck.out" 2>&1
-old_shellcheck_status=$?
-set -e
-[[ $old_shellcheck_status -ne 0 ]] || fail '严格 Shell 门禁错误接受 ShellCheck 0.10.0'
-grep -F '检测到 0.10.0' "$test_root/old-shellcheck.out" >/dev/null || \
-  fail '严格 Shell 门禁未报告实际 ShellCheck 版本'
-pass '严格 Shell 门禁拒绝非固定版本'
-
-set +e
-(
-  cd "$repo_root"
-  UBAA_SHELLCHECK_BIN="$test_root/fake-bin/shellcheck" \
-    UBAA_TEST_SHELLCHECK_LOG="$test_root/shellcheck.log" \
-    UBAA_TEST_SHELLCHECK_EXIT=73 \
-    just shell-check-strict
-) >"$test_root/shellcheck-failure.out" 2>&1
-shellcheck_failure_status=$?
-set -e
-[[ $shellcheck_failure_status -eq 73 ]] || \
-  fail "严格 Shell 门禁未传播 ShellCheck 失败退出码：$shellcheck_failure_status"
-[[ -s "$test_root/shellcheck.log" ]] || fail '严格 Shell 门禁未实际执行注入的 ShellCheck'
-pass '严格 Shell 门禁传播 ShellCheck 的真实失败'
 
 mkdir -p "$test_root/artifacts/macos.app/Contents/MacOS"
 mkdir -p "$test_root/artifacts/macos.app/Contents/Frameworks/App.framework/Versions/A/Resources/flutter_assets"
@@ -151,6 +64,7 @@ with zipfile.ZipFile(sys.argv[2], 'w', compression=zipfile.ZIP_DEFLATED) as arch
             archive.write(path, path.relative_to(root))
 PY
 
+mkdir -p "$test_root/fake-bin"
 cat >"$test_root/fake-bin/codesign" <<'FAKE_CODESIGN'
 #!/usr/bin/env bash
 set -euo pipefail

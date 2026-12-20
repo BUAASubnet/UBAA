@@ -1,7 +1,6 @@
 export PYTHONDONTWRITEBYTECODE := "1"
 
-# 普通配方在启动 Bash 前过滤环境；专用入口自行选择加载范围。
-set shell := ["python3", "scripts/lib/toolchain.py", "recipe-shell"]
+set shell := ["bash", "-euo", "pipefail", "-c"]
 set script-interpreter := ["bash", "-euo", "pipefail"]
 
 # 项目级 SDK 转发使用位置参数，保留空格、空参数及 Shell 元字符。
@@ -86,45 +85,39 @@ check *crates:
 
 [positional-arguments]
 [env("CARGO_INCREMENTAL", "0")]
-check-risk *crates:
-    just core-test-contract
+check-risk *crates: core-test-contract
     bash scripts/build/rust-workspace.sh risk "$@"
 
-# 维护验收和 CI 使用的严格入口；ShellCheck 缺失或版本不是 0.12.0 时立即失败。
+# 维护验收和 CI 使用的严格入口。
 [env("CARGO_INCREMENTAL", "0")]
-check-strict:
-    just shell-check-strict
-    just _rust-shell-contracts
+check-strict: shell-check-strict _rust-shell-contracts
 
 # 文档、脚本与工作流使用独立轻检查，不编译 Rust 或原生宿主。
-script-check scope="all":
-    @if [ "{{scope}}" != all ] && [ "{{scope}}" != scoped ]; then echo "script-check 只接受位置参数 all 或 scoped（收到: {{scope}}）" >&2; exit 2; fi
-    just shell-check-strict
-    just _script-contracts
-    if [ "{{scope}}" = all ]; then just _script-specialized; fi
+script-check scope="all": (_script-scope scope) shell-check-strict _script-contracts (_script-specialized scope)
 
-_script-contracts:
-    just script-test
-    just integration-check
+_script-scope scope:
+    @if [ "{{scope}}" != all ] && [ "{{scope}}" != scoped ]; then echo "script-check 只接受位置参数 all 或 scoped（收到: {{scope}}）" >&2; exit 2; fi
+
+_script-contracts: script-test integration-check
     python3 scripts/check/ci/changes.py check-build-inputs
-    just contract-version-check
+    bash ./scripts/check/contract-versions.sh
     git diff --check
 
-_script-specialized:
+[script]
+_script-specialized scope="all":
+    if [ "{{scope}}" = scoped ]; then exit 0; fi
     bash ./scripts/tests/maintenance-gates.sh
-    just privacy-policy-check
-    just docs-link-check
-    just tool-version-check
-    just version-check
+    bash scripts/tools/python.sh scripts/check/app_service/privacy_policy.py
+    python3 scripts/check/docs_links.py
+    python3 scripts/check/tool_versions.py
+    python3 scripts/release/version.py --check
     bash ./scripts/tests/live-launchers.sh
 
-_rust-shell-contracts:
-    just _script-contracts
-    just _script-specialized
+[env("CARGO_INCREMENTAL", "0")]
+_rust-shell-contracts: _script-contracts _script-specialized core-test-contract
     cargo metadata --locked --no-deps --format-version 1 >/dev/null
     cargo fmt --all -- --check
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-    just core-test-contract
     cargo test --locked --workspace --exclude ubaa-core
     # 生产宿主各自按默认 feature 链接；--workspace 会被测试辅助 crate 统一打开 test-contract。
     cargo build --locked -p ubaa-core-live
@@ -203,7 +196,7 @@ dependency-audit:
 shell-check:
     bash ./scripts/check/shell.sh lenient
 
-# 与 shell-check 扫描范围相同，但要求 ShellCheck 0.12.0 可执行文件存在。
+# 与 shell-check 扫描范围相同，但要求 ShellCheck 可执行文件存在。
 shell-check-strict:
     bash ./scripts/check/shell.sh strict
 

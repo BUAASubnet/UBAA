@@ -46,12 +46,26 @@ class CommandBuildTest(unittest.TestCase):
         output = self.root / env['CARGO_TARGET_DIR']
         if '--target' in args:
             output /= args[args.index('--target') + 1]
+        elif 'CARGO_BUILD_TARGET' in env:
+            output /= env['CARGO_BUILD_TARGET']
         output /= 'release' if '--release' in args else 'debug'
         output.mkdir(parents=True, exist_ok=True)
         binary = output / ('ubaa-cli.exe' if command.sys.platform == 'win32' else 'ubaa-cli')
         binary.write_bytes(b'Rust')
         binary.chmod(0o755)
         self.builds.append(args)
+
+    def test_桌面命令复用本机目标且尊重显式目标(self):
+        with patch.object(command, 'windows_resource', return_value=self.root / 'Runner.res'):
+            for host, suffix in [('linux', 'unknown-linux-gnu'), ('windows', 'pc-windows-msvc')]:
+                for machine, arch in [('AMD64', 'x86_64'), ('arm64', 'aarch64'), ('aarch64', 'aarch64')]:
+                    with self.subTest(host=host, machine=machine), patch('platform.machine', return_value=machine):
+                        self.build(host, host, 'debug')
+                        args = self.builds[-1]
+                        self.assertEqual(args[args.index('--target') + 1], f'{arch}-{suffix}')
+        self.environment['CARGO_BUILD_TARGET'] = 'x86_64-unknown-linux-musl'
+        self.build('linux', 'linux')
+        self.assertNotIn('--target', self.builds[-1])
 
     def test_独立命令不构建图形宿主(self):
         for platform in ('linux', 'macos'):

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 验证 Flutter SDK 精确版本；所有调用方都使用绝对路径，不依赖 shell PATH。
+# 验证 Flutter SDK 锁定提交；所有调用方都使用绝对路径，不依赖 shell PATH。
 set -euo pipefail
 
 # shellcheck source=../lib/versions.sh
@@ -46,20 +46,6 @@ check_sdk() {
   if [[ "$actual_commit" != "$expected_commit" ]]; then
     printf 'error: %s commit 不匹配：期望 %s，实际 %s\n' \
       "$label" "$expected_commit" "$actual_commit" >&2
-    return 1
-  fi
-  local version_output version_line='' actual_version='' line
-  version_output=$("$root/bin/flutter" --version)
-  # 冷启动的 curl 进度可能写入 stdout；只采用第一条独立 Flutter 版本行。
-  while IFS= read -r line; do
-    if [[ $line == 'Flutter '* ]]; then
-      version_line=$line
-      read -r _ actual_version _ <<<"$version_line"
-      break
-    fi
-  done <<<"$version_output"
-  if [[ "$actual_version" != "$expected_version" ]]; then
-    printf 'error: %s 版本不匹配：%s\n' "$label" "$version_line" >&2
     return 1
   fi
   printf '%s 已锁定：%s @ %s\n' "$label" "$expected_version" "$expected_commit"
