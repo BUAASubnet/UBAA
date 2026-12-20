@@ -7,7 +7,7 @@
 1. Flutter 的 `AgentTurnRunner` 通过 [BridgeAgentSession](../../crates/ubaa_flutter_bridge/src/api/ai/agent/session.rs) 启动对话。会话绑定账号、认证代次、模型接收方、历史库与个人记忆。
 2. [通用运行时](../../crates/ubaa_ai/src/agent/runtime/) 用 Rig 驱动模型循环，管理上下文、模型请求和工具预算、票据、取消及重认证。用户勾选草稿后，`CommitDraft` 直接调用日程工具，不请求模型。
 3. [校园工具](../../crates/ubaa_ai/src/agent/tools/) 解析参数并管理候选和确认。[共享后端](../../crates/ubaa_tools/src/backend/) 通过 Core facade 和 `AgendaStore` 读写数据。[UiHost](../../packages/ubaa_app/lib/src/services/agent/ui_host.dart) 采集表单、扫码结果和照片，执行页面操作。
-4. [模型协议](../../crates/ubaa_ai/src/agent/protocol/) 将同一份事实按需分成三份：`model_view` 是经出站检查的脱敏结果，`ui_cards` 承载只读结果、草稿和回执，`local_refs` 在本机保存对象身份。卡片文案、订单号和宿主资源句柄不拼进模型消息。
+4. [模型协议](../../crates/ubaa_ai/src/agent/protocol/) 将同一份事实按需分成三份：`model_view` 是经出站检查后的模型视图（仅阻断内部协议字段、学校登录凭据和当前模型服务 `api_key`，不对正常文本做启发式审查），`ui_cards` 承载只读结果、草稿和回执，`local_refs` 在本机保存对象身份。卡片文案、订单号和宿主资源句柄不拼进模型消息。
 
 运行时在执行工具前后发送 `AgentEvent::ToolStep`。Flutter 按 `turnId` 和 `stepId` 更新同一步骤，并行调用分别记录。[工具面板](../../packages/ubaa_ui/lib/src/features/assistant/tool_steps.dart)默认收起，执行中显示当前动作，结束后收成一行。展开可逐条查看中文标题、查询范围、状态和简要结果或错误。写入确认、回执、日程草稿和重认证提示始终在主时间线单独显示。
 
@@ -25,7 +25,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 
 ## 校园能力和执行条件
 
-[工具注册入口](../../crates/ubaa_ai/src/agent/tools/mod.rs) 按校区、学段和宿主能力装配，完整目录共 19 个工具。研究生账号不注册阳光打卡，博雅查询会提示学段不适用。首期不接入 iHome。
+[工具注册入口](../../crates/ubaa_ai/src/agent/tools/mod.rs) 按校区、学段和宿主能力装配，完整目录共 20 个工具。研究生账号不注册阳光打卡，博雅查询会提示学段不适用。首期不接入 iHome。
 
 | 工具 | 用途 |
 |---|---|
@@ -80,7 +80,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 
 共享后端按请求的校区、日期和楼馆读取必要的日表，再按时间、时长和关键字筛选并排序。界面和工具都从记录读取场地标识、节次和订单状态。写入还需要本次在线读取附带的独立操作资格。
 
-日程按左闭右开区间判断冲突，前一项结束时后一项可以开始。确认清单同时列出已有日程和同批事项的冲突。提交前重新读取原事项，比对版本、内容和冲突，只排除本批已核实且内容未变的记录。预约提交前按原路线刷新目标并复查冲突。提交后按订单和时段核对，待审核与已经生效分别记录。没有订单号时，只有唯一匹配的订单才能继续核对。
+日程按左闭右开区间判断冲突，前一项结束时后一项可以开始。确认清单同时列出已有日程和同批事项的冲突。日程提交前在本地重新读取原事项，比对基线版本、内容和冲突，只排除本批已核实且内容未变的记录。远端写入提交时直接沿用已固定的路线与准备阶段生成的载荷，不再重复执行在线预准备，由服务端校验实际资格与冲突。提交后按订单和时段核对，待审核与已经生效分别记录。没有订单号时，只有唯一匹配的订单才能继续核对。
 
 ### 从空档到日程
 
@@ -94,7 +94,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 
 ## 对话和个人记忆
 
-- **历史与跨会话检索**：问答和办理状态按账号明文保存在本机 SQLite（v3）。同账号可切换已授权服务直接续聊。保存时核对账号与修订号，更新关联服务。切换服务重建会话，不复用 `RefStore` 或挂起票据。模型可通过 `search_conversations` + `get_item_detail` 按需检索当前会话以外的过往对话。
+- **历史与跨会话检索**：问答和办理状态按账号明文保存在本机 SQLite（目录权限 `0700`、文件权限 `0600`，`user_version=3`）。新建与打开时启用版本校验与迁移策略，损坏或缺少关键表结构时按安全备份并重建处理，避免升级卡死；非本账号或未知外部数据库仍拒绝写入。同账号可切换已授权服务直接续聊。保存时核对账号与修订号，更新关联服务。切换服务重建会话，不复用 `RefStore` 或挂起票据。模型可通过 `search_conversations` + `get_item_detail` 按需检索当前会话以外的过往对话。
 - **个人记忆**：扁平无分类（单正文 `content` + `updated`），按账号明文保存在同一 SQLite 库中，不设独立开关与加密，不设条数/字数硬上限。每轮在请求 `preamble` 动态注入约 2000 字符以内的近期记忆窗口（不写入对话历史），其余由模型通过 `recall_memory` 按中文相关性分页检索；`manage_memory` 静默增删改并通过 `ToolStep` 和 `DataScope::Memory` 同步界面。用户可随时在“个人记忆”页查看、搜索、增改、删除或清空。
 
 ## 首页建议
