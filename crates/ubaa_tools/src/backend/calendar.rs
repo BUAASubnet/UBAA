@@ -377,8 +377,9 @@ fn project(
 
 fn intersects(week: &ubaa_core::facade::Week, term: &str, from: NaiveDate, to: NaiveDate) -> bool {
     let parse = |raw: &str| {
-        raw.parse::<NaiveDate>()
-            .or_else(|_| NaiveDate::parse_from_str(raw, "%Y%m%d"))
+        let head = raw.trim().split([' ', 'T']).next()?;
+        NaiveDate::parse_from_str(head, "%Y-%m-%d")
+            .or_else(|_| NaiveDate::parse_from_str(head, "%Y%m%d"))
             .ok()
     };
     week.term == term
@@ -394,8 +395,8 @@ fn only_refresh_intersecting_teaching_weeks() {
     let week = ubaa_core::facade::Week {
         term: "秋".into(),
         serial_number: 1,
-        start_date: "2026-12-14".into(),
-        end_date: "2026-12-20".into(),
+        start_date: "2026-12-14 00:00:00".into(),
+        end_date: "2026-12-20T00:00:00".into(),
         ..Default::default()
     };
     let day = |day| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();

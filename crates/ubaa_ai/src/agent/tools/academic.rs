@@ -42,7 +42,7 @@ impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "get_academic_info".try_into().unwrap(),
-            "查询教学资料。成绩传 term 或 all_terms；博雅可选课用 fit_free 仅保留空闲时段。课程资料通过 target_ref 进入目录。",
+            "查询教学资料。成绩传 term 或 all_terms；博雅可选课用 fit_free 仅保留空闲时段。查课程资料先不传 target_ref 列出课程目录，再传课程资料返回的目录 target_ref 进入子目录。",
             json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"term":{"type":"string"},"all_terms":{"type":"boolean"},"fit_free":{"type":"boolean"},"target_ref":{"type":"string"}}}),
         )
     }

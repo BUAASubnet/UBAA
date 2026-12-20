@@ -114,9 +114,9 @@ impl CampusClient {
             .into_iter()
             .find(|slot| Some(&slot.id) == row.segment.as_ref())
             .ok_or(ReadError::Stale)?;
-        if stamp(day, &slot.start).as_ref() != Some(&row.start)
-            || stamp(day, &slot.end).as_ref() != Some(&row.end)
-        {
+        let fresh_start = stamp(day, &slot.start).ok_or(ReadError::Stale)?;
+        let fresh_end = stamp(day, &slot.end).ok_or(ReadError::Stale)?;
+        if fresh_end != row.end || fresh_start < row.start || fresh_start >= fresh_end {
             return Err(ReadError::Stale);
         }
         Ok(LibBookReserveRequest {

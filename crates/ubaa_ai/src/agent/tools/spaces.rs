@@ -480,7 +480,23 @@ impl ToolHandler for Book {
                 },
             )
             .await?;
-            if list.items.len() != 1 || json!(list.items[0]) != action.local["space"] {
+            if list.items.len() != 1 {
+                return Err(ToolError::stale());
+            }
+            let expected: Space = parse(&action.local["space"])?;
+            let actual = &list.items[0];
+            let same_space = if kind == "refresh_space" && expected.provider == "seat" {
+                let mut normalized = json!(actual);
+                let mut baseline = json!(&expected);
+                normalized["start"] = json!(null);
+                baseline["start"] = json!(null);
+                normalized == baseline
+                    && actual.start.as_str() >= expected.start.as_str()
+                    && actual.start.as_str() < actual.end.as_str()
+            } else {
+                json!(actual) == action.local["space"]
+            };
+            if !same_space {
                 return Err(ToolError::stale());
             }
             if kind == "refresh_space"

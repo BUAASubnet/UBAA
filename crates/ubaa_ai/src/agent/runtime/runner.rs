@@ -137,6 +137,9 @@ impl AgentTurn {
                 || usage.requests + 1 == self.limits.max_requests
             {
                 tools.clear();
+                instructions.push_str(
+                    "本轮工具调用次数已达上限，请直接基于已获取的资料总结回复，不要再调用工具。",
+                );
             }
             let tools_disabled = tools.is_empty();
             let (last, prior) = history.split_last().ok_or(AiError::InvalidResponse)?;

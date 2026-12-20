@@ -231,13 +231,18 @@ impl CampusClient {
                 .await?
         };
         items.retain(|item| {
+            let start_ok = if target.provider == "seat" {
+                item.start >= target.start && item.start < item.end
+            } else {
+                item.start == target.start
+            };
             item.id == target.id
                 && item.route == target.route
                 && (booking
                     || (item.site == target.site
                         && item.area == target.area
                         && item.segment == target.segment
-                        && item.start == target.start
+                        && start_ok
                         && item.end == target.end))
         });
         if items.len() != 1 {
