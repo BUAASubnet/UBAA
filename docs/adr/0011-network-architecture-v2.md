@@ -2,7 +2,7 @@
 
 日期：2026-12-06
 状态：已实施
-取代：[ADR 0007](0007-operation-scopes-and-verification.md)、[ADR 0008](0008-internal-state-ownership.md)
+取代：ADR 0007、ADR 0008（已归档至 Git 历史）
 被取代：无
 
 > [!NOTE]

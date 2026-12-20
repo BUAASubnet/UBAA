@@ -21,11 +21,8 @@ class SensitiveTest(unittest.TestCase):
         self.root = Path(self.temporary.name)
         (self.root / "scripts/check").mkdir(parents=True)
         (self.root / "scripts/lib").mkdir()
-        for name in ["scripts/check/sensitive.sh", "scripts/lib/repo.sh", "scripts/lib/repo.py"]:
+        for name in ["scripts/check/sensitive.py", "scripts/lib/repo.py"]:
             shutil.copyfile(ROOT / name, self.root / name)
-        checker = ROOT / "scripts/check/sensitive.py"
-        if checker.exists():
-            shutil.copyfile(checker, self.root / "scripts/check/sensitive.py")
         init_git_fixture(self.root)
 
     def git(self, *arguments):
@@ -33,7 +30,7 @@ class SensitiveTest(unittest.TestCase):
                               check=True, capture_output=True)
 
     def scan(self):
-        return subprocess.run(["bash", str(self.root / "scripts/check/sensitive.sh")],
+        return subprocess.run([sys.executable, str(self.root / "scripts/check/sensitive.py")],
                               capture_output=True, text=True)
 
     def test_暂存敏感正文不能被工作区清理遮盖(self):
@@ -118,7 +115,7 @@ class SensitiveTest(unittest.TestCase):
         fake_git.write_text("#!/bin/sh\nprintf '不应转发的底层错误正文' >&2\nexit 2\n")
         fake_git.chmod(0o755)
         environment = dict(os.environ, PATH=str(fake_bin) + os.pathsep + os.environ['PATH'])
-        result = subprocess.run(["bash", str(self.root / "scripts/check/sensitive.sh")],
+        result = subprocess.run([sys.executable, str(self.root / "scripts/check/sensitive.py")],
                                 capture_output=True, text=True, env=environment)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Git 读取失败", result.stderr)

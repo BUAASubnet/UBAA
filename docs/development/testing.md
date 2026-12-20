@@ -17,7 +17,7 @@
 | Core-live | tools/core_live/tests | 独立开发工具的子进程与只读边界 |
 | FRB/Bindings | Rust Bridge、ubaa_bindings/test、codegen checker | typed DTO、错误、版本、句柄与生成零漂移 |
 | App/Domain/Platform | 各包 `test/` 下的领域、session、store、bridge、write | 边界、账号代次、槽位并发和单阶段写入 |
-| UI | features、query、navigation、visual | 可点击入口、状态、草稿、响应式与 golden |
+| UI | features、query、navigation | 可点击入口、状态、草稿与响应式 |
 | Host | ubaa_host/test | 生命周期、平台注入、能力和 callback 接线 |
 | 门禁自身 | scripts/tests、离线统计合同 | 入口完整性、账号隔离、依赖环、规模与失败退出 |
 
@@ -32,7 +32,6 @@
 - 写入流程合同由 `packages/ubaa_app/test/session/write_actions_test.dart`、`packages/ubaa_host/test/write/coordination_test.dart` 与 `packages/ubaa_ui/test/write/direct_lifecycle_test.dart` 等用例覆盖，核对前端确认、防重入、单阶段直调 `CommandExecutor` 及写后槽位刷新与未知结果不重发。
 - 行为文件独立注册，共享夹具放 `test/support`。
 - UI 点击前先滚动并确认可命中；不调用内部 State 跳过入口，也不依赖前一用例留下的大窗口。
-- golden 字节保持原基线。
 
 云盘 Bridge 回归使用显式持锁和逐次轮询 Future 固定排队顺序，分别核对释放后的文件与分享提交零发送，以及已经发送请求的确定或未知结果。单文件分享 Widget 回归通过实际点击核对刷新、选择个人目的目录、另存回读、明确切库和授权失败的请求序列。
 
@@ -179,7 +178,7 @@ Fixture、Widget 和构建成功不能代替真实原生能力或学校协议证
 
 关于、照片和 iPad 方向测试保留截图元数据。需要保存 iOS 截图时，显式使用 `test_driver/ui_render.dart`，将 UBAA_UI_EVIDENCE_DIR 设为 `.ubaa_local/` 中本次运行的空子目录；安全校验由共享 evidence_directory 和单元测试保护。软键盘专用驱动已删除。方向用例需要唯一 UBAA_ROTATION_RUN_ID 和外部系统方向握手，不能用修改 Widget 尺寸替代。
 
-Golden 保留既有 macOS 基准，变更基准必须审阅实际差异。`ubaa_ui` 的 `flutter_test_config.dart` 允许不超过 0.2% 的像素差异，吸收 CI 与本机的字体抗锯齿差别，可见的颜色、间距和布局变化仍会失败；测试里的固定时钟使用带 `+08:00` 的校园时刻，不随运行机器时区变化。运行媒体遵守 [底线](../../AGENTS.md#底线)。offline_startup/analyze.py 只保留历史测量材料分析，不再提供已删除 driver 的测量启动器。
+运行媒体遵守 [底线](../../AGENTS.md#底线)。offline_startup/analyze.py 只保留历史测量材料分析，不再提供已删除 driver 的测量启动器。
 
 ## 首页投影覆盖的归属
 
@@ -211,7 +210,7 @@ Golden 保留既有 macOS 基准，变更基准必须审阅实际差异。`ubaa_
 
 ## CI 执行分组
 
-合并验收将 Flutter 格式与分析和测试分开，测试按包和 UI 文件组分配到独立托管运行器。所有 test 目录中的 *_test.dart 均进入一组，visual/golden 组保持 macOS 渲染。完整 Rust 测试继续在 Linux、macOS 和 Windows 执行，涵盖全部工作区目标。两个生产宿主用明确包列表在独立作业构建，共用生产依赖编译结果，不包含测试辅助 crate；默认 feature 与测试注入负向编译检查继续分别执行。Android 的 arm64-v8a、armeabi-v7a、x86_64 分配到三个托管作业，每个 APK 检查对应 Flutter/Rust 动态库，并拒绝混入其他 ABI。默认本地构建入口仍保留全部架构。
+合并验收将 Flutter 格式与分析和测试分开，测试按包和 UI 文件组分配到独立托管运行器。所有 test 目录中的 *_test.dart 均进入一组。完整 Rust 测试继续在 Linux、macOS 和 Windows 执行，涵盖全部工作区目标。两个生产宿主用明确包列表在独立作业构建，共用生产依赖编译结果，不包含测试辅助 crate；默认 feature 与测试注入负向编译检查继续分别执行。Android 的 arm64-v8a、armeabi-v7a、x86_64 分配到三个托管作业，每个 APK 检查对应 Flutter/Rust 动态库，并拒绝混入其他 ABI。默认本地构建入口仍保留全部架构。
 
 缓存续租测试保留 4,100 轮事务、回收边界与过期请求断言，仅在本测试连接使用内存回滚日志并关闭同步刷盘；磁盘持久化、重开和并发测试继续使用正常连接。详情核验期限继续覆盖正常期限、临近截止、最近截止、未知及无效截止和临近窗口内外等九种场景，使用原参数、期望请求数与独立数据库。
 

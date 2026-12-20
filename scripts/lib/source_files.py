@@ -38,7 +38,7 @@ def git_entries(root, reference=None):
         metadata, path = entry.split(b'\t', 1)
         mode, middle, last = metadata.decode('ascii').split()
         if not reference and last != '0':
-            raise ValueError('仓库存在未解决的 index 冲突，无法建立结构快照')
+            raise ValueError('仓库存在未解决的 index 冲突')
         yield path.decode('utf-8', errors='surrogateescape'), last if reference else middle, mode
 
 

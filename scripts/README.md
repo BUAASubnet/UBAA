@@ -14,9 +14,9 @@
 | `server/` | 自有 Debian 服务器固定部署脚本 `deploy.py`、systemd 单元、Nginx 配置、内容/备份/通知辅助 |
 | `tools/` | Python 质量环境定位/执行、锁定 requirements 及其上游记录 |
 
-`lib/source_files.py` 提供共享的手写、生成和第三方源码分类。Dart 依赖闭包、CI 构建输入闭合检查和 `just source-files` 共用这份规则。
+`lib/source_files.py` 提供共享的手写、生成和第三方源码分类。CI 构建输入闭合检查和 `just source-files` 共用这份规则。
 
-`check/dart_sources.py` 是 Dart 指令与源码依赖闭包解析支持，供 `integration_catalog.py` 复用；`changed_checks.py` 编排按改动检查计划；`fast.py` 提供本地提交与推送前的快检入口。`sensitive.py` 分别读取 index 和工作区，工具/读取错误失败关闭，不读取被忽略凭据。
+`changed_checks.py` 编排按改动检查计划；`fast.py` 提供本地提交与推送前的快检入口。`sensitive.py` 分别读取 index 和工作区，工具/读取错误失败关闭，不读取被忽略凭据。
 
 `check/app_service/privacy_policy.py` 从网站隐私政策生成应用离线使用的 Dart 常量。默认只读检查，显式传入 `--write` 才更新生成物。
 

@@ -97,7 +97,7 @@ Core 对 `code=0` 的响应只读取目标
 
 #### 两个冻结来源的适用性
 
-固定值以[冻结参考](../references.md)为准，本次为旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 和示例 `a63712fa2ae0a6c8066197063ddee98e3a6b5b81`。
+固定值以[总则](general.md#当前规则与冻结版本)为准，本次为旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 和示例 `a63712fa2ae0a6c8066197063ddee98e3a6b5b81`。
 
 旧版已读取最近的 `shared/src/commonMain/kotlin/cn/edu/ubaa/api/local/LocalConnectionAuth.kt` 与 `model/dto/UserInfo.kt`：按路线隔离 Cookie，校验主机、路径、Secure 与过期时间，保留 SSO 表单字段并识别登录失败。示例已读取 `src/api/sso/auth.rs`、`src/api/user/auth.rs`、`src/context.rs`、`src/store/cookies.rs`、`src/store/cred.rs`、`src/error.rs`：共享 HTTP/Cookie、六字段 SSO 表单、用户中心独立引导及错误分类。示例的简化 Cookie 与原文日志不作为本次实现方式，继续使用现有 Core 的严格处理。
 

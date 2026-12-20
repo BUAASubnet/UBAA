@@ -63,7 +63,7 @@ MethodChannel 定义 Dart/原生的稳定边界；各能力是否完成以对应
 
 生产能力组合通过已注册的file_selector 1.1.0打开单文件系统对话框，仅在用户选择后读取。长度检查与流式读取均限制10MiB，取消返回空，异常归约为稳定PlatformCapabilityException；Host只接收字节、canonical文件名和image MIME，不接收路径。照片/文件权限表示可进入这一系统选择流程，其它权限仍委托既有原生Gateway；不声称桌面相机或定位已接入。其它平台保持现有MethodChannel选图实现。
 
-来源和验证边界见[桌面选图对照](../../docs/protocol/parity/host-platform.md)。本机测试不能替代Windows/Linux原生窗口验收。
+本机测试不能替代Windows/Linux原生窗口验收。
 
 
 ## 保存 PNG 图片

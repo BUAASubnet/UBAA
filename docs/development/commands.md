@@ -119,7 +119,7 @@ just check-changed base=<阶段开始提交> mode=full
 | `just check` | Rust 格式、选定 crate 的 Clippy 和测试 |
 | `just check-risk` | 追加 Core 测试边界合同和选定 crate 的高风险检查 |
 | `just check-strict` | 严格 ShellCheck、全套脚本检查和 Rust workspace 完整验收 |
-| `just flutter-check` | 对根 Pub workspace 的八个成员执行一次锁定 pub get、一次 format 检查和一次多目录 analyze，再逐包 test（`UBAA_FLUTTER_TEST_JOBS` 可设并行包数，默认 1：8 核本机并行反而更慢）；golden 使用 macOS 基准 |
+| `just flutter-check` | 对根 Pub workspace 的八个成员执行一次锁定 pub get、一次 format 检查和一次多目录 analyze，再逐包 test（`UBAA_FLUTTER_TEST_JOBS` 可设并行包数，默认 1：8 核本机并行反而更慢） |
 | `just flutter-codegen` | 用锁定 FRB codegen 2.13.0 重新生成 Rust 与 Dart 绑定并格式化 `frb_generated.rs`（本地改动 Bridge API 后运行，禁用 Web 输出） |
 | `just flutter-codegen-check` | 重新生成 FRB 绑定并检查生成路径与 HEAD 完全一致（供 CI 防止漏生成或手改生成文件） |
 | `git diff --check` | 检查当前差异中的空白错误；提交前另查 `git diff --cached --check`，验收提交范围时传入基线 |
@@ -179,7 +179,7 @@ CI 分为三层：
 
 | 工作流 / 作业 | 当前触发与实际执行 |
 |---|---|
-| [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行。执行脚本和敏感材料检查，按改动选择 Rust 格式、Clippy 与测试，Dart 格式、分析与受影响包的非 golden 测试，真实 FFI 全栈用户体验与视觉不变量测试（`just ux-e2e`），以及应用服务内容与合同检查 |
+| [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行。执行脚本和敏感材料检查，按改动选择 Rust 格式、Clippy 与测试，Dart 格式、分析与受影响包测试，真实 FFI 全栈用户体验与视觉不变量测试（`just ux-e2e`），以及应用服务内容与合同检查 |
 | [ci.yml](../../.github/workflows/ci.yml) | 目标为 main 的所有 PR、手动调用、发布和 dev 夜间完整验收复用：完整 Rust/Flutter、真实 FFI 全栈用户体验与视觉不变量测试（`just ux-e2e`）、按生成输入选择 FRB、依赖审计、应用服务合同、文档构建和原生矩阵。main-required 要求全部必要作业成功，FRB 仅在计划明确不需要时允许跳过，不使用顶层路径过滤 |
 | [flutter-platforms.yml](../../.github/workflows/flutter-platforms.yml) | 由完整验收调用或手动运行；构建 Linux/Windows/macOS/iOS simulator，Android 的三个 ABI 分别构建 APK。macOS 执行原生能力与 FFI 集成，Linux 执行隔离安全存储，HarmonyOS 使用托管 Linux runner 构建无签名 Debug HAP |
 | [dev-nightly.yml](../../.github/workflows/dev-nightly.yml) | 定时或手动运行。固定 dev 候选，若该提交尚未通过完整验收，则调用 `ci.yml` 验收 |
@@ -195,7 +195,7 @@ CI 分为三层：
 - 第三方 Action 使用完整 SHA，工具版本来自 `scripts/tools/versions.env`，Flutter 由同一脚本安装。
 - 网站的本地检查是 `npm run docs:build`，它不检查站外的工程文档。
 
-Rust 的静态检查、生产宿主编译和完整测试分别在 Linux、Windows 和 macOS 的独立运行器执行，通用格式与文档检查只执行一次。Flutter 统一格式与分析后按包分配独立运行器，UI 普通测试分为两组，visual/golden 组保持 macOS。分组脚本枚举所有测试文件，测试验证每个文件恰好进入一组。FRB 选择复用按改动检查的生成输入规则，工作流、工具版本或生成脚本变化同样触发生成检查，手动完整验收始终执行生成检查。
+Rust 的静态检查、生产宿主编译和完整测试分别在 Linux、Windows 和 macOS 的独立运行器执行，通用格式与文档检查只执行一次。Flutter 统一格式与分析后按包分配独立运行器，UI 测试分为两组。分组脚本枚举所有测试文件，测试验证每个文件恰好进入一组。FRB 选择复用按改动检查的生成输入规则，工作流、工具版本或生成脚本变化同样触发生成检查，手动完整验收始终执行生成检查。
 
 Rust 编译缓存按操作系统、架构、工具链、锁文件和检查用途隔离。固定版本 cargo-expand 与 cargo-deny 使用预编译工具，FRB 安装结果按工具版本缓存。Flutter SDK 按精确提交缓存，Pub 下载按锁文件缓存。缓存命中后仍核对锁定工具版本，所有正式编译与测试照常执行。
 

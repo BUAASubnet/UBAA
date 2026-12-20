@@ -198,7 +198,7 @@ class SelectionTest(unittest.TestCase):
         selected = changes.select(['docs/contracts/cli-json.schema.json'])
         self.assertTrue(selected['rust'])
 
-    def test_devFlutter入口不重复准备且只运行所选非golden测试(self):
+    def test_devFlutter入口不重复准备且只运行所选测试(self):
         private = Path(os.environ.get('UBAA_TEST_TMP') or ROOT / 'target/test_tmp') / 'ci_selection'
         private.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=private) as folder:
@@ -211,12 +211,10 @@ class SelectionTest(unittest.TestCase):
                 env={**os.environ, 'PATH': f'{folder}{os.pathsep}{os.environ["PATH"]}', 'UBAA_FLUTTER_HOME': ''})
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
-        self.assertEqual(lines[:4], ['ubaa_ui', 'flutter', 'test', '--no-pub'])
-        host_index = lines.index('ubaa_host')
-        ui_files = lines[4:host_index]
-        self.assertTrue(ui_files)
-        self.assertTrue(all(path.endswith('_test.dart') and not path.startswith('test/visual/') for path in ui_files))
-        self.assertEqual(lines[host_index:], ['ubaa_host', 'flutter', 'test', '--no-pub'])
+        self.assertEqual(
+            lines,
+            ['ubaa_ui', 'flutter', 'test', '--no-pub', 'ubaa_host', 'flutter', 'test', '--no-pub'],
+        )
 
     def test_生成输入与实现改动分别选择(self):
         for path in ('crates/ubaa_flutter_bridge/src/api/account.rs', 'Cargo.lock',

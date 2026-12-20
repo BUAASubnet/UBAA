@@ -75,7 +75,6 @@ OHOS 宿主使用独立的 `pubspec.lock`（Dart 3.12.2），必须在本目录�
 ```sh
 cd apps/ubaa_ohos
 just flutter-ohos test --no-pub \
-  ../../packages/ubaa_platform/test/contracts/platform_channel_contract_test.dart \
   ../../packages/ubaa_platform/test/schedule_widgets/gateway_test.dart
 ```
 

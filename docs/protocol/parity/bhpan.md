@@ -10,7 +10,7 @@
 
 ### 北航云盘协议来源对照
 
-本文记录北航云盘独立功能的冻结来源、逐操作协议和缺失证据，供后续实现与复核使用。当前候选已接入 Direct 元数据、文件与分享管理及个人秒传，完整验收结果见状态页。真实账号与设备验收的操作范围和结果见状态页。产品范围见[北航云盘设计](../../design/bhpan.md)，公开边界见[北航云盘合同](../../contracts/bhpan.md)。来源冲突、真实操作授权和验收遵守[协议依据目录](../README.md#逐操作对照列)。
+本文记录北航云盘独立功能的冻结来源、逐操作协议和缺失证据，供后续实现与复核使用。当前候选已接入 Direct 元数据、文件与分享管理及个人秒传，完整验收结果见状态页。真实账号与设备验收的操作范围和结果见状态页。公开边界见[北航云盘合同](../../contracts/bhpan.md)。来源冲突、真实操作授权和验收遵守[协议依据目录](../README.md#逐操作对照列)。
 
 #### 冻结来源与阅读位置
 
@@ -18,12 +18,12 @@
 
 | 来源 | 固定提交 | 文件与阅读范围 |
 |---|---|---|
-| 旧版 | `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` | [UploadLatestReleaseToBhpanTask.kt](../../../examples/ubaa_old/buildSrc/src/main/kotlin/cn/edu/ubaa/gradle/UploadLatestReleaseToBhpanTask.kt)，下文简称 K。参数与上传分流在 44–107 行，目录及 multipart 解析在 134–177 行，任务编排在 192–248 行，认证在 271–334 行，删除在 336–357 行，上传在 376–570 行，请求及跳转在 573–726 行，辅助解析在 736–829 行。 |
-| 旧版测试 | 同上 | [BhpanUploadSupportTest.kt](../../../examples/ubaa_old/buildSrc/src/test/kotlin/cn/edu/ubaa/gradle/BhpanUploadSupportTest.kt)，下文简称 T。凭据键解析在 9–60 行，发布文件过滤与统计在 102–141 行，分流阈值在 143–147 行，multipart 解析在 149–175 行，相对跳转与 303 在 177–215 行。 |
-| buaa-api 操作 | `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` | [cloud/opt.rs](../../../examples/buaa-api/src/api/cloud/opt.rs)，下文简称 O，已读取 1–666 行全部操作。 |
-| buaa-api 认证与请求 | 同上 | [cloud/core.rs](../../../examples/buaa-api/src/api/cloud/core.rs)，下文简称 C，31–175 行；[request.rs](../../../examples/buaa-api/src/request.rs)，10–23 行；[sso/auth.rs](../../../examples/buaa-api/src/api/sso/auth.rs)，7–94 行。 |
-| buaa-api 数据与状态 | 同上 | [cloud/data.rs](../../../examples/buaa-api/src/api/cloud/data.rs)，下文简称 D，1–668 行；[context.rs](../../../examples/buaa-api/src/context.rs)，12–18、126–192、247–305 行；[store/cred.rs](../../../examples/buaa-api/src/store/cred.rs)，13–40、66–89、126–158 行；[store/cookies.rs](../../../examples/buaa-api/src/store/cookies.rs)，1–33、60–132、216–269、297–322 行；[error.rs](../../../examples/buaa-api/src/error.rs)，81–99、113–132、185–195 行。 |
-| buaa-api 示例测试 | 同上 | [examples/cloud.rs](../../../examples/buaa-api/examples/cloud.rs)，19–295 行。示例从本地认证目录加载状态并执行真实读写，不属于脱敏 Mock 测试。 |
+| 旧版 | `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` | `examples/ubaa_old/buildSrc/src/main/kotlin/cn/edu/ubaa/gradle/UploadLatestReleaseToBhpanTask.kt`，下文简称 K。参数与上传分流在 44–107 行，目录及 multipart 解析在 134–177 行，任务编排在 192–248 行，认证在 271–334 行，删除在 336–357 行，上传在 376–570 行，请求及跳转在 573–726 行，辅助解析在 736–829 行。 |
+| 旧版测试 | 同上 | `examples/ubaa_old/buildSrc/src/test/kotlin/cn/edu/ubaa/gradle/BhpanUploadSupportTest.kt`，下文简称 T。凭据键解析在 9–60 行，发布文件过滤与统计在 102–141 行，分流阈值在 143–147 行，multipart 解析在 149–175 行，相对跳转与 303 在 177–215 行。 |
+| buaa-api 操作 | `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` | `examples/buaa-api/src/api/cloud/opt.rs`，下文简称 O，已读取 1–666 行全部操作。 |
+| buaa-api 认证与请求 | 同上 | `examples/buaa-api/src/api/cloud/core.rs`，下文简称 C，31–175 行；`examples/buaa-api/src/request.rs`，10–23 行；`examples/buaa-api/src/api/sso/auth.rs`，7–94 行。 |
+| buaa-api 数据与状态 | 同上 | `examples/buaa-api/src/api/cloud/data.rs`，下文简称 D，1–668 行；`examples/buaa-api/src/context.rs`，12–18、126–192、247–305 行；`examples/buaa-api/src/store/cred.rs`，13–40、66–89、126–158 行；`examples/buaa-api/src/store/cookies.rs`，1–33、60–132、216–269、297–322 行；`examples/buaa-api/src/error.rs`，81–99、113–132、185–195 行。 |
+| buaa-api 示例测试 | 同上 | `examples/buaa-api/examples/cloud.rs`，19–295 行。示例从本地认证目录加载状态并执行真实读写，不属于脱敏 Mock 测试。 |
 
 旧版仅有发布工具中的同源实现，没有面向用户的云盘 API/DTO 或页面。K 中的目标目录来自本地配置，使用个人 OAuth Token；“共享目录”文案不能证明该工具使用分享链接临时 Token。其他操作的旧版列明确标为“不适用”。
 

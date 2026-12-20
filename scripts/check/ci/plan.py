@@ -41,18 +41,9 @@ def run_flutter_tests(selected):
     for package in selected:
         folder = ROOT / PACKAGES[package]
         test_root = folder / 'test'
-        if not test_root.exists():
+        if not test_root.exists() or not any(test_root.rglob('*_test.dart')):
             continue
-        files = sorted(
-            str(path.relative_to(folder))
-            for path in test_root.rglob('*_test.dart')
-            if 'visual' not in path.relative_to(test_root).parts
-        )
-        if not files:
-            continue
-        has_visual = (test_root / 'visual').exists()
-        cmd = ['just', 'flutter', 'test', '--no-pub', *(files if has_visual else ())]
-        subprocess.run(cmd, cwd=folder, check=True)
+        subprocess.run(['just', 'flutter', 'test', '--no-pub'], cwd=folder, check=True)
 
 
 def main():

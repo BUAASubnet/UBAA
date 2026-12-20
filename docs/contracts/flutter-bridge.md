@@ -113,10 +113,6 @@ v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当�
 
 模型服务与学校会话使用独立客户端。普通对话错误只返回稳定的 `BridgeAiFailure` 分类。宿主不向日志、统计或界面传递原始服务错误、密钥和认证头。
 
-### 课堂问答
-
-回放页独立确认课堂问答的发送范围，通过 `RecordingStudyService` 调用 `BridgeAiTurn.askRecording`。`BridgeRecordingRequest` 限定当前账号和教师路回放，使用已加载的逐字稿、章节、问答和摘要。v122 支持通过 `recognizeRecordingSlide` 识别用户选定的一页 PNG，外发图片须逐页确认。两项入口不依赖聊天授权。`BridgeRecordingRequest.slide` 只包含页码、起始毫秒和提取的文字。`history` 只含当前回放面板最近三组问答，关闭面板即丢弃。可用本人先前问题的原词继续检索。每次请求单独建立内存索引，模型只能检索本节片段一次，回答须重新引用本次证据。问题、复习主题或用户自述的疑点和命中片段可发送给服务，不提供播放地址和回放标识。`BridgeRecordingReply` 只返回引用编号通过核对的回答和本机证据。跳转位置取自资料的毫秒时间戳，不解析模型文本。课堂问答不加载普通对话、个人记忆或日程工具。
-
 ### 校园资料与本机操作
 
 `get_campus_info` 的 `campus_guide` 和 `app_status` 分别查询校园指南和应用状态。宿主启用 `appActions` 后，`run_app_action` 可请求打开页面、修改允许的设置、导出 ICS 或打开直播与回放。操作前须展示目标和后果并确认。

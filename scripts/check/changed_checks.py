@@ -216,7 +216,7 @@ HIGH_RISK = (
     'crates/ubaa_command/src/execute/', 'crates/ubaa_command/src/backend/',
     'crates/ubaa_command/src/command/', 'crates/ubaa_command/src/runtime/', 'crates/ubaa_command/src/agenda/',
     'crates/ubaa_command/src/io/input.rs', 'crates/ubaa_command/src/routing.rs',
-    'tools/core_live/src/', 'scripts/live/', 'scripts/check/sensitive.py', 'scripts/check/sensitive.sh',
+    'tools/core_live/src/', 'scripts/live/', 'scripts/check/sensitive.py',
     'scripts/lib/environment.py', 'scripts/lib/live-features.sh', 'scripts/release/macos-entitlements.sh',
     'scripts/release/platforms/apple_signing.py', 'scripts/release/platforms/ohos_signing.mjs',
     'Cargo.lock', 'pubspec.lock', 'rust-toolchain.toml', 'packages/ubaa_bindings/flutter_rust_bridge.yaml',

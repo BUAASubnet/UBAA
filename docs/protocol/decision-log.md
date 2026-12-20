@@ -252,7 +252,7 @@ OHOS Flutter 生成的 `local.properties` 是 Hvigor 向 Cargokit 传递 SDK 路
 
 ## 2026-10-30：golden 允许渲染级像素差异，测试时钟固定为校园时区
 
-小范围像素误差使用[包级比较器](../../packages/ubaa_ui/test/support/visual/tolerant_comparator.dart)的明确容差，较大差异继续生成比对图。字体抗锯齿存在平台差别，删除基准会失去外观回归覆盖。依赖校园时间的测试提供带时区的固定时刻，不依赖 CI 本地时区。
+小范围像素误差曾使用包级比较器 `tolerant_comparator.dart`（已随 golden 测试退役，见 Git 历史）的明确容差，较大差异继续生成比对图。字体抗锯齿存在平台差别，删除基准会失去外观回归覆盖。依赖校园时间的测试提供带时区的固定时刻，不依赖 CI 本地时区。
 
 ## 不记住密码时使用本次会话
 

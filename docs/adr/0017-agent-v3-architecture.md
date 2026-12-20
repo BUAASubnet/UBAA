@@ -1,6 +1,6 @@
 # ADR 0017：Agent v3 与桌面 MCP 共享校园后端
 
-状态：已接受。取代 [ADR 0015](0015-agent-v2-runtime-and-tool-protocol.md)，修订 [ADR 0016](0016-single-account-and-unified-desktop-vault.md) 的 MCP 授权条款。单账号归属、桌面 Vault 和会话代次规则继续有效。
+状态：已接受。取代 ADR 0015（已归档至 Git 历史），修订 [ADR 0016](0016-single-account-and-unified-desktop-vault.md) 的 MCP 授权条款。单账号归属、桌面 Vault 和会话代次规则继续有效。
 
 ## 问题与证据
 

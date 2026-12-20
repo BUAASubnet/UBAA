@@ -2,7 +2,7 @@
 
 本文供实现桌面命令入口的开发者使用，说明统一 App 命令链路、输入输出、纯 `Auto` 软路由与各平台运行条件。产品行为见[桌面命令模式](desktop-shared-state.md)。
 
-账号与授权的取舍见 [ADR 0012](../adr/0012-shared-runtime-and-desktop-entry.md)，面向用户的命令示例见[桌面命令模式](../site/features/command.md)。
+账号与授权的取舍见 ADR 0012（已归档至 Git 历史），面向用户的命令示例见[桌面命令模式](../site/features/command.md)。
 
 ## 公共链路与模块责任
 

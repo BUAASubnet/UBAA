@@ -15,9 +15,9 @@ iHome 业务读取首次收到 HTTP 401 时清除并重取业务 Token 一次，
 
 适用范围为所有认证、读取或写入功能变更；双来源读取范围、逐操作列、冲突停止、禁止类比与 TDD 要求只由[协议依据目录](../README.md#逐操作对照列)定义。真实只读验证不能证明真实写入成功，历史记录也不能提供当前授权。
 
-2026-10-30 Rust Core 精简的本轮方案、凭据与日志比较见[总记录](core-engineering.md#rust-core-精简与缺陷修复)，操作明细分别见[缓存](core-engineering.md#rust-core-缓存刷新精简)、[协议解析](core-engineering.md#core-读取实现精简的来源对照)和[路线/会话边界](core-engineering.md#rust-core-路线边界精简)。本轮按当前冻结引用重新核对，不把旧矩阵作为当前来源读取的替代。
+2026-10-30 Rust Core 精简的本轮记录（原 `core-engineering.md`，已归档至 Git 历史）按当前冻结引用重新核对，不把旧矩阵作为当前来源读取的替代。
 
-当前物理路径与固定提交以 [references.md](../references.md)为准，2026-10-29 `just refs` 已确认：
+当前物理路径与固定提交如下（原 `docs/protocol/references.md` 已归档至 Git 历史），2026-10-29 `just refs` 已确认：
 
 | 来源 | 固定提交 |
 |---|---|
@@ -41,8 +41,7 @@ iHome 业务读取首次收到 HTTP 401 时清除并重取业务 Token 一次，
 `efb7976bf513f38364b88aeb83d704586cff9b2a`。这些 SHA 保留历史取证含义，不是当前冻结声明。
 后续专项按各自日期和提交记录；本轮未重新逐列验证历史矩阵，不将历史结果改称当前冻结版本已通过。
 
-2026-09-03 的复杂业务模块目录化另见
-[`source-parity-code-organization.md`](core-engineering.md#复杂业务模块目录化来源对照)。该记录只授权在现有逐操作
+2026-09-03 的复杂业务模块目录化记录（原 `core-engineering.md`，已归档至 Git 历史）只授权在现有逐操作
 九列矩阵内移动 Cgyy、Judge、SPOC、Bykc、LibBook 与 Ygdk 符号；任一协议列变化仍须回到本文件
 重新取证和执行 TDD，不得以结构整理为由推断行为。
 
@@ -193,7 +192,7 @@ Mock 与 Direct/WebVPN 只读证据。固定 `examples/buaa-api/src/api/class` �
 
 ## 业务 HTTP 错误诊断
 
-冻结版本见[冻结参考](../references.md)。本节补充各业务矩阵的错误列。HTTP 状态分类不改变成功状态、登录标记、路由、请求、回包解析或重试条件。
+冻结版本见本页“当前规则与冻结版本”。本节补充各业务矩阵的错误列。HTTP 状态分类不改变成功状态、登录标记、路由、请求、回包解析或重试条件。
 
 | 操作 | 引导与 service | 重定向与最终地址 | Cookie / 凭据 | HTTP 与参数 | 头与编码 | 加密与签名 | DTO 与解析 | 缓存与并发 | 错误语义 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
