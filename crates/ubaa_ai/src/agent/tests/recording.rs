@@ -139,7 +139,6 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
                 images: vec![],
                 text: "检索".into(),
             },
-            LIMITS,
             move |event| {
                 if let AgentEvent::Card(UiCard::Read(card)) = event {
                     sink.lock().unwrap().push(card);
@@ -276,7 +275,6 @@ async fn public_reasoning_is_streamed_but_not_remembered() {
                 images: vec![],
                 text: "第一轮".into(),
             },
-            LIMITS,
             move |event| {
                 if let AgentEvent::ReasoningDelta(text) = event {
                     sink.lock().unwrap().push_str(&text);

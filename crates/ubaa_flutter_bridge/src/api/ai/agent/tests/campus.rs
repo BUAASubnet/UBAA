@@ -26,12 +26,8 @@ async fn two_rooms_then_interrupted_renewal() {
     let session = open_model(&root, model(6, true));
     let handle = session.clone();
     let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
-    let mut budget = limits();
-    budget.max_rounds = 8;
-    budget.max_requests = 8;
     session
         .drive(
-            budget,
             ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
                 images: vec![],
                 text: "预约并续借".into(),

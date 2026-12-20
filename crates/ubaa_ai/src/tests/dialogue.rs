@@ -33,11 +33,6 @@ pub(crate) async fn answer(
             images: vec![],
             text: prompt.into(),
         },
-        AgentLimits {
-            max_requests: 2,
-            max_rounds: 1,
-            max_tools: 1,
-        },
         move |event| {
             if let AgentEvent::TextDelta(delta) = event {
                 output.lock().unwrap().push_str(&delta);

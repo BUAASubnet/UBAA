@@ -58,11 +58,6 @@ pub struct BridgeAgentHistory {
     pub recipient_id: String,
     pub exchanges: Vec<BridgeAgentHistoryExchange>,
 }
-pub struct BridgeAgentLimits {
-    pub max_rounds: u32,
-    pub max_tools: u32,
-    pub max_requests: u32,
-}
 pub struct BridgeAgentUsage {
     pub rounds: usize,
     pub tools: usize,

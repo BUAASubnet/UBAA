@@ -235,16 +235,7 @@ final class _AssistantChat {
         interact: interact,
         reauth: reauth,
       );
-      await active.run(
-        () => session.startTurn(
-          input: turnInput,
-          limits: const BridgeAgentLimits(
-            maxRounds: 24,
-            maxTools: 48,
-            maxRequests: 25,
-          ),
-        ),
-      );
+      await active.run(() => session.startTurn(input: turnInput));
       if (!current) return;
       if (usage == null && login?.isCompleted == true) return;
       if (usage == null) throw const AiException('对话已中断，请核对已有结果');

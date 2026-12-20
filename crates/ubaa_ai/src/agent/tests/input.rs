@@ -52,7 +52,7 @@ async fn selected_draft_needs_one_confirmation_and_no_model() {
     let observed = events.clone();
     let handle = session.clone();
     let turn = session
-        .start_turn(input, LIMITS, move |event| match event {
+        .start_turn(input, move |event| match event {
             AgentEvent::Need(ticket, AgentNeed::Confirm(items)) => {
                 assert_eq!(items.len(), 1);
                 observed.lock().unwrap().push("确认");
@@ -93,7 +93,7 @@ async fn missing_draft_never_falls_back_to_model() {
         selected_item_refs: vec![from_value(json!("item_1")).unwrap()],
     };
     let turn = session
-        .start_turn(input, LIMITS, |event| {
+        .start_turn(input, |event| {
             assert!(!matches!(event, AgentEvent::Need(..)));
         })
         .unwrap();

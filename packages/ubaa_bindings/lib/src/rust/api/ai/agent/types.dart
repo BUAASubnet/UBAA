@@ -338,31 +338,6 @@ class BridgeAgentHistoryExchange {
           answer == other.answer;
 }
 
-class BridgeAgentLimits {
-  final int maxRounds;
-  final int maxTools;
-  final int maxRequests;
-
-  const BridgeAgentLimits({
-    required this.maxRounds,
-    required this.maxTools,
-    required this.maxRequests,
-  });
-
-  @override
-  int get hashCode =>
-      maxRounds.hashCode ^ maxTools.hashCode ^ maxRequests.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAgentLimits &&
-          runtimeType == other.runtimeType &&
-          maxRounds == other.maxRounds &&
-          maxTools == other.maxTools &&
-          maxRequests == other.maxRequests;
-}
-
 class BridgeAgentNeed {
   final BridgeAgentTicket ticket;
   final BridgeAgentNeedKind kind;

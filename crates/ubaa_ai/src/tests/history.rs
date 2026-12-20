@@ -41,15 +41,7 @@ async fn image_history_retains_only_text_and_count_in_sqlite() {
     let (assistant, http) = mock(1);
     let session = page(&assistant);
     session
-        .start_turn(
-            input,
-            crate::agent::runtime::AgentLimits {
-                max_requests: 1,
-                max_rounds: 1,
-                max_tools: 1,
-            },
-            |_| {},
-        )
+        .start_turn(input, |_| {})
         .unwrap()
         .run(&crate::agent::runtime::ToolRegistry::default())
         .await

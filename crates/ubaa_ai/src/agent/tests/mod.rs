@@ -29,13 +29,10 @@ async fn terminal_request_preserves_prefix_and_blocks_further_calls() {
                 images: vec![],
                 text: "校历通知".into(),
             },
-            AgentLimits {
-                max_requests: 2,
-                ..LIMITS
-            },
             |_| {},
         )
-        .unwrap();
+        .unwrap()
+        .with_max_rounds(1);
     assert_eq!(
         turn.run(&example.registry()).await,
         Err(crate::AiError::InvalidResponse)
@@ -56,7 +53,7 @@ async fn terminal_request_preserves_prefix_and_blocks_further_calls() {
     );
     assert_eq!(
         last["messages"][4],
-        json!({"role":"user","content":"本轮工具调用次数已达上限，请直接基于已获取的资料总结回复，不要再调用工具。"})
+        json!({"role":"user","content":"本轮工具调用轮次已达上限，请直接基于已获取的资料总结回复，不要再调用工具。"})
     );
 }
 

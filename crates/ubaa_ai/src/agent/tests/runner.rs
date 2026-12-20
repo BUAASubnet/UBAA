@@ -1,6 +1,52 @@
 use super::*;
 
 #[tokio::test]
+async fn context_overflow_retries_once_with_only_the_oldest_exchange_evicted() {
+    let overflow = || {
+        MockHttpResponse::error(
+            400_u16.try_into().unwrap(),
+            r#"{"error":{"code":"context_length_exceeded","message":"maximum context length exceeded"}}"#,
+        )
+    };
+    for fails_again in [false, true] {
+        let (session, http) = session([
+            response(&[]),
+            response(&[]),
+            overflow(),
+            if fails_again {
+                overflow()
+            } else {
+                response(&[])
+            },
+        ]);
+        let registry = ToolRegistry::default();
+        for prompt in ["最早问题", "最近问题"] {
+            automatic(&session, |_| panic!())
+                .run_message(prompt, &registry)
+                .await
+                .unwrap();
+        }
+        let result = automatic(&session, |_| panic!())
+            .run_message("当前问题", &registry)
+            .await;
+        if fails_again {
+            assert_eq!(result, Err(AiError::ContextLimit));
+        } else {
+            assert_eq!(result.unwrap().requests, 2);
+        }
+        assert_eq!(http.requests().len(), 4);
+        let original = request(&http, 2);
+        let retry = request(&http, 3);
+        assert_eq!(original["messages"][1]["content"], "最早问题");
+        assert_eq!(retry["messages"][1]["content"], "最近问题");
+        assert_eq!(
+            &retry["messages"].as_array().unwrap()[1..],
+            &original["messages"].as_array().unwrap()[3..]
+        );
+    }
+}
+
+#[tokio::test]
 async fn graduate_scope_controls_prompt_and_tool_availability() {
     use crate::agent::tools::{Academic, Campus, register_scoped};
     let http = SequencedHttpClient::new([response(&[])]);
@@ -54,7 +100,7 @@ async fn image_only_turn_keeps_only_placeholder_in_dialogue() {
         },
     ] {
         session
-            .start_turn(input, LIMITS, |_| {})
+            .start_turn(input, |_| {})
             .unwrap()
             .run(&ToolRegistry::default())
             .await
@@ -119,7 +165,6 @@ async fn finished_can_start_next_turn_with_prior_dialogue() {
                 images: vec![],
                 text: "测试".into(),
             },
-            LIMITS,
             move |event| {
                 if let AgentEvent::Finished(Ok(_)) = event {
                     *pending.lock().unwrap() = Some(
@@ -129,7 +174,6 @@ async fn finished_can_start_next_turn_with_prior_dialogue() {
                                     images: vec![],
                                     text: "测试".into(),
                                 },
-                                LIMITS,
                                 |_| {},
                             )
                             .unwrap(),
@@ -210,7 +254,6 @@ async fn cancellation_wakes_pending_user_interaction() {
                 images: vec![],
                 text: "测试".into(),
             },
-            LIMITS,
             move |event| {
                 if let AgentEvent::Need(id, AgentNeed::Confirm(_)) = event {
                     *seen.lock().unwrap() = Some(id);
@@ -258,7 +301,6 @@ async fn streaming_summary_after_submission_uses_ledger_only() {
                 images: vec![],
                 text: "测试".into(),
             },
-            LIMITS,
             move |event| match event {
                 AgentEvent::DataChanged(_) | AgentEvent::ReasoningDelta(_) => panic!(),
                 AgentEvent::Progress(_) | AgentEvent::ToolStep(_) => (),
@@ -311,7 +353,6 @@ async fn identity_change_ends_reauth_and_same_account_resumes() {
                             images: vec![],
                             text: "测试".into()
                         },
-                        LIMITS,
                         |_| {}
                     )
                     .is_err()
@@ -328,7 +369,6 @@ fn automatic_reauth(session: &AgentSession, field: &'static str) -> AgentTurn {
                 images: vec![],
                 text: "测试".into(),
             },
-            LIMITS,
             move |event| {
                 if let AgentEvent::Need(ticket, AgentNeed::Reauth) = event {
                     let mut next = binding(2);
@@ -346,42 +386,25 @@ fn automatic_reauth(session: &AgentSession, field: &'static str) -> AgentTurn {
 }
 
 #[tokio::test]
-async fn budgets_and_privacy_stop_before_dispatch() {
-    let (session, http) = session([response(&[call("draft"), call("draft")])]);
-    let example = Example::default();
-    let registry = example.registry();
-    let turn = session
-        .start_turn(
-            AgentTurnInput::UserMessage {
-                images: vec![],
-                text: "测试".into(),
-            },
-            LIMITS,
-            |_| {},
-        )
-        .unwrap();
+async fn privacy_stops_before_dispatch() {
+    let (session, http) = session([]);
+    let turn = automatic(&session, |_| panic!());
     assert_eq!(
-        turn.run_message("验证码：731092", &registry).await,
+        turn.run_message("验证码：731092", &Example::default().registry())
+            .await,
         Err(AiError::SensitiveInput)
     );
     assert_eq!(http.requests().len(), 0);
-    let turn = session
-        .start_turn(
-            AgentTurnInput::UserMessage {
-                images: vec![],
-                text: "测试".into(),
-            },
-            AgentLimits {
-                max_tools: 1,
-                ..LIMITS
-            },
-            |_| {},
-        )
+}
+
+#[tokio::test]
+async fn parallel_calls_count_as_one_round_before_text_wrap_up() {
+    let (session, http) = session([response(&[call("draft"), call("draft")]), response(&[])]);
+    let usage = automatic(&session, |_| panic!())
+        .with_max_rounds(1)
+        .run(&Example::default().registry())
+        .await
         .unwrap();
-    assert_eq!(
-        turn.run_message("查询", &registry).await,
-        Err(AiError::InvalidResponse)
-    );
-    assert_eq!(http.requests().len(), 1);
-    assert!(example.seen.lock().unwrap().is_empty());
+    assert_eq!((usage.rounds, usage.tools, usage.requests), (1, 2, 2));
+    assert_eq!(request(&http, 1)["tool_choice"], "none");
 }

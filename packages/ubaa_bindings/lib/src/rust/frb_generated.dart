@@ -324,7 +324,6 @@ abstract class RustLibApi extends BaseApi {
   Stream<BridgeAgentEvent> crateApiAiAgentSessionBridgeAgentSessionStartTurn({
     required BridgeAgentSession that,
     required BridgeAgentTurnInput input,
-    required BridgeAgentLimits limits,
   });
 
   Future<BridgeDataScope?>
@@ -3364,7 +3363,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Stream<BridgeAgentEvent> crateApiAiAgentSessionBridgeAgentSessionStartTurn({
     required BridgeAgentSession that,
     required BridgeAgentTurnInput input,
-    required BridgeAgentLimits limits,
   }) {
     final sink = RustStreamSink<BridgeAgentEvent>();
     unawaited(
@@ -3377,7 +3375,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
               serializer,
             );
             sse_encode_box_autoadd_bridge_agent_turn_input(input, serializer);
-            sse_encode_box_autoadd_bridge_agent_limits(limits, serializer);
             sse_encode_StreamSink_bridge_agent_event_Sse(sink, serializer);
             pdeCallFfi(
               generalizedFrbRustBinding,
@@ -3392,7 +3389,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           ),
           constMeta:
               kCrateApiAiAgentSessionBridgeAgentSessionStartTurnConstMeta,
-          argValues: [that, input, limits, sink],
+          argValues: [that, input, sink],
           apiImpl: this,
         ),
       ),
@@ -3404,7 +3401,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   get kCrateApiAiAgentSessionBridgeAgentSessionStartTurnConstMeta =>
       const TaskConstMeta(
         debugName: "BridgeAgentSession_start_turn",
-        argNames: ["that", "input", "limits", "sink"],
+        argNames: ["that", "input", "sink"],
       );
 
   @override
@@ -15054,12 +15051,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  BridgeAgentLimits dco_decode_box_autoadd_bridge_agent_limits(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_bridge_agent_limits(raw);
-  }
-
-  @protected
   BridgeAgentNeed dco_decode_box_autoadd_bridge_agent_need(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_bridge_agent_need(raw);
@@ -16497,19 +16488,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return BridgeAgentHistoryExchange(
       prompt: dco_decode_String(arr[0]),
       answer: dco_decode_String(arr[1]),
-    );
-  }
-
-  @protected
-  BridgeAgentLimits dco_decode_bridge_agent_limits(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
-    return BridgeAgentLimits(
-      maxRounds: dco_decode_u_32(arr[0]),
-      maxTools: dco_decode_u_32(arr[1]),
-      maxRequests: dco_decode_u_32(arr[2]),
     );
   }
 
@@ -24718,14 +24696,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  BridgeAgentLimits sse_decode_box_autoadd_bridge_agent_limits(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_bridge_agent_limits(deserializer));
-  }
-
-  @protected
   BridgeAgentNeed sse_decode_box_autoadd_bridge_agent_need(
     SseDeserializer deserializer,
   ) {
@@ -26516,21 +26486,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_prompt = sse_decode_String(deserializer);
     var var_answer = sse_decode_String(deserializer);
     return BridgeAgentHistoryExchange(prompt: var_prompt, answer: var_answer);
-  }
-
-  @protected
-  BridgeAgentLimits sse_decode_bridge_agent_limits(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_maxRounds = sse_decode_u_32(deserializer);
-    var var_maxTools = sse_decode_u_32(deserializer);
-    var var_maxRequests = sse_decode_u_32(deserializer);
-    return BridgeAgentLimits(
-      maxRounds: var_maxRounds,
-      maxTools: var_maxTools,
-      maxRequests: var_maxRequests,
-    );
   }
 
   @protected
@@ -36977,15 +36932,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_box_autoadd_bridge_agent_limits(
-    BridgeAgentLimits self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_bridge_agent_limits(self, serializer);
-  }
-
-  @protected
   void sse_encode_box_autoadd_bridge_agent_need(
     BridgeAgentNeed self,
     SseSerializer serializer,
@@ -38629,17 +38575,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.prompt, serializer);
     sse_encode_String(self.answer, serializer);
-  }
-
-  @protected
-  void sse_encode_bridge_agent_limits(
-    BridgeAgentLimits self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_u_32(self.maxRounds, serializer);
-    sse_encode_u_32(self.maxTools, serializer);
-    sse_encode_u_32(self.maxRequests, serializer);
   }
 
   @protected
@@ -46767,14 +46702,11 @@ class BridgeAgentSessionImpl extends RustOpaque implements BridgeAgentSession {
         reply: reply,
       );
 
-  Stream<BridgeAgentEvent> startTurn({
-    required BridgeAgentTurnInput input,
-    required BridgeAgentLimits limits,
-  }) => RustLib.instance.api.crateApiAiAgentSessionBridgeAgentSessionStartTurn(
-    that: this,
-    input: input,
-    limits: limits,
-  );
+  Stream<BridgeAgentEvent> startTurn({required BridgeAgentTurnInput input}) =>
+      RustLib.instance.api.crateApiAiAgentSessionBridgeAgentSessionStartTurn(
+        that: this,
+        input: input,
+      );
 
   Future<BridgeDataScope?> supersedeTurn() => RustLib.instance.api
       .crateApiAiAgentSessionBridgeAgentSessionSupersedeTurn(that: this);

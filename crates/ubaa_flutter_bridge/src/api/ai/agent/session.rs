@@ -3,7 +3,7 @@ use super::{
     convert, interaction,
     types::{
         BridgeAgentAcademic, BridgeAgentConfig, BridgeAgentEvent, BridgeAgentHistory,
-        BridgeAgentLimits, BridgeAgentReply, BridgeAgentTicket,
+        BridgeAgentReply, BridgeAgentTicket,
     },
 };
 use super::{
@@ -28,8 +28,7 @@ use ubaa_ai::{
     AiError, Assistant,
     agent::{
         runtime::{
-            AgentBinding, AgentEvent, AgentHistory, AgentLimits, AgentSession, HistoryExchange,
-            ToolRegistry,
+            AgentBinding, AgentEvent, AgentHistory, AgentSession, HistoryExchange, ToolRegistry,
         },
         tools::{Academic, AppCapabilities, Campus, register_scoped},
     },
@@ -207,7 +206,6 @@ impl BridgeAgentSession {
     pub async fn start_turn(
         &self,
         input: super::types::BridgeAgentTurnInput,
-        limits: BridgeAgentLimits,
         sink: StreamSink<BridgeAgentEvent>,
     ) {
         let Ok(input) = input.try_into() else {
@@ -218,7 +216,7 @@ impl BridgeAgentSession {
             }
             return;
         };
-        self.drive(limits, input, move |event| sink.add(event).is_ok())
+        self.drive(input, move |event| sink.add(event).is_ok())
             .await;
     }
     #[must_use]
@@ -286,7 +284,6 @@ impl BridgeAgentSession {
 impl BridgeAgentSession {
     pub(super) async fn drive(
         &self,
-        limits: BridgeAgentLimits,
         input: ubaa_ai::agent::runtime::AgentTurnInput,
         emit: impl Fn(BridgeAgentEvent) -> bool + Send + Sync + 'static,
     ) {
@@ -295,12 +292,7 @@ impl BridgeAgentSession {
         let session = self.inner.clone();
         let emit = Arc::new(emit);
         let send = emit.clone();
-        let limits = AgentLimits {
-            max_rounds: limits.max_rounds as usize,
-            max_tools: limits.max_tools as usize,
-            max_requests: limits.max_requests as usize,
-        };
-        let turn = self.inner.start_turn(input, limits, move |event| {
+        let turn = self.inner.start_turn(input, move |event| {
             let turn_id = *current.get().expect("轮次已启动");
             if !convert::event(turn_id, event).is_some_and(|value| send(value)) {
                 session.cancel(turn_id);

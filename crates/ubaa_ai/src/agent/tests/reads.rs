@@ -31,7 +31,6 @@ async fn parallel_reads_retry_once_on_rebound_backend() {
                 images: vec![],
                 text: "测试".into(),
             },
-            LIMITS,
             move |event| {
                 if let AgentEvent::Need(ticket, need) = event {
                     assert!(matches!(need, AgentNeed::Reauth));
@@ -72,7 +71,6 @@ async fn steps_pair_parallel_calls_and_never_expose_arguments_or_host_errors() {
                 images: vec![],
                 text: "测试".into(),
             },
-            LIMITS,
             move |event| match event {
                 AgentEvent::ToolStep(step) => sink.lock().unwrap().push(step),
                 AgentEvent::DataChanged(_)

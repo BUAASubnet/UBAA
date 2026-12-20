@@ -2200,8 +2200,6 @@ fn wire__crate__api__ai__agent__session__BridgeAgentSession_start_turn_impl(
             >>::sse_decode(&mut deserializer);
             let api_input =
                 <crate::api::ai::agent::types::BridgeAgentTurnInput>::sse_decode(&mut deserializer);
-            let api_limits =
-                <crate::api::ai::agent::types::BridgeAgentLimits>::sse_decode(&mut deserializer);
             let api_sink = <StreamSink<
                 crate::api::ai::agent::types::BridgeAgentEvent,
                 flutter_rust_bridge::for_generated::SseCodec,
@@ -2231,7 +2229,6 @@ fn wire__crate__api__ai__agent__session__BridgeAgentSession_start_turn_impl(
                             crate::api::ai::agent::session::BridgeAgentSession::start_turn(
                                 &*api_that_guard,
                                 api_input,
-                                api_limits,
                                 api_sink,
                             )
                             .await;
@@ -19687,20 +19684,6 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentHistoryExchange {
     }
 }
 
-impl SseDecode for crate::api::ai::agent::types::BridgeAgentLimits {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_maxRounds = <u32>::sse_decode(deserializer);
-        let mut var_maxTools = <u32>::sse_decode(deserializer);
-        let mut var_maxRequests = <u32>::sse_decode(deserializer);
-        return crate::api::ai::agent::types::BridgeAgentLimits {
-            max_rounds: var_maxRounds,
-            max_tools: var_maxTools,
-            max_requests: var_maxRequests,
-        };
-    }
-}
-
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentNeed {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -31491,28 +31474,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentLimits {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.max_rounds.into_into_dart().into_dart(),
-            self.max_tools.into_into_dart().into_dart(),
-            self.max_requests.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::ai::agent::types::BridgeAgentLimits
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgentLimits>
-    for crate::api::ai::agent::types::BridgeAgentLimits
-{
-    fn into_into_dart(self) -> crate::api::ai::agent::types::BridgeAgentLimits {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentNeed {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -42237,15 +42198,6 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentHistoryExchange {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.prompt, serializer);
         <String>::sse_encode(self.answer, serializer);
-    }
-}
-
-impl SseEncode for crate::api::ai::agent::types::BridgeAgentLimits {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <u32>::sse_encode(self.max_rounds, serializer);
-        <u32>::sse_encode(self.max_tools, serializer);
-        <u32>::sse_encode(self.max_requests, serializer);
     }
 }
 

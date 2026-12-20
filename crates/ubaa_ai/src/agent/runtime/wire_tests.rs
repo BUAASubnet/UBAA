@@ -142,10 +142,9 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
                 .map(|size| MockHttpResponse::success(answer(protocol, size).to_string()));
             let (assistant, http) = client(protocol, replies.into());
             let model = assistant.chat_model();
-            let mut request = CompletionRequest::new("查询")
+            let request = CompletionRequest::new("查询")
                 .preamble("规则")
                 .tools(registry.definitions());
-            super::budget::fit(&mut request, 0, 65536).unwrap();
             let response = model.call(request).await.unwrap();
             assert_eq!(response.tool_calls().count(), count, "{protocol:?}");
             let results = response
@@ -155,12 +154,18 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
                     call.result(vec![ToolResultContent::text(format!("结果{index} 学号：12345678 电话：138-0000-0000 https://github.com/example/sk-demo"))])
                 })
                 .collect();
-            let request = CompletionRequest::new(Message::tool_results(results))
+            let mut request = CompletionRequest::new(Message::tool_results(results))
                 .messages([Message::user("查询"), response.message().unwrap()])
                 .tools(registry.definitions());
+            request.tool_choice = Some(rig_core::message::ToolChoice::None);
             assert_eq!(model.call(request).await.unwrap().text(), "完成");
             let requests = http.requests();
             let body: Value = serde_json::from_slice(&requests[1].body).unwrap();
+            match protocol {
+                OpenAiChat | OpenAiResponses => assert_eq!(body["tool_choice"], "none"),
+                Anthropic => assert_eq!(body["tool_choice"], json!({"type":"none"})),
+                Gemini => assert_eq!(body["toolConfig"]["functionCallingConfig"]["mode"], "NONE"),
+            }
             let raw = body.to_string();
             assert!(!raw.contains(KEY));
             assert!(

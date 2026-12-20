@@ -79,10 +79,7 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
     required BridgeAgentReply reply,
   });
 
-  Stream<BridgeAgentEvent> startTurn({
-    required BridgeAgentTurnInput input,
-    required BridgeAgentLimits limits,
-  });
+  Stream<BridgeAgentEvent> startTurn({required BridgeAgentTurnInput input});
 
   Future<BridgeDataScope?> supersedeTurn();
 }

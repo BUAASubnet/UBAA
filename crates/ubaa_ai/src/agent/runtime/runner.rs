@@ -31,10 +31,19 @@ fn reasoning_budget_counts_characters_across_requests() {
 }
 
 fn provider_error(error: &ProviderError) -> AiError {
+    if error.report().is_context_overflow() {
+        return AiError::ContextLimit;
+    }
     crate::provider::ProviderIssue::from_provider(error).into()
 }
 
 impl AgentTurn {
+    #[cfg(test)]
+    pub(crate) fn with_max_rounds(mut self, max_rounds: usize) -> Self {
+        self.max_rounds = max_rounds;
+        self
+    }
+
     #[cfg(test)]
     pub(crate) async fn run_message(
         mut self,
@@ -49,7 +58,7 @@ impl AgentTurn {
     }
 
     /// # Errors
-    /// 账号失效、出站检查失败、预算耗尽或模型未完整回复。
+    /// 账号失效、出站检查失败、上下文过长或模型未完整回复。
     pub async fn run(mut self, registry: &ToolRegistry) -> Result<AgentUsage, AiError> {
         let registration = self.registration.take().ok_or(AiError::Cancelled)?;
         let prompt = self.input.history_prompt();
@@ -128,30 +137,43 @@ impl AgentTurn {
             .dialogue
             .messages();
         let mut reasoning_left = 16_000;
-        let prior_messages = history.len();
+        let mut prior_messages = history.len();
         history.push(message);
         let tools = registry.definitions();
-        let available =
-            super::budget::input_budget(self.ctx.assistant().provider.options.output_limit())?;
-        while usage.requests < self.limits.max_requests {
+        loop {
             self.ctx.boundary().map_err(|_| AiError::Cancelled)?;
-            let tools_disabled = usage.rounds >= self.limits.max_rounds
-                || usage.tools >= self.limits.max_tools
-                || usage.requests + 1 == self.limits.max_requests;
-            if tools_disabled {
+            let wrap_up = usage.rounds >= self.max_rounds;
+            if wrap_up {
                 history.push(Message::user(
-                    "本轮工具调用次数已达上限，请直接基于已获取的资料总结回复，不要再调用工具。",
+                    "本轮工具调用轮次已达上限，请直接基于已获取的资料总结回复，不要再调用工具。",
                 ));
             }
-            let (last, prior) = history.split_last().ok_or(AiError::InvalidResponse)?;
-            let mut request = CompletionRequest::new(last.clone())
-                .messages(prior.iter().cloned())
-                .preamble(self.ctx.session.instructions.as_ref())
-                .tools(tools.clone());
-            request.max_tokens = self.ctx.assistant().provider.options.max_output_tokens;
-            super::budget::fit(&mut request, prior_messages, available)?;
+            let build_request = |messages: &[Message]| {
+                let (last, prior) = messages.split_last().ok_or(AiError::InvalidResponse)?;
+                let mut request = CompletionRequest::new(last.clone())
+                    .messages(prior.iter().cloned())
+                    .preamble(self.ctx.session.instructions.as_ref())
+                    .tools(tools.clone());
+                request.max_tokens = self.ctx.assistant().provider.options.max_output_tokens;
+                if wrap_up {
+                    request.tool_choice = Some(rig_core::message::ToolChoice::None);
+                }
+                Ok::<_, AiError>(request)
+            };
+            let request = build_request(&history)?;
             usage.requests += 1;
-            let response = self.ctx.complete(request, &mut reasoning_left).await?;
+            let response = match self.ctx.complete(request, &mut reasoning_left).await {
+                Err(AiError::ContextLimit)
+                    if super::budget::compact_for_retry(&mut history, &mut prior_messages) =>
+                {
+                    self.ctx.boundary().map_err(|_| AiError::Cancelled)?;
+                    usage.requests += 1;
+                    self.ctx
+                        .complete(build_request(&history)?, &mut reasoning_left)
+                        .await?
+                }
+                result => result?,
+            };
             self.ctx.boundary().map_err(|_| AiError::Cancelled)?;
             usage.input_tokens = usage
                 .input_tokens
@@ -169,10 +191,7 @@ impl AgentTurn {
                 }
                 return Ok((usage, text));
             }
-            if tools_disabled
-                || tools.is_empty()
-                || calls.len() > self.limits.max_tools - usage.tools
-            {
+            if wrap_up || tools.is_empty() {
                 return Err(AiError::InvalidResponse);
             }
             usage.rounds += 1;
@@ -201,7 +220,6 @@ impl AgentTurn {
                 .collect();
             history.push(Message::tool_results(answers));
         }
-        Err(AiError::InvalidResponse)
     }
 }
 

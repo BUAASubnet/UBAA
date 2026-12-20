@@ -41,13 +41,6 @@ impl AgentBinding {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct AgentLimits {
-    pub max_rounds: usize,
-    pub max_tools: usize,
-    pub max_requests: usize,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AgentUsage {
     pub rounds: usize,

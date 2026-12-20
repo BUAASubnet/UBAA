@@ -7,7 +7,6 @@ async fn signout_round_trip() {
     let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
     session
         .drive(
-            limits(),
             ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
                 images: vec![],
                 text: "博雅签退".into(),

@@ -184,14 +184,6 @@ fn answer(need: &BridgeAgentNeed) -> BridgeAgentReply {
         ..empty_reply()
     }
 }
-fn limits() -> BridgeAgentLimits {
-    BridgeAgentLimits {
-        max_rounds: 5,
-        max_requests: 6,
-        max_tools: 6,
-    }
-}
-
 #[tokio::test]
 async fn typed_stream() {
     let root = ubaa_test_support::test_temp_dir("agent-stream").unwrap();
@@ -200,7 +192,6 @@ async fn typed_stream() {
     let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
     session
         .drive(
-            limits(),
             ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
                 images: vec![],
                 text: "提醒我交作业".into(),
@@ -258,7 +249,6 @@ async fn cancel_and_supersede_invalidate_tickets() {
         let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
         session
             .drive(
-                limits(),
                 ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
                     images: vec![],
                     text: "查询".into(),

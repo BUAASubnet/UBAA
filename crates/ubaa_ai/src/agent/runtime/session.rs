@@ -1,7 +1,7 @@
 use super::{
-    AgentBinding, AgentEvent, AgentHistory, AgentLimits, AgentNeed, AgentReply, AgentUsage,
-    HistoryClue, HistoryExchange, InteractionTicket, ReceiptView, RefStore, WriteLog,
-    dialogue::Dialogue, unique,
+    AgentBinding, AgentEvent, AgentHistory, AgentNeed, AgentReply, AgentUsage, HistoryClue,
+    HistoryExchange, InteractionTicket, ReceiptView, RefStore, WriteLog, dialogue::Dialogue,
+    unique,
 };
 use crate::{AiError, Assistant, agent::protocol::ToolError};
 use futures_util::future::{AbortHandle, AbortRegistration};
@@ -11,6 +11,8 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
     task::{Poll, Waker},
 };
+
+const MAX_ROUNDS: usize = 20;
 
 struct Waiting {
     reply: Option<AgentReply>,
@@ -140,7 +142,6 @@ impl AgentSession {
     pub fn start_turn(
         &self,
         input: super::AgentTurnInput,
-        limits: AgentLimits,
         emit: impl Fn(AgentEvent) + Send + Sync + 'static,
     ) -> Result<AgentTurn, AiError> {
         let mut state = self.lock();
@@ -159,7 +160,7 @@ impl AgentSession {
                 id,
                 emit: Arc::new(emit),
             },
-            limits,
+            max_rounds: MAX_ROUNDS,
             registration: Some(registration),
         })
     }
@@ -249,7 +250,7 @@ impl AgentSession {
 pub struct AgentTurn {
     pub(super) input: super::AgentTurnInput,
     pub(crate) ctx: TurnContext,
-    pub(super) limits: AgentLimits,
+    pub(super) max_rounds: usize,
     pub(super) registration: Option<AbortRegistration>,
 }
 

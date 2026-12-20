@@ -2,12 +2,6 @@ use super::*;
 use rig_core::completion::ToolDefinition;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-pub const LIMITS: AgentLimits = AgentLimits {
-    max_rounds: 8,
-    max_requests: 10,
-    max_tools: 16,
-};
-
 use tokio::sync::Notify;
 use ubaa_tools::backend::{
     CampusOutcome, CampusWrite, CampusWriteBackend, PreparedWrite, ReadResult, WriteFuture,
@@ -345,7 +339,6 @@ pub fn automatic(
                 images: vec![],
                 text: "测试".into(),
             },
-            LIMITS,
             move |event| {
                 if let AgentEvent::Need(ticket, request) = event {
                     assert!(handle.reply(ticket, need(request)));

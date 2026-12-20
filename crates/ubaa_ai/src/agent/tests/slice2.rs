@@ -162,7 +162,6 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool) -> AgentTur
                 images: vec![],
                 text: "测试".into(),
             },
-            LIMITS,
             respond,
         )
         .unwrap()

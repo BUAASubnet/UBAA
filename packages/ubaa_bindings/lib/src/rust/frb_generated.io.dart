@@ -576,9 +576,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAgentHistory dco_decode_box_autoadd_bridge_agent_history(dynamic raw);
 
   @protected
-  BridgeAgentLimits dco_decode_box_autoadd_bridge_agent_limits(dynamic raw);
-
-  @protected
   BridgeAgentNeed dco_decode_box_autoadd_bridge_agent_need(dynamic raw);
 
   @protected
@@ -1188,9 +1185,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAgentHistoryExchange dco_decode_bridge_agent_history_exchange(
     dynamic raw,
   );
-
-  @protected
-  BridgeAgentLimits dco_decode_bridge_agent_limits(dynamic raw);
 
   @protected
   BridgeAgentNeed dco_decode_bridge_agent_need(dynamic raw);
@@ -3969,11 +3963,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAgentLimits sse_decode_box_autoadd_bridge_agent_limits(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeAgentNeed sse_decode_box_autoadd_bridge_agent_need(
     SseDeserializer deserializer,
   );
@@ -4785,11 +4774,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgentHistoryExchange sse_decode_bridge_agent_history_exchange(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAgentLimits sse_decode_bridge_agent_limits(
     SseDeserializer deserializer,
   );
 
@@ -8343,12 +8327,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_agent_limits(
-    BridgeAgentLimits self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_agent_need(
     BridgeAgentNeed self,
     SseSerializer serializer,
@@ -9305,12 +9283,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_agent_history_exchange(
     BridgeAgentHistoryExchange self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_agent_limits(
-    BridgeAgentLimits self,
     SseSerializer serializer,
   );
 

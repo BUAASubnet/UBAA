@@ -113,7 +113,6 @@ async fn exact_effect_dedup_and_one_shot_tickets() {
                 images: vec![],
                 text: "测试".into(),
             },
-            LIMITS,
             move |event| {
                 if let AgentEvent::Need(ticket, need) = event {
                     assert!(handle.reply(ticket, approve(&need)));

@@ -127,11 +127,6 @@ Future<void> interrupt(
             kind: BridgeAgentTurnKind.userMessage,
             text: '中断日程准备',
           ),
-          limits: const BridgeAgentLimits(
-            maxRounds: 3,
-            maxTools: 3,
-            maxRequests: 4,
-          ),
         )
         .map((event) {
           if (event.need case final need?) {

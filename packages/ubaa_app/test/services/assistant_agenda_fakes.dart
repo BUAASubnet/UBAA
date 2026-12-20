@@ -29,10 +29,7 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
   final replies = StreamController<BridgeAgentEvent>();
   bool cancelled = false, released = false;
   @override
-  Stream<BridgeAgentEvent> startTurn({
-    required BridgeAgentTurnInput input,
-    required BridgeAgentLimits limits,
-  }) {
+  Stream<BridgeAgentEvent> startTurn({required BridgeAgentTurnInput input}) {
     prompts.add(input.text ?? input.draftRef!);
     lastInput = input;
     started.complete();
