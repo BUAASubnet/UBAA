@@ -7,8 +7,6 @@ import '../../common/state_panel.dart';
 import '../../common/tag.dart';
 import '../../common/section.dart' show UiSectionHeader;
 
-typedef HomeScheduleRoute = ({String label, ConnectionMode? route});
-
 class HomeScheduleSection extends StatefulWidget {
   const HomeScheduleSection({
     super.key,

@@ -16,10 +16,6 @@ abstract interface class AgendaLocalQueryBackend {
   Future<AgendaQueryResult> queryLocal(AgendaQuery query);
 }
 
-abstract interface class AgendaProvider {
-  AgendaService get agenda;
-}
-
 /// 生产实现只调用独立 typed Bridge 句柄，不获取网络客户端锁。
 /// 写方法的 Future 必须等持久副作用收尾后再完成，不能另留后台写入。
 abstract interface class AgendaBackend {

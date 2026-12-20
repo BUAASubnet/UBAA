@@ -99,10 +99,6 @@ abstract interface class CloudPrintService {
   );
 }
 
-abstract interface class CloudPrintProvider {
-  CloudPrintService get cloudPrint;
-}
-
 /// A folder grant is scoped to one batch and released when it finishes.
 abstract interface class PrintDownloadFolder {
   Future<String> save(String name, Uint8List bytes, bool Function() current);

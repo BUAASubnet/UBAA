@@ -10,17 +10,6 @@ import '../../common/tag.dart';
 import 'signin_qr_sheet.dart' show showSigninQrSheet;
 import 'signin_qr_button.dart';
 
-bool uiSupportsParticipationContent(
-  FeatureId feature,
-  List<FeatureDetail> details,
-) => details.every(
-  (detail) => switch (feature) {
-    FeatureId.signin => detail.presentation is SigninPresentation,
-    FeatureId.evaluation => detail.presentation is EvaluationCoursePresentation,
-    _ => false,
-  },
-);
-
 class CourseParticipationContent extends StatelessWidget {
   const CourseParticipationContent({
     required this.feature,

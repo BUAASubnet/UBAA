@@ -15,16 +15,6 @@ import 'package:ubaa_platform/ubaa_platform.dart'
 import 'account_lifecycle.dart';
 import 'authenticated_session.dart';
 
-const CacheUsageSummary emptyCacheUsageSummary = CacheUsageSummary(
-  accountId: '',
-  entryCount: 0,
-  contentBytes: 0,
-  databaseBytes: 0,
-  reusableBytes: 0,
-  softLimitBytes: 0,
-  hardLimitBytes: 0,
-);
-
 /// 将 Core 下发的认证交互原因码映射为面向用户的中文文案。
 String formatAuthInteractionReason(String? reason) {
   final raw = reason?.trim() ?? '';

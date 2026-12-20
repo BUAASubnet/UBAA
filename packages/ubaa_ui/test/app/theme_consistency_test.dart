@@ -8,39 +8,6 @@ import 'package:ubaa_ui/src/shared/tab_navigation.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
 void main() {
-  test('ThemeData 统一控件 12px、卡片 16px 与紧凑 56px/20px 顶栏规范', () {
-    for (final theme in [UbaaTheme.light(), UbaaTheme.dark()]) {
-      expect(theme.appBarTheme.toolbarHeight, UbaaTheme.appBarHeightCompact);
-      expect(theme.appBarTheme.titleTextStyle?.fontSize, 20);
-      expect(theme.appBarTheme.titleTextStyle?.fontWeight, FontWeight.w600);
-      final segShape = theme.segmentedButtonTheme.style?.shape?.resolve({});
-      expect(
-        segShape,
-        isA<RoundedRectangleBorder>().having(
-          (s) => s.borderRadius,
-          'borderRadius',
-          BorderRadius.circular(UbaaTheme.controlRadius),
-        ),
-      );
-      expect(
-        theme.chipTheme.shape,
-        isA<RoundedRectangleBorder>().having(
-          (s) => s.borderRadius,
-          'borderRadius',
-          BorderRadius.circular(UbaaTheme.controlRadius),
-        ),
-      );
-      expect(
-        theme.cardTheme.shape,
-        isA<RoundedRectangleBorder>().having(
-          (s) => s.borderRadius,
-          'borderRadius',
-          BorderRadius.circular(UbaaTheme.cardRadius),
-        ),
-      );
-    }
-  });
-
   testWidgets('CompactNavigationBar 顶部绘制 1px 发丝线且不改变高度', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

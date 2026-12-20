@@ -50,15 +50,6 @@ DateTime? courseHubDue(FeatureDetail detail) =>
       _ => null,
     });
 
-/// 截止时间升序；没有截止时间的排在最后，再按标题稳定排序。
-int courseHubByDue(FeatureDetail a, FeatureDetail b) {
-  final x = courseHubDue(a), y = courseHubDue(b);
-  final order = x == null
-      ? (y == null ? 0 : 1)
-      : (y == null ? -1 : x.compareTo(y));
-  return order != 0 ? order : a.title.compareTo(b.title);
-}
-
 /// 按截止时间升序排列；提前只解析一次截止时间，避免比较器内重复正则解析。
 List<CourseHubAssignment> sortCourseHubByDue(
   Iterable<CourseHubAssignment> items,

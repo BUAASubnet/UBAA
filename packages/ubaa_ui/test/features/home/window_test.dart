@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/app/home.dart';
-import '../../app/shell_parity_test.dart' as shell;
+import '../../support/shell_mount.dart' as shell;
 
 void main() {
   testWidgets('远期同课程待办合并预览，可原地展开收起并单独跳日程管理', (tester) async {

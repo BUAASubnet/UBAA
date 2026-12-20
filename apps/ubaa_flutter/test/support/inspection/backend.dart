@@ -16,5 +16,4 @@ import 'write_backend.dart';
 
 part 'inspection.dart';
 part 'inspection_academic.dart';
-part 'inspection_contract.dart';
 part 'app.dart';

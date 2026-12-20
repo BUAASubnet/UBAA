@@ -23,9 +23,3 @@ abstract interface class AppBootstrapBackend implements AppServiceBackend {
   Future<AppServiceView> markAppAnnouncementRead(String id);
   Future<AppServiceView> dismissAppUpdateAvailable(String latestVersion);
 }
-
-/// 仅在登录、恢复或匹配的离线资料确认账号后调用。
-abstract interface class ConfirmedAppServiceAccountBackend {
-  void confirmAppServiceAccount();
-  void clearAppServiceAccount();
-}

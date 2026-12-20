@@ -454,14 +454,6 @@ Map<Object?, Object?>? _extractErrorMap(Object? value) {
     nested.forEach((key, item) => nestedMap[key] = item);
     return nestedMap;
   }
-  // 某些桥接层把 envelope 放在 data.error 中；只沿固定字段向下查找，
-  // 不遍历任意上游正文。
-  final data = map['data'];
-  if (data is Map && data['error'] is Map) {
-    final nestedMap = <Object?, Object?>{};
-    (data['error'] as Map).forEach((key, item) => nestedMap[key] = item);
-    return nestedMap;
-  }
   return map;
 }
 
@@ -470,13 +462,6 @@ Object? _extractRoute(Object? value, Map<Object?, Object?> error) {
     final meta = value['meta'];
     if (meta is Map && meta.containsKey('resolvedRoute')) {
       return meta['resolvedRoute'];
-    }
-    final data = value['data'];
-    if (data is Map && data['error'] is Map) {
-      final nestedMeta = data['meta'];
-      if (nestedMeta is Map && nestedMeta.containsKey('resolvedRoute')) {
-        return nestedMeta['resolvedRoute'];
-      }
     }
   }
   return error['resolvedRoute'] ?? error['resolved_route'];

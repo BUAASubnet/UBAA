@@ -156,10 +156,6 @@ final class HomeTodoProjection {
   final AgendaFailure? overlayFailure;
 }
 
-abstract interface class HomeTodoBackend {
-  Future<HomeTodoProjection> projectHomeTodos(HomeTodoRequest request);
-}
-
 typedef HomeTodoReader =
     Future<HomeTodoProjection> Function(HomeTodoRequest request);
 

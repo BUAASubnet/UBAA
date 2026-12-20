@@ -1,11 +1,3 @@
-enum BridgeAiBusiness {
-  bykcDeselect,
-  bykcSelect,
-  bykcSignIn,
-  bykcSignOut,
-  evaluation,
-}
-
 class BridgeAiRefresh {
   final String term;
   final String from;

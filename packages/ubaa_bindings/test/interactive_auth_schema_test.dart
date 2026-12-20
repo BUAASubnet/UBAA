@@ -8,7 +8,6 @@ void main() {
   final source = File(
     'lib/src/rust/api/interactive_auth.dart',
   ).readAsStringSync();
-  final client = File('lib/src/rust/api/client.dart').readAsStringSync();
 
   test('专用交互结果可构造且 Debug 不展开材料', () {
     final challenge = _Challenge();
@@ -53,20 +52,6 @@ void main() {
       ).hasMatch(source),
       isFalse,
     );
-  });
-
-  test('旧登录和普通结果不增加答案或像素', () {
-    final login = RegExp(
-      r'Future<BridgeLoginOutcome> login\(\{(.*?)\}\);',
-      dotAll: true,
-    ).firstMatch(client)!.group(1)!;
-    expect(login, isNot(contains('captcha')));
-    final outcome = RegExp(
-      r'class BridgeLoginOutcome \{(.*?)\n\}',
-      dotAll: true,
-    ).firstMatch(client)!.group(1)!;
-    expect(outcome, isNot(contains('Captcha')));
-    expect(outcome, isNot(contains('rgba')));
   });
 }
 

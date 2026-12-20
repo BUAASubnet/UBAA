@@ -27,8 +27,6 @@ dev_dependencies:
     path: ../ubaa_test_support
   flutter_test:
     sdk: flutter
-  ubaa_app:
-    path: ../ubaa_app
 
 flutter:
   assets:

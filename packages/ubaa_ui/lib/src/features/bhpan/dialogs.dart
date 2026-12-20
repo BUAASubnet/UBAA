@@ -212,30 +212,6 @@ Future<BhpanItem?> bhpanDestination(
   ),
 );
 
-/// 来源和新建位置可以切换文档库，移动、复制和转存的目的地仍限个人库。
-Future<BhpanItem?> bhpanSourceFolder(
-  BuildContext context,
-  BhpanService service, {
-  required ValueListenable<int> scope,
-  required String title,
-}) => showUiPage<BhpanItem>(
-  context,
-  fixedHeight: true,
-  builder: (_) => UiScopeBoundary(
-    generation: scope,
-    child: _Destination(
-      service: service,
-      scope: scope,
-      title: title,
-      action: '选择此文件夹',
-      exclude: const {},
-      start: null,
-      disabledTarget: null,
-      allowLibraries: true,
-    ),
-  ),
-);
-
 /// 目标文件夹选择：从当前位置开始，排除正在移动的条目，原目录不能作为移动目标。
 class _Destination extends StatefulWidget {
   const _Destination({
@@ -246,7 +222,6 @@ class _Destination extends StatefulWidget {
     required this.exclude,
     required this.start,
     required this.disabledTarget,
-    this.allowLibraries = false,
   });
   final BhpanService service;
   final ValueListenable<int> scope;
@@ -254,7 +229,6 @@ class _Destination extends StatefulWidget {
   final Set<String> exclude;
   final List<BhpanItem>? start;
   final String? disabledTarget;
-  final bool allowLibraries;
   @override
   State<_Destination> createState() => _DestinationState();
 }
@@ -262,7 +236,6 @@ class _Destination extends StatefulWidget {
 class _DestinationState extends State<_Destination> {
   final _trail = <BhpanItem>[];
   int _baseDepth = 0;
-  BhpanRootKind _library = BhpanRootKind.personal;
   List<BhpanItem>? _folders;
   Object? _error;
   bool _loading = true;
@@ -293,14 +266,11 @@ class _DestinationState extends State<_Destination> {
       final target = _trail.lastOrNull;
       var page = await widget.service.read(
         target == null
-            ? _library == BhpanRootKind.personal
-                  ? const BhpanRead(BhpanReadView.personalRoot)
-                  : BhpanRead(BhpanReadView.roots, root: _library)
+            ? const BhpanRead(BhpanReadView.personalRoot)
             : BhpanRead(BhpanReadView.directory, target: target.handle),
       );
       if (!current()) return;
       if (target == null &&
-          _library == BhpanRootKind.personal &&
           page.items.length == 1 &&
           page.items.single.isFolder) {
         // 与主界面一致：自动进入唯一的个人根目录。
@@ -384,23 +354,6 @@ class _DestinationState extends State<_Destination> {
       icon: const Icon(Icons.close),
     ),
     titleSpacing: 4,
-    actions: [
-      if (widget.allowLibraries)
-        PopupMenuButton<BhpanRootKind>(
-          tooltip: '切换文档库',
-          icon: const Icon(Icons.drive_folder_upload_outlined),
-          itemBuilder: (_) => [
-            for (final item in bhpanLibraryNames.entries)
-              PopupMenuItem(value: item.key, child: Text(item.value)),
-          ],
-          onSelected: (kind) {
-            _library = kind;
-            _trail.clear();
-            _baseDepth = 0;
-            _load();
-          },
-        ),
-    ],
     title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
   );
 
@@ -410,7 +363,7 @@ class _DestinationState extends State<_Destination> {
     final colors = theme.colorScheme;
     final current = _trail.lastOrNull;
     final names = [
-      bhpanLibraryNames[_library]!,
+      bhpanLibraryNames[BhpanRootKind.personal]!,
       for (final f in _trail.skip(_baseDepth)) f.name,
     ];
     final canPick =

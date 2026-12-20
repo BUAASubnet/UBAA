@@ -23,7 +23,3 @@ abstract interface class BhpanService {
   Future<String> shareLink(String share);
   Future<BhpanReceipt> execute(BhpanMutation request);
 }
-
-abstract interface class BhpanProvider {
-  BhpanService get bhpan;
-}

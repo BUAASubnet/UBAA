@@ -263,12 +263,6 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     return null;
   }
 
-  /// 两路共用时间轴（见文件头说明），位置无需换算。
-  Duration _toTeacher(Duration streamPos) => streamPos;
-
-  Duration _fromTeacher(Duration teacherPos, ClassroomPlaybackSource source) =>
-      teacherPos;
-
   /// 当前平台不能在应用内播放这一路时给出原因；能播放返回 null。
   String? _unsupportedReason(ClassroomPlaybackSource source) {
     final capability = _capability;
@@ -343,7 +337,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     final playback = _playback;
     if (!mounted || playback == null) return;
     final state = playback.state.value;
-    _teacherPosition.value = _toTeacher(state.position);
+    _teacherPosition.value = state.position;
     if (state.error case final error?) _failTerminalPlayback(state, error);
   }
 
@@ -357,7 +351,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     final playing =
         _playback?.state.value.isPlaying ?? _terminalWasPlaying ?? true;
     final teacherPos = _teacherPosition.value;
-    await _open(next, startAt: _fromTeacher(teacherPos, next), play: playing);
+    await _open(next, startAt: teacherPos, play: playing);
   }
 
   bool _isCurrentPlayback(ClassroomPlayer playback, int generation) =>
@@ -406,7 +400,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   void _seekTeacher(Duration teacherPos) {
     final playback = _playback, source = _source;
     if (playback == null || source == null || _isLive) return;
-    unawaited(_play(playback, startAt: _fromTeacher(teacherPos, source)));
+    unawaited(_play(playback, startAt: teacherPos));
   }
 
   Future<void> _setRate(ClassroomPlayer playback, double rate) =>
@@ -658,11 +652,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
         detail: _failureDetail(view.error),
         primary: (
           '重试',
-          () => _open(
-            source,
-            startAt: _fromTeacher(_teacherPosition.value, source),
-            play: true,
-          ),
+          () => _open(source, startAt: _teacherPosition.value, play: true),
         ),
         alternatives: [
           ('用外部播放器打开', _openExternally),
@@ -966,6 +956,3 @@ class _FullscreenPlayerState extends State<_FullscreenPlayer> {
         : widget.content,
   );
 }
-
-/// 便于测试替换：页面用到的位置流。
-typedef ClassroomPosition = ValueListenable<Duration>;
