@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_domain/ai_endpoint.dart';
+import 'package:ubaa_ui/src/features/assistant/chat.dart';
 import 'package:ubaa_ui/src/features/assistant/controls.dart';
 import 'package:ubaa_ui/src/features/assistant/entry.dart';
 import 'package:ubaa_ui/src/features/assistant/settings.dart';
@@ -232,14 +233,20 @@ void _serviceListTests() {
     final service = _Service()..items.addAll([_first, _second]);
     await _mount(tester, service);
     expect(
-      tester.widget<ListTile>(find.widgetWithText(ListTile, '常用服务')).selected,
-      isTrue,
+      find.descendant(
+        of: find.widgetWithText(Card, '常用服务'),
+        matching: find.text('当前使用'),
+      ),
+      findsOneWidget,
     );
     await _tap(tester, find.text('备用服务'));
     expect(service.selections, ['two']);
     expect(
-      tester.widget<ListTile>(find.widgetWithText(ListTile, '备用服务')).selected,
-      isTrue,
+      find.descendant(
+        of: find.widgetWithText(Card, '备用服务'),
+        matching: find.text('当前使用'),
+      ),
+      findsOneWidget,
     );
     await _tap(tester, find.byTooltip('编辑服务').first);
     await tester.scrollUntilVisible(

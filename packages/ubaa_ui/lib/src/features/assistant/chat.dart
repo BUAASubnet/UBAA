@@ -20,6 +20,7 @@ import 'chat_message.dart';
 import 'chat_task.dart';
 import 'chat_toolbar.dart';
 import 'chat_tools.dart';
+import 'tool_steps.dart';
 import 'consent.dart';
 import 'assistant_shell.dart';
 import 'host_actions.dart';
@@ -540,7 +541,7 @@ class _AiChatPageState extends State<AiChatPage> {
       _turns.lastOrNull?.task?.reasoning.clear();
       _active = turn;
       _turns.add(turn);
-      if (_scroll.hasClients) _scroll.jumpTo(0);
+      _toBottom();
     });
     try {
       if (!_temporary && _conversationId == null) {
@@ -684,7 +685,17 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
-  bool get _narrow => MediaQuery.sizeOf(context).width < 520;
+  void _toBottom() {
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  void _toggleSize() => setState(() => _expanded = !_expanded);
 
   void _newChat() => setState(() => _reset(temporary: _temporary));
 
@@ -692,29 +703,23 @@ class _AiChatPageState extends State<AiChatPage> {
     final touch = uiIsTouchPlatform(context);
     final bar = AppBar(
       automaticallyImplyLeading: !_busy,
-      title: const Text('UBAA 助手', maxLines: 1),
+      title: AiChatTitle(_title ?? 'UBAA 助手', temporary: _temporary),
+      centerTitle: false,
       titleSpacing: 8,
       actions: [
-        if (canShrink)
-          IconButton(
-            tooltip: _expanded ? '切换半屏' : '展开全屏',
-            icon: Icon(_expanded ? Icons.fullscreen_exit : Icons.fullscreen),
-            onPressed: () => setState(() => _expanded = !_expanded),
-          ),
         if (!_loading) ...[
-          if (!_narrow)
-            IconButton(
-              tooltip: '新会话',
-              icon: const Icon(Icons.add_comment_outlined),
-              onPressed: _busy ? null : _newChat,
-            ),
+          IconButton(
+            tooltip: '新会话',
+            icon: const Icon(Icons.add_comment_outlined),
+            onPressed: _busy ? null : _newChat,
+          ),
           IconButton(
             tooltip: '历史对话',
             icon: const Icon(Icons.history),
             onPressed: _busy ? null : _history,
           ),
         ],
-        _more(),
+        _more(canShrink),
       ],
     );
     return GestureDetector(
@@ -722,7 +727,7 @@ class _AiChatPageState extends State<AiChatPage> {
       onTap: touch ? () => FocusScope.of(context).unfocus() : null,
       child: Scaffold(
         resizeToAvoidBottomInset: !widget.allowHalfScreen,
-        appBar: touch && canShrink && !_expanded ? AiHalfScreenBar(bar) : bar,
+        appBar: canShrink && !_expanded ? AiHalfScreenBar(bar) : bar,
         body: SafeArea(
           top: false,
           child: Center(

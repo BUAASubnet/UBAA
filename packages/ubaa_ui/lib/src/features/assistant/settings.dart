@@ -10,6 +10,7 @@ import '../../shared/loading.dart';
 import '../../theme.dart';
 import 'memories.dart';
 import 'settings_editor.dart';
+import 'settings_models.dart';
 
 /// 由入口直接打开；完成后由原入口决定进入聊天还是返回当前对话。
 class AiSetupPage extends StatefulWidget {
@@ -162,11 +163,17 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     }
   }
 
-  Widget _clearTile() => ListTile(
-    leading: const Icon(Icons.delete_sweep_outlined),
-    title: const Text('清除本机 AI 数据'),
-    subtitle: Text(_clearStatus ?? '仅清除当前账号的模型配置、对话和记忆'),
-    onTap: _selecting == null ? _clearLocalData : null,
+  Widget _clearTile() => Card.outlined(
+    margin: const EdgeInsets.only(top: 12),
+    child: ListTile(
+      leading: Icon(
+        Icons.delete_sweep_outlined,
+        color: Theme.of(context).colorScheme.error,
+      ),
+      title: const Text('清除本机 AI 数据'),
+      subtitle: Text(_clearStatus ?? '仅清除当前账号的模型配置、对话和记忆'),
+      onTap: _selecting == null ? _clearLocalData : null,
+    ),
   );
 
   void _memories() {
@@ -290,43 +297,90 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           label: const Text('添加服务'),
         ),
       ),
-      if (items.isNotEmpty)
-        Card(
-          child: Column(
-            children: [
-              for (final (index, item) in items.indexed) ...[
-                if (index != 0) const Divider(height: 1),
-                _tile(item, index == 0),
-              ],
-            ],
-          ),
-        ),
+      for (final (index, item) in items.indexed) ...[
+        if (index > 0) const SizedBox(height: 10),
+        _tile(item, index == 0),
+      ],
       _clearTile(),
     ],
   );
 
   Widget _tile(AiModelProfile item, bool current) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final host = Uri.tryParse(item.baseUrl)?.host ?? '';
-    final status = [
-      if (current) '当前使用',
-      item.protocol.label,
-      if (item.probe?.nonStreaming == true) '普通模式',
-      if (item.probe?.tools == AiSupport.unsupported) '工具调用未通过',
-      '逐笔确认',
-    ];
-    return ListTile(
-      selected: current,
-      leading: _selecting == item.id
-          ? const LoadingGlyph()
-          : Icon(current ? Icons.check_circle : Icons.circle_outlined),
-      title: Text(item.name),
-      subtitle: Text('${item.model} · $host\n${status.join(' · ')}'),
-      isThreeLine: true,
-      onTap: current || _selecting != null ? null : () => _select(item.id),
-      trailing: IconButton(
-        tooltip: '编辑服务',
-        icon: const Icon(Icons.edit_outlined),
-        onPressed: _selecting == null ? () => _edit(item) : null,
+    return Card.outlined(
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: current ? colors.primary : colors.outlineVariant,
+        ),
+      ),
+      color: current
+          ? Color.alphaBlend(
+              colors.primary.withValues(alpha: .06),
+              colors.surface,
+            )
+          : colors.surfaceContainerLow,
+      child: InkWell(
+        onTap: current || _selecting != null ? null : () => _select(item.id),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 6, 10, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (_selecting == item.id)
+                    const LoadingGlyph()
+                  else
+                    Icon(
+                      current
+                          ? Icons.check_circle
+                          : Icons.radio_button_unchecked,
+                      color: current ? colors.primary : colors.onSurfaceVariant,
+                      size: 21,
+                    ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      item.name,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (current) AiModelTag('当前使用', color: colors.primary),
+                  IconButton(
+                    tooltip: '编辑服务',
+                    icon: const Icon(Icons.edit_outlined, size: 19),
+                    onPressed: _selecting == null ? () => _edit(item) : null,
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '${item.model} · $host',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  AiModelTag(item.protocol.label),
+                ],
+              ),
+              if (item.probe case final probe?) ...[
+                const SizedBox(height: 10),
+                AiCapabilityTags(probe, compact: true),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

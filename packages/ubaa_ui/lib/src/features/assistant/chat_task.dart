@@ -20,14 +20,12 @@ class ChatTaskPanel extends StatelessWidget {
     required this.active,
     required this.onAnswer,
     required this.onLogin,
-    required this.openOriginal,
   });
 
   final AiChatTurn turn;
   final bool active;
   final void Function(AiTaskEvent, VoidCallback) onAnswer;
   final ValueChanged<AiTaskAuthentication> onLogin;
-  final VoidCallback? Function(String) openOriginal;
 
   @override
   Widget build(BuildContext context) {
@@ -35,20 +33,25 @@ class ChatTaskPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (task.steps.isNotEmpty)
-          ToolSteps(steps: task.steps.values, active: active),
         for (final item in task.ledger.values)
-          if (!item.attention) LedgerCard(item, key: ValueKey(item.operation)),
-        if (task.loginError case final message?) Text(message),
-        if (task.endLabel case final message?) Text(message),
-        if (turn.error case final error?) Text(error),
-        if (turn.stopped) Text(_stopped(task)),
+          LedgerCard(item, key: ValueKey(item.operation)),
+        if (task.loginError case final message?)
+          ChatNotice(message, error: true),
+        if (task.endLabel case final message?)
+          ChatNotice(
+            message,
+            error:
+                task.finish?.error != null ||
+                task.finish?.stop == AiTaskStop.failed,
+          ),
+        if (turn.error case final error?) ChatNotice(error, error: true),
+        if (turn.stopped) ChatNotice(_stopped(task)),
         if (task.finish?.historySaved == false)
-          const Text('本轮未保存到历史，请保留需要的结果。'),
+          const ChatNotice('本轮未保存到历史，请保留需要的结果。'),
         if (task.usage case final usage? when !active)
           _meter(usage, turn.elapsed.elapsed),
         if (active && task.pending != null)
-          _question(turn, task.pending!)
+          _question(context, turn, task.pending!)
         else if (active &&
             task.finish == null &&
             !task.steps.values.any(
@@ -59,7 +62,8 @@ class ChatTaskPanel extends StatelessWidget {
               !task.delivered &&
               turn.explanation.isEmpty)
             const ChatThinking()
-          else
+          else if (task.phase != AiTaskPhase.running ||
+              turn.explanation.isEmpty)
             Semantics(liveRegion: true, child: Text(_progress(task))),
       ],
     );

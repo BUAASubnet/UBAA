@@ -9,9 +9,9 @@ void _connectionTests() {
     await _fill(tester, 'API 密钥', '合成输入');
     await _tap(tester, find.text('测试连接'));
     expect(service.tests.single.$1.protocol, AiProtocol.anthropic);
-    expect(find.textContaining('图片：尚未验证'), findsOneWidget);
+    expect(find.textContaining('图片识别 未确认'), findsOneWidget);
     await _preset(tester, AiProviderPreset.gemini);
-    expect(find.textContaining('图片：尚未验证'), findsNothing);
+    expect(find.textContaining('图片识别 未确认'), findsNothing);
   });
 
   testWidgets('自定义先粘贴密钥再输入地址，逐栏提示后可修正，不因逐字编辑丢失输入', (tester) async {
@@ -33,8 +33,8 @@ void _connectionTests() {
     await _fill(tester, '模型名称', 'model-c');
     await _tap(tester, find.text('测试连接'));
     expect(service.tests.single.$2, '合成输入');
-    expect(find.textContaining('已收到多段文本'), findsOneWidget);
-    expect(find.textContaining('已执行本机测试工具'), findsOneWidget);
+    expect(find.textContaining('流式输出 支持'), findsOneWidget);
+    expect(find.textContaining('工具调用 支持'), findsOneWidget);
     await _tap(tester, find.text('保存'));
     await _tap(tester, find.text('同意并启用'));
     expect(service.saves.single.$1.name, 'new.example.org');
@@ -57,7 +57,7 @@ void _connectionTests() {
     await _preset(tester, AiProviderPreset.deepSeek);
     await _fill(tester, 'API 密钥', '合成输入');
     await _tap(tester, find.text('测试连接'));
-    expect(find.textContaining('仅收到一段'), findsOneWidget);
+    expect(find.textContaining('流式输出 未确认'), findsOneWidget);
     expect(find.textContaining('已切换为普通模式'), findsNothing);
     service.result = (
       vision: AiSupport.unknown,
@@ -122,7 +122,7 @@ void _modelRequestTests() {
     service.pending!.complete();
     await tester.pumpAndSettle();
     expect(find.text('small-local'), findsNothing);
-    expect(find.text('文本回答可用'), findsNothing);
+    expect(find.text('连接测试通过'), findsNothing);
     service.pending = Completer<void>();
     await _tap(tester, find.text('测试连接'));
     await _tap(tester, find.byTooltip('关闭'));
@@ -146,9 +146,9 @@ void _failureRecoveryTests() {
     expect(find.textContaining('请检查地址、模型名称和网络'), findsOneWidget);
     service.testError = null;
     await _tap(tester, find.text('测试连接'));
-    expect(find.text('文本回答可用'), findsOneWidget);
+    expect(find.text('连接测试通过'), findsOneWidget);
     await _preset(tester, AiProviderPreset.moonshot);
-    expect(find.text('文本回答可用'), findsNothing);
+    expect(find.text('连接测试通过'), findsNothing);
     expect(
       tester.widget<TextField>(_field('API 密钥')).controller!.text,
       isEmpty,

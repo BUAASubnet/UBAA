@@ -24,9 +24,11 @@ class ChatCopy extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SelectionContainer.disabled(
     child: IconButton(
+      visualDensity: VisualDensity.compact,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
       tooltip: '复制$label',
       onPressed: () => _copy(context),
-      icon: const Icon(Icons.copy_outlined, size: 18),
+      icon: const Icon(Icons.copy_outlined, size: 15),
     ),
   );
 }
@@ -100,6 +102,7 @@ class ChatMarkdown extends StatelessWidget {
             },
       softLineBreak: true,
       styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
+        blockSpacing: 12,
         p: theme.textTheme.bodyLarge?.copyWith(height: 1.55),
         a: TextStyle(color: theme.colorScheme.onSurface),
         tableColumnWidth: const IntrinsicColumnWidth(),

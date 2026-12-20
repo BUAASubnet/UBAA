@@ -344,17 +344,42 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
               ),
             _advanced(),
             if (widget.profile != null)
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: Theme.of(context).colorScheme.error,
+              Center(
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: _busy ? null : () => _write(delete: true),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('删除服务'),
                 ),
-                onPressed: _busy ? null : () => _write(delete: true),
-                icon: const Icon(Icons.delete_outline),
-                label: const Text('删除服务'),
               ),
           ],
         ),
       ],
+    ),
+  );
+
+  bool get _showProtocol =>
+      _preset == AiProviderPreset.custom || _protocol != _preset.protocol;
+
+  Widget _section(String title, List<Widget> fields) => Card.outlined(
+    margin: const EdgeInsets.only(bottom: 12),
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 16),
+          ...fields,
+        ],
+      ),
     ),
   );
 
@@ -367,47 +392,54 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           padding: EdgeInsets.only(bottom: 16),
           child: Text('选择服务商或填写兼容地址。示例模型仅供参考，请以账号或本机可用的模型为准。'),
         ),
-      DropdownButtonFormField<AiProviderPreset>(
-        key: const ValueKey('ai-preset'),
-        isExpanded: true,
-        initialValue: _preset,
-        decoration: const InputDecoration(labelText: '服务商'),
-        items: [
-          for (final preset in AiProviderPreset.values)
-            DropdownMenuItem(
-              value: preset,
-              child: Text(preset.label, overflow: TextOverflow.ellipsis),
-            ),
-        ],
-        onChanged: _writing ? null : _selectPreset,
-      ),
-      const SizedBox(height: 16),
-      TextField(
-        controller: _address,
-        focusNode: _addressFocus,
-        enabled: !_writing,
-        keyboardType: TextInputType.url,
-        autocorrect: false,
-        enableSuggestions: false,
-        textInputAction: TextInputAction.next,
-        onChanged: (_) => setState(() => _changed(_address)),
-        decoration: InputDecoration(
-          labelText: '服务地址',
-          hintText: 'https://example.org/v1',
-          errorText: _errors[_address],
-          errorMaxLines: 3,
+      _section('连接配置', [
+        DropdownButtonFormField<AiProviderPreset>(
+          key: const ValueKey('ai-preset'),
+          isExpanded: true,
+          initialValue: _preset,
+          decoration: const InputDecoration(labelText: '服务商'),
+          items: [
+            for (final preset in AiProviderPreset.values)
+              DropdownMenuItem(
+                value: preset,
+                child: Text(preset.label, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: _writing ? null : _selectPreset,
         ),
-      ),
-      const SizedBox(height: 16),
-      _keyField(),
-      const SizedBox(height: 16),
-      _modelField(),
-      _models(),
-      Text(
-        '测试可跳过，直接保存即可。测试只发送示例问题、算术工具说明和 1×1 合成图片，最多 4 次请求，可能计费。\n'
-        '获取列表和测试时，密钥只发给所填服务，不发送对话、记忆或校园资料。',
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _address,
+          focusNode: _addressFocus,
+          enabled: !_writing,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          enableSuggestions: false,
+          textInputAction: TextInputAction.next,
+          onChanged: (_) => setState(() => _changed(_address)),
+          decoration: InputDecoration(
+            labelText: '服务地址',
+            hintText: 'https://example.org/v1',
+            errorText: _errors[_address],
+            errorMaxLines: 3,
+          ),
+        ),
+        const SizedBox(height: 16),
+        _keyField(),
+        if (_showProtocol) ...[const SizedBox(height: 16), _protocolField()],
+      ]),
+      _section('模型配置', [
+        _modelField(),
+        const SizedBox(height: 12),
+        _models(),
+        const SizedBox(height: 8),
+        Text(
+          '测试可跳过直接保存；测试仅发送合成请求，不发送校园数据。',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ]),
     ],
   );
 
@@ -472,7 +504,12 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       spacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        TextButton.icon(
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            shape: const StadiumBorder(),
+          ),
           onPressed: _busy ? null : () => _inspectConnection(listOnly: true),
           icon: const Icon(Icons.list_alt),
           label: Text(_request != null && _listing ? '正在获取模型列表…' : '获取模型列表'),
@@ -486,9 +523,33 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
               for (final id in preset.suggestedModels)
                 PopupMenuItem(value: id, child: Text(id)),
             ],
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [Text('示例模型'), Icon(Icons.arrow_drop_down)],
+            borderRadius: BorderRadius.circular(24),
+            child: Ink(
+              decoration: ShapeDecoration(
+                shape: StadiumBorder(
+                  side: BorderSide(
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+                ),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '示例模型',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                      const Icon(Icons.keyboard_arrow_down, size: 18),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         if (!preset.modelListDocumented && validAiEndpoint(_url))
@@ -500,67 +561,77 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     );
   }
 
-  Widget _advanced() => ExpansionTile(
-    tilePadding: EdgeInsets.zero,
-    maintainState: true,
-    title: const Text('更多选项'),
-    subtitle: _errors[_name] == null ? null : Text(_errors[_name]!),
-    childrenPadding: const EdgeInsets.symmetric(vertical: 8),
-    children: [
-      TextField(
-        controller: _name,
-        enabled: !_writing,
-        onChanged: (_) => setState(() {
-          _errors.remove(_name);
-          _error = null;
-        }),
-        decoration: InputDecoration(
-          labelText: '服务名称',
-          hintText: _suggestedName.isEmpty ? '留空使用服务商名称或主机名' : _suggestedName,
-          errorText: _errors[_name],
-          errorMaxLines: 2,
-        ),
-      ),
-      const SizedBox(height: 16),
-      DropdownButtonFormField<AiProtocol>(
-        initialValue: _protocol,
-        decoration: const InputDecoration(labelText: '接口协议'),
-        items: [
-          for (final value in AiProtocol.values)
-            DropdownMenuItem(value: value, child: Text(value.label)),
-        ],
-        onChanged: _writing
-            ? null
-            : (value) {
-                if (value != null && value != _protocol) {
-                  setState(() {
-                    _changed();
-                    _protocol = value;
-                    _explicitDialect = null;
-                  });
-                }
-              },
-      ),
-      if (_protocol == AiProtocol.openAiChat)
-        DropdownButtonFormField<AiDialect>(
-          isExpanded: true,
-          initialValue: _dialect,
-          decoration: const InputDecoration(labelText: '接口方言'),
-          items: [
-            for (final value in AiDialect.values)
-              DropdownMenuItem(value: value, child: Text(value.label)),
-          ],
-          onChanged: _writing
-              ? null
-              : (value) {
-                  if (value != null && value != _dialect) {
-                    setState(() {
-                      _changed();
-                      _explicitDialect = value;
-                    });
-                  }
-                },
-        ),
+  Widget _protocolField() => DropdownButtonFormField<AiProtocol>(
+    isExpanded: true,
+    initialValue: _protocol,
+    decoration: const InputDecoration(labelText: '接口协议'),
+    items: [
+      for (final value in AiProtocol.values)
+        DropdownMenuItem(value: value, child: Text(value.label)),
     ],
+    onChanged: _writing
+        ? null
+        : (value) {
+            if (value != null && value != _protocol) {
+              setState(() {
+                _changed();
+                _protocol = value;
+                _explicitDialect = null;
+              });
+            }
+          },
+  );
+
+  Widget _advanced() => Card.filled(
+    margin: const EdgeInsets.only(bottom: 12),
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    clipBehavior: Clip.antiAlias,
+    child: ExpansionTile(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      maintainState: true,
+      title: const Text('高级选项'),
+      subtitle: _errors[_name] == null ? null : Text(_errors[_name]!),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      children: [
+        TextField(
+          controller: _name,
+          enabled: !_writing,
+          onChanged: (_) => setState(() {
+            _errors.remove(_name);
+            _error = null;
+          }),
+          decoration: InputDecoration(
+            labelText: '服务名称',
+            hintText: _suggestedName.isEmpty ? '留空使用服务商名称或主机名' : _suggestedName,
+            errorText: _errors[_name],
+            errorMaxLines: 2,
+          ),
+        ),
+        if (!_showProtocol) ...[const SizedBox(height: 16), _protocolField()],
+        if (_protocol == AiProtocol.openAiChat) const SizedBox(height: 16),
+        if (_protocol == AiProtocol.openAiChat)
+          DropdownButtonFormField<AiDialect>(
+            isExpanded: true,
+            initialValue: _dialect,
+            decoration: const InputDecoration(labelText: '接口方言'),
+            items: [
+              for (final value in AiDialect.values)
+                DropdownMenuItem(value: value, child: Text(value.label)),
+            ],
+            onChanged: _writing
+                ? null
+                : (value) {
+                    if (value != null && value != _dialect) {
+                      setState(() {
+                        _changed();
+                        _explicitDialect = value;
+                      });
+                    }
+                  },
+          ),
+      ],
+    ),
   );
 }

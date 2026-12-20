@@ -12,10 +12,28 @@ class LedgerCard extends StatelessWidget {
       AiLedgerState.declined => '已拒绝办理',
       AiLedgerState.uncertain => '结果未知，请勿重复提交，可前往原页或通过查询确认',
     };
+    final colors = Theme.of(context).colorScheme;
+    final (icon, tint) = switch (item.state) {
+      AiLedgerState.succeeded => (Icons.check_circle_outline, colors.primary),
+      AiLedgerState.failed => (Icons.error_outline, colors.error),
+      AiLedgerState.declined => (
+        Icons.cancel_outlined,
+        colors.onSurfaceVariant,
+      ),
+      AiLedgerState.uncertain => (
+        Icons.warning_amber_rounded,
+        colors.onErrorContainer,
+      ),
+    };
     return Card.outlined(
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: tint.withValues(alpha: .25)),
+      ),
       color: item.attention
-          ? Theme.of(context).colorScheme.errorContainer
-          : null,
+          ? colors.errorContainer
+          : colors.surfaceContainerLow,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -23,6 +41,8 @@ class LedgerCard extends StatelessWidget {
           children: [
             Row(
               children: [
+                Icon(icon, color: tint, size: 20),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     '执行回执 · $label',
@@ -41,22 +61,17 @@ class LedgerCard extends StatelessWidget {
   }
 }
 
-Widget _meter(AiTaskUsage usage, Duration elapsed) => ExpansionTile(
-  tilePadding: EdgeInsets.zero,
-  title: const Text('本轮用量'),
-  children: [
-    Align(
-      alignment: Alignment.centerLeft,
-      child: Text(
-        [
-          '模型请求 ${usage.requests} 次 · 工具调用 ${usage.tools} 次',
-          if (usage.inputTokens case final count?) '输入 $count Token',
-          if (usage.outputTokens case final count?) '输出 $count Token',
-          '本轮用时 ${(elapsed.inMilliseconds / 1000).toStringAsFixed(1)} 秒（含等待操作）',
-        ].join('\n'),
-      ),
-    ),
-  ],
+Widget _meter(AiTaskUsage usage, Duration elapsed) => ChatDisclosure(
+  label: '本轮用量',
+  leading: const Icon(Icons.data_usage_outlined),
+  content: Text(
+    [
+      '模型请求 ${usage.requests} 次 · 工具调用 ${usage.tools} 次',
+      if (usage.inputTokens case final count?) '输入 $count Token',
+      if (usage.outputTokens case final count?) '输出 $count Token',
+      '本轮用时 ${(elapsed.inMilliseconds / 1000).toStringAsFixed(1)} 秒（含等待操作）',
+    ].join('\n'),
+  ),
 );
 
 String _progress(ChatTaskView task) => switch (task.phase) {
@@ -70,7 +85,8 @@ String _progress(ChatTaskView task) => switch (task.phase) {
 };
 
 String _stopped(ChatTaskView task) {
-  if (task.inFlight || task.ledger.values.any((item) => item.attention))
+  if (task.inFlight || task.ledger.values.any((item) => item.attention)) {
     return '已停止等待，办理结果待核对。';
+  }
   return task.blocksReplay ? '已停止后续步骤，已返回的结果见上方。' : '已停止，未提交。';
 }

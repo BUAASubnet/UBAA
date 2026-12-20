@@ -46,39 +46,49 @@ class AiChatComposer extends StatelessWidget {
   );
 
   Widget _content(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16, vertical: compact ? 4 : 10),
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: .6)),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (images.items.isNotEmpty) ChatImageStrip(images, _blocked),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (pickImage case final picker?)
-                IconButton(
-                  tooltip: '添加图片',
-                  icon: const Icon(Icons.add_photo_alternate_outlined),
-                  onPressed:
-                      images.picking ||
-                          images.items.length >= AiImageAttachment.maxCount
-                      ? null
-                      : () => images.pick(context, picker),
+          _input(context),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+            child: Row(
+              children: [
+                if (pickImage case final picker?)
+                  IconButton(
+                    tooltip: '添加图片',
+                    icon: const Icon(Icons.add_photo_alternate_outlined),
+                    onPressed:
+                        images.picking ||
+                            images.items.length >= AiImageAttachment.maxCount
+                        ? null
+                        : () => images.pick(context, picker),
+                  ),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _modelInfo(context),
+                  ),
                 ),
-              Expanded(child: _input(context)),
-              const SizedBox(width: 8),
-              if (_generating)
-                IconButton.filledTonal(
-                  tooltip: '停止生成',
-                  onPressed: onStop,
-                  icon: const Icon(Icons.stop_rounded),
-                ),
-              if (!_generating || waiting) _sendButton(),
-            ],
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [Flexible(child: _modelInfo(context))],
+                const SizedBox(width: 8),
+                if (_generating)
+                  IconButton.filledTonal(
+                    tooltip: '停止生成',
+                    onPressed: onStop,
+                    icon: const Icon(Icons.stop_rounded),
+                  ),
+                if (!_generating || waiting) _sendButton(),
+              ],
+            ),
           ),
         ],
       ),
@@ -102,7 +112,13 @@ class AiChatComposer extends StatelessWidget {
         textInputAction: TextInputAction.newline,
         minLines: 1,
         maxLines: compact ? 2 : 4,
-        decoration: InputDecoration(hintText: waiting ? '发送新消息将取消当前步骤' : hint),
+        decoration: InputDecoration(
+          border: InputBorder.none,
+          filled: false,
+          isDense: true,
+          contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+          hintText: waiting ? '发送新消息将取消当前步骤' : hint,
+        ),
       ),
     );
   }
@@ -125,17 +141,33 @@ class AiChatComposer extends StatelessWidget {
 
   Widget _modelInfo(BuildContext context) {
     final theme = Theme.of(context);
-    final label = Text(
-      modelLabel,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: compact
-          ? theme.textTheme.bodySmall
-          : theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+    final selectable = profiles.length >= 2;
+    final pill = Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.auto_awesome_outlined, size: 15),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              modelLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
+          ),
+          if (selectable) const Icon(Icons.keyboard_arrow_down, size: 18),
+        ],
+      ),
     );
-    if (profiles.length < 2) return label;
+    if (!selectable) return pill;
     return PopupMenuButton<String>(
       tooltip: '切换模型',
       enabled: !_generating,
@@ -151,16 +183,8 @@ class AiChatComposer extends StatelessWidget {
             ),
           ),
       ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(child: label),
-            const Icon(Icons.arrow_drop_down, size: 18),
-          ],
-        ),
-      ),
+      borderRadius: BorderRadius.circular(20),
+      child: pill,
     );
   }
 }

@@ -196,6 +196,11 @@ Future<void> pressChatButton(WidgetTester tester, String tooltip) async {
     '从通知导入',
     '模型服务',
     '工具能力',
+    '展开全屏',
+    '切换半屏',
+    '临时对话',
+    '退出临时对话',
+    '个人记忆',
   }.contains(tooltip)) {
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();

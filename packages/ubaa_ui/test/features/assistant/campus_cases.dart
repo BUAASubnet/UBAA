@@ -55,7 +55,7 @@ void _campusTests() {
       ),
     );
     await _reply(tester, service, '');
-    await _tapText(tester, '临时对话');
+    await _press(tester, '临时对话');
     await _ask(tester, '临时提问');
 
     expect(service.prompts, ['修改我的复习笔记', '临时提问']);

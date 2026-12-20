@@ -104,7 +104,7 @@ void main() {
     );
     await pressChatButton(tester, '添加图片');
     await pressChatButton(tester, '添加图片');
-    await tapChatText(tester, '临时对话');
+    await pressChatButton(tester, '临时对话');
     pending.complete(_image);
     await tester.pumpAndSettle();
     expect(find.byTooltip('移除图片 1'), findsNothing);

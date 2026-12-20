@@ -125,8 +125,10 @@ final class ChatTaskView {
       };
     }
     if (ledger.isNotEmpty) return null;
-    if (end.hasMessage && end.localStatus == null) {
-      return '模型回答 · 本轮未办理业务';
+    if (end.hasMessage &&
+        end.localStatus == null &&
+        (end.stop == null || end.stop == AiTaskStop.finished)) {
+      return null;
     }
     if (end.localStatus != null && end.stop == AiTaskStop.finished) {
       return switch (end.localStatus!) {

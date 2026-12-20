@@ -249,9 +249,9 @@ void _temporaryTests() {
   testWidgets('退出临时对话时清除草稿，避免带入常规对话', (tester) async {
     final service = _Service();
     await _mount(tester, service);
-    await _tapText(tester, '临时对话');
+    await _press(tester, '临时对话');
     await tester.enterText(find.byType(TextField), '临时草稿');
-    await _tapText(tester, '退出临时对话');
+    await _press(tester, '退出临时对话');
     expect(find.text('临时草稿'), findsNothing);
     expect(service.created, isEmpty);
   });
@@ -259,7 +259,7 @@ void _temporaryTests() {
   testWidgets('临时对话支持本页多轮，开启新对话及离开时重置，不写历史', (tester) async {
     final service = _Service();
     await _mount(tester, service);
-    await _tapText(tester, '临时对话');
+    await _press(tester, '临时对话');
     final resets = service.resets;
     await _ask(tester, '第一次');
     await _reply(tester, service, '回答一');
@@ -296,7 +296,7 @@ void _temporaryTests() {
     await _press(tester, '发送');
     expect(service.ids, [null]);
     await _press(tester, '停止生成');
-    await _tapText(tester, '退出临时对话');
+    await _press(tester, '退出临时对话');
     service.createError = null;
     await _ask(tester, '常规问题');
     expect(service.ids.last, isNotNull);

@@ -60,6 +60,50 @@ AiHistoryCard _card(AiHistoryCardKind kind) => (
 );
 
 void main() {
+  testWidgets('回答下方默认显示三条，展开后可查看时段和余下座位', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final service = ChatTestService();
+    await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
+    await tester.pumpAndSettle();
+    await askChat(tester, '查空位');
+    final emit = service.lastTools!.onTask;
+    emit(
+      AiReadCard((
+        kind: AiHistoryCardKind.seats,
+        linked: false,
+        coverage: AiTaskCoverage.complete,
+        fetchedAtMs: 123,
+        rows: [
+          for (final number in [1, 2, 3, 4])
+            (
+              title: '座位 $number',
+              reference: null,
+              date: null,
+              start: agendaTime(DateTime.utc(2026, 12, 12, 8)),
+              end: agendaTime(DateTime.utc(2026, 12, 12, 10)),
+              subtitle: null,
+              badge: null,
+              notArranged: false,
+              remaining: null,
+              available: true,
+              restriction: null,
+              recording: null,
+            ),
+        ],
+      )),
+    );
+    emit(const AiTaskFinished(stop: AiTaskStop.finished, hasMessage: true));
+    await replyToChat(tester, service, '共四个座位');
+    expect(find.textContaining('本轮未办理业务'), findsNothing);
+    expect(find.text('可预约'), findsNWidgets(3));
+    expect(find.text('座位 4'), findsNothing);
+    await tapChatText(tester, '展开其余 1 条');
+    expect(find.text('座位 4'), findsOneWidget);
+    expect(find.text('12-12 08:00–10:00'), findsNWidgets(4));
+    await tapChatText(tester, '收起');
+    expect(find.text('座位 4'), findsNothing);
+  });
   testWidgets('无回执的待核对、待审核、旧办理及普通历史均只允许复制，不从正文恢复重试', (tester) async {
     for (final answer in ['办理结果待核对。', '预约待审核。', '本机办理结果', '我只查过课表']) {
       final service = ChatTestService()..history.add(chatItem('old', '原对话'));
@@ -115,8 +159,9 @@ void main() {
     await pressChatButton(tester, '历史对话');
     expect(find.textContaining('常用服务'), findsOneWidget);
     await tapChatText(tester, '备考');
-    expect(find.text('历史记录 · 考试'), findsOneWidget);
-    expect(find.textContaining('获取于 2026-12-12 14:30 · 仅部分数据'), findsOneWidget);
+    expect(find.text('考试'), findsOneWidget);
+    expect(find.text('获取于 12-12 14:30'), findsNWidgets(2));
+    expect(find.text('仅部分数据'), findsOneWidget);
     expect(find.text('复习计划'), findsOneWidget);
     expect(find.text('确认创建待办'), findsNothing);
     expect(service.checks, isEmpty);
@@ -141,7 +186,7 @@ void main() {
     final service = ChatTestService();
     await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
     await tester.pumpAndSettle();
-    await tapChatText(tester, '临时对话');
+    await pressChatButton(tester, '临时对话');
     await askChat(tester, '第一问');
     await replyToChat(tester, service, '首轮回答');
     await tester.enterText(chatInput, '第二问');

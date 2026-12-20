@@ -12,7 +12,7 @@ void _validationTests() {
     await _tap(tester, find.text('保存'));
     expect(service.saves, isEmpty);
     await _fill(tester, '模型名称', 'model-b');
-    await _tap(tester, find.text('更多选项'));
+    await _tap(tester, find.text('高级选项'));
     await _fill(tester, '服务名称', '演示凭据值');
     await _tap(tester, find.text('保存'));
     expect(service.saves, isEmpty);
@@ -61,7 +61,7 @@ void _validationTests() {
     expect(service.tests, hasLength(1));
     service.testError = const AiException('请检查模型名称');
     await _fill(tester, '模型名称', 'model-d');
-    expect(find.text('文本回答可用'), findsNothing);
+    expect(find.text('连接测试通过'), findsNothing);
     await _tap(tester, find.text('测试连接'));
     expect(find.text('请检查模型名称'), findsOneWidget);
     service.saveError = StateError('原始错误内容');

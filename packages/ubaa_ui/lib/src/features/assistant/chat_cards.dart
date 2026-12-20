@@ -1,6 +1,6 @@
 part of 'chat_task.dart';
 
-final _when = DateFormat('yyyy-MM-dd HH:mm');
+final _when = DateFormat('MM-dd HH:mm');
 String _fetched(int ms) =>
     _when.format(campusDate(DateTime.fromMillisecondsSinceEpoch(ms)));
 String _at(AgendaTime time) => _when.format(agendaValue(time)!);
@@ -9,7 +9,7 @@ String _timeRange(AgendaTime? start, AgendaTime? end) {
   final from = _at(start);
   if (end == null) return from;
   final to = _at(end);
-  return '$from – ${from.substring(0, 10) == to.substring(0, 10) ? to.substring(11) : to}';
+  return '$from–${from.substring(0, 5) == to.substring(0, 5) ? to.substring(6) : to}';
 }
 
 String _agendaDetails(AgendaContent item) => [
@@ -21,19 +21,31 @@ String _agendaDetails(AgendaContent item) => [
   ?item.notes,
 ].join('\n');
 
-String _rowDetails(AiTaskRow row, {bool loan = false}) => [
-  ?row.subtitle,
-  if (row.notArranged) '尚未排期',
-  if (row.date != null && row.start == null)
-    loan ? '应还 ${row.date}' : row.date!,
-  if (row.start != null || row.end != null) _timeRange(row.start, row.end),
-  if (row.remaining case final n?) '剩余续借 $n 次',
-  if (row.badge case final badge?)
-    badge
-  else if (row.available case final available?)
-    available ? '可预约' : '不可预约',
-  ?row.restriction,
-].join(' · ');
+String? _badge(AiTaskRow row) => row.badge?.trim().isNotEmpty == true
+    ? row.badge
+    : switch (row.available) {
+        true => '可预约',
+        false => '不可预约',
+        null => null,
+      };
+
+String _rowDetails(AiTaskRow row, {bool loan = false}) =>
+    [
+          _timeRange(row.start, row.end),
+          ?row.subtitle,
+          if (row.notArranged) '尚未排期',
+          if (row.date case final date?
+              when row.start == null && date.isNotEmpty)
+            loan ? '应还 $date' : date,
+          if (row.remaining case final count?) '剩余续借 $count 次',
+          ?row.restriction,
+        ]
+        .where((part) => part.trim().isNotEmpty)
+        .join(' · ')
+        .replaceAllMapped(
+          RegExp(r'(\d{4}-)?(\d\d-\d\d)T(\d\d:\d\d):\d\d'),
+          (match) => '${match[2]} ${match[3]}',
+        );
 
 String _coverage(AiTaskCoverage status) => switch (status) {
   AiTaskCoverage.complete => '完整',
@@ -51,98 +63,115 @@ String _rowSummary(List<AiTaskRow> rows, bool loan, AiTaskCoverage? coverage) {
     for (final row in rows)
       [
         row.title,
+        ?_badge(row),
         _rowDetails(row, loan: loan),
       ].where((part) => part.isNotEmpty).join(' · '),
   ].join('\n');
 }
 
-Widget _inlineCard(
-  String title,
-  List<Widget> children, {
-  Key? key,
-  String Function()? summary,
-}) => Card.outlined(
-  key: key,
-  margin: const EdgeInsets.only(bottom: 12),
-  child: Padding(
-    padding: const EdgeInsets.all(14),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            if (summary != null)
-              ChatCopy(
-                '卡片摘要',
-                () => [title, summary()].where((s) => s.isNotEmpty).join('\n'),
-              ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        ...children,
-      ],
+Widget _tag(BuildContext context, String text) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  final (background, foreground) = switch (text) {
+    '可预约' || '有座' => (colors.primaryContainer, colors.onPrimaryContainer),
+    '已逾期' || '未能读取' => (colors.errorContainer, colors.onErrorContainer),
+    _ => (colors.surfaceContainerHighest, colors.onSurfaceVariant),
+  };
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(12),
     ),
-  ),
-);
+    child: Text(
+      text,
+      style: theme.textTheme.labelSmall?.copyWith(color: foreground),
+    ),
+  );
+}
 
-Widget _rows(
-  List<AiTaskRow> rows, {
+IconData _domainIcon(AiHistoryCardKind kind) => switch (kind) {
+  AiHistoryCardKind.loans ||
+  AiHistoryCardKind.renewed => Icons.local_library_outlined,
+  AiHistoryCardKind.recording => Icons.play_circle_outline,
+  AiHistoryCardKind.seats => Icons.chair_outlined,
+  AiHistoryCardKind.venues ||
+  AiHistoryCardKind.reserved ||
+  AiHistoryCardKind.bookings => Icons.stadium_outlined,
+  AiHistoryCardKind.operation => Icons.receipt_long_outlined,
+  AiHistoryCardKind.classrooms => Icons.meeting_room_outlined,
+  AiHistoryCardKind.assignments ||
+  AiHistoryCardKind.todo ||
+  AiHistoryCardKind.evaluations => Icons.checklist_rounded,
+  AiHistoryCardKind.academic ||
+  AiHistoryCardKind.boya ||
+  AiHistoryCardKind.grades ||
+  AiHistoryCardKind.exams => Icons.school_outlined,
+  AiHistoryCardKind.event ||
+  AiHistoryCardKind.schedule ||
+  AiHistoryCardKind.busy ||
+  AiHistoryCardKind.free => Icons.calendar_today_outlined,
+};
+
+Widget _entry(
+  BuildContext context,
+  AiTaskRow row, {
   required bool loan,
-  required AiTaskCoverage? coverage,
   VoidCallback? open,
   ValueChanged<AiRecordingPoint>? onRecording,
 }) {
-  if (rows.isEmpty) {
-    return Text(_rowSummary(rows, loan, coverage));
-  }
-  Widget entry(AiTaskRow row) {
-    final details = _rowDetails(row, loan: loan);
-    return InkWell(
-      onTap: open,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(row.title),
-                  if (row.recording case final point?)
-                    TextButton.icon(
-                      onPressed: onRecording == null
-                          ? null
-                          : () => onRecording(point),
-                      icon: const Icon(Icons.play_circle_outline),
-                      label: Text(mediaClock(Duration(seconds: point.seconds))),
-                    ),
-                  if (details.isNotEmpty) Text(details),
-                ],
+  final theme = Theme.of(context);
+  final details = _rowDetails(row, loan: loan);
+  return InkWell(
+    onTap: open,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  row.title,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (_badge(row) case final badge?)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 110),
+                  child: _tag(context, badge),
+                ),
+              if (open != null)
+                Icon(
+                  Icons.chevron_right,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+            ],
+          ),
+          if (details.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              details,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            if (open != null) const Icon(Icons.chevron_right, size: 18),
           ],
-        ),
+          if (row.recording case final point?)
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: onRecording == null ? null : () => onRecording(point),
+              icon: const Icon(Icons.play_arrow_rounded, size: 18),
+              label: Text(mediaClock(Duration(seconds: point.seconds))),
+            ),
+        ],
       ),
-    );
-  }
-
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      ...rows.take(3).map(entry),
-      if (rows.length > 3)
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          title: Text('另有 ${rows.length - 3} 条'),
-          children: rows.skip(3).map(entry).toList(),
-        ),
-    ],
+    ),
   );
 }

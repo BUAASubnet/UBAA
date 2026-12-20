@@ -51,10 +51,10 @@ void _setupTests() {
     expect(find.byType(AiSetupPage), findsOneWidget);
     expect(find.byType(AiSettingsPage), findsNothing);
     expect(find.text('测试连接').hitTestable(), findsOneWidget);
-    for (final hint in ['可跳过', '示例问题', '算术工具', '合成图片', '最多 4 次请求', '可能计费']) {
-      expect(find.textContaining(hint), findsOneWidget);
-    }
+    expect(find.text('测试可跳过直接保存；测试仅发送合成请求，不发送校园数据。'), findsOneWidget);
+    expect(find.text('接口协议'), findsOneWidget);
     await _preset(tester, AiProviderPreset.deepSeek);
+    expect(find.text('接口协议'), findsNothing);
     await _fill(tester, 'API 密钥', '合成输入');
     final secret = tester.widget<TextField>(_field('API 密钥'));
     expect(secret.obscureText, isTrue);
@@ -179,6 +179,7 @@ void _setupLifetimeTests() {
     );
     await _tap(tester, find.text('配置模型'));
     await _preset(tester, AiProviderPreset.deepSeek);
+    expect(find.text('接口协议'), findsNothing);
     await _fill(tester, 'API 密钥', '合成输入');
     await _tap(tester, find.text('测试连接'));
     owner.value = next;

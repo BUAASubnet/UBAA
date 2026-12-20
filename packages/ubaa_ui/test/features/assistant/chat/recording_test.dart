@@ -98,7 +98,11 @@ void main() {
         service.lastTools!.onTask(AiReadCard(card));
         await replyToChat(tester, service, '摘要');
       }
-      expect(find.text(history ? '历史记录 · 课堂录播' : '课堂录播'), findsOneWidget);
+      expect(find.text('课堂录播'), findsOneWidget);
+      expect(
+        tester.getBottomLeft(find.text('摘要', findRichText: true)).dy,
+        lessThan(tester.getTopLeft(find.text('课堂录播')).dy),
+      );
       expect(find.text('字幕 · 导数的定义'), findsOneWidget);
       await tapChatText(tester, '01:05');
       expect(fixture.sessionCalls, isEmpty);

@@ -91,6 +91,7 @@ void _agendaTests() {
     await tester.tap(find.text('周二 09:00'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('加入日程（1）'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('加入日程（1）'));
     await tester.pump();
     final next = service.lastTools!;
@@ -159,7 +160,7 @@ void _agendaTests() {
     expect(second.session, same(first.session));
     expect(second.number, greaterThan(first.number));
     await _reply(tester, service, '没有目标');
-    await _tapText(tester, '临时对话');
+    await _press(tester, '临时对话');
     await _ask(tester, '取消刚才');
     expect(service.lastTools!.agenda!.session, isNot(same(first.session)));
     old.onTask(

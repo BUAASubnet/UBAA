@@ -106,16 +106,30 @@ extension on _AiChatPageState {
     }
   }
 
-  Widget _more() {
+  Widget _more(bool canShrink) {
     final service = widget.service;
     final profile = _profileError == null ? _profile : null;
     final actions = <(String, IconData, VoidCallback)>[
       if (profile != null)
+        (
+          _temporary ? '退出临时对话' : '临时对话',
+          _temporary
+              ? Icons.visibility_outlined
+              : Icons.visibility_off_outlined,
+          _toggleTemporary,
+        ),
+      ('个人记忆', Icons.bookmarks_outlined, () => _settings(true)),
+      ('模型服务', Icons.tune_outlined, _settings),
+      if (profile != null)
         ('从通知导入', Icons.event_note_outlined, () => _import(profile)),
       if (profile != null)
         ('工具能力', Icons.info_outline, () => _showTools(profile)),
-      if (_narrow) ('新会话', Icons.add_comment_outlined, _newChat),
-      ('模型服务', Icons.tune_outlined, _settings),
+      if (canShrink)
+        (
+          _expanded ? '切换半屏' : '展开全屏',
+          _expanded ? Icons.fullscreen_exit : Icons.fullscreen,
+          _toggleSize,
+        ),
     ];
     return PopupMenuButton<VoidCallback>(
       tooltip: '更多操作',
@@ -217,12 +231,6 @@ extension on _AiChatPageState {
 
   Widget _conversation(AiModelProfile? profile) => Column(
     children: [
-      AiChatToolbar(
-        title: _title ?? '新会话',
-        temporary: _temporary,
-        busy: _busy,
-        onToggleTemporary: profile == null ? null : _toggleTemporary,
-      ),
       Expanded(
         child: _turns.isEmpty && _restored.isEmpty
             ? _notice(

@@ -48,6 +48,7 @@ class ChatHistoryCard extends StatefulWidget {
 class _ChatHistoryCardState extends State<ChatHistoryCard>
     with AutomaticKeepAliveClientMixin {
   bool _loading = false;
+  bool _expanded = false;
   String? _message;
 
   @override
@@ -93,45 +94,123 @@ class _ChatHistoryCardState extends State<ChatHistoryCard>
     updateKeepAlive();
   }
 
+  Widget _header(String title, String source, bool loan) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final card = widget.card;
+    final rows = card.rows;
+    final status = card.coverage;
+    return Row(
+      children: [
+        Icon(_domainIcon(card.kind), size: 18, color: colors.primary),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                title,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              _tag(context, '${rows.length} 条'),
+              if (status != null && status != AiTaskCoverage.complete)
+                _tag(context, _coverage(status)),
+            ],
+          ),
+        ),
+        ChatCopy(
+          '卡片摘要',
+          () => [
+            title,
+            source,
+            if (status != null) _coverage(status),
+            _rowSummary(rows, loan, status),
+          ].join('\n'),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final card = widget.card;
-    final time = card.fetchedAtMs;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final status = card.coverage;
     final (title, command) = _historyPage(card.kind);
     final open = command == null ? null : widget.openOriginal(command);
     final allowed =
         widget.service is AiHistoryActions && widget.profile != null;
-    final source = [
-      '获取于 ${_fetched(time)}',
-      if (status != null) _coverage(status),
-    ].join(' · ');
+    final source = '获取于 ${_fetched(card.fetchedAtMs)}';
     final rows = card.rows;
     final loan = command == 'loans';
-    return _inlineCard(widget.identity == null ? title : '历史记录 · $title', [
-      Text(source),
-      _rows(
-        rows,
-        coverage: status,
-        loan: loan,
-        open: open,
-        onRecording: widget.onRecording,
+    final visible = _expanded ? rows : rows.take(3);
+    return Card.outlined(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(width: .6, color: colors.outlineVariant),
       ),
-      if (_message case final message?) Text(message),
-      Wrap(
-        spacing: 8,
-        children: [
-          if (allowed && card.linked)
-            TextButton.icon(
-              onPressed: _loading ? null : _refresh,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: Text(_loading ? '正在复查…' : '刷新原事项'),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(title, source, loan),
+            Text(
+              source,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
             ),
-          if (open != null)
-            TextButton(onPressed: open, child: const Text('去原页查看')),
-        ],
+            if (rows.isEmpty) Text(_rowSummary(rows, loan, status)),
+            for (final (index, row) in visible.indexed) ...[
+              if (index > 0)
+                Divider(
+                  height: 1,
+                  thickness: .6,
+                  color: colors.outlineVariant.withValues(alpha: .55),
+                ),
+              _entry(
+                context,
+                row,
+                loan: loan,
+                open: open,
+                onRecording: widget.onRecording,
+              ),
+            ],
+            if (_message case final message?) Text(message),
+            Wrap(
+              spacing: 8,
+              children: [
+                if (rows.length > 3)
+                  TextButton.icon(
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    icon: Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      size: 18,
+                    ),
+                    label: Text(_expanded ? '收起' : '展开其余 ${rows.length - 3} 条'),
+                  ),
+                if (allowed && card.linked)
+                  TextButton.icon(
+                    onPressed: _loading ? null : _refresh,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: Text(_loading ? '正在复查…' : '刷新原事项'),
+                  ),
+                if (open != null)
+                  TextButton(onPressed: open, child: const Text('去原页查看')),
+              ],
+            ),
+          ],
+        ),
       ),
-    ], summary: () => [source, _rowSummary(rows, loan, status)].join('\n'));
+    );
   }
 }

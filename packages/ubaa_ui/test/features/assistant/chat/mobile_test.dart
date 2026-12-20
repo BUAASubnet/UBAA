@@ -37,6 +37,41 @@ Future<ChatTestService> _openPhoneChat(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('手机选择卡支持点选、自填发送、键盘提交和跳过', (tester) async {
+    final service = await _openPhoneChat(tester);
+    expect(find.byTooltip('新会话').hitTestable(), findsOneWidget);
+    await pressChatButton(tester, '展开全屏');
+    await askChat(tester, '安排复习');
+    final answers = <String?>[];
+    for (final action in ['今天', '发送自填答案', '回车', '跳过']) {
+      service.lastTools!.onTask(
+        AiTaskQuestion(
+          question: '选择日期',
+          options: const ['今天', '明天'],
+          allowCustom: true,
+          respond: answers.add,
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (action == '今天' || action == '跳过') {
+        await tapChatText(tester, action);
+      } else {
+        final field = find.widgetWithText(TextField, '其他（自定义输入）');
+        await tester.enterText(field, '  周末  ');
+        await tester.pump();
+        if (action == '回车') {
+          await tester.testTextInput.receiveAction(TextInputAction.send);
+        } else {
+          await pressChatButton(tester, action);
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('选择日期'), findsNothing);
+    }
+    expect(answers, ['今天', '周末', '周末', null]);
+    await service.output.close();
+    await tester.pumpAndSettle();
+  });
   testWidgets('手机助手半屏和全屏共用同一草稿和对话，弹键盘不遮输入框', (tester) async {
     final service = await _openPhoneChat(tester);
     final input = chatInput;
@@ -94,7 +129,8 @@ void main() {
 
   testWidgets('半屏进行中点击遮罩保留任务，停止后允许关闭并清理临时会话', (tester) async {
     final service = await _openPhoneChat(tester);
-    await tapChatText(tester, '临时对话');
+    await pressChatButton(tester, '临时对话');
+    expect(find.text('临时对话 · 不保存历史'), findsOneWidget);
     final resets = service.resets;
     await askChat(tester, '临时问题');
     expect(service.output.hasListener, isTrue);

@@ -70,7 +70,11 @@ extension _Timeline on _AiChatPageState {
               builder: (_, away, _) => away
                   ? IconButton.filledTonal(
                       tooltip: '回到底部',
-                      onPressed: () => _scroll.jumpTo(0),
+                      style: IconButton.styleFrom(
+                        elevation: 3,
+                        shadowColor: Theme.of(context).shadowColor,
+                      ),
+                      onPressed: _toBottom,
                       icon: const Icon(Icons.arrow_downward),
                     )
                   : const SizedBox.shrink(),
@@ -132,11 +136,30 @@ extension _Timeline on _AiChatPageState {
       children: [
         prompt(turn.prompt),
         if (task != null && task.reasoning.isNotEmpty)
-          ExpansionTile(
+          ChatDisclosure(
             key: ObjectKey(task.reasoning),
-            title: const Text('思考过程'),
-            expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [SelectableText(task.reasoning.toString())],
+            leading: const Icon(Icons.psychology_outlined),
+            label: '思考过程',
+            content: SelectableText(
+              task.reasoning.toString(),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        if (task != null && task.steps.isNotEmpty)
+          ToolSteps(steps: task.steps.values, active: live),
+        if (task == null) ?turn.tools.status(context, live),
+        if (task == null || turn.explanation.isNotEmpty)
+          AiChatMessage(
+            model: turn.model,
+            answer: turn.explanation.toString(),
+            generating:
+                live &&
+                task?.pending == null &&
+                (turn.explanation.isNotEmpty || turn.cards.isEmpty),
+            stopped: turn.stopped,
+            error: task == null ? turn.error : null,
           ),
         if (task != null)
           for (final card in task.reads)
@@ -148,9 +171,6 @@ extension _Timeline on _AiChatPageState {
               openOriginal: _openOriginal,
               onRecording: _recording,
             ),
-        if (task != null)
-          for (final item in task.ledger.values)
-            if (item.attention) LedgerCard(item, key: ValueKey(item.operation)),
         ...turn.resultCards(
           availablePlan: _availablePlan,
           onAdjust: _busy ? null : () => _askAgain('把刚才的日程草稿调整为：'),
@@ -164,17 +184,6 @@ extension _Timeline on _AiChatPageState {
             active: live,
             onAnswer: (event, respond) => _consume(turn, event, respond),
             onLogin: (event) => _login(turn, event),
-            openOriginal: _openOriginal,
-          ),
-        if (task == null) ?turn.tools.status(context, live),
-        if (task == null || turn.explanation.isNotEmpty)
-          AiChatMessage(
-            model: turn.model,
-            answer: turn.explanation.toString(),
-            generating:
-                live && (turn.explanation.isNotEmpty || turn.cards.isEmpty),
-            stopped: task == null && turn.stopped,
-            error: task == null ? turn.error : null,
           ),
         if (!_busy && _profile != null) ...[
           ?_nextPage(turn),
