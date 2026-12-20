@@ -372,7 +372,13 @@ fn assert_recent(body: &[u8], current: usize) {
         assert_eq!(pair[1]["role"], "assistant");
         assert_eq!(pair[1]["content"], format!("回答-{:02}", current - 10 + i));
     }
-    assert_eq!(messages[20]["content"], format!("问题-{current:02}"));
+    let (time, prompt) = messages[20]["content"]
+        .as_str()
+        .unwrap()
+        .split_once('\n')
+        .unwrap();
+    chrono::NaiveDateTime::parse_from_str(time, "[当前北京时间：%Y-%m-%d %H:%M]").unwrap();
+    assert_eq!(prompt, format!("问题-{current:02}"));
 }
 
 #[tokio::test]

@@ -64,6 +64,7 @@ impl State {
 
 #[derive(Clone)]
 pub struct AgentSession {
+    pub(super) instructions: Arc<str>,
     pub(super) writes: Arc<tokio::sync::Mutex<Option<super::DataScope>>>,
     state: Arc<Mutex<State>>,
     assistant: Assistant,
@@ -86,6 +87,7 @@ impl AgentSession {
             binding.guard.clone_from(&assistant.account);
         }
         Self {
+            instructions: TurnContext::instructions(&binding).into(),
             assistant,
             writes: Arc::default(),
             state: Arc::new(Mutex::new(State {

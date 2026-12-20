@@ -1,5 +1,5 @@
 //! 只选择请求模式与生成参数。请求编码、整包和增量解码以及工具回放均由 Rig 处理。
-use super::{ProtocolFamily, ProviderOptions};
+use super::ProviderOptions;
 use rig_core::{
     DynModel, Model,
     wire::{Body, Secret},
@@ -70,10 +70,7 @@ impl<Inner: Wire<Op = Completion, Payload = Encoded, Frame = WireFrame>> Wire fo
                 request.tool_choice = Some(ToolChoice::Auto);
             }
         }
-        request.max_tokens = request
-            .max_tokens
-            .or(self.options.max_output_tokens)
-            .or((self.options.protocol == ProtocolFamily::Anthropic).then_some(4096));
+        request.max_tokens = request.max_tokens.or(self.options.output_limit());
         request.options.reasoning = request.options.reasoning.or(self.options.reasoning);
         // 即使宿主订阅事件，整包模式也发普通 HTTP 请求。Rig 从整包生成同一套工具、文本和结束事件。
         let mut encoded = self

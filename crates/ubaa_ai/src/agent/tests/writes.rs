@@ -82,9 +82,9 @@ async fn ledger_forwards_states_without_local_receipt_text() {
         .await
         .unwrap();
     let wire = request(&http, 1);
-    let system = wire["messages"][0]["content"].as_str().unwrap();
-    assert!(system.contains(r#""tool":"example""#));
-    assert!(system.contains(r#""state":"failed""#));
+    let result = wire["messages"][3]["content"].as_str().unwrap();
+    assert!(result.contains(r#""tool":"example""#));
+    assert!(result.contains(r#""state":"failed""#));
     assert!(!wire.to_string().contains("条件不符"));
     assert!(!wire.to_string().contains("/tmp/fixture/private"));
     assert!(
@@ -146,6 +146,7 @@ async fn unknown_stops_batch_and_informs_next_turn_without_locking() {
         response(&[]),
         response(&[call("create")]),
         response(&[]),
+        response(&[]),
     ]);
     let count = AtomicUsize::new(0);
     let example = Example {
@@ -167,7 +168,7 @@ async fn unknown_stops_batch_and_informs_next_turn_without_locking() {
     assert!(matches!(views[0].state, WriteState::Succeeded { .. }));
     assert!(matches!(views[1].state, WriteState::Uncertain { .. }));
     let wire = request(&http, 1);
-    let facts = wire["messages"][0]["content"].as_str().unwrap();
+    let facts = wire["messages"][3]["content"].as_str().unwrap();
     assert!(facts.contains(r#""state":"uncertain""#) && facts.contains(r#""state":"failed""#));
     assert!(!wire.to_string().contains("待查"));
     assert!(!wire.to_string().contains("前项结果未知"));
@@ -181,18 +182,24 @@ async fn unknown_stops_batch_and_informs_next_turn_without_locking() {
         .run_message("重新确认", &registry)
         .await
         .unwrap();
-    assert!(
-        request(&http, 3)["messages"][0]["content"]
-            .as_str()
-            .unwrap()
-            .contains(r#""state":"uncertain""#)
-    );
+    let next = request(&http, 3);
+    assert_eq!(next["messages"][0], request(&http, 0)["messages"][0]);
+    assert_eq!(next["messages"][1]["content"], "执行");
+    let context = next["messages"][3]["content"].as_str().unwrap();
+    assert!(context.starts_with("[当前北京时间："));
+    assert!(context.contains("[此前操作回执：") && context.contains(r#""state":"uncertain""#));
+    assert!(context.ends_with("\n重新确认"));
+    automatic(&session, |_| panic!())
+        .run_message("继续", &registry)
+        .await
+        .unwrap();
+    assert_eq!(request(&http, 5)["messages"][3]["content"], "重新确认");
     assert_eq!(session.receipts().len(), 4);
 }
 
 #[tokio::test]
 async fn declined_and_not_sent_allow_handoff_and_independent_submission() {
-    let (session, _) = session([
+    let (session, http) = session([
         response(&[call("create")]),
         response(&[call("expired")]),
         response(&[call("prepare")]),
@@ -212,6 +219,13 @@ async fn declined_and_not_sent_allow_handoff_and_independent_submission() {
     .unwrap();
     let views = session.receipts();
     assert_eq!(views[0].state, WriteState::Declined);
+    let wire = request(&http, 1);
+    let result: Value =
+        serde_json::from_str(wire["messages"][3]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        result["data"]["items"][0]["message"],
+        "用户取消了确认，未执行写入"
+    );
     assert!(matches!(views[1].state, WriteState::Failed { .. }));
     assert!(matches!(views[2].state, WriteState::Succeeded { .. }));
 }

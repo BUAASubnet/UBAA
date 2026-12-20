@@ -175,16 +175,76 @@ async fn concurrent_reads_isolate_errors() {
 }
 
 #[tokio::test]
-async fn mixed_batch_is_recoverable_and_has_no_effects() {
-    let (session, http) = session([response(&[call("draft"), call("create")]), response(&[])]);
+async fn mixed_batch_runs_only_parallel_reads() {
+    let (session, http) = session([
+        response(&[call("parallel"), call("create"), call("parallel")]),
+        response(&[]),
+    ]);
     let example = Example::default();
     automatic(&session, |_| panic!())
         .run_message("混批", &example.registry())
         .await
         .unwrap();
-    assert!(example.seen.lock().unwrap().is_empty());
+    assert_eq!(*example.seen.lock().unwrap(), ["parallel", "parallel"]);
     assert!(session.receipts().is_empty());
-    assert!(request(&http, 1).to_string().contains("invalid_args"));
+    let wire = request(&http, 1);
+    let outputs: Vec<Value> = wire["messages"].as_array().unwrap()[3..]
+        .iter()
+        .map(|message| serde_json::from_str(message["content"].as_str().unwrap()).unwrap())
+        .collect();
+    for index in [0, 2] {
+        assert!(outputs[index]["data"]["ref"].is_string());
+    }
+    assert_eq!(outputs[1]["error"]["code"], "invalid_args");
+    assert!(
+        outputs[1]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("先查看同批查询结果")
+    );
+}
+
+#[tokio::test]
+async fn multiple_writes_and_interactive_actions_reject_the_whole_batch() {
+    for (name, action, reason) in [
+        ("example", "create", "请将写操作拆分为单独调用"),
+        ("ask_user", "ask", "请单独调用 ask_user"),
+        ("run_app_action", "open_page", "请单独调用 run_app_action"),
+        (
+            "run_app_action",
+            "open_live_or_replay",
+            "请单独调用 run_app_action",
+        ),
+    ] {
+        let (session, _) = session([]);
+        let turn = automatic(&session, |_| panic!());
+        let example = Example::default();
+        let first = if name == "example" { "create" } else { "draft" };
+        let outputs = example
+            .registry()
+            .batch(
+                &turn.ctx,
+                vec![
+                    ToolCall {
+                        name: "example".into(),
+                        arguments: call(first),
+                    },
+                    ToolCall {
+                        name: name.into(),
+                        arguments: call(action),
+                    },
+                ],
+            )
+            .await;
+        assert_eq!(outputs.len(), 2);
+        assert!(
+            outputs
+                .iter()
+                .all(|output| output.error.as_ref().unwrap().message == reason)
+        );
+        assert!(example.seen.lock().unwrap().is_empty());
+        assert!(session.receipts().is_empty());
+    }
 }
 
 #[tokio::test]

@@ -82,11 +82,27 @@ impl ToolRegistry {
     }
 
     pub(crate) async fn batch(&self, ctx: &TurnContext, calls: Vec<ToolCall>) -> Vec<ToolOutput> {
-        if calls.len() > 1 && calls.iter().any(|call| call.name == "ask_user") {
-            return vec![
-                ToolError::new(ErrorCode::InvalidArgs, "请单独调用 ask_user").into();
-                calls.len()
-            ];
+        let multiple = calls.len() > 1;
+        if multiple {
+            if calls.iter().any(|call| call.name == "ask_user") {
+                return vec![
+                    ToolError::new(ErrorCode::InvalidArgs, "请单独调用 ask_user").into();
+                    calls.len()
+                ];
+            }
+            if calls.iter().any(|call| {
+                call.name == "run_app_action"
+                    && matches!(
+                        call.arguments["action"].as_str(),
+                        Some("open_page" | "open_live_or_replay")
+                    )
+            }) {
+                return vec![
+                    ToolError::new(ErrorCode::InvalidArgs, "请单独调用 run_app_action")
+                        .into();
+                    calls.len()
+                ];
+            }
         }
         let plans: Vec<_> = calls
             .into_iter()
@@ -102,11 +118,12 @@ impl ToolRegistry {
                 Ok((call.name, handler.as_ref(), plan))
             })
             .collect();
-        if plans.len() > 1
-            && plans
-                .iter()
-                .any(|result| matches!(result,Ok((_,_,plan)) if plan.mode==ExecutionMode::Mutating))
-        {
+        let writes = plans
+            .iter()
+            .flatten()
+            .filter(|(_, _, plan)| plan.mode == ExecutionMode::Mutating)
+            .count();
+        if writes > 1 {
             return vec![
                 ToolError::new(ErrorCode::InvalidArgs, "请将写操作拆分为单独调用").into();
                 plans.len()
@@ -114,6 +131,12 @@ impl ToolRegistry {
         }
         join_all(plans.into_iter().map(|planned| async move {
             let result = match planned {
+                Ok((_, _, plan)) if multiple && plan.mode == ExecutionMode::Mutating => {
+                    Err(ToolError::new(
+                        ErrorCode::InvalidArgs,
+                        "写操作需要单独调用，请先查看同批查询结果再决定是否办理",
+                    ))
+                }
                 Ok((name, handler, plan)) => ctx.execute(&name, handler, plan).await,
                 Err(error) => Err(error),
             };

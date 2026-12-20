@@ -60,7 +60,8 @@ async fn image_only_turn_keeps_only_placeholder_in_dialogue() {
             .await
             .unwrap();
     }
-    assert!(request(&http, 0).to_string().contains("iVBORw0KGgo="));
+    let image = request(&http, 0)["messages"][1].to_string();
+    assert!(image.contains("iVBORw0KGgo=") && image.contains("[当前北京时间："));
     let next = request(&http, 1);
     assert_eq!(next["messages"][1]["content"], "[附 1 张图片]");
     assert!(!next.to_string().contains("base64"));
@@ -152,7 +153,12 @@ async fn finished_can_start_next_turn_with_prior_dialogue() {
     assert!(!wire.to_string().contains("<final>"));
     assert_eq!(wire["messages"][1]["content"], "列出计划");
     assert_eq!(wire["messages"][2]["content"], "第三项在下午");
-    assert_eq!(wire["messages"][3]["content"], "往后挪一小时");
+    assert!(
+        wire["messages"][3]["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("\n往后挪一小时")
+    );
 }
 
 #[tokio::test]
@@ -278,7 +284,10 @@ async fn streaming_summary_after_submission_uses_ledger_only() {
         ["不可交付", "清空", "回执", "操作", "完成", "结束"]
     );
     let wire = request(&http, 1);
-    assert!(wire["messages"][0].to_string().contains("succeeded"));
+    assert_eq!(wire["messages"][0], request(&http, 0)["messages"][0]);
+    let result: Value =
+        serde_json::from_str(wire["messages"][3]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(result["data"]["items"][0]["state"], "succeeded");
     assert_eq!(wire["stream"], true);
 }
 

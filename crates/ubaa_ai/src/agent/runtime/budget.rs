@@ -9,7 +9,8 @@ use std::sync::Arc;
 fn estimate(value: &impl serde::Serialize) -> Result<usize, AiError> {
     let text = serde_json::to_string(value).map_err(|_| AiError::InvalidResponse)?;
     let ascii = text.bytes().filter(u8::is_ascii).count();
-    Ok(16 + ascii.div_ceil(2) + text.len() - ascii)
+    let non_ascii = text.chars().count() - ascii;
+    Ok(16 + ascii.div_ceil(4) + (non_ascii * 3).div_ceil(2))
 }
 
 fn message_cost(message: &Message) -> Result<usize, AiError> {
@@ -82,14 +83,19 @@ fn fold(message: &mut Message) {
     }
 }
 
+pub(super) fn input_budget(output_limit: Option<u64>) -> Result<usize, AiError> {
+    let reserve =
+        usize::try_from(output_limit.unwrap_or(4096)).map_err(|_| AiError::ContextLimit)?;
+    65_536_usize
+        .checked_sub(reserve)
+        .ok_or(AiError::ContextLimit)
+}
+
 pub(super) fn fit(
     request: &mut CompletionRequest,
     prior: usize,
-    limit: usize,
+    available: usize,
 ) -> Result<(), AiError> {
-    let reserve =
-        usize::try_from(request.max_tokens.unwrap_or(4096)).map_err(|_| AiError::ContextLimit)?;
-    let available = limit.checked_sub(reserve).ok_or(AiError::ContextLimit)?;
     let history = &mut request.chat_history;
     let mut cost = estimate(&request.tools)? + 128;
     for message in history.iter() {
@@ -128,6 +134,20 @@ mod tests {
     use rig_core::message::{AssistantContent, CallId};
 
     #[test]
+    fn chinese_and_mixed_text_charge_the_system_message_once() {
+        let chinese = "课".repeat(3000);
+        assert_eq!(estimate(&chinese).unwrap(), 16 + 1 + 4500);
+        assert_eq!(estimate(&"课程ABCD").unwrap(), 16 + 2 + 3);
+        let mut request = CompletionRequest::new("查询").preamble(chinese);
+        let limit = 128
+            + estimate(&request.tools).unwrap()
+            + message_cost(&request.chat_history[1]).unwrap()
+            + message_cost(&request.chat_history[0]).unwrap();
+        fit(&mut request, 0, limit).unwrap();
+        assert_eq!(fit(&mut request, 0, limit - 1), Err(AiError::ContextLimit));
+    }
+
+    #[test]
     fn charges_per_image_without_counting_base64_as_text() {
         let mut jpeg = vec![0xff; 128 * 1024];
         jpeg[1] = 0xd8;
@@ -136,8 +156,8 @@ mod tests {
                 super::super::images::message("说明".into(), &vec![jpeg.clone(); count]).unwrap(),
             )
         };
-        fit(&mut make(1), 0, 9000).unwrap();
-        assert_eq!(fit(&mut make(2), 0, 9000), Err(AiError::ContextLimit));
+        fit(&mut make(1), 0, 5000).unwrap();
+        assert_eq!(fit(&mut make(2), 0, 5000), Err(AiError::ContextLimit));
     }
 
     #[test]
@@ -162,23 +182,25 @@ mod tests {
                 Message::assistant("旧回答"),
                 Message::user("本轮目标"),
                 call("old"),
-                result("old", &"正文".repeat(8000)),
+                result("old", &"正文".repeat(1500)),
                 call("latest"),
             ])
-            .preamble("写回执 succeeded");
+            .preamble("固定规则");
         let original = request.chat_history.clone();
-        fit(&mut request, 2, 10000).unwrap();
+        fit(&mut request, 2, 8000).unwrap();
+        assert_eq!(request.chat_history, original);
+        fit(&mut request, 2, 6000).unwrap();
         assert_eq!(request.chat_history.len(), 8);
         let folded = serde_json::to_string(&request.chat_history[5]).unwrap();
         for field in ["item_1", "status", "truncated", "old"] {
             assert!(folded.contains(field));
         }
         assert!(!folded.contains("正文正文"));
-        fit(&mut request, 2, 6400).unwrap();
+        fit(&mut request, 2, 1300).unwrap();
         assert_eq!(request.chat_history.len(), 6);
         assert_eq!(request.chat_history[0], original[0]);
         assert_eq!(request.chat_history[1], original[3]);
         assert_eq!(&request.chat_history[4..], &original[6..]);
-        assert_eq!(fit(&mut request, 0, 4200), Err(AiError::ContextLimit));
+        assert_eq!(fit(&mut request, 0, 100), Err(AiError::ContextLimit));
     }
 }

@@ -18,6 +18,47 @@ mod writes;
 use fixture::*;
 use ubaa_tools::backend::{CampusFacts, Detail, ReadQuery, Spaces, Timeline};
 
+#[tokio::test]
+async fn terminal_request_preserves_prefix_and_blocks_further_calls() {
+    let (session, http) = session([response(&[call("draft")]), response(&[call("create")])]);
+    let example = Example::default();
+    let turn = session
+        .start_turn(
+            AgentTurnInput::ImportNotice {
+                notice: "校历通知".into(),
+            },
+            AgentLimits {
+                max_requests: 2,
+                ..LIMITS
+            },
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(
+        turn.run(&example.registry()).await,
+        Err(crate::AiError::InvalidResponse)
+    );
+    assert_eq!(*example.seen.lock().unwrap(), ["draft"]);
+    assert!(session.receipts().is_empty());
+    let first = request(&http, 0);
+    let last = request(&http, 1);
+    assert!(first.get("max_tokens").is_none() && first.get("max_completion_tokens").is_none());
+    assert!(!first["messages"][0].to_string().contains("只预览草稿"));
+    assert!(first["messages"][1].to_string().contains("只预览草稿"));
+    assert_eq!(
+        serde_json::to_vec(&first["tools"]).unwrap(),
+        serde_json::to_vec(&last["tools"]).unwrap()
+    );
+    assert_eq!(
+        &last["messages"].as_array().unwrap()[..2],
+        first["messages"].as_array().unwrap()
+    );
+    assert_eq!(
+        last["messages"][4],
+        json!({"role":"user","content":"本轮工具调用次数已达上限，请直接基于已获取的资料总结回复，不要再调用工具。"})
+    );
+}
+
 #[test]
 fn strict_inputs_and_orthogonal_coverage() {
     assert_eq!(

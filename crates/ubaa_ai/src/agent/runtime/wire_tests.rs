@@ -171,7 +171,13 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
                 assert!(raw.contains("c2lnbmVk"), "{protocol:?}");
             }
             if protocol == Anthropic {
-                assert_eq!(body["max_tokens"], 4096);
+                assert_eq!(body["max_tokens"], 8192);
+                assert!(!raw.contains("cache_control"));
+            }
+            if protocol == OpenAiChat {
+                assert!(
+                    body.get("max_tokens").is_none() && body.get("max_completion_tokens").is_none()
+                );
             }
             if protocol == Gemini {
                 assert!(
@@ -179,6 +185,34 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
                 );
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn official_anthropic_caches_system_and_respects_token_override() {
+    for configured in [None, Some(1234)] {
+        let http =
+            SequencedHttpClient::new([MockHttpResponse::success(answer(Anthropic, 0).to_string())]);
+        let assistant = Assistant::configured(
+            "https://api.anthropic.com/v1/messages",
+            "demo",
+            KEY.into(),
+            ProviderOptions {
+                protocol: Anthropic,
+                max_output_tokens: configured,
+                ..Default::default()
+            },
+            http.clone(),
+        )
+        .unwrap();
+        assistant
+            .chat_model()
+            .call(CompletionRequest::new("查询").preamble("规则"))
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&http.requests()[0].body).unwrap();
+        assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
+        assert_eq!(body["max_tokens"], configured.unwrap_or(8192));
     }
 }
 

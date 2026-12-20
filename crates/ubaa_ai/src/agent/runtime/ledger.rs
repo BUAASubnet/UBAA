@@ -47,6 +47,8 @@ impl ReceiptView {
         let mut fact = json!({"operation":self.operation,"state":state,"tool":self.tool});
         if let WriteState::Succeeded { receipt_ref } = &self.state {
             fact["receipt_ref"] = json!(receipt_ref);
+        } else if self.state == WriteState::Declined {
+            fact["message"] = json!("用户取消了确认，未执行写入");
         }
         fact
     }

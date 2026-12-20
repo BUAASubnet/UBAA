@@ -96,6 +96,13 @@ pub struct ProviderOptions {
     pub reasoning: Option<Reasoning>,
 }
 
+impl ProviderOptions {
+    pub(crate) fn output_limit(self) -> Option<u64> {
+        self.max_output_tokens
+            .or((self.protocol == ProtocolFamily::Anthropic).then_some(8192))
+    }
+}
+
 impl Default for ProviderOptions {
     fn default() -> Self {
         Self {
@@ -284,13 +291,13 @@ impl Client {
                 None,
                 &client.config().api_key,
             ),
-            Backend::Anthropic(client) => wire::wrap(
-                client.completion(model),
-                options,
-                streaming,
-                None,
-                &client.config().api_key,
-            ),
+            Backend::Anthropic(client) => {
+                let mut model = client.completion(model);
+                if client.config().base_url == "https://api.anthropic.com" {
+                    model.wire = model.wire.with_prompt_caching();
+                }
+                wire::wrap(model, options, streaming, None, &client.config().api_key)
+            }
             Backend::Gemini(client) => wire::wrap(
                 client.completion(model),
                 options,
