@@ -1,4 +1,4 @@
-use super::{DetailRegistry, DetailResolver, detail::Spoc};
+use super::{DetailRegistry, detail::Body};
 use super::{ToolRegistry, facts, invalid, parse, plan, projection};
 use crate::agent::{
     protocol::{ErrorCode, RefId, ToolError, ToolProjection},
@@ -12,18 +12,7 @@ use ubaa_tools::backend::ReadQuery;
 pub(super) fn register(registry: &mut ToolRegistry, details: &mut DetailRegistry) {
     registry.register(Read);
     registry.register(Write);
-    details.register("course_material", Body);
     details.register("file", Body);
-}
-struct Body;
-impl DetailResolver for Body {
-    fn resolve<'call>(
-        &'call self,
-        call: &'call Invocation<'_>,
-        offset: usize,
-    ) -> ToolFuture<'call, ToolProjection> {
-        Spoc.resolve(call, offset)
-    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,8 +33,8 @@ impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "list_files".try_into().unwrap(),
-            "云盘 view 为 directory、shares、trash；云打印 documents、scans；SPOC courses、assignments、classroom。用 target_ref 进入目录。",
-            json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"view":{"type":"string","enum":["directory","shares","trash","documents","scans","courses","assignments","classroom"]},"target_ref":{"type":"string"}}}),
+            "查询云盘文件与课程课件、资料（scope=spoc_files）。云盘 view 为 directory、shares、trash；云打印 documents、scans；SPOC courses、assignments。录播请用 list_recordings。用 target_ref 进入目录。",
+            json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"view":{"type":"string","enum":["directory","shares","trash","documents","scans","courses","assignments"]},"target_ref":{"type":"string"}}}),
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
@@ -57,12 +46,12 @@ impl ToolHandler for Read {
                 (_, None)
                     | ("bhpan", Some("directory" | "shares" | "trash"))
                     | ("cloud_print", Some("documents" | "scans"))
-                    | ("spoc_files", Some("courses" | "assignments" | "classroom"))
+                    | ("spoc_files", Some("courses" | "assignments"))
             )
             || query.target_ref.is_some() && scope == "cloud_print"
         {
             return Err(super::invalid_arg(
-                "view 按 scope 选择：bhpan 用 directory、shares 或 trash，cloud_print 用 documents 或 scans 且不传 target_ref，spoc_files 用 courses、assignments 或 classroom",
+                "view 按 scope 选择：bhpan 用 directory、shares 或 trash，cloud_print 用 documents 或 scans 且不传 target_ref，spoc_files 用 courses 或 assignments",
             ));
         }
         let title = match scope {

@@ -23,17 +23,25 @@ fn read(query: ReadQuery) -> CampusFacts {
                 title: "数学".into(),
                 teachers: vec![],
                 term_name: String::new(),
-                sessions: vec![ClassroomPeriod {
-                    sub_id: "902".into(),
+                sessions: [
+                    ClassroomStatus::Replay,
+                    ClassroomStatus::Live,
+                    ClassroomStatus::Upcoming,
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(index, status)| ClassroomPeriod {
+                    sub_id: (902 + index).to_string(),
                     title: "导数".into(),
                     week: Some(2),
                     start_secs: 120,
                     end_secs: 240,
                     room: String::new(),
                     lecturer: String::new(),
-                    status: ClassroomStatus::Replay,
+                    status,
                     tencent_meeting: false,
-                }],
+                })
+                .collect(),
             })
         }
         RecordingQuery::Summary { course_id, sub_id } => {
@@ -43,17 +51,21 @@ fn read(query: ReadQuery) -> CampusFacts {
                 ClassSummary {
                     summary: Some("摘要".repeat(300)),
                     keywords: vec!["导数".into()],
-                    chapters: vec![ClassChapter {
-                        start_ms: 65000,
-                        end_ms: 80000,
-                        headline: "求导".into(),
-                        summary: "例题".into(),
-                    }],
-                    qa: vec![ClassQuestion {
-                        question: "何时可导".into(),
-                        answer: "看极限".into(),
-                        start_ms: 77000,
-                    }],
+                    chapters: (0..11)
+                        .map(|_| ClassChapter {
+                            start_ms: 65000,
+                            end_ms: 80000,
+                            headline: "求导".into(),
+                            summary: "例题".into(),
+                        })
+                        .collect(),
+                    qa: (0..9)
+                        .map(|_| ClassQuestion {
+                            question: "何时可导".into(),
+                            answer: "看极限".into(),
+                            start_ms: 77000,
+                        })
+                        .collect(),
                 },
             )
         }
@@ -95,7 +107,7 @@ fn recording_session() -> AgentSession {
 }
 
 #[tokio::test]
-async fn registered_recording_tool_keeps_identifiers_local_and_bounds_evidence() {
+async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
     let session = recording_session();
     let cards = Arc::new(Mutex::new(vec![]));
     let sink = cards.clone();
@@ -124,36 +136,29 @@ async fn registered_recording_tool_keeps_identifiers_local_and_bounds_evidence()
             }],
         )
     };
-    let courses = run("list_files", json!({"scope":"spoc_files","view":"courses"})).await;
+    let courses = run("list_recordings", json!({})).await;
     let course = &json!(courses[0])["data"]["items"][0]["ref"];
-    let list = run(
-        "read_recording",
-        json!({"action":"list","target_ref":course}),
-    )
-    .await;
+    let list = run("list_recordings", json!({"target_ref":course})).await;
     let item = &json!(list[0])["data"]["items"][0];
     assert_eq!(item["title"]["text"], "导数");
     let target = &item["ref"];
-    let summary = run(
-        "read_recording",
-        json!({"action":"summary","target_ref":target}),
-    )
-    .await;
+    let summary = run("read_recording", json!({"target_ref":target})).await;
     let data = json!(summary[0]);
-    assert_eq!(data["coverage"]["truncated"], true);
+    assert_eq!(data["coverage"]["truncated"], false);
     assert_eq!(
         data["data"]["items"][0]["content"]["text"]
             .as_str()
             .unwrap()
             .chars()
             .count(),
-        240
+        600
     );
-    assert_eq!(data["data"]["items"][3]["seconds"], 77);
+    assert_eq!(data["data"]["items"].as_array().unwrap().len(), 22);
+    assert_eq!(data["data"]["items"][21]["seconds"], 77);
     for keyword in ["导", "导数", "导数的定义"] {
         let result = run(
             "read_recording",
-            json!({"action":"search","target_ref":target,"query":keyword}),
+            json!({"mode":"search_transcript","target_ref":target,"query":keyword}),
         )
         .await;
         let output = json!(result[0]);
@@ -174,7 +179,7 @@ async fn registered_recording_tool_keeps_identifiers_local_and_bounds_evidence()
     }
     let invalid = run(
         "read_recording",
-        json!({"action":"search","target_ref":target,"query":"长".repeat(81)}),
+        json!({"mode":"search_transcript","target_ref":target,"query":"长".repeat(81)}),
     )
     .await;
     assert_eq!(
@@ -230,4 +235,33 @@ async fn public_reasoning_is_streamed_but_not_remembered() {
     let wire = request(&http, 1)["messages"].to_string();
     assert!(wire.contains("正文"));
     assert!(!wire.contains("推推"));
+}
+
+#[tokio::test]
+async fn course_keyword_reaches_live_and_upcoming_without_fetching_replay() {
+    let session = recording_session();
+    let turn = automatic(&session, |_| panic!());
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, Campus::Unknown);
+    let run = |name: &str, arguments| {
+        tools.batch(
+            &turn.ctx,
+            vec![ToolCall {
+                name: name.into(),
+                arguments,
+            }],
+        )
+    };
+    let direct = run("list_recordings", json!({"course_query":"数"})).await;
+    for (index, status, reason) in [(1, "Live", "正在直播"), (2, "Upcoming", "尚未开始")] {
+        let item = &json!(direct[0])["data"]["items"][index];
+        assert_eq!(item["status"], status);
+        let notice = run("read_recording", json!({"target_ref":item["ref"]})).await;
+        assert!(
+            json!(notice[0])["data"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(reason)
+        );
+    }
 }

@@ -49,7 +49,15 @@ pub(super) fn output(
             page.term_summaries = None;
             serde_json::to_value(page).map_err(|_| unavailable())
         }
-        CampusFacts::Files(_) | CampusFacts::Info(_) | CampusFacts::Detail(_) => {
+        CampusFacts::Info(mut page) => {
+            page.fitness_metrics = None;
+            if let Some(status) = &mut page.app_status {
+                status.local_sessions = None;
+                status.campus_network = None;
+            }
+            serde_json::to_value(page).map_err(|_| unavailable())
+        }
+        CampusFacts::Files(_) | CampusFacts::Detail(_) => {
             serde_json::to_value(facts).map_err(|_| unavailable())
         }
         CampusFacts::Timeline(_) => Err(unavailable()),
@@ -59,9 +67,15 @@ pub(super) fn output(
 fn recording(data: RecordingFacts, keyword: Option<&str>, owner: &str) -> Result<Value, ErrorData> {
     Ok(match data {
         RecordingFacts::Catalog(catalog) => {
-            let sessions: Vec<_> = catalog.sessions.into_iter().map(|row| {
-                json!({"sub_id":row.sub_id, "title":row.title, "start_secs":row.start_secs})
-            }).collect();
+            let sessions: Vec<_> = catalog.sessions.into_iter()
+                .filter(|row| {
+                    row.status == ubaa_core::facade::ClassroomStatus::Replay
+                        && !row.tencent_meeting && !row.sub_id.is_empty()
+                })
+                .map(|row| {
+                    json!({"sub_id":row.sub_id, "title":row.title, "start_secs":row.start_secs})
+                })
+                .collect();
             json!({"course_id":catalog.course_id,"sessions":sessions})
         }
         RecordingFacts::Summary(_, summary) => {
@@ -163,6 +177,68 @@ mod tests {
     use super::*;
     use ubaa_core::facade::{Transcript, TranscriptSegment};
 
+    #[test]
+    fn 录播目录只返回回放和原有字段() {
+        use ubaa_core::facade::{ClassroomCatalog, ClassroomPeriod, ClassroomStatus};
+        let sessions = [
+            ClassroomStatus::Live,
+            ClassroomStatus::Upcoming,
+            ClassroomStatus::Replay,
+            ClassroomStatus::NoReplay,
+        ]
+        .into_iter()
+        .map(|status| ClassroomPeriod {
+            sub_id: "课节".into(),
+            title: "示例".into(),
+            week: Some(1),
+            start_secs: 10,
+            end_secs: 20,
+            room: "教室".into(),
+            lecturer: "教师".into(),
+            status,
+            tencent_meeting: false,
+        })
+        .collect();
+        let catalog = ClassroomCatalog {
+            course_id: "课程".into(),
+            title: String::new(),
+            teachers: vec![],
+            term_name: String::new(),
+            sessions,
+        };
+        assert_eq!(
+            recording(RecordingFacts::Catalog(catalog), None, "账号").unwrap(),
+            json!({"course_id":"课程","sessions":[{"sub_id":"课节","title":"示例","start_secs":10}]})
+        );
+    }
+    #[test]
+    fn 校园信息不暴露身体指标和网络会话() {
+        use ubaa_tools::backend::{AppStatus, CampusInfoPage, FitnessMetrics};
+        let page = CampusInfoPage {
+            app_status: Some(AppStatus {
+                online: true,
+                campus: "北京".into(),
+                route: "direct".into(),
+                campus_network: Some("campus".into()),
+                local_sessions: Some(vec!["direct".into()]),
+            }),
+            fitness_metrics: Some(FitnessMetrics {
+                lung_ml: Some(4000.0),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            output(
+                CampusFacts::Info(Box::new(page)),
+                &McpScope::default(),
+                None,
+                "账号"
+            )
+            .unwrap(),
+            json!({"app_status":{"online":true,"campus":"北京","route":"direct"},"partial":false,"stale":false})
+        );
+    }
     #[test]
     fn 学期摘要不改变原有成绩输出() {
         use ubaa_tools::backend::{AcademicPage, GradeTotals};

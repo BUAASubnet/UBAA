@@ -24,7 +24,7 @@ impl ToolHandler for DetailRegistry {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "get_item_detail".try_into().unwrap(),
-            "读取预约详情、SPOC 作业要求和附件名、课程资料或文件正文，长正文按 next_offset 续读。",
+            "读取预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、课程资料或文件正文，长正文按 next_offset 续读。",
             json!({"type":"object","additionalProperties":false,"required":["target_ref"],"properties":{"target_ref":{"type":"string"},"offset":{"type":"integer","minimum":0}}}),
         )
     }
@@ -43,7 +43,7 @@ impl ToolHandler for DetailRegistry {
     }
 }
 
-pub(super) struct Spoc;
+pub(super) struct Body;
 #[derive(Deserialize)]
 struct Detail {
     body: String,
@@ -73,7 +73,7 @@ pub(super) fn external(text: &str) -> String {
         .collect()
 }
 
-impl DetailResolver for Spoc {
+impl DetailResolver for Body {
     fn resolve<'call>(
         &'call self,
         call: &'call Invocation<'_>,
@@ -85,6 +85,23 @@ impl DetailResolver for Spoc {
             };
             let request = if local["domain"] == "files" && local["folder"] == false {
                 ReadQuery::FileDetail(parse(&local["target"])?)
+            } else if local["domain"] == "academic"
+                && matches!(
+                    local["scope"].as_str(),
+                    Some("boya_available" | "boya_enrolled")
+                )
+            {
+                ReadQuery::BoyaDetail(
+                    local["target"]["course_id"]
+                        .as_str()
+                        .and_then(|id| id.parse().ok())
+                        .ok_or_else(ToolError::stale)?,
+                )
+            } else if local["source"] == "judge" {
+                ReadQuery::JudgeDetail {
+                    assignment_id: parse(&local["assignment_id"])?,
+                    course_id: parse(&local["course_id"])?,
+                }
             } else if local["source"] == "spoc" {
                 ReadQuery::AssignmentDetail {
                     assignment_id: parse(&local["assignment_id"])?,
@@ -94,7 +111,12 @@ impl DetailResolver for Spoc {
                 return Err(unsupported());
             };
             let detail: Detail = facts(call.context, request).await?;
-            let text = external(&detail.body);
+            let text = detail
+                .body
+                .split('\n')
+                .map(external)
+                .collect::<Vec<_>>()
+                .join("\n");
             let mut chars = text.chars().skip(offset);
             let chunk: String = chars.by_ref().take(2048).collect();
             if offset > 0 && chunk.is_empty() {
@@ -104,7 +126,7 @@ impl DetailResolver for Spoc {
             let names: Vec<_> = detail
                 .attachments
                 .iter()
-                .map(|name| external(name))
+                .map(|name| UntrustedContent::new(external(name)))
                 .collect();
             let mut data = json!({
                 "body":UntrustedContent::new(&chunk),

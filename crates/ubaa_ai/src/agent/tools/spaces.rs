@@ -225,23 +225,55 @@ impl Space {
         (item, Some(record))
     }
 }
+pub(super) struct MyBookings;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BookingPage {
+    page: Option<NonZeroU32>,
+    limit: Option<NonZeroU32>,
+}
+impl ToolHandler for MyBookings {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(
+            "get_my_bookings".try_into().unwrap(),
+            "查询我当前、未来及历史全部场馆、研讨室和图书馆预约，按进行中/未来有效、已结束、已取消排序，无需重复查日程。绝不返回门锁密码。用户询问研讨室门锁密码时，请引导用户打开 App 场馆预约页的 30 秒专用门锁页查看。",
+            json!({"type":"object","additionalProperties":false,"properties":{"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1}}}),
+        )
+    }
+    fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
+        parse::<BookingPage>(&args)?;
+        Ok(plan(args, vec![], "查询我的预约"))
+    }
+    fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
+        Box::pin(async move {
+            let args: BookingPage = parse(&call.arguments)?;
+            let list: List = facts(
+                call.context,
+                ReadQuery::Spaces(parse(&json!({"scope":"my_bookings"}))?),
+            )
+            .await?;
+            let rows = list.items.iter().map(|row| row.listed("booking")).collect();
+            page(rows, args.page, args.limit, list.missing_sources)
+        })
+    }
+}
 impl ToolHandler for Spaces {
     fn definition(&self) -> ToolDefinition {
         let text = json!({"type":"string"});
         let positive = json!({"type":"integer","minimum":1});
         ToolDefinition::new(
             "get_spaces".try_into().unwrap(),
-            "查询空教室、可约场馆、图书馆座位或我的预约。campus 可用北京/beijing（含学院路、沙河等）、杭州/hangzhou，或精确校区名如学院路、沙河。除我的预约外须给日期 YYYY-MM-DD。时间 HH:MM，精确时长和最短时长二选一。",
-            json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"enum":["free_classrooms","venues","library_seats","my_bookings"]},"date":text,"campus":text,"building":text,"query":text,"start_time":text,"end_time":text,"duration_minutes":positive,"min_duration_minutes":positive,"page":positive,"limit":positive}}),
+            "查询空教室、可约场馆、图书馆座位。campus 可用北京/beijing（含学院路、沙河等）、杭州/hangzhou，或精确校区名如学院路、沙河。须给日期 YYYY-MM-DD。时间 HH:MM，精确时长和最短时长二选一。",
+            json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"enum":["free_classrooms","venues","library_seats"]},"date":text,"campus":text,"building":text,"query":text,"start_time":text,"end_time":text,"duration_minutes":positive,"min_duration_minutes":positive,"page":positive,"limit":positive}}),
         )
     }
     fn plan(&self, mut args: Value) -> Result<CallPlan, ToolError> {
         if !matches!(
             args["scope"].as_str(),
-            Some("my_bookings" | "free_classrooms" | "venues" | "library_seats")
+            Some("free_classrooms" | "venues" | "library_seats")
         ) {
             return Err(super::invalid_arg(
-                "scope 可选：my_bookings、free_classrooms、venues、library_seats",
+                "scope 可选：free_classrooms、venues、library_seats",
             ));
         }
         let query: Filter = parse(&args)?;
@@ -274,13 +306,10 @@ impl ToolHandler for Spaces {
                 "duration_minutes 和 min_duration_minutes 只能传一个",
             ));
         }
-        if query.scope != "my_bookings" && query.date.is_none() {
-            return Err(super::invalid_arg(
-                "除 my_bookings 外必须提供 date，格式为 YYYY-MM-DD",
-            ));
+        if query.date.is_none() {
+            return Err(super::invalid_arg("必须提供 date，格式为 YYYY-MM-DD"));
         }
         let title = match query.scope.as_str() {
-            "my_bookings" => "查询我的预约",
             "free_classrooms" => "查询空闲教室",
             "venues" => "查询场馆预约",
             "library_seats" => "查询图书馆座位",
@@ -299,7 +328,6 @@ impl ToolHandler for Spaces {
             )
             .await?;
             let kind = match query.scope.as_str() {
-                "my_bookings" => "booking",
                 "free_classrooms" => "classroom",
                 _ => "space",
             };
@@ -308,10 +336,8 @@ impl ToolHandler for Spaces {
             {
                 list.items.extend(query.classrooms(rooms)?);
             }
-            if kind != "booking" {
-                list.items
-                    .sort_by(|left, right| left.start.as_str().cmp(right.start.as_str()));
-            }
+            list.items
+                .sort_by(|left, right| left.start.as_str().cmp(right.start.as_str()));
             let mut rows = vec![];
             for row in list.items {
                 if query.matches(&row)? && (kind != "space" || row.eligible) {

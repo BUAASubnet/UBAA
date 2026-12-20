@@ -31,6 +31,51 @@ fn category(value: Option<BykcCourseSubCategory>) -> Option<String> {
     )
 }
 impl CampusClient {
+    pub(super) async fn boya_detail(&self, id: i64) -> ReadResult<super::Detail> {
+        let detail = self.client.bykc_course_full_detail(id).await?.data;
+        let course = detail.course.course;
+        if course.id != id {
+            return Err(ReadError::Stale);
+        }
+        let mut lines = vec![course.course_name];
+        for (label, value) in [
+            ("开始", course.course_start_date),
+            ("结束", course.course_end_date),
+            ("地点", course.course_position),
+            ("主讲人", course.course_teacher),
+            ("主办单位", detail.organizer_college_name),
+            ("选课开始", course.course_select_start_date),
+            ("选课截止", course.course_select_end_date),
+            ("退课截止", course.course_cancel_end_date),
+        ] {
+            if let Some(value) = value {
+                lines.push(format!("{label}：{value}"));
+            }
+        }
+        if let (Some(max), Some(selected)) = (course.course_max_count, course.course_current_count)
+        {
+            lines.push(format!(
+                "已选 {selected}/{max}，剩余名额 {}",
+                (max - selected).max(0)
+            ));
+        }
+        for (label, values) in [
+            ("校区", detail.course.audience_campuses),
+            ("学院", detail.audience_colleges),
+            ("学期", detail.audience_terms),
+            ("群体", detail.audience_groups),
+        ] {
+            if !values.is_empty() {
+                lines.push(format!("{label}：{}", values.join("、")));
+            }
+        }
+        lines.extend(detail.description_plain_text);
+        Ok(super::Detail {
+            body: lines.join("\n"),
+            attachments: vec![],
+            stale: false,
+        })
+    }
     pub(super) async fn academic(&self, query: AcademicRequest) -> ReadResult<AcademicPage> {
         let mut page = AcademicPage::default();
         match query.scope {

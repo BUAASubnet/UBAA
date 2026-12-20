@@ -15,9 +15,9 @@ fn read_cards_do_not_modify_model_data_or_copy_refs() {
         ("get_spaces", "free_classrooms", "", Kind::Classrooms),
         ("get_spaces", "venues", "", Kind::Venues),
         ("get_spaces", "library_seats", "", Kind::Seats),
-        ("get_spaces", "my_bookings", "", Kind::Bookings),
+        ("get_my_bookings", "", "", Kind::Bookings),
         ("get_academic_info", "courses", "", Kind::Academic),
-        ("get_academic_info", "grades", "", Kind::Grades),
+        ("get_grades", "", "", Kind::Grades),
         ("get_academic_info", "evaluations", "", Kind::Evaluations),
         ("get_academic_info", "boya_enrolled", "", Kind::Boya),
     ] {
@@ -36,22 +36,48 @@ fn read_cards_do_not_modify_model_data_or_copy_refs() {
 
 impl ToolProjection {
     pub(crate) fn attach_read_cards(&mut self, name: &str, args: &Value) {
-        let Some(items) = self
-            .model_view
-            .data
-            .as_ref()
-            .and_then(|data| data["items"].as_array())
-        else {
+        let Some(data) = self.model_view.data.as_ref() else {
             return;
         };
+        let items = data["items"].as_array().map_or(&[][..], Vec::as_slice);
+        if name == "get_grades" && items.is_empty() && args["summary_only"] == true {
+            let summaries = data["term_summaries"]
+                .as_array()
+                .filter(|rows| !rows.is_empty())
+                .map_or_else(|| std::slice::from_ref(&data["statistics"]), Vec::as_slice);
+            let rows = summaries
+                .iter()
+                .filter(|row| row.is_object())
+                .filter_map(|row| structured_row(Kind::Grades, row))
+                .collect();
+            self.read_card(Kind::Grades, rows);
+            return;
+        }
+        if name == "get_campus_info" {
+            let mut rows = vec![];
+            if let Some(card) = data.get("campus_card").or_else(|| {
+                (args["scope"] == "campus_card")
+                    .then(|| items.first())
+                    .flatten()
+            }) {
+                let mut card = card.clone();
+                card["title"] = Value::from("校园卡");
+                rows.extend(structured_row(Kind::Academic, &card));
+            }
+            if args["scope"] == "fitness" {
+                rows.extend(
+                    items
+                        .iter()
+                        .filter_map(|item| structured_row(Kind::Academic, item)),
+                );
+            }
+            self.read_card(Kind::Academic, rows);
+            return;
+        }
         let mut groups: Vec<(Kind, Vec<HistoryRow>)> = Vec::new();
         if name == "get_spaces"
             && args["scope"] == "library_seats"
-            && let Some(summaries) = self
-                .model_view
-                .data
-                .as_ref()
-                .and_then(|data| data["summaries"].as_array())
+            && let Some(summaries) = data["summaries"].as_array()
         {
             let mut rows = Vec::new();
             for row in summaries.iter().filter_map(summary_row) {
@@ -70,15 +96,15 @@ impl ToolProjection {
                     Some("bookings") => Kind::Bookings,
                     _ => Kind::Schedule,
                 },
+                "get_my_bookings" => Kind::Bookings,
+                "get_grades" => Kind::Grades,
                 "get_library_loans" => Kind::Loans,
                 "get_spaces" => match args["scope"].as_str() {
                     Some("free_classrooms") => Kind::Classrooms,
                     Some("library_seats") => Kind::Seats,
-                    Some("my_bookings") => Kind::Bookings,
                     _ => Kind::Venues,
                 },
                 "get_academic_info" => match args["scope"].as_str() {
-                    Some("grades" | "credits") => Kind::Grades,
                     Some("evaluations") => Kind::Evaluations,
                     Some("boya_available" | "boya_enrolled" | "boya_progress") => Kind::Boya,
                     _ => Kind::Academic,
@@ -179,16 +205,7 @@ fn card_numbers_use_at_most_two_decimal_places() {
         Some("余额 23.7元")
     );
 }
-fn structured_row(kind: Kind, item: &Value) -> Option<HistoryRow> {
-    let title = ["title", "name", "course", "category", "term"]
-        .into_iter()
-        .find_map(|key| {
-            item[key]
-                .as_str()
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-        })
-        .or_else(|| (kind == Kind::Grades).then_some("成绩统计"))?;
+fn subtitle(item: &Value, title: &str) -> Option<String> {
     let mut fields = Vec::new();
     for (key, label) in [
         ("building", ""),
@@ -203,7 +220,12 @@ fn structured_row(kind: Kind, item: &Value) -> Option<HistoryRow> {
         ("credits", "学分 "),
         ("credit", "学分 "),
         ("total_credits", "总学分 "),
-        ("gpa", "绩点 "),
+        ("gpa", "GPA "),
+        ("arithmetic_average", "均分 "),
+        ("weighted_average", "加权均分 "),
+        ("course_count", "课程数 "),
+        ("result", "表现 "),
+        ("level", "等级 "),
         ("completed", "已完成 "),
         ("required", "要求 "),
     ] {
@@ -238,6 +260,27 @@ fn structured_row(kind: Kind, item: &Value) -> Option<HistoryRow> {
             fields.push(field);
         }
     }
+    (!fields.is_empty()).then(|| fields.join(" · "))
+}
+fn structured_row(kind: Kind, item: &Value) -> Option<HistoryRow> {
+    let title = [
+        "title",
+        "name",
+        "course",
+        "category",
+        "item",
+        "term_name",
+        "term",
+    ]
+    .into_iter()
+    .find_map(|key| {
+        item[key]
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    })
+    .or_else(|| (kind == Kind::Grades).then_some("成绩统计"))?;
+    let subtitle = subtitle(item, title);
     let available = item["available"].as_bool().or_else(|| {
         if matches!(kind, Kind::Seats | Kind::Venues) {
             item["eligible"].as_bool()
@@ -266,7 +309,7 @@ fn structured_row(kind: Kind, item: &Value) -> Option<HistoryRow> {
     let time = |key: &str| item[key].as_str()?.parse::<chrono::NaiveDateTime>().ok();
     Some(HistoryRow {
         title: title.into(),
-        subtitle: (!fields.is_empty()).then(|| fields.join(" · ")),
+        subtitle,
         badge: badge.map(str::to_owned),
         start: time("start"),
         end: time("end").or_else(|| time("due")),
@@ -301,4 +344,25 @@ fn seats_show_summaries_before_timed_rows_with_one_badge() {
     assert_eq!(seat.badge.as_deref(), Some("可预约"));
     assert_eq!(seat.subtitle.as_deref(), Some("主馆"));
     assert!(seat.start.unwrap() < seat.end.unwrap());
+}
+
+#[test]
+fn grade_summary_cards_use_terms_or_overall_statistics() {
+    use serde_json::json;
+    let totals = json!({"gpa":3.456,"total_credits":16.0,"arithmetic_average":87.0});
+    for terms in [json!([]), json!([totals])] {
+        let mut projection = ToolProjection::new(crate::agent::protocol::ToolOutput::ok(
+            json!({"items":[],"statistics":totals,"term_summaries":terms}),
+        ))
+        .unwrap();
+        projection.attach_read_cards("get_grades", &json!({"summary_only":true}));
+        let [UiCard::Read(card)] = projection.ui_cards.as_slice() else {
+            panic!()
+        };
+        assert_eq!(card.kind, Kind::Grades);
+        assert_eq!(
+            card.rows[0].subtitle.as_deref(),
+            Some("总学分 16 · GPA 3.46 · 均分 87")
+        );
+    }
 }

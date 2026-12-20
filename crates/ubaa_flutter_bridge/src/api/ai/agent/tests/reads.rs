@@ -256,6 +256,8 @@ impl CampusReadBackend for Reads {
                     stale: false,
                 })),
                 ReadQuery::Info(_)
+                | ReadQuery::JudgeDetail { .. }
+                | ReadQuery::BoyaDetail(_)
                 | ReadQuery::Recording(_)
                 | ReadQuery::Files(_)
                 | ReadQuery::FileDetail(_)

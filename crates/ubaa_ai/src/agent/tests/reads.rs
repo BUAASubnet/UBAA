@@ -227,3 +227,46 @@ async fn session_reference_remains_stable_across_turns() {
     assert_eq!(session.snapshot().len(), 1);
     assert_eq!(*example.seen.lock().unwrap(), ["host", "detail"]);
 }
+
+#[tokio::test]
+async fn campus_snapshots_overlap_and_isolate_source_failures() {
+    use ubaa_tools::backend::{CampusInfoScope, CampusReadBackend, ReadError, ReadFuture};
+    struct Snapshots(tokio::sync::Barrier);
+    impl CampusReadBackend for Snapshots {
+        fn read<'read>(
+            &'read self,
+            _account: &'read str,
+            _generation: u64,
+            query: ReadQuery,
+        ) -> ReadFuture<'read> {
+            Box::pin(async move {
+                let ReadQuery::Info(request) = &query else {
+                    panic!()
+                };
+                self.0.wait().await;
+                if matches!(request.scope, CampusInfoScope::Network) {
+                    return Err(ReadError::Unavailable);
+                }
+                Ok(super::catalog::catalog(query))
+            })
+        }
+    }
+    let (session, _) = session([]);
+    session.set_reads(Arc::new(Snapshots(tokio::sync::Barrier::new(2))), None);
+    let turn = automatic(&session, |_| panic!());
+    let mut tools = ToolRegistry::default();
+    crate::agent::tools::register_tools(&mut tools, crate::agent::tools::Campus::Unknown);
+    let call = ToolCall {
+        name: "get_campus_info".into(),
+        arguments: json!({"scopes":["profile","network"]}),
+    };
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        tools.batch(&turn.ctx, vec![call]),
+    )
+    .await
+    .unwrap();
+    let batch = json!(result[0]);
+    assert_eq!(batch["data"], json!({"profile":{"department":"学院"}}));
+    assert_eq!(batch["coverage"]["missing_sources"], json!(["network"]));
+}

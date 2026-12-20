@@ -15,14 +15,10 @@ pub(super) fn local(record: &RefRecord) -> Result<&Value, ToolError> {
 }
 pub(super) type Fields = (&'static str, &'static str, &'static [&'static str]);
 
-pub(super) fn fields_for(scope: &str, item: &Value, fields: &[&str]) -> Value {
+pub(super) fn fields_for(item: &Value, fields: &[&str]) -> Value {
     let mut model = json!({});
     for &key in fields {
-        let value = if scope == "course_materials" && key == "title" {
-            &item["name"]
-        } else {
-            &item[key]
-        };
+        let value = &item[key];
         if value.is_null() {
             continue;
         }
@@ -60,9 +56,9 @@ pub(super) fn project(
     let filter = args["query"].as_str().unwrap_or_default().to_lowercase();
     let mut rows = vec![];
     for item in entries {
-        let mut model = fields_for(scope, item, fields);
+        let mut model = fields_for(item, fields);
         if !filter.is_empty()
-            && !matches!(scope, "grades" | "credits" | "campus_guide")
+            && !matches!(scope, "grades" | "campus_guide")
             && !model.as_object().is_some_and(|values| {
                 values.values().any(|value| {
                     value
@@ -123,19 +119,18 @@ fn reference(scope: &str, item: &Value, view: &Value) -> Option<RefRecord> {
             let target = &item["target"];
             (
                 "academic",
-                scope,
+                if scope == "evaluations" {
+                    scope
+                } else {
+                    "boya"
+                },
                 target["key"].as_str()?.to_owned(),
                 target,
             )
         }
-        "course_materials" | "bhpan" | "cloud_print" | "spoc_files" => {
-            let tag = if scope == "course_materials" {
-                "course_material"
-            } else {
-                "file"
-            };
+        "bhpan" | "cloud_print" | "spoc_files" => {
             let key = json!([item["view"], item["parent"], item["id"]]).to_string();
-            ("files", tag, key, item)
+            ("files", "file", key, item)
         }
         _ => return None,
     };

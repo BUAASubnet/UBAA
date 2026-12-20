@@ -1,5 +1,6 @@
 use super::{CampusClient, Detail, ReadError, ReadResult, Timeline, TimelineRow};
 use chrono::{DateTime, NaiveDateTime, Utc};
+use std::fmt::Write;
 use ubaa_core::facade::{
     CacheCompleteness, CachePayload, CacheQuery, JudgeSubmissionStatus, SpocSubmissionStatus,
 };
@@ -69,6 +70,45 @@ impl CampusClient {
             append(&mut output, source, complete, payload);
         }
         Ok(output)
+    }
+    pub(super) async fn judge_detail(&self, course: &str, id: &str) -> ReadResult<Detail> {
+        let row = self.client.judge_assignment(course, id).await?.data;
+        if row.course_id != course || row.assignment_id != id {
+            return Err(ReadError::Stale);
+        }
+        let mut lines = vec![
+            format!("{} · {}", row.course_name, row.title),
+            format!(
+                "{}，已提交 {}/{} 题",
+                row.submission_status_text, row.submitted_count, row.total_problems
+            ),
+        ];
+        for (label, value) in [
+            ("开始", row.start_time),
+            ("截止", row.due_time),
+            ("得分", row.my_score),
+            ("满分", row.max_score),
+        ] {
+            if let Some(value) = value {
+                lines.push(format!("{label}：{value}"));
+            }
+        }
+        for problem in row.problems {
+            let mut line = format!("{}：{}", problem.name, problem.status_text);
+            if let Some(score) = problem.score {
+                let _ = write!(line, "，得分 {score}");
+            }
+            if let Some(max) = problem.max_score {
+                let _ = write!(line, "，满分 {max}");
+            }
+            lines.push(line);
+        }
+        lines.extend(row.content_plain_text);
+        Ok(Detail {
+            body: lines.join("\n"),
+            attachments: vec![],
+            stale: false,
+        })
     }
     pub(super) async fn assignment(
         &self,

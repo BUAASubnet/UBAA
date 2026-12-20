@@ -9,6 +9,7 @@ mod draft;
 mod exercise;
 mod files;
 mod free_slots;
+mod grades;
 mod loans;
 mod memory;
 mod projection;
@@ -86,17 +87,21 @@ pub fn register_scoped(
     registry.register(ask::AskUser);
     let mut details = DetailRegistry::default();
     academic::register(registry, academic);
+    registry.register(grades::Grades);
     campus::register(registry);
     if academic != Academic::Graduate {
         exercise::register(registry);
     }
     files::register(registry, &mut details);
     app::register(registry, capabilities);
-    details.register("assignment", detail::Spoc);
+    details.register("assignment", detail::Body);
+    details.register("boya", detail::Body);
     details.register("booking", spaces::Booking);
+    registry.register(recording::List);
     registry.register(recording::Read);
     registry.register(loans::Loans);
     registry.register(loans::Renew);
+    registry.register(spaces::MyBookings);
     registry.register(spaces::Spaces(campus));
     if capabilities.memory_enabled {
         registry.register(memory::Recall);

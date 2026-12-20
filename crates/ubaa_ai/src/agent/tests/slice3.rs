@@ -93,7 +93,9 @@ fn read(query: ReadQuery) -> CampusFacts {
             ..Default::default()
         }),
         ReadQuery::Timeline(_) => CampusFacts::Timeline(Timeline::default()),
-        ReadQuery::Recording(_)
+        ReadQuery::JudgeDetail { .. }
+        | ReadQuery::BoyaDetail(_)
+        | ReadQuery::Recording(_)
         | ReadQuery::Assignments
         | ReadQuery::AssignmentDetail { .. }
         | ReadQuery::Academic(_)
@@ -434,10 +436,7 @@ async fn date_only_and_booking_detail() {
     assert_eq!(log.lock().unwrap()[3]["start"], "2027-01-19T09:00:00");
     let result = json!(
         tools
-            .batch(
-                &turn.ctx,
-                vec![tool("get_spaces", json!({"scope":"my_bookings"}))]
-            )
+            .batch(&turn.ctx, vec![tool("get_my_bookings", json!({}))])
             .await
     );
     let detail = json!(
@@ -452,4 +451,35 @@ async fn date_only_and_booking_detail() {
             .await
     );
     assert_eq!(detail[0]["data"]["status"], "可预约");
+}
+
+#[tokio::test]
+async fn unknown_campus_lists_all_bookings_without_lock_data() {
+    let (session, _) = session([]);
+    backend(&session, |query| {
+        let ReadQuery::Spaces(request) = query else {
+            panic!()
+        };
+        assert!(matches!(
+            request.scope,
+            ubaa_tools::backend::SpaceScope::MyBookings
+        ));
+        assert!(request.campuses.is_none());
+        let mut data = rooms();
+        data["items"][0]["site"] = json!("门锁密码：fixture");
+        data["items"][0]["lock_code"] = json!("fixture");
+        space_rows(&data)
+    });
+    let turn = automatic(&session, |_| panic!());
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, crate::agent::tools::Campus::Unknown);
+    let output = json!(
+        tools
+            .batch(&turn.ctx, vec![tool("get_my_bookings", json!({}))])
+            .await[0]
+    );
+    assert_eq!(output["data"]["total_count"], 3);
+    for hidden in ["lock_code", "门锁", "fixture"] {
+        assert!(!output.to_string().contains(hidden));
+    }
 }

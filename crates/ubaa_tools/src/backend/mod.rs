@@ -81,6 +81,11 @@ pub enum ReadQuery {
         course_id: String,
         assignment_id: String,
     },
+    JudgeDetail {
+        course_id: String,
+        assignment_id: String,
+    },
+    BoyaDetail(i64),
     Academic(AcademicRequest),
     Info(CampusInfoRequest),
     Files(FilesRequest),
@@ -205,6 +210,11 @@ impl CampusClient {
                 course_id,
                 assignment_id,
             } => CampusFacts::Detail(self.assignment(&course_id, &assignment_id, false).await?),
+            ReadQuery::JudgeDetail {
+                course_id,
+                assignment_id,
+            } => CampusFacts::Detail(self.judge_detail(&course_id, &assignment_id).await?),
+            ReadQuery::BoyaDetail(id) => CampusFacts::Detail(self.boya_detail(id).await?),
             ReadQuery::Academic(query) => {
                 CampusFacts::Academic(Box::new(self.academic(query).await?))
             }

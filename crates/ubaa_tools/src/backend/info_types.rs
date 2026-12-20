@@ -58,6 +58,10 @@ pub struct GuideTopic {
 pub struct AppStatus {
     pub route: String,
     pub online: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campus_network: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_sessions: Option<Vec<String>>,
     pub campus: String,
 }
 #[derive(Serialize)]
@@ -83,7 +87,22 @@ pub struct FitnessFact {
     pub result: Option<String>,
 }
 #[derive(Serialize, Default)]
+pub struct FitnessMetrics {
+    pub year: u16,
+    pub available_years: Vec<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_cm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight_kg: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lung_ml: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach_cm: Option<f64>,
+}
+#[derive(Serialize, Default)]
 pub struct CampusInfoPage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fitness_metrics: Option<FitnessMetrics>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<Department>,
     #[serde(skip_serializing_if = "Option::is_none")]

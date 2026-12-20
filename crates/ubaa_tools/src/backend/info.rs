@@ -2,11 +2,14 @@ use super::{
     CampusClient, ReadError, ReadResult,
     info_types::{
         AppStatus, CampusInfoPage, CampusInfoRequest, CampusInfoScope, Department,
-        ExerciseProgress, FitnessFact, IncomeFact, MetricAmount, NetworkFact,
+        ExerciseProgress, FitnessFact, FitnessMetrics, IncomeFact, MetricAmount, NetworkFact,
     },
     route,
 };
-use ubaa_core::facade::{CachePayload, CacheQuery, CampusAmount, CampusMetric};
+use ubaa_core::facade::{
+    CachePayload, CacheQuery, CampusAmount, CampusMetric, ConnectionMode, NetworkState,
+    ReadonlyFeature, RouteResolution,
+};
 fn amount(item: CampusAmount) -> MetricAmount {
     MetricAmount {
         value: item.value,
@@ -68,13 +71,7 @@ impl CampusClient {
             CampusInfoScope::CampusGuide => {
                 page.campus_guide = Some(super::guide::search(request.query.as_deref()));
             }
-            CampusInfoScope::AppStatus => {
-                page.app_status = Some(AppStatus {
-                    route: route(self.route),
-                    online: self.online,
-                    campus: self.campus.clone(),
-                });
-            }
+            CampusInfoScope::AppStatus => page.app_status = Some(self.app_status().await),
             CampusInfoScope::Profile => {
                 let (CachePayload::CampusProfile(data), stale) = self
                     .cached(CacheQuery::CampusProfile, 1800, async {
@@ -116,6 +113,29 @@ impl CampusClient {
         Ok(page)
     }
 
+    async fn app_status(&self) -> AppStatus {
+        let (mode, network) = status_route(
+            self.online,
+            self.route,
+            self.client
+                .resolve_route_for_feature(ReadonlyFeature::Schedule),
+        )
+        .await;
+        AppStatus {
+            route: route(mode),
+            campus_network: Some(
+                match network {
+                    NetworkState::Campus => "campus",
+                    NetworkState::OffCampus => "off_campus",
+                    NetworkState::Unknown => "unknown",
+                }
+                .into(),
+            ),
+            local_sessions: Some(self.client.active_routes().into_iter().map(route).collect()),
+            online: self.online,
+            campus: self.campus.clone(),
+        }
+    }
     async fn network(&self, page: &mut CampusInfoPage) -> ReadResult<()> {
         let (CachePayload::NetworkUsage(usage), stale) = self
             .cached(CacheQuery::NetworkUsage, 300, async {
@@ -250,27 +270,87 @@ impl CampusClient {
                 result = next;
             }
         }
-        let data = result.data;
-        let year = data
-            .years
-            .iter()
-            .find(|row| Some(&row.key) == data.selected_year.as_ref())
-            .ok_or(ReadError::Unavailable)?
-            .year;
-        page.fitness = Some(
-            data.report
-                .ok_or(ReadError::Unavailable)?
-                .events
-                .into_iter()
-                .map(|event| FitnessFact {
-                    term: year.to_string(),
-                    item: event.name,
-                    score: event.score,
-                    level: event.grade,
-                    result: event.result,
-                })
-                .collect(),
-        );
-        Ok(())
+        project_fitness(page, result.data)
     }
+}
+fn project_fitness(
+    page: &mut CampusInfoPage,
+    data: ubaa_core::facade::HealthCloudPage,
+) -> ReadResult<()> {
+    let year = data
+        .years
+        .iter()
+        .find(|row| Some(&row.key) == data.selected_year.as_ref())
+        .ok_or(ReadError::Unavailable)?
+        .year;
+    let report = data.report.ok_or(ReadError::Unavailable)?;
+    page.fitness_metrics = Some(FitnessMetrics {
+        year,
+        available_years: data.years.iter().map(|row| row.year).collect(),
+        height_cm: report.height_cm,
+        weight_kg: report.weight_kg,
+        lung_ml: report.lung_ml,
+        reach_cm: report.reach_cm,
+    });
+    page.fitness = Some(
+        report
+            .events
+            .into_iter()
+            .map(|event| FitnessFact {
+                term: year.to_string(),
+                item: event.name,
+                score: event.score,
+                level: event.grade,
+                result: event.result,
+            })
+            .collect(),
+    );
+    Ok(())
+}
+#[test]
+fn fitness_preserves_zero_and_hides_year_keys() {
+    use ubaa_core::facade::{HealthCloudPage, HealthCloudReport, HealthCloudYear};
+    let mut page = CampusInfoPage::default();
+    let data = HealthCloudPage {
+        years: vec![HealthCloudYear {
+            year: 2026,
+            key: "private".into(),
+        }],
+        selected_year: Some("private".into()),
+        report: Some(HealthCloudReport {
+            height_cm: Some(170.0),
+            weight_kg: Some(60.0),
+            lung_ml: Some(4100.0),
+            reach_cm: Some(0.0),
+            events: vec![],
+        }),
+    };
+    project_fitness(&mut page, data).unwrap();
+    assert_eq!(
+        serde_json::json!(page.fitness_metrics),
+        serde_json::json!({"year":2026,"available_years":[2026],"height_cm":170.0,"weight_kg":60.0,"lung_ml":4100.0,"reach_cm":0.0})
+    );
+}
+async fn status_route(
+    online: bool,
+    saved: ConnectionMode,
+    resolve: impl Future<Output = RouteResolution>,
+) -> (ConnectionMode, NetworkState) {
+    if !online {
+        return (saved, NetworkState::Unknown);
+    }
+    let resolution = resolve.await;
+    (resolution.mode, resolution.diagnostic.network)
+}
+#[test]
+fn offline_status_never_polls_gateway() {
+    use futures_util::FutureExt;
+    let result = status_route(false, ConnectionMode::WebVpn, async {
+        panic!("离线禁止探测")
+    })
+    .now_or_never();
+    assert_eq!(
+        result,
+        Some((ConnectionMode::WebVpn, NetworkState::Unknown))
+    );
 }

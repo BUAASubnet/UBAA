@@ -47,6 +47,7 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
             boya: Some(vec![BoyaFact {
                 title: "数学".into(),
                 target: AcademicTarget {
+                    course_id: "42".into(),
                     key: "source".into(),
                     route: "direct".into(),
                     ..Default::default()
@@ -86,6 +87,12 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
                 amount: None,
                 paid: None,
             }]),
+            fitness_metrics: Some(ubaa_tools::backend::FitnessMetrics {
+                year: 2026,
+                height_cm: Some(175.0),
+                available_years: vec![2026],
+                ..Default::default()
+            }),
             fitness: Some(vec![FitnessFact {
                 term: "2026".into(),
                 item: "本次明细".into(),
@@ -99,12 +106,19 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
             items: files(request.view.unwrap_or(FilesView::Directory)),
             ..Default::default()
         }),
+        ReadQuery::BoyaDetail(42) => CampusFacts::Detail(Detail {
+            body: "主讲人：甲\n提取码：private".into(),
+            attachments: vec![],
+            stale: false,
+        }),
         ReadQuery::FileDetail(_) => CampusFacts::Detail(Detail {
             body: "外部内容 /tmp/private 提取码：fixture".into(),
             attachments: vec![],
             stale: false,
         }),
-        ReadQuery::Timeline(_)
+        ReadQuery::JudgeDetail { .. }
+        | ReadQuery::BoyaDetail(_)
+        | ReadQuery::Timeline(_)
         | ReadQuery::Recording(_)
         | ReadQuery::Assignments
         | ReadQuery::AssignmentDetail { .. }

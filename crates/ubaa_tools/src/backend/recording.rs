@@ -20,11 +20,9 @@ impl CampusClient {
         let (course_id, sub_id, summary) = match query {
             RecordingQuery::Catalog(course) => {
                 let mut catalog = self.client.spoc_classroom_catalog(&course).await?.data;
-                catalog.sessions.retain(|session| {
-                    session.status == ClassroomStatus::Replay
-                        && !session.sub_id.is_empty()
-                        && !session.tencent_meeting
-                });
+                catalog
+                    .sessions
+                    .retain(|session| !session.sub_id.is_empty() && !session.tencent_meeting);
                 return Ok(RecordingFacts::Catalog(catalog));
             }
             RecordingQuery::Summary { course_id, sub_id } => (course_id, sub_id, true),

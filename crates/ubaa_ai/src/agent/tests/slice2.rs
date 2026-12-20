@@ -114,6 +114,8 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>, fail: bool) -> AgentTur
                 stale: true,
             }),
             ReadQuery::AssignmentDetail { .. }
+            | ReadQuery::JudgeDetail { .. }
+            | ReadQuery::BoyaDetail(_)
             | ReadQuery::Recording(_)
             | ReadQuery::Academic(_)
             | ReadQuery::Info(_)
@@ -387,6 +389,10 @@ async fn memories() {
     let seen = Arc::new(Mutex::new(Seen::default()));
     let turn = start(&session, seen.clone(), false);
     let tools = registry(true);
+    let all = tools
+        .batch(&turn.ctx, vec![tool("recall_memory", json!({}))])
+        .await;
+    assert_eq!(json!(all[0])["data"]["items"][0]["text"]["text"], "上午");
     let data = json!(
         tools
             .batch(

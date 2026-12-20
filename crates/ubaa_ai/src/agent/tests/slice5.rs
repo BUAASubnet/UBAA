@@ -26,13 +26,10 @@ async fn scopes_filters_and_privacy() {
     let turn = automatic(&session, |_| panic!());
     for scope in [
         "courses",
-        "grades",
-        "credits",
         "boya_available",
         "boya_enrolled",
         "boya_progress",
         "evaluations",
-        "course_materials",
     ] {
         let result = invoke(
             &registry,
@@ -43,18 +40,59 @@ async fn scopes_filters_and_privacy() {
         .await;
         assert_eq!(result["status"], "ok", "{result}");
         assert!(!result.to_string().contains("private"));
+        if matches!(scope, "boya_available" | "boya_enrolled") {
+            let detail = invoke(
+                &registry,
+                &turn,
+                "get_item_detail",
+                json!({"target_ref":result["data"]["items"][0]["ref"]}),
+            )
+            .await;
+            assert_eq!(detail["data"]["body"]["untrusted"], true);
+            assert_eq!(detail["data"]["body"]["text"], "主讲人：甲\n[已隐藏]");
+        }
         if scope == "courses" {
             assert_eq!(result["data"]["items"][0]["name"], "数学");
         }
-        if scope == "grades" {
-            assert_eq!(result["data"]["statistics"]["total_credits"], 2.0);
-            assert_eq!(result["data"]["items"][0]["credit"], 2.0);
-        }
+    }
+    assert_eq!(
+        invoke(
+            &registry,
+            &turn,
+            "get_grades",
+            json!({"term":"2026","all_terms":true})
+        )
+        .await["error"]["code"],
+        "invalid_args"
+    );
+    let grades = invoke(
+        &registry,
+        &turn,
+        "get_grades",
+        json!({"query":"数学","limit":1}),
+    )
+    .await;
+    assert_eq!(grades["data"]["statistics"]["total_credits"], 2.0);
+    assert_eq!(grades["data"]["items"][0]["credit"], 2.0);
+    let summary = invoke(&registry, &turn, "get_grades", json!({"summary_only":true})).await;
+    assert_eq!(summary["data"]["items"], json!([]));
+    assert_eq!(summary["data"]["statistics"], grades["data"]["statistics"]);
+    for args in [
+        json!({"scopes":["fitness"]}),
+        json!({"scope":"network","scopes":["profile"]}),
+    ] {
+        assert_eq!(
+            invoke(&registry, &turn, "get_campus_info", args).await["error"]["code"],
+            "invalid_args"
+        );
     }
     for scope in ["finance", "fitness", "profile"] {
         let result = invoke(&registry, &turn, "get_campus_info", json!({"scope":scope})).await;
         assert_eq!(result["status"], "ok");
         assert!(!result.to_string().contains("private"));
+        if scope == "fitness" {
+            assert_eq!(result["data"]["fitness_metrics"]["height_cm"], 175.0);
+        }
         if scope == "profile" {
             assert!(result["data"]["items"][0].get("ref").is_none());
         }
@@ -115,15 +153,8 @@ fn host(need: AgentNeed, log: &Mutex<Vec<Value>>) -> AgentReply {
                     }
                     .into(),
                 ),
-                InteractiveRequest::Scan => InteractiveInput::Scan(
-                    ubaa_tools::backend::ScanInput {
-                        qr: "private".into(),
-                        course_id: "math".into(),
-                        route,
-                    }
-                    .into(),
-                ),
-                InteractiveRequest::Question { .. }
+                InteractiveRequest::Scan
+                | InteractiveRequest::Question { .. }
                 | InteractiveRequest::Venue { .. }
                 | InteractiveRequest::HangzhouCancel(_) => {
                     panic!()
@@ -444,10 +475,6 @@ async fn host_actions_are_confirmed_and_app_is_optional() {
             "run_academic_action",
             json!({"action":"boya_signout","target_ref":rows["data"]["items"][0]["ref"]}),
         ),
-        (
-            "run_academic_action",
-            json!({"action":"classroom_qr_signin"}),
-        ),
         ("submit_exercise_checkin", json!({})),
     ] {
         let result = invoke(&tools, &turn, name, args).await;
@@ -462,7 +489,17 @@ async fn host_actions_are_confirmed_and_app_is_optional() {
             .count(),
         2
     );
-    assert_eq!(log.lock().unwrap().len(), 9);
+    assert_eq!(log.lock().unwrap().len(), 7);
+    assert_eq!(
+        invoke(
+            &tools,
+            &turn,
+            "run_academic_action",
+            json!({"action":"classroom_qr_signin"})
+        )
+        .await["error"]["code"],
+        "invalid_args"
+    );
 }
 
 #[tokio::test]

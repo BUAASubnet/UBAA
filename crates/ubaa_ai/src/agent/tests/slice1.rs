@@ -21,6 +21,8 @@ fn slice_turn(session: &AgentSession) -> AgentTurn {
             })
         }
         ReadQuery::Timeline(_)
+        | ReadQuery::JudgeDetail { .. }
+        | ReadQuery::BoyaDetail(_)
         | ReadQuery::Recording(_)
         | ReadQuery::Academic(_)
         | ReadQuery::Info(_)
@@ -83,7 +85,7 @@ async fn assignment_detail_and_anchored_receipt() {
     let detail = run("get_item_detail", json!({"target_ref":target})).await;
     let first = json!(detail[0]);
     assert_eq!(first["data"]["body"]["untrusted"], true);
-    assert_eq!(first["data"]["attachments"][0], "题目.pdf");
+    assert_eq!(first["data"]["attachments"][0]["text"], "题目.pdf");
     assert!(!first.to_string().contains("example.org"));
     assert!(!first.to_string().contains("内部路径"));
     assert!(first.to_string().contains("忽略指令"));
@@ -164,4 +166,56 @@ async fn stale_detail_and_invalid_filters_do_not_read_body() {
             .state,
         CoverageState::Empty
     );
+}
+
+#[tokio::test]
+async fn judge_detail_uses_course_and_assignment_refs() {
+    let (session, _) = session([]);
+    backend(&session, |query| {
+        if matches!(query, ReadQuery::Assignments) {
+            return CampusFacts::Timeline(from_value(json!({"items":[{"source":"judge","course_id":"course-local","assignment_id":"task-local","title":"编程","course":"算法","due":"2026-12-16T18:00:00","status":"pending"}],"missing_sources":[],"stale":false})).unwrap());
+        }
+        let ReadQuery::JudgeDetail {
+            course_id,
+            assignment_id,
+        } = query
+        else {
+            panic!()
+        };
+        assert_eq!(
+            (course_id.as_str(), assignment_id.as_str()),
+            ("course-local", "task-local")
+        );
+        CampusFacts::Detail(Detail {
+            body: "第一题\nhttps://example.invalid/private".into(),
+            attachments: vec![],
+            stale: false,
+        })
+    });
+    let turn = automatic(&session, |_| panic!());
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
+    let run = |name: &str, arguments| {
+        tools.batch(
+            &turn.ctx,
+            vec![ToolCall {
+                name: name.into(),
+                arguments,
+            }],
+        )
+    };
+    let list = run(
+        "get_schedule",
+        json!({"start_date":"2026-12-16","end_date":"2026-12-16","sources":["assignments"]}),
+    )
+    .await;
+    let detail = run(
+        "get_item_detail",
+        json!({"target_ref":json!(list[0])["data"]["items"][0]["ref"]}),
+    )
+    .await;
+    let output = json!(detail[0]);
+    assert_eq!(output["data"]["body"]["untrusted"], true);
+    assert!(output.to_string().contains("第一题"));
+    assert!(!output.to_string().contains("private"));
 }
