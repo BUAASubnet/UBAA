@@ -80,8 +80,22 @@ final class HostScheduleImports {
       final issue = error is UiError
           ? error
           : UbaaErrorMapper.fromObject(error);
+      final previous = _imports[term]?.progress;
       finish(
-        ScheduleImportState(status: ScheduleImportStatus.failed, error: issue),
+        ScheduleImportState(
+          status: ScheduleImportStatus.failed,
+          progress: issue.cacheFailure == null
+              ? previous
+              : ScheduleImportProgress(
+                  term: term,
+                  completedWeeks: previous?.completedWeeks ?? 0,
+                  totalWeeks: previous?.totalWeeks,
+                  finished: true,
+                  route: issue.resolvedRoute ?? previous?.route,
+                  saveFailure: issue.cacheFailure,
+                ),
+          error: issue,
+        ),
       );
       throw issue;
     }
@@ -89,8 +103,11 @@ final class HostScheduleImports {
 
   void _updateProgress() {
     final progress = _session.scheduleImportProgress.value;
-    if (progress == null || progress.term != _runningTerm || !_session.isActive)
+    if (progress == null ||
+        progress.term != _runningTerm ||
+        !_session.isActive) {
       return;
+    }
     _imports[progress.term] = ScheduleImportState(
       status: ScheduleImportStatus.running,
       progress: progress,

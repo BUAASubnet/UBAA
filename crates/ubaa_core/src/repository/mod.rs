@@ -21,7 +21,7 @@ use crate::cache::{
 use crate::events::CoreEventBus;
 use crate::facade::SharedAccountGuard;
 
-pub(crate) use backing::{BackingMode, MemoryOnlyStore, MemoryReadGeneration, MemoryResourceKey};
+pub(crate) use backing::{MemoryOnlyStore, MemoryReadGeneration, MemoryResourceKey};
 pub use bootstrap::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub(crate) use singleflight::{QuerySingleflight, SingleflightKey};
 

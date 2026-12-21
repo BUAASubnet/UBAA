@@ -552,8 +552,7 @@ async fn finance_诊断区分分页缺页与重复记录() {
 #[test]
 fn finance_加密快照跨路线复用且失败保留旧值() {
     use crate::cache::{
-        CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
-        OfflineRepository,
+        CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineRepository,
     };
     let root = crate::test_tmp::test_temp_dir("ubaa_core_features_finance").unwrap();
     let mut repo = OfflineRepository::open(
@@ -567,7 +566,7 @@ fn finance_加密快照跨路线复用且失败保留旧值() {
         route: ConnectionMode::Direct,
         query: CacheQuery::FinanceIncomes,
     };
-    let ticket = repo.begin_read(scope.clone()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let data = crate::domain::FinanceIncomes {
         entries: vec![
             parser::income(&json!({"lsh":"synthetic-finance-id","je":12.34,"sfje":0})).unwrap(),
@@ -576,20 +575,38 @@ fn finance_加密快照跨路线复用且失败保留旧值() {
     };
     let payload = CachePayload::FinanceIncomes(data);
     let _ = repo
-        .publish(&ticket, payload.clone(), 100, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &fence,
+            &scope,
+            payload.clone(),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
     let cross = CacheScope {
         route: ConnectionMode::WebVpn,
         ..scope.clone()
     };
     assert_eq!(repo.read(&cross, 101).unwrap().unwrap().payload, payload);
-    let stale = repo.begin_read(scope.clone()).unwrap();
-    let latest = repo.begin_read(scope).unwrap();
-    assert!(matches!(
-        repo.publish(&stale, payload.clone(), 102, CacheCompleteness::Complete),
-        Err(CacheError::Superseded)
-    ));
-    repo.record_failure(&latest, 103).unwrap();
+    let stale = repo.begin_fence().unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &stale,
+            &scope,
+            CachePayload::FinanceIncomes(crate::domain::FinanceIncomes {
+                entries: Vec::new(),
+                total: 0,
+            }),
+            crate::cache::CacheObservation {
+                source_at: 103,
+                attempted_at: 103,
+            },
+            crate::cache::CacheWriteMode::PreservePreviousIfIncomplete,
+        )
+        .unwrap();
     assert_eq!(repo.read(&cross, 104).unwrap().unwrap().payload, payload);
     for entry in std::fs::read_dir(&root).unwrap() {
         let path = entry.unwrap().path();

@@ -1,18 +1,14 @@
 //! 缓存持久合同只包含可再次阅读的数据，不包含写入资格。
 use super::{
-    CachedBykcChosen, CachedBykcCourse, CachedBykcCoursePage, CachedCgyyDayInfo, CachedCgyyOrder,
-    CachedCgyyOrdersPage, CachedEvaluationCourses, CachedGradeScoreBaseline,
-    CachedLibBookBookingsPage, CachedLibBookSeat, CachedMaskedProfile, CachedSemesterSchedule,
-    CachedSigninClass, CachedYgdkOverview, CachedYgdkRecordsPage, CachedYgdkRecordsSelection,
+    CachedBykcChosen, CachedCampusMetrics, CachedCgyyOrder, CachedCgyyOrdersPage,
+    CachedDisplayProfile, CachedEvaluationCourses, CachedGradeScoreBaseline, CachedMaskedProfile,
+    CachedSemesterSchedule, CachedSigninClass, CachedYgdkOverview,
 };
-use super::{CachedCampusMetrics, CachedDisplayProfile};
 use crate::domain::{
-    Assignment, CgyyPurposeTypes, CgyyVenueSite, ClassroomQuery, ConnectionMode, Course,
-    ExamArrangement, GradeData, GradeOverview, JudgeAssignmentDetail, JudgeAssignmentSummary,
-    LibBookArea, LibBookAreaDetail, LibBookLibrary, Term, TodayClass, Week, WeeklySchedule,
+    ConnectionMode, ExamArrangement, GradeData, GradeOverview, JudgeAssignmentDetail,
+    JudgeAssignmentSummary, NetworkUsage, PortalProfile, SpocAssignmentDetail, SpocAssignments,
+    Term, TodayClass, Week, WeeklySchedule,
 };
-use crate::domain::{BykcStatistics, BykcUserProfile, SpocAssignmentDetail, SpocAssignments};
-use crate::domain::{NetworkUsage, PortalProfile};
 use serde::{Deserialize, Serialize};
 
 /// 独立于 Session 和 Bridge 的业务缓存版本（v9 四表结构 + 不可淘汰 `user_state` + 作用域水位）。
@@ -22,53 +18,16 @@ pub const CACHE_SCHEMA_VERSION: u32 = 9;
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum CacheQuery {
     ImportedSchedules,
-    /// 本学期课表导入进度，可由业务缓存淘汰。
-    ScheduleImport {
-        term: String,
-    },
     MaskedProfile,
     DisplayProfile,
-    YgdkRecordsSelection,
-    YgdkRecords {
-        classify_id: i32,
-        page: i32,
-        size: i32,
-    },
     /// 当前评教任务固定第1页/每页10；不代表历史或全部学期。
     EvaluationCurrent,
-    LibBookLibraries {
-        day: String,
-    },
-    LibBookAreas {
-        premises_id: String,
-        storey_id: Option<String>,
-        day: String,
-    },
-    LibBookAreaDetail {
-        area_id: String,
-    },
-    LibBookSeats {
-        area_id: String,
-        day: String,
-        start_time: String,
-        end_time: String,
-    },
-    LibBookBookings {
-        page: i32,
-        limit: i32,
-    },
     ScheduleToday {
         date: String,
     },
     ScheduleWeek {
         term: String,
         week: i32,
-    },
-    CgyySites,
-    CgyyPurposes,
-    CgyyDay {
-        site_id: i32,
-        date: String,
     },
     CgyyOrders {
         page: i32,
@@ -77,17 +36,7 @@ pub enum CacheQuery {
     CgyyDetail {
         order_id: i32,
     },
-    BykcProfile,
-    BykcCourses {
-        page: i32,
-        size: i32,
-        all: bool,
-    },
-    BykcDetail {
-        course_id: i64,
-    },
     BykcChosen,
-    BykcStatistics,
     ScheduleTerms,
     ExamTerms,
     ScheduleWeeks {
@@ -108,21 +57,12 @@ pub enum CacheQuery {
     JudgeLinkOverrides {
         term: String,
     },
-    Classrooms {
-        campus: i32,
-        date: String,
-    },
     SigninToday {
         date: String,
     },
     SpocSelection,
     SpocTerm {
         term: String,
-    },
-    SpocPage {
-        term: String,
-        page: u32,
-        size: u32,
     },
     SpocDetail {
         assignment_id: String,
@@ -134,13 +74,6 @@ pub enum CacheQuery {
         classify_id: i32,
         term_id: Option<i32>,
         week_start: String,
-    },
-    JudgeCourses,
-    JudgeCourseReview {
-        course_id: String,
-    },
-    JudgeAssignments {
-        course_id: String,
     },
     JudgeSummaries {
         include_expired: bool,
@@ -171,36 +104,15 @@ pub enum CachePayload {
     ImportedSchedules(Vec<CachedSemesterSchedule>),
     MaskedProfile(CachedMaskedProfile),
     DisplayProfile(CachedDisplayProfile),
-    YgdkRecordsSelection(CachedYgdkRecordsSelection),
-    YgdkRecords(CachedYgdkRecordsPage),
     EvaluationCurrent(CachedEvaluationCourses),
-    LibBookLibraries(Vec<LibBookLibrary>),
-    LibBookAreas(Vec<LibBookArea>),
-    LibBookAreaDetail(LibBookAreaDetail),
-    LibBookSeats(Vec<CachedLibBookSeat>),
-    LibBookBookings(CachedLibBookBookingsPage),
-    CgyySites(Vec<CgyyVenueSite>),
-    CgyyPurposes(CgyyPurposeTypes),
-    CgyyDay(CachedCgyyDayInfo),
     CgyyOrders(CachedCgyyOrdersPage),
     CgyyDetail(CachedCgyyOrder),
-    BykcProfile(BykcUserProfile),
-    BykcCourses(CachedBykcCoursePage),
-    BykcDetail(CachedBykcCourse),
     BykcChosen(CachedBykcChosen),
-    BykcStatistics(BykcStatistics),
     Today(Vec<TodayClass>),
     SigninToday(Vec<CachedSigninClass>),
     SpocAssignments(SpocAssignments),
     SpocSelection {
         term: String,
-    },
-    SpocPage {
-        data: SpocAssignments,
-        page: u32,
-        size: u32,
-        has_next: Option<bool>,
-        pages: Option<u32>,
     },
     SpocDetail(Box<SpocAssignmentDetail>),
     YgdkOverview(CachedYgdkOverview),
@@ -219,10 +131,6 @@ pub enum CachePayload {
         term: String,
         unlinked: std::collections::BTreeSet<String>,
     },
-    Classrooms(ClassroomQuery),
-    JudgeCourses(Vec<Course>),
-    JudgeCourseReview(JudgeCourseReview),
-    JudgeAssignments(Vec<Assignment>),
     JudgeSummaries(Vec<JudgeAssignmentSummary>),
     JudgeDetail(Box<JudgeAssignmentDetail>),
     CampusProfile(PortalProfile),
@@ -359,34 +267,6 @@ impl std::fmt::Display for CacheError {
 impl std::error::Error for CacheError {}
 pub type CacheResult<T> = Result<T, CacheError>;
 
-/// 只有仓库能创建的读取凭据；不是学校写入意图，也不包含认证材料。
-#[derive(Clone)]
-pub struct CacheReadTicket {
-    pub(super) account: String,
-    pub(super) scope: CacheScope,
-    pub(super) epoch: u64,
-    pub(super) database_id: [u8; 16],
-    pub(super) revision: i64,
-    pub(super) started_seq: u64,
-    pub(super) generation: u64,
-    pub(super) lineage: Option<i64>,
-    pub(super) local: Option<std::sync::Arc<()>>,
-}
-
-impl CacheReadTicket {
-    pub(crate) fn set_source_route(&mut self, route: ConnectionMode) {
-        self.scope.route = route;
-    }
-    pub(crate) fn scope(&self) -> &CacheScope {
-        &self.scope
-    }
-
-    #[cfg(test)]
-    pub(crate) const fn request_revision(&self) -> i64 {
-        self.revision
-    }
-}
-
 impl CacheQuery {
     #[must_use]
     pub(crate) const fn is_user_state(&self) -> bool {
@@ -394,46 +274,26 @@ impl CacheQuery {
             Self::ImportedSchedules
             | Self::JudgeLinkOverrides { .. }
             | Self::GradeScoreBaseline { .. } => true,
-            Self::ScheduleImport { .. }
-            | Self::MaskedProfile
+            Self::MaskedProfile
             | Self::DisplayProfile
-            | Self::YgdkRecordsSelection
-            | Self::YgdkRecords { .. }
             | Self::EvaluationCurrent
-            | Self::LibBookLibraries { .. }
-            | Self::LibBookAreas { .. }
-            | Self::LibBookAreaDetail { .. }
-            | Self::LibBookSeats { .. }
-            | Self::LibBookBookings { .. }
             | Self::ScheduleToday { .. }
             | Self::ScheduleWeek { .. }
-            | Self::CgyySites
-            | Self::CgyyPurposes
-            | Self::CgyyDay { .. }
             | Self::CgyyOrders { .. }
             | Self::CgyyDetail { .. }
-            | Self::BykcProfile
-            | Self::BykcCourses { .. }
-            | Self::BykcDetail { .. }
             | Self::BykcChosen
-            | Self::BykcStatistics
             | Self::ScheduleTerms
             | Self::ExamTerms
             | Self::ScheduleWeeks { .. }
             | Self::Exams { .. }
             | Self::Grades { .. }
             | Self::GradesOverview
-            | Self::Classrooms { .. }
             | Self::SigninToday { .. }
             | Self::SpocSelection
             | Self::SpocTerm { .. }
-            | Self::SpocPage { .. }
             | Self::SpocDetail { .. }
             | Self::YgdkOverviewSelection { .. }
             | Self::YgdkOverviewPeriod { .. }
-            | Self::JudgeCourses
-            | Self::JudgeCourseReview { .. }
-            | Self::JudgeAssignments { .. }
             | Self::JudgeSummaries { .. }
             | Self::JudgeDetail { .. }
             | Self::CampusProfile
@@ -453,37 +313,7 @@ impl CacheQuery {
     #[must_use]
     pub(crate) fn watermark_tags(&self) -> Vec<String> {
         match self {
-            Self::BykcProfile
-            | Self::BykcCourses { .. }
-            | Self::BykcChosen
-            | Self::BykcStatistics => {
-                vec!["__bykc:lists".into()]
-            }
-            Self::BykcDetail { course_id } => vec![format!("__bykc:detail:{course_id}")],
-            Self::LibBookBookings { .. } => vec!["__libbook:bookings".into()],
-            Self::LibBookLibraries { day } => vec![
-                "__libbook:all".into(),
-                format!("__libbook:day:{day}"),
-                format!("__libbook:day_only:{day}"),
-            ],
-            Self::LibBookAreas { day, .. } => vec![
-                "__libbook:all".into(),
-                format!("__libbook:day:{day}"),
-                format!("__libbook:day_only:{day}"),
-                "__libbook:areas_any".into(),
-            ],
-            Self::LibBookAreaDetail { area_id } => vec![
-                "__libbook:all".into(),
-                format!("__libbook:area:{area_id}"),
-                format!("__libbook:area_only:{area_id}"),
-                "__libbook:areas_any".into(),
-            ],
-            Self::LibBookSeats { area_id, day, .. } => vec![
-                "__libbook:all".into(),
-                format!("__libbook:day:{day}"),
-                format!("__libbook:area:{area_id}"),
-                format!("__libbook:area_day:{area_id}:{day}"),
-            ],
+            Self::BykcChosen => vec!["__bykc:lists".into()],
             Self::CgyyOrders { .. } => vec!["__cgyy:orders".into()],
             Self::CgyyDetail { order_id } => {
                 vec![
@@ -491,29 +321,17 @@ impl CacheQuery {
                     format!("__cgyy:order:{order_id}"),
                 ]
             }
-            Self::CgyyDay { site_id, date } => vec![
-                "__cgyy:days_all".into(),
-                format!("__cgyy:site:{site_id}"),
-                format!("__cgyy:date:{date}"),
-                format!("__cgyy:site_date:{site_id}:{date}"),
-            ],
-            Self::YgdkRecordsSelection
-            | Self::YgdkOverviewSelection { .. }
-            | Self::YgdkOverviewPeriod { .. } => vec!["__ygdk:overview".into()],
-            Self::YgdkRecords { classify_id, .. } => {
-                vec![format!("__ygdk:classify:{classify_id}")]
+            Self::YgdkOverviewSelection { .. } | Self::YgdkOverviewPeriod { .. } => {
+                vec!["__ygdk:overview".into()]
             }
-            Self::SpocSelection | Self::SpocTerm { .. } | Self::SpocPage { .. } => {
+            Self::SpocSelection | Self::SpocTerm { .. } => {
                 vec!["__spoc:lists".into()]
             }
             Self::SpocDetail { assignment_id } => vec![format!("__spoc:detail:{assignment_id}")],
             Self::CampusMetrics => vec!["__library:loans".into()],
             Self::SigninToday { .. }
             | Self::EvaluationCurrent
-            | Self::CgyySites
-            | Self::CgyyPurposes
             | Self::ImportedSchedules
-            | Self::ScheduleImport { .. }
             | Self::MaskedProfile
             | Self::DisplayProfile
             | Self::ScheduleToday { .. }
@@ -526,10 +344,6 @@ impl CacheQuery {
             | Self::GradesOverview
             | Self::GradeScoreBaseline { .. }
             | Self::JudgeLinkOverrides { .. }
-            | Self::Classrooms { .. }
-            | Self::JudgeCourses
-            | Self::JudgeCourseReview { .. }
-            | Self::JudgeAssignments { .. }
             | Self::JudgeSummaries { .. }
             | Self::JudgeDetail { .. }
             | Self::CampusProfile
@@ -542,10 +356,6 @@ impl CacheQuery {
 impl CacheScope {
     pub(crate) fn validate(&self) -> CacheResult<()> {
         let id = |s: &str| !s.trim().is_empty() && s.len() <= 1024;
-        let date = |s: &str| {
-            chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
-                .is_ok_and(|v| v.format("%Y-%m-%d").to_string() == s)
-        };
         let valid = match &self.query {
             CacheQuery::YgdkOverviewSelection { week_start } => valid_observation_week(week_start),
             CacheQuery::YgdkOverviewPeriod {
@@ -557,44 +367,16 @@ impl CacheScope {
                     && term_id.is_none_or(|id| id > 0)
                     && valid_observation_week(week_start)
             }
-            CacheQuery::YgdkRecords {
-                classify_id,
-                page,
-                size,
-            } => *classify_id > 0 && *page > 0 && *size > 0,
-            CacheQuery::LibBookLibraries { day } => date(day),
-            CacheQuery::LibBookAreas {
-                premises_id,
-                storey_id,
-                day,
-            } => id(premises_id) && storey_id.as_deref().is_none_or(id) && date(day),
-            CacheQuery::LibBookAreaDetail { area_id } => id(area_id),
-            CacheQuery::LibBookSeats {
-                area_id,
-                day,
-                start_time,
-                end_time,
-            } => id(area_id) && date(day) && start_time.len() <= 1024 && end_time.len() <= 1024,
-            CacheQuery::LibBookBookings { page, limit } => *page > 0 && *limit > 0,
-            CacheQuery::CgyyDay { site_id, date } => {
-                *site_id > 0
-                    && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
-                        .is_ok_and(|value| value.format("%Y-%m-%d").to_string() == *date)
-            }
             CacheQuery::CgyyOrders { page, size } => *page >= 0 && *size > 0,
             CacheQuery::CgyyDetail { order_id } => *order_id > 0,
-            CacheQuery::BykcCourses { page, size, .. } => *page > 0 && *size > 0,
-            CacheQuery::BykcDetail { course_id } => *course_id > 0,
             CacheQuery::SigninToday { date } => chrono::NaiveDate::parse_from_str(date, "%Y%m%d")
                 .is_ok_and(|value| value.format("%Y%m%d").to_string() == *date),
             CacheQuery::SpocDetail { assignment_id } => id(assignment_id),
-            CacheQuery::SpocPage { term, page, size } => id(term) && *page > 0 && *size == 15,
-            CacheQuery::ScheduleToday { date } | CacheQuery::Classrooms { date, .. } => {
+            CacheQuery::ScheduleToday { date } => {
                 chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
                     .is_ok_and(|value| value.format("%Y-%m-%d").to_string() == *date)
             }
             CacheQuery::SpocTerm { term }
-            | CacheQuery::ScheduleImport { term }
             | CacheQuery::ScheduleWeeks { term }
             | CacheQuery::Exams { term }
             | CacheQuery::JudgeLinkOverrides { term } => id(term),
@@ -605,8 +387,6 @@ impl CacheScope {
                 id(term) && super::valid_grade_baseline_term(term)
             }
             CacheQuery::ScheduleWeek { term, week } => id(term) && *week > 0,
-            CacheQuery::JudgeAssignments { course_id }
-            | CacheQuery::JudgeCourseReview { course_id } => id(course_id),
             CacheQuery::JudgeDetail {
                 course_id,
                 assignment_id,
@@ -631,16 +411,6 @@ impl CachePayload {
                 !term.trim().is_empty() && term.len() <= 1024
             }
             (Self::SpocAssignments(data), CacheQuery::SpocTerm { term }) => &data.term_code == term,
-            (
-                Self::SpocPage {
-                    data, page, size, ..
-                },
-                CacheQuery::SpocPage {
-                    term,
-                    page: requested_page,
-                    size: requested_size,
-                },
-            ) => &data.term_code == term && page == requested_page && size == requested_size,
             _ => return None,
         })
     }
@@ -710,69 +480,28 @@ impl CachePayload {
                 },
             ) => data.classify_id == *classify_id && data.summary.term_id == *term_id,
 
-            (Self::ImportedSchedules(values), CacheQuery::ScheduleImport { term }) => {
-                matches!(values.as_slice(), [value] if &value.term_code == term && value.is_valid())
-            }
             (Self::ImportedSchedules(values), CacheQuery::ImportedSchedules) => {
                 super::schedule::valid_collection(values)
             }
             (Self::MaskedProfile(value), CacheQuery::MaskedProfile) => value.valid(),
             (Self::DisplayProfile(value), CacheQuery::DisplayProfile) => value.valid(),
-            (Self::YgdkRecordsSelection(v), CacheQuery::YgdkRecordsSelection) => v.classify_id > 0,
-            (
-                Self::YgdkRecords(v),
-                CacheQuery::YgdkRecords {
-                    classify_id,
-                    page,
-                    size,
-                },
-            ) => v.classify_id == *classify_id && v.page == *page && v.size == *size,
-            (Self::LibBookAreaDetail(v), CacheQuery::LibBookAreaDetail { area_id }) => {
-                &v.id == area_id
-            }
-            (Self::LibBookBookings(v), CacheQuery::LibBookBookings { page, limit }) => {
-                v.page == *page && v.limit == *limit
-            }
-            (Self::CgyyDay(v), CacheQuery::CgyyDay { site_id, date }) => {
-                v.venue_site_id == *site_id && v.reservation_date == *date
-            }
             (Self::CgyyOrders(v), CacheQuery::CgyyOrders { page, size }) => {
                 v.number == *page && v.size == *size
             }
             (Self::CgyyDetail(v), CacheQuery::CgyyDetail { order_id }) => v.id == *order_id,
-            (Self::BykcDetail(v), CacheQuery::BykcDetail { course_id }) => v.id == *course_id,
             (Self::BykcChosen(v), CacheQuery::BykcChosen) => {
                 !v.semester_start.trim().is_empty() && !v.semester_end.trim().is_empty()
             }
             (Self::EvaluationCurrent(_), CacheQuery::EvaluationCurrent)
-            | (Self::LibBookLibraries(_), CacheQuery::LibBookLibraries { .. })
-            | (Self::LibBookAreas(_), CacheQuery::LibBookAreas { .. })
-            | (Self::LibBookSeats(_), CacheQuery::LibBookSeats { .. })
-            | (Self::CgyySites(_), CacheQuery::CgyySites)
-            | (Self::CgyyPurposes(_), CacheQuery::CgyyPurposes)
-            | (Self::BykcProfile(_), CacheQuery::BykcProfile)
-            | (Self::BykcStatistics(_), CacheQuery::BykcStatistics)
-            | (Self::BykcCourses(_), CacheQuery::BykcCourses { .. })
             | (Self::SigninToday(_), CacheQuery::SigninToday { .. })
             | (Self::Terms(_), CacheQuery::ScheduleTerms | CacheQuery::ExamTerms)
             | (Self::Weeks(_), CacheQuery::ScheduleWeeks { .. })
             | (Self::Exams(_), CacheQuery::Exams { .. })
             | (Self::Today(_), CacheQuery::ScheduleToday { .. })
             | (Self::Week(_), CacheQuery::ScheduleWeek { .. })
-            | (Self::JudgeCourses(_), CacheQuery::JudgeCourses)
             | (Self::JudgeSummaries(_), CacheQuery::JudgeSummaries { .. }) => true,
             (Self::SpocDetail(data), CacheQuery::SpocDetail { assignment_id }) => {
                 &data.assignment_id == assignment_id
-            }
-            (Self::Classrooms(data), CacheQuery::Classrooms { .. }) => data.code == 0,
-            (Self::JudgeCourseReview(review), CacheQuery::JudgeCourseReview { course_id }) => {
-                review
-                    .summaries
-                    .iter()
-                    .all(|item| &item.course_id == course_id)
-            }
-            (Self::JudgeAssignments(items), CacheQuery::JudgeAssignments { course_id }) => {
-                items.iter().all(|v| &v.course_id == course_id)
             }
             (
                 Self::JudgeDetail(item),
@@ -791,18 +520,6 @@ impl CachePayload {
 pub struct CacheObservation {
     pub source_at: i64,
     pub attempted_at: i64,
-}
-
-/// 历史低频判断与对应索引修订绑定，不是永久课程黑名单。
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct JudgeCourseReview {
-    pub index_revision: i64,
-    pub index_checked_at: i64,
-    pub next_index_check_at: i64,
-    pub all_items_historical: bool,
-    /// 紧凑课程摘要只用于排序和复查依据，不替代逐项详情的新鲜度判断。
-    #[serde(default)]
-    pub summaries: Vec<JudgeAssignmentSummary>,
 }
 
 fn valid_observation_week(raw: &str) -> bool {

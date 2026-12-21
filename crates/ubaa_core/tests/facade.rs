@@ -19,10 +19,6 @@ mod test_tmp;
 
 #[path = "facade/bootstrap.rs"]
 mod bootstrap;
-#[path = "facade/bykc_cache.rs"]
-mod bykc_cache;
-#[path = "facade/cache/campus.rs"]
-mod campus;
 #[path = "facade/campus_network_required/mod.rs"]
 mod campus_network_required;
 #[path = "facade/cgyy.rs"]
@@ -227,14 +223,8 @@ mod libbook_cache;
 #[path = "facade/evaluation_cache.rs"]
 mod evaluation_cache;
 
-#[path = "facade/ygdk_cache.rs"]
-mod ygdk_cache;
-
 #[path = "facade/profile/cache.rs"]
 mod profile_cache;
-
-#[path = "facade/cache/management.rs"]
-mod cache_management;
 
 #[path = "facade/cache/schedule_import.rs"]
 mod schedule_import;

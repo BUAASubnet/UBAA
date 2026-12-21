@@ -143,9 +143,7 @@ pub(crate) fn cache_error(error: core::CacheError) -> BridgeError {
     use BridgeErrorKind as Kind;
     let (code, kind, reason) = match error {
         core::CacheError::Busy => {
-            let mut mapped = BridgeError::from_core(core::UbaaError::cache_busy(), None);
-            mapped.cache_failure = Some(BridgeCacheFailure::Busy);
-            return mapped;
+            return BridgeError::from_core(core::UbaaError::cache_busy(), None);
         }
         core::CacheError::Superseded => {
             (Code::OperationConflict, Kind::Input, "cache_scope_changed")
@@ -449,23 +447,25 @@ mod tests {
             core::CacheLimits::default(),
         )
         .unwrap();
-        let ticket = repo
-            .begin_read(core::CacheScope {
-                route: core::ConnectionMode::Direct,
-                query: core::CacheQuery::ScheduleTerms,
-            })
-            .unwrap();
+        let fence = repo.begin_fence().unwrap();
         let _ = repo
-            .publish(
-                &ticket,
+            .commit_with_fence(
+                &fence,
+                &core::CacheScope {
+                    route: core::ConnectionMode::Direct,
+                    query: core::CacheQuery::ScheduleTerms,
+                },
                 core::CachePayload::Terms(vec![core::Term {
                     item_code: "2026-2027-1".into(),
                     item_name: "2026秋".into(),
                     selected: true,
                     item_index: 1,
                 }]),
-                1000,
-                core::CacheCompleteness::Complete,
+                ubaa_core::facade::CacheObservation {
+                    source_at: 1000,
+                    attempted_at: 1000,
+                },
+                ubaa_core::facade::CacheWriteMode::ReplaceComplete,
             )
             .unwrap();
         drop(repo);

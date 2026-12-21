@@ -257,7 +257,6 @@ impl BridgeClient {
             })
             .await
             .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomePageResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -284,7 +283,6 @@ impl BridgeClient {
             })
             .await
             .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeDetailResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -307,7 +305,6 @@ impl BridgeClient {
             })
             .await
             .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeConfigResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -330,7 +327,6 @@ impl BridgeClient {
             })
             .await
             .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeNoticesResult {
                 data: value.data.into_iter().map(Into::into).collect(),
                 route: map_route(value.resolution),
@@ -353,7 +349,6 @@ impl BridgeClient {
             })
             .await
             .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeNoticeResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),

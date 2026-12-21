@@ -93,14 +93,4 @@ impl OfflineRepository {
         tx.commit().map_err(CacheError::from)?;
         Ok(value)
     }
-    pub(crate) fn validate_handle(&mut self) -> CacheResult<()> {
-        let tx = self.db.transaction().map_err(CacheError::from)?;
-        require_active(&load_current_control(
-            &tx,
-            &self.crypto,
-            &self.account,
-            self.generation,
-        )?)?;
-        tx.commit().map_err(CacheError::from)
-    }
 }

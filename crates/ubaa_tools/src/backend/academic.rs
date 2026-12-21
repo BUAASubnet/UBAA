@@ -222,10 +222,9 @@ impl CampusClient {
             Err(error) => return Err(error),
         };
         let mut courses = Vec::new();
-        if let Some(code) = &term
-            && let Some(cache) = &self.cache
-        {
-            let schedule = cache
+        if let Some(code) = &term {
+            let schedule = self
+                .client
                 .read_imported_course_hub_schedule(self.route, code, chrono::Utc::now().timestamp())
                 .unwrap_or_default();
             let mut seen = std::collections::HashSet::new();

@@ -72,7 +72,6 @@ impl BridgeClient {
             })
             .await
             .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(result.resolution.mode);
             Ok(BridgeHealthCloudPage {
                 years: result
                     .data

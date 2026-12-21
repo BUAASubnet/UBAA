@@ -18,8 +18,6 @@ pub struct CachedSemesterSchedule {
     pub fetched_at: i64,
     #[serde(default)]
     observations: Option<ScheduleObservations>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) import_revision: Option<i64>,
 }
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 struct ScheduleObservations {
@@ -49,7 +47,6 @@ impl CachedSemesterSchedule {
             schedules,
             fetched_at,
             observations: None,
-            import_revision: None,
         };
         if !value.is_valid() {
             return Err(CacheError::InvalidInput);

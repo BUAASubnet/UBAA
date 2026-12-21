@@ -230,7 +230,7 @@ impl Fixture {
         }
     }
     fn backend<'a>(&'a self, control: &'a CommandControl) -> CommandBackend<'a> {
-        CommandBackend::new(&self.client, None, control, &self.transport.transfer)
+        CommandBackend::new(&self.client, control, &self.transport.transfer)
     }
     async fn run(&self, arguments: &[&str]) -> (i32, Value) {
         let mut argv = vec!["ubaa-cli", "--json", "bhpan"];

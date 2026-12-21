@@ -3,7 +3,7 @@
 use super::cache::{cache_error, local_task};
 use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeRouteDecision,
-    catch_panic, disposed_error, map_route,
+    catch_panic, map_route,
 };
 use ubaa_core::facade as domain;
 
@@ -308,7 +308,6 @@ impl BridgeClient {
                 })
                 .await
                 .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(value.resolution.mode);
             Ok(BridgePortalProfileResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -324,7 +323,6 @@ impl BridgeClient {
             let value = ubaa_runtime::read(&client, None, || client.campus_metrics())
                 .await
                 .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(value.resolution.mode);
             let cached = client
                 .read_cached_query(domain::CacheQuery::CampusMetrics)
                 .ok()
@@ -355,7 +353,6 @@ impl BridgeClient {
                 })
                 .await
                 .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(value.resolution.mode);
             Ok(BridgeNetworkUsageResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -483,16 +480,6 @@ pub enum BridgeCampusCacheQuery {
     Metrics,
     NetworkUsage,
 }
-impl From<BridgeCampusCacheQuery> for domain::CampusCacheQuery {
-    fn from(v: BridgeCampusCacheQuery) -> Self {
-        match v {
-            BridgeCampusCacheQuery::Profile => Self::Profile,
-            BridgeCampusCacheQuery::Metrics => Self::Metrics,
-            BridgeCampusCacheQuery::NetworkUsage => Self::NetworkUsage,
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct BridgeCachedCampusSection {
     pub data: BridgeCampusSection,
@@ -506,36 +493,14 @@ impl BridgeClient {
         &self,
         query: BridgeCampusCacheQuery,
     ) -> Result<Option<BridgeCachedCampusSection>, BridgeError> {
-        let cache = self.local_cache()?;
-        let client = if cache.is_some() {
-            None
-        } else {
-            Some(self.current_client()?)
-        };
+        let client = self.current_client()?;
         local_task(move || {
             let cache_query = match query {
                 BridgeCampusCacheQuery::Profile => domain::CacheQuery::CampusProfile,
                 BridgeCampusCacheQuery::Metrics => domain::CacheQuery::CampusMetrics,
                 BridgeCampusCacheQuery::NetworkUsage => domain::CacheQuery::NetworkUsage,
             };
-            let record = if let Some(cache) = cache {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
-                cache
-                    .read(
-                        &domain::CacheScope {
-                            route: domain::ConnectionMode::Direct,
-                            query: cache_query,
-                        },
-                        now,
-                    )
-                    .map_err(cache_error)?
-            } else if let Some(client) = client {
-                client.read_cached_query(cache_query).map_err(cache_error)?
-            } else {
-                return Err(disposed_error());
-            };
+            let record = client.read_cached_query(cache_query).map_err(cache_error)?;
             record
                 .map(|record| {
                     let data = match (query, record.payload) {
@@ -755,15 +720,14 @@ mod tests {
             domain::CacheLimits::default(),
         )
         .unwrap();
-        let ticket = repo
-            .begin_read(domain::CacheScope {
-                route: domain::ConnectionMode::Direct,
-                query: domain::CacheQuery::CampusMetrics,
-            })
-            .unwrap();
+        let fence = repo.begin_fence().unwrap();
         let _ = repo
-            .publish(
-                &ticket,
+            .commit_with_fence(
+                &fence,
+                &domain::CacheScope {
+                    route: domain::ConnectionMode::Direct,
+                    query: domain::CacheQuery::CampusMetrics,
+                },
                 domain::CachePayload::CampusMetrics(domain::CachedCampusMetrics {
                     unread_mail: Some(domain::CachedCampusItem {
                         value: 0,
@@ -771,8 +735,11 @@ mod tests {
                     }),
                     ..Default::default()
                 }),
-                100,
-                domain::CacheCompleteness::Partial,
+                ubaa_core::facade::CacheObservation {
+                    source_at: 100,
+                    attempted_at: 100,
+                },
+                ubaa_core::facade::CacheWriteMode::PreservePreviousIfIncomplete,
             )
             .unwrap();
         drop(repo);
@@ -891,7 +858,6 @@ impl BridgeClient {
                 })
                 .await
                 .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(value.resolution.mode);
             Ok(BridgeLibraryLoansResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),

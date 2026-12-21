@@ -375,18 +375,20 @@ fn school_client(root: &std::path::Path) -> crate::api::client::BridgeClient {
             }),
         ),
     ] {
-        let ticket = repository
-            .begin_read(core::CacheScope {
-                route: core::ConnectionMode::Direct,
-                query,
-            })
-            .unwrap();
+        let fence = repository.begin_fence().unwrap();
         let _ = repository
-            .publish(
-                &ticket,
+            .commit_with_fence(
+                &fence,
+                &core::CacheScope {
+                    route: core::ConnectionMode::Direct,
+                    query,
+                },
                 payload,
-                1_774_324_800,
-                core::CacheCompleteness::Complete,
+                ubaa_core::facade::CacheObservation {
+                    source_at: 1_774_324_800,
+                    attempted_at: 1_774_324_800,
+                },
+                ubaa_core::facade::CacheWriteMode::ReplaceComplete,
             )
             .unwrap();
     }

@@ -3,9 +3,8 @@ use crate::{
     domain::{ConnectionMode, DualLoginInput, SecretValue},
     error::{ErrorCode, Result},
     facade::{
-        AgendaContent, AgendaItem, AgendaKind, AgendaQuery, AgendaStore, AgendaTime,
-        CacheCompleteness, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
-        OfflineCache, OfflineRepository,
+        AgendaContent, AgendaItem, AgendaKind, AgendaQuery, AgendaStore, AgendaTime, CacheKey,
+        CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineCache, OfflineRepository,
     },
     ports::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, HttpTransport},
     session::FileSessionStore,
@@ -312,13 +311,17 @@ fn assert_local_features(root: &Path) {
         },
     };
     let mut cache = OfflineRepository::open(root, &alias, key(), CacheLimits::default()).unwrap();
-    let ticket = cache.begin_read(scope.clone()).unwrap();
+    let fence = cache.begin_fence().unwrap();
     let _ = cache
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &scope,
             CachePayload::Today(vec![]),
-            1,
-            CacheCompleteness::Complete,
+            crate::cache::CacheObservation {
+                source_at: 1,
+                attempted_at: 1,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     drop(cache);

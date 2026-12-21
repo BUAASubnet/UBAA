@@ -86,14 +86,7 @@ pub fn parse_today(body: &str) -> Result<Vec<SigninClass>> {
 pub(crate) async fn get_today(
     runtime: &mut crate::runtime::ClientRuntime,
 ) -> Result<Vec<SigninClass>> {
-    get_today_once(runtime, true, None).await
-}
-
-pub(crate) async fn get_today_for_date(
-    runtime: &mut crate::runtime::ClientRuntime,
-    date: &str,
-) -> Result<Vec<SigninClass>> {
-    get_today_once(runtime, true, Some(date)).await
+    get_today_once(runtime, true).await
 }
 
 /// 只读复核唯一课程安排及其当前签到资格。
@@ -350,15 +343,10 @@ fn build_today_request(
 async fn get_today_once(
     runtime: &mut crate::runtime::ClientRuntime,
     allow_retry: bool,
-    date: Option<&str>,
 ) -> Result<Vec<SigninClass>> {
     super::require_session(runtime)?;
     let credential = current_credential(runtime).await?;
-    // 旧入口仍在每次认证后取当天日期；缓存入口固定同一次捕获的日期。
-    let request_date = date.map_or_else(
-        || crate::time::shanghai_compact_date(std::time::SystemTime::now()),
-        str::to_owned,
-    );
+    let request_date = crate::time::shanghai_compact_date(std::time::SystemTime::now());
     let request = build_today_request(
         &runtime.url(SIGNIN_TODAY_URL)?,
         &credential.user_id,
@@ -375,7 +363,7 @@ async fn get_today_once(
         Ok(classes) => Ok(classes),
         Err(error) if allow_retry && error.code == ErrorCode::UpstreamChanged => {
             runtime.feature_state().signin.clear_credential();
-            Box::pin(get_today_once(runtime, false, date)).await
+            Box::pin(get_today_once(runtime, false)).await
         }
         Err(error) => Err(error),
     }

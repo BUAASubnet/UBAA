@@ -48,7 +48,7 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
     client.remember_account_username("fixture-user");
     let control = command::CommandControl::default();
     let transfer = Mutex::new(None);
-    let mut backend = command::CommandBackend::new(&client, Some(cache), &control, &transfer);
+    let mut backend = command::CommandBackend::new(&client, &control, &transfer);
     for complete in [false, true] {
         let results = [
             backend
@@ -89,39 +89,37 @@ fn libbook_list_shape_transport() -> ubaa_test_support::MockTransport {
 
     let status = "https://sso.buaa.edu.cn/serviceValidate?service=https%3A%2F%2Fbyxt.buaa.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do%3FcontextPath%3D%2Fjwapp&ticket=ST-fixture&format=JSON";
     let mut requests = vec![];
+    requests.push(ExpectedRequest::new(
+        HttpMethod::Get,
+        status,
+        core::testing::sso_fixture_response(
+            200,
+            status,
+            include_bytes!("../../../fixtures/auth/userinfo-success.json").to_vec(),
+        ),
+    ));
+    let cas = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbooking.lib.buaa.edu.cn%2Fv4%2Flogin%2Fcas";
+    let base = "https://booking.lib.buaa.edu.cn/v4/login/user";
+    requests.push(ExpectedRequest::new(
+        HttpMethod::Get,
+        cas,
+        core::testing::HttpResponse::new(
+            302,
+            "https://booking.lib.buaa.edu.cn/v4/login/cas?cas=synthetic",
+            vec![],
+        ),
+    ));
+    requests.push(ExpectedRequest::new(
+        HttpMethod::Post,
+        base,
+        core::testing::HttpResponse::new(
+            200,
+            base,
+            br#"{"code":0,"data":{"member":{"token":"synthetic"}}}"#.to_vec(),
+        ),
+    ));
     for body in [r#"{"code":1,"data":{}}"#, r#"{"code":1,"data":[]}"#] {
         for path in ["space/pcTopFor", "space/pick", "Space/seat"] {
-            requests.push(ExpectedRequest::new(
-                HttpMethod::Get,
-                status,
-                core::testing::sso_fixture_response(
-                    200,
-                    status,
-                    include_bytes!("../../../fixtures/auth/userinfo-success.json").to_vec(),
-                ),
-            ));
-            if requests.len() == 1 {
-                let cas = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbooking.lib.buaa.edu.cn%2Fv4%2Flogin%2Fcas";
-                let base = "https://booking.lib.buaa.edu.cn/v4/login/user";
-                requests.push(ExpectedRequest::new(
-                    HttpMethod::Get,
-                    cas,
-                    core::testing::HttpResponse::new(
-                        302,
-                        "https://booking.lib.buaa.edu.cn/v4/login/cas?cas=synthetic",
-                        vec![],
-                    ),
-                ));
-                requests.push(ExpectedRequest::new(
-                    HttpMethod::Post,
-                    base,
-                    core::testing::HttpResponse::new(
-                        200,
-                        base,
-                        br#"{"code":0,"data":{"member":{"token":"synthetic"}}}"#.to_vec(),
-                    ),
-                ));
-            }
             let url = format!("https://booking.lib.buaa.edu.cn/v4/{path}");
             requests.push(ExpectedRequest::new(
                 HttpMethod::Post,

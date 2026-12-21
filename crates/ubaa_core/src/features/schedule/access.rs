@@ -92,7 +92,7 @@ pub(crate) async fn get_today(runtime: &mut ClientRuntime) -> Result<Vec<TodayCl
     )
     .await
 }
-pub(crate) async fn get_today_for_date(
+pub(super) async fn get_today_for_date(
     runtime: &mut ClientRuntime,
     date: &str,
 ) -> Result<Vec<TodayClass>> {

@@ -153,9 +153,8 @@ pub async fn run(mode: String) -> i32 {
 
 fn cache_school(root: &Path, account: &str) {
     use core::{
-        CacheCompleteness, CacheKey, CacheLimits, CachePayload, CachePublication, CacheQuery,
-        CacheScope, ConnectionMode, Exam, ExamArrangement, OfflineRepository, Term, Week,
-        WeeklySchedule,
+        CacheKey, CacheLimits, CachePayload, CachePublication, CacheQuery, CacheScope,
+        ConnectionMode, Exam, ExamArrangement, OfflineRepository, Term, Week, WeeklySchedule,
     };
     let mut repo = OfflineRepository::open(
         root,
@@ -212,15 +211,23 @@ fn cache_school(root: &Path, account: &str) {
             }),
         ),
     ] {
-        let ticket = repo
-            .begin_read(CacheScope {
-                route: ConnectionMode::Direct,
-                query,
-            })
-            .unwrap();
+        let fence = repo.begin_fence().unwrap();
         assert_eq!(
-            repo.publish(&ticket, payload, at, CacheCompleteness::Complete)
-                .unwrap(),
+            repo.commit_with_fence(
+                &fence,
+                &CacheScope {
+                    route: ConnectionMode::Direct,
+                    query,
+                },
+                payload,
+                ubaa_core::facade::CacheObservation {
+                    source_at: at,
+                    attempted_at: at
+                },
+                ubaa_core::facade::CacheWriteMode::ReplaceComplete
+            )
+            .unwrap()
+            .publication,
             CachePublication::Stored
         );
     }

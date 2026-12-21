@@ -376,7 +376,7 @@ fn equal_times_keep_source_order_and_wrong_views_are_not_sources() {
     assert_eq!(tasks, ["spoc", "judge"]);
     for r in &mut records {
         if matches!(r.scope.query, CacheQuery::BykcChosen) {
-            r.scope.query = CacheQuery::BykcDetail { course_id: 101 };
+            r.scope.query = CacheQuery::ScheduleTerms;
         }
     }
     assert!(!home(&records, &ctx).iter().any(|v| v.key.source == "bykc"));

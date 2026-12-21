@@ -53,8 +53,6 @@ impl UbaaClient {
                 target: RouteTarget::Feature(ReadonlyFeature::Cgyy),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Cgyy),
                 impacts: vec![CacheInvalidation::Cgyy {
-                    site_id: None,
-                    date: None,
                     order_id: Some(order_id),
                 }],
                 extra_queries: Vec::new(),
@@ -88,8 +86,6 @@ impl UbaaClient {
                 target: RouteTarget::Feature(ReadonlyFeature::Cgyy),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Cgyy),
                 impacts: vec![CacheInvalidation::Cgyy {
-                    site_id: None,
-                    date: None,
                     order_id: Some(request.order_id),
                 }],
                 extra_queries: Vec::new(),
@@ -140,11 +136,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Cgyy),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Cgyy),
-                impacts: vec![CacheInvalidation::Cgyy {
-                    site_id: None,
-                    date: None,
-                    order_id: None,
-                }],
+                impacts: vec![CacheInvalidation::Cgyy { order_id: None }],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["cgyy"],
                 resource_name: "cgyy",
@@ -174,11 +166,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Cgyy),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Cgyy),
-                impacts: vec![CacheInvalidation::Cgyy {
-                    site_id: None,
-                    date: None,
-                    order_id: None,
-                }],
+                impacts: vec![CacheInvalidation::Cgyy { order_id: None }],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["cgyy"],
                 resource_name: "cgyy",
@@ -227,10 +215,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: vec![CacheInvalidation::LibBook {
-                    day: None,
-                    area_id: None,
-                }],
+                impacts: Vec::new(),
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",
@@ -260,10 +245,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: vec![CacheInvalidation::LibBook {
-                    day: None,
-                    area_id: None,
-                }],
+                impacts: Vec::new(),
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",
@@ -312,10 +294,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: vec![CacheInvalidation::LibBook {
-                    day: None,
-                    area_id: None,
-                }],
+                impacts: Vec::new(),
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",
@@ -345,10 +324,7 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: vec![CacheInvalidation::LibBook {
-                    day: None,
-                    area_id: None,
-                }],
+                impacts: Vec::new(),
                 extra_queries: Vec::new(),
                 singleflight_domains: &["libbook"],
                 resource_name: "libbook",

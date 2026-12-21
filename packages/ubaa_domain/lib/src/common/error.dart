@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import 'cache_management.dart';
 import 'route.dart';
 import 'error_diagnostic.dart';
 
@@ -148,6 +149,7 @@ class UiError {
     this.authStage,
     this.authReason,
     this.diagnostic,
+    this.cacheFailure,
   });
 
   final UbaaErrorCode code;
@@ -193,6 +195,7 @@ class UiError {
   final AuthFailureStage? authStage;
   final AuthFailureReason? authReason;
   final ErrorDiagnostic? diagnostic;
+  final CacheMaintenanceFailure? cacheFailure;
 
   /// 不得包含密码、Cookie、URL、上游响应正文或个人信息。
   final String? technicalDetail;
@@ -216,6 +219,7 @@ class UiError {
         authStage: authStage,
         authReason: authReason,
         diagnostic: diagnostic,
+        cacheFailure: cacheFailure,
       );
 
   @override
@@ -235,6 +239,7 @@ class UiError {
           authStage == other.authStage &&
           authReason == other.authReason &&
           diagnostic == other.diagnostic &&
+          cacheFailure == other.cacheFailure &&
           technicalDetail == other.technicalDetail;
 
   @override
@@ -252,6 +257,7 @@ class UiError {
     authStage,
     authReason,
     diagnostic,
+    cacheFailure,
     technicalDetail,
   );
 

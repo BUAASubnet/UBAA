@@ -138,7 +138,7 @@ mod tests {
         let (_temp, client, _transport) = 客户端().await;
         let control = CommandControl::default();
         let transfer = Mutex::new(None);
-        let mut backend = CommandBackend::new(&client, None, &control, &transfer);
+        let mut backend = CommandBackend::new(&client, &control, &transfer);
         let profile = with_command_route_owner("fixture-a".into(), backend.get_user_info())
             .await
             .unwrap();

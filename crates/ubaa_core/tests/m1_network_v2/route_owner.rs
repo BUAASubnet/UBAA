@@ -132,38 +132,6 @@ async fn 非幂等写在初选和回退的异号路线都拒绝发出() {
 }
 
 #[tokio::test]
-async fn 独立今日课表缓存拒绝异号回退() {
-    use ubaa_core::facade::{OfflineCache, OfflineReadError};
-    let root = test_root("today_cache_owner");
-    let state = V2MockState::default();
-    let (client, _, _) = make_client(&root, state.clone(), NetworkState::OffCampus);
-    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-        client
-            .login_required_route(route, login_input())
-            .await
-            .unwrap();
-    }
-    drop(client);
-    let (client, _, _) = make_client(&root, state.clone(), NetworkState::OffCampus);
-    let cache = OfflineCache::open(
-        &root,
-        CACHE_ACCOUNT,
-        ACCOUNT,
-        CacheKey::new([7; 32]),
-        CacheLimits::default(),
-    )
-    .unwrap();
-    state.webvpn_other_identity.store(true, Ordering::SeqCst);
-    state.direct_zero_byte_fail.store(true, Ordering::SeqCst);
-    let error = client.refresh_cached_today(&cache).await.unwrap_err();
-    assert!(matches!(error, OfflineReadError::Read(routed)
-        if routed.error.code == ErrorCode::AuthenticationRequired
-        && routed.resolution.is_some_and(|route| route.mode == ConnectionMode::WebVpn)));
-    assert!(cache.read_today(ConnectionMode::Direct).unwrap().is_none());
-    assert!(cache.read_today(ConnectionMode::WebVpn).unwrap().is_none());
-}
-
-#[tokio::test]
 async fn 同号重登后旧希冀扫描不写入内联详情或发布终态() {
     let root = test_root("judge_relogin_fence");
     let state = V2MockState::default();

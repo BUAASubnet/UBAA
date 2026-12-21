@@ -61,7 +61,6 @@ impl BridgeClient {
             let routed = ubaa_runtime::read(&client, target, || call.clone()(&client))
                 .await
                 .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(routed.resolution.mode);
             Ok((mapper(routed.data), map_route(routed.resolution)))
         })
         .await

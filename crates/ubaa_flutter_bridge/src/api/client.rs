@@ -673,7 +673,6 @@ impl BridgeClient {
             if let Some(expected) = expected.as_deref() {
                 super::cache::verify_profile_identity(expected, &result.data)?;
             }
-            client.persist_business_session(result.resolution.mode);
             Ok(BridgeRoutedUserProfile {
                 data: map_profile(result.data),
                 route: map_route(result.resolution),
@@ -811,9 +810,9 @@ impl BridgeError {
                 .and_then(|value| value.reason)
                 .map(|value| value.wire_name().into()),
             diagnostic_json: error.diagnostic().to_json(),
+            cache_failure: error.cache_error().map(Into::into),
             message: error.message,
             resolved_route,
-            cache_failure: None,
         }
     }
 

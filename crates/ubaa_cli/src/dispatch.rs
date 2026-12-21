@@ -176,8 +176,8 @@ async fn online(
     } else {
         Binding::Read
     };
-    let cache = session.bind_online(&client, mode).await?;
-    let mut backend = CommandBackend::new(&client, cache, &request.control, &request.transfer);
+    session.bind_online(&client, mode).await?;
+    let mut backend = CommandBackend::new(&client, &request.control, &request.transfer);
     let run = execute_school_command(&request.prepared, &mut backend, &client, &request.control);
     Ok(Outcome::Command(
         core::with_command_route_owner(username.to_owned(), Box::pin(run)).await,

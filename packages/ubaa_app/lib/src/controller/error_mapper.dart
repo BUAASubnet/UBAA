@@ -21,6 +21,7 @@ class UbaaErrorMapper {
           authStage: error.authStage,
           authReason: error.authReason,
           diagnostic: error.diagnostic,
+          cacheFailure: error.cacheFailure,
         ),
         feature: feature?.wireName,
       );

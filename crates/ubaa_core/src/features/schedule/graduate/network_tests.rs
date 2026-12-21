@@ -1,4 +1,4 @@
-use super::super::{get_terms, get_today_for_date, get_week, get_weeks};
+use super::super::{access::get_today_for_date, get_terms, get_week, get_weeks};
 use crate::domain::ConnectionMode;
 use crate::error::Result;
 use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};

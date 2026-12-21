@@ -3,7 +3,7 @@
 use crate::facade::routing::read_with_fallback;
 
 use crate::cache::{
-    CacheObservation, CachePayload, CacheQuery, CacheScope, CacheWriteMode, CachedBykcChosen,
+    CacheObservation, CachePayload, CacheQuery, CacheWriteMode, CachedBykcChosen,
     CachedDisplayProfile, CachedMaskedProfile, CachedYgdkOverview,
 };
 use crate::domain::{
@@ -16,9 +16,9 @@ use crate::domain::{
 use crate::features::user;
 
 use super::super::client::UbaaClient;
-use super::super::home_cache::ygdk;
 use super::super::routing::{invalid_input, routed_error};
 use super::super::types::{CallerPinned, Operation, RoutedResult};
+use crate::cache::ygdk;
 
 fn confirms_cgyy_purposes(
     result: &crate::error::Result<(Vec<CgyyPurposeType>, CgyyPurposeSource)>,
@@ -69,12 +69,9 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
             .await?;
-        self.read_and_cache(
-            resolution,
-            Some(CacheQuery::BykcProfile),
-            |mut runtime| async move { crate::features::bykc::get_profile(&mut runtime).await },
-            |data| (CachePayload::BykcProfile(data.clone()), true),
-        )
+        self.read_routed(resolution, |mut runtime| async move {
+            crate::features::bykc::get_profile(&mut runtime).await
+        })
         .await
     }
 
@@ -98,19 +95,9 @@ impl UbaaClient {
                 resolution,
             ));
         }
-        self.read_and_cache(
-            resolution,
-            Some(CacheQuery::BykcCourses { page, size, all }),
-            |mut runtime| async move {
-                crate::features::bykc::get_courses(&mut runtime, page, size, all).await
-            },
-            |data| {
-                (
-                    CachePayload::BykcCourses(data.clone().into()),
-                    data.complete,
-                )
-            },
-        )
+        self.read_routed(resolution, |mut runtime| async move {
+            crate::features::bykc::get_courses(&mut runtime, page, size, all).await
+        })
         .await
     }
 
@@ -129,33 +116,13 @@ impl UbaaClient {
                 resolution,
             ));
         }
-        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::bykc::get_course_detail(&mut self.runtime_for(resolution.mode), id)
                 .await
         );
-        let routed = self.finish_routed(resolution, result)?;
-        if let Some(fence) = &fence {
-            let now = chrono::Utc::now().timestamp();
-            let _ = self.repository.modify_with_fence(
-                fence,
-                &CacheScope {
-                    route: routed.resolution.mode,
-                    query: CacheQuery::BykcDetail { course_id: id },
-                },
-                CacheObservation { source_at: now, attempted_at: now },
-                CacheWriteMode::ReplaceComplete,
-                |previous| {
-                    let has_supplement = previous.is_some_and(|record| {
-                        matches!(&record.payload, CachePayload::BykcDetail(detail) if detail.supplement.is_some())
-                    });
-                    Ok((!has_supplement).then(|| CachePayload::BykcDetail(routed.data.clone().into())))
-                },
-            );
-        }
-        Ok(routed)
+        self.finish_routed(resolution, result)
     }
 
     /// 查询博雅已选课程。
@@ -206,12 +173,9 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
             .await?;
-        self.read_and_cache(
-            resolution,
-            Some(CacheQuery::BykcStatistics),
-            |mut runtime| async move { crate::features::bykc::get_statistics(&mut runtime).await },
-            |data| (CachePayload::BykcStatistics(data.clone()), true),
-        )
+        self.read_routed(resolution, |mut runtime| async move {
+            crate::features::bykc::get_statistics(&mut runtime).await
+        })
         .await
     }
 
@@ -238,12 +202,9 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
         Self::log_cgyy_route(resolution, "sites.list");
-        self.read_and_cache(
-            resolution,
-            Some(CacheQuery::CgyySites),
-            |mut runtime| async move { crate::features::cgyy::get_sites_observed(&mut runtime).await },
-            |(sites, complete)| (CachePayload::CgyySites(sites.clone()), *complete),
-        )
+        self.read_routed(resolution, |mut runtime| async move {
+            crate::features::cgyy::get_sites_observed(&mut runtime).await
+        })
         .await
     }
 
@@ -271,7 +232,6 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
         Self::log_cgyy_route(resolution, "purposes.list");
-        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -281,23 +241,10 @@ impl UbaaClient {
             )
             .await
         );
-        let routed = self.finish_routed(
+        self.finish_routed(
             resolution,
             result.map(|(items, source)| CgyyPurposeTypes { items, source }),
-        )?;
-        let mode = if routed.data.source == CgyyPurposeSource::Upstream {
-            CacheWriteMode::ReplaceComplete
-        } else {
-            CacheWriteMode::PreservePreviousIfIncomplete
-        };
-        let _ = self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::CgyyPurposes,
-            CachePayload::CgyyPurposes(routed.data.clone()),
-            mode,
-        );
-        Ok(routed)
+        )
     }
 
     /// 查询研讨室日期可用性。
@@ -641,24 +588,10 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
             .await?;
-        self.read_and_cache(
-            resolution,
-            Some(CacheQuery::LibBookBookings { page, limit }),
-            |mut runtime| async move {
-                crate::features::libbook::get_bookings_observed(&mut runtime, page, limit).await
-            },
-            |(bookings, observed)| {
-                (
-                    CachePayload::LibBookBookings(bookings.clone().into()),
-                    *observed && bookings.page == page && bookings.limit == limit,
-                )
-            },
-        )
-        .await
-        .map(|routed| super::super::types::Routed {
-            data: routed.data.0,
-            resolution: routed.resolution,
+        self.read_routed(resolution, |mut runtime| async move {
+            crate::features::libbook::get_bookings(&mut runtime, page, limit).await
         })
+        .await
     }
 
     /// 查询阳光打卡概览。

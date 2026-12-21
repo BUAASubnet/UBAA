@@ -1,8 +1,6 @@
 use super::*;
-use crate::cache::SharedReadRecovery;
 use crate::cache::{
-    CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
-    OfflineRepository,
+    CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineRepository,
 };
 use crate::domain::{ConnectionMode, CourseClass, Term, Week, WeeklySchedule};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -58,81 +56,6 @@ fn scope() -> CacheScope {
         route: ConnectionMode::Direct,
         query: CacheQuery::ImportedSchedules,
     }
-}
-
-#[test]
-fn 普通学业读取复用同查询的较新完整导入投影() {
-    let root = root();
-    let open = || {
-        OfflineRepository::open(
-            &root,
-            ACCOUNT,
-            CacheKey::new([7; 32]),
-            CacheLimits::default(),
-        )
-        .unwrap()
-    };
-    let (mut first, mut importer) = (open(), open());
-    let scopes = [
-        CacheQuery::ScheduleTerms,
-        CacheQuery::ScheduleWeeks { term: "a".into() },
-        CacheQuery::ScheduleWeek {
-            term: "a".into(),
-            week: 1,
-        },
-    ]
-    .map(|query| CacheScope {
-        route: ConnectionMode::Direct,
-        query,
-    });
-    let stale = scopes
-        .each_ref()
-        .map(|scope| first.begin_read(scope.clone()).unwrap());
-    let import = importer.begin_fence().unwrap();
-    let observed = scopes
-        .clone()
-        .map(|scope| importer.begin_read(scope).unwrap().request_revision());
-    let value = semester("a", "2026-09-22", "已导入课程", 103)
-        .with_observations((101, observed[1]), [(1, (102, observed[2]))].into())
-        .unwrap()
-        .with_terms_observation((100, observed[0]))
-        .unwrap();
-    let now = value.fetched_at;
-    let _ = importer
-        .commit_with_fence(
-            &import,
-            &scope(),
-            CachePayload::ImportedSchedules(vec![value]),
-            crate::cache::CacheObservation {
-                source_at: now,
-                attempted_at: now,
-            },
-            crate::cache::CacheWriteMode::ReplaceComplete,
-        )
-        .unwrap();
-
-    for (((ticket, scope), revision), fetched_at) in stale
-        .into_iter()
-        .zip(scopes)
-        .zip(observed)
-        .zip([100, 101, 102])
-    {
-        assert_eq!(
-            first.record_failure(&ticket, 200),
-            Err(CacheError::Superseded)
-        );
-        let SharedReadRecovery::Reuse(record) = first.recover_shared_read(&ticket, true).unwrap()
-        else {
-            panic!("已完成的精确投影应优先于补发票据");
-        };
-        assert!(record.payload.matches(&scope.query));
-        assert_eq!(record.scope, scope);
-        assert_eq!(record.revision, revision);
-        assert_eq!(record.fetched_at, fetched_at);
-        assert!(first.read(&scope, 103).unwrap().is_none());
-    }
-    drop((first, importer));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -338,16 +261,20 @@ fn 普通缓存容量压力不能淘汰明确导入的学期() {
             date: "2026-09-22".into(),
         },
     };
-    let incoming = repo.begin_read(today).unwrap();
+    let incoming = repo.begin_fence().unwrap();
     assert_eq!(
-        repo.publish(
+        repo.commit_with_fence(
             &incoming,
+            &today,
             CachePayload::Today(vec![TodayClass {
                 biz_name: "更新".repeat(500),
                 ..Default::default()
             }]),
-            now,
-            CacheCompleteness::Complete
+            crate::cache::CacheObservation {
+                source_at: now,
+                attempted_at: now
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
         ),
         Err(CacheError::Capacity)
     );
@@ -431,13 +358,17 @@ fn 跨学期重叠选择开学更晚的覆盖_没有覆盖不返回空() {
             week: 1,
         },
     };
-    let ticket = repo.begin_read(weekly.clone()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &weekly,
             CachePayload::Week(WeeklySchedule::default()),
-            300,
-            CacheCompleteness::Complete,
+            crate::cache::CacheObservation {
+                source_at: 300,
+                attempted_at: 300,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     assert!(
@@ -459,14 +390,14 @@ fn 退出栅栏优先于不完整导入_失效任务不能继续使用仓库() {
         CacheLimits::default(),
     )
     .unwrap();
-    let ticket = repo.begin_fence().unwrap();
+    let fence = repo.begin_fence().unwrap();
     repo.deactivate().unwrap();
     let mut value = semester("a", "2026-09-22", "合成", 100);
     let now = value.fetched_at;
     value.schedules.clear();
     assert_eq!(
         repo.commit_with_fence(
-            &ticket,
+            &fence,
             &scope(),
             CachePayload::ImportedSchedules(vec![value]),
             crate::cache::CacheObservation {
@@ -548,11 +479,11 @@ fn 导入投影保留单周和周次索引的实际取得时间() {
     let value = semester("a", "2026-09-22", "合成", 200)
         .with_observations((110, 10), [(1, (120, 11))].into())
         .unwrap();
-    let ticket = repo.begin_fence().unwrap();
+    let fence = repo.begin_fence().unwrap();
     let now = value.fetched_at;
     let _ = repo
         .commit_with_fence(
-            &ticket,
+            &fence,
             &scope(),
             CachePayload::ImportedSchedules(vec![value]),
             crate::cache::CacheObservation {
@@ -605,11 +536,11 @@ fn 导入学期索引保留原取得时间和修订_不冒充最终周完成时�
         .unwrap()
         .with_terms_observation((100, 9))
         .unwrap();
-    let ticket = repo.begin_fence().unwrap();
+    let fence = repo.begin_fence().unwrap();
     let now = value.fetched_at;
     let _ = repo
         .commit_with_fence(
-            &ticket,
+            &fence,
             &scope(),
             CachePayload::ImportedSchedules(vec![value]),
             crate::cache::CacheObservation {

@@ -7,3 +7,4 @@ pub(crate) mod schedule_import;
 pub(crate) mod spoc;
 
 mod session;
+pub use session::import_error;

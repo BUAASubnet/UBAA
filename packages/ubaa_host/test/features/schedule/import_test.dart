@@ -1,9 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/navigation.dart';
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as startup;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/src/features/schedule/detail_view.dart';
@@ -12,6 +11,54 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/host_harness.dart';
 
 void main() {
+  testWidgets('课表保存超出容量时保留学期进度和失败原因', (tester) async {
+    final accounts = await startup.widgetAccounts(tester);
+    final client = FakeBridgeSessionClient()..savedSession = true;
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: accounts,
+        preferenceValues: acceptedPrivacyPreferences(),
+      ),
+    );
+    await accounts.settle(tester);
+    await tester.pumpAndSettle();
+    client.onFetchCoreSlot = (id, _, _) async {
+      if (id == CoreSlotId.importedSchedule) {
+        client.emitEvent(
+          const ScheduleImportProgressEvent(
+            term: 'selected',
+            completedWeeks: 12,
+            totalWeeks: 12,
+          ),
+        );
+        throw const BackendException(
+          UbaaErrorCode.internalError,
+          cacheFailure: CacheMaintenanceFailure.capacity,
+          resolvedRoute: ConnectionMode.direct,
+        );
+      }
+      return client.remoteCoreData[id];
+    };
+    ScheduleDetailAccess access() => tester
+        .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+        .details
+        .scheduleAccess;
+    await expectLater(access().onSave!('selected'), throwsA(isA<UiError>()));
+    await tester.pumpAndSettle();
+    final state = access().imports['selected']!;
+    expect(state.status, ScheduleImportStatus.failed);
+    expect(state.progress!.saveFailure, CacheMaintenanceFailure.capacity);
+    expect(state.progress!.completedWeeks, 12);
+    expect(state.progress!.totalWeeks, 12);
+    expect(state.progress!.finished, isTrue);
+    expect(state.progress!.route, ConnectionMode.direct);
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('生产宿主将课表读取和导入能力接到课表页', (tester) async {
     final accounts = await startup.widgetAccounts(tester);
     final client = FakeBridgeSessionClient()..savedSession = true;

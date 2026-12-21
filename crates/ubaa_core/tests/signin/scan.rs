@@ -52,9 +52,7 @@ async fn 今日签到读取向主客户端共享内存凭据() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let case = Case::new(route, true, [], Submit::Malformed).await;
         let client = case.client;
-        let worker = &client;
-        worker.signin_today().await.unwrap();
-        worker.persist_business_session(route);
+        client.signin_today().await.unwrap();
 
         client.prepare_signin_scan().await.unwrap();
         assert_eq!(

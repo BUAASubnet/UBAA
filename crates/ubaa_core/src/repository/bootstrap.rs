@@ -320,7 +320,7 @@ fn home_read(record: crate::cache::CacheRecord) -> Option<HomeAgendaRead> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cache::{CacheCompleteness, CacheKey, CacheLimits, CachedSemesterSchedule};
+    use crate::cache::{CacheKey, CacheLimits, CachedSemesterSchedule};
     use crate::domain::{CourseClass, Term, Week};
     use chrono::TimeZone;
     use std::collections::BTreeMap;
@@ -369,18 +369,20 @@ mod tests {
             1_700_000_000,
         )
         .unwrap();
-        let ticket = repo
-            .begin_read(CacheScope {
-                route: ConnectionMode::Direct,
-                query: CacheQuery::ImportedSchedules,
-            })
-            .unwrap();
+        let fence = repo.begin_fence().unwrap();
         let _ = repo
-            .publish(
-                &ticket,
+            .commit_with_fence(
+                &fence,
+                &CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: CacheQuery::ImportedSchedules,
+                },
                 CachePayload::ImportedSchedules(vec![semester]),
-                1_700_000_000,
-                CacheCompleteness::Complete,
+                crate::cache::CacheObservation {
+                    source_at: 1_700_000_000,
+                    attempted_at: 1_700_000_000,
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete,
             )
             .unwrap();
 
@@ -503,9 +505,18 @@ mod tests {
                 ),
             ])
         {
-            let ticket = repo.begin_read(direct_scope(query)).unwrap();
+            let fence = repo.begin_fence().unwrap();
             let _ = repo
-                .publish(&ticket, payload, source_at, CacheCompleteness::Complete)
+                .commit_with_fence(
+                    &fence,
+                    &direct_scope(query),
+                    payload,
+                    crate::cache::CacheObservation {
+                        source_at,
+                        attempted_at: source_at,
+                    },
+                    crate::cache::CacheWriteMode::ReplaceComplete,
+                )
                 .unwrap();
         }
         let cold =
@@ -564,13 +575,17 @@ mod tests {
         }
         let source_at = now.datetime.timestamp() - 30;
         for record in records {
-            let ticket = repo.begin_read(direct_scope(record.scope.query)).unwrap();
+            let fence = repo.begin_fence().unwrap();
             let _ = repo
-                .publish(
-                    &ticket,
+                .commit_with_fence(
+                    &fence,
+                    &direct_scope(record.scope.query),
                     record.payload,
-                    source_at,
-                    CacheCompleteness::Complete,
+                    crate::cache::CacheObservation {
+                        source_at,
+                        attempted_at: source_at,
+                    },
+                    crate::cache::CacheWriteMode::ReplaceComplete,
                 )
                 .unwrap();
         }

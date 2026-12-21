@@ -80,6 +80,8 @@ pub struct UbaaError {
     #[serde(skip)]
     cause: Option<ErrorCause>,
     #[serde(skip)]
+    cache_error: Option<crate::cache::CacheError>,
+    #[serde(skip)]
     diagnostic: Box<ErrorDiagnostic>,
     #[serde(skip)]
     auth_diagnostic: Option<AuthDiagnostic>,
@@ -124,6 +126,7 @@ impl PartialEq for UbaaError {
             && self.retryable == other.retryable
             && self.message == other.message
             && self.cause == other.cause
+            && self.cache_error == other.cache_error
             && self.auth_diagnostic == other.auth_diagnostic
     }
 }
@@ -547,7 +550,18 @@ impl UbaaError {
             true,
             crate::cache::CacheError::Busy.to_string(),
         )
+        .with_cache_error(crate::cache::CacheError::Busy)
         .with_diagnostic("cache", "cache_busy")
+    }
+
+    pub(crate) const fn with_cache_error(mut self, error: crate::cache::CacheError) -> Self {
+        self.cache_error = Some(error);
+        self
+    }
+
+    #[must_use]
+    pub const fn cache_error(&self) -> Option<crate::cache::CacheError> {
+        self.cache_error
     }
 
     /// 构造安全的 Core 错误。
@@ -565,6 +579,7 @@ impl UbaaError {
             message: message.into(),
             diagnostic: Box::new(ErrorDiagnostic::at(std::panic::Location::caller())),
             cause: None,
+            cache_error: None,
             auth_diagnostic: None,
             zero_byte_connect: false,
             invalid_session: None,

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::cache::{
-    CacheObservation, CachePayload, CacheQuery, CacheResult, CacheScope, CacheWriteMode,
-    CachedSemesterSchedule, OfflineRepository, ReadFence,
+    CacheError, CacheObservation, CachePayload, CacheQuery, CacheRecord, CacheResult, CacheScope,
+    CacheWriteMode, CachedSemesterSchedule, OfflineRepository, ReadFence,
 };
 use crate::connection::RouteResolution;
 use crate::domain::{ConnectionMode, EvaluationCoursesResponse, SpocAssignments};
@@ -67,21 +67,14 @@ impl UbaaClient {
         self.auth_tree.known_username()
     }
 
-    pub(in crate::facade) async fn read_for_cache<
-        T,
-        F: Future<Output = crate::error::Result<T>>,
-    >(
+    pub(in crate::facade) async fn read_routed<T, F: Future<Output = crate::error::Result<T>>>(
         &self,
         resolution: RouteResolution,
-        owner: Option<&str>,
         read: impl Fn(ClientRuntime) -> F,
     ) -> RoutedResult<T> {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            |result: &crate::error::Result<T>| result.is_ok(),
-            true,
-            owner,
             read(self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
@@ -98,7 +91,7 @@ impl UbaaClient {
         project: impl FnOnce(&T) -> (CachePayload, bool),
     ) -> RoutedResult<T> {
         let fence = self.repository.begin_fence().ok().flatten();
-        let routed = self.read_for_cache(resolution, None, read).await?;
+        let routed = self.read_routed(resolution, read).await?;
         if let (Some(fence), Some(query)) = (fence.as_ref(), query) {
             let (payload, complete) = project(&routed.data);
             let mode = if complete {
@@ -185,7 +178,7 @@ impl UbaaClient {
         self.repository.clear()
     }
 
-    /// 直接通过 `UbaaClient` 统一仓储按需读取已持久化缓存记录（供宿主/Bridge 无 `OfflineCache` 读回）。
+    /// 按查询范围读取当前账号的持久缓存。
     ///
     /// # Errors
     /// 未绑定仓储、范围无效、账号已退出或记录损坏时返回稳定缓存错误。
@@ -201,6 +194,89 @@ impl UbaaClient {
             },
             now_secs,
         )
+    }
+
+    /// 单次解密 `ImportedSchedules` 并返回完整的导入周次课表（任一周缺失则返回空）。
+    ///
+    /// # Errors
+    /// 账号已关闭、范围无效或导入记录损坏时返回错误。
+    pub fn read_imported_course_hub_schedule(
+        &self,
+        route: ConnectionMode,
+        term: &str,
+        now: i64,
+    ) -> CacheResult<Vec<(crate::domain::Week, crate::domain::WeeklySchedule)>> {
+        let imported_scope = CacheScope {
+            route,
+            query: CacheQuery::ImportedSchedules,
+        };
+        imported_scope.validate()?;
+        let term_weeks_scope = CacheScope {
+            route,
+            query: CacheQuery::ScheduleWeeks {
+                term: term.to_owned(),
+            },
+        };
+        term_weeks_scope.validate()?;
+        let Some(imported) = self.repository.read_cache(&imported_scope, now)? else {
+            return Ok(Vec::new());
+        };
+        let Some(term_weeks_record) =
+            crate::cache::project_imported_schedule(&imported, term_weeks_scope, now)?
+        else {
+            return Ok(Vec::new());
+        };
+        let CachePayload::Weeks(weeks) = term_weeks_record.payload else {
+            return Err(CacheError::Corrupt);
+        };
+        let mut pairs = Vec::with_capacity(weeks.len());
+        for week in weeks {
+            let single_week_scope = CacheScope {
+                route,
+                query: CacheQuery::ScheduleWeek {
+                    term: term.to_owned(),
+                    week: week.serial_number,
+                },
+            };
+            let Some(single_week_record) =
+                crate::cache::project_imported_schedule(&imported, single_week_scope, now)?
+            else {
+                return Ok(Vec::new());
+            };
+            let CachePayload::Week(schedule) = single_week_record.payload else {
+                return Err(CacheError::Corrupt);
+            };
+            pairs.push((week, schedule));
+        }
+        Ok(pairs)
+    }
+    /// 读取当前上海日期；精确日快照缺失时仅从已覆盖的完整导入投影。
+    ///
+    /// # Errors
+    /// 继承本地仓库的稳定错误，不回退到昨日内容。
+    pub fn read_today(&self, route: ConnectionMode) -> CacheResult<Option<CacheRecord>> {
+        let query = CacheQuery::ScheduleToday {
+            date: crate::time::shanghai_date(std::time::SystemTime::now()),
+        };
+        let now = chrono::Utc::now().timestamp();
+        self.repository.with_sqlite(|repo| {
+            let scope = CacheScope { route, query };
+            if let Some(current) = repo.read(&scope, now)? {
+                return Ok(Some(current));
+            }
+            repo.read_imported_schedule(route, scope.query, now)
+        })
+    }
+
+    /// 按当前校园周读取阳光打卡概览。
+    ///
+    /// # Errors
+    /// 本地仓库不可用或缓存内容损坏时返回缓存错误。
+    pub fn read_cached_ygdk(&self) -> CacheResult<Option<CacheRecord>> {
+        let now = chrono::Utc::now().timestamp();
+        let scope = crate::cache::ygdk::selection_scope(ConnectionMode::Direct, now)?;
+        self.repository
+            .with_sqlite(|repo| repo.read_in_tx(|batch| batch.read_projected(&scope, now)))
     }
 
     /// 在同一缓存读事务中读取 SPOC 当前学期指针及作业列表。
@@ -336,8 +412,14 @@ impl UbaaClient {
     /// 路线解析、认证或课表导入失败时返回安全路由错误。
     pub async fn scan_schedule_import(&self, term: &str) -> RoutedResult<CachedSemesterSchedule> {
         let target = Operation::Feature(crate::domain::ReadonlyFeature::Schedule);
-        let fence = self.repository.begin_fence().ok().flatten();
+        let fence = self.repository.begin_fence();
         let resolution = self.resolve_operation(target).await?;
+        let fence = fence.map_err(|error| {
+            super::super::routing::routed_error(
+                crate::repository::scanners::import_error(error),
+                resolution,
+            )
+        })?;
         let now_secs = chrono::Utc::now().timestamp();
         let (resolution, outcome) =
             crate::facade::routing::read_with_fallback!(self, resolution, {

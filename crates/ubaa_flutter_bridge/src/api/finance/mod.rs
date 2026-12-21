@@ -74,7 +74,6 @@ impl BridgeClient {
             })
             .await
             .map_err(BridgeError::from_routed)?;
-            client.persist_business_session(value.resolution.mode);
             Ok(BridgeFinanceResult {
                 data: value.data.incomes.into(),
                 saved_for_offline: matches!(

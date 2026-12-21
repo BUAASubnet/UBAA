@@ -117,23 +117,25 @@ async fn scenario_02_l0b_five_second_timeout_sets_cooldown_keeps_cache_readable_
         .date_naive()
         .format("%Y-%m-%d")
         .to_string();
-    let ticket = repo
-        .begin_read(CacheScope {
-            route: ConnectionMode::Direct,
-            query: CacheQuery::ScheduleToday { date: today },
-        })
-        .unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &CacheScope {
+                route: ConnectionMode::Direct,
+                query: CacheQuery::ScheduleToday { date: today },
+            },
             CachePayload::Today(vec![TodayClass {
                 biz_name: "操作系统".into(),
                 time: Some("08:00-09:35".into()),
                 place: Some("F201".into()),
                 short_name: Some("OS".into()),
             }]),
-            1000,
-            CacheCompleteness::Complete,
+            ubaa_core::facade::CacheObservation {
+                source_at: 1000,
+                attempted_at: 1000,
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
 
@@ -457,13 +459,17 @@ fn assert_judge_summary_subscope_merge(repo: &mut OfflineRepository) {
         submission_status: JudgeSubmissionStatus::Submitted,
         submission_status_text: "已提交".into(),
     };
-    let t1 = repo.begin_read(scope.clone()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &t1,
+        .commit_with_fence(
+            &fence,
+            &scope,
             CachePayload::JudgeSummaries(vec![summary_a, summary_b]),
-            100,
-            CacheCompleteness::Complete,
+            ubaa_core::facade::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
 
@@ -521,10 +527,11 @@ fn assert_campus_metrics_subscope_merge(repo: &mut OfflineRepository) {
         route: ConnectionMode::Direct,
         query: CacheQuery::CampusMetrics,
     };
-    let t_cm = repo.begin_read(cm_scope.clone()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &t_cm,
+        .commit_with_fence(
+            &fence,
+            &cm_scope,
             CachePayload::CampusMetrics(CachedCampusMetrics {
                 unread_mail: Some(CachedCampusItem {
                     value: 3,
@@ -536,8 +543,11 @@ fn assert_campus_metrics_subscope_merge(repo: &mut OfflineRepository) {
                 }),
                 ..Default::default()
             }),
-            100,
-            CacheCompleteness::Complete,
+            ubaa_core::facade::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     let cm_fence = repo.begin_fence().unwrap();
@@ -778,10 +788,11 @@ fn scenario_10_v9_user_state_survives_clear_and_bootstrap_snapshot_is_zero_netwo
             degree: None,
         },
     };
-    let ticket = repo.begin_read(baseline_scope.clone()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &baseline_scope,
             CachePayload::GradeScoreBaseline(CachedGradeScoreBaseline {
                 term_code: "2025-2026-1".into(),
                 term_name: "2025秋".into(),
@@ -792,8 +803,11 @@ fn scenario_10_v9_user_state_survives_clear_and_bootstrap_snapshot_is_zero_netwo
                     score: Some("98".into()),
                 }],
             }),
-            1000,
-            CacheCompleteness::Complete,
+            ubaa_core::facade::CacheObservation {
+                source_at: 1000,
+                attempted_at: 1000,
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     repo.clear().unwrap();
@@ -851,7 +865,6 @@ async fn scenario_12_cold_start_remember_username_persists_and_hydrates_business
         .unwrap();
 
     let _profile = client_one.get_user_info().await.unwrap();
-    client_one.persist_business_session(ConnectionMode::Direct);
     assert_eq!(
         client_one.known_account_username().as_deref(),
         Some(ACCOUNT)
@@ -869,41 +882,6 @@ async fn scenario_12_cold_start_remember_username_persists_and_hydrates_business
         err.message, "当前未登录，请先登录后重试",
         "冷启动 remember_account_username 后不得因路线 account_name 缺失误判未登录"
     );
-
-    drop(root);
-}
-
-#[tokio::test]
-async fn scenario_13_readonly_fork_rejects_writes_and_legacy_publish_keeps_mutation_seq() {
-    let root = test_root("s13_readonly_and_seq");
-    let seq_root = test_root("s13_legacy_seq");
-    let mut repo = OfflineRepository::open(
-        &seq_root,
-        CACHE_ACCOUNT,
-        CacheKey::new([7; 32]),
-        CacheLimits::default(),
-    )
-    .unwrap();
-    let before = repo.mutation_seq().unwrap();
-    let scope = CacheScope {
-        route: ConnectionMode::Direct,
-        query: CacheQuery::CampusProfile,
-    };
-    let ticket = repo.begin_read(scope).unwrap();
-    let _ = repo
-        .publish(
-            &ticket,
-            CachePayload::CampusProfile(ubaa_core::facade::PortalProfile {
-                identity: "本科生".into(),
-                department: "计算机学院".into(),
-                fetched_at: 1_700_000_000,
-            }),
-            1_700_000_000,
-            CacheCompleteness::Complete,
-        )
-        .unwrap();
-    let after = repo.mutation_seq().unwrap();
-    assert_eq!(after, before);
 
     drop(root);
 }

@@ -1,12 +1,11 @@
 //! 读取栅栏、缓存提交及供跨进程轮询的水位。
 use super::{
     CacheError, CacheObservation, CachePayload, CacheQuery, CacheRecord, CacheResult, CacheScope,
-    Connection, Control, Crypto, Generation, OfflineRepository, TransactionBehavior,
-    check_watermarks, decrypt_and_validate_record, flush_pending_accessed_in_tx, load_body_for,
-    load_current_control, require_active, retention, save_control, shared_read, write_record,
+    Connection, Control, Crypto, OfflineRepository, TransactionBehavior, check_watermarks,
+    decrypt_and_validate_record, flush_pending_accessed_in_tx, load_body_for, load_current_control,
+    require_active, retention, save_control, write_record,
 };
 use crate::cache::{CacheWriteMode, CommitOutcome, ReadFence, StorageWatermark};
-use crate::repository::BackingMode;
 use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
@@ -14,13 +13,6 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 mod spoc_selection;
-
-#[derive(Clone, Copy)]
-enum CommitProjection<'a> {
-    None,
-    CurrentSpoc,
-    ImportedSchedule(&'a CacheScope),
-}
 
 impl OfflineRepository {
     fn current_control(&self) -> CacheResult<Control> {
@@ -52,14 +44,7 @@ impl OfflineRepository {
         observation: CacheObservation,
         mode: CacheWriteMode,
     ) -> CacheResult<CommitOutcome> {
-        self.modify_record(
-            fence,
-            scope,
-            observation,
-            mode,
-            CommitProjection::CurrentSpoc,
-            |_| Ok(Some(payload)),
-        )
+        self.modify_record(fence, scope, observation, mode, true, |_| Ok(Some(payload)))
     }
 
     /// 在同一个写事务中读取当前记录、应用修改并保存。闭包返回 `None` 时保留原记录。
@@ -74,34 +59,7 @@ impl OfflineRepository {
         mode: CacheWriteMode,
         modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
     ) -> CacheResult<CommitOutcome> {
-        self.modify_record(
-            fence,
-            scope,
-            observation,
-            mode,
-            CommitProjection::None,
-            modify,
-        )
-    }
-
-    pub(crate) fn finish_schedule_import(
-        &mut self,
-        fence: &ReadFence,
-        stage: &CacheScope,
-        observation: CacheObservation,
-        modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
-    ) -> CacheResult<CommitOutcome> {
-        self.modify_record(
-            fence,
-            &CacheScope {
-                route: stage.route,
-                query: CacheQuery::ImportedSchedules,
-            },
-            observation,
-            CacheWriteMode::ReplaceComplete,
-            CommitProjection::ImportedSchedule(stage),
-            modify,
-        )
+        self.modify_record(fence, scope, observation, mode, false, modify)
     }
 
     fn modify_record(
@@ -110,27 +68,15 @@ impl OfflineRepository {
         scope: &CacheScope,
         observation: CacheObservation,
         mode: CacheWriteMode,
-        projection: CommitProjection<'_>,
+        select_current_spoc: bool,
         modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
     ) -> CacheResult<CommitOutcome> {
         scope.validate()?;
         let key = self.crypto.index(&(&self.account, &scope.query))?;
-        let stage_key = match projection {
-            CommitProjection::ImportedSchedule(stage) => {
-                Some(self.crypto.index(&(&self.account, &stage.query))?)
-            }
-            CommitProjection::None | CommitProjection::CurrentSpoc => None,
-        };
         let now = observation.attempted_at;
-        let memory_only = BackingMode::for_cache_query(&scope.query) == BackingMode::MemoryOnly;
-        let behavior = if memory_only {
-            TransactionBehavior::Deferred
-        } else {
-            TransactionBehavior::Immediate
-        };
         let tx = self
             .db
-            .transaction_with_behavior(behavior)
+            .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(CacheError::from)?;
         let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
         validate_fence(&control, fence)?;
@@ -143,11 +89,7 @@ impl OfflineRepository {
             fence.started_seq,
         )?;
 
-        let previous = if memory_only {
-            self.memory_entries.peek_record(&key, now)
-        } else {
-            previous_record(&tx, &self.crypto, &key, scope)?
-        };
+        let previous = previous_record(&tx, &self.crypto, &key, scope)?;
         let Some(payload) = modify(previous.as_ref())? else {
             return Ok(CommitOutcome {
                 publication: crate::cache::CachePublication::Preserved,
@@ -171,44 +113,29 @@ impl OfflineRepository {
             previous,
             revision,
         );
-        if memory_only {
-            drop(tx);
-            self.memory_entries
-                .insert(key, record, control.mutation_seq, now);
-        } else {
-            control.revision = revision;
-            if scope.query.is_user_preference() {
-                advance_mutation(&mut control)?;
-            }
-            save_control(&tx, &self.crypto, &self.account, &control)?;
-            let admission = retention::Admission {
-                db: &tx,
-                crypto: &self.crypto,
-                account: &self.account,
-                limits: self.limits,
-                now,
-                pending_accessed: &self.pending_accessed,
-            };
-            let selection = matches!(projection, CommitProjection::CurrentSpoc)
-                .then(|| spoc_selection::Selection::prepare(&admission, fence, &record, complete))
-                .transpose()?;
-            write_record(&admission, &key, &record, shared_read::ReadStamp::default())?;
-            if let Some(selection) = selection {
-                selection.finish(&admission)?;
-            }
-            if let Some(key) = &stage_key {
-                // 历史版本曾把临时导入行保存到 entries，按该学期的精确键清理。
-                tx.execute("DELETE FROM entries WHERE key=?1", [key])
-                    .map_err(CacheError::from)?;
-            }
-            self.pending_accessed.remove(&key);
-            flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
-            tx.commit().map_err(CacheError::from)?;
-            if let Some(key) = &stage_key {
-                self.memory_entries.remove(key);
-                self.pending_accessed.remove(key);
-            }
+        control.revision = revision;
+        if scope.query.is_user_preference() {
+            advance_mutation(&mut control)?;
         }
+        save_control(&tx, &self.crypto, &self.account, &control)?;
+        let admission = retention::Admission {
+            db: &tx,
+            crypto: &self.crypto,
+            account: &self.account,
+            limits: self.limits,
+            now,
+            pending_accessed: &self.pending_accessed,
+        };
+        let selection = select_current_spoc
+            .then(|| spoc_selection::Selection::prepare(&admission, fence, &record, complete))
+            .transpose()?;
+        write_record(&admission, &key, &record)?;
+        if let Some(selection) = selection {
+            selection.finish(&admission)?;
+        }
+        self.pending_accessed.remove(&key);
+        flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
+        tx.commit().map_err(CacheError::from)?;
         Ok(CommitOutcome {
             publication,
             revision: u64::try_from(revision).map_err(|_| CacheError::Corrupt)?,
@@ -285,7 +212,7 @@ impl OfflineRepository {
         self.advance(Some(false), false)
     }
 
-    /// 显式登录且核实归属后重新开放账号；不恢复任何旧 ticket。
+    /// 显式登录且核实归属后重新开放账号；不恢复任何旧栅栏。
     ///
     /// # Errors
     /// 本地存储失败时返回错误。
@@ -315,7 +242,6 @@ impl OfflineRepository {
         save_control(&tx, &self.crypto, &self.account, &control)?;
         if clear {
             self.pending_accessed.clear();
-            self.memory_entries.clear();
             tx.execute("DELETE FROM entries", [])
                 .map_err(CacheError::from)?;
             tx.execute("DELETE FROM scope_watermarks", [])
@@ -347,19 +273,6 @@ fn previous_record(
     } else {
         Ok(stored.unwrap_or_default())
     }
-}
-
-pub(super) fn bump_mutation_control(
-    db: &Connection,
-    crypto: &Crypto,
-    account: &str,
-    generation: Generation,
-) -> CacheResult<u64> {
-    let mut control = load_current_control(db, crypto, account, generation)?;
-    require_active(&control)?;
-    advance_mutation(&mut control)?;
-    save_control(db, crypto, account, &control)?;
-    Ok(control.mutation_seq)
 }
 
 fn advance_mutation(control: &mut Control) -> CacheResult<()> {

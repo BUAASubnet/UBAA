@@ -42,8 +42,7 @@ impl UbaaClient {
         }
     }
 
-    /// 尝试保存实际路线只读 worker 在成功读取后更新的业务会话材料。
-    pub fn persist_business_session(&self, route: ConnectionMode) {
+    pub(crate) fn persist_business_session(&self, route: ConnectionMode) {
         self.runtime_for(route).persist_business_session();
     }
 

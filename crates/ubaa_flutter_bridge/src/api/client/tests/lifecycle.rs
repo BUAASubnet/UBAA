@@ -9,9 +9,9 @@ use std::sync::{
 use std::time::Duration;
 use tokio::sync::Notify;
 use ubaa_core::facade::{
-    AgendaContent, AgendaItem, AgendaKind, AgendaStore, AgendaTime, CacheCompleteness,
-    CacheInvalidation, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, ConnectionMode,
-    NetworkState, OfflineRepository, TodayClass, UbaaClient, UserProfile,
+    AgendaContent, AgendaItem, AgendaKind, AgendaStore, AgendaTime, CacheInvalidation, CacheKey,
+    CacheLimits, CachePayload, CacheQuery, CacheScope, ConnectionMode, NetworkState,
+    OfflineRepository, TodayClass, UbaaClient, UserProfile,
 };
 use ubaa_test_support::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
@@ -114,29 +114,32 @@ fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: 
         route: ConnectionMode::Direct,
         query: CacheQuery::ScheduleToday { date: today },
     };
-    let ticket = repo.begin_read(scope).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &scope,
             CachePayload::Today(vec![TodayClass {
                 biz_name: "高等数学".to_owned(),
                 place: Some("主M101".to_owned()),
                 time: Some("08:00".to_owned()),
                 short_name: Some("高数".to_owned()),
             }]),
-            now.timestamp(),
-            CacheCompleteness::Complete,
+            ubaa_core::facade::CacheObservation {
+                source_at: now.timestamp(),
+                attempted_at: now.timestamp(),
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
-    let profile_ticket = repo
-        .begin_read(CacheScope {
-            route: ConnectionMode::Direct,
-            query: CacheQuery::DisplayProfile,
-        })
-        .unwrap();
+    let profile_fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &profile_ticket,
+        .commit_with_fence(
+            &profile_fence,
+            &CacheScope {
+                route: ConnectionMode::Direct,
+                query: CacheQuery::DisplayProfile,
+            },
             CachePayload::DisplayProfile(ubaa_core::facade::CachedDisplayProfile::from_profile(
                 &UserProfile {
                     username: Some("student-1".to_owned()),
@@ -144,8 +147,11 @@ fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: 
                     ..Default::default()
                 },
             )),
-            now.timestamp(),
-            CacheCompleteness::Complete,
+            ubaa_core::facade::CacheObservation {
+                source_at: now.timestamp(),
+                attempted_at: now.timestamp(),
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     let store = AgendaStore::open(root, account_id).unwrap();
@@ -262,23 +268,25 @@ async fn activate_account_and_cross_process_mutation_seq_sync_and_invalidate() {
         CacheLimits::default(),
     )
     .unwrap();
-    let profile_ticket = external_repo
-        .begin_read(CacheScope {
-            route: ConnectionMode::Direct,
-            query: CacheQuery::DisplayProfile,
-        })
-        .unwrap();
+    let profile_fence = external_repo.begin_fence().unwrap();
     let _ = external_repo
-        .publish(
-            &profile_ticket,
+        .commit_with_fence(
+            &profile_fence,
+            &CacheScope {
+                route: ConnectionMode::Direct,
+                query: CacheQuery::DisplayProfile,
+            },
             CachePayload::DisplayProfile(ubaa_core::facade::CachedDisplayProfile::from_profile(
                 &UserProfile {
                     username: Some("student-2".to_owned()),
                     ..Default::default()
                 },
             )),
-            1000,
-            CacheCompleteness::Complete,
+            ubaa_core::facade::CacheObservation {
+                source_at: 1000,
+                attempted_at: 1000,
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     external_repo.deactivate().unwrap();

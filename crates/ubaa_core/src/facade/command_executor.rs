@@ -187,10 +187,15 @@ impl UbaaClient {
         self.apply_write_cache_effect(resolution.mode, &spec, effect);
 
         match final_res {
-            Ok(value) => Ok(Routed {
-                data: value,
-                resolution,
-            }),
+            Ok(value) => {
+                if self.guard_latest_session_ownership().is_ok() {
+                    self.persist_business_session(resolution.mode);
+                }
+                Ok(Routed {
+                    data: value,
+                    resolution,
+                })
+            }
             Err(error) => {
                 self.cleanup_write_failure(resolution.mode, &error);
                 Err(super::routing::routed_error(error, resolution))

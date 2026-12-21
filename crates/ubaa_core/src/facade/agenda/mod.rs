@@ -5,7 +5,7 @@ use super::{
     SchoolAgendaContext, SchoolAgendaItem, Week, YgdkAgendaSettings,
 };
 use crate::cache::CachedSemesterSchedule;
-use chrono::{Datelike, Duration, NaiveDate};
+use chrono::NaiveDate;
 
 const SCHOOL_SOURCES: &[ReadonlyFeature] = &[
     ReadonlyFeature::Bykc,
@@ -274,21 +274,13 @@ fn agenda_source_in_batch(
     let now = q.now.datetime.timestamp();
     match state.feature {
         ReadonlyFeature::Spoc => {
-            let record = super::home_cache::spoc::read_in_batch(batch, q.route, now)?;
+            let record = batch.read_projected(&scope(CacheQuery::SpocSelection), now)?;
             collect(record, scope(CacheQuery::SpocSelection), state, records);
         }
         ReadonlyFeature::Ygdk => {
-            let day = q.now.datetime.date_naive();
-            let monday = day - Duration::days(i64::from(day.weekday().num_days_from_monday()));
-            let record = super::home_cache::ygdk::read_in_batch(batch, q.route, now)?;
-            collect(
-                record,
-                scope(CacheQuery::YgdkOverviewSelection {
-                    week_start: monday.to_string(),
-                }),
-                state,
-                records,
-            );
+            let selection = crate::cache::ygdk::selection_scope(q.route, now)?;
+            let record = batch.read_projected(&selection, now)?;
+            collect(record, selection, state, records);
         }
         ReadonlyFeature::Schedule => {
             if q.term.trim().is_empty() {

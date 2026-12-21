@@ -321,8 +321,8 @@ fn tombstones_keep_unsynced_and_purge_only_synced_after_180_days() {
 #[test]
 fn accounts_routes_logout_and_cache_rebuild_are_independent() {
     use crate::facade::{
-        CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
-        ConnectionMode, OfflineRepository,
+        CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, ConnectionMode,
+        OfflineRepository,
     };
     let root = root();
     let item = event();
@@ -342,20 +342,22 @@ fn accounts_routes_logout_and_cache_rebuild_are_independent() {
     )
     .unwrap();
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-        let ticket = cache
-            .begin_read(CacheScope {
-                route,
-                query: CacheQuery::ScheduleToday {
-                    date: "2026-01-31".into(),
-                },
-            })
-            .unwrap();
+        let fence = cache.begin_fence().unwrap();
         let _ = cache
-            .publish(
-                &ticket,
+            .commit_with_fence(
+                &fence,
+                &CacheScope {
+                    route,
+                    query: CacheQuery::ScheduleToday {
+                        date: "2026-01-31".into(),
+                    },
+                },
                 CachePayload::Today(Vec::new()),
-                1,
-                CacheCompleteness::Complete,
+                crate::cache::CacheObservation {
+                    source_at: 1,
+                    attempted_at: 1,
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete,
             )
             .unwrap();
         assert!(store.get(id).unwrap().is_some());

@@ -1,5 +1,6 @@
 //! 仅供 workspace 测试支持使用的最小注入合同。
 mod sso;
+pub use crate::repository::scanners::import_error;
 pub use sso::{sso_fixture_response, sso_fixture_ticket};
 
 pub use crate::connection::{GatewayProbe, from_webvpn_url, to_webvpn_url};

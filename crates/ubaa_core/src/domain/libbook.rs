@@ -35,8 +35,6 @@ pub struct LibBookArea {
 pub struct LibBookAreaDetail {
     pub id: String,
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub schedule: Option<LibBookAreaSchedule>,
     pub available_dates: Vec<String>,
     pub time_slots: Vec<LibBookTimeSlot>,
 }

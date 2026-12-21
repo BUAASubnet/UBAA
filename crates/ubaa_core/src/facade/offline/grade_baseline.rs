@@ -1,8 +1,7 @@
-use super::{
-    CacheError, CachePayload, CacheQuery, CacheResult, CacheScope, OfflineCache, UbaaClient,
-};
+use super::{CacheError, CachePayload, CacheQuery, CacheResult, CacheScope, UbaaClient};
 use crate::cache::{
-    CacheCompleteness, CachedGradeScoreBaseline, GradeBaselineDegree, OfflineRepository,
+    CacheCompleteness, CacheObservation, CacheWriteMode, CachedGradeScoreBaseline,
+    GradeBaselineDegree, OfflineRepository,
 };
 use crate::domain::ConnectionMode;
 
@@ -42,50 +41,19 @@ fn save(
     degree: Option<GradeBaselineDegree>,
     now: i64,
 ) -> CacheResult<()> {
-    let ticket = repository.begin_read(scope(route, &value.term_code, degree))?;
+    let fence = repository.begin_fence()?;
     repository
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &scope(route, &value.term_code, degree),
             CachePayload::GradeScoreBaseline(value),
-            now,
-            CacheCompleteness::Complete,
+            CacheObservation {
+                source_at: now,
+                attempted_at: now,
+            },
+            CacheWriteMode::ReplaceComplete,
         )
         .map(|_| ())
-}
-
-impl OfflineCache {
-    /// 精确学期的派生基线，不获取网络锁或恢复认证。
-    ///
-    /// # Errors
-    /// 仓库、账号生命周期、范围或密文无效时保留缓存错误分类。
-    pub fn read_grade_score_baseline(
-        &self,
-        route: ConnectionMode,
-        term: &str,
-    ) -> CacheResult<Option<CachedGradeScoreBaseline>> {
-        self.repository(|repository| {
-            read(
-                repository,
-                &scope(route, term, None),
-                chrono::Utc::now().timestamp(),
-            )
-        })
-    }
-
-    /// 同一本地锁内读取原基线并保存本次完整观察，返回比较所需的原值。
-    ///
-    /// # Errors
-    /// 空集合、非法字段、保存失败或退出/清理栅栏均返回错误，不制造首次观察。
-    pub fn update_grade_score_baseline(
-        &self,
-        route: ConnectionMode,
-        latest: CachedGradeScoreBaseline,
-    ) -> CacheResult<Option<CachedGradeScoreBaseline>> {
-        if !latest.valid() {
-            return Err(CacheError::InvalidInput);
-        }
-        self.repository(|repo| update(repo, route, latest, None))
-    }
 }
 
 fn update(

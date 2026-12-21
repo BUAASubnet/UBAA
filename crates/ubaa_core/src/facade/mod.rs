@@ -29,19 +29,10 @@ mod shared_account;
 pub use crate::ports::diagnostics::RawDiagnostics;
 pub(crate) use shared_account::SharedAccountPermit;
 pub use shared_account::{ClientCloseControl, SharedAccountGuard};
-mod academic_cache;
-mod bykc_cache;
-mod cgyy_cache;
+mod offline;
 #[path = "client/readonly.rs"]
 mod readonly_client;
-pub use bykc_cache::{BykcCacheQuery, BykcReadData};
-pub use cgyy_cache::{CgyyCacheQuery, CgyyReadData, CgyyRefresh};
-mod home_cache;
-mod offline;
-pub use academic_cache::AcademicQuery;
-pub use home_cache::{HomeQuery, HomeReadData, HomeRefresh};
-pub(super) use offline::begin_refresh_async;
-pub use offline::{CachedRefresh, OfflineCache, OfflineReadError, OfflineRefresh};
+pub use offline::OfflineCache;
 #[path = "read/health_cloud.rs"]
 mod health_cloud;
 #[path = "read/ihome.rs"]
@@ -130,33 +121,18 @@ pub use crate::connection::{NetworkState, RouteDiagnostic, RouteResolution};
 pub use crate::cache::{
     CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheInvalidation,
     CacheInvalidationReport, CacheKey, CacheLimits, CacheObservation, CachePayload,
-    CachePublication, CacheQuery, CacheReadTicket, CacheRecord, CacheResult, CacheScope,
-    CacheUsage, CacheWriteMode, CachedBykcChosen, CachedBykcChosenCourse, CachedBykcCourse,
-    CachedBykcCoursePage, CachedBykcSignDisplay, CachedBykcSignWindow, CachedBykcSupplement,
-    CachedCampusItem, CachedCampusMetrics, CachedCgyyDayInfo, CachedCgyyOrder,
-    CachedCgyyOrdersPage, CachedCgyySlotStatus, CachedCgyySpaceAvailability, CachedDisplayProfile,
+    CachePublication, CacheQuery, CacheRecord, CacheResult, CacheScope, CacheUsage, CacheWriteMode,
+    CachedBykcChosen, CachedBykcChosenCourse, CachedBykcSignWindow, CachedCampusItem,
+    CachedCampusMetrics, CachedCgyyOrder, CachedCgyyOrdersPage, CachedDisplayProfile,
     CachedEvaluationCourse, CachedEvaluationCourses, CachedGradeScoreBaseline,
-    CachedGradeScoreEntry, CachedLibBookBooking, CachedLibBookBookingsPage, CachedLibBookSeat,
-    CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass, CachedYgdkItem,
-    CachedYgdkOverview, CachedYgdkRecord, CachedYgdkRecordsPage, CachedYgdkRecordsSelection,
-    CommitOutcome, GradeBaselineDegree, JudgeCourseReview, OfflineRepository, ReadFence,
-    StorageWatermark, SubscopeFailure,
+    CachedGradeScoreEntry, CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass,
+    CachedYgdkItem, CachedYgdkOverview, CommitOutcome, GradeBaselineDegree, OfflineRepository,
+    ReadFence, StorageWatermark, SubscopeFailure,
 };
-
-mod libbook_cache;
-pub use libbook_cache::{LibBookCacheQuery, LibBookReadData, LibBookRefresh};
-
-mod ygdk_cache;
-pub use ygdk_cache::YgdkRecordsRefresh;
 
 mod finance;
 pub use crate::domain::{FinanceIncome, FinanceIncomes};
 pub use finance::FinanceRead;
-mod profile_cache;
-
-#[path = "campus/cache.rs"]
-mod campus_cache;
-pub use campus_cache::{CampusCacheQuery, CampusMetricsRead, CampusReadData, CampusRefresh};
 
 pub(crate) mod agenda;
 pub use crate::agenda::{

@@ -14,9 +14,9 @@ use crate::ports::HttpRequest;
 use super::LibBookCredential;
 use super::crypto::encrypt_reserve_request;
 use super::parser::{
-    error, is_expired_response, parse_area_detail_for, parse_area_detail_for_day, parse_areas,
-    parse_bookings_for_request, parse_bookings_with_strict_metadata, parse_libraries, parse_seats,
-    response_data,
+    ensure_valid_list_shape, error, is_expired_response, parse_area_detail_for,
+    parse_area_detail_for_day, parse_areas, parse_bookings_for_request,
+    parse_bookings_with_strict_metadata, parse_libraries, parse_seats, response_data,
 };
 use super::schedule::parse_area_schedule_for;
 
@@ -31,20 +31,9 @@ pub(crate) async fn get_libraries(
     runtime: &mut crate::runtime::ClientRuntime,
     day: &str,
 ) -> Result<Vec<LibBookLibrary>> {
-    get_libraries_observed(runtime, day)
-        .await
-        .and_then(require_list_shape)
-}
-
-pub(crate) async fn get_libraries_observed(
-    runtime: &mut crate::runtime::ClientRuntime,
-    day: &str,
-) -> Result<(Vec<LibBookLibrary>, bool)> {
     let body = request_json(runtime, "space/pcTopFor", json!({"day": day}), true).await?;
-    Ok((
-        parse_libraries(&body),
-        super::observed::list_complete(&body, &["list", "libraries"]),
-    ))
+    ensure_valid_list_shape(&body, &["list", "libraries"])?;
+    Ok(parse_libraries(&body))
 }
 
 /// 查询图书馆分区列表。
@@ -54,23 +43,10 @@ pub(crate) async fn get_areas(
     storey_id: Option<&str>,
     day: &str,
 ) -> Result<Vec<LibBookArea>> {
-    get_areas_observed(runtime, premises_id, storey_id, day)
-        .await
-        .and_then(require_list_shape)
-}
-
-pub(crate) async fn get_areas_observed(
-    runtime: &mut crate::runtime::ClientRuntime,
-    premises_id: &str,
-    storey_id: Option<&str>,
-    day: &str,
-) -> Result<(Vec<LibBookArea>, bool)> {
     let body = json!({"premisesIds": premises_id, "categoryIds": [], "storeyIds": storey_id.map_or_else(Vec::new, |id| vec![id]), "boutiqueIds": [], "date": day});
     let body = request_json(runtime, "space/pick", body, true).await?;
-    Ok((
-        parse_areas(&body),
-        super::observed::list_complete(&body, &["area", "areas", "list"]),
-    ))
+    ensure_valid_list_shape(&body, &["area", "areas", "list"])?;
+    Ok(parse_areas(&body))
 }
 
 /// 查询分区详情。
@@ -78,31 +54,8 @@ pub(crate) async fn get_area_detail(
     runtime: &mut crate::runtime::ClientRuntime,
     area_id: &str,
 ) -> Result<LibBookAreaDetail> {
-    get_area_detail_observed(runtime, area_id)
-        .await
-        .map(|(data, _)| data)
-}
-
-pub(crate) async fn get_area_detail_observed(
-    runtime: &mut crate::runtime::ClientRuntime,
-    area_id: &str,
-) -> Result<(LibBookAreaDetail, bool)> {
     let body = request_json(runtime, "Space/map", json!({"id": area_id}), true).await?;
-    Ok((
-        parse_area_detail_for(area_id, &body)?,
-        super::observed::detail_complete(&body),
-    ))
-}
-
-/// 缓存专用逐日日程，复用同一次原始响应，不增加学校请求。
-pub(crate) async fn get_area_detail_with_schedule_observed(
-    runtime: &mut crate::runtime::ClientRuntime,
-    area_id: &str,
-) -> Result<(LibBookAreaDetail, bool)> {
-    let body = request_json(runtime, "Space/map", json!({"id": area_id}), true).await?;
-    let mut detail = parse_area_detail_for(area_id, &body)?;
-    detail.schedule = Some(parse_area_schedule_for(area_id, &body)?);
-    Ok((detail, super::observed::detail_complete(&body)))
+    parse_area_detail_for(area_id, &body)
 }
 
 /// 一次读取分区全部逐日日程，沿用原请求器、认证与参数。
@@ -124,43 +77,20 @@ pub(crate) async fn get_seats(
     start_time: &str,
     end_time: &str,
 ) -> Result<Vec<LibBookSeat>> {
-    get_seats_observed(runtime, area_id, day, start_time, end_time)
-        .await
-        .and_then(require_list_shape)
-}
-
-pub(crate) async fn get_seats_observed(
-    runtime: &mut crate::runtime::ClientRuntime,
-    area_id: &str,
-    day: &str,
-    start_time: &str,
-    end_time: &str,
-) -> Result<(Vec<LibBookSeat>, bool)> {
     let body = json!({"id": area_id, "day": day, "label_id": [], "start_time": start_time, "end_time": end_time, "begdate": "", "enddate": ""});
     let body = request_json(runtime, "Space/seat", body, true).await?;
-    Ok((
-        parse_seats(&body),
-        super::observed::list_complete(&body, &["list", "seats"]),
-    ))
+    ensure_valid_list_shape(&body, &["list", "seats"])?;
+    Ok(parse_seats(&body))
 }
 
-fn require_list_shape<T>((data, complete): (Vec<T>, bool)) -> Result<Vec<T>> {
-    if data.is_empty() && !complete {
-        return Err(error("图书馆列表响应结构无效"));
-    }
-    Ok(data)
-}
-
-pub(crate) async fn get_bookings_observed(
+pub(crate) async fn get_bookings(
     runtime: &mut crate::runtime::ClientRuntime,
     page: i32,
     limit: i32,
-) -> Result<(LibBookBookingsPage, bool)> {
+) -> Result<LibBookBookingsPage> {
     validate_bookings_page(page, limit)?;
     let body = request_bookings(runtime, page, limit).await?;
-    let data = parse_bookings_for_request(&body, page, limit)?;
-    let complete = data.complete;
-    Ok((data, complete))
+    parse_bookings_for_request(&body, page, limit)
 }
 
 fn validate_bookings_page(page: i32, limit: i32) -> Result<()> {

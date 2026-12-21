@@ -3,6 +3,17 @@ use super::{BridgeClient, BridgeError, BridgeErrorCode, BridgeErrorKind, catch_p
 mod lifecycle;
 
 #[test]
+fn 透传课表保存的容量错误() {
+    use crate::api::cache::BridgeCacheFailure;
+    use ubaa_core::facade::{CacheError, testing};
+    let error = testing::import_error(CacheError::Capacity);
+    assert_eq!(
+        BridgeError::from_core(error, None).cache_failure,
+        Some(BridgeCacheFailure::Capacity)
+    );
+}
+
+#[test]
 fn 本地错误保留实际拒绝位置且不带异常正文() {
     let error = BridgeError::local(
         BridgeErrorCode::OperationConflict,

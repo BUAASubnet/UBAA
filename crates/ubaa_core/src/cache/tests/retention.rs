@@ -26,7 +26,7 @@ fn reused_payload_keeps_its_original_source_time_and_new_attempt_time() {
 }
 
 #[test]
-fn 学业范围不串学期周次校区日期() {
+fn 学业范围不串学期周次() {
     use crate::domain::GradeData;
     let root = root();
     let mut repo = open(&root);
@@ -44,10 +44,6 @@ fn 学业范围不串学期周次校区日期() {
         CacheQuery::Grades {
             term: "2025-2026-1".into(),
         },
-        CacheQuery::Classrooms {
-            campus: 1,
-            date: "2026-09-22".into(),
-        },
     ];
     let payloads = [
         CachePayload::Weeks(vec![]),
@@ -58,16 +54,24 @@ fn 学业范围不串学期周次校区日期() {
             term_code: "2025-2026-1".into(),
             grades: vec![],
         }),
-        CachePayload::Classrooms(crate::domain::ClassroomQuery::default()),
     ];
     for (query, payload) in queries.into_iter().zip(payloads) {
         let scope = CacheScope {
             route: ConnectionMode::Direct,
             query,
         };
-        let ticket = repo.begin_read(scope.clone()).unwrap();
+        let fence = repo.begin_fence().unwrap();
         let _ = repo
-            .publish(&ticket, payload, 100, CacheCompleteness::Complete)
+            .commit_with_fence(
+                &fence,
+                &scope,
+                payload,
+                crate::cache::CacheObservation {
+                    source_at: 100,
+                    attempted_at: 100,
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete,
+            )
             .unwrap();
     }
     for query in [
@@ -83,14 +87,6 @@ fn 学业范围不串学期周次校区日期() {
         },
         CacheQuery::Grades {
             term: "2025-2026-2".into(),
-        },
-        CacheQuery::Classrooms {
-            campus: 2,
-            date: "2026-09-22".into(),
-        },
-        CacheQuery::Classrooms {
-            campus: 1,
-            date: "2026-09-23".into(),
         },
     ] {
         assert!(
@@ -120,28 +116,33 @@ fn 成绩不能无损保存时保留旧内容() {
             term: "2025-2026-1".into(),
         },
     };
-    let original = repo.begin_read(scope.clone()).unwrap();
+    let original = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
+        .commit_with_fence(
             &original,
+            &scope,
             CachePayload::Grades(GradeData {
                 statistics: None,
                 term_code: "2025-2026-1".into(),
                 grades: vec![],
             }),
-            100,
-            CacheCompleteness::Complete,
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
-    let ticket = repo.begin_read(scope.clone()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     for (term, credit) in [
         ("2025-2026-2", 2.0),
         ("2025-2026-1", f64::NAN),
         ("2025-2026-1", f64::INFINITY),
     ] {
         assert_eq!(
-            repo.publish(
-                &ticket,
+            repo.commit_with_fence(
+                &fence,
+                &scope,
                 CachePayload::Grades(GradeData {
                     statistics: None,
                     term_code: term.into(),
@@ -150,8 +151,11 @@ fn 成绩不能无损保存时保留旧内容() {
                         ..Default::default()
                     }]
                 }),
-                200,
-                CacheCompleteness::Complete
+                crate::cache::CacheObservation {
+                    source_at: 200,
+                    attempted_at: 200
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete
             ),
             Err(CacheError::InvalidInput)
         );
@@ -165,16 +169,20 @@ fn 成绩不能无损保存时保留旧内容() {
 fn 退出栅栏优先于无法保存的载荷且不能被当成普通保存失败() {
     let root = root();
     let mut repo = open(&root);
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     repo.deactivate().unwrap();
     assert_eq!(
-        repo.publish(
-            &ticket,
+        repo.commit_with_fence(
+            &fence,
+            &scope(),
             CachePayload::Terms(vec![]),
-            200,
-            CacheCompleteness::Complete
+            crate::cache::CacheObservation {
+                source_at: 200,
+                attempted_at: 200
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
         ),
-        Err(CacheError::Inactive)
+        Err(CacheError::Superseded)
     );
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
@@ -209,103 +217,6 @@ fn 首页持久投影从类型层面剥离学校写资格与目标() {
         assert!(!text.contains("eligibility") && !text.contains("Eligibility"));
         assert!(!text.contains("signinTarget") && !text.contains("submitTarget"));
     }
-}
-
-#[test]
-fn 博雅缓存按页大小筛选隔离并跨路线共享且不持久化写资格与位置结果() {
-    use crate::domain::{ActionEligibility, BykcCourse, BykcCoursePage};
-    let root = root();
-    let mut repository = open(&root);
-    let query = CacheScope {
-        route: ConnectionMode::Direct,
-        query: CacheQuery::BykcCourses {
-            page: 1,
-            size: 20,
-            all: false,
-        },
-    };
-    let ticket = repository.begin_read(query.clone()).unwrap();
-    let page = BykcCoursePage {
-        complete: true,
-        content: vec![BykcCourse {
-            id: 42,
-            course_name: "合成课程".into(),
-            select_eligibility: ActionEligibility::Allowed,
-            ..Default::default()
-        }],
-        number: 1,
-        size: 20,
-        ..Default::default()
-    };
-    let _ = repository
-        .publish(
-            &ticket,
-            CachePayload::BykcCourses(page.into()),
-            123,
-            CacheCompleteness::Complete,
-        )
-        .unwrap();
-    for (page, size, all, route) in [
-        (2, 20, false, ConnectionMode::Direct),
-        (1, 10, false, ConnectionMode::Direct),
-        (1, 20, true, ConnectionMode::Direct),
-        (1, 20, false, ConnectionMode::WebVpn),
-    ] {
-        assert_eq!(
-            repository
-                .read(
-                    &CacheScope {
-                        route,
-                        query: CacheQuery::BykcCourses { page, size, all }
-                    },
-                    124
-                )
-                .unwrap()
-                .is_some(),
-            route == ConnectionMode::WebVpn
-        );
-    }
-    let record = repository.read(&query, 124).unwrap().unwrap();
-    assert!(
-        !serde_json::to_string(&record.payload)
-            .unwrap()
-            .contains("eligibility")
-    );
-    assert!(
-        repository
-            .begin_read(CacheScope {
-                route: ConnectionMode::Direct,
-                query: CacheQuery::BykcCourses {
-                    page: 0,
-                    size: 20,
-                    all: false
-                }
-            })
-            .is_err()
-    );
-    let detail = repository
-        .begin_read(CacheScope {
-            route: ConnectionMode::Direct,
-            query: CacheQuery::BykcDetail { course_id: 42 },
-        })
-        .unwrap();
-    assert_eq!(
-        repository.publish(
-            &detail,
-            CachePayload::BykcDetail(
-                BykcCourse {
-                    id: 43,
-                    ..Default::default()
-                }
-                .into()
-            ),
-            123,
-            CacheCompleteness::Complete
-        ),
-        Err(CacheError::InvalidInput)
-    );
-    drop(repository);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -381,7 +292,7 @@ fn campus_snapshots_round_trip_and_reject_mismatched_payloads() {
             route: ConnectionMode::Direct,
             query,
         };
-        let ticket = repo.begin_read(scope.clone()).unwrap();
+        let fence = repo.begin_fence().unwrap();
         // 类型与范围不符的载荷不能写入。
         let wrong = if matches!(payload, CachePayload::CampusProfile(_)) {
             usage.clone()
@@ -389,12 +300,30 @@ fn campus_snapshots_round_trip_and_reject_mismatched_payloads() {
             profile.clone()
         };
         assert_eq!(
-            repo.publish(&ticket, wrong, 100, CacheCompleteness::Complete),
+            repo.commit_with_fence(
+                &fence,
+                &scope,
+                wrong,
+                crate::cache::CacheObservation {
+                    source_at: 100,
+                    attempted_at: 100
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete
+            ),
             Err(CacheError::InvalidInput)
         );
-        let ticket = repo.begin_read(scope.clone()).unwrap();
+        let fence = repo.begin_fence().unwrap();
         let _ = repo
-            .publish(&ticket, payload.clone(), 100, CacheCompleteness::Complete)
+            .commit_with_fence(
+                &fence,
+                &scope,
+                payload.clone(),
+                crate::cache::CacheObservation {
+                    source_at: 100,
+                    attempted_at: 100,
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete,
+            )
             .unwrap();
         assert_eq!(repo.read(&scope, 120).unwrap().unwrap().payload, payload);
     }
@@ -403,13 +332,17 @@ fn campus_snapshots_round_trip_and_reject_mismatched_payloads() {
         route: ConnectionMode::WebVpn,
         query: CacheQuery::CampusMetrics,
     };
-    let ticket = repo.begin_read(scope).unwrap();
+    let fence = repo.begin_fence().unwrap();
     assert_eq!(
-        repo.publish(
-            &ticket,
+        repo.commit_with_fence(
+            &fence,
+            &scope,
             CachePayload::CampusMetrics(CachedCampusMetrics::default()),
-            100,
-            CacheCompleteness::Partial
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100
+            },
+            crate::cache::CacheWriteMode::PreservePreviousIfIncomplete
         ),
         Err(CacheError::InvalidInput)
     );
@@ -449,13 +382,31 @@ fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
             ..Default::default()
         }])
     };
-    let t_a = repo.begin_read(scope_a.clone()).unwrap();
+    let t_a = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&t_a, big("A"), 10, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &t_a,
+            &scope_a,
+            big("A"),
+            crate::cache::CacheObservation {
+                source_at: 10,
+                attempted_at: 10,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
-    let t_b = repo.begin_read(scope_b.clone()).unwrap();
+    let t_b = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&t_b, big("B"), 20, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &t_b,
+            &scope_b,
+            big("B"),
+            crate::cache::CacheObservation {
+                source_at: 20,
+                attempted_at: 20,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
 
     // 纯读取命中不应执行 SQLite 写事务（total_changes 不增加）。
@@ -468,9 +419,18 @@ fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
     );
 
     // 写入触发容量淘汰时，刚被读取的 A（accessed=100）应比更早写的 B（accessed=20）更晚被淘汰。
-    let t_c = repo.begin_read(scope_c.clone()).unwrap();
+    let t_c = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(&t_c, big("C"), 110, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &t_c,
+            &scope_c,
+            big("C"),
+            crate::cache::CacheObservation {
+                source_at: 110,
+                attempted_at: 110,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
     assert!(
         repo.read(&scope_a, 120).unwrap().is_some(),
@@ -502,13 +462,17 @@ fn invalidate_skips_unrelated_entry_decryption() {
                 date: format!("2026-04-0{day}"),
             },
         };
-        let t = repo.begin_read(scope).unwrap();
+        let fence = repo.begin_fence().unwrap();
         let _ = repo
-            .publish(
-                &t,
+            .commit_with_fence(
+                &fence,
+                &scope,
                 CachePayload::Today(vec![]),
-                10,
-                CacheCompleteness::Complete,
+                crate::cache::CacheObservation {
+                    source_at: 10,
+                    attempted_at: 10,
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete,
             )
             .unwrap();
     }
@@ -518,13 +482,17 @@ fn invalidate_skips_unrelated_entry_decryption() {
             date: "20260401".into(),
         },
     };
-    let t = repo.begin_read(signin_scope.clone()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &t,
+        .commit_with_fence(
+            &fence,
+            &signin_scope,
             CachePayload::SigninToday(vec![]),
-            10,
-            CacheCompleteness::Complete,
+            crate::cache::CacheObservation {
+                source_at: 10,
+                attempted_at: 10,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
 

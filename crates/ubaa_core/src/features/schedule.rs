@@ -10,8 +10,7 @@ use serde::Deserialize;
 mod access;
 mod graduate;
 pub(crate) use access::{
-    get_terms, get_today, get_today_for_date, get_week, get_week_for_import, get_weeks,
-    get_weeks_for_import,
+    get_terms, get_today, get_week, get_week_for_import, get_weeks, get_weeks_for_import,
 };
 
 use crate::domain::{Exam, ExamArrangement, Term, TodayClass, Week, WeeklySchedule};

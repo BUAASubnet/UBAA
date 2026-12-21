@@ -16,16 +16,6 @@ use crate::routing::domains::{is_allowed_domain, is_direct_only_domain};
 /// 2. 仅当非 `DIRECT_ONLY` 且 `Auto` 遇到 0 字节连接失败或明确 69 字节校园网拦截页时，
 ///    记录域名至纯内存 `DomainRoutes`（`TTL = 900s`）并回退到 `WebVPN` 执行。
 macro_rules! read_with_fallback {
-    ($client:ident, $resolution:ident, owner = $owner:expr, $read:expr) => {
-        $crate::facade::routing::read_with_fallback!(
-            $client,
-            $resolution,
-            |result: &crate::error::Result<_>| result.is_ok(),
-            true,
-            Some($owner),
-            $read
-        )
-    };
     ($client:ident, $resolution:ident, $read:expr) => {
         $crate::facade::routing::read_with_fallback!(
             $client,
@@ -52,19 +42,8 @@ macro_rules! read_with_fallback {
             $read
         )
     };
-    ($client:ident, $resolution:ident, $confirms_success:expr, $allow_fallback:expr, $read:expr) => {
-        $crate::facade::routing::read_with_fallback!(
-            $client,
-            $resolution,
-            $confirms_success,
-            $allow_fallback,
-            None,
-            $read
-        )
-    };
-    ($client:ident, $resolution:ident, $confirms_success:expr, $allow_fallback:expr, $expected:expr, $read:expr) => {{
+    ($client:ident, $resolution:ident, $confirms_success:expr, $allow_fallback:expr, $read:expr) => {{
         let confirms_success = $confirms_success;
-        let expected = $expected;
         let mut $resolution = $resolution;
         let initial_resolution = $resolution;
         let allow_fallback = $allow_fallback;
@@ -79,9 +58,7 @@ macro_rules! read_with_fallback {
             $crate::transport::context::with_task_observation(Box::pin(network.run_read(
                 $resolution.mode,
                 fast_connect,
-                Box::pin(
-                    $client.read_on_verified_route_for($resolution.mode, expected, async { $read }),
-                ),
+                Box::pin($client.read_on_verified_route($resolution.mode, async { $read })),
             )))
             .await;
 
@@ -97,11 +74,7 @@ macro_rules! read_with_fallback {
                 $crate::transport::context::with_task_observation(Box::pin(network.run_read(
                     $resolution.mode,
                     fast_connect,
-                    Box::pin($client.read_on_verified_route_for(
-                        $resolution.mode,
-                        expected,
-                        async { $read },
-                    )),
+                    Box::pin($client.read_on_verified_route($resolution.mode, async { $read })),
                 )))
                 .await;
             obs = replay_obs;
@@ -144,11 +117,10 @@ macro_rules! read_with_fallback {
                             network.run_read(
                                 $resolution.mode,
                                 false,
-                                Box::pin($client.read_on_verified_route_for(
-                                    $resolution.mode,
-                                    expected,
-                                    async { $read },
-                                )),
+                                Box::pin(
+                                    $client
+                                        .read_on_verified_route($resolution.mode, async { $read }),
+                                ),
                             ),
                         ))
                         .await;
@@ -165,11 +137,11 @@ macro_rules! read_with_fallback {
                                 network.run_read(
                                     $resolution.mode,
                                     false,
-                                    Box::pin($client.read_on_verified_route_for(
-                                        $resolution.mode,
-                                        expected,
-                                        async { $read },
-                                    )),
+                                    Box::pin(
+                                        $client.read_on_verified_route($resolution.mode, async {
+                                            $read
+                                        }),
+                                    ),
                                 ),
                             ))
                             .await;
@@ -427,6 +399,9 @@ impl UbaaClient {
         if let Err(error) = self.guard_latest_session_ownership() {
             return Err(routed_error(error, resolution));
         }
+        if result.is_ok() {
+            self.persist_business_session(resolution.mode);
+        }
         result
             .map(|data| Routed { data, resolution })
             .map_err(|error| routed_error(error, resolution))
@@ -478,6 +453,9 @@ impl UbaaClient {
     ) -> Result<CallerPinned<T>> {
         self.cleanup_route_result(pinned_route, &result)?;
         self.guard_latest_session_ownership()?;
+        if result.is_ok() {
+            self.persist_business_session(pinned_route);
+        }
         result
             .map(|data| CallerPinned { data, pinned_route })
             .map_err(UbaaError::for_facade)
@@ -490,7 +468,9 @@ impl UbaaClient {
         result: Result<T>,
     ) -> RoutedResult<T> {
         let _ = self.cleanup_route_result(resolution.mode, &result);
-        let _ = self.guard_latest_session_ownership();
+        if self.guard_latest_session_ownership().is_ok() && result.is_ok() {
+            self.persist_business_session(resolution.mode);
+        }
         result
             .map(|data| Routed { data, resolution })
             .map_err(|error| routed_error(error, resolution))
