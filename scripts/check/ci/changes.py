@@ -11,7 +11,7 @@ from changed_checks import (BRIDGE_SRC, CORE, NATIVE_PARTS, NATIVE_RUST_CRATES, 
                             generated_binding_input, git_paths, rust_test_input)
 from plan import codegen_required
 from repo import ROOT
-from rust_workspace import DESKTOP_CRATES, SHARED_RUNTIME, UX_COMMAND_INPUTS
+from rust_workspace import SHARED_RUNTIME
 from source_files import handwritten_paths
 
 
@@ -52,7 +52,7 @@ def build_targets(paths):
         return sorted(PLATFORM_INPUTS)
     targets = set()
     for path in paths:
-        if path in UX_COMMAND_INPUTS or rust_test_input(path) or path.endswith('.md'):
+        if rust_test_input(path) or path.endswith('.md'):
             continue
         if path.startswith(SHARED_NATIVE):
             return sorted(PLATFORM_INPUTS)
@@ -107,7 +107,7 @@ def flutter_packages(paths, shared):
 
 def select(paths):
     if paths is None:
-        return {'rust': True, 'desktop_rust_only': False, 'flutter': True, 'flutter_packages': list(PACKAGES),
+        return {'rust': True, 'flutter': True, 'flutter_packages': list(PACKAGES),
                 'worker': True, 'build_targets': build_targets(None), 'codegen': True, 'cargokit': True}
     shared = any(
         path == 'justfile' or (path.startswith(('.github/', 'scripts/'))
@@ -120,11 +120,7 @@ def select(paths):
     packages = flutter_packages(paths, shared)
     cargokit = shared or any(path.startswith(CARGOKIT_INPUTS) for path in paths)
     codegen = codegen_required(paths)
-    desktop_only = (bool(paths) and not codegen and not UX_COMMAND_INPUTS.intersection(paths)
-                    and all(path.startswith(DESKTOP_CRATES)
-                            for path in paths))
     return {
-        'desktop_rust_only': desktop_only,
         'rust': shared or any(path.startswith(('crates/', 'tools/', 'fixtures/', '.cargo/')) or
                              path in {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
                                       'rustfmt.toml', 'deny.toml',

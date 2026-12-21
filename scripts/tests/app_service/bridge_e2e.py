@@ -15,20 +15,26 @@ from http_e2e import (BOOTSTRAP, EMPTY, ERASE, ERASED, LOOPBACK, ROOT, UPLOAD,
                       exchange, local_worker, prepare, require, run)
 
 
-sys.path.insert(0, str(ROOT / 'scripts/tests'))
-from ux_e2e import build_command
-
 UPLOADED = dict(EMPTY, batches=1, active=1, counters=3, minutes=1, errors=1, write_sample="16781313")
+
+
+def build_command(env):
+    build = run(['cargo', 'build', '--locked', '-p', 'ubaa-cli', '--bin', 'ubaa-cli',
+                 '--message-format=json-render-diagnostics'], cwd=ROOT, env=env, capture=True, timeout=1200)
+    binaries = [Path(event['executable']) for line in build.stdout.splitlines()
+                if (event := json.loads(line))['reason'] == 'compiler-artifact'
+                and event['target']['name'] == 'ubaa-cli' and event['target']['kind'] == ['bin']
+                and event.get('executable')]
+    require(len(binaries) == 1 and binaries[0].is_file(), '未找到本次构建的正式命令')
+    return str(binaries[0].resolve())
 
 
 def command_environment(directory, url):
     state = directory.resolve() / 'state'
     state.mkdir()
-    (state / '.ubaa_ux_sim_url').write_text(url)
     env = dict(os.environ, UBAA_CONFIG_DIR=str(state), UBAA_APP_SERVICE_URL=url,
                UBAA_DISTRIBUTION_CHANNEL='github', UBAA_COMMAND_APP_VERSION='2.1.0-rc.1+15')
-    env['UBAA_APP_SERVICE_TEST_CLI'] = build_command(env, production=True)
-    env['UBAA_UX_COMMAND_WORKER'] = build_command(env)
+    env['UBAA_APP_SERVICE_TEST_CLI'] = build_command(env)
     return env
 
 

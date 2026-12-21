@@ -116,7 +116,6 @@ class ChangedChecksTest(unittest.TestCase):
              'ubaa_ui', 'ubaa_bindings', 'ubaa_host', 'ubaa_flutter', 'ubaa_test_support'],
             ['just', 'integration-test'],
             ['env', 'CARGO_INCREMENTAL=0', 'CARGO_BUILD_JOBS=1', 'just', 'flutter-codegen-check'],
-            ['just', 'ux-e2e'],
         ]
         for paths, extras in [((), []), (('docs/site/index.md',), [['npm', 'run', 'docs:build']])]:
             with self.subTest(paths=paths):
@@ -543,27 +542,12 @@ class RustManifestTierTest(unittest.TestCase):
         self.assertTrue(plan['full'])
         self.assertIn(['just', 'check-strict'], gates.commands(plan))
 
-    def test_ux_e2e_tests_trigger_just_ux_e2e(self):
-        for path in ('apps/ubaa_flutter/test_ux/full_campus_and_study_e2e_test.dart',
-                     'apps/ubaa_flutter/test_ux/assistant/scenarios.dart',
-                     'apps/ubaa_flutter/test_ux/assistant/model.py',
-                     'apps/ubaa_flutter/test_ux/assistant/run.py',
-                     'apps/ubaa_flutter/test/ux/all_screens_ux_invariants_test.dart',
+    def test_视觉不变量随宿主普通测试执行(self):
+        for path in ('apps/ubaa_flutter/test/ux/all_screens_ux_invariants_test.dart',
                      'apps/ubaa_flutter/test/ux/ux_invariants.dart'):
             with self.subTest(path=path):
                 plan = gates.select_checks(ROOT, [path])
                 self.assertIn('ubaa_flutter', plan['packages'])
-                self.assertIn(['just', 'ux-e2e'], gates.commands(plan))
-
-    def test_consumed_fixture_selects_local_ux_e2e(self):
-        for path, selected in [('fixtures/auth/userinfo-success.json', True),
-                               ('fixtures/readonly/campus/profile.json', True),
-                               ('fixtures/readonly/exam.json', True),
-                               ('fixtures/readonly/spoc-detail-files.json', False)]:
-            with self.subTest(path=path):
-                self.assertTrue((ROOT / path).is_file())
-                plan = gates.select_checks(ROOT, [path])
-                self.assertEqual(['just', 'ux-e2e'] in plan['extra'], selected)
 
     def test_v2_network_and_store_paths_use_l1_plus(self):
         for path in ('crates/ubaa_core/src/transport/hub.rs',

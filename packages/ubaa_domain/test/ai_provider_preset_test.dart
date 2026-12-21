@@ -70,26 +70,21 @@ void main() {
     expect(AiProviderPreset.custom.suggestedModels, isEmpty);
   });
 
-  if (!const bool.fromEnvironment('UBAA_UX_SIM')) {
-    test('本地预设使用各自默认端口和方言，允许不提供密钥', () {
-      expect(
-        aiProviderPresetFor('http://localhost:11434'),
-        AiProviderPreset.ollama,
-      );
-      expect(
-        aiProviderPresetFor('http://127.0.0.1:9931/v1'),
-        AiProviderPreset.llamaCpp,
-      );
-      expect(AiProviderPreset.ollama.dialect, AiDialect.ollama);
-      expect(AiProviderPreset.llamaCpp.dialect, AiDialect.openAi);
-      for (final preset in [
-        AiProviderPreset.ollama,
-        AiProviderPreset.llamaCpp,
-      ]) {
-        expect(aiEndpointRequiresKey(preset.baseUrl), isFalse);
-      }
-    });
-  }
+  test('本地预设使用各自默认端口和方言，允许不提供密钥', () {
+    expect(
+      aiProviderPresetFor('http://localhost:11434'),
+      AiProviderPreset.ollama,
+    );
+    expect(
+      aiProviderPresetFor('http://127.0.0.1:9931/v1'),
+      AiProviderPreset.llamaCpp,
+    );
+    expect(AiProviderPreset.ollama.dialect, AiDialect.ollama);
+    expect(AiProviderPreset.llamaCpp.dialect, AiDialect.openAi);
+    for (final preset in [AiProviderPreset.ollama, AiProviderPreset.llamaCpp]) {
+      expect(aiEndpointRequiresKey(preset.baseUrl), isFalse);
+    }
+  });
 
   test('转发网关和无效地址不会套用服务商预设', () {
     for (final address in [

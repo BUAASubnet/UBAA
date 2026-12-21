@@ -5,7 +5,7 @@ Future<void> main() async {
   await RustLib.init();
   final result = bridgeHello();
   debugPrint(
-    'FRB_OHOS_SMOKE_RESULT=${result == 'UBAA FRB 2.13.0 ready' ? 'PASS' : 'FAIL'}',
+    'FRB_OHOS_SMOKE_RESULT=${result == 'UBAA FRB 2.13.0' ? 'PASS' : 'FAIL'}',
   );
   runApp(_SmokeApp(result: result));
 }

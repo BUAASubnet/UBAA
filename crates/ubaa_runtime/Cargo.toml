@@ -9,7 +9,6 @@ version.workspace = true
 
 [features]
 default = ["desktop"]
-ux-sim = ["test-support"]
 test-support = ["desktop"]
 desktop = [
   "dep:base64", "dep:hex", "dep:rand", "dep:serde", "dep:serde_json", "dep:tokio",

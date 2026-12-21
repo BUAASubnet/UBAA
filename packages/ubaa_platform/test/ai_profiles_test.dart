@@ -143,18 +143,13 @@ void main() {
     }
   });
 
-  test('本机服务允许免密钥，模拟中继仍仅接受指定端口的 IPv4 回环原点', () async {
+  test('本机服务允许免密钥，拒绝外部明文和非法地址', () async {
     const local = 'http://127.0.0.1:3210';
     await store.save(_profile(url: local, key: ''));
     expect((await store.loadBound()).profiles.single.baseUrl, local);
     for (final address in ['http://localhost:3210', '$local/v1']) {
-      final save = store.save(_profile(url: address, key: ''));
-      if (const bool.fromEnvironment('UBAA_UX_SIM')) {
-        await expectLater(save, unavailable);
-      } else {
-        await save;
-        expect((await store.load()).first.apiKey, isEmpty);
-      }
+      await store.save(_profile(url: address, key: ''));
+      expect((await store.load()).first.apiKey, isEmpty);
     }
     for (final invalid in [
       'http://127.0.0.1:0',

@@ -17,7 +17,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       rust: ${{ steps.paths.outputs.rust }}
-      desktop_rust_only: ${{ steps.paths.outputs.desktop_rust_only }}
       flutter: ${{ steps.paths.outputs.flutter }}
       flutter_packages: ${{ steps.paths.outputs.flutter_packages }}
       worker: ${{ steps.paths.outputs.worker }}
@@ -105,24 +104,6 @@ jobs:
           FLUTTER_PACKAGES: ${{ needs.changes.outputs.flutter_packages }}
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: bash scripts/check/flutter-workspace.sh test-non-golden "$FLUTTER_PACKAGES"
-
-  ux-e2e:
-    needs: changes
-    if: needs.changes.outputs.flutter == 'true' || (needs.changes.outputs.rust == 'true' && needs.changes.outputs.desktop_rust_only != 'true')
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/toolchain
-        with:
-          linux_vault: true
-      - uses: ./.github/actions/rust_cache
-      - name: 安装固定 Flutter
-        uses: ./.github/actions/flutter
-      - run: just flutter-dependencies
-      - name: 运行真实 FFI 全栈用户体验与视觉不变量测试
-        env:
-          UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-        run: just ux-e2e
 
   worker:
     needs: changes

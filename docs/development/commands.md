@@ -21,28 +21,6 @@ just flutter-ohos --version
 | `cargo fetch --locked` | 显式预取锁定 Cargo 依赖 |
 | `just flutter-dependencies` | 准备根 Pub workspace 的八个成员（七个正式包、`ubaa_test_support`）锁定依赖，不运行测试 |
 
-## 模拟校园调试应用
-
-在 Mac 上准备 Flutter、CocoaPods、Xcode 和对应的 Rust 目标。iOS 先在 Simulator 启动一台 iPhone。两个入口都使用独立的调试应用 `cn.edu.ubaa.campussim`，保留终端进程，按 Ctrl+C 结束本次运行。
-
-```bash
-just campus-sim macos
-just campus-sim ios
-just campus-sim ios --device <已启动的模拟器UDID> --no-build
-just campus-sim macos --no-build --reset
-```
-
-- 仅用合成账号 `fixture-user`、`fixture-peer`，口令均为 `fixture-password`。通过应用登录、切号。学校请求和应用服务只到本机；未提供的资源和外链不能打开。`--fault` 支持 `offline`、`timeout`、`expired`、`ineligible`、`business` 或 `unknown`，不传则正常运行。
-- 每个账号初次打开助手时有 A、B 两个独立收件方，默认都是本机模拟。需要真实模型时显式传 `--model`，例如 `just campus-sim macos --model`。只有 A 经主机中继请求真实模型，B 仍使用本机模拟。仅发送合成数据，不在应用里填入真实凭据。中继只读取主树权限为 `0600` 的 `.env` 中的 `UBAA_AI_API_URL`、`UBAA_AI_API_MODEL`、`UBAA_AI_API_KEY`，CI 禁止启用。
-- 模型列表和授权保存在独立 Keychain 服务中。重启会更换临时票据，原收件方的设置不变。A 切换模拟和真实模型、服务地址或模型变化时会更换服务标识并清除原授权。删除全部模型后重启仍保持空列表。需要恢复两个默认收件方时，用 `--init-models` 启动并打开助手，已有非空列表不变。
-- `--no-build` 复用该端上次的专用构建。修改应用、Rust 或构建参数后应去掉该选项。模拟学校状态与构建产物按端保存在 `.ubaa_local/campus-sim/`。macOS 应用数据位于 `macos/config/`，iOS 位于独立模拟器应用容器。`--reset` 重置当前端的模拟学校、应用配置和偏好。iOS 同时重置模拟应用的专用 Keychain。多台模拟器之间切换时，学校状态仍按 iOS 端共享，应用数据各自独立。
-- macOS 在 `macos/config/.campus-keychain` 记录目录归属和随机服务标识，密钥只保存在系统钥匙串。普通启动复用该服务。已有数据缺少有效标识或目录变更时，应用停止启动。要保留历史，请保留原目录和标识；确认放弃本目录旧模拟数据后，才使用 `--reset`。
-- macOS 重置会换用新服务，只请求删除能确认属于当前目录的旧服务条目。不会读取或删除旧版共享服务、其他目录的服务或无法确认归属的条目。若系统提示授权，请核对应用和服务后自行决定；可在终端按 Ctrl+C 退出。旧服务清理失败时应用停止重置，不会自动重试。启动器可能已重置模拟学校和中继状态。
-
-**演练博雅上下课。** 分别用两个账号选修“图论与城市交通”。`fixture-user` 的课程没有签到点，“已选”中的上课、下课按钮均置灰，助手在逐条确认和全部权限下都不能办理。`fixture-peer` 的课程配有合成签到点，可以依次上课、下课，刷新“已选”核对考勤状态。两个账号都不请求设备定位。模拟学校不判定迟到、早退或考核结果。
-
-默认模拟模型不识别上下课委托。[助手考勤测试](../../apps/ubaa_flutter/test_ux/sim_campus_boya_test.dart)直接提供办理决定和用户交互回调，验证无签到点时，助手在逐条确认和全部权限下都不询问、不提交；有签到点时，用户拒绝、办理成功或回执丢失后，助手都不会重复执行同一请求。
-
 ## 检查选择与完成条件
 
 本地开发运行所需的聚焦测试；提交前运行 `just check-fast`，推送前运行 `just check-fast push`（或通过 `.githooks` 自动拦截）以提前拦住敏感信息、格式、合同版本与静态分析问题。全量单测、多端构建与完整验收由远端 CI 承担，具体规则见 [AGENTS.md](../../AGENTS.md#验收)。
@@ -173,14 +151,14 @@ CI 分为三层：
 
 | 层级 | 工作流 | 当前作用 |
 |---|---|---|
-| dev 推送检查 | [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行；按改动检查脚本、Rust、受影响 Flutter 包、真实 FFI 用户体验测试（`ux-e2e`）和应用服务 |
+| dev 推送检查 | [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行；按改动检查脚本、Rust、受影响 Flutter 包和应用服务 |
 | dev 夜间完整验收 | [dev-nightly.yml](../../.github/workflows/dev-nightly.yml) | 定时或手动固定 dev 候选；未通过时调用完整验收工作流 |
-| main 完整验收 | [ci.yml](../../.github/workflows/ci.yml) | main PR、手动调用、发布和 dev 夜间复用；执行完整 Rust/Flutter、真实 FFI 用户体验测试（`ux-e2e`）、FRB、依赖、应用服务、文档和原生矩阵，并由 `main-required` 汇总 |
+| main 完整验收 | [ci.yml](../../.github/workflows/ci.yml) | main PR、手动调用、发布和 dev 夜间复用；执行完整 Rust/Flutter、FRB、依赖、应用服务、文档和原生矩阵，并由 `main-required` 汇总 |
 
 | 工作流 / 作业 | 当前触发与实际执行 |
 |---|---|
-| [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行。执行脚本和敏感材料检查，按改动选择 Rust 格式、Clippy 与测试，Dart 格式、分析与受影响包测试，真实 FFI 全栈用户体验与视觉不变量测试（`just ux-e2e`），以及应用服务内容与合同检查 |
-| [ci.yml](../../.github/workflows/ci.yml) | 目标为 main 的所有 PR、手动调用、发布和 dev 夜间完整验收复用：完整 Rust/Flutter、真实 FFI 全栈用户体验与视觉不变量测试（`just ux-e2e`）、按生成输入选择 FRB、依赖审计、应用服务合同、文档构建和原生矩阵。main-required 要求全部必要作业成功，FRB 仅在计划明确不需要时允许跳过，不使用顶层路径过滤 |
+| [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行。执行脚本和敏感材料检查，按改动选择 Rust 格式、Clippy 与测试，Dart 格式、分析与受影响包测试，以及应用服务内容与合同检查 |
+| [ci.yml](../../.github/workflows/ci.yml) | 目标为 main 的所有 PR、手动调用、发布和 dev 夜间完整验收复用：完整 Rust/Flutter、按生成输入选择 FRB、依赖审计、应用服务合同、文档构建和原生矩阵。main-required 要求全部必要作业成功，FRB 仅在计划明确不需要时允许跳过，不使用顶层路径过滤 |
 | [flutter-platforms.yml](../../.github/workflows/flutter-platforms.yml) | 由完整验收调用或手动运行；构建 Linux/Windows/macOS/iOS simulator，Android 的三个 ABI 分别构建 APK。macOS 执行原生能力与 FFI 集成，Linux 执行隔离安全存储，HarmonyOS 使用托管 Linux runner 构建无签名 Debug HAP |
 | [dev-nightly.yml](../../.github/workflows/dev-nightly.yml) | 定时或手动运行。固定 dev 候选，若该提交尚未通过完整验收，则调用 `ci.yml` 验收 |
 | [worker.yml](../../.github/workflows/worker.yml) | 推送 main 的服务相关改动、目标为 main 的 PR 或手动运行。PR 只运行检查作业。main 的部署作业在 `app-service-production` 环境通过 SSH 通知服务器下载本次产物，更新 Node.js 应用与 PostgreSQL Schema |
@@ -195,7 +173,7 @@ CI 分为三层：
 - 第三方 Action 使用完整 SHA，工具版本来自 `scripts/tools/versions.env`，Flutter 由同一脚本安装。
 - 网站的本地检查是 `npm run docs:build`，它不检查站外的工程文档。
 
-Rust 的静态检查、生产宿主编译和完整测试分别在 Linux、Windows 和 macOS 的独立运行器执行，通用格式与文档检查只执行一次。Flutter 统一格式与分析后按包分配独立运行器，UI 测试分为两组。分组脚本枚举所有测试文件，测试验证每个文件恰好进入一组。FRB 选择复用按改动检查的生成输入规则，工作流、工具版本或生成脚本变化同样触发生成检查，手动完整验收始终执行生成检查。
+Rust 的静态检查、生产宿主编译和完整测试分别在 Linux、Windows 和 macOS 的独立运行器执行，通用格式与文档检查只执行一次。Flutter 统一检查格式并运行静态分析，再逐包运行普通测试。宿主测试包含[全屏视觉不变量](../../apps/ubaa_flutter/test/ux/all_screens_ux_invariants_test.dart)。FRB 选择复用按改动检查的生成输入规则，工作流、工具版本或生成脚本变化同样触发生成检查，手动完整验收始终执行生成检查。
 
 Rust 编译缓存按操作系统、架构、工具链、锁文件和检查用途隔离。固定版本 cargo-expand 与 cargo-deny 使用预编译工具，FRB 安装结果按工具版本缓存。Flutter SDK 按精确提交缓存，Pub 下载按锁文件缓存。缓存命中后仍核对锁定工具版本，所有正式编译与测试照常执行。
 

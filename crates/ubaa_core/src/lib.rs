@@ -6,9 +6,6 @@
 //! use ubaa_core::upstream::SSO_LOGIN_URL;
 //! ```
 
-#[cfg(all(feature = "ux-sim", not(debug_assertions)))]
-compile_error!("模拟校园仅可用于调试构建");
-
 mod agenda;
 mod app_service;
 mod auth;

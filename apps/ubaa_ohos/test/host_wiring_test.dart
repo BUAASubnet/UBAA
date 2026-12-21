@@ -28,7 +28,7 @@ void main() {
       },
       debugHello: () {
         events.add('bridgeHello');
-        return 'UBAA FRB 2.13.0 ready';
+        return 'UBAA FRB 2.13.0';
       },
       createCapabilities: () async {
         events.add('createCapabilities');

@@ -36,36 +36,23 @@ void main() {
       );
     }
   });
-  if (const bool.fromEnvironment('UBAA_UX_SIM')) {
-    test('模拟中继的 HTTP 入口仍限带端口的 IPv4 回环原点', () {
-      expect(validAiEndpoint('http://127.0.0.1:3210'), isTrue);
-      for (final address in [
-        'http://localhost:3210',
-        'http://127.0.0.1',
-        'http://127.0.0.1:3210/v1',
-        'http://127.0.0.1:0',
-      ]) {
-        expect(validAiEndpoint(address), isFalse, reason: address);
-      }
-    });
-  } else {
-    test('本机支持 HTTP 原点、指定端口和兼容路径', () {
-      for (final address in [
-        'http://localhost',
-        'http://LOCALHOST:11434/v1',
-        'http://127.0.0.1:8080/v1/',
-        'http://127.0.0.1/custom/v1',
-      ]) {
-        expect(validAiEndpoint(address), isTrue, reason: address);
-        expect(aiEndpointRequiresKey(address), isFalse, reason: address);
-      }
-      expect(
-        sameAiEndpoint('http://localhost', 'http://LOCALHOST:80/v1/'),
-        isTrue,
-      );
-      expect(sameAiEndpoint('http://localhost', 'http://127.0.0.1'), isFalse);
-    });
-  }
+
+  test('本机支持 HTTP 原点、指定端口和兼容路径', () {
+    for (final address in [
+      'http://localhost',
+      'http://LOCALHOST:11434/v1',
+      'http://127.0.0.1:8080/v1/',
+      'http://127.0.0.1/custom/v1',
+    ]) {
+      expect(validAiEndpoint(address), isTrue, reason: address);
+      expect(aiEndpointRequiresKey(address), isFalse, reason: address);
+    }
+    expect(
+      sameAiEndpoint('http://localhost', 'http://LOCALHOST:80/v1/'),
+      isTrue,
+    );
+    expect(sameAiEndpoint('http://localhost', 'http://127.0.0.1'), isFalse);
+  });
 
   test('拒绝外部明文、近似回环地址、用户信息和非法地址', () {
     for (final address in [

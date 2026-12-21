@@ -180,22 +180,11 @@ async fn request_api_inner(
     request.headers.insert("ak".into(), encrypted.ak);
     request.headers.insert("sk".into(), encrypted.sk);
     request.headers.insert("ts".into(), encrypted.ts);
-    let send = |request| async move {
-        if kind == ApiRequestKind::Write {
-            runtime.request_non_idempotent(request).await
-        } else {
-            runtime.request(request).await
-        }
+    let response = if kind == ApiRequestKind::Write {
+        runtime.request_non_idempotent(request).await?
+    } else {
+        runtime.request(request).await?
     };
-    #[cfg(feature = "ux-sim")]
-    let send = crate::ports::loopback_sim::with_envelope_body(
-        request,
-        payload.to_string().into_bytes(),
-        send,
-    );
-    #[cfg(not(feature = "ux-sim"))]
-    let send = send(request);
-    let response = send.await?;
     if response.status != 200 {
         return Err(if kind == ApiRequestKind::Write {
             write_outcome_unknown().with_response(&response.body, Some(response.status))

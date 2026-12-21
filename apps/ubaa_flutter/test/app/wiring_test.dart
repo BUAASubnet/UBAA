@@ -25,7 +25,7 @@ void main() {
       },
       debugHello: () {
         events.add('bridgeHello');
-        return 'UBAA FRB 2.13.0 ready';
+        return 'UBAA FRB 2.13.0';
       },
       createCapabilities: () async {
         events.add('createCapabilities');
@@ -70,7 +70,7 @@ void main() {
     await bootstrapUbaaFlutterApp(
       ensureInitialized: () {},
       initializeRust: () async {},
-      debugHello: () => 'UBAA FRB 2.13.0 ready',
+      debugHello: () => 'UBAA FRB 2.13.0',
       createCapabilities: () async => capabilities,
       runApplication: (app) => launchedApp = app,
     );

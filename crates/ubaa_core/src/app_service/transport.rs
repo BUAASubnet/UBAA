@@ -18,10 +18,6 @@ pub(super) struct AppServiceTransport {
 
 impl AppServiceTransport {
     pub(super) fn new(endpoint: &Url) -> AppServiceResult<Self> {
-        #[cfg(feature = "ux-sim")]
-        if !crate::ports::loopback_sim::valid_origin(&endpoint.origin().ascii_serialization()) {
-            return Err(AppServiceError::TransportUnavailable);
-        }
         // 独立客户端不安装 Cookie 容器，也不从系统代理转发回环请求。
         let mut builder = reqwest::Client::builder()
             .no_proxy()
@@ -66,9 +62,3 @@ impl HttpTransport for AppServiceTransport {
 #[cfg(test)]
 #[path = "tests/transport.rs"]
 mod tests;
-
-#[cfg(all(test, feature = "ux-sim"))]
-#[test]
-fn 模拟校园拒绝外部应用服务() {
-    assert!(AppServiceTransport::new(&Url::parse("https://example.invalid").unwrap()).is_err());
-}

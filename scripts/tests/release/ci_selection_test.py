@@ -48,6 +48,7 @@ class SelectionTest(unittest.TestCase):
             'packages/ubaa_ui/lib/src/app/shell.dart': ['linux'],
             'crates/ubaa_runtime/src/lib.rs': ['linux'],
             'crates/ubaa_runtime/native/service.cc': ['linux'],
+            'crates/ubaa_runtime/src/vault/synthetic.rs': [],
             'crates/ubaa_core/src/state_tests.rs': [],
             'crates/ubaa_flutter_bridge/src/api/tests.rs': [],
             'apps/ubaa_flutter/windows/tests/test.cpp': [],
@@ -77,26 +78,24 @@ class SelectionTest(unittest.TestCase):
     def test_dev纯桌面Rust不触发Flutter或移动端构建(self):
         for path in ('crates/ubaa_cli/src/main.rs', 'crates/ubaa_cli/Cargo.toml', 'crates/ubaa_cli/src/command/mod.rs'):
             selected = changes.select([path])
-            self.assertTrue(selected['rust'] and selected['desktop_rust_only'])
+            self.assertTrue(selected['rust'])
             self.assertFalse(selected['flutter'] or selected['cargokit'] or selected['build_targets'])
             self.assertFalse(selected['codegen'])
-        for other in ('crates/ubaa_core/src/lib.rs', 'crates/ubaa_runtime/src/lib.rs',
-                      'packages/ubaa_ui/lib/src/app/shell.dart', 'Cargo.lock', 'scripts/check/fast.py'):
-            self.assertFalse(changes.select(['crates/ubaa_cli/src/main.rs', other])['desktop_rust_only'])
-        self.assertFalse(changes.select(None)['desktop_rust_only'])
-
-    def test_回环命令测试入口选择体验测试而不构建图形安装包(self):
-        for path in ('crates/ubaa_cli/examples/account_command_worker.rs', 'crates/ubaa_runtime/src/vault/synthetic.rs'):
-            with self.subTest(path=path):
-                selected = changes.select([path])
-                self.assertTrue(selected['rust'])
-                self.assertFalse(selected['desktop_rust_only'] or selected['codegen'] or selected['build_targets'])
 
     def test_共享校园工具选择Linux且不改变绑定(self):
         selected = changes.select(['crates/ubaa_tools/src/campus.rs'])
         self.assertTrue(selected['rust'])
-        self.assertFalse(selected['desktop_rust_only'] or selected['codegen'])
+        self.assertFalse(selected['codegen'])
         self.assertEqual(selected['build_targets'], ['linux'])
+
+    def test_全屏视觉不变量由宿主普通测试执行(self):
+        source = 'apps/ubaa_flutter/test/ux/all_screens_ux_invariants_test.dart'
+        selected = changes.select([source])
+        self.assertEqual(selected['flutter_packages'], ['ubaa_flutter'])
+        with patch.object(plan.subprocess, 'run') as run:
+            plan.run_flutter_tests(selected['flutter_packages'])
+        run.assert_called_once_with(['just', 'flutter', 'test', '--no-pub'],
+                                    cwd=ROOT / 'apps/ubaa_flutter', check=True)
 
     def test_dev单独修改AI源码选择Rust和Linux(self):
         selected = changes.select(['crates/ubaa_ai/src/lib.rs'])
@@ -241,7 +240,7 @@ class SelectionTest(unittest.TestCase):
             self.assertEqual(output.read_text(), 'codegen=true\n')
 
     def test_只允许明确不需要的生成作业跳过(self):
-        names = ['plan', 'scripts', 'rust', 'dependency-audit', 'flutter', 'ux-e2e', 'app-service-contracts', 'native']
+        names = ['plan', 'scripts', 'rust', 'dependency-audit', 'flutter', 'app-service-contracts', 'native']
         jobs = {name: {'result': 'success'} for name in names}
         self.assertTrue(plan.accepted(jobs, False))
         self.assertFalse(plan.accepted(jobs, True))

@@ -27,7 +27,7 @@ void _registerBootstrapTests() {
       },
       debugHello: () {
         events.add('hello');
-        return 'UBAA FRB 2.13.0 ready';
+        return 'UBAA FRB 2.13.0';
       },
       createCapabilities: (key) async {
         navigatorKey = key;
@@ -82,7 +82,7 @@ void _registerBootstrapTests() {
         },
         debugHello: () {
           events.add('hello');
-          return 'UBAA FRB 2.13.0 ready';
+          return 'UBAA FRB 2.13.0';
         },
         createCapabilities: (_) async {
           events.add('capabilities');
@@ -129,7 +129,7 @@ void main() {
       readThemeMode: () async => ThemeMode.system,
       ensureFlutterInitialized: () {},
       initializeSdk: () => gate.future,
-      debugHello: () => 'UBAA FRB 2.13.0 ready',
+      debugHello: () => 'UBAA FRB 2.13.0',
       createCapabilities: (_) async {
         capabilities++;
         return fixtureCapabilities();
@@ -158,7 +158,7 @@ void main() {
           },
           debugHello: () {
             if (phase == 'Bridge 自检') throw failure;
-            return 'UBAA FRB 2.13.0 ready';
+            return 'UBAA FRB 2.13.0';
           },
           createCapabilities: (_) async {
             if (phase == '平台能力初始化') throw failure;
@@ -188,7 +188,7 @@ void main() {
         readAccent: () async => UbaaAccent.blue,
         ensureFlutterInitialized: () {},
         initializeSdk: () async => sdkCalls++,
-        debugHello: () => 'UBAA FRB 2.13.0 ready',
+        debugHello: () => 'UBAA FRB 2.13.0',
         createCapabilities: (_) async {
           if (++capabilityCalls == 1) throw const SecureMaterialException();
           final base = fixtureCapabilities();
@@ -222,7 +222,7 @@ void main() {
         readAccent: () async => UbaaAccent.blue,
         ensureFlutterInitialized: () {},
         initializeSdk: () async {},
-        debugHello: () => 'UBAA FRB 2.13.0 ready',
+        debugHello: () => 'UBAA FRB 2.13.0',
         createCapabilities: (_) async =>
             throw const MaterialTransactionUnrecoverable(),
         runApplication: apps.add,

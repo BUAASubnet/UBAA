@@ -13,6 +13,3 @@ pub use runtime::{Delivery, Outcome, Request, Streams, run_with};
 mod tests;
 
 pub use app_service::run_desktop;
-#[cfg(feature = "ux-sim")]
-#[doc(hidden)]
-pub use app_service::run_with_session;

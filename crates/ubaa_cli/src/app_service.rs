@@ -106,19 +106,6 @@ pub(super) async fn after_output<F: Future<Output = Result<(), ()>>>(
 
 /// 使用同一总期限完成桌面命令和可选的安装级收尾。收尾不得改变已交付结果。
 pub async fn run_desktop(argv: Vec<OsString>, control: CommandControl, streams: Streams) -> i32 {
-    run_with_session(argv, control, streams, dispatch::desktop_session).await
-}
-
-// 回环测试只替换会话来源。客户端门控、统计、输出和进程截止规则共用正式入口。
-pub async fn run_with_session<F>(
-    argv: Vec<OsString>,
-    control: CommandControl,
-    streams: Streams,
-    session: impl FnOnce(Option<PathBuf>, CommandControl) -> F + Send + 'static,
-) -> i32
-where
-    F: Future<Output = Result<Session, ubaa_runtime::Error>> + Send,
-{
     let parsed = crate::runtime::parse(argv);
     let local = parsed
         .as_ref()
@@ -132,7 +119,7 @@ where
             execution.clone(),
             streams,
             move |request| async move {
-                let session = session(
+                let session = dispatch::desktop_session(
                     request.plan.requirements().config_dir,
                     request.control.clone(),
                 )

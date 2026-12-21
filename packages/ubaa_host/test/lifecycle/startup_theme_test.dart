@@ -21,7 +21,7 @@ Future<void> _bootstrap(
   ensureFlutterInitialized: () {},
   readThemeMode: read,
   initializeSdk: initialize ?? () async {},
-  debugHello: () => 'UBAA FRB 2.13.0 ready',
+  debugHello: () => 'UBAA FRB 2.13.0',
   createCapabilities: (_) async => fixtureCapabilities(),
   runApplication: launch,
 );
@@ -138,7 +138,7 @@ void main() {
         initializeSdk: () async {
           if (fail) throw StateError('合成初始化失败');
         },
-        debugHello: () => 'UBAA FRB 2.13.0 ready',
+        debugHello: () => 'UBAA FRB 2.13.0',
         createCapabilities: (_) async => fixtureCapabilities(),
         runApplication: apps.add,
       );

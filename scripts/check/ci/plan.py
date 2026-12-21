@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from changed_checks import BRIDGE_SRC, PACKAGES, generated_binding_input, git_paths, rust_test_input
 from repo import ROOT
 
-REQUIRED_JOBS = {'plan', 'scripts', 'rust', 'dependency-audit', 'flutter', 'ux-e2e', 'app-service-contracts', 'native'}
+REQUIRED_JOBS = {'plan', 'scripts', 'rust', 'dependency-audit', 'flutter', 'app-service-contracts', 'native'}
 CODEGEN_INPUTS = {
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/tools/versions.env',
     'crates/ubaa_flutter_bridge/Cargo.toml', BRIDGE_SRC + 'lib.rs', BRIDGE_SRC + 'api.rs',

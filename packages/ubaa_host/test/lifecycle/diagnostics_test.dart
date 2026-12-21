@@ -263,7 +263,7 @@ void main() {
       bootstrapUbaaHost(
         ensureFlutterInitialized: () {},
         initializeSdk: () async => throw oldFailure,
-        debugHello: () => 'UBAA FRB 2.13.0 ready',
+        debugHello: () => 'UBAA FRB 2.13.0',
         createCapabilities: (_) async => fixtureCapabilities(),
         runApplication: (app) => launched = app,
         preferenceValues: preferences,

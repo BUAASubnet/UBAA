@@ -188,6 +188,41 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('同名账号重新登录后旧代次不能读取或修改助手配置', (tester) async {
+    await initializeRustLibrary();
+    final root = await Directory.systemTemp.createTemp('ubaa-shared-profile-');
+    addTearDown(() => root.delete(recursive: true));
+    final accounts = await openAccounts(root);
+    await accounts.retain('synthetic-user', retainSession: true);
+    final snapshot = (await accounts.capture())!;
+    final profiles = AiProfileStore.fromSnapshot(accounts, snapshot);
+    await profiles.save(
+      const AiProfile(
+        consentConfirmed: true,
+        id: '',
+        name: '合成模型',
+        baseUrl: 'http://127.0.0.1:8080',
+        model: 'fixture',
+        apiKey: '',
+      ),
+    );
+    expect(await profiles.assistantEnabled(), isTrue);
+    await profiles.setAssistantEnabled(false);
+
+    final external = await openAccounts(root);
+    await external.retain('synthetic-user', retainSession: true);
+    final renewed = (await accounts.capture())!;
+    expect(renewed.state.account!.id, snapshot.state.account!.id);
+    expect(renewed.state.generation, greaterThan(snapshot.state.generation));
+    final conflict = throwsA(isA<LocalAccountConflict>());
+    await expectLater(profiles.load(), conflict);
+    await expectLater(profiles.setAssistantEnabled(true), conflict);
+    await expectLater(accounts.revokeIfCurrent(snapshot), conflict);
+    final current = AiProfileStore.fromSnapshot(accounts, renewed);
+    expect((await current.load()).single.model, 'fixture');
+    expect(await current.assistantEnabled(), isFalse);
+  });
+
   testWidgets('普通消费者关闭保留另一消费者的真实日程和缓存能力', (tester) async {
     await initializeRustLibrary();
     final root = await Directory.systemTemp.createTemp('ubaa-shared-close-');
@@ -222,14 +257,25 @@ void main() {
 
       await sessionA.dispose();
 
-      final item = await agendaB.create(_draft('合成关闭后事项'), _now);
-      expect((await agendaB.get(item.id))!.content.title, '合成关闭后事项');
       cacheClient = BridgeClient.openAccount(
         configDir: root.path,
         accountId: before.account!.id,
         expectedIdentity: before.account!.username,
         cacheKey: key,
       ).client;
+      final initial = await cacheClient.checkStorageWatermark();
+      final item = await agendaB.create(_draft('合成关闭后事项'), _now);
+      expect((await agendaB.get(item.id))!.content.title, '合成关闭后事项');
+      final created = await cacheClient.checkStorageWatermark();
+      expect(created.cacheMutationSeq, initial.cacheMutationSeq);
+      expect(
+        created.agendaChangeFingerprint,
+        isNot(initial.agendaChangeFingerprint),
+      );
+      await cacheClient.clearCache();
+      final cleared = await cacheClient.checkStorageWatermark();
+      expect(cleared.cacheMutationSeq, greaterThan(created.cacheMutationSeq));
+      expect(cleared.agendaChangeFingerprint, created.agendaChangeFingerprint);
       expect((await cacheClient.cacheUsage()).entryCount, BigInt.zero);
       expect((await accounts.read())!.generation, before.generation);
       expect((await accounts.read())!.canRestore, isTrue);

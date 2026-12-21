@@ -26,18 +26,6 @@ enum BuildConfiguration {
   profile,
 }
 
-/// 仅调试入口可以链接模拟校园，设备、Profile 和 Release 均拒绝。
-List<String> simulationFlags(
-    String? enabled, BuildConfiguration mode, String? platform) {
-  if (enabled == null) return const [];
-  if (enabled != '1' ||
-      mode != BuildConfiguration.debug ||
-      !const ['macosx', 'iphonesimulator'].contains(platform)) {
-    throw StateError('模拟校园仅支持 macOS 和 iOS 模拟器调试构建');
-  }
-  return const ['--features', 'ux-sim'];
-}
-
 extension on BuildConfiguration {
   bool get isDebug => this == BuildConfiguration.debug;
   String get rustName => switch (this) {
@@ -183,8 +171,6 @@ class RustBuilder {
         'cargo',
         zigbuild ? 'zigbuild' : 'rustc',
         ...extraArgs,
-        ...simulationFlags(Platform.environment['UBAA_SIM_BUILD'],
-            environment.configuration, target.darwinPlatform),
         '--manifest-path',
         manifestPath,
         '-p',

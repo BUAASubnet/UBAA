@@ -141,10 +141,6 @@ app-service-check:
 app-service-e2e:
     python3 scripts/tests/app_service/e2e.py
 
-# 为真实 FFI 跨进程和视觉测试分别构建回环 Bridge、合成材料命令。
-ux-e2e:
-    python3 scripts/tests/ux_e2e.py
-
 # 校验发布内容，并用合成内容构建网站、用假 CLI 验证发布边界。
 app-service-content-check:
     bash scripts/check/app_service/npm-install.sh .
@@ -300,9 +296,3 @@ integration-list:
 [env("CARGO_INCREMENTAL", "0")]
 integration-test *args:
     @python3 scripts/lib/recipe.py integration-test "$@"
-
-# 启动独立的模拟校园应用。默认使用本机模型替身，--model 才启用真实模型。
-[script]
-[positional-arguments]
-campus-sim platform *args:
-    python3 -B scripts/build/campus_sim.py "$@"

@@ -7,13 +7,6 @@ repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
 
-[features]
-ux-sim = ["ubaa-core/ux-sim"]
-
-[[example]]
-name = "account_command_worker"
-required-features = ["ux-sim"]
-
 [dependencies]
 async-trait.workspace = true
 chrono.workspace = true

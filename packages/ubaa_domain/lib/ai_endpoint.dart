@@ -56,15 +56,6 @@ Uri? _endpoint(String address) {
   }
   if (url.scheme == 'https') return url;
   if (url.scheme != 'http' || !_local(url.host)) return null;
-
-  // 模拟中继仍只接受调试入口指定的 IPv4 回环原点。
-  const simulation =
-      bool.fromEnvironment('UBAA_UX_SIM') &&
-      !bool.fromEnvironment('dart.vm.product') &&
-      !bool.fromEnvironment('dart.vm.profile');
-  if (simulation && address != 'http://127.0.0.1:${url.port}') {
-    return null;
-  }
   return url;
 }
 

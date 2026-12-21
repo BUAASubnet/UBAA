@@ -36,7 +36,6 @@ target 'Runner' do
                :output_files => ['$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/ubaa-cli'],
                :script => <<~'SCRIPT'
     set -eu
-    if [ "${UBAA_SIM_BUILD:-}" = 1 ]; then exit 0; fi
     export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
     mode=release
     if [ "$CONFIGURATION" = Debug ]; then mode=debug; fi

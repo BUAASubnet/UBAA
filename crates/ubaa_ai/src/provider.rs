@@ -194,16 +194,6 @@ fn endpoint(address: &str, protocol: ProtocolFamily) -> Result<(Url, bool), AiEr
 }
 
 fn network(address: &str, protocol: ProtocolFamily) -> Result<rig_reqwest::ReqwestClient, AiError> {
-    #[cfg(feature = "ux-sim")]
-    if !address
-        .strip_prefix("http://127.0.0.1:")
-        .is_some_and(|port| {
-            port.parse::<u16>()
-                .is_ok_and(|n| n != 0 && n.to_string() == port)
-        })
-    {
-        return Err(AiError::Configuration);
-    }
     let (_, local) = endpoint(address, protocol)?;
     let client = reqwest::Client::builder();
     let client = if local { client.no_proxy() } else { client };

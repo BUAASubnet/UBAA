@@ -155,13 +155,7 @@ impl BridgeDesktopAccounts {
         ))]
         return super::cache::local_task(move || {
             let store = match synthetic_root {
-                #[cfg(feature = "ux-sim")]
-                Some(root) => ubaa_runtime::DesktopAccounts::synthetic(root.into()),
-                #[cfg(not(feature = "ux-sim"))]
                 None => ubaa_runtime::DesktopAccounts::desktop(),
-                #[cfg(feature = "ux-sim")]
-                None => Err(ubaa_runtime::Error::Conflict),
-                #[cfg(not(feature = "ux-sim"))]
                 Some(_) => Err(ubaa_runtime::Error::Conflict),
             };
             store

@@ -13,15 +13,11 @@ use zeroize::Zeroizing;
 
 use crate::auth::ibuaa::IbuaaCoordinator;
 use crate::auth::tree::AuthTree;
-#[cfg(any(not(feature = "ux-sim"), feature = "test-contract"))]
-use crate::connection::SystemGatewayProbe;
-use crate::connection::{CachingGatewayProbe, GatewayProbe, NetworkState};
+use crate::connection::{CachingGatewayProbe, GatewayProbe, NetworkState, SystemGatewayProbe};
 use crate::domain::{ConnectionMode, RoutePolicy};
 use crate::error::{InitializationFailure, Result};
 use crate::events::{CoreEventBus, CoreEventReceiver};
-use crate::ports::HttpTransport;
-#[cfg(any(not(feature = "ux-sim"), feature = "test-contract", test))]
-use crate::ports::ReqwestTransport;
+use crate::ports::{HttpTransport, ReqwestTransport};
 use crate::repository::Repository;
 use crate::routing::RoutingEngine;
 use crate::runtime::ClientRuntime;
@@ -278,54 +274,19 @@ impl UbaaClient {
         diagnostics: super::RawDiagnostics,
         route_pin: Option<ConnectionMode>,
     ) -> Result<Self> {
-        #[cfg(feature = "ux-sim")]
-        {
-            let sim = crate::ports::loopback_sim::config_for(config_dir).ok_or_else(|| {
-                crate::error::UbaaError::invalid_input("缺少有效的模拟校园回环地址")
-                    .with_initialization_failure(InitializationFailure::Configuration)
-            })?;
-            let direct =
-                crate::ports::loopback_sim::LoopbackSimTransport::new(&sim.base_url, "direct")?;
-            let webvpn =
-                crate::ports::loopback_sim::LoopbackSimTransport::new(&sim.base_url, "webvpn")?;
-            let ibuaa: Arc<dyn HttpTransport> = Arc::new(
-                crate::ports::loopback_sim::LoopbackSimTransport::new(&sim.base_url, "ibuaa")?,
-            );
-            let probe = CachingGatewayProbe::new(
-                Box::new(crate::ports::loopback_sim::SimGatewayProbe::new(
-                    sim.config_dir,
-                )) as Box<dyn GatewayProbe>,
-                std::time::Duration::ZERO,
-            );
-            Self::build_with_all_transports(
-                direct,
-                webvpn,
-                ibuaa,
-                FileSessionStore::new(config_dir).map_err(|error| {
-                    error.with_initialization_failure(InitializationFailure::Session)
-                })?,
-                probe,
-                (diagnostics, route_pin, Some(config_dir.to_path_buf())),
-            )
-            .map_err(|error| error.with_initialization_failure(InitializationFailure::Session))
-        }
-        #[cfg(not(feature = "ux-sim"))]
-        {
-            let probe = CachingGatewayProbe::with_default_ttl(
-                Box::new(SystemGatewayProbe) as Box<dyn GatewayProbe>
-            );
-            let client = Self::build_with_probe(
-                ReqwestTransport::new(),
-                ReqwestTransport::new(),
-                FileSessionStore::new(config_dir).map_err(|error| {
-                    error.with_initialization_failure(InitializationFailure::Session)
-                })?,
-                probe,
-                (diagnostics, route_pin, Some(config_dir.to_path_buf())),
-            )
-            .map_err(|error| error.with_initialization_failure(InitializationFailure::Session))?;
-            Ok(client)
-        }
+        let probe = CachingGatewayProbe::with_default_ttl(
+            Box::new(SystemGatewayProbe) as Box<dyn GatewayProbe>
+        );
+        Self::build_with_probe(
+            ReqwestTransport::new(),
+            ReqwestTransport::new(),
+            FileSessionStore::new(config_dir).map_err(|error| {
+                error.with_initialization_failure(InitializationFailure::Session)
+            })?,
+            probe,
+            (diagnostics, route_pin, Some(config_dir.to_path_buf())),
+        )
+        .map_err(|error| error.with_initialization_failure(InitializationFailure::Session))
     }
 
     /// 使用可注入传输和文件会话存储构造客户端，默认采用 `Auto` 策略和系统网关探测。
@@ -409,36 +370,9 @@ impl UbaaClient {
         )
     }
 
-    #[cfg(any(not(feature = "ux-sim"), feature = "test-contract", test))]
     pub(crate) fn build_with_probe<TDirect, TWebVpn>(
         direct_transport: TDirect,
         webvpn_transport: TWebVpn,
-        store: FileSessionStore,
-        probe: CachingGatewayProbe<Box<dyn GatewayProbe>>,
-        extras: (
-            super::RawDiagnostics,
-            Option<ConnectionMode>,
-            Option<PathBuf>,
-        ),
-    ) -> Result<Self>
-    where
-        TDirect: HttpTransport + 'static,
-        TWebVpn: HttpTransport + 'static,
-    {
-        Self::build_with_all_transports(
-            direct_transport,
-            webvpn_transport,
-            Arc::new(ReqwestTransport::new()),
-            store,
-            probe,
-            extras,
-        )
-    }
-
-    fn build_with_all_transports<TDirect, TWebVpn>(
-        direct_transport: TDirect,
-        webvpn_transport: TWebVpn,
-        ibuaa_http: Arc<dyn HttpTransport>,
         store: FileSessionStore,
         probe: CachingGatewayProbe<Box<dyn GatewayProbe>>,
         extras: (
@@ -473,7 +407,7 @@ impl UbaaClient {
         let transport_hub = Arc::new(TransportHub::from_transports(
             direct_http,
             webvpn_http,
-            ibuaa_http,
+            Arc::new(ReqwestTransport::new()),
         ));
         let ibuaa = Arc::new(match config_dir.as_deref() {
             Some(dir) => IbuaaCoordinator::new(Arc::clone(transport_hub.ibuaa_http()), dir),

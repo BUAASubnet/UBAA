@@ -109,7 +109,7 @@ v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当�
 
 宿主在打开模型服务或保存标题前在本机比对本账号已保存的 API 密钥；Rust 出站守卫仅阻止当前服务的 `api_key` 泄漏进请求正文或模型列表（返回 `BridgeAiFailure.sensitiveInput`），不对用户输入和外部正文做启发式内容审查。
 
-外部服务要求 HTTPS 和非空密钥。仅 `localhost` 和 `127.0.0.1` 允许 HTTP 或免密钥。启用 `ux-sim` 的模拟库只连接指定端口的 `127.0.0.1` 模拟服务。
+外部服务要求 HTTPS 和非空密钥。仅 `localhost` 和 `127.0.0.1` 允许 HTTP 或免密钥。
 
 模型服务与学校会话使用独立客户端。普通对话错误只返回稳定的 `BridgeAiFailure` 分类。宿主不向日志、统计或界面传递原始服务错误、密钥和认证头。
 

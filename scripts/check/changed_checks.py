@@ -325,7 +325,8 @@ def script_input(path):
 
 def rust_test_input(path):
     filename = Path(path).name
-    return 'tests' in Path(path).parts or filename == 'tests.rs' or filename.endswith('_tests.rs')
+    return ('tests' in Path(path).parts or filename == 'tests.rs' or filename.endswith('_tests.rs')
+            or path == 'crates/ubaa_runtime/src/vault/synthetic.rs')
 
 
 def generated_binding_input(path):
@@ -350,14 +351,6 @@ def feature_protocol_input(path):
     return (path.startswith(CORE + 'features/') and not rust_test_input(path)
             and (Path(path).name in {'auth.rs', 'write.rs', 'upload.rs'}
                  or path == CORE + 'features/cgyy/hangzhou_write.rs'))
-
-
-def ux_fixture_paths(root):
-    # 真 FFI 场景用 readFixtureText 直接引用夹具路径。
-    ux = root / PACKAGES['ubaa_flutter'] / 'test_ux'
-    literal = re.compile(r'''\breadFixtureText\(\s*['\"]([^'\"]+)['\"]''')
-    return {f'fixtures/{fixture}' for source in ux.rglob('*.dart')
-            for fixture in literal.findall(source.read_text(encoding='utf-8'))}
 
 
 def platform_security_input(path):
@@ -430,9 +423,6 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
     maintenance = any(maintenance_input(path) for path in active_paths)
     full = mode == 'full'
     codegen = False
-    fixture_paths = {path for path in active_paths if path.startswith('fixtures/')}
-    ux_e2e = bool(rust_workspace.UX_COMMAND_INPUTS.intersection(paths) or 'scripts/tests/ux_e2e.py' in paths
-                  or (fixture_paths and fixture_paths & ux_fixture_paths(root)))
     protocol = any(feature_protocol_input(path) or path.startswith(PROTOCOL) for path in active_paths)
     host_platform = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, 'linux')
     notes = set()
@@ -462,12 +452,8 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
             production.add('ubaa_bindings')
         elif owner:
             relative = path[len(PACKAGES[owner]) + 1:]
-            if relative.startswith(('test/', 'integration_test/', 'test_ux/')):
+            if relative.startswith(('test/', 'integration_test/')):
                 selected.add(owner)
-                if relative.startswith('test_ux/') or relative in {
-                    'test/ux/all_screens_ux_invariants_test.dart', 'test/ux/ux_invariants.dart',
-                }:
-                    ux_e2e = True
                 if relative.startswith('integration_test/'):
                     native_checks.add(('ci', host_platform))
                     risk_paths.add(path)
@@ -536,7 +522,6 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
             'app_service_content': checks['app_service_content'] or full,
             'packages': [name for name in PACKAGES if name in selected],
             'extra': ([CODEGEN] if codegen or full else [])
-                     + ([['just', 'ux-e2e']] if ux_e2e or full else [])
                      + ([['npm', 'run', 'docs:build']] if site else []),
             'notes': sorted(notes)}
 

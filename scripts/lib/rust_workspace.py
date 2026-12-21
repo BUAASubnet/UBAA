@@ -7,11 +7,6 @@ import subprocess
 SHARED_RUNTIME = ('crates/ubaa_runtime/',)
 DESKTOP_CRATES = ('crates/ubaa_cli/',)
 DESKTOP_MANIFESTS = {prefix + 'Cargo.toml' for prefix in DESKTOP_CRATES}
-# 这两个测试入口直接参与跨进程 UX 验证，独立桌面程序的构建仍只需要 Rust。
-UX_COMMAND_INPUTS = {
-    'crates/ubaa_cli/examples/account_command_worker.rs',
-    'crates/ubaa_runtime/src/vault/synthetic.rs',
-}
 VAULT_NATIVE = 'crates/ubaa_runtime/native/'
 
 

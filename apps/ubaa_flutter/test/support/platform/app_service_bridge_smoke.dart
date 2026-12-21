@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -13,16 +12,6 @@ Future<void> _version() async {
   expect(result.exitCode, 0);
   expect(result.stdout, startsWith('ubaa-cli '));
   expect(result.stderr, isEmpty);
-}
-
-Future<void> _verifyGate(String directory) async {
-  final worker = Platform.environment['UBAA_UX_COMMAND_WORKER']!;
-  final result = await Process.run(worker, [directory, 'auth', 'status']);
-  expect(result.exitCode, 8);
-  final output = jsonDecode(result.stdout as String) as Map;
-  expect(output['ok'], isFalse);
-  expect(output['error']['code'], 'update_required');
-  expect(output['error']['retryable'], isFalse);
 }
 
 void main() {
@@ -126,8 +115,6 @@ void main() {
       expect(commandState.update?.status, BridgeAppUpdateStatus.updateRequired);
       expect(commandState.update?.gateActive, isTrue);
       expect(commandState.announcements.single.id, notice.id);
-      // 只有材料与学校传输使用合成装配，门控由命令本身从共享目录绑定。
-      await _verifyGate(directory);
       final afterRead = await gui.markAnnouncementRead(id: notice.id);
       expect(afterRead.announcements, isEmpty);
       expect((await command.state()).announcements, isEmpty);

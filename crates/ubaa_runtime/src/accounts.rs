@@ -86,14 +86,6 @@ impl DesktopAccounts {
         Ok(Self::new(root, vault.into()))
     }
 
-    /// # Errors
-    /// 回环测试只接受独立的绝对目录，不打开系统材料。
-    #[cfg(feature = "ux-sim")]
-    pub fn synthetic(root: PathBuf) -> Result<Self> {
-        let vault = Vault::synthetic(&root, &root)?;
-        Ok(Self::new(root, vault.into()))
-    }
-
     #[must_use]
     pub fn config_directory(&self) -> &std::path::Path {
         &self.root

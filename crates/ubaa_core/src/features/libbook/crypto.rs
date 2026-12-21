@@ -45,7 +45,7 @@ pub(super) fn encrypt_reserve_request(request: &LibBookReserveRequest) -> Result
     Ok(STANDARD.encode(encrypted))
 }
 
-pub(super) fn reserve_plaintext(request: &LibBookReserveRequest) -> Result<Vec<u8>> {
+fn reserve_plaintext(request: &LibBookReserveRequest) -> Result<Vec<u8>> {
     serde_json::to_vec(&EncryptedReserveBody {
         seat_id: &request.seat_id,
         segment: &request.segment,
@@ -61,22 +61,4 @@ pub(super) fn reserve_plaintext(request: &LibBookReserveRequest) -> Result<Vec<u
             "图书馆预约参数无效",
         )
     })
-}
-
-#[cfg(all(test, feature = "ux-sim"))]
-#[test]
-fn 模拟图书馆使用本次预约的加密前参数() {
-    let request = LibBookReserveRequest {
-        seat_id: "101".into(),
-        segment: "seg-1".into(),
-        day: "2026-05-08".into(),
-        ..Default::default()
-    };
-    let bytes = reserve_plaintext(&request).unwrap();
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
-        serde_json::json!({
-            "seat_id":"101", "segment":"seg-1", "day":"2026-05-08", "start_time":"", "end_time":""
-        })
-    );
 }

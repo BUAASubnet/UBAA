@@ -33,7 +33,7 @@ part 'callbacks.dart';
 part 'lifecycle.dart';
 part 'startup.dart';
 
-const _expectedBridgeHello = 'UBAA FRB 2.13.0 ready';
+const _expectedBridgeHello = 'UBAA FRB 2.13.0';
 
 /// 按固定顺序初始化平台边界并启动共享宿主。
 Future<void> bootstrapUbaaHost({
