@@ -384,7 +384,7 @@ async fn auto下bhpan_scope不触发网关探测并仍校验策略与确认路�
 
 #[tokio::test]
 async fn reset_network_routing_preserves_account_name_on_authenticated_route() {
-    let (root, _store, client) = fixture();
+    let (root, store, client) = fixture();
     client
         .runtime_for(ConnectionMode::Direct)
         .remember_account_name(Some("24000001"));
@@ -401,5 +401,7 @@ async fn reset_network_routing_preserves_account_name_on_authenticated_route() {
         client.state_for(ConnectionMode::WebVpn).account_name(),
         None
     );
+    drop(client);
+    drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }
