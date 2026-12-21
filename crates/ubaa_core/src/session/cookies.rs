@@ -112,7 +112,7 @@ impl StoredCookie {
     }
 
     /// 构造确定性测试使用的 Cookie fixture。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn fixture(name: impl Into<String>, value: impl Into<String>) -> Self {
         Self {
             name: name.into(),

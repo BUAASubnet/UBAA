@@ -8,14 +8,14 @@ use std::sync::{
 };
 use std::time::Duration;
 use tokio::sync::Notify;
+use ubaa_core::facade::testing::{
+    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot,
+};
 use ubaa_core::facade::{
     AgendaContent, AgendaItem, AgendaKind, AgendaStore, AgendaTime, CacheInvalidation, CacheKey,
     CacheLimits, CachePayload, CacheQuery, CacheScope, ConnectionMode, NetworkState,
     OfflineRepository, TodayClass, UbaaClient, UserProfile,
-};
-use ubaa_test_support::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot,
 };
 
 fn fixture() -> ubaa_test_support::TestTempDir {

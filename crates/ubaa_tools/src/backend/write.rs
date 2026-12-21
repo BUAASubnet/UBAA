@@ -76,6 +76,7 @@ impl CampusBackend {
         generation: u64,
         command: CampusWrite,
     ) -> ReadResult<PreparedWrite> {
+        #[allow(clippy::infallible_destructuring_match)]
         let source = match &self.0 {
             BackendInner::Live(source) => source,
             #[cfg(any(test, feature = "test-support"))]
@@ -107,6 +108,7 @@ impl CampusBackend {
         generation: u64,
         prepared: PreparedWrite,
     ) -> CampusOutcome {
+        #[allow(clippy::infallible_destructuring_match)]
         let source = match &self.0 {
             BackendInner::Live(source) => source,
             #[cfg(any(test, feature = "test-support"))]

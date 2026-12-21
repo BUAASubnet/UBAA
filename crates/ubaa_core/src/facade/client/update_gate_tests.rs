@@ -1,4 +1,5 @@
 use super::*;
+use crate::facade::testing::{FnTransport, TestProbe};
 use crate::{
     domain::{ConnectionMode, DualLoginInput, SecretValue},
     error::{ErrorCode, Result},
@@ -45,11 +46,8 @@ impl HttpTransport for School {
     }
 }
 
-struct Bootstrap;
-
-#[async_trait::async_trait]
-impl HttpTransport for Bootstrap {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+fn bootstrap() -> impl HttpTransport {
+    FnTransport(|request: HttpRequest| {
         let body = serde_json::json!({
             "schema": crate::app_service::APP_SERVICE_SCHEMA_VERSION,
             "update": {
@@ -66,18 +64,11 @@ impl HttpTransport for Bootstrap {
             request.url,
             body.to_string().into_bytes(),
         ))
-    }
+    })
 }
 
-struct Probe;
-impl crate::connection::GatewayProbe for Probe {
-    fn probe(&self, _: Duration) -> crate::connection::NetworkState {
-        panic!("门控已生效，不应探测学校网络");
-    }
-}
-
-fn directory() -> crate::test_tmp::TestTempDir {
-    crate::test_tmp::test_temp_dir("ubaa_core_app_service_gate").unwrap()
+fn directory() -> ubaa_test_support::TestTempDir {
+    ubaa_test_support::test_temp_dir("ubaa_core_app_service_gate").unwrap()
 }
 
 fn service_config() -> AppServiceConfig {
@@ -100,14 +91,16 @@ async fn 门控拒绝学校发送与路由探测并保留本机缓存日程和�
             school.clone(),
             FileSessionStore::new(&root).unwrap(),
             None,
-            Probe,
+            TestProbe::Never,
         )
         .unwrap();
         let config = service_config();
         let gui = open_installation(&root, config.clone(), Surface::Gui, 1).unwrap();
         let command = open_installation(&root, config, Surface::Command, 1).unwrap();
         gui.agree(1).unwrap();
-        gui.refresh_bootstrap_with(&Bootstrap, true).await.unwrap();
+        gui.refresh_bootstrap_with(&bootstrap(), true)
+            .await
+            .unwrap();
         client.bind_app_service(Arc::new(command));
 
         let expected = |error: crate::error::UbaaError| {
@@ -159,12 +152,14 @@ async fn 门控读锁超时放行学校请求且不删除已保存门控() {
             school.clone(),
             FileSessionStore::new(&root).unwrap(),
             None,
-            Probe,
+            TestProbe::Never,
         )
         .unwrap();
         let gui = open_installation(&root, service_config(), Surface::Gui, 1).unwrap();
         gui.agree(1).unwrap();
-        gui.refresh_bootstrap_with(&Bootstrap, true).await.unwrap();
+        gui.refresh_bootstrap_with(&bootstrap(), true)
+            .await
+            .unwrap();
         let command = open_installation(&root, service_config(), Surface::Command, 1).unwrap();
         client.bind_app_service(Arc::new(command));
         let lock = rusqlite::Connection::open(root.join("app_service.sqlite3")).unwrap();
@@ -229,7 +224,9 @@ async fn 独立进程短暂持锁时打开安装服务仍保留命令门控() {
     {
         let gui = open_installation(&root, service_config(), Surface::Gui, 1).unwrap();
         gui.agree(1).unwrap();
-        gui.refresh_bootstrap_with(&Bootstrap, true).await.unwrap();
+        gui.refresh_bootstrap_with(&bootstrap(), true)
+            .await
+            .unwrap();
         let (_, module) = module_path!().split_once("::").unwrap();
         let mut holder = Command::new(std::env::current_exe().unwrap())
             .args([

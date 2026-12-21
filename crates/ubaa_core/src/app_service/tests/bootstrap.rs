@@ -10,11 +10,11 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 
-struct TestDirectory(crate::test_tmp::TestTempDir);
+struct TestDirectory(ubaa_test_support::TestTempDir);
 
 impl TestDirectory {
     fn new() -> Self {
-        Self(crate::test_tmp::test_temp_dir("ubaa_core_app_service_bootstrap").unwrap())
+        Self(ubaa_test_support::test_temp_dir("ubaa_core_app_service_bootstrap").unwrap())
     }
 
     fn open(

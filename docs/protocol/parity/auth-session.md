@@ -239,9 +239,11 @@ Ygdk 回调的根路径 query 与 fragment query 分别处理：存在根路径 
 - wrapper 前缀重复斜杠丢弃业务路径；根路径 query code 被无关 fragment 误拒绝。
 - Signin/LibBook 写后非法网关 final 加成功 JSON 返回 success；修复后 OutcomeUnknown，写只发送一次。
 
-最终聚焦命令 `cargo test --locked --offline -p ubaa-core --features test-contract --lib --test connection --test bykc --test signin --test libbook --test ygdk`：Core lib 394 通过、1 项按已有标记忽略；connection 9、BYKC 21、Signin 10、LibBook 26、Ygdk 5 全通过。BYKC 双路线测试检查实际请求 host、final/Location token 提取及不额外请求 callback。Ygdk 双路线测试检查未知主机请求前拒绝、WebVPN root-relative wrapper、code 单次解码后重新编码与路线固定。BYKC full_detail 夹具原先人为在 `/sscv/cas/login` 拼 token，已改成冻结证实的 `/cas-login`，未放宽生产回调规则。
+复测命令：`cargo test --locked --offline -p ubaa-core --features test-support --lib --test routing_and_facade --test write_authority`。
 
-最终 `cargo clippy --locked --offline -p ubaa-core --all-targets --features test-contract -- -D warnings` 与 `git diff --check` 通过。补充的写后无法解析/原生网关分支测试已聚焦复跑通过。
+当时的聚焦结果：Core lib 394 通过、1 项按已有标记忽略；connection 9、BYKC 21、Signin 10、LibBook 26、Ygdk 5 全通过。BYKC 双路线测试检查实际请求 host、final/Location token 提取及不额外请求 callback。Ygdk 双路线测试检查未知主机请求前拒绝、WebVPN root-relative wrapper、code 单次解码后重新编码与路线固定。BYKC full_detail 夹具原先人为在 `/sscv/cas/login` 拼 token，已改成冻结证实的 `/cas-login`，未放宽生产回调规则。
+
+最终 `cargo clippy --locked --offline -p ubaa-core --all-targets --features test-support -- -D warnings` 与 `git diff --check` 通过。补充的写后无法解析/原生网关分支测试已聚焦复跑通过。
 
 本轮只运行本地确定性协议测试。真实账号、学校网络与 Direct/WebVPN 完整实时链均未运行。仓库完整门禁由主任务统一执行，其结果独立记录。
 
@@ -409,7 +411,7 @@ P2 中“站点”和“锁码”的九列可以复用既有请求链；本专�
 
 | 编号 | 初始测试位置 | 行为与应观察的 RED |
 |---|---|---|
-| A-RED-01 | 新 `crates/ubaa_core/tests/interactive_auth.rs` | 同一合成 image 页：旧 prepare仍 upstream_changed且仅一次登录页 GET；新入口应返回当前路线 challenge+帧。当前没有新能力或只返回旧错误，正向失败 |
+| A-RED-01 | 新 `crates/ubaa_core/tests/interactive_auth/mod.rs` | 同一合成 image 页：旧 prepare仍 upstream_changed且仅一次登录页 GET；新入口应返回当前路线 challenge+帧。当前没有新能力或只返回旧错误，正向失败 |
 | A-RED-02 | 新 auth parser 单元测试 | 精确支持旧 config 形状；空 id/execution、未知 type、额外 MFA/OTP/select、混合未知交互一律拒绝且零取图/POST。防止把“支持 CAPTCHA”改成允许全部交互 |
 | A-RED-03 | Core Mock | Direct/WebVPN 分别验证精确 `/captcha?captchaId=...`、当前 jar、实际路线与最终端点；同一图像 handle 不能在另一 runtime使用。200 HTML、假 JPEG与超限字节均安全失败 |
 | A-RED-04 | Core Mock | 在 GET `/login` 后提交精确八字段，captcha/captchaResponse相等；不带 captchaId/clientId/旧隐藏额外字段。计数证明每个答案最多一个 POST，非验证码路线不收到答案 |

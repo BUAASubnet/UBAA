@@ -1,7 +1,5 @@
 use super::*;
 
-use crate::test_tmp;
-
 struct RefreshingHangzhou {
     transport: HzTransport,
     cas_calls: Arc<std::sync::atomic::AtomicUsize>,
@@ -36,15 +34,10 @@ impl HttpTransport for RefreshingHangzhou {
 async fn 杭州主站未签发票据时两个读取入口均经_l1_重放() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use ubaa_core::facade::UbaaClient;
-    use ubaa_core::facade::testing::{DualSessionSnapshot, GatewayProbe, RouteSessionSnapshot};
-    struct Campus;
-    impl GatewayProbe for Campus {
-        fn probe(&self, _: std::time::Duration) -> ubaa_core::facade::NetworkState {
-            ubaa_core::facade::NetworkState::Campus
-        }
-    }
+    use ubaa_core::facade::testing::TestProbe;
+    use ubaa_core::facade::testing::{DualSessionSnapshot, RouteSessionSnapshot};
     for orders in [false, true] {
-        let root = test_tmp::test_temp_dir("ubaa_hangzhou_l1").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_hangzhou_l1").unwrap();
         let store = FileSessionStore::new(&root).unwrap();
         let now = chrono::Utc::now().timestamp();
         store
@@ -67,7 +60,7 @@ async fn 杭州主站未签发票据时两个读取入口均经_l1_重放() {
             HzTransport::new(Arc::new(Mutex::new(Vec::new())), false),
             store,
             None,
-            Campus,
+            TestProbe::Fixed(ubaa_core::facade::NetworkState::Campus),
         )
         .unwrap();
 

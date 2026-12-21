@@ -104,7 +104,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         store,
         Some(ubaa_core::facade::ConnectionMode::Direct),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let cache = OfflineCache::open(
@@ -154,7 +154,7 @@ async fn 普通读取部分站点和未观测空订单保留原完整缓存() {
 
 #[tokio::test]
 async fn 订单失效清除所有分页并保留其他订单详情() {
-    let root = crate::test_tmp::test_temp_dir("cgyy-orders-invalidate").unwrap();
+    let root = ubaa_test_support::test_temp_dir("cgyy-orders-invalidate").unwrap();
     let (client, cache, _) = setup(&root);
     client.bind_offline_cache(&cache).unwrap();
     for page in [0, 1] {

@@ -63,14 +63,14 @@ impl DualSessionSnapshot {
 
     /// Direct 路线槽位。
     #[must_use]
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn direct(&self) -> Option<&RouteSessionSnapshot> {
         self.sessions.direct.as_ref()
     }
 
     /// `WebVPN` 路线槽位。
     #[must_use]
-    #[cfg(feature = "test-contract")]
+    #[cfg(feature = "test-support")]
     pub fn webvpn(&self) -> Option<&RouteSessionSnapshot> {
         self.sessions.webvpn.as_ref()
     }

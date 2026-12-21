@@ -64,8 +64,9 @@ test:
 [env("CARGO_INCREMENTAL", "0")]
 core-test-contract:
     cargo check --locked -p ubaa-core --no-default-features --all-targets
+    cargo test --locked -p ubaa-core --no-default-features --lib 未启用识别时首张图片直接交给用户
     cargo test --locked -p ubaa-core --no-default-features --doc
-    cargo test --locked -p ubaa-core --features test-contract --all-targets
+    cargo test --locked -p ubaa-core --features test-support --all-targets
     bash ./scripts/tests/facade-test-contract.sh
 
 # 默认按改动选择提交检查；mode=full 显式执行完整验收。
@@ -119,7 +120,7 @@ _rust-shell-contracts: _script-contracts _script-specialized core-test-contract
     cargo fmt --all -- --check
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
     cargo test --locked --workspace --exclude ubaa-core
-    # 生产宿主各自按默认 feature 链接；--workspace 会被测试辅助 crate 统一打开 test-contract。
+    # 生产宿主按默认 feature 链接，避免合并测试依赖启用的 test-support。
     cargo build --locked -p ubaa-core-live
     cargo build --locked -p ubaa_flutter_bridge
     cargo doc --locked --workspace --no-deps

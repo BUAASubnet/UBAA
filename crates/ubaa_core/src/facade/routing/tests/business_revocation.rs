@@ -1,12 +1,12 @@
 use super::*;
 use crate::connection::SystemGatewayProbe;
 use crate::domain::RoutePolicy;
+use crate::facade::testing::PanicTransport;
 use crate::internal::route_state::StudentKind;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::session::FileSessionStore;
 
-use self::http::{ExpectedRequest, MockTransport};
-use crate::facade::testing::{HttpMethod, to_webvpn_url};
+use crate::facade::testing::{ExpectedRequest, HttpMethod, MockTransport, to_webvpn_url};
 use crate::features::classroom::{CLASSROOM_SYNC_URL, CLASSROOM_URL};
 use crate::session::{DualSessionSnapshot, RouteSessionSnapshot};
 
@@ -16,26 +16,21 @@ const CLASSROOM_FIXTURE: &str = include_str!(concat!(
     "/../../fixtures/readonly/classroom.json"
 ));
 
-#[derive(Clone, Copy)]
-struct NoRequests;
-
-#[async_trait::async_trait]
-impl HttpTransport for NoRequests {
-    async fn execute(&self, _: HttpRequest) -> Result<HttpResponse> {
-        panic!("不应发出请求");
-    }
-}
-
 fn setup(
     _name: &str,
     config: Option<ConnectionMode>,
-) -> (crate::test_tmp::TestTempDir, UbaaClient) {
+) -> (ubaa_test_support::TestTempDir, UbaaClient) {
     let path =
-        crate::test_tmp::test_temp_dir("ubaa_core_facade_routing_business_revocation").unwrap();
+        ubaa_test_support::test_temp_dir("ubaa_core_facade_routing_business_revocation").unwrap();
     let store = FileSessionStore::new(&path).unwrap();
-    let client =
-        UbaaClient::with_routing(NoRequests, NoRequests, store, config, SystemGatewayProbe)
-            .unwrap();
+    let client = UbaaClient::with_routing(
+        PanicTransport,
+        PanicTransport,
+        store,
+        config,
+        SystemGatewayProbe,
+    )
+    .unwrap();
     (path, client)
 }
 
@@ -104,15 +99,6 @@ fn prepare_identity_read(client: &UbaaClient) {
         .remember_account_name(Some("fixture-user"));
 }
 
-mod http {
-    use crate as ubaa_core;
-
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../ubaa_test_support/src/http.rs"
-    ));
-}
-
 fn classroom_requests(route: ConnectionMode, status: u16) -> [ExpectedRequest; 2] {
     let routed = |url: &str| match route {
         ConnectionMode::Direct => url.to_owned(),
@@ -137,8 +123,8 @@ fn classroom_requests(route: ConnectionMode, status: u16) -> [ExpectedRequest; 2
 fn dual_client(
     direct: impl HttpTransport + 'static,
     webvpn: MockTransport,
-) -> (crate::test_tmp::TestTempDir, FileSessionStore, UbaaClient) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_business_auth").unwrap();
+) -> (ubaa_test_support::TestTempDir, FileSessionStore, UbaaClient) {
+    let root = ubaa_test_support::test_temp_dir("ubaa_business_auth").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     let now = chrono::Utc::now().timestamp();
     let slot = RouteSessionSnapshot {
@@ -387,7 +373,7 @@ async fn 业务子系统认证失效保留主会话() {
         assert_eq!(store.load_dual_versioned().unwrap(), before);
         release.notify_one();
     };
-    let (read, ()) = tokio::time::timeout(crate::test_timeout::TEST_HANG_TIMEOUT, async {
+    let (read, ()) = tokio::time::timeout(crate::facade::testing::TEST_HANG_TIMEOUT, async {
         tokio::join!(
             Box::pin(reader.classroom_search(1, DAY)),
             Box::pin(concurrent)

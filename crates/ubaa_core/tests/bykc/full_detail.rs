@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::{Value, json};
-use ubaa_core::facade::testing::{GatewayProbe, HttpMethod};
-use ubaa_core::facade::{NetworkState, UbaaClient};
+use ubaa_core::facade::UbaaClient;
+use ubaa_core::facade::testing::{HttpMethod, TestProbe};
 
 #[derive(Clone)]
 struct DetailTransport {
@@ -44,13 +44,6 @@ impl HttpTransport for DetailTransport {
             request.url,
             json!({"status":"0","data":data}).to_string().into_bytes(),
         ))
-    }
-}
-
-struct NoProbe;
-impl GatewayProbe for NoProbe {
-    fn probe(&self, _timeout: std::time::Duration) -> NetworkState {
-        panic!("固定路线不得额外探测")
     }
 }
 
@@ -119,7 +112,7 @@ fn make(
             "auto" => None,
             _ => unreachable!(),
         },
-        NoProbe,
+        TestProbe::Never,
     )
     .unwrap();
     Harness {

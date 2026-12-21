@@ -62,7 +62,7 @@ impl FileSessionStore {
 
     /// 返回用于诊断和测试的准确会话路径。
     #[must_use]
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -72,7 +72,7 @@ impl FileSessionStore {
     /// # Errors
     ///
     /// 会话文件、修订锁或序列化数据不可安全读取时返回错误。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn load_dual(&self) -> Result<Option<DualSessionSnapshot>> {
         self.load_dual_versioned().map(|current| current.snapshot)
     }
@@ -109,7 +109,7 @@ impl FileSessionStore {
     /// # Errors
     ///
     /// 无法读取、编码或原子替换会话文件时返回错误。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn save_dual(&self, snapshot: &DualSessionSnapshot) -> Result<DualSessionSnapshot> {
         loop {
             let current = self.load_dual_versioned()?;
@@ -125,7 +125,7 @@ impl FileSessionStore {
     /// # Errors
     ///
     /// schema 无效或无法安全锁定、编码、写入会话文件时返回错误。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn compare_exchange_dual(
         &self,
         expected_revision: u64,

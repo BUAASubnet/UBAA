@@ -24,6 +24,7 @@ pub use io::render::render_startup_error;
 pub use io::schema::{
     AggregateJsonEnvelope, AggregateJsonMeta, AggregateLogoutData, CLI_JSON_SCHEMA_VERSION,
     CliFeature, ResolvedRoutedJsonMeta, RoutedJsonEnvelope, UnresolvedRoutedJsonMeta,
+    cli_json_schema,
 };
 
 #[cfg(test)]

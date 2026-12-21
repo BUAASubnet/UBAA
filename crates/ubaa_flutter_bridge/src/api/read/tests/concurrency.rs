@@ -4,19 +4,13 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
 };
 use tokio::sync::Notify;
-use ubaa_core::facade::{ConnectionMode, NetworkState, UbaaClient};
-use ubaa_test_support::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, Result,
+use ubaa_core::facade::Result;
+use ubaa_core::facade::testing::{
+    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, TestProbe,
 };
+use ubaa_core::facade::{ConnectionMode, NetworkState, UbaaClient};
 
 const VERIFIED_RESPONSE: &str = "https://sso.buaa.edu.cn/serviceValidate";
-
-struct NoProbe;
-impl GatewayProbe for NoProbe {
-    fn probe(&self, _: std::time::Duration) -> NetworkState {
-        panic!("固定路线不探测");
-    }
-}
 
 #[derive(Clone, Default)]
 struct Transport {
@@ -43,9 +37,9 @@ impl HttpTransport for Transport {
         if let Some(mut ticket) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
             let failure = self.verification_failure.load(Ordering::SeqCst);
             if failure == 3 {
-                return Err(ubaa_test_support::UbaaError::new(
-                    ubaa_test_support::ErrorCode::Timeout,
-                    ubaa_test_support::ErrorKind::Network,
+                return Err(ubaa_core::facade::UbaaError::new(
+                    ubaa_core::facade::ErrorCode::Timeout,
+                    ubaa_core::facade::ErrorKind::Network,
                     true,
                     "合成验票超时",
                 ));
@@ -137,7 +131,7 @@ async fn 瞬时核验失败仅在材料未变时保留路线采集() {
                 Transport::default(),
                 store,
                 Some(ubaa_core::facade::ConnectionMode::Direct),
-                NoProbe,
+                TestProbe::Never,
             )
             .unwrap(),
         );
@@ -214,7 +208,7 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
             Transport::default(),
             store,
             Some(ubaa_core::facade::ConnectionMode::Direct),
-            NoProbe,
+            TestProbe::Never,
         )
         .unwrap(),
     );
@@ -300,7 +294,7 @@ async fn 撤销门锁租约后课表可以在门锁响应前完成() {
             transport.clone(),
             store,
             Some(ubaa_core::facade::ConnectionMode::Direct),
-            NoProbe,
+            TestProbe::Never,
         )
         .unwrap(),
     );
@@ -353,7 +347,7 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
             transport.clone(),
             store,
             Some(ubaa_core::facade::ConnectionMode::Direct),
-            NoProbe,
+            TestProbe::Never,
         )
         .unwrap(),
     );
@@ -392,13 +386,6 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
 async fn 换网与重置路由不取消健康在途读取并保持客户端可用() {
     use std::time::Duration;
 
-    struct OffCampusProbe;
-    impl GatewayProbe for OffCampusProbe {
-        fn probe(&self, _: Duration) -> NetworkState {
-            NetworkState::OffCampus
-        }
-    }
-
     for reset in [false, true] {
         let root =
             ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_read_concurrency").unwrap();
@@ -419,7 +406,7 @@ async fn 换网与重置路由不取消健康在途读取并保持客户端可�
             transport.clone(),
             transport.clone(),
             &root,
-            OffCampusProbe,
+            TestProbe::Fixed(ubaa_core::facade::NetworkState::OffCampus),
         )
         .unwrap();
         ubaa_core::facade::testing::set_route_pin(&core, config);
@@ -476,7 +463,7 @@ async fn 慢考试在途时签到和课表仍可完成() {
             transport.clone(),
             store,
             Some(ubaa_core::facade::ConnectionMode::Direct),
-            NoProbe,
+            TestProbe::Never,
         )
         .unwrap(),
     );
@@ -516,7 +503,7 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
             Transport::default(),
             store,
             Some(ubaa_core::facade::ConnectionMode::Direct),
-            NoProbe,
+            TestProbe::Never,
         )
         .unwrap(),
     ));
@@ -594,7 +581,7 @@ async fn 原始诊断默认关闭且开启后关闭会立即清空记录() {
             Transport::default(),
             store,
             Some(ubaa_core::facade::ConnectionMode::Direct),
-            NoProbe,
+            TestProbe::Never,
         )
         .unwrap(),
     );
@@ -715,7 +702,7 @@ async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重�
             Transport::default(),
             FileSessionStore::new(root.join("core")).unwrap(),
             None,
-            NoProbe,
+            TestProbe::Never,
         )
         .unwrap(),
     );
@@ -802,7 +789,7 @@ async fn 共享运行时读取只恢复一次且无许可或无目标不补跑()
                 Transport::default(),
                 store,
                 Some(ubaa_core::facade::ConnectionMode::Direct),
-                NoProbe,
+                TestProbe::Never,
             )
             .unwrap(),
         );

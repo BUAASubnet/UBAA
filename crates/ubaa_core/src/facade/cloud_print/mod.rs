@@ -592,20 +592,15 @@ where
     results.into_iter().map(|(_, result)| result).collect()
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
-    use crate::connection::{GatewayProbe, NetworkState};
+
     use crate::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
     use std::sync::Arc;
     use tokio::sync::Notify;
 
-    struct Campus;
-    impl GatewayProbe for Campus {
-        fn probe(&self, _: std::time::Duration) -> NetworkState {
-            NetworkState::Campus
-        }
-    }
+    use crate::facade::testing::TestProbe;
 
     #[derive(Clone)]
     struct PrintTransport {
@@ -630,7 +625,7 @@ mod tests {
 
     #[tokio::test]
     async fn print_read_rejects_a_response_after_logout() {
-        let root = crate::test_tmp::test_temp_dir("ubaa_print_logout_ownership").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_print_logout_ownership").unwrap();
         let entered = Arc::new(Notify::new());
         let release = Arc::new(Notify::new());
         let transport = PrintTransport {
@@ -642,7 +637,7 @@ mod tests {
             transport,
             FileSessionStore::new(&root).unwrap(),
             None,
-            Campus,
+            TestProbe::Fixed(crate::facade::NetworkState::Campus),
         )
         .unwrap();
         let mut parent = client.runtime_for(ConnectionMode::Direct);

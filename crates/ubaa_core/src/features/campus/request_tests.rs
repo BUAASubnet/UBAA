@@ -1,5 +1,6 @@
 use crate::domain::{CampusMetric, ConnectionMode, StudentKind};
-use crate::error::{Result, UbaaError};
+use crate::error::UbaaError;
+use crate::facade::testing::FnTransport;
 use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
 use crate::session::CookieJar;
@@ -77,18 +78,16 @@ impl Step {
     }
 }
 struct Scenario {
-    _root: crate::test_tmp::TestTempDir,
+    _root: ubaa_test_support::TestTempDir,
     steps: VecDeque<Step>,
     requests: Vec<HttpRequest>,
     invalidate_after: Option<(usize, crate::session::FileSessionStore)>,
     fail_at: Option<(usize, UbaaError)>,
 }
-struct Transport(Arc<Mutex<Scenario>>);
-#[async_trait::async_trait]
-impl HttpTransport for Transport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
         let direct = crate::connection::from_webvpn_url(&request.url)?;
-        let mut scenario = self.0.lock().unwrap();
+        let mut scenario = shared.lock().unwrap();
         let step = scenario.steps.pop_front().expect("不应增加额外请求");
         assert_eq!(direct, step.url);
         assert_eq!(request.method, step.method);
@@ -127,7 +126,7 @@ impl HttpTransport for Transport {
             return Err(error);
         }
         Ok(response)
-    }
+    })
 }
 
 fn runtime(
@@ -138,7 +137,7 @@ fn runtime(
     Arc<Mutex<Scenario>>,
     crate::session::FileSessionStore,
 ) {
-    let root = crate::test_tmp::test_temp_dir("session").unwrap();
+    let root = ubaa_test_support::test_temp_dir("session").unwrap();
     let store = crate::session::FileSessionStore::new(&root).unwrap();
     let scenario = Arc::new(Mutex::new(Scenario {
         _root: root,
@@ -188,7 +187,7 @@ fn runtime(
             }
         })
         .unwrap();
-    let runtime = ClientRuntime::new(mode, Transport(scenario.clone()), store.clone()).unwrap();
+    let runtime = ClientRuntime::new(mode, transport(scenario.clone()), store.clone()).unwrap();
     (runtime, scenario, store)
 }
 

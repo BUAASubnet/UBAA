@@ -10,7 +10,7 @@ use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::events::CoreEvent;
 
 use super::client::UbaaClient;
-#[cfg(any(test, feature = "test-contract"))]
+#[cfg(any(test, feature = "test-support"))]
 use super::types::CallerPinned;
 use super::types::{Operation, RoutedError, RoutedResult};
 
@@ -18,7 +18,7 @@ impl UbaaClient {
     /// 重新检测当前网络并核验所需连接；Auto 校外准备 `WebVPN` 会话。
     /// # Errors
     /// 缺少会话、认证或所有权失败保留实际需要的路线。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn recover_connection_session(&self) -> RoutedResult<AuthStatus> {
         self.check_school_requests()
             .map_err(|error| super::RoutedError {
@@ -160,7 +160,7 @@ impl UbaaClient {
         result
     }
 
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     /// 只登录明确指定的路线。
     ///
     /// # Errors
@@ -177,7 +177,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 当交互句柄失效、认证失败或网络不可达时返回错误。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn login_required_route_for(
         &self,
         login: &InteractiveLoginHandle,
@@ -188,7 +188,7 @@ impl UbaaClient {
             .await
     }
 
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     async fn login_required_route_inner(
         &self,
         route: ConnectionMode,

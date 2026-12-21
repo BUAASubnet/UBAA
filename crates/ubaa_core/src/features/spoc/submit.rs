@@ -232,21 +232,17 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
 
-    struct Readback {
-        failure: ErrorCode,
-        calls: Arc<AtomicUsize>,
-    }
-    #[async_trait::async_trait]
-    impl HttpTransport for Readback {
-        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-            let seq = self.calls.fetch_add(1, Ordering::SeqCst);
+    use crate::facade::testing::FnTransport;
+    fn readback(failure: ErrorCode, calls: Arc<AtomicUsize>) -> impl HttpTransport + Clone {
+        FnTransport(move |request: HttpRequest| {
+            let seq = calls.fetch_add(1, Ordering::SeqCst);
             if seq == 0 {
                 assert_eq!(request.url, SUBMIT);
-                if self.failure == ErrorCode::UpstreamChanged {
+                if failure == ErrorCode::UpstreamChanged {
                     return Err(UbaaError::upstream_changed("合成响应超限"));
                 }
                 return Err(UbaaError::new(
-                    self.failure,
+                    failure,
                     ErrorKind::Network,
                     true,
                     "合成写后失败",
@@ -263,12 +259,12 @@ mod tests {
                 request.url,
                 br#"{"code":200,"content":{"scwjid":"fixture-file","tjzt":"1"}}"#.to_vec(),
             ))
-        }
+        })
     }
 
     #[tokio::test]
     async fn sent_submit_reads_back_after_transport_or_body_failure() {
-        let root = crate::test_tmp::test_temp_dir("ubaa_spoc_submit_readback").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_spoc_submit_readback").unwrap();
         let path = root.join("report.txt");
         std::fs::write(&path, "fixture").unwrap();
         let action = SpocSubmitAction {
@@ -292,10 +288,7 @@ mod tests {
             let calls = Arc::new(AtomicUsize::new(0));
             let mut runtime = ClientRuntime::new(
                 crate::domain::ConnectionMode::Direct,
-                Readback {
-                    failure,
-                    calls: Arc::clone(&calls),
-                },
+                readback(failure, Arc::clone(&calls)),
                 FileSessionStore::new(&root).unwrap(),
             )
             .unwrap();

@@ -4572,6 +4572,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tract-onnx",
+ "ubaa-test-support",
  "url",
  "uuid",
  "zeroize",
@@ -4622,15 +4623,6 @@ dependencies = [
 [[package]]
 name = "ubaa-test-support"
 version = "2.3.0"
-dependencies = [
- "aes",
- "async-trait",
- "base64",
- "serde_json",
- "tokio",
- "ubaa-core",
- "url",
-]
 
 [[package]]
 name = "ubaa-tools"

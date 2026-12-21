@@ -28,7 +28,7 @@ fn cgyy_webvpn_only_session_does_not_require_direct_session() {
         },
         store,
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -124,7 +124,7 @@ fn cgyy_auto_uses_resolved_direct_runtime_when_on_campus() {
         },
         store,
         None,
-        CampusProbe,
+        TestProbe::Fixed(NetworkState::Campus),
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()

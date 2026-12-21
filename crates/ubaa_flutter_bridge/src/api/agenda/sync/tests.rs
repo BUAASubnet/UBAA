@@ -4,24 +4,9 @@ use crate::api::{
     client::BridgeErrorCode,
     shared_account::BridgeSharedAccount,
 };
-use async_trait::async_trait;
+
 use std::path::Path;
-use ubaa_core::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-};
-struct NeverNetwork;
-#[async_trait]
-impl HttpTransport for NeverNetwork {
-    async fn execute(&self, _: HttpRequest) -> core::Result<HttpResponse> {
-        panic!("缺少学校会话时不得请求云盘");
-    }
-}
-struct NeverProbe;
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _: std::time::Duration) -> core::NetworkState {
-        panic!("固定路线不得探测");
-    }
-}
+use ubaa_core::facade::testing::{FileSessionStore, PanicTransport, TestProbe};
 fn now() -> BridgeAgendaTime {
     BridgeAgendaTime {
         rfc3339: "2026-03-01T00:00:00+08:00".into(),
@@ -38,11 +23,11 @@ fn bridge_client(directory: &Path, policy: core::RoutePolicy) -> BridgeClient {
         ubaa_core::facade::RoutePolicy::Auto => None,
     };
     let client = core::UbaaClient::with_routing(
-        NeverNetwork,
-        NeverNetwork,
+        PanicTransport,
+        PanicTransport,
         FileSessionStore::new(directory).unwrap(),
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     BridgeClient::from_core(client)

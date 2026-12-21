@@ -8,7 +8,7 @@ use rusqlite::Connection;
 #[test]
 fn 系统祖先目录链接可以首次建库并重开原安装() {
     use std::os::unix::fs::symlink;
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     std::fs::create_dir_all(&root).unwrap();
     let real = root.join("real");
     std::fs::create_dir(&real).unwrap();
@@ -55,7 +55,7 @@ fn 系统祖先目录链接可以首次建库并重开原安装() {
 #[test]
 fn 应用目录和数据库文件链接仍然拒绝() {
     use std::os::unix::fs::symlink;
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     std::fs::create_dir_all(&root).unwrap();
     let real = root.join("real");
     std::fs::create_dir(&real).unwrap();
@@ -82,7 +82,7 @@ fn 应用目录和数据库文件链接仍然拒绝() {
 
 #[test]
 fn failed_migration_leaves_both_databases_intact() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     std::fs::create_dir_all(&root).unwrap();
     let business = Connection::open(root.join("business.sqlite3")).unwrap();
     business
@@ -143,7 +143,7 @@ fn facade_uses_shared_install_and_discards_revoked_account() {
     use super::BatchDisposition;
     use crate::facade::{SharedAccountGuard, UbaaClient, app_service::*};
 
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     {
         let _gui_client = UbaaClient::open(&root).unwrap();
         let _command_client = UbaaClient::open(&root).unwrap();
@@ -236,7 +236,7 @@ fn 校园午夜后原会话再次登记同一用户和年级() {
     use chrono::{DateTime, TimeDelta, Utc};
     use std::sync::{Arc, Mutex};
 
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     {
         let _client = UbaaClient::open(&root).unwrap();
         let config = AppServiceConfig::from_build(
@@ -313,7 +313,7 @@ fn check_migration(version: u32) {
         AppService, AppServiceConfig, BatchDisposition, Consent, Surface, bootstrap, queue, state,
     };
 
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     std::fs::create_dir_all(&root).unwrap();
     let installation = Connection::open(root.join(DATABASE_NAME)).unwrap();
     installation.execute_batch(state::SCHEMA).unwrap();

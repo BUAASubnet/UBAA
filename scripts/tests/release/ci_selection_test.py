@@ -194,7 +194,7 @@ class SelectionTest(unittest.TestCase):
                 self.assertIn('ubaa_platform', selected['flutter_packages'])
 
     def test_dev单独修改CLI_Schema会运行Rust合同守卫(self):
-        selected = changes.select(['docs/contracts/cli-json.schema.json'])
+        selected = changes.select(['crates/ubaa_cli/src/command/io/schema.rs'])
         self.assertTrue(selected['rust'])
 
     def test_devFlutter入口不重复准备且只运行所选测试(self):

@@ -26,11 +26,7 @@ fn 同步命令只读与确认上传进入一次网络作业() {
 
 #[test]
 fn 未验证及未知结果输出失败和待同步数量且匹配合同() {
-    let schema: serde_json::Value = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/contracts/cli-json.schema.json"
-    )))
-    .unwrap();
+    let schema: serde_json::Value = crate::command::cli_json_schema();
     let validator = jsonschema::validator_for(&schema).unwrap();
     for (status, exit) in [
         (AgendaSyncStatus::UpToDate, 0),

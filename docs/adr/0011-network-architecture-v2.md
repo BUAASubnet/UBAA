@@ -31,8 +31,8 @@
   - **L1**：`Direct` 与 `WebVpn` 各自持有独立的 `SingleflightGate { lock, auth_gen }`，配合双槽 `session.json` CAS 实现 GUI 与 CLI 多进程共享与 8-way 401 单飞防惊群。
   - **L2**：14 个有状态业务子系统各持独立的 `SubsystemGate { lock, version }` 与 `BusinessSessionCache`，其中 `Judge` 锁严格串行化服务端 `select_course`。
 - **统一 `Repository` + SQLite v9 + 自驱动扫描（`crates/ubaa_core/src/repository/`、`cache/store/`）**：
-  - **SQLite v9 四表结构**：保留 `control`（含 `mutation_seq`、`account_epoch`、`database_id`、`active`）与 `entries`（键 `HMAC(account_alias, query_key)`，不含 `route`）；新增非淘汰的 `user_state`（存储 `JudgeLinkOverrides`、`GradeScoreBaseline`、`ImportedSchedules`，仅随“退出并清除账号”删除）与 `scope_watermarks`（记录写后/清理失效水位）；彻底删除 `requests` 与 `readback_hints` 表。
-  - **v8 → v9 原子抢救迁移**：打开 v8 库时在 `Immediate` 事务内二次校验版本并保留 `active`/`epoch`/`database_id`，只读扫描 v8 `entries` 抢救全部历史学期的上述三类不可再生用户状态至 `user_state` 后干净重建为 v9，不触碰独立明文 `agenda` 库。
+  - **SQLite v9 四表结构**：保留 `control`（含 `mutation_seq`、`account_epoch`、`database_id`、`active`）与 `entries`（键 `HMAC(account_alias, query_key)`，不含 `route`）；新增非淘汰的 `user_state`（存储 `JudgeLinkOverrides`、`GradeScoreBaseline`、`ImportedSchedules`，普通清缓存时保留）与 `scope_watermarks`（记录写后/清理失效水位）；彻底删除 `requests` 与 `readback_hints` 表。
+  - **旧缓存重建。** 打开版本为 1 至 8 的业务缓存时，Core 在 `Immediate` 事务内再次核对版本，删除旧表并初始化空的 v9 库。导入课表是可重新获取的在线快照。独立 `agenda` 库中的自建日程不受影响。高于 v9 的库会被拒绝打开并保留原数据。
   - **无锁 `ReadFence`、子作用域合并与 `QuerySingleflight`**：读前采集轻量的 `ReadFence`；落盘核对 `database_id`/`account_epoch` 及 `fence.started_seq >= scope_watermarks[key]`，杜绝写前慢读覆盖写后状态。聚合资源（如 `JudgeSummaries`、`CampusMetrics`）采用**子作用域合并（Sub-scope Merge）**：成功子项覆盖旧值、失败子项保留上次缓存并记录 `failed_subscopes` 元数据，绝不伪造 `complete: false`。同 `(account, query_key)` 通过 `QuerySingleflight` 合并并在 `invalidate` 时取消陈旧任务。
   - **自驱动扫描器**：SPOC、希冀、评教与 20 周课表导入在 Rust 内部驱动；无本地缓存时首包立返并按 800ms 合并推送，已有缓存时静默攒完一次性原子替换；希冀扫描跨课串行、同课内 `buffer_unordered(4)` 强制禁 `3xx` 自动跟随并沿用分段衰减 TTL（`15m`/`6h`/`7d`），手动刷新与单题详情强制穿透重验。同步修正 `ygdk` 非打卡期空 `term_id`、`spoc` 重复 ID 与 `agenda`/`cgyy` 未访问分页的完整度语义。
 - **直接 `CommandExecutor`（`crates/ubaa_core/src/facade/command_executor.rs`）**：废除 14 项业务的两阶段 `WriteIntent` / `PendingWrite` / `readback_hints` / `OutcomeUnknown`。写前遇 401/SSO 跳转走 `AuthTree` 单飞重放 1 次；非 `DIRECT_ONLY` 写操作遇零字节建连失败或 69 字节拦截页在**命令入口级**切换至 WebVPN 重建执行（重新获取会话绑定 Token，严禁在裸 HTTP 层改写 URL）；POST 发出后严格 `reqwest::retry::never()`；写成功后立即调用 `repo.invalidate` 推进 `control.mutation_seq` 并触发关联重验。保留 4 个真实协议特例的最小专用句柄（`PreparedSigninScan`、`HangzhouCgyy` 滑块挑战、`Evaluation` 问卷与 `AgendaSync` 云盘对账），绝不阻塞全局读。
@@ -51,4 +51,4 @@
 ## 取舍与验证
 
 - **不采用局部补丁或双模式过渡垫片**：一次性升级 Bridge v104、CLI v23 与 SQLite v9，代价是同步更新跨语言绑定、测试替身与结构基线，但彻底消除了历史双轨状态机并存的维护成本。
-- **独立证据覆盖**：Rust Core 并发与迁移规则由 `crates/ubaa_core/tests/m1_network_v2.rs` 覆盖；Bridge 与 CLI 合同由 `crates/ubaa_flutter_bridge`、`crates/ubaa_cli/src/command` 与 `D1-CLI` 守卫覆盖；Dart 会话、SWR、动态槽位回收与 `AsyncPause` 并发交错由 `packages/ubaa_app/test/`、`packages/ubaa_platform/test/` 覆盖；Host 局部重建隔离与 UI 零噪/零闪动由 `packages/ubaa_host/test/`、`packages/ubaa_ui/test/` 覆盖。
+- **独立证据覆盖**：Rust Core 并发与路线规则由 `crates/ubaa_core/tests/network/mod.rs` 覆盖；Bridge 与 CLI 合同由 `crates/ubaa_flutter_bridge`、`crates/ubaa_cli/src/command` 与 `D1-CLI` 守卫覆盖；Dart 会话、SWR、动态槽位回收与 `AsyncPause` 并发交错由 `packages/ubaa_app/test/`、`packages/ubaa_platform/test/` 覆盖；Host 局部重建隔离与 UI 零噪/零闪动由 `packages/ubaa_host/test/`、`packages/ubaa_ui/test/` 覆盖。

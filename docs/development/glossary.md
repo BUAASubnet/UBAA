@@ -89,7 +89,7 @@ Core facade 中的统一写入执行入口（`CommandExecutor`）。现行架构
 
 ### Fixture / Mock
 
-Fixture 是脱敏的协议样本（`fixtures/auth`、`fixtures/readonly`），Mock 是不访问网络的替身 transport（`crates/ubaa_test_support`）。它们让请求、解析和并发测试可重复运行，但不能证明真实学校协议可用。
+Fixture 是脱敏的协议样本（`fixtures/auth`、`fixtures/readonly`），Mock 是不访问网络的替身 transport（`ubaa_core::facade::testing`）。它们让请求、解析和并发测试可重复运行，但不能证明真实学校协议可用。
 
 ### golden
 

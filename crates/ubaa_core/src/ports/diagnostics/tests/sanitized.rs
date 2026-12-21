@@ -28,7 +28,7 @@ async fn 业务名称错误详情和常规查询参数可读() {
 
 #[tokio::test]
 async fn 对象上传和下载的三处地址只保留主机() {
-    let root = crate::test_tmp::test_temp_dir("diagnostics_object").unwrap();
+    let root = ubaa_test_support::test_temp_dir("diagnostics_object").unwrap();
     for (route, wrap) in [
         (ConnectionMode::Direct, false),
         (ConnectionMode::WebVpn, false),

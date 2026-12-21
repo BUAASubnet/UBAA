@@ -67,6 +67,8 @@ pub struct Cli {
 /// 顶层命令组。
 #[derive(Clone, Debug, Subcommand)]
 pub enum Command {
+    /// 在本机导出命令输出的 JSON Schema。
+    Schema,
     /// 云盘目录、管理、分享、个人秒传及下载准备。
     Bhpan(BhpanArgs),
     /// 本机日程操作，不隐式认证或刷新学校来源。
@@ -119,6 +121,7 @@ impl Cli {
 
 pub(crate) const fn command_feature(command: &Command) -> CliFeature {
     match command {
+        Command::Schema => CliFeature::Cli,
         Command::Agenda(_) => CliFeature::Agenda,
         Command::Bhpan(_) => CliFeature::Bhpan,
         Command::Portal(_) => CliFeature::Portal,

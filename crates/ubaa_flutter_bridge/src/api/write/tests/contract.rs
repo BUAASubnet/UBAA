@@ -85,7 +85,7 @@ async fn session_conflict_error() -> UbaaError {
         MockTransport::new([]),
         store.clone(),
         Some(ubaa_core::facade::ConnectionMode::Direct),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     store

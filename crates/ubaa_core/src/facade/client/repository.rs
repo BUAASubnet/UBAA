@@ -1,7 +1,7 @@
 //! 客户端离线仓储、读缓存与渐进扫描入口。
 
 use std::path::Path;
-#[cfg(any(test, feature = "test-contract"))]
+#[cfg(any(test, feature = "test-support"))]
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -36,7 +36,7 @@ impl UbaaClient {
     }
 
     /// 直接绑定 `OfflineRepository` 到 Core 统一 `Repository`。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn bind_sqlite_repository(&self, repo: OfflineRepository) {
         let owner = self
             .direct_state
@@ -149,7 +149,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 未绑定仓储或账号已退出时返回稳定缓存错误。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn check_mutation_seq(&self) -> CacheResult<u64> {
         self.repository.current_mutation_seq()
     }

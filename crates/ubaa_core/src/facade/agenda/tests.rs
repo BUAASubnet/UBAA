@@ -146,8 +146,8 @@ fn t(raw: &str) -> AgendaTime {
 fn d(raw: &str) -> NaiveDate {
     raw.parse().unwrap()
 }
-fn opened(account: &str) -> (crate::test_tmp::TestTempDir, OfflineCache, AgendaStore) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_agenda").unwrap();
+fn opened(account: &str) -> (ubaa_test_support::TestTempDir, OfflineCache, AgendaStore) {
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_facade_agenda").unwrap();
     let cache = OfflineCache::open(
         &root,
         account,

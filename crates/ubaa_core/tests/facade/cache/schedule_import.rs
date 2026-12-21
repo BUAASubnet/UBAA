@@ -183,7 +183,7 @@ fn setup_with_limits(
             "auto" => None,
             _ => unreachable!(),
         },
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let cache = OfflineCache::open(
@@ -200,7 +200,7 @@ fn setup_with_limits(
 
 #[tokio::test]
 async fn 课表导入超出容量时保留缓存故障且不发布完整学期() {
-    let root = crate::test_tmp::test_temp_dir("schedule-import-capacity").unwrap();
+    let root = ubaa_test_support::test_temp_dir("schedule-import-capacity").unwrap();
     let (client, cache) = setup_with_limits(
         &root,
         ConnectionMode::Direct,
@@ -243,7 +243,7 @@ async fn 缺少账号仓库时优先报告缺会话且不发送请求() {
         (ConnectionMode::Direct, "direct"),
         (ConnectionMode::WebVpn, "webvpn"),
     ] {
-        let root = crate::test_tmp::test_temp_dir("schedule-import-without-cache").unwrap();
+        let root = ubaa_test_support::test_temp_dir("schedule-import-without-cache").unwrap();
         for (signed_in, expected) in [
             (false, ErrorCode::AuthenticationRequired),
             (true, ErrorCode::InternalError),
@@ -286,7 +286,7 @@ async fn 缺少账号仓库时优先报告缺会话且不发送请求() {
                 CountingTransport(Arc::clone(&requests)),
                 store,
                 config,
-                NeverProbe,
+                TestProbe::Never,
             )
             .unwrap();
             let error = client

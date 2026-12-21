@@ -5,7 +5,7 @@ use std::sync::{
     Arc, RwLock,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 use std::time::Duration;
 use std::time::SystemTime;
 
@@ -27,7 +27,7 @@ use crate::transport::{RequestContext, TransportHub};
 
 #[path = "client/account_scope.rs"]
 mod account_scope;
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 mod account_scope_tests;
 
 #[path = "client/ibuaa.rs"]
@@ -293,7 +293,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 双路线会话协调器或任一路线运行时无法初始化时返回错误。
-    #[cfg(feature = "test-contract")]
+    #[cfg(feature = "test-support")]
     #[doc(hidden)]
     pub fn with_transports<TDirect, TWebVpn>(
         direct_transport: TDirect,
@@ -319,7 +319,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 双路线会话协调器或任一路线运行时无法初始化时返回错误。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub fn with_routing<TDirect, TWebVpn, P>(
         direct_transport: TDirect,
@@ -346,7 +346,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 双路线会话协调器或任一路线运行时无法初始化时返回错误。
-    #[cfg(feature = "test-contract")]
+    #[cfg(feature = "test-support")]
     #[doc(hidden)]
     pub fn with_routing_and_probe_ttl<TDirect, TWebVpn, P>(
         direct_transport: TDirect,

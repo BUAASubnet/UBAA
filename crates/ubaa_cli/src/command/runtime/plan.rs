@@ -62,7 +62,7 @@ impl CommandPlan {
             | Command::Evaluation(EvaluationArgs {
                 command: EvaluationCommand::SubmitPending { .. },
             }) => CommandClass::SchoolWrite,
-            Command::Agenda(_) => CommandClass::Local,
+            Command::Schema | Command::Agenda(_) => CommandClass::Local,
             _ => CommandClass::Readonly,
         };
         let recovery_target = if class == CommandClass::Readonly {
@@ -113,7 +113,8 @@ impl CommandPlan {
                     }
             )
             .then_some(RecoveryTarget::Bhpan),
-            Command::Auth(_)
+            Command::Schema
+            | Command::Auth(_)
             | Command::Agenda(_)
             | Command::Cgyy(CgyyArgs {
                 command: CgyyCommand::LockCode,

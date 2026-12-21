@@ -48,6 +48,6 @@ impl UbaaClient {
     }
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 #[path = "update_gate_tests.rs"]
 mod update_gate_tests;

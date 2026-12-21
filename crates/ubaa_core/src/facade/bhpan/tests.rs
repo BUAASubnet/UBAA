@@ -5,8 +5,8 @@ use crate::domain::bhpan::{
 };
 use crate::error::ErrorCode;
 use crate::facade::testing::{
-    FakeBhpanTransport as Script, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
-    NeverProbe, bhpan::Step,
+    FakeBhpanTransport as Script, FileSessionStore, HttpRequest, HttpResponse, TestProbe,
+    bhpan::Step,
 };
 impl Script {
     pub(super) fn add(
@@ -66,15 +66,15 @@ fn executor() -> tokio::runtime::Runtime {
         .build()
         .unwrap()
 }
-fn client(script: Script) -> (UbaaClient, crate::test_tmp::TestTempDir) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_bhpan").unwrap();
+fn client(script: Script) -> (UbaaClient, ubaa_test_support::TestTempDir) {
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_facade_bhpan").unwrap();
     let config = Some(crate::facade::ConnectionMode::Direct);
     let client = UbaaClient::with_routing(
         script,
         Script::default(),
         FileSessionStore::new(&root).unwrap(),
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     client
@@ -689,7 +689,7 @@ async fn oauth_and_main_session_recovery_preserve_directory_handles() {
         assert!(client.bhpan_token.get(&client.bhpan_binding()).is_some());
         assert_eq!(client.bhpan_list(&target.handle).await.unwrap().items, []);
     };
-    tokio::time::timeout(crate::test_timeout::TEST_HANG_TIMEOUT, async {
+    tokio::time::timeout(crate::facade::testing::TEST_HANG_TIMEOUT, async {
         tokio::join!(reply, read);
     })
     .await
@@ -731,26 +731,23 @@ fn add_sso_recovery(script: &Script) {
 
 #[tokio::test]
 async fn external_session_change_blocks_oauth_read_retry() {
-    struct LogoutTransport;
-    #[async_trait::async_trait]
-    impl HttpTransport for LogoutTransport {
-        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-            assert_eq!(
-                crate::facade::testing::from_webvpn_url(&request.url).unwrap(),
-                "https://sso.buaa.edu.cn/logout"
-            );
-            Ok(HttpResponse::new(200, request.url, Vec::new()))
-        }
-    }
+    use crate::facade::testing::FnTransport;
+    let logout_transport = FnTransport(|request: HttpRequest| {
+        assert_eq!(
+            crate::facade::testing::from_webvpn_url(&request.url).unwrap(),
+            "https://sso.buaa.edu.cn/logout"
+        );
+        Ok(HttpResponse::new(200, request.url, Vec::new()))
+    });
 
     for logout in [true, false] {
-        let root = crate::test_tmp::test_temp_dir("bhpan_external_session_change").unwrap();
+        let root = ubaa_test_support::test_temp_dir("bhpan_external_session_change").unwrap();
         let client = UbaaClient::with_routing(
-            LogoutTransport,
-            LogoutTransport,
+            logout_transport.clone(),
+            logout_transport.clone(),
             FileSessionStore::new(&root).unwrap(),
             Some(crate::facade::ConnectionMode::Direct),
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap();
         client

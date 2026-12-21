@@ -41,11 +41,11 @@ contract v3、CLI envelope/schema 显式升为 v4；CLI v4 还必须收录 `Sign
 `success=false` 作为已成功取得的确定业务结果，因此 CLI 外层保持 `ok=true` 和退出 0，调用方以 data 内层
 `success` 判定业务结果；发送后不确定性则仍是 `outcome_unknown` 错误和退出 5，两者不得混淆。
 
-补充证据：`crates/ubaa_core/tests/signin.rs` 使用脱敏合成传输且不会访问真实 iClass 或持久化业务会话材料；但 2026-09-03 审查确认旧断言使用了错误的表单值和响应层级。只有改为冻结形状并观察 RED、修复后重新通过，才能恢复为协议证据。
+补充证据：`crates/ubaa_core/tests/signin/mod.rs` 使用脱敏合成传输且不会访问真实 iClass 或持久化业务会话材料；但 2026-09-03 审查确认旧断言使用了错误的表单值和响应层级。只有改为冻结形状并观察 RED、修复后重新通过，才能恢复为协议证据。
 
 Ygdk 写入口的输入边界也已固定：照片必须存在且非空，开始和结束时间必须同时提供；这些检查发生在 OAuth/业务令牌请求之前。`features/ygdk.rs` 单元测试使用禁止网络的传输验证无效请求直接返回 `invalid_input`。
 
-`crates/ubaa_core/tests/ygdk.rs` 以合成传输覆盖完整写链顺序且不产生真实副作用；2026-09-03 审查确认旧测试把用户输入的时分文本原样固定为 `start_time/end_time`，与冻结上海时区 Unix 秒协议冲突。该断言必须先作为 RED 校正后才能重新称为协议证据。
+`crates/ubaa_core/tests/ygdk/mod.rs` 以合成传输覆盖完整写链顺序且不产生真实副作用；2026-09-03 审查确认旧测试把用户输入的时分文本原样固定为 `start_time/end_time`，与冻结上海时区 Unix 秒协议冲突。该断言必须先作为 RED 校正后才能重新称为协议证据。
 
 下表是其余直连上游操作的必填对照边界。`ubaa_old` 以 `references.md` 记录的提交为准；固定
 `examples/buaa-api` 对 Bykc、Class/Signin 和 Evaluation 提供等价或部分等价实现，对 Ygdk、LibBook 与
@@ -296,7 +296,7 @@ ID。因此任何 UI 展示字段或外层记录 ID 都不得成为退选目标�
 
 空 `pjjglist` 现在在会话建立前返回 `invalid_input`；单元测试使用禁止网络的传输验证该边界，确保无效评教提交不会访问上游。
 
-逐请求证据：`crates/ubaa_core/tests/evaluation.rs` 通过 `RouteClient::evaluation_submit` 使用合成会话调用冻结 `submitSaveEvaluation`，断言 JSON 信封中的空 `pjidlist`、`pjzt="1"` 和课程结果字段，以及固定请求头；不记录原始响应或个人数据。
+逐请求证据：`crates/ubaa_core/tests/evaluation/mod.rs` 通过 `RouteClient::evaluation_submit` 使用合成会话调用冻结 `submitSaveEvaluation`，断言 JSON 信封中的空 `pjidlist`、`pjzt="1"` 和课程结果字段，以及固定请求头；不记录原始响应或个人数据。
 
 自动链证据：同一测试文件以单门脱敏课程调用 `evaluation_submit_courses`，严格断言 CAS 激活、revise（`rwid/wjid/msid`）、题目 GET 和最终提交四步顺序，并校验最终结果保留 `pjdf=93`。Mock 响应不包含真实课程或人员数据。固定 `examples/buaa-api/src/api/tes` 有部分等价提交协议；其缺少 revise、提交后额外探测和答案选择策略差异均已记录，不能与冻结本地顺序拼接。
 
@@ -358,7 +358,7 @@ Evaluation 原语文本补充：冻结评教本地实现同样通过 `JsonPrimit
 | 缓存、并发与重试 | 自动模式下，仅在此前没有发出写请求且可证实本次建连发送了零字节时，才允许重建提交。最终 POST 收到[校园网提示页](../../contracts/route-policy.md#校园网限定提示页)也不重发。 | 直接读取，不用旧缓存。两种提交入口在成功或结果未知时均失效作业列表和目标详情，推进写入序号与范围水位，拒绝旧读取回填。 |
 | 错误与产品语义 | 未发送时保留原错误处理。明确拒绝时保留业务提示。可能已送达且无明确拒绝时，即使超时、响应超限或返回成功信封，也只读核对一次。 | 仅匹配本次文件且状态为已提交的新记录能确认成功。核对失败或证据不足时返回不可重试的 `OutcomeUnknown`，发送 `ResourceNeedsRefresh`，提示刷新核对。 |
 
-[核对判据](../decision-log.md#2026-12-12-spoc-秒传后的成功判据)属于客户端判断。校园网提示页和响应超限由[确定性传输测试](../../../crates/ubaa_core/tests/m1_network_v2/spoc_submit.rs)模拟，未观察到 SPOC 真实提交出现这些响应。
+[核对判据](../decision-log.md#2026-12-12-spoc-秒传后的成功判据)属于客户端判断。校园网提示页和响应超限由[确定性传输测试](../../../crates/ubaa_core/tests/writes/preflight/spoc_submit.rs)模拟，未观察到 SPOC 真实提交出现这些响应。
 
 Direct 与 WebVPN 均未获本次实测授权。获得对应路线的只读授权后，依次运行 `just verify-live feature=spoc route=direct` 和 `just verify-live feature=spoc route=webvpn`。写入须另行逐次授权账号、作业、文件、路线与时间，在应用中按指定路线确认一次，比较提交前后的文件、状态、次数和时间。结果不明只刷新详情，不以重提验证。
 

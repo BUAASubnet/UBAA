@@ -452,30 +452,17 @@ mod tests {
 
     #[tokio::test]
     async fn 同步目录里的非快照杂散文件和子目录不会误报本机损坏() {
-        struct UnusedTransport;
-        #[async_trait::async_trait]
-        impl crate::ports::HttpTransport for UnusedTransport {
-            async fn execute(
-                &self,
-                _: crate::ports::HttpRequest,
-            ) -> crate::error::Result<crate::ports::HttpResponse> {
-                unreachable!()
-            }
-        }
-        struct UnusedProbe;
-        impl crate::connection::GatewayProbe for UnusedProbe {
-            fn probe(&self, _: std::time::Duration) -> crate::connection::NetworkState {
-                crate::connection::NetworkState::Campus
-            }
-        }
-        let root = crate::test_tmp::test_temp_dir("ubaa_remote_stray_files").unwrap();
+        use crate::facade::testing::PanicTransport;
+        use crate::facade::testing::TestProbe;
+        let root = ubaa_test_support::test_temp_dir("ubaa_remote_stray_files").unwrap();
         let client = UbaaClient::build_with_probe(
-            UnusedTransport,
-            UnusedTransport,
+            PanicTransport,
+            PanicTransport,
             crate::session::FileSessionStore::new(&root).unwrap(),
-            crate::connection::CachingGatewayProbe::with_default_ttl(
-                Box::new(UnusedProbe) as Box<dyn crate::connection::GatewayProbe>
-            ),
+            crate::connection::CachingGatewayProbe::with_default_ttl(Box::new(TestProbe::Fixed(
+                crate::facade::NetworkState::Campus,
+            ))
+                as Box<dyn crate::connection::GatewayProbe>),
             (crate::facade::RawDiagnostics::default(), None, None),
         )
         .unwrap();

@@ -76,7 +76,7 @@ impl DualSessionCoordinator {
         })
     }
 
-    #[cfg(feature = "test-contract")]
+    #[cfg(feature = "test-support")]
     pub(crate) fn config_directory(&self) -> std::path::PathBuf {
         self.state
             .lock()

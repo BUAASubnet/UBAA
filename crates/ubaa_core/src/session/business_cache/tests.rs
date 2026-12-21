@@ -24,8 +24,8 @@ fn wait_for_file_job(wait: &std::sync::mpsc::Receiver<()>) {
         .expect("任务必须在取得旁车锁之前到达同步点");
 }
 
-fn root(name: &str) -> crate::test_tmp::TestTempDir {
-    crate::test_tmp::test_temp_dir(name).unwrap()
+fn root(name: &str) -> ubaa_test_support::TestTempDir {
+    ubaa_test_support::test_temp_dir(name).unwrap()
 }
 
 fn cache(path: &Path) -> BusinessSessionCache {
@@ -324,21 +324,16 @@ fn 无校区字段的旁车仍能恢复两个学段() {
 #[test]
 fn 签到与博雅凭据不进入旁车或主会话() {
     use crate::internal::route_state::{BykcCredential, SigninCredential};
-    use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
+
     use crate::runtime::ClientRuntime;
     use std::sync::Arc;
 
-    struct NoRequests;
-    #[async_trait::async_trait]
-    impl HttpTransport for NoRequests {
-        async fn execute(&self, _: HttpRequest) -> crate::error::Result<HttpResponse> {
-            panic!("业务缓存写回不需要学校请求");
-        }
-    }
+    use crate::facade::testing::PanicTransport;
 
     let path = root("excluded");
     let store = FileSessionStore::new(&path).unwrap();
-    let mut main = ClientRuntime::new(ConnectionMode::Direct, NoRequests, store.clone()).unwrap();
+    let mut main =
+        ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store.clone()).unwrap();
     main.refresh_authentication(&mut || {}).unwrap();
     let saved_session = std::fs::read(store.path()).unwrap();
     main.remember_account_name(Some(ACCOUNT));
@@ -540,7 +535,7 @@ fn material(cache: &BusinessSessionCache, route: ConnectionMode) -> Option<Busin
         .clone()
 }
 
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 fn write_route(cache: &BusinessSessionCache, route: ConnectionMode) {
     let (stamp, _) = cache.seeds(ACCOUNT, route, NOW);
     cache
@@ -702,7 +697,7 @@ async fn sso撤销只阻止该路线已通过预检的写回() {
     after_precheck(Event::SsoRevoked, ConnectionMode::Direct, true, false).await;
 }
 
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 mod accounts {
     use super::*;
     use crate::facade::UbaaClient;
@@ -740,7 +735,7 @@ mod accounts {
             let request = std::pin::pin!(a.logout());
             tokio::select! {
                 result = request => panic!("注销不应先结束：{result:?}"),
-                result = tokio::time::timeout(crate::test_timeout::TEST_HANG_TIMEOUT, entered.notified()) => result.unwrap(),
+                result = tokio::time::timeout(crate::facade::testing::TEST_HANG_TIMEOUT, entered.notified()) => result.unwrap(),
             }
         }
         let after = document(&path);

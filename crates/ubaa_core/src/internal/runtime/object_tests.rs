@@ -6,7 +6,7 @@ enum Stop {
     Closed,
 }
 fn stops_after_materials(stop: Stop) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_internal_runtime_object").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_internal_runtime_object").unwrap();
     for (name, value) in [
         ("materials.lock", ""),
         ("transaction.v1", "UBAA1:C"),

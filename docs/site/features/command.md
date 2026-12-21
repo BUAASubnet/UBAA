@@ -76,7 +76,7 @@ ubaa-cli mcp status
 - 操作结果未知时，先查询记录，不要自动重复提交。
 - `--json` 返回结构化结果，例如 `ubaa-cli --json agenda unsynced`。脚本应同时检查退出码和返回内容里的业务结果，进程正常退出不等于提交成功。
 
-JSON 输出的完整格式见开发者文档中的 [命令 JSON 格式](https://github.com/BUAASubnet/UBAA/blob/main/docs/contracts/cli-json.schema.json)。
+运行 `ubaa-cli schema` 可在本机查看完整的 JSON 输出格式，无需登录或联网。
 
 ## 资料目录
 

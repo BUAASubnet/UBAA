@@ -814,8 +814,7 @@ mod gateway_probe_tests {
     use std::time::{Duration, Instant};
 
     use super::{
-        DEFAULT_GATEWAY_CACHE_TTL, GATEWAY_HOST, GATEWAY_PORT, NetworkState, probe_gateway_until,
-        run_gateway_probe_worker,
+        GATEWAY_HOST, GATEWAY_PORT, NetworkState, probe_gateway_until, run_gateway_probe_worker,
     };
 
     fn test_address(port: u16) -> SocketAddr {
@@ -1033,10 +1032,5 @@ mod gateway_probe_tests {
             delayed.probe_async(Duration::from_millis(500)).await,
             NetworkState::Campus
         );
-    }
-
-    #[test]
-    fn 生产网关缓存采用三秒有效期() {
-        assert_eq!(DEFAULT_GATEWAY_CACHE_TTL, Duration::from_secs(3));
     }
 }

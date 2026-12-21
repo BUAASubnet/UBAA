@@ -200,10 +200,10 @@ fn singleflight_route<T>(
     (route, result)
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
-    use crate::connection::{GatewayProbe, NetworkState};
+
     use crate::error::Result;
     use crate::facade::testing::{
         FileSessionStore, HttpRequest, HttpResponse, HttpTransport, zero_byte_connect_error,
@@ -211,24 +211,17 @@ mod tests {
     use std::sync::Arc;
     use tokio::sync::Notify;
 
-    struct Campus;
-    impl GatewayProbe for Campus {
-        fn probe(&self, _: std::time::Duration) -> NetworkState {
-            NetworkState::Campus
-        }
-    }
+    use crate::facade::testing::TestProbe;
 
-    struct Config {
+    use crate::facade::testing::FnTransport;
+    fn config(
         label: &'static str,
         requests: Arc<std::sync::atomic::AtomicUsize>,
-    }
-
-    #[async_trait::async_trait]
-    impl HttpTransport for Config {
-        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+    ) -> impl HttpTransport + Clone {
+        FnTransport(move |request: HttpRequest| {
             let data = if request.url.contains("general_set_more") {
-                self.requests.fetch_add(1, Ordering::SeqCst);
-                serde_json::json!([{ "key": "fabulous_show", "value": self.label }])
+                requests.fetch_add(1, Ordering::SeqCst);
+                serde_json::json!([{ "key": "fabulous_show", "value": label }])
             } else {
                 serde_json::json!({"SQLB": []})
             };
@@ -240,26 +233,20 @@ mod tests {
                 )
                 .unwrap(),
             ))
-        }
+        })
     }
 
     #[tokio::test]
     async fn config缓存只在本路线本次认证中复用() {
-        let root = crate::test_tmp::test_temp_dir("ubaa_ihome_config_route").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_ihome_config_route").unwrap();
         let direct_requests = Arc::default();
         let webvpn_requests = Arc::default();
         let client = UbaaClient::with_routing(
-            Config {
-                label: "直连配置",
-                requests: Arc::clone(&direct_requests),
-            },
-            Config {
-                label: "网关配置",
-                requests: Arc::clone(&webvpn_requests),
-            },
+            config("直连配置", Arc::clone(&direct_requests)),
+            config("网关配置", Arc::clone(&webvpn_requests)),
             FileSessionStore::new(&root).unwrap(),
             None,
-            Campus,
+            TestProbe::Fixed(crate::facade::NetworkState::Campus),
         )
         .unwrap();
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
@@ -322,7 +309,7 @@ mod tests {
 
     #[tokio::test]
     async fn notices_follower_uses_leaders_webvpn_route() {
-        let root = crate::test_tmp::test_temp_dir("ubaa_ihome_follower").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_ihome_follower").unwrap();
         let entered = Arc::new(Notify::new());
         let release = Arc::new(Notify::new());
         let transport = |direct| Notices {
@@ -335,7 +322,7 @@ mod tests {
             transport(false),
             FileSessionStore::new(&root).unwrap(),
             None,
-            Campus,
+            TestProbe::Fixed(crate::facade::NetworkState::Campus),
         )
         .unwrap();
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {

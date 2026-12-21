@@ -4,24 +4,12 @@ use ubaa_core::facade::UbaaError;
 #[tokio::test]
 async fn 固定webvpn首次创建通过同步服务输出未验证且不启用同步() {
     use ubaa_core::facade::{
-        AgendaStore, AgendaSyncAction, AgendaSyncService, AgendaTime, NetworkState,
-        SharedAccountGuard, UbaaClient,
-        testing::{FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport},
+        AgendaStore, AgendaSyncAction, AgendaSyncService, AgendaTime, SharedAccountGuard,
+        UbaaClient, testing::FileSessionStore,
     };
 
-    struct NeverNetwork;
-    #[async_trait::async_trait]
-    impl HttpTransport for NeverNetwork {
-        async fn execute(&self, _: HttpRequest) -> Result<HttpResponse, UbaaError> {
-            panic!("未验证的同步路线不得发送请求")
-        }
-    }
-    struct NeverProbe;
-    impl GatewayProbe for NeverProbe {
-        fn probe(&self, _: std::time::Duration) -> NetworkState {
-            panic!("固定路线不得探测")
-        }
-    }
+    use ubaa_core::facade::testing::PanicTransport;
+    use ubaa_core::facade::testing::TestProbe;
 
     let root = ubaa_test_support::test_temp_dir("ubaa_cli_command_agenda_sync").unwrap();
     for (name, value) in [
@@ -36,11 +24,11 @@ async fn 固定webvpn首次创建通过同步服务输出未验证且不启用�
         AgendaStore::open_shared(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", owner.clone()).unwrap();
     let config = Some(ubaa_core::facade::ConnectionMode::WebVpn);
     let client = UbaaClient::with_routing(
-        NeverNetwork,
-        NeverNetwork,
+        PanicTransport,
+        PanicTransport,
         FileSessionStore::new(&root).unwrap(),
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     client.bind_shared_account(Some(owner));
@@ -118,8 +106,7 @@ fn 日程同步保留结果未知状态并通过_schema() {
 }
 
 fn assert_schema(value: &serde_json::Value) {
-    let schema =
-        serde_json::from_str(include_str!("../../../docs/contracts/cli-json.schema.json")).unwrap();
+    let schema = ubaa_cli::command::cli_json_schema();
     let validator = jsonschema::validator_for(&schema).unwrap();
     assert!(validator.is_valid(value), "{value}");
 }

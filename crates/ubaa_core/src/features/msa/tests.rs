@@ -174,7 +174,7 @@ async fn 课堂登录期间撤销代次后不保存或发送新令牌() {
             Ok(response)
         }
     }
-    let root = crate::test_tmp::test_temp_dir("msa_revocation").unwrap();
+    let root = ubaa_test_support::test_temp_dir("msa_revocation").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
         .compare_exchange_dual(

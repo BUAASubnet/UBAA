@@ -1,3 +1,4 @@
+use crate::facade::testing::FnTransport;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
@@ -43,7 +44,7 @@ impl SharedProfile {
         let mode = ConnectionMode::Direct;
         let coordinated = coordinator.route_store(mode);
         let time = Arc::clone(time);
-        let transport: Arc<dyn HttpTransport> = Arc::new(IdentityTransport(cookie));
+        let transport: Arc<dyn HttpTransport> = Arc::new(identity_transport(cookie));
         let hub = Arc::new(TransportHub::from_transports(
             transport.clone(),
             transport.clone(),
@@ -68,15 +69,12 @@ impl Drop for SharedProfile {
     }
 }
 
-struct IdentityTransport(Option<&'static str>);
-
-#[async_trait::async_trait]
-impl HttpTransport for IdentityTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+fn identity_transport(cookie: Option<&'static str>) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
         if request.url.starts_with("https://sso.buaa.edu.cn/login?") {
             let mut response = HttpResponse::new(302, request.url, Vec::new());
             response.headers.insert("Location".into(), vec!["https://byxt.buaa.edu.cn/jwapp/sys/homeapp/index.do?contextPath=/jwapp&ticket=fixture".into()]);
-            if let Some(cookie) = self.0 {
+            if let Some(cookie) = cookie {
                 response
                     .headers
                     .insert("Set-Cookie".into(), vec![cookie.into()]);
@@ -93,7 +91,7 @@ impl HttpTransport for IdentityTransport {
             request.url,
             br#"{"user":"fixture","attributes":{"employeeNumber":["fixture"]}}"#.to_vec(),
         ))
-    }
+    })
 }
 
 #[tokio::test]

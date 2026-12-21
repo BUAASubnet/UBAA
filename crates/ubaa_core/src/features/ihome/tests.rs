@@ -1,5 +1,6 @@
 use super::*;
 use crate::domain::ConnectionMode;
+use crate::facade::testing::FnTransport;
 #[path = "session_tests.rs"]
 mod session_tests;
 #[test]
@@ -64,13 +65,11 @@ struct Scenario {
     lose_readback: bool,
     external: bool,
 }
-struct Transport(Arc<Mutex<Scenario>>);
-#[async_trait::async_trait]
-impl HttpTransport for Transport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
         let original = crate::connection::from_webvpn_url(&request.url)?;
         let url = url::Url::parse(&original).unwrap();
-        let mut s = self.0.lock().unwrap();
+        let mut s = shared.lock().unwrap();
         s.requests.push(request.clone());
         let mut response = empty_response(&request);
         if let Some(value) = session_tests::override_response(&s, &request, url.path()) {
@@ -144,12 +143,8 @@ impl HttpTransport for Transport {
         }
         let appeal = serde_json::json!({"id":42,"content":"测试诉求","is_follow":i32::from(s.followed),"is_praise":i32::from(s.supported)});
         let data = if url.path() == "/api/general_set_more" {
-            let keys: Vec<_> = url
-                .query_pairs()
-                .map(|(k, v)| (k.into_owned(), v.into_owned()))
-                .collect();
             assert_eq!(
-                keys,
+                url.query_pairs().collect::<Vec<_>>(),
                 vec![
                     ("key[]".into(), "fabulous".into()),
                     ("key[]".into(), "fabulous_show".into())
@@ -168,7 +163,7 @@ impl HttpTransport for Transport {
             serde_json::to_vec(&serde_json::json!({"code":20000,"success":true,"data":data}))
                 .unwrap();
         Ok(response)
-    }
+    })
 }
 fn empty_response(request: &HttpRequest) -> HttpResponse {
     HttpResponse {
@@ -212,7 +207,7 @@ fn fixture(
         )
         .unwrap();
     let state = Arc::new(Mutex::new(scenario));
-    let runtime = ClientRuntime::new(mode, Transport(Arc::clone(&state)), store).unwrap();
+    let runtime = ClientRuntime::new(mode, transport(Arc::clone(&state)), store).unwrap();
     (runtime, state, root)
 }
 #[test]

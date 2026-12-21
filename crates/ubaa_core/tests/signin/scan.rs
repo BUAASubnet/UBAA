@@ -4,6 +4,7 @@ use std::{
     collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex},
 };
+use ubaa_core::facade::testing::TestProbe;
 
 use async_trait::async_trait;
 use hmac::{Hmac, KeyInit as _, Mac as _};
@@ -424,7 +425,7 @@ impl Case {
             transport.clone(),
             transport,
             &fixture.root,
-            OffCampus,
+            TestProbe::Fixed(ubaa_core::facade::NetworkState::OffCampus),
         )
         .unwrap()
         .with_ibuaa_transport(fixture.native.clone());
@@ -600,13 +601,6 @@ fn query(url: &Url) -> BTreeMap<String, String> {
     let fields: BTreeMap<_, _> = url.query_pairs().into_owned().collect();
     assert_eq!(fields.len(), url.query_pairs().count());
     fields
-}
-
-struct OffCampus;
-impl ubaa_core::facade::testing::GatewayProbe for OffCampus {
-    fn probe(&self, _: std::time::Duration) -> ubaa_core::facade::NetworkState {
-        ubaa_core::facade::NetworkState::OffCampus
-    }
 }
 
 async fn submit_prepared(

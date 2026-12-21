@@ -1,35 +1,23 @@
 use super::*;
+use crate::facade::testing::{PanicTransport, TestProbe};
 use crate::{
     agenda::sync::coordinator::{
         BeforeCommit, RemoteCommit, RemoteError, RemoteLocation, SyncCoordinator, SyncRemote,
     },
-    error::{ErrorCode, ErrorKind, Result, UbaaError},
+    error::{ErrorCode, ErrorKind, UbaaError},
     facade::{
         NetworkState, SharedAccountGuard,
-        testing::{FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport},
+        testing::{FileSessionStore, GatewayProbe},
     },
 };
 use async_trait::async_trait;
-struct NeverNetwork;
-#[async_trait]
-impl HttpTransport for NeverNetwork {
-    async fn execute(&self, _: HttpRequest) -> Result<HttpResponse> {
-        panic!("未验证同步不得发送请求")
-    }
-}
-struct NeverProbe;
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _: std::time::Duration) -> NetworkState {
-        panic!("固定路线不得探测")
-    }
-}
-fn root() -> crate::test_tmp::TestTempDir {
-    crate::test_tmp::test_temp_dir("ubaa_core_facade_agenda_sync").unwrap()
+fn root() -> ubaa_test_support::TestTempDir {
+    ubaa_test_support::test_temp_dir("ubaa_core_facade_agenda_sync").unwrap()
 }
 fn now() -> AgendaTime {
     AgendaTime::new(chrono::DateTime::parse_from_rfc3339("2026-03-01T00:00:00+08:00").unwrap())
 }
-fn fixture() -> (crate::test_tmp::TestTempDir, AgendaStore, UbaaClient) {
+fn fixture() -> (ubaa_test_support::TestTempDir, AgendaStore, UbaaClient) {
     let root = root();
     for (name, value) in [
         ("materials.lock", ""),
@@ -43,11 +31,11 @@ fn fixture() -> (crate::test_tmp::TestTempDir, AgendaStore, UbaaClient) {
         AgendaStore::open_shared(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", owner.clone()).unwrap();
     let config = Some(crate::facade::ConnectionMode::Direct);
     let mut client = UbaaClient::with_routing(
-        NeverNetwork,
-        NeverNetwork,
+        PanicTransport,
+        PanicTransport,
         FileSessionStore::new(&root).unwrap(),
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     client.bind_shared_account(Some(owner));
@@ -186,8 +174,8 @@ fn auto_client(
     });
     let config = None;
     let client = UbaaClient::with_routing_and_probe_ttl(
-        NeverNetwork,
-        NeverNetwork,
+        PanicTransport,
+        PanicTransport,
         FileSessionStore::new(root).unwrap(),
         config,
         network.clone(),

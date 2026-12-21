@@ -2,17 +2,9 @@ use super::*;
 use async_trait::async_trait;
 use std::sync::Arc;
 use ubaa_core::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
-    to_webvpn_url,
+    ExpectedRequest, FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
+    MockTransport, PanicTransport, TestProbe, to_webvpn_url,
 };
-use ubaa_test_support::{ExpectedRequest, MockTransport};
-
-struct NeverProbe;
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _: std::time::Duration) -> core::NetworkState {
-        panic!("固定路线禁止探测");
-    }
-}
 
 #[derive(Clone)]
 struct WaitingTransport(Arc<tokio::sync::Notify>);
@@ -174,7 +166,7 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
             web.clone(),
             FileSessionStore::new(root.join("core")).unwrap(),
             None,
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap(),
     );
@@ -255,7 +247,7 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
             MockTransport::new([]),
             FileSessionStore::new(root.join("core")).unwrap(),
             None,
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap(),
     );
@@ -311,15 +303,6 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[derive(Clone)]
-struct PanicTransport;
-#[async_trait]
-impl HttpTransport for PanicTransport {
-    async fn execute(&self, _: HttpRequest) -> core::Result<HttpResponse> {
-        panic!("合成 transport panic");
-    }
-}
-
 #[tokio::test]
 async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() {
     for panic in [false, true] {
@@ -332,7 +315,7 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
                 MockTransport::new([]),
                 session,
                 None,
-                NeverProbe,
+                TestProbe::Never,
             )
         } else {
             // 空脚本在任何请求时返回错误，绝不访问真实 HTTP。
@@ -341,7 +324,7 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
                 MockTransport::new([]),
                 session,
                 None,
-                NeverProbe,
+                TestProbe::Never,
             )
         }
         .unwrap();
@@ -407,7 +390,7 @@ async fn 受限退出本地失败也恢复旧归属不采纳更新版本() {
             MockTransport::new([]),
             FileSessionStore::new(root.join("core")).unwrap(),
             None,
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap(),
     );

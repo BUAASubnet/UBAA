@@ -165,29 +165,54 @@ fn 写锁短暂占用后释放时提交成功() {
 }
 
 #[test]
-fn 旧开发格式一律拒绝且普通打开不改原库() {
-    for version in [1, 2, 3, 4, 5, 6, 99] {
+fn 旧缓存重建为空库且拒绝覆盖新版() {
+    for version in [1, 7, 8, 99] {
         let (root, mut repo, scope) = fixture();
         seed(&mut repo, &scope);
         let path = repo.path().to_owned();
         repo.db
             .pragma_update(None, "user_version", version)
             .unwrap();
+        repo.db
+            .execute_batch(
+                "CREATE TABLE requests(id INTEGER); INSERT INTO user_state VALUES(x'01', x'02');",
+            )
+            .unwrap();
+        let old = repo.generation;
         drop(repo);
         let before = std::fs::read(&path).unwrap();
-        assert!(
-            matches!(
-                OfflineRepository::open(
-                    &root,
-                    "0123456789abcdef0123456789abcdef",
-                    CacheKey::new([9; 32]),
-                    CacheLimits::default(),
-                ),
-                Err(CacheError::UnsupportedVersion)
-            ),
-            "开发格式 {version} 需要用户显式重建"
+        let opened = OfflineRepository::open(
+            &root,
+            "0123456789abcdef0123456789abcdef",
+            CacheKey::new([9; 32]),
+            CacheLimits::default(),
         );
-        assert_eq!(std::fs::read(&path).unwrap(), before);
+        if version == 99 {
+            assert!(matches!(opened, Err(CacheError::UnsupportedVersion)));
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        } else {
+            let mut repo = opened.unwrap();
+            assert_ne!(repo.generation.database_id, old.database_id);
+            let control = load_control(&repo.db, &repo.crypto, &repo.account).unwrap();
+            assert_eq!(control.schema_version, CACHE_SCHEMA_VERSION);
+            assert_eq!(
+                repo.db
+                    .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
+                    .unwrap(),
+                9
+            );
+            assert!(!repo.db.table_exists(None, "requests").unwrap());
+            assert_eq!(
+                repo.db
+                    .query_row("SELECT count(*) FROM user_state", [], |row| row
+                        .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            assert_eq!(repo.usage().unwrap().entry_count, 0);
+            seed(&mut repo, &scope);
+            assert_eq!(repo.usage().unwrap().entry_count, 1);
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 }

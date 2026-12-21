@@ -1,7 +1,7 @@
 //! 日程只组合公开云盘 facade，版本与 HTTP 协议继续由云盘维护。
 mod remote;
 mod scratch;
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 mod tests;
 use crate::{
     agenda::{

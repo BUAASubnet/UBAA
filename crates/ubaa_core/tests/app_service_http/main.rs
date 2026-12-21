@@ -16,7 +16,7 @@ use ubaa_core::facade::{
     },
 };
 
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 #[tokio::test]
 #[ignore = "由 scripts/tests/app_service/http_e2e.py 启动本地 Worker 与 KV 后执行"]
 async fn bootstrap_and_gate_over_http() {
@@ -25,32 +25,20 @@ async fn bootstrap_and_gate_over_http() {
         atomic::{AtomicUsize, Ordering},
     };
     use ubaa_core::facade::{
-        ErrorCode, NetworkState,
+        ErrorCode,
         app_service::{AppAnnouncementLevel, AppUpdateStatus},
-        testing::{
-            GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-            with_routing_in_config_directory,
-        },
+        testing::{HttpRequest, HttpTransport, with_routing_in_config_directory},
     };
 
-    #[derive(Clone)]
-    struct SchoolTransport(Arc<AtomicUsize>);
-
-    #[async_trait::async_trait]
-    impl HttpTransport for SchoolTransport {
-        async fn execute(&self, _request: HttpRequest) -> ubaa_core::facade::Result<HttpResponse> {
-            self.0.fetch_add(1, Ordering::SeqCst);
+    use ubaa_core::facade::testing::FnTransport;
+    fn school_transport(calls: Arc<AtomicUsize>) -> impl HttpTransport + Clone {
+        FnTransport(move |_request: HttpRequest| {
+            calls.fetch_add(1, Ordering::SeqCst);
             panic!("更新门控生效时不得交付学校请求");
-        }
+        })
     }
 
-    struct SchoolProbe;
-
-    impl GatewayProbe for SchoolProbe {
-        fn probe(&self, _budget: Duration) -> NetworkState {
-            panic!("更新门控生效时不得探测校园网关");
-        }
-    }
+    use ubaa_core::facade::testing::TestProbe;
 
     assert!(env::var_os("CI").is_none_or(|value| value.is_empty()));
     let port = test_port("UBAA_APP_SERVICE_TEST_PORT");
@@ -82,9 +70,9 @@ async fn bootstrap_and_gate_over_http() {
     assert_eq!(gui.refresh_bootstrap(false).await.unwrap(), view);
 
     let count = Arc::new(AtomicUsize::new(0));
-    let school = SchoolTransport(Arc::clone(&count));
+    let school = school_transport(Arc::clone(&count));
     let client =
-        with_routing_in_config_directory(school.clone(), school, &root, SchoolProbe).unwrap();
+        with_routing_in_config_directory(school.clone(), school, &root, TestProbe::Never).unwrap();
     let command = Arc::new(open_installation(&root, config.clone(), Surface::Command, 1).unwrap());
     client.bind_app_service(Arc::clone(&command));
     assert_eq!(command.refresh_bootstrap(true).await.unwrap(), view);

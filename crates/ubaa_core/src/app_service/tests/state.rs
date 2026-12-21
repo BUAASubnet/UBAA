@@ -23,11 +23,11 @@ fn now() -> DateTime<Utc> {
     "2026-11-10T16:00:00Z".parse().unwrap()
 }
 
-struct TestDirectory(crate::test_tmp::TestTempDir);
+struct TestDirectory(ubaa_test_support::TestTempDir);
 
 impl TestDirectory {
     fn new() -> Self {
-        Self(crate::test_tmp::test_temp_dir("ubaa_core_app_service_state").unwrap())
+        Self(ubaa_test_support::test_temp_dir("ubaa_core_app_service_state").unwrap())
     }
 
     fn path(&self) -> &Path {

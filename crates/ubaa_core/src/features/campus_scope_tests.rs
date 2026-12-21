@@ -4,10 +4,10 @@ use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
 use crate::session::FileSessionStore;
-use crate::test_tmp::test_temp_dir;
 use std::future::Future;
 use std::task::{Context, Waker};
 use std::time::Duration;
+use ubaa_test_support::test_temp_dir;
 
 const REQUEST_URL: &str = "https://regional.invalid/fixture";
 const REACHED_DOMAIN: &str = "reached.invalid";
@@ -72,7 +72,7 @@ async fn 区域请求成功或失败均保留全局路线观测() {
         let observed = run_isolated_campus_request(
             &mut runtime,
             HttpRequest::get(REQUEST_URL),
-            crate::test_timeout::TEST_HANG_TIMEOUT,
+            crate::facade::testing::TEST_HANG_TIMEOUT,
         )
         .await
         .map(|response| response.status)
@@ -116,7 +116,7 @@ async fn 区域请求超时或被外层取消均保留全局路线观测() {
     let mut pending = Box::pin(run_isolated_campus_request(
         &mut runtime,
         HttpRequest::get(REQUEST_URL),
-        crate::test_timeout::TEST_HANG_TIMEOUT,
+        crate::facade::testing::TEST_HANG_TIMEOUT,
     ));
     let mut context = Context::from_waker(Waker::noop());
     assert!(pending.as_mut().poll(&mut context).is_pending());

@@ -415,10 +415,7 @@ fn 导出超限的实际错误输出符合公开合同() {
     assert_eq!(value["meta"]["accountState"], "active");
     assert_eq!(value["error"]["code"], "agenda_capacity");
     assert!(!output.exists());
-    let schema = serde_json::from_str(include_str!(
-        "../../../../../docs/contracts/cli-json.schema.json"
-    ))
-    .unwrap();
+    let schema = crate::command::cli_json_schema();
     jsonschema::validate(&schema, &value).unwrap();
     fixture.finish();
 }
@@ -532,10 +529,7 @@ fn 全部日程命令的成功输出符合公开合同() {
     use std::collections::BTreeSet;
     use ubaa_core::facade::{AgendaSyncReport, AgendaSyncStatus};
 
-    let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../docs/contracts/cli-json.schema.json"
-    ))
-    .unwrap();
+    let schema: serde_json::Value = crate::command::cli_json_schema();
     let validator = jsonschema::validator_for(&schema).unwrap();
     let fixture = Fixture::new();
     let mut outputs = local_agenda_success_outputs(&fixture);
@@ -591,10 +585,7 @@ fn 全部日程命令的成功输出符合公开合同() {
 #[test]
 fn 含课程关联字段的日程项输出满足公开_cli_schema() {
     use ubaa_core::facade::{AgendaContent, AgendaItem, AgendaKind};
-    let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../docs/contracts/cli-json.schema.json"
-    ))
-    .unwrap();
+    let schema: serde_json::Value = crate::command::cli_json_schema();
     let validator = jsonschema::validator_for(&schema).unwrap();
     let fixture = Fixture::new();
     let time = ubaa_core::facade::AgendaTime::new(

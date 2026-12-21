@@ -110,7 +110,7 @@ fn setup(
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         store,
         Some(ubaa_core::facade::ConnectionMode::Direct),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let cache = OfflineCache::open(

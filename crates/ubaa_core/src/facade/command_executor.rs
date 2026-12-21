@@ -322,38 +322,25 @@ impl UbaaClient {
     }
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
-    use crate::connection::{GatewayProbe, NetworkState};
+
     use crate::domain::ReadonlyFeature;
     use crate::error::ErrorCode;
-    use crate::facade::testing::{
-        FileSessionStore, HttpRequest, HttpResponse, HttpTransport, zero_byte_connect_error,
-    };
+    use crate::facade::testing::{FileSessionStore, zero_byte_connect_error};
 
-    struct OffCampus;
-    impl GatewayProbe for OffCampus {
-        fn probe(&self, _: std::time::Duration) -> NetworkState {
-            NetworkState::OffCampus
-        }
-    }
+    use crate::facade::testing::TestProbe;
 
-    struct Offline;
-    #[async_trait::async_trait]
-    impl HttpTransport for Offline {
-        async fn execute(&self, _request: HttpRequest) -> Result<HttpResponse> {
-            panic!("合成路线测试只注入命令尝试结果");
-        }
-    }
+    use crate::facade::testing::PanicTransport;
 
     fn client(root: &std::path::Path) -> UbaaClient {
         UbaaClient::with_routing(
-            Offline,
-            Offline,
+            PanicTransport,
+            PanicTransport,
             FileSessionStore::new(root).unwrap(),
             None,
-            OffCampus,
+            TestProbe::Fixed(crate::facade::NetworkState::OffCampus),
         )
         .unwrap()
     }
@@ -362,7 +349,7 @@ mod tests {
     async fn 远端写成功而缓存失效失败时返回原结果并通知只读核对() {
         use crate::cache::{CacheKey, CacheLimits, OfflineRepository};
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let root = crate::test_tmp::test_temp_dir("ubaa_write_cache_failure").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_write_cache_failure").unwrap();
         let client = client(&root);
         let repo = OfflineRepository::open(
             &root,
@@ -404,7 +391,7 @@ mod tests {
 
     #[tokio::test]
     async fn command_connects_fast_and_records_only_observed_host() {
-        let root = crate::test_tmp::test_temp_dir("ubaa_command_failure_domain").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_command_failure_domain").unwrap();
         let client = client(&root);
         client
             .open_call(ConnectionMode::WebVpn, false)
@@ -456,7 +443,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_fallback_without_webvpn_session_does_not_remember_domain() {
-        let root = crate::test_tmp::test_temp_dir("ubaa_read_fallback_no_session").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_read_fallback_no_session").unwrap();
         let client = client(&root);
         let mut route = client
             .resolve_route_for_feature(ReadonlyFeature::Spoc)

@@ -6,7 +6,7 @@ use image::{DynamicImage, GrayImage, ImageFormat, Luma, Rgb, RgbImage};
 use lopdf::Document;
 
 use super::*;
-use crate::test_tmp::test_temp_dir;
+use ubaa_test_support::test_temp_dir;
 
 const OTHER_QR_MATRIX: [u32; 25] = [
     0x01fc_347f,

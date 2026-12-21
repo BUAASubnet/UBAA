@@ -49,6 +49,7 @@ cc = "1.12.0"
 pkg-config = "0.3.34"
 
 [dev-dependencies]
+ubaa-core = { path = "../ubaa_core", features = ["test-support"] }
 uuid.workspace = true
 async-trait.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

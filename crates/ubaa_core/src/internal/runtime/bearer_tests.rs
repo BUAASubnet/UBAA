@@ -18,7 +18,7 @@ impl HttpTransport for BearerTransport {
 }
 
 async fn stopped_while_waiting(write: bool, transfer_cancel: bool) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_internal_runtime_bearer").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_internal_runtime_bearer").unwrap();
     for (name, value) in [
         ("materials.lock", ""),
         ("transaction.v1", "UBAA1:C"),
@@ -112,7 +112,7 @@ async fn bearer写入等待材料锁后关闭保持零发送() {
 
 #[tokio::test]
 async fn bearer请求隔离导航cookie() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_internal_runtime_bearer").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_internal_runtime_bearer").unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,

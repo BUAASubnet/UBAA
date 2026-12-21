@@ -7,8 +7,8 @@ use std::sync::{
 };
 use ubaa_core::facade::UbaaClient;
 use ubaa_core::facade::testing::{
-    BhpanGate, DualSessionSnapshot, FakeBhpanTransport as Transport, FileSessionStore, NeverProbe,
-    RouteSessionSnapshot,
+    BhpanGate, DualSessionSnapshot, FakeBhpanTransport as Transport, FileSessionStore,
+    RouteSessionSnapshot, TestProbe,
 };
 #[tokio::test]
 async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
@@ -33,7 +33,7 @@ async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
         transport,
         store,
         Some(ubaa_core::facade::ConnectionMode::Direct),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let bridge = BridgeClient::from_core(core);
@@ -76,8 +76,14 @@ async fn 直接写入内部panic由catch_panic收敛且不透传异常正文() {
         .unwrap();
     let transport = Transport::with_canned_tree().panic_on("/file/delete");
     let config = Some(ubaa_core::facade::ConnectionMode::Direct);
-    let core =
-        UbaaClient::with_routing(transport.clone(), transport, store, config, NeverProbe).unwrap();
+    let core = UbaaClient::with_routing(
+        transport.clone(),
+        transport,
+        store,
+        config,
+        TestProbe::Never,
+    )
+    .unwrap();
     let bridge = BridgeClient::from_core(core);
     let page = bridge
         .bhpan_read(BridgeBhpanQuery {
@@ -128,7 +134,7 @@ async fn dispose在等待读取时取消旧上传() {
         transport,
         store,
         Some(ubaa_core::facade::ConnectionMode::Direct),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let bridge = Arc::new(BridgeClient::from_core(core));
@@ -215,7 +221,7 @@ async fn setup_write_fixture(
         transport.clone(),
         transport,
         &root,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     ubaa_core::facade::testing::set_route_pin(&core, config);
@@ -401,7 +407,7 @@ async fn inflight_bhpan_upload_does_not_block_reads_or_getters() {
         transport,
         store,
         Some(ubaa_core::facade::ConnectionMode::Direct),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let bridge = Arc::new(BridgeClient::from_core(core));

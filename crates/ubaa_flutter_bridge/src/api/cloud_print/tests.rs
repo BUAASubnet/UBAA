@@ -4,22 +4,13 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
 };
-use std::time::Duration;
+use ubaa_core::facade::Result;
+use ubaa_core::facade::testing::{
+    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot, TestProbe,
+};
 use ubaa_core::facade::testing::{from_webvpn_url, to_webvpn_url};
-use ubaa_core::facade::{
-    ConnectionMode, ErrorCode, ErrorKind, NetworkState, RoutePolicy, UbaaClient,
-};
-use ubaa_test_support::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    Result, RouteSessionSnapshot,
-};
-
-struct Probe;
-impl GatewayProbe for Probe {
-    fn probe(&self, _: Duration) -> NetworkState {
-        NetworkState::OffCampus
-    }
-}
+use ubaa_core::facade::{ConnectionMode, ErrorCode, ErrorKind, RoutePolicy, UbaaClient};
 
 #[derive(Clone)]
 struct Transport {
@@ -222,8 +213,14 @@ fn client(
     };
     (
         BridgeClient::from_core(
-            UbaaClient::with_routing(transport.clone(), transport.clone(), store, config, Probe)
-                .unwrap(),
+            UbaaClient::with_routing(
+                transport.clone(),
+                transport.clone(),
+                store,
+                config,
+                TestProbe::Fixed(ubaa_core::facade::NetworkState::OffCampus),
+            )
+            .unwrap(),
         ),
         root,
     )

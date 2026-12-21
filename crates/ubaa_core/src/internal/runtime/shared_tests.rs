@@ -1,6 +1,7 @@
 use super::ClientRuntime;
 use crate::domain::ConnectionMode;
 use crate::error::Result;
+use crate::facade::testing::{FnTransport, PanicTransport};
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::session::FileSessionStore;
 use async_trait::async_trait;
@@ -8,14 +9,6 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-#[derive(Clone)]
-struct NoopTransport;
-#[async_trait]
-impl HttpTransport for NoopTransport {
-    async fn execute(&self, _: HttpRequest) -> Result<HttpResponse> {
-        panic!("此断言不得发送请求")
-    }
-}
 
 #[derive(Clone)]
 struct SharedRevokingTransport {
@@ -79,18 +72,12 @@ async fn 共享身份在发送后撤销保留结果未知且旧资格不可再�
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[derive(Clone)]
-struct ClosingTransport {
-    closed: Arc<AtomicBool>,
-    calls: Arc<AtomicU64>,
-}
-#[async_trait]
-impl HttpTransport for ClosingTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        self.closed.store(true, Ordering::SeqCst);
+fn closing_transport(closed: Arc<AtomicBool>, calls: Arc<AtomicU64>) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        closed.store(true, Ordering::SeqCst);
         Ok(HttpResponse::new(200, request.url, b"{}".to_vec()))
-    }
+    })
 }
 #[tokio::test]
 async fn 普通关闭只撤销本进程发送资格并区分发送前后终态() {
@@ -100,10 +87,7 @@ async fn 普通关闭只撤销本进程发送资格并区分发送前后终态()
     let store = FileSessionStore::new(&root).unwrap();
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
-        ClosingTransport {
-            closed: closed.clone(),
-            calls: calls.clone(),
-        },
+        closing_transport(closed.clone(), calls.clone()),
         store.clone(),
     )
     .unwrap();
@@ -124,24 +108,21 @@ async fn 普通关闭只撤销本进程发送资格并区分发送前后终态()
             .is_client_closed()
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    let other = ClientRuntime::new(ConnectionMode::Direct, NoopTransport, store).unwrap();
+    let other = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store).unwrap();
     assert!(other.ensure_session_revision().is_ok());
     drop((runtime, other));
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[derive(Clone)]
-struct CountingTransport(Arc<AtomicU64>);
-#[async_trait]
-impl HttpTransport for CountingTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        self.0.fetch_add(1, Ordering::SeqCst);
+fn counting_transport(calls: Arc<AtomicU64>) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
+        calls.fetch_add(1, Ordering::SeqCst);
         Ok(HttpResponse::new(200, request.url, b"{}".to_vec()))
-    }
+    })
 }
 
 async fn waiting_stop(stop: &'static str) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_internal_runtime_shared").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_internal_runtime_shared").unwrap();
     for (name, value) in [
         ("materials.lock", ""),
         ("transaction.v1", "UBAA1:C"),
@@ -153,7 +134,7 @@ async fn waiting_stop(stop: &'static str) {
     let calls = Arc::new(AtomicU64::new(0));
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
-        CountingTransport(calls.clone()),
+        counting_transport(calls.clone()),
         FileSessionStore::new(root.join("session")).unwrap(),
     )
     .unwrap();
@@ -248,7 +229,7 @@ async fn single_http_request_does_not_double_acquire_shared_account_guard() {
     let calls = Arc::new(AtomicU64::new(0));
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
-        CountingTransport(calls.clone()),
+        counting_transport(calls.clone()),
         FileSessionStore::new(root.join("session")).unwrap(),
     )
     .unwrap();
@@ -299,7 +280,7 @@ impl HttpTransport for DelayedWriteHandoff {
 
 #[tokio::test]
 async fn 写连接池等待期间账号失效时保持零发送() {
-    let root = crate::test_tmp::test_temp_dir("write_handoff_account").unwrap();
+    let root = ubaa_test_support::test_temp_dir("write_handoff_account").unwrap();
     for (name, content) in [
         ("materials.lock", ""),
         ("transaction.v1", "UBAA1:C"),
@@ -343,11 +324,11 @@ async fn 写连接池等待期间账号失效时保持零发送() {
 
 #[tokio::test]
 async fn 同批后续请求取消只影响本次发送状态() {
-    let root = crate::test_tmp::test_temp_dir("write_batch_boundary").unwrap();
+    let root = ubaa_test_support::test_temp_dir("write_batch_boundary").unwrap();
     let requests = Arc::new(AtomicU64::new(0));
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
-        CountingTransport(requests.clone()),
+        counting_transport(requests.clone()),
         FileSessionStore::new(&root).unwrap(),
     )
     .unwrap();

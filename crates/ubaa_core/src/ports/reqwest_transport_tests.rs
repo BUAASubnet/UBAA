@@ -172,7 +172,7 @@ fn 只读流式传输保留重定向和空正文请求头() {
         b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             .to_vec(),
     );
-    let root = crate::test_tmp::test_temp_dir("spoc_reqwest").unwrap();
+    let root = ubaa_test_support::test_temp_dir("spoc_reqwest").unwrap();
     let dest = root.join("chosen");
     let mut sink = crate::ports::StreamSink::new(&dest, 32).unwrap();
     let head = runtime()

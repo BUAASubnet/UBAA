@@ -26,7 +26,7 @@ fn ygdk_submit_expected_route_mismatch_is_rejected_before_http() {
         CountingTransport(webvpn_calls.clone()),
         store,
         Some(ubaa_core::facade::ConnectionMode::WebVpn),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()

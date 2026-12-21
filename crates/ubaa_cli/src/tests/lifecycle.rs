@@ -7,16 +7,16 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+use ubaa_core::facade::testing::{
+    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url,
+};
 use ubaa_core::facade::{
     self as core, UbaaClient,
     testing::{sso_fixture_response, sso_fixture_ticket},
 };
 use ubaa_runtime::vault::Vault;
 use ubaa_runtime::{Error, Session};
-use ubaa_test_support::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, TestTempDir,
-    from_webvpn_url, test_temp_dir,
-};
+use ubaa_test_support::{TestTempDir, test_temp_dir};
 
 const INDEX: &str = "account-state.v1";
 const CREDENTIAL: &str = "credentials.com.buaa.ubaa.credentials.v1";

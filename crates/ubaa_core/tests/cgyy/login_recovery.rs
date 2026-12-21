@@ -1,6 +1,8 @@
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
-use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
+use ubaa_core::facade::testing::{
+    FileSessionStore, FnTransport, HttpRequest, HttpResponse, HttpTransport,
+};
 use ubaa_core::facade::{ConnectionMode, ErrorCode, Result};
 
 fn temp_store(label: &str) -> (std::path::PathBuf, FileSessionStore) {
@@ -27,10 +29,7 @@ fn 业务接口返回200但业务码401或408时自动清令牌重登并成功()
         let (root, store) = temp_store(label);
         let requests = Arc::new(Mutex::new(Vec::new()));
         let client = {
-            let http = BusinessCodeAuthRetryTransport {
-                requests: Arc::clone(&requests),
-                business_auth_code: code,
-            };
+            let http = business_code_auth_retry_transport(Arc::clone(&requests), code);
             let client =
                 ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
             ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
@@ -146,16 +145,12 @@ fn 业务登录连续两次返回200非200业务码时不无限重试() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[derive(Clone)]
-struct BusinessCodeAuthRetryTransport {
+fn business_code_auth_retry_transport(
     requests: Arc<Mutex<Vec<HttpRequest>>>,
     business_auth_code: i64,
-}
-
-#[async_trait]
-impl HttpTransport for BusinessCodeAuthRetryTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        let mut recorded = self.requests.lock().unwrap();
+) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
+        let mut recorded = requests.lock().unwrap();
         let path = url::Url::parse(&request.url).unwrap().path().to_owned();
         let count = recorded
             .iter()
@@ -180,8 +175,7 @@ impl HttpTransport for BusinessCodeAuthRetryTransport {
                     200,
                     request.url,
                     format!(
-                        r#"{{"code":{},"data":"","message":"没有权限访问此接口"}}"#,
-                        self.business_auth_code
+                        r#"{{"code":{business_auth_code},"data":"","message":"没有权限访问此接口"}}"#
                     )
                     .into_bytes(),
                 );
@@ -207,7 +201,7 @@ impl HttpTransport for BusinessCodeAuthRetryTransport {
             );
         }
         Ok(response)
-    }
+    })
 }
 
 #[derive(Clone)]

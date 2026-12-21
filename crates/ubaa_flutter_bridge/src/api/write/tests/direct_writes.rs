@@ -38,7 +38,7 @@ async fn 直接领域写入通过单阶段执行并推进sqlite写版本号() {
         MockTransport::new([]),
         store,
         Some(ubaa_core::facade::ConnectionMode::Direct),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     core.bind_sqlite_repository(repo);

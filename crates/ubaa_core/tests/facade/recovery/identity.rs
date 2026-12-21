@@ -76,7 +76,7 @@ async fn 客户端和目录(policy: &str) -> (UbaaClient, 合成传输, std::pat
         transport.clone(),
         transport.clone(),
         &root,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     ubaa_core::facade::testing::set_route_pin(&client, config);
@@ -123,11 +123,12 @@ async fn 并发消费同一身份票据只成功一次() {
         start.wait().await;
         client.lock().await.consume_login_identity(&identity)
     };
-    let (first, second) = tokio::time::timeout(test_timeout::TEST_HANG_TIMEOUT, async {
-        tokio::join!(consume(), consume())
-    })
-    .await
-    .expect("两个消费者须在局部期限内完成");
+    let (first, second) =
+        tokio::time::timeout(ubaa_core::facade::testing::TEST_HANG_TIMEOUT, async {
+            tokio::join!(consume(), consume())
+        })
+        .await
+        .expect("两个消费者须在局部期限内完成");
     assert_ne!(first.is_ok(), second.is_ok());
     assert_eq!(
         first.and(second).unwrap_err().code,

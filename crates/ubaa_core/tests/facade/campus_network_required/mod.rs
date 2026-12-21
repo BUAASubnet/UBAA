@@ -118,7 +118,7 @@ impl HttpTransport for Transport {
 
 struct Case {
     client: UbaaClient,
-    root: crate::test_tmp::TestTempDir,
+    root: ubaa_test_support::TestTempDir,
     visits: Visits,
 }
 
@@ -138,7 +138,7 @@ impl Case {
         probe: impl GatewayProbe + 'static,
     ) -> Self {
         let root =
-            crate::test_tmp::test_temp_dir("ubaa_core_facade_campus_network_required").unwrap();
+            ubaa_test_support::test_temp_dir("ubaa_core_facade_campus_network_required").unwrap();
         let store = FileSessionStore::new(&root).unwrap();
         let slot = RouteSessionSnapshot {
             cookies: vec![],

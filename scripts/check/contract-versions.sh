@@ -40,54 +40,6 @@ if read_single_version \
   cli_version=$extracted_version
 fi
 
-schema_path='docs/contracts/cli-json.schema.json'
-if [[ ! -f "$contract_root/$schema_path" ]]; then
-  report_error "缺少 ${schema_path}"
-elif [[ -n $cli_version ]]; then
-  if schema_versions=$(python3 - "$contract_root/$schema_path" "$cli_version" 2>&1 <<'JSON'
-import json
-from pathlib import Path
-import sys
-
-
-def versions(value):
-    if isinstance(value, dict):
-        for key, item in value.items():
-            if key == "schemaVersion":
-                if not isinstance(item, dict) or type(item.get("const")) is not int:
-                    raise ValueError("schemaVersion 必须声明整数 const")
-                yield item["const"]
-            else:
-                yield from versions(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from versions(item)
-
-
-try:
-    schema = json.loads(Path(sys.argv[1]).read_text())
-    expected_id = f"urn:ubaa:cli:json:schema:{sys.argv[2]}"
-    if schema.get("$id") != expected_id:
-        raise ValueError(f"根 $id 必须为 {expected_id}")
-    found = list(versions(schema))
-    if not found:
-        raise ValueError("缺少 schemaVersion const")
-except (OSError, ValueError, AttributeError) as error:
-    sys.exit(str(error))
-print("\n".join(map(str, found)))
-JSON
-  ); then
-    while IFS= read -r schema_version; do
-      if [[ $schema_version != "$cli_version" ]]; then
-        report_error \
-          "${schema_path} 含 v${schema_version}，但 CLI_JSON_SCHEMA_VERSION 为 v${cli_version}"
-      fi
-    done <<<"$schema_versions"
-  else
-    report_error "${schema_path}：${schema_versions}"
-  fi
-fi
-
 app_service_version=
 if read_single_version \
   'crates/ubaa_core/src/app_service/mod.rs' \

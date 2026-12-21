@@ -4,21 +4,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 fn follow_fixture() -> (
     ubaa_test_support::TestTempDir,
     ubaa_tools::backend::CampusBackend,
-    ubaa_test_support::MockTransport,
+    ubaa_core::facade::testing::MockTransport,
 ) {
-    use ubaa_core::facade::{ConnectionMode, NetworkState, UbaaClient};
-    use ubaa_test_support::{
-        DualSessionSnapshot, ExpectedRequest, FileSessionStore, GatewayProbe, HttpMethod,
-        HttpResponse, MockTransport, RouteSessionSnapshot, test_temp_dir,
+    use ubaa_core::facade::testing::{
+        DualSessionSnapshot, ExpectedRequest, FileSessionStore, HttpMethod, HttpResponse,
+        MockTransport, RouteSessionSnapshot,
     };
+    use ubaa_core::facade::{ConnectionMode, UbaaClient};
+    use ubaa_test_support::test_temp_dir;
     use ubaa_tools::backend::{CampusBackend, CampusClient, ReadError};
 
-    struct NoProbe;
-    impl GatewayProbe for NoProbe {
-        fn probe(&self, _: std::time::Duration) -> NetworkState {
-            panic!("固定路线不探测")
-        }
-    }
+    use ubaa_core::facade::testing::TestProbe;
     let root = test_temp_dir("confirmed_follow").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     let now = chrono::Utc::now().timestamp();
@@ -71,7 +67,7 @@ fn follow_fixture() -> (
         MockTransport::new([]),
         store,
         Some(ConnectionMode::Direct),
-        NoProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let client = Arc::new(client);

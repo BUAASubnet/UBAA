@@ -1,8 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
-use std::time::Duration;
 use ubaa_core::facade::testing::{
-    GatewayProbe, HttpMethod, from_webvpn_url, with_routing_in_config_directory,
+    HttpMethod, TestProbe, from_webvpn_url, with_routing_in_config_directory,
 };
 use ubaa_core::facade::{
     CaptchaAnswer, DualLoginInput, LoginReadiness, NetworkState, RoutePolicy, SecretValue,
@@ -128,13 +127,6 @@ impl HttpTransport for ScenarioTransport {
     }
 }
 
-struct SyntheticProbe(NetworkState);
-impl GatewayProbe for SyntheticProbe {
-    fn probe(&self, _budget: Duration) -> NetworkState {
-        self.0
-    }
-}
-
 pub(super) struct Fixture {
     pub(super) client: UbaaClient,
     pub(super) direct: ScenarioTransport,
@@ -171,7 +163,7 @@ impl Fixture {
             direct.clone(),
             webvpn.clone(),
             &root,
-            SyntheticProbe(network),
+            TestProbe::Fixed(network),
         )
         .unwrap();
         ubaa_core::facade::testing::set_route_pin(&client, config);

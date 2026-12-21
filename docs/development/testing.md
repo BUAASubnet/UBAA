@@ -10,7 +10,7 @@
 
 | 层级 | 入口 | 保护 |
 |---|---|---|
-| Core/Fixture/Mock | Core src、tests、ubaa-test-support | 精确请求、解析、加密、认证、路线、缓存与并发 |
+| Core/Fixture/Mock | Core src、tests、fixtures | 精确请求、解析、加密、认证、路线、缓存与并发 |
 | 公共命令 | `crates/ubaa_cli/tests`、`crates/ubaa_cli/src/command/agenda` | 参数、schema、退出码、协议 Mock 与共享日程 |
 | 内置助手 | `crates/ubaa_ai`、App 的 `test/services`、UI 的 `test/features/assistant`、Host 的 `test/settings` | 模型请求、工具范围、账号和接收方、真实回执、历史与记忆 |
 | 桌面命令调度 | `crates/ubaa_cli`、`crates/ubaa_runtime` | 输入边界、恢复预算、一次完整重跑、账号变化、断管和关闭 |

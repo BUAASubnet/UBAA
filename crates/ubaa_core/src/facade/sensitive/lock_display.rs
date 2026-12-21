@@ -155,11 +155,10 @@ impl UbaaClient {
     }
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
     use crate::{
-        connection::{GatewayProbe, NetworkState},
         error::{ErrorCode, ErrorKind, Result, UbaaError},
         facade::testing::{
             DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
@@ -211,17 +210,11 @@ mod tests {
         }
     }
 
-    struct NeverProbe;
-
-    impl GatewayProbe for NeverProbe {
-        fn probe(&self, _: std::time::Duration) -> NetworkState {
-            panic!("固定 Direct 路线不应探测网关")
-        }
-    }
+    use crate::facade::testing::TestProbe;
 
     #[tokio::test]
     async fn 门锁读取重认证发现异号身份后清理原路线并拒绝重读() {
-        let root = crate::test_tmp::test_temp_dir("lock_display_identity_mismatch").unwrap();
+        let root = ubaa_test_support::test_temp_dir("lock_display_identity_mismatch").unwrap();
         let store = FileSessionStore::new(&root).unwrap();
         let direct = RouteSessionSnapshot {
             cookies: Vec::new(),
@@ -243,7 +236,7 @@ mod tests {
             transport.clone(),
             store.clone(),
             config,
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap();
         client

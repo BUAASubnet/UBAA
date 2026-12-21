@@ -1,4 +1,5 @@
 use super::*;
+use crate::facade::testing::FnTransport;
 
 #[test]
 fn 双路线只从回调取一次授权码并编码后交换() {
@@ -55,10 +56,7 @@ fn 双路线只从回调取一次授权码并编码后交换() {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let mut runtime = ClientRuntime::new(
             mode,
-            RedirectTransport {
-                locations: vec![location],
-                requests: Arc::clone(&requests),
-            },
+            redirect_transport(vec![location], Arc::clone(&requests)),
             store,
         )
         .unwrap();
@@ -99,24 +97,21 @@ fn 双路线只从回调取一次授权码并编码后交换() {
     }
 }
 
-struct RedirectTransport {
+fn redirect_transport(
     locations: Vec<String>,
     requests: Arc<Mutex<Vec<HttpRequest>>>,
-}
-
-#[async_trait]
-impl HttpTransport for RedirectTransport {
-    async fn execute(&self, request: HttpRequest) -> crate::error::Result<HttpResponse> {
-        let mut requests = self.requests.lock().unwrap();
+) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
+        let mut requests = requests.lock().unwrap();
         let count = requests.len();
         requests.push(request.clone());
-        if let Some(location) = self.locations.get(count) {
+        if let Some(location) = locations.get(count) {
             let mut response = HttpResponse::new(302, request.url, vec![]);
             response
                 .headers
                 .insert("location".into(), vec![location.clone()]);
             Ok(response)
-        } else if count == self.locations.len() {
+        } else if count == locations.len() {
             Ok(HttpResponse::new(
                 200,
                 request.url,
@@ -125,14 +120,14 @@ impl HttpTransport for RedirectTransport {
         } else {
             panic!("授权码回调不能额外访问或重试")
         }
-    }
+    })
 }
 
 #[test]
 fn 双路线阳光登录经过_sso_后才交换回调授权码() {
     for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let root =
-            crate::test_tmp::test_temp_dir("ubaa_core_features_ygdk_auth_redirects").unwrap();
+            ubaa_test_support::test_temp_dir("ubaa_core_features_ygdk_auth_redirects").unwrap();
         let store = FileSessionStore::new(&root).unwrap();
         save_session(&store, &{
             let slot = crate::session::RouteSessionSnapshot {
@@ -171,10 +166,7 @@ fn 双路线阳光登录经过_sso_后才交换回调授权码() {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let mut runtime = ClientRuntime::new(
             mode,
-            RedirectTransport {
-                locations,
-                requests: Arc::clone(&requests),
-            },
+            redirect_transport(locations, Arc::clone(&requests)),
             store,
         )
         .unwrap();

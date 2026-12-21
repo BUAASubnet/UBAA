@@ -1,14 +1,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use ubaa_core::facade::testing::TestProbe;
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
+    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
     RouteSessionSnapshot, from_webvpn_url,
 };
-use ubaa_core::facade::{
-    ConnectionMode, ErrorCode, ErrorKind, NetworkState, Result, UbaaClient, UbaaError,
-};
+use ubaa_core::facade::{ConnectionMode, ErrorCode, ErrorKind, Result, UbaaClient, UbaaError};
 
 const USER_ID: &str = "user-safe";
 const SCHEDULE_ID: &str = "schedule-safe";
@@ -331,7 +330,7 @@ fn ubaa_client_post_send_session_change_preserves_business_false_and_unknown() {
             unused.clone(),
             store,
             Some(ubaa_core::facade::ConnectionMode::Direct),
-            NeverProbe,
+            TestProbe::Never,
         )
         .expect("创建聚合客户端");
 
@@ -670,14 +669,6 @@ impl HttpTransport for PostSendMutationTransport {
                 .save_dual(&DualSessionSnapshot::new(Some(ready_route(2_001)), None))?;
         }
         Ok(response)
-    }
-}
-
-struct NeverProbe;
-
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _budget: std::time::Duration) -> NetworkState {
-        panic!("固定路线不得执行网关探测")
     }
 }
 

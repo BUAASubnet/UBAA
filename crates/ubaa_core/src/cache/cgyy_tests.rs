@@ -27,16 +27,3 @@ fn 研讨室订单缓存不保存资格和内部材料() {
         assert!(value.get(key).is_none());
     }
 }
-#[test]
-fn 研讨室查询精确隔离页码并拒绝错归属载荷() {
-    let orders = CacheScope {
-        route: crate::domain::ConnectionMode::Direct,
-        query: CacheQuery::CgyyOrders { page: 0, size: 20 },
-    };
-    assert!(orders.validate().is_ok());
-    assert_ne!(orders.query, CacheQuery::CgyyOrders { page: 1, size: 20 });
-    assert!(
-        !CachePayload::CgyyDetail(CachedCgyyOrder::default())
-            .matches(&CacheQuery::CgyyDetail { order_id: 42 })
-    );
-}

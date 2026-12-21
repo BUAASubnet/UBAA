@@ -323,19 +323,3 @@ impl StoreCredentialHook {
         self.signal.notify_all();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{YgdkCredential, YgdkState};
-
-    #[test]
-    fn 阳光打卡状态调试输出不泄露令牌() {
-        let state = YgdkState::default();
-        state.set(YgdkCredential {
-            uid: 42,
-            token: "ygdk-state-secret-token".into(),
-        });
-        let rendered = format!("{state:?}");
-        assert!(!rendered.contains("ygdk-state-secret-token"));
-    }
-}

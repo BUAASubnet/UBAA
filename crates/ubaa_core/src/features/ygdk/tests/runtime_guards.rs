@@ -1,4 +1,5 @@
 use super::*;
+use crate::facade::testing::{FnTransport, PanicTransport};
 
 #[test]
 fn fresh_项目响应期间凭据代次变化时不得上传或最终提交() {
@@ -265,7 +266,7 @@ impl HttpTransport for Arc<PendingBusinessLogin> {
 async fn 业务登录响应在途时失去路线凭据归属或主会话修订均不回写() {
     let limit = std::time::Duration::from_secs(5);
     for change in ["路线状态撤销", "外部快照换号", "外部快照退出"] {
-        let root = crate::test_tmp::test_temp_dir("ygdk_business_login_scope").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ygdk_business_login_scope").unwrap();
         let store = FileSessionStore::new(&root).unwrap();
         let session = authenticated_session();
         save_session(&store, &session).unwrap();
@@ -315,7 +316,7 @@ async fn 业务登录响应在途时失去路线凭据归属或主会话修订�
 
 #[tokio::test]
 async fn 同一路线内存槽的并发获取只建立一次阳光打卡业务会话() {
-    let root = crate::test_tmp::test_temp_dir("ygdk_business_login_singleflight").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ygdk_business_login_singleflight").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     save_session(&store, &authenticated_session()).unwrap();
     let transport = Arc::new(PendingBusinessLogin::default());
@@ -421,10 +422,7 @@ fn 上传回执文件名只接受实际非空_json_字符串() {
         let _ = std::fs::remove_dir_all(&root);
         let mut runtime = ClientRuntime::new(
             ConnectionMode::Direct,
-            StaticResponseTransport {
-                body,
-                calls: Arc::clone(&calls),
-            },
+            static_response_transport(body, Arc::clone(&calls)),
             FileSessionStore::new(&root).unwrap(),
         )
         .unwrap();
@@ -455,9 +453,7 @@ fn 最终发送后的传输失败归一为阳光打卡固定未知文案() {
     let _ = std::fs::remove_dir_all(&root);
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
-        FailingResponseTransport {
-            calls: Arc::clone(&calls),
-        },
+        failing_response_transport(Arc::clone(&calls)),
         FileSessionStore::new(&root).unwrap(),
     )
     .unwrap();
@@ -500,9 +496,7 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
     let _ = std::fs::remove_dir_all(&root);
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
-        FailingResponseTransport {
-            calls: Arc::clone(&calls),
-        },
+        failing_response_transport(Arc::clone(&calls)),
         FileSessionStore::new(&root).unwrap(),
     )
     .unwrap();
@@ -589,7 +583,7 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
 fn 无效打卡输入在任何网络请求前被拒绝() {
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
-        NoNetworkTransport,
+        PanicTransport,
         FileSessionStore::new(
             std::env::temp_dir().join(format!("ubaa-ygdk-input-{}", std::process::id())),
         )
@@ -613,29 +607,18 @@ fn 无效打卡输入在任何网络请求前被拒绝() {
     assert_eq!(result.message, "结束时间必须晚于开始时间");
 }
 
-struct NoNetworkTransport;
-
-#[derive(Clone)]
-struct StaticResponseTransport {
+fn static_response_transport(
     body: &'static str,
     calls: Arc<AtomicUsize>,
-}
-
-#[async_trait]
-impl HttpTransport for StaticResponseTransport {
-    async fn execute(&self, request: HttpRequest) -> crate::error::Result<HttpResponse> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
+) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
+        calls.fetch_add(1, Ordering::SeqCst);
         Ok(HttpResponse::new(
             200,
             request.url,
-            self.body.as_bytes().to_vec(),
+            body.as_bytes().to_vec(),
         ))
-    }
-}
-
-#[derive(Clone)]
-struct FailingResponseTransport {
-    calls: Arc<AtomicUsize>,
+    })
 }
 
 #[derive(Clone)]
@@ -761,22 +744,14 @@ fn request_path(request: &HttpRequest) -> String {
         .to_owned()
 }
 
-#[async_trait]
-impl HttpTransport for FailingResponseTransport {
-    async fn execute(&self, _request: HttpRequest) -> crate::error::Result<HttpResponse> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
+fn failing_response_transport(calls: Arc<AtomicUsize>) -> impl HttpTransport + Clone {
+    FnTransport(move |_request: HttpRequest| {
+        calls.fetch_add(1, Ordering::SeqCst);
         Err(crate::error::UbaaError::new(
             crate::error::ErrorCode::NetworkError,
             crate::error::ErrorKind::Network,
             true,
             "secret upstream transport detail\nprivate",
         ))
-    }
-}
-
-#[async_trait]
-impl HttpTransport for NoNetworkTransport {
-    async fn execute(&self, _request: HttpRequest) -> crate::error::Result<HttpResponse> {
-        panic!("无效输入不应触发网络请求");
-    }
+    })
 }

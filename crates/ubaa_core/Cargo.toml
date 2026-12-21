@@ -11,7 +11,7 @@ version.workspace = true
 default = ["ocr"]
 json-schema = ["dep:schemars"]
 ocr = ["dep:tract-onnx"]
-test-contract = []
+test-support = []
 local-maintainer-diagnostics = []
 
 [dependencies]
@@ -62,77 +62,24 @@ libc = "0.2.191"
 fs2.workspace = true
 
 [[test]]
-name = "bykc"
-path = "tests/bykc.rs"
-required-features = ["test-contract"]
+name = "auth_and_session"
+required-features = ["test-support"]
 
 [[test]]
-name = "cgyy"
-path = "tests/cgyy/main.rs"
-required-features = ["test-contract"]
+name = "routing_and_facade"
+required-features = ["test-support"]
 
 [[test]]
-name = "connection"
-path = "tests/connection.rs"
-required-features = ["test-contract"]
+name = "readonly_protocol"
+required-features = ["test-support"]
 
 [[test]]
-name = "contracts"
-path = "tests/contracts.rs"
-required-features = ["test-contract"]
-
-[[test]]
-name = "evaluation"
-path = "tests/evaluation.rs"
-required-features = ["test-contract"]
-
-[[test]]
-name = "facade"
-path = "tests/facade.rs"
-required-features = ["test-contract"]
-
-[[test]]
-name = "libbook"
-path = "tests/libbook.rs"
-required-features = ["test-contract"]
-
-[[test]]
-name = "m1_network_v2"
-path = "tests/m1_network_v2.rs"
-required-features = ["test-contract"]
-
-[[test]]
-name = "ibuaa_auth"
-path = "tests/ibuaa_auth.rs"
-required-features = ["test-contract"]
-
-[[test]]
-name = "interactive_auth"
-path = "tests/interactive_auth.rs"
-required-features = ["test-contract"]
-
-[[test]]
-name = "route_matrix"
-path = "tests/route_matrix.rs"
-required-features = ["test-contract"]
-
-[[test]]
-name = "session"
-path = "tests/session.rs"
-required-features = ["test-contract"]
-
-[[test]]
-name = "signin"
-path = "tests/signin.rs"
-required-features = ["test-contract"]
-
-[[test]]
-name = "ygdk"
-path = "tests/ygdk.rs"
-required-features = ["test-contract"]
+name = "write_authority"
+required-features = ["test-support"]
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+ubaa-test-support = { path = "../ubaa_test_support" }
 icalendar = { workspace = true, features = ["parser"] }

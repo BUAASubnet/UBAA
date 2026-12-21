@@ -28,7 +28,7 @@ fn cached_client_transport(
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         store,
         Some(ubaa_core::facade::ConnectionMode::Direct),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap()
 }
@@ -111,7 +111,7 @@ impl HttpTransport for LateCacheTransport {
 
 #[test]
 fn 希冀读取期间退出后拒绝迟到写回与事件() {
-    let root = crate::test_tmp::test_temp_dir("judge-logout").unwrap();
+    let root = ubaa_test_support::test_temp_dir("judge-logout").unwrap();
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",

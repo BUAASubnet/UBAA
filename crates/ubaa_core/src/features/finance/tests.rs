@@ -1,4 +1,5 @@
 use super::parser;
+use crate::facade::testing::FnTransport;
 use serde_json::json;
 #[test]
 fn finance_金额零值小数与缺失分别保留() {
@@ -89,7 +90,6 @@ fn finance_旧缓存缺部门和项目字段仍可读取() {
 }
 
 use crate::domain::ConnectionMode;
-use crate::error::Result;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
 use crate::session::FileSessionStore;
@@ -130,17 +130,15 @@ impl Scenario {
     }
 }
 
-struct Transport(Arc<Mutex<Scenario>>);
-#[async_trait::async_trait]
-impl HttpTransport for Transport {
-    async fn execute(&self, r: HttpRequest) -> Result<HttpResponse> {
-        #[cfg(feature = "test-contract")]
+fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
+    FnTransport(move |r: HttpRequest| {
+        #[cfg(feature = "test-support")]
         if let Some(ticket) = crate::facade::testing::sso_fixture_ticket(&r) {
             return Ok(ticket);
         }
         let direct = crate::connection::from_webvpn_url(&r.url)?;
         let u = url::Url::parse(&direct).unwrap();
-        let mut s = self.0.lock().unwrap();
+        let mut s = shared.lock().unwrap();
         s.requests.push(r.clone());
         let mut response = HttpResponse {
             status: 200,
@@ -217,7 +215,7 @@ impl HttpTransport for Transport {
             );
         }
         Ok(response)
-    }
+    })
 }
 fn fixture(
     mode: ConnectionMode,
@@ -225,9 +223,9 @@ fn fixture(
 ) -> (
     ClientRuntime,
     Arc<Mutex<Scenario>>,
-    crate::test_tmp::TestTempDir,
+    ubaa_test_support::TestTempDir,
 ) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_features_finance").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_features_finance").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     let version = store.load_dual_versioned().unwrap();
     store
@@ -252,7 +250,7 @@ fn fixture(
         .unwrap();
     let state = Arc::new(Mutex::new(scenario));
     (
-        ClientRuntime::new(mode, Transport(state.clone()), store).unwrap(),
+        ClientRuntime::new(mode, transport(state.clone()), store).unwrap(),
         state,
         root,
     )
@@ -345,7 +343,7 @@ async fn finance_缺页重复及连续认证失败均不返回完整结果() {
         assert!(super::incomes(&mut runtime).await.is_err());
     }
 }
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 #[tokio::test]
 async fn finance_二次收入401淘汰财务令牌并保留主会话() {
     let (_, state, root) = fixture(
@@ -357,8 +355,8 @@ async fn finance_二次收入401淘汰财务令牌并保留主会话() {
     );
     let store = FileSessionStore::new(&root).unwrap();
     let client = crate::facade::UbaaClient::with_routing(
-        Transport(state.clone()),
-        Transport(state.clone()),
+        transport(state.clone()),
+        transport(state.clone()),
         store.clone(),
         Some(crate::facade::ConnectionMode::Direct),
         crate::connection::SystemGatewayProbe,
@@ -554,7 +552,7 @@ fn finance_加密快照跨路线复用且失败保留旧值() {
     use crate::cache::{
         CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineRepository,
     };
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_features_finance").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_features_finance").unwrap();
     let mut repo = OfflineRepository::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -650,7 +648,7 @@ fn finance_诊断区分包络字段金额和分页失败() {
     }
 }
 
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 #[tokio::test]
 async fn 财务在线结果只承认本次加密仓储发布回执() {
     use crate::facade::{
@@ -672,8 +670,8 @@ async fn 财务在线结果只承认本次加密仓储发布回执() {
     ] {
         let (_, state, root) = fixture(ConnectionMode::Direct, Scenario::default());
         let client = UbaaClient::with_routing(
-            Transport(state.clone()),
-            Transport(state),
+            transport(state.clone()),
+            transport(state),
             FileSessionStore::new(&root).unwrap(),
             Some(crate::facade::ConnectionMode::Direct),
             crate::connection::SystemGatewayProbe,

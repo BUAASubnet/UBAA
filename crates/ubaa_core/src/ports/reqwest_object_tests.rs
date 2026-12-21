@@ -37,8 +37,8 @@ fn transport() -> ReqwestTransport {
             .unwrap(),
     )
 }
-fn directory() -> crate::test_tmp::TestTempDir {
-    crate::test_tmp::test_temp_dir("ubaa_core_ports_reqwest_object").unwrap()
+fn directory() -> ubaa_test_support::TestTempDir {
+    ubaa_test_support::test_temp_dir("ubaa_core_ports_reqwest_object").unwrap()
 }
 #[tokio::test]
 async fn 对象上传流式读取指定区间且只发一个长度头() {

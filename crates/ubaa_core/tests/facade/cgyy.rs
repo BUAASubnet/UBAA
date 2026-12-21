@@ -33,7 +33,7 @@ fn cgyy_webvpn_uses_webvpn_business_transport_after_route_resolution() {
         },
         store.clone(),
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -83,7 +83,7 @@ fn cgyy_webvpn_writes_use_webvpn_business_transport() {
         },
         store,
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -129,7 +129,7 @@ fn cgyy_cancel_expected_route_mismatch_is_rejected_before_http() {
         CountingTransport(webvpn_calls.clone()),
         store,
         Some(ubaa_core::facade::ConnectionMode::WebVpn),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -311,7 +311,7 @@ fn 门锁页面固定webvpn并拒绝取消路线变更异实例和迟到结果()
             cancel: cancel.clone(),
         },
         &root,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     ubaa_core::facade::testing::set_route_pin(&client, config);

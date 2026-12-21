@@ -114,7 +114,7 @@ impl fmt::Debug for HttpResponse {
 
 impl HttpResponse {
     /// 构造不含响应头的响应。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(status: u16, final_url: impl Into<String>, body: Vec<u8>) -> Self {
         Self {
             status,

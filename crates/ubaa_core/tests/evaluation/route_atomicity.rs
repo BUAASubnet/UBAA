@@ -49,7 +49,7 @@ fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
             transport.clone(),
             store,
             Some(ubaa_core::facade::ConnectionMode::Direct),
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap();
         let cache = OfflineCache::open(
@@ -138,7 +138,7 @@ fn 首门成功后第二门鉴权失败不重放整批并通知核对() {
         CountingTransport(Arc::default()),
         store,
         Some(ubaa_core::facade::ConnectionMode::Direct),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let mut events = client.subscribe_events();
@@ -177,7 +177,7 @@ fn expected_route_mismatch_is_rejected_before_http() {
         CountingTransport(Arc::clone(&webvpn_calls)),
         store,
         Some(ubaa_core::facade::ConnectionMode::WebVpn),
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -227,7 +227,7 @@ fn empty_or_duplicate_targets_are_rejected_before_route_or_http() {
             CountingTransport(Arc::clone(&webvpn_calls)),
             store,
             Some(ubaa_core::facade::ConnectionMode::WebVpn),
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap();
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 独立验证生产宿主默认 feature 下不启用 ubaa-core/test-contract，并可独立编译。
+# 独立验证生产宿主默认 feature 下不启用 ubaa-core/test-support，并可独立编译。
 set -euo pipefail
 
 # shellcheck source=../lib/repo.sh
@@ -19,8 +19,8 @@ prod_crates=(
 
 for crate in "${prod_crates[@]}"; do
   tree_output=$(cargo tree --locked -p "$crate" -e normal,features)
-  if grep -Fq 'ubaa-core feature "test-contract"' <<<"$tree_output"; then
-    printf '%s\n' "错误：生产 crate ${crate} 默认启用了 ubaa-core/test-contract" >&2
+  if grep -Fq 'ubaa-core feature "test-support"' <<<"$tree_output"; then
+    printf '%s\n' "错误：生产 crate ${crate} 默认启用了 ubaa-core/test-support" >&2
     exit 1
   fi
 done
@@ -34,4 +34,4 @@ cargo check --locked -p ubaa-core-live --bins
 cargo check --locked -p ubaa-bhpan-publish --bins
 cargo check --locked -p ubaa_flutter_bridge --lib
 
-printf '%s\n' 'facade test-contract compile gate passed'
+printf '%s\n' 'facade test-support compile gate passed'

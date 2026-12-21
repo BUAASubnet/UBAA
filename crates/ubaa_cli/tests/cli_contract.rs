@@ -10,10 +10,10 @@ mod evaluation;
 mod exit;
 #[path = "cli_contract/help.rs"]
 mod help;
-#[path = "cli_contract/identity_lifecycle.rs"]
-mod identity_lifecycle;
 #[path = "cli_contract/output.rs"]
 mod output;
+#[path = "cli_contract/recovery.rs"]
+mod recovery;
 #[path = "cli_contract/routing.rs"]
 mod routing;
 #[path = "cli_contract/ygdk.rs"]

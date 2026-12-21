@@ -1,13 +1,13 @@
 use std::sync::{Arc, Mutex};
+use ubaa_core::facade::testing::TestProbe;
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
+    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
     RouteSessionSnapshot,
 };
 use ubaa_core::facade::{
-    BykcActionResult, ConnectionMode, ErrorCode, ErrorKind, NetworkState, Result, Routed,
-    UbaaClient, UbaaError,
+    BykcActionResult, ConnectionMode, ErrorCode, ErrorKind, Result, Routed, UbaaClient, UbaaError,
 };
 
 const SELECT_ALLOWED: &str = r#"{"status":"0","data":{"id":42,"courseName":"可选课程","courseStartDate":"2999-01-01 00:00:00","courseSelectStartDate":"2000-01-01 00:00:00","courseSelectEndDate":"2999-01-01 00:00:00","courseCurrentCount":1,"courseMaxCount":10,"selected":false}}"#;
@@ -309,7 +309,7 @@ fn ubaa_client_发送后会话变化保持确定结果或结果未知() {
             },
             store,
             Some(ubaa_core::facade::ConnectionMode::Direct),
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -461,14 +461,6 @@ impl HttpTransport for PostSendMutationTransport {
                 .save_dual(&DualSessionSnapshot::new(Some(ready_route(2_001)), None))?;
         }
         Ok(response)
-    }
-}
-
-struct NeverProbe;
-
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _budget: std::time::Duration) -> NetworkState {
-        panic!("固定路线不得执行网关探测")
     }
 }
 

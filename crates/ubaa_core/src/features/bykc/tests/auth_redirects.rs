@@ -1,6 +1,5 @@
+use crate::facade::testing::FnTransport;
 use std::sync::{Arc, Mutex};
-
-use async_trait::async_trait;
 
 use crate::connection::{from_webvpn_url, to_webvpn_url};
 use crate::domain::ConnectionMode;
@@ -47,10 +46,7 @@ fn 包装跳转沿固定路线继续且回调令牌不再发请求() {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let mut runtime = ClientRuntime::new(
             mode,
-            RedirectTransport {
-                requests: Arc::clone(&requests),
-                callback_is_final,
-            },
+            redirect_transport(Arc::clone(&requests), callback_is_final),
             store,
         )
         .unwrap();
@@ -87,15 +83,12 @@ fn 包装跳转沿固定路线继续且回调令牌不再发请求() {
     }
 }
 
-struct RedirectTransport {
+fn redirect_transport(
     requests: Arc<Mutex<Vec<HttpRequest>>>,
     callback_is_final: bool,
-}
-
-#[async_trait]
-impl HttpTransport for RedirectTransport {
-    async fn execute(&self, request: HttpRequest) -> crate::error::Result<HttpResponse> {
-        let mut requests = self.requests.lock().unwrap();
+) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
+        let mut requests = requests.lock().unwrap();
         let count = requests.len();
         requests.push(request.clone());
         let target = match count {
@@ -103,11 +96,11 @@ impl HttpTransport for RedirectTransport {
             1 => to_webvpn_url("https://bykc.buaa.edu.cn/cas-login?token=fixture-token").unwrap(),
             _ => panic!("回调令牌已可提取，不应继续请求"),
         };
-        if count == 1 && self.callback_is_final {
+        if count == 1 && callback_is_final {
             return Ok(HttpResponse::new(200, target, vec![]));
         }
         let mut response = HttpResponse::new(302, request.url, vec![]);
         response.headers.insert("location".into(), vec![target]);
         Ok(response)
-    }
+    })
 }

@@ -335,7 +335,7 @@ mod cas {
         response.headers.insert("Set-Cookie".into(), vec![cookie]);
         jar.store_response(&response, &origin, SystemTime::now())
             .unwrap();
-        let root = crate::test_tmp::test_temp_dir("cloud-print").unwrap();
+        let root = ubaa_test_support::test_temp_dir("cloud-print").unwrap();
         let store = crate::session::FileSessionStore::new(&root).unwrap();
         store
             .save_dual(&{

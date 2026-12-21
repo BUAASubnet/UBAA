@@ -107,6 +107,9 @@ pub(super) async fn after_output<F: Future<Output = Result<(), ()>>>(
 /// 使用同一总期限完成桌面命令和可选的安装级收尾。收尾不得改变已交付结果。
 pub async fn run_desktop(argv: Vec<OsString>, control: CommandControl, streams: Streams) -> i32 {
     let parsed = crate::runtime::parse(argv);
+    let schema = parsed
+        .as_ref()
+        .is_ok_and(|plan| matches!(plan.cli().command, crate::command::Command::Schema));
     let local = parsed
         .as_ref()
         .is_ok_and(|plan| plan.requirements().class == CommandClass::Local);
@@ -128,6 +131,9 @@ pub async fn run_desktop(argv: Vec<OsString>, control: CommandControl, streams: 
             },
         ))
         .await;
+        if schema {
+            return result.map_or(7, |(code, _)| code);
+        }
         after_output(&execution, result, |root, deadline| {
             upload(root, confirmed, execution.clone(), deadline)
         })

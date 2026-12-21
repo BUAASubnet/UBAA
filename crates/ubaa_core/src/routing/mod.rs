@@ -139,7 +139,7 @@ impl RoutingEngine {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_route_pin(&self, pin: Option<ConnectionMode>) {
         *self
             .route_pin
@@ -276,7 +276,7 @@ impl RoutingEngine {
         self.auto_selection(target, network, false).resolution
     }
 
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn invalidate_probe(&self) {
         self.probe.invalidate();
     }

@@ -23,6 +23,15 @@ fn json_error(output: &Output, exit: i32, code: &str) -> serde_json::Value {
 }
 
 #[test]
+fn 本机导出完整架构只写标准输出() {
+    let output = cli().arg("schema").output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stderr.len(), 0);
+    let schema: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(schema, ubaa_cli::command::cli_json_schema());
+}
+
+#[test]
 fn 无参数和显式帮助相同且版本只写标准输出() {
     let help = cli().arg("--help").output().unwrap();
     assert!(help.status.success());

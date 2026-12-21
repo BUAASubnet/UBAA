@@ -112,5 +112,4 @@ async fn prepare(
 }
 
 #[cfg(test)]
-#[path = "../tests/authentication/mod.rs"]
 mod tests;

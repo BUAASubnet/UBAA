@@ -342,8 +342,6 @@ mod management_tests;
 mod management;
 pub use management::CacheUsage;
 
-mod migration;
-
 fn control_aad(account: &str) -> Vec<u8> {
     [b"ubaa.cache.control.v3\0".as_slice(), account.as_bytes()].concat()
 }

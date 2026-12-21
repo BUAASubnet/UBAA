@@ -136,6 +136,18 @@ pub(super) async fn run_once<F: Future<Output = Delivery>>(
             .map(|code| (code, None));
         }
     };
+    if matches!(plan.cli().command, crate::command::Command::Schema) {
+        return output::deliver(&control, stdout, stderr, None, true, |out, _| {
+            let schema = crate::command::cli_json_schema();
+            if writeln!(out, "{schema:#}").is_ok() {
+                0
+            } else {
+                7
+            }
+        })
+        .await
+        .map(|code| (code, None));
+    }
     let requirements = plan.requirements();
     let local = requirements.class == CommandClass::Local;
     let transfer = Arc::new(Mutex::new(None));

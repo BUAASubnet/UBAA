@@ -33,24 +33,15 @@ fn 借阅列表仅将_webvpn_跳回图书馆原站识别为路线不支持() {
     }
 }
 
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 #[tokio::test]
 async fn 借阅核对固定直连且拒绝通过其他路线读取() {
-    use crate::facade::testing::{
-        DualSessionSnapshot, FileSessionStore, GatewayProbe, RouteSessionSnapshot,
-    };
-    use crate::facade::{
-        ErrorCode, LibraryLoanRenewRequest, LibraryRenewStatus, NetworkState, UbaaClient,
-    };
+    use crate::facade::testing::{DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot};
+    use crate::facade::{ErrorCode, LibraryLoanRenewRequest, LibraryRenewStatus, UbaaClient};
 
-    struct NoProbe;
-    impl GatewayProbe for NoProbe {
-        fn probe(&self, _: std::time::Duration) -> NetworkState {
-            panic!("固定路线核对不应探测网络");
-        }
-    }
+    use crate::facade::testing::TestProbe;
 
-    let root = crate::test_tmp::test_temp_dir("library_readback").unwrap();
+    let root = ubaa_test_support::test_temp_dir("library_readback").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     let session = RouteSessionSnapshot {
         cookies: vec![],
@@ -81,12 +72,12 @@ async fn 借阅核对固定直连且拒绝通过其他路线读取() {
     let (_, direct, _) = runtime(ConnectionMode::Direct, steps);
     let (_, vpn, _) = runtime(ConnectionMode::WebVpn, vec![]);
     let client = UbaaClient::with_routing(
-        Transport(direct.clone()),
-        Transport(vpn.clone()),
+        transport(direct.clone()),
+        transport(vpn.clone()),
         store.clone(),
         // 默认路线与提交时不同，回查仍只能用调用方指定的直连。
         Some(crate::facade::ConnectionMode::WebVpn),
-        NoProbe,
+        TestProbe::Never,
     )
     .unwrap();
     let error = client

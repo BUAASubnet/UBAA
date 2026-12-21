@@ -146,6 +146,7 @@ impl CampusBackend {
         generation: u64,
         query: ReadQuery,
     ) -> ReadResult<CampusFacts> {
+        #[allow(clippy::infallible_destructuring_match)]
         let source = match &self.0 {
             BackendInner::Live(source) => source,
             #[cfg(any(test, feature = "test-support"))]

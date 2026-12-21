@@ -1,8 +1,8 @@
 //! 共享分页样本经公开入口验证输入与送到传输层的页号。
 use super::*;
-use crate::connection::NetworkState;
 use crate::domain::IhomeQuery;
 use crate::error::ErrorCode;
+use crate::facade::testing::TestProbe;
 use crate::features::bykc::{PAGING_TEST_KEY, decrypt_response};
 use crate::internal::route_state::{BykcCredential, LibBookCredential, YgdkCredential};
 use crate::ports::{HttpRequest, HttpResponse};
@@ -88,16 +88,9 @@ impl HttpTransport for PagingTransport {
     }
 }
 
-struct NoProbe;
-impl GatewayProbe for NoProbe {
-    fn probe(&self, _: std::time::Duration) -> NetworkState {
-        panic!("固定直连无需探测");
-    }
-}
-
 #[tokio::test]
 async fn 五项共享分页样本验证_core_校验与实际发送() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_business_paging").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_business_paging").unwrap();
     let store = FileSessionStore::new(root.path()).unwrap();
     store
         .compare_exchange_dual(
@@ -117,7 +110,7 @@ async fn 五项共享分页样本验证_core_校验与实际发送() {
         transport.clone(),
         transport.clone(),
         store,
-        CachingGatewayProbe::with_default_ttl(Box::new(NoProbe) as Box<dyn GatewayProbe>),
+        CachingGatewayProbe::with_default_ttl(Box::new(TestProbe::Never) as Box<dyn GatewayProbe>),
         (crate::facade::RawDiagnostics::default(), None, None),
     )
     .unwrap();

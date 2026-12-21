@@ -9,7 +9,7 @@ fn d(raw: &str) -> NaiveDate {
 }
 #[test]
 fn 清除在同一事务核对另一句柄新增的未同步数量() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_agenda").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_agenda").unwrap();
     let alias = "0123456789abcdef0123456789abcdef";
     let one = AgendaStore::open(&root, alias).unwrap();
     let two = AgendaStore::open(&root, alias).unwrap();
@@ -88,8 +88,8 @@ fn teaching_even_weeks_and_holiday() {
         vec![d("2026-03-04"), d("2026-04-01"), d("2026-04-15")]
     );
 }
-pub(super) fn root() -> crate::test_tmp::TestTempDir {
-    crate::test_tmp::test_temp_dir("ubaa_core_agenda_plaintext").unwrap()
+pub(super) fn root() -> ubaa_test_support::TestTempDir {
+    ubaa_test_support::test_temp_dir("ubaa_core_agenda_plaintext").unwrap()
 }
 pub(super) const ACCOUNT: &str = "00000000000000000000000000000001";
 #[test]
@@ -105,7 +105,7 @@ fn persistent_account_data_survives_reopen() {
 }
 struct OpenedStore {
     store: AgendaStore,
-    _temp: crate::test_tmp::TestTempDir,
+    _temp: ubaa_test_support::TestTempDir,
 }
 
 impl std::ops::Deref for OpenedStore {

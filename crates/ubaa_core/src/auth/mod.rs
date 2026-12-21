@@ -102,21 +102,21 @@ impl LoginState {
 pub(crate) struct AuthWorkflow {
     state: LoginState,
     pub(crate) manual_captcha: Option<automatic::PendingManualCaptcha>,
-    #[cfg(feature = "test-contract")]
+    #[cfg(feature = "test-support")]
     pub(crate) captcha_recognizer: Option<std::sync::Arc<CaptchaRecognizer>>,
 }
 
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 type CaptchaRecognizer = dyn Fn(&crate::domain::CaptchaFrame) -> Option<String> + Send + Sync;
 
 impl AuthWorkflow {
-    #[cfg(any(test, feature = "test-contract", not(feature = "ocr")))]
+    #[cfg(any(test, feature = "test-support", not(feature = "ocr")))]
     pub(crate) fn has_captcha_recognizer(&self) -> bool {
-        #[cfg(feature = "test-contract")]
+        #[cfg(feature = "test-support")]
         {
             self.captcha_recognizer.is_some()
         }
-        #[cfg(not(feature = "test-contract"))]
+        #[cfg(not(feature = "test-support"))]
         {
             let _ = self;
             false

@@ -2,7 +2,7 @@
 
 ## 概念
 
-GUI 和 App 命令共用账号材料和会话恢复策略，通过 Core facade 登录、注销、核验会话和读取用户资料。Core 持有传输、认证运行时和持久会话；宿主只管理用户确认和平台安全材料。接口以[认证 facade](../../crates/ubaa_core/src/facade/auth.rs)、[交互认证](../../crates/ubaa_core/src/facade/interactive_auth/)和[CLI JSON Schema](cli-json.schema.json)为准。学校请求的依据见[认证与会话对照](../protocol/parity/auth-session.md)。
+GUI 和 App 命令共用账号材料和会话恢复策略，通过 Core facade 登录、注销、核验会话和读取用户资料。Core 持有传输、认证运行时和持久会话；宿主只管理用户确认和平台安全材料。接口以[认证 facade](../../crates/ubaa_core/src/facade/auth.rs)、[交互认证](../../crates/ubaa_core/src/facade/interactive_auth/)和 `ubaa-cli schema` 输出的 JSON Schema 为准。学校请求的依据见[认证与会话对照](../protocol/parity/auth-session.md)。
 
 ## 不变量
 

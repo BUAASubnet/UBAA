@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
 struct Transport {
-    _root: Arc<crate::test_tmp::TestTempDir>,
+    _root: Arc<ubaa_test_support::TestTempDir>,
     identity: &'static str,
     requests: Arc<Mutex<Vec<HttpRequest>>>,
     duplicate: bool,
@@ -77,7 +77,7 @@ fn client(
     nonempty_exam: bool,
 ) -> (ClientRuntime, Arc<Mutex<Vec<HttpRequest>>>) {
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let root = crate::test_tmp::test_temp_dir("session").unwrap();
+    let root = ubaa_test_support::test_temp_dir("session").unwrap();
     let store = crate::session::FileSessionStore::new(&root).unwrap();
     store
         .save_dual(&{

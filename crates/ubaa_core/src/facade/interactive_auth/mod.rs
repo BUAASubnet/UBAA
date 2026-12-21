@@ -30,7 +30,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 网络、认证作用域冲突或准备交互页失败时返回错误。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn prepare_interactive_login(
         &self,
         username: String,
@@ -788,7 +788,7 @@ impl UbaaClient {
     }
 
     /// 测试专用单调时钟注入，生产构造器始终使用 Instant。
-    #[cfg(feature = "test-contract")]
+    #[cfg(feature = "test-support")]
     #[doc(hidden)]
     pub fn set_interactive_clock(&self, clock: Arc<dyn Fn() -> std::time::Instant + Send + Sync>) {
         *self

@@ -32,8 +32,8 @@ impl FakeBhpanTransport {
         });
     }
 }
-fn runtime(n: FakeBhpanTransport) -> (ClientRuntime, crate::test_tmp::TestTempDir) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_features_bhpan_auth").unwrap();
+fn runtime(n: FakeBhpanTransport) -> (ClientRuntime, ubaa_test_support::TestTempDir) {
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_features_bhpan_auth").unwrap();
     let runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         n,

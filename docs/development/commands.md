@@ -123,8 +123,8 @@ live launcher 合同使用假程序和虚构凭据，不请求学校。
 | `cargo test --locked -p ubaa-cli --all-targets` | 公共命令、输入、JSON/退出码与共享日程回归 |
 | `cargo test --locked -p ubaa-core-live --all-targets` | Core-live 参数、真实子进程拒绝路径与 facade 分层 |
 | `just command-build host debug` | 单独构建当前平台的 Rust 命令，不需要 Flutter、Dart 或 FRB。打包和输出位置见[桌面命令构建](#桌面命令构建) |
-| `just core-test-contract` | 默认 Core 编译/Rustdoc、启用 test-contract 的全目标测试，以及生产宿主默认不启用 `test-contract` 的边界检查 |
-| `just test` / `just fmt` | 前者执行 Core test-contract 合同及其余 workspace 测试；后者仅执行 Cargo 格式检查，不写文件 |
+| `just core-test-contract` | 关闭默认 feature 后检查 Core 编译、手动验证码流程和 Rustdoc，再启用 `test-support` 执行全目标测试，并检查生产宿主未启用测试接口 |
+| `just test` / `just fmt` | 前者执行 Core test-support 合同及其余 workspace 测试；后者仅执行 Cargo 格式检查，不写文件 |
 | `just integration-check` / `just integration-list` | 校验并查看保留的原生能力和宿主 smoke 入口 |
 | `just integration-test` | 默认 macOS：宿主 smoke、网络恢复、插件、FFI 缓存、共享账号生命周期、命令输入边界。按清单生成一个临时聚合入口，一次构建、一次启动依次运行，`suite=ci-isolated` 改为逐文件运行以便定位 |
 | `just integration-test suite=synthetic/cache/bridge_test.dart platform=macos` | 按精确路径与平台执行；device 未填时回退为平台 |

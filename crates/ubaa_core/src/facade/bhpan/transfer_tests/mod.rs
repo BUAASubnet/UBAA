@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     domain::bhpan::{BhpanItem, BhpanItemKind, BhpanTransferPhase},
     facade::testing::{
-        FakeBhpanTransport as Transport, FileSessionStore, NeverProbe,
+        FakeBhpanTransport as Transport, FileSessionStore, TestProbe,
         bhpan::{OBJECT, ObjectStep},
     },
 };
@@ -16,7 +16,7 @@ mod upload;
 struct Fixture {
     client: UbaaClient,
     transport: Transport,
-    root: crate::test_tmp::TestTempDir,
+    root: ubaa_test_support::TestTempDir,
     parent: BhpanItem,
 }
 impl Fixture {
@@ -24,14 +24,14 @@ impl Fixture {
         Self::with_transport(Transport::default())
     }
     fn with_transport(transport: Transport) -> Self {
-        let root = crate::test_tmp::test_temp_dir("ubaa_core_bhpan_transfer").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_core_bhpan_transfer").unwrap();
         let config = Some(crate::facade::ConnectionMode::Direct);
         let mut client = UbaaClient::with_routing(
             transport.clone(),
             transport.clone(),
             FileSessionStore::new(&root).unwrap(),
             config,
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap();
         client

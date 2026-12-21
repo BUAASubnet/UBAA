@@ -1,6 +1,6 @@
 use super::*;
 use std::sync::Mutex;
-use ubaa_core::facade::testing::from_webvpn_url;
+use ubaa_core::facade::testing::{TestProbe, from_webvpn_url};
 use ubaa_core::facade::{ErrorKind, UbaaError};
 
 #[tokio::test]
@@ -32,13 +32,7 @@ async fn 校外名单直接选择网关且校园网和显式策略保持原选�
             ConnectionMode::WebVpn,
         ),
     ] {
-        struct Probe(NetworkState);
-        impl GatewayProbe for Probe {
-            fn probe(&self, _: Duration) -> NetworkState {
-                self.0
-            }
-        }
-        let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_domain_routes").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_core_facade_domain_routes").unwrap();
         let store = FileSessionStore::new(&root).unwrap();
         let slot = RouteSessionSnapshot {
             cookies: vec![],
@@ -63,7 +57,7 @@ async fn 校外名单直接选择网关且校园网和显式策略保持原选�
             CountingTransport(calls.clone()),
             store,
             config,
-            Probe(network),
+            TestProbe::Fixed(network),
         )
         .unwrap();
         for feature in [
@@ -99,7 +93,7 @@ async fn 校外名单直接选择网关且校园网和显式策略保持原选�
 
 #[tokio::test]
 async fn 名单域名缺少网关会话时直接请求恢复且不发送直连() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_domain_routes").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_facade_domain_routes").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
         .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
@@ -242,22 +236,20 @@ async fn 校外先直连且只在网络错误后回退并复用同域名记录()
 
 #[tokio::test]
 async fn 已记录的网关路线网络失败后下次重新判断域名() {
-    #[derive(Clone)]
-    struct FlipVpnTransport {
+    use ubaa_core::facade::testing::FnTransport;
+    fn flip_vpn_transport(
         route: ConnectionMode,
         visits: Arc<Mutex<Vec<ConnectionMode>>>,
         vpn_ok: Arc<std::sync::atomic::AtomicBool>,
-    }
-    #[async_trait::async_trait]
-    impl HttpTransport for FlipVpnTransport {
-        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-            self.visits.lock().unwrap().push(self.route);
-            match self.route {
+    ) -> impl HttpTransport + Clone {
+        FnTransport(move |request: HttpRequest| {
+            visits.lock().unwrap().push(route);
+            match route {
                 ConnectionMode::Direct => Err(ubaa_core::facade::testing::zero_byte_connect_error(
                     "synthetic",
                 )),
                 ConnectionMode::WebVpn => {
-                    if self.vpn_ok.load(Ordering::SeqCst) {
+                    if vpn_ok.load(Ordering::SeqCst) {
                         Ok(HttpResponse::new(
                             200,
                             request.url,
@@ -273,7 +265,7 @@ async fn 已记录的网关路线网络失败后下次重新判断域名() {
                     }
                 }
             }
-        }
+        })
     }
     let root = test_root("domain-vpn-failure");
     let store = FileSessionStore::new(&root).unwrap();
@@ -288,16 +280,8 @@ async fn 已记录的网关路线网络失败后下次重新判断域名() {
     let visits = Arc::new(Mutex::new(Vec::new()));
     let vpn_ok = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let client = ubaa_core::facade::testing::with_routing_in_config_directory(
-        FlipVpnTransport {
-            route: ConnectionMode::Direct,
-            visits: visits.clone(),
-            vpn_ok: vpn_ok.clone(),
-        },
-        FlipVpnTransport {
-            route: ConnectionMode::WebVpn,
-            visits: visits.clone(),
-            vpn_ok: vpn_ok.clone(),
-        },
+        flip_vpn_transport(ConnectionMode::Direct, visits.clone(), vpn_ok.clone()),
+        flip_vpn_transport(ConnectionMode::WebVpn, visits.clone(), vpn_ok.clone()),
         &root,
         CountingProbe(Arc::default()),
     )
@@ -550,13 +534,6 @@ async fn 网络恢复撤销校内探测缓存并保留显式路线() {
     }
 }
 
-struct UnknownNetworkProbe;
-impl GatewayProbe for UnknownNetworkProbe {
-    fn probe(&self, _: Duration) -> NetworkState {
-        NetworkState::Unknown
-    }
-}
-
 #[tokio::test]
 async fn unknown网络下直连回退缺失_webvpn后恢复解析到_webvpn() {
     let root = test_root("unknown-fallback-recovery");
@@ -583,7 +560,7 @@ async fn unknown网络下直连回退缺失_webvpn后恢复解析到_webvpn() {
         transport(ConnectionMode::WebVpn),
         store,
         None,
-        UnknownNetworkProbe,
+        TestProbe::Fixed(ubaa_core::facade::NetworkState::Unknown),
     )
     .unwrap();
     let failed = client.portal_profile().await.unwrap_err();

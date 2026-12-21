@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn 过期身份能力拒绝登记() {
         let root =
-            crate::test_tmp::test_temp_dir("ubaa_core_facade_auth_verified_identity").unwrap();
+            ubaa_test_support::test_temp_dir("ubaa_core_facade_auth_verified_identity").unwrap();
         let client = UbaaClient::open(&root).unwrap();
         let nonce = Uuid::new_v4();
         *client.verified_login_generations.write().unwrap() = Some(client.login_generations());

@@ -80,7 +80,7 @@ impl UbaaClient {
     }
 
     /// 为确定性测试启用 i 北航，沿用会话存储的配置目录。
-    #[cfg(feature = "test-contract")]
+    #[cfg(feature = "test-support")]
     #[doc(hidden)]
     #[must_use]
     pub fn with_ibuaa_transport<T: crate::ports::HttpTransport + 'static>(

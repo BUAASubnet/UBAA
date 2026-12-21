@@ -73,10 +73,7 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
         for path in paths
     )
     docs = any(path.endswith('.md') for path in paths)
-    cli_api = bool({
-        'docs/contracts/cli-json.schema.json',
-        'crates/ubaa_cli/src/command/io/schema.rs',
-    }.intersection(paths))
+    cli_api = 'crates/ubaa_cli/src/command/io/schema.rs' in paths
     return {
         'rust': rust,
         'dart': dart,

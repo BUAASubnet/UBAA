@@ -1,10 +1,9 @@
 use super::{
-    GatewayProbe, HttpFileRange, HttpMethod, HttpRequest, HttpResponse, HttpTransferObserver,
-    HttpTransport,
+    HttpFileRange, HttpMethod, HttpRequest, HttpResponse, HttpTransferObserver, HttpTransport,
 };
 use crate::{
     error::{ErrorCode, ErrorKind, Result, UbaaError},
-    facade::{NetworkState, bhpan::BhpanTransfer},
+    facade::bhpan::BhpanTransfer,
     features::bhpan::wire,
 };
 use serde_json::{Value, json};
@@ -19,12 +18,6 @@ use std::{
 };
 use tokio::sync::Notify;
 
-pub struct NeverProbe;
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _: std::time::Duration) -> NetworkState {
-        panic!("固定路线不能探测网关")
-    }
-}
 #[derive(Default)]
 pub struct BhpanGate {
     pub entered: Notify,

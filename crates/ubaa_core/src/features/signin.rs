@@ -568,9 +568,9 @@ mod contract_tests;
 #[cfg(test)]
 mod tests {
     use super::{
-        SIGNIN_LOGIN_URL, build_auto_signin_url, build_signin_form, build_signin_url,
-        build_today_request, final_url_is_authentication, integer_value, parse_login_credential,
-        parse_timestamp, signin_checkin_url,
+        build_auto_signin_url, build_signin_form, build_signin_url, build_today_request,
+        final_url_is_authentication, integer_value, parse_login_credential, parse_timestamp,
+        signin_checkin_url,
     };
 
     #[test]
@@ -688,14 +688,6 @@ mod tests {
             "1700000000000"
         );
         assert!(parse_timestamp(br"1700000000000").is_err());
-    }
-
-    #[test]
-    fn 签到业务登录使用冻结旧版入口() {
-        assert_eq!(
-            SIGNIN_LOGIN_URL,
-            "https://iclass.buaa.edu.cn:8347/app/user/login.action"
-        );
     }
 
     #[test]

@@ -91,13 +91,10 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertNotIn('dart-fmt', push_names)  # flutter-workspace.sh analyze 已包含格式检查
 
     def test_cli_changes_trigger_contract_version_check(self):
-        for path in (
-            'docs/contracts/cli-json.schema.json',
-            'crates/ubaa_cli/src/command/io/schema.rs',
-        ):
-            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
-                names = [name for name, _, _ in FAST.build_plan(Path(tmp), 'commit', [path])]
-                self.assertIn('contract-version-check', names)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = 'crates/ubaa_cli/src/command/io/schema.rs'
+            names = [name for name, _, _ in FAST.build_plan(Path(tmp), 'commit', [path])]
+            self.assertIn('contract-version-check', names)
         with tempfile.TemporaryDirectory() as tmp:
             names = [
                 name

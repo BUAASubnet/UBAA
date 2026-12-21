@@ -1,15 +1,8 @@
 use super::{BridgeClient, BridgeConnectionMode, BridgeIhomeReaction};
 use crate::api::client::BridgeErrorCode;
-use std::time::Duration;
-use ubaa_core::facade::{NetworkState, UbaaClient};
-use ubaa_test_support::{FileSessionStore, GatewayProbe, MockTransport, test_temp_dir};
-
-struct NeverProbe;
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _: Duration) -> NetworkState {
-        panic!("固定路线不应探测网关");
-    }
-}
+use ubaa_core::facade::UbaaClient;
+use ubaa_core::facade::testing::{FileSessionStore, MockTransport, TestProbe};
+use ubaa_test_support::test_temp_dir;
 
 #[tokio::test]
 async fn 原路线已变化时发送前拒绝且保留实际路线() {
@@ -28,7 +21,7 @@ async fn 原路线已变化时发送前拒绝且保留实际路线() {
                     "auto" => None,
                     _ => unreachable!(),
                 },
-                NeverProbe,
+                TestProbe::Never,
             )
             .unwrap(),
         );
@@ -41,7 +34,7 @@ async fn 原路线已变化时发送前拒绝且保留实际路线() {
         assert!(!error.retryable);
         assert_eq!(
             transport.requests().unwrap(),
-            [] as [ubaa_test_support::HttpRequest; 0]
+            [] as [ubaa_core::facade::testing::HttpRequest; 0]
         );
         client.dispose().await.unwrap();
     }

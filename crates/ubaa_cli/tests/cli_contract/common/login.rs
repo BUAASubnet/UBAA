@@ -71,7 +71,7 @@ impl LoginFixture {
         };
         let client = UbaaClient::with_transports(
             transport,
-            ubaa_test_support::MockTransport::new([]),
+            ubaa_core::facade::testing::MockTransport::new([]),
             FileSessionStore::new(temp.path()).unwrap(),
         )
         .unwrap();

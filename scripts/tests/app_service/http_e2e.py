@@ -342,7 +342,7 @@ def main():
             thread.start()
             try:
                 command = ["cargo", "test", "--locked", "-p", "ubaa-core", "--features",
-                           "test-contract", "--test", "app_service_http", "--", "--ignored", "--exact"]
+                           "test-support", "--test", "app_service_http", "--", "--ignored", "--exact"]
                 env = dict(os.environ, UBAA_APP_SERVICE_TEST_PORT=str(server.server_port),
                            UBAA_APP_SERVICE_TEST_TLS_PORT=str(tls_port),
                            UBAA_APP_SERVICE_TEST_STATE=str(core))

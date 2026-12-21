@@ -33,8 +33,8 @@ use ubaa_cli::command::{
     CommandControl, execute_attempt, prepare_input, runtime::execute_school_command,
 };
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FakeBhpanTransport as Transport, FileSessionStore, NeverProbe,
-    RouteSessionSnapshot,
+    DualSessionSnapshot, FakeBhpanTransport as Transport, FileSessionStore, RouteSessionSnapshot,
+    TestProbe,
 };
 use ubaa_core::facade::{BhpanTransferPhase, ErrorCode, UbaaClient};
 struct Fixture {
@@ -69,7 +69,7 @@ impl Fixture {
                 "auto" => None,
                 _ => unreachable!(),
             },
-            NeverProbe,
+            TestProbe::Never,
         )
         .unwrap();
         Self {
@@ -90,9 +90,7 @@ impl Fixture {
         let (mut out, mut err) = (vec![], vec![]);
         let code = result.render(&control, &mut out, &mut err);
         let value: Value = serde_json::from_slice(&out).unwrap();
-        let schema: Value =
-            serde_json::from_str(include_str!("../../../docs/contracts/cli-json.schema.json"))
-                .unwrap();
+        let schema: Value = ubaa_cli::command::cli_json_schema();
         jsonschema::validator_for(&schema)
             .unwrap()
             .validate(&value)

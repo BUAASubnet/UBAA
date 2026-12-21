@@ -5,7 +5,7 @@
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
+    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport, TestProbe,
 };
 use ubaa_core::facade::{ConnectionMode, ErrorCode, Result};
 
@@ -521,14 +521,6 @@ impl HttpTransport for HzTransport {
     }
 }
 
-struct NeverProbe;
-
-impl ubaa_core::facade::testing::GatewayProbe for NeverProbe {
-    fn probe(&self, _budget: std::time::Duration) -> ubaa_core::facade::NetworkState {
-        panic!("固定直连路线不得执行网关探测")
-    }
-}
-
 #[test]
 fn 应用路线客户端在直连策略下读取杭州站点与我的预约() {
     use ubaa_core::facade::testing::{DualSessionSnapshot, RouteSessionSnapshot};
@@ -553,7 +545,7 @@ fn 应用路线客户端在直连策略下读取杭州站点与我的预约() {
         HzTransport::new(direct.clone(), true),
         HzTransport::new(webvpn.clone(), true),
         &root,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     ubaa_core::facade::testing::set_route_pin(&client, config);
@@ -605,7 +597,7 @@ fn routed_client(
         direct,
         HzTransport::new(webvpn.clone(), true),
         &root,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     ubaa_core::facade::testing::set_route_pin(&client, config);

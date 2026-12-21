@@ -11,11 +11,11 @@ Core 持有统一仓储 `Repository`（SQLite v9 加密持久化 + `MemoryOnlySt
 - **账号和安全材料。** GUI 与命令共用稳定的随机账号别名，不用学号、遮罩或显示姓名推断账号。业务正文和敏感查询条件使用账号密钥认证加密，与密码分开保存；不能降级明文、固定密钥或为旧库自动补替代密钥。退出或普通清缓存保留账号映射、原密钥和用户不可再生配置，不连带清除日程。只有身份明确且允许恢复的本机账号可从启动经 `BridgeBootstrapSnapshot` 同步预填进入首页，索引或安全材料异常时保留原材料并安全回退登录页。
 - **SQLite v9 四表结构与双模式存储。** 业务库升级至 `CACHE_SCHEMA_VERSION = 9`，废除旧 `requests` 锁表与 `readback_hints` 表，改为职责清晰的四张表：
   1. `control(id=1, body)`：加密记录 `{ schema_version: 9, database_id, account_epoch, mutation_seq, active, generation }`；
-  2. `user_state(key, body)`：**非淘汰、普通 `clear()` 不误删**的用户配置与基线（`JudgeLinkOverrides`、`GradeScoreBaseline`、`ImportedSchedules`），仅在“退出并清除账号”时删除；
+  2. `user_state(key, body)`：**非淘汰、普通 `clear()` 不误删**的用户配置与基线（`JudgeLinkOverrides`、`GradeScoreBaseline`、`ImportedSchedules`），退出并清除账号时删除；
   3. `entries(key, body, accessed)`：可淘汰业务缓存，键为使用账号 32 字节 `CacheKey` 对序列化后的 `(account_alias, query_key)` 计算的 HMAC 索引（不含 `route`）；
   4. `scope_watermarks(key, invalidated_seq)`：记录写操作或显式清理推进后的范围失效水位。
   实时空座/空场地/教室网格、博雅浏览分页、云盘目录、云打印队列、iHome 配置与图书借阅等瞬态查询在客户端/仓储层归入 `MemoryOnly` 策略，不写入加密 SQLite。
-- **v8 → v9 原子抢救迁移。** 打开旧 v8 库时，在 `Immediate` 写事务内二次核对 `PRAGMA user_version == 8`，保留 v8 `control` 的 `active`、`epoch` 与 `database_id`（绝不重新激活已停用数据库），只读扫描 v8 `entries` 抢救全部历史学期的 `JudgeLinkOverrides`、`GradeScoreBaseline` 与 `ImportedSchedules` 写入 `user_state`，再重建四表并 `VACUUM`；明文 `agenda` 库、随机账号别名与 AES-GCM 密钥全程不动。
+- **旧缓存重建。** 打开版本为 1 至 8 的业务缓存时，Core 在 `Immediate` 事务内再次核对版本，删除旧表并初始化空的 v9 库。导入课表是可重新获取的在线快照。独立 `agenda` 库中的自建日程不受影响。高于 v9 的库会被拒绝打开并保留原数据。
 - **无锁 `ReadFence`、水位校验与 `QuerySingleflight`。** 读取前以轻量的 `ReadFence { database_id, account_epoch, started_seq }` 捕获当前基准，无需写入锁表。落盘提交校验：① `active` 为真且 `database_id` / `account_epoch` 匹配；② `fence.started_seq >= scope_watermarks[key]`（彻底拦截写前慢读覆盖写后缓存）。进程内同 `(account, query_key)` 通过 `QuerySingleflight` 合并；`repo.invalidate` 原子推进 `control.mutation_seq`、写入 `scope_watermarks`、取消命中键的在途 `QuerySingleflight` 并触发静默重验。GUI 前台切回时经 `check_mutation_seq()` 比对水位，自动重载 CLI 写入影响的本地槽位。
 - **子作用域合并与自驱动扫描。** 完整成功或有依据的空结果替换单实体记录；对于多课程/多指标聚合资源（如 `JudgeSummaries`、`CampusMetrics`），采用**子作用域合并（Sub-scope Merge）**：成功子项覆盖旧记录对应子项，失败子项保留旧缓存值并推进 `fetched_at`，仅在元数据记录 `failed_subscopes` 供二级详情展示，绝不因单门课程超时而用 `complete: false` 锁死整份真值。SPOC、希冀（跨课串行、同课内 `buffer_unordered(4)` 禁 `3xx` 自动跟随、分段衰减 TTL `15m`/`6h`/`7d`）、评教与 20 周课表导入均由 Rust 自驱动并通过 `StreamSink` 推流（无缓存时首包立返 + 800ms 节流合并；已有缓存时静默攒完一次性原子替换）。阳光打卡非打卡期 `term_id` 为空视为合法 `Complete`，研讨室不再把未翻页的 `2..N` 页视作缺口。
 - **缓存不可写与按需恢复。** 缓存不保存写意图、写资格、敏感位置、照片、锁码、原始响应和认证材料。L0a 静默换票或 L0b 5 秒单向事件回填失败时广播 `AuthNeedsInteraction`，**保留已缓存页面可读，绝不踢回登录页**；恢复联网后仅重置底层连接并按 SWR `staleTime` 重验当前可见超期槽位。

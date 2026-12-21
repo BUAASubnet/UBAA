@@ -1,32 +1,25 @@
 use super::UbaaClient;
 use crate::domain::CampusPreference;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::facade::testing::{FnTransport, TestProbe};
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::session::FileSessionStore;
 
-struct OfflineTransport;
-
-struct UnknownProbe;
-impl crate::connection::GatewayProbe for UnknownProbe {
-    fn probe(&self, _: std::time::Duration) -> crate::connection::NetworkState {
-        crate::connection::NetworkState::Unknown
-    }
-}
-
-#[async_trait::async_trait]
-impl HttpTransport for OfflineTransport {
-    async fn execute(&self, _request: HttpRequest) -> Result<HttpResponse> {
-        Err(UbaaError::new(
-            ErrorCode::NetworkError,
-            ErrorKind::Network,
-            false,
-            "合成网络错误",
-        ))
-    }
+fn offline_transport(_request: HttpRequest) -> Result<HttpResponse> {
+    Err(UbaaError::new(
+        ErrorCode::NetworkError,
+        ErrorKind::Network,
+        false,
+        "合成网络错误",
+    ))
 }
 
 fn offline_client(directory: &std::path::Path) -> UbaaClient {
-    fixture_client(directory, OfflineTransport, OfflineTransport)
+    fixture_client(
+        directory,
+        FnTransport(offline_transport),
+        FnTransport(offline_transport),
+    )
 }
 
 fn fixture_client(
@@ -38,7 +31,9 @@ fn fixture_client(
         direct,
         webvpn,
         FileSessionStore::new(directory).unwrap(),
-        crate::connection::CachingGatewayProbe::with_default_ttl(Box::new(UnknownProbe)),
+        crate::connection::CachingGatewayProbe::with_default_ttl(Box::new(TestProbe::Fixed(
+            crate::facade::NetworkState::Unknown,
+        ))),
         (
             crate::facade::RawDiagnostics::default(),
             None,
@@ -54,7 +49,7 @@ fn unnamed_generation_rebind_clears_previous_account_state() {
     use crate::domain::{ConnectionMode, SecretValue};
     use crate::facade::SharedAccountGuard;
 
-    let directory = crate::test_tmp::test_temp_dir("shared_rebind").unwrap();
+    let directory = ubaa_test_support::test_temp_dir("shared_rebind").unwrap();
     let client = offline_client(&directory);
     std::fs::write(directory.join("materials.lock"), "").unwrap();
     std::fs::write(directory.join("transaction.v1"), "UBAA1:C").unwrap();
@@ -153,7 +148,7 @@ async fn direct_only_reads_use_normal_connect_timeout_and_keep_hangzhou_on_direc
             self.execute(request).await
         }
     }
-    let directory = crate::test_tmp::test_temp_dir("direct_only_read").unwrap();
+    let directory = ubaa_test_support::test_temp_dir("direct_only_read").unwrap();
     let direct = FailedConnect::default();
     let vpn = FailedConnect::default();
     let client = fixture_client(&directory, direct.clone(), vpn.clone());
@@ -180,7 +175,7 @@ async fn direct_only_reads_use_normal_connect_timeout_and_keep_hangzhou_on_direc
 #[tokio::test]
 async fn 业务鉴权失败收尾保留其他系统的学段和令牌() {
     use crate::domain::{ConnectionMode, StudentKind};
-    let directory = crate::test_tmp::test_temp_dir("scoped_business_failure").unwrap();
+    let directory = ubaa_test_support::test_temp_dir("scoped_business_failure").unwrap();
     let client = offline_client(&directory);
     let route = ConnectionMode::Direct;
     let rt = client.runtime_for(route);

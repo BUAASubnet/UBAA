@@ -549,6 +549,6 @@ pub(super) fn routed_error(error: UbaaError, resolution: RouteResolution) -> Rou
     }
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 #[path = "routing/tests/business_revocation.rs"]
 mod business_revocation;

@@ -72,8 +72,8 @@ pub(crate) async fn execute_routed(
         }
         Command::Ygdk(arguments) => run_routed_ygdk(arguments, client, prepared_ygdk).await,
         Command::Evaluation(arguments) => run_routed_evaluation(arguments, client).await,
-        Command::Agenda(_) => Err(RoutedError {
-            error: invalid_input("本机日程应使用独立执行入口"),
+        Command::Schema | Command::Agenda(_) => Err(RoutedError {
+            error: invalid_input("本机命令应使用独立执行入口"),
             resolution: None,
         }),
         Command::Auth(_) => Err(RoutedError {

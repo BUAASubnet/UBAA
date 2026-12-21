@@ -5,8 +5,8 @@ use crate::{
         CounterResult, Feature, Platform, Route, Surface, TelemetryEvent,
     },
     error::{ErrorCode, ErrorKind, Result, UbaaError},
+    facade::testing::TEST_HANG_TIMEOUT,
     ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport},
-    test_timeout::TEST_HANG_TIMEOUT,
 };
 use async_trait::async_trait;
 use std::{collections::VecDeque, path::Path, process::Command, sync::Mutex, time::Duration};
@@ -14,11 +14,11 @@ use tokio::sync::oneshot;
 
 const ORIGIN: &str = "http://127.0.0.1:8787";
 
-struct TestDirectory(crate::test_tmp::TestTempDir);
+struct TestDirectory(ubaa_test_support::TestTempDir);
 
 impl TestDirectory {
     fn new() -> Self {
-        Self(crate::test_tmp::test_temp_dir("ubaa_core_app_service_upload").unwrap())
+        Self(ubaa_test_support::test_temp_dir("ubaa_core_app_service_upload").unwrap())
     }
 
     fn open(&self, surface: Surface, hard_closed: bool) -> AppService {

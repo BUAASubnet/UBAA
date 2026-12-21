@@ -3,7 +3,7 @@ use super::{
     CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheLimits, CacheObservation,
     CachePayload, CachePublication, CacheQuery, CacheRecord, CacheResult, CacheScope, Connection,
     Control, Crypto, Generation, HashMap, OpenFlags, Path, TransactionBehavior, control_aad,
-    management, migration, params, retention,
+    management, params, retention,
 };
 use crate::cache::{CacheWriteMode, SubscopeFailure};
 use rusqlite::OptionalExtension;
@@ -242,7 +242,7 @@ pub(super) fn initialize_database(
     let version: u32 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(CacheError::from)?;
-    if !matches!(version, 0 | 8 | CACHE_SCHEMA_VERSION) {
+    if version > CACHE_SCHEMA_VERSION {
         return Err(CacheError::UnsupportedVersion);
     }
     db.execute_batch(
@@ -261,14 +261,22 @@ pub(super) fn initialize_database(
     let current_version: u32 = tx
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(CacheError::from)?;
-    if !matches!(current_version, 0 | 8 | CACHE_SCHEMA_VERSION) {
+    if current_version > CACHE_SCHEMA_VERSION {
         return Err(CacheError::UnsupportedVersion);
     }
-    if current_version == 8 {
-        let generation = migration::migrate_v8_to_v9_in_tx(&tx, crypto, account)?;
-        tx.commit().map_err(CacheError::from)?;
-        migration::post_migration_vacuum(db);
-        return Ok(generation);
+    if (1..CACHE_SCHEMA_VERSION).contains(&current_version) {
+        let tables = tx
+            .prepare(
+                "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'",
+            )?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for table in tables {
+            tx.execute(
+                &format!("DROP TABLE \"{}\"", table.replace('"', "\"\"")),
+                [],
+            )?;
+        }
     }
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS control(id INTEGER PRIMARY KEY CHECK(id=1), body BLOB NOT NULL);
@@ -277,7 +285,8 @@ pub(super) fn initialize_database(
          CREATE TABLE IF NOT EXISTS scope_watermarks(key BLOB PRIMARY KEY, invalidated_seq INTEGER NOT NULL);",
     )
     .map_err(CacheError::from)?;
-    let generation = management::prepare_control(&tx, crypto, account, current_version == 0)?;
+    let generation =
+        management::prepare_control(&tx, crypto, account, current_version < CACHE_SCHEMA_VERSION)?;
     tx.pragma_update(None, "user_version", CACHE_SCHEMA_VERSION)
         .map_err(CacheError::from)?;
     tx.commit().map_err(CacheError::from)?;

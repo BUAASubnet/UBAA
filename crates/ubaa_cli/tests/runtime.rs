@@ -42,6 +42,29 @@ fn failure() -> Delivery {
 }
 
 #[tokio::test]
+async fn 导出架构不进入账号层() {
+    let stdout = Capture::default();
+    let stderr = Capture::default();
+    let streams = Streams::new(Cursor::new([]), stdout.clone(), stderr.clone());
+    assert_eq!(
+        run_with(
+            argv(&["schema"]),
+            CommandControl::default(),
+            streams,
+            unexpected
+        )
+        .await,
+        0
+    );
+    assert_eq!(stderr.text(), "");
+    let schema: serde_json::Value = serde_json::from_str(&stdout.text()).unwrap();
+    assert_eq!(
+        schema["$schema"],
+        "https://json-schema.org/draft/2020-12/schema"
+    );
+}
+
+#[tokio::test]
 async fn 帮助和无效输入不进入账号层且短写不丢字节() {
     for (args, code) in [
         (vec!["--help"], 0),

@@ -12,7 +12,7 @@ fn head(length: Option<u64>) -> HttpResponse {
 
 #[tokio::test]
 async fn 长度超限截断与取消均保留原文件并删除临时文件() {
-    let root = crate::test_tmp::test_temp_dir("spoc_stream").unwrap();
+    let root = ubaa_test_support::test_temp_dir("spoc_stream").unwrap();
     let dest = root.join("chosen");
     std::fs::write(&dest, b"original").unwrap();
     for (length, chunks) in [
@@ -45,7 +45,7 @@ async fn 长度超限截断与取消均保留原文件并删除临时文件() {
 
 #[tokio::test]
 async fn 分类返回有界正文不写文件() {
-    let root = crate::test_tmp::test_temp_dir("spoc_stream_body").unwrap();
+    let root = ubaa_test_support::test_temp_dir("spoc_stream_body").unwrap();
     let dest = root.join("chosen");
     for (status, kind) in [
         (302, ""),

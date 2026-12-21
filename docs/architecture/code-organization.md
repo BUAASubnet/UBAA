@@ -8,7 +8,7 @@
 |---|---|
 | `crates/ubaa_core` | 协议、认证、自动软路由、共享账号绑定与只读恢复、会话、缓存、解析和业务资格；宿主只使用 facade |
 | `crates/ubaa_flutter_bridge` | 单槽 `BridgeClient`、typed FRB 映射、单向事件流和直接写入绑定 |
-| `crates/ubaa_test_support` | 脱敏协议夹具与 Mock transport |
+| `crates/ubaa_test_support` | 仅依赖标准库的测试临时目录 |
 | `crates/ubaa_tools` | 助手和桌面 MCP 共用的校园后端和本机日程操作，包括时间区间、教室空闲节次、日程冲突、预约核对和成绩统计 |
 | `crates/ubaa_ai` | [Rig 对话与工具](assistant.md)、工具参数、候选引用、确认与执行编排、账号历史与记忆、加密快照 |
 | `crates/ubaa_cli/src/command` | 公共命令定义、参数、human/JSON 输出与退出码 |

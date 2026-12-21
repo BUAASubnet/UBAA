@@ -11,8 +11,8 @@ mod types;
 pub use cookies::{CookieJar, StoredCookie};
 pub(crate) use coordinator::{CoordinatedRouteSessionStore, DualSessionCoordinator};
 pub use file_store::FileSessionStore;
-#[cfg(any(test, feature = "test-contract"))]
+#[cfg(any(test, feature = "test-support"))]
 pub use types::DualSessionSnapshot;
 pub use types::{DualSessionMutation, RouteSessionSnapshot};
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 pub use types::{RouteSessions, VersionedDualSession};

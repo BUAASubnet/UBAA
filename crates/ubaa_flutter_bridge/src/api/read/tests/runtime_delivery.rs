@@ -8,10 +8,11 @@ use std::{
     path::PathBuf,
     sync::{Arc, OnceLock, Weak},
 };
-use ubaa_core::facade::{NetworkState, SharedAccountGuard, UbaaClient, UbaaError};
-use ubaa_test_support::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, Result,
+use ubaa_core::facade::Result;
+use ubaa_core::facade::testing::{
+    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
 };
+use ubaa_core::facade::{NetworkState, SharedAccountGuard, UbaaClient, UbaaError};
 
 #[derive(Clone)]
 struct Rebind {

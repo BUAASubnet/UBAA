@@ -18,9 +18,13 @@ use crate::command::io::error::{CliJsonError, output_invariant_error};
 /// CLI 唯一支持的 JSON 架构版本。
 pub const CLI_JSON_SCHEMA_VERSION: u32 = 26;
 
-#[cfg(test)]
+pub use contract::cli_json_schema;
+
 mod contract {
-    use super::*;
+    use super::{
+        AggregateJsonEnvelope, AggregateLogoutData, CLI_JSON_SCHEMA_VERSION, CliRoutedData,
+        JsonSchema, ResolvedRoutedEnvelope, UnresolvedRoutedFailureEnvelope,
+    };
     use crate::command::agenda::{format::AgendaJsonEnvelope, sync::AgendaSyncJsonEnvelope};
     use crate::command::execute::aggregate::AggregateAuthOutput;
     use schemars::{
@@ -32,7 +36,7 @@ mod contract {
     #[allow(dead_code)]
     #[derive(JsonSchema)]
     #[serde(untagged)]
-    pub enum CliJsonContractEnvelope {
+    enum CliJsonContractEnvelope {
         Resolved(ResolvedRoutedEnvelope<CliRoutedData>),
         Unresolved(UnresolvedRoutedFailureEnvelope),
         Auth(AggregateAuthOutput),
@@ -60,23 +64,43 @@ mod contract {
         }
     }
 
-    #[test]
-    fn cli_json_schema_matches_contract() {
+    #[must_use]
+    pub fn cli_json_schema() -> serde_json::Value {
         let mut schema = SchemaSettings::draft2020_12()
             .for_serialize()
             .into_generator()
             .into_root_schema_for::<CliJsonContractEnvelope>();
         ContractVersion.transform(&mut schema);
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../docs/contracts/cli-json.schema.json");
-        let generated = format!("{}\n", serde_json::to_string_pretty(&schema).unwrap());
-        if std::env::var_os("UBAA_WRITE_SCHEMA").as_deref() == Some(std::ffi::OsStr::new("1")) {
-            std::fs::write(&path, &generated).unwrap();
+        schema.into()
+    }
+
+    #[test]
+    fn 架构标识与所有信封版本一致() {
+        use serde_json::Value;
+        fn check_versions(value: &Value) -> usize {
+            match value {
+                Value::Object(fields) => {
+                    let version = fields.get("schemaVersion");
+                    if let Some(property) = version {
+                        assert_eq!(
+                            property,
+                            &serde_json::json!({"const": CLI_JSON_SCHEMA_VERSION})
+                        );
+                    }
+                    usize::from(version.is_some())
+                        + fields.values().map(check_versions).sum::<usize>()
+                }
+                Value::Array(items) => items.iter().map(check_versions).sum(),
+                _ => 0,
+            }
         }
-        assert!(
-            std::fs::read(path).unwrap() == generated.as_bytes(),
-            "请设置 UBAA_WRITE_SCHEMA=1 重新运行本测试以更新 CLI Schema"
+        let schema = cli_json_schema();
+        assert_eq!(
+            schema["$id"],
+            format!("urn:ubaa:cli:json:schema:{CLI_JSON_SCHEMA_VERSION}")
         );
+        assert!(check_versions(&schema) > 0);
+        jsonschema::validator_for(&schema).unwrap();
     }
 }
 

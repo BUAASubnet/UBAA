@@ -123,8 +123,7 @@ def select(paths):
     return {
         'rust': shared or any(path.startswith(('crates/', 'tools/', 'fixtures/', '.cargo/')) or
                              path in {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
-                                      'rustfmt.toml', 'deny.toml',
-                                      'docs/contracts/cli-json.schema.json'} for path in paths),
+                                      'rustfmt.toml', 'deny.toml'} for path in paths),
         'flutter': cargokit or bool(packages) or any(path.startswith(('apps/', 'packages/')) for path in paths),
         'flutter_packages': packages,
         'build_targets': build_targets(paths),

@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn bootstrap_snapshot_falls_back_to_imported_schedules_when_daily_and_weekly_records_missing() {
-        let dir = crate::test_tmp::test_temp_dir("ubaa_bootstrap_imported_fallback").unwrap();
+        let dir = ubaa_test_support::test_temp_dir("ubaa_bootstrap_imported_fallback").unwrap();
         let mut repo = OfflineRepository::open(
             &dir,
             "0123456789abcdef0123456789abcdef",
@@ -454,7 +454,7 @@ mod tests {
     #[test]
     fn 冷启动使用七类来源及同账号日程覆盖() {
         use crate::facade::AgendaEntryItem;
-        let dir = crate::test_tmp::test_temp_dir("ubaa_bootstrap_home_projection").unwrap();
+        let dir = ubaa_test_support::test_temp_dir("ubaa_bootstrap_home_projection").unwrap();
         let account = "0123456789abcdef0123456789abcdef";
         let mut repo = OfflineRepository::open(
             &dir,
@@ -556,7 +556,7 @@ mod tests {
     #[test]
     fn 冷启动保留窗口内已签到的每日课程待办() {
         use crate::facade::AgendaEntryItem;
-        let dir = crate::test_tmp::test_temp_dir("ubaa_bootstrap_signed_in_signin").unwrap();
+        let dir = ubaa_test_support::test_temp_dir("ubaa_bootstrap_signed_in_signin").unwrap();
         let account = "0123456789abcdef0123456789abcdef";
         let mut repo = OfflineRepository::open(
             &dir,

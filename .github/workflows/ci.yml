@@ -80,6 +80,7 @@ jobs:
         shell: bash
         run: |
           cargo check --locked -p ubaa-core --no-default-features --all-targets
+          cargo test --locked -p ubaa-core --no-default-features --lib 未启用识别时首张图片直接交给用户
           cargo test --locked -p ubaa-core --no-default-features --doc
           bash scripts/tests/facade-test-contract.sh
       - name: 生成公共 Rust 文档
@@ -95,7 +96,7 @@ jobs:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         shell: bash
         run: |
-          cargo test --locked -p ubaa-core --features test-contract --all-targets
+          cargo test --locked -p ubaa-core --features test-support --all-targets
           cargo test --locked --workspace --exclude ubaa-core --all-targets
           cargo test --locked --workspace --exclude ubaa-core --doc
 
