@@ -1,6 +1,6 @@
 # Flutter 六平台交付与发布流程
 
-本手册供发布正式版本的维护者使用，说明候选验收、无签名构建、签名、构建与手动发布、分发和回退的步骤。签名材料的配置见[应用签名配置](app-signing.md)，账号与发布操作的授权遵守 [来源对照与真实验证](../development/commands.md#来源对照与真实验证)。
+本手册供发布正式版本的维护者使用，说明候选验收、无签名构建、签名、构建与手动发布、分发和回退的步骤。签名材料的配置见[应用签名配置](app-signing.md)，账号与发布操作的授权遵守 [来源对照与真实验证](../development/setup-and-commands.md#来源对照与真实验证)。
 
 ## 何时使用
 
@@ -13,7 +13,7 @@
 ### 分支与版本
 
 - 发布主线为 `main`，日常开发在 `dev`，旧版保存在 `ubaa1`。
-- 各平台统一使用根 [version.toml](../../version.toml) 中的展示版本和构建号，正式 Tag 为 `v<version>`。更新使用 `just version <版本号> <构建号>`，或修改该文件后运行 `just version`，不逐个编辑平台声明。版本来源与递增规则见[版本约定](../development/conventions.md#版本号与依赖)。
+- 各平台统一使用根 [version.toml](../../version.toml) 中的展示版本和构建号，正式 Tag 为 `v<version>`。更新使用 `just version <版本号> <构建号>`，或修改该文件后运行 `just version`，不逐个编辑平台声明。版本来源与递增规则见[版本号与依赖](../development/engineering-and-testing.md#版本号与依赖)。
 - 本机修改版本号不等于已经发布。只有实际分发时才创建 Tag 和 GitHub Release，并把更新日志中的待发布状态改为正式日期。
 
 ### 发布材料
@@ -22,7 +22,7 @@
 
 | 发布材料 | 要求与入口 |
 |---|---|
-| 源码候选 | 固定已验收提交，核对该提交的 CI 和平台作业结果，完整检查见[开发命令](../development/commands.md#检查选择与完成条件) |
+| 源码候选 | 固定已验收提交，核对该提交的 CI 和平台作业结果，完整检查见[环境与命令](../development/setup-and-commands.md#检查选择与完成条件) |
 | 安装包 | 选择本次实际分发的平台和架构，核对产物内的版本、构建号、应用标识和签名，操作见[签名手册](app-signing.md) |
 | 覆盖升级 | 使用上一已发布版本安装包验证覆盖安装、数据保留与回退，核对各渠道已用构建号单调递增 |
 | 许可证材料 | 在干净候选运行严格 `release-preflight` 并保存报告，另执行联网依赖审计 |
@@ -33,7 +33,7 @@
 ### 环境准备
 
 - 质量工具：显式执行 `just quality-tools-bootstrap`。
-- 依赖：首次用 `cargo fetch --locked` 预取所有目标，用 `just flutter-dependencies` 准备八个 Pub workspace 成员。
+- 依赖：首次用 `cargo fetch --locked` 预取所有目标，用 `just flutter-dependencies` 准备根 Pub workspace 的四个成员。
 - preflight 不会隐式联网安装。官方 Flutter/OHOS、Rust、FRB 的固定版本及路径见[平台矩阵](../architecture/flutter-platforms.md)。
 
 ## 步骤
@@ -55,7 +55,7 @@
 
 ### 2. 运行验收入口
 
-按[检查选择与完成条件](../development/commands.md#检查选择与完成条件)运行完整确定性清单、默认原生集成集合和平台专项，保留实际结果；普通 Flutter、FRB 和原生测试分别记录。原生集合中的插件网络读取和订阅只证明 handler 行为，不证明校园网可达。
+按[检查选择与完成条件](../development/setup-and-commands.md#检查选择与完成条件)运行完整确定性清单、默认原生集成集合和平台专项，保留实际结果；普通 Flutter、FRB 和原生测试分别记录。原生集合中的插件网络读取和订阅只证明 handler 行为，不证明校园网可达。
 
 ### 3. 无签名构建与交付材料
 
@@ -76,7 +76,7 @@ just release-preflight /项目绝对路径/UBAA2/dist/release/license_report
 
 - 要求工作树干净、报告目录为空；只运行纯敏感检查，并生成 Dart/OHOS 许可证材料。
 - 许可材料列出锁定来源、许可证证据及缺失项；包名/版本清单不等于许可批准。
-- 默认严格模式遇到材料缺口时保留报告，以状态 3 阻断发布。仅报告模式仍列出缺口，但不能用于判定发布通过。日常 CI 不运行此入口。参数见[构建与发布命令](../development/commands.md#构建与发布命令)。
+- 默认严格模式遇到材料缺口时保留报告，以状态 3 阻断发布。仅报告模式仍列出缺口，但不能用于判定发布通过。日常 CI 不运行此入口。参数见[构建与发布命令](../development/setup-and-commands.md#构建与发布命令)。
 - Rust 依赖的许可与安全公告由 `just dependency-audit`（cargo-deny）检查，发布前单独运行。
 - 源码以提交 SHA 标识，不另生成逐文件源码清单或 SBOM。
 
@@ -123,7 +123,7 @@ bash scripts/release/store-screenshots.sh
 各平台材料、旧版升级身份、本机配置与 CI secret 映射统一见[应用签名配置](app-signing.md)。
 
 - Android/iOS/OHOS 实体机上的权限、前后台、网络订阅及安全材料写读删，需要独立的设备证据。
-- 常规发布验收使用确定性测试、原生集成和发布产物检查。学校协议变更需要的真实验证按 [来源对照与真实验证](../development/commands.md#来源对照与真实验证)独立执行，发布工作流不接收学校账号。
+- 常规发布验收使用确定性测试、原生集成和发布产物检查。学校协议变更需要的真实验证按 [来源对照与真实验证](../development/setup-and-commands.md#来源对照与真实验证)独立执行，发布工作流不接收学校账号。
 - 正式签名、公证和上传只在相应授权和环境满足后进行。签名材料由平台安全存储和隔离 runner 管理，不进入源码、argv、普通日志或 artifact。
 - 发布前核对候选 SHA、校验摘要、许可材料、安装/升级/卸载和平台权限。
 
@@ -131,7 +131,7 @@ bash scripts/release/store-screenshots.sh
 
 [Release 工作流](../../.github/workflows/release.yml) 在 main 手动运行。Tag 必须与 version.toml 的展示版本一致，例如 v2.0.0。可以省略 Tag，由工作流生成当前版本的名称。各平台构建成功后，工作流上传附件并保留 GitHub Release 草稿，由维护者手动发布。发布草稿不会再次触发构建。
 
-工作流固定主线候选，关联已经成功的完整验收，再并行构建各平台产物。默认使用 GitHub 托管 runner，启用 `local_macos` 时 Apple 作业使用本机 runner。HarmonyOS 环境安装说明见[开发环境](../development/setup.md#harmonyos-的-github-托管构建)。
+工作流固定主线候选，关联已经成功的完整验收，再并行构建各平台产物。默认使用 GitHub 托管 runner，启用 `local_macos` 时 Apple 作业使用本机 runner。HarmonyOS 环境安装说明见[环境与命令](../development/setup-and-commands.md#harmonyos-的-github-托管构建)。
 
 iOS 和 HarmonyOS 各自在对应平台构建成功后立即上传商店，并等待商店处理完成。商店上传不等待其他平台构建或 GitHub Release／服务器和北航云盘分发。其他平台构建失败不会阻止已经满足条件的商店上传。取消整次工作流会停止尚未完成的上传作业。
 
@@ -148,7 +148,7 @@ iOS 合并验收、正式归档和上传使用 GitHub 的 `xcode-27` 镜像，�
 | iOS / iPadOS | App Store IPA，上传后等待 Apple 处理完成 |
 | HarmonyOS | arm64 发布 APP 包，上传后等待 AppGallery 软件包解析完成 |
 
-桌面命令随 App 一起构建，位置及系统依赖见[桌面命令构建](../development/commands.md#桌面命令构建)。macOS 的 `ubaa-cli` 与主程序架构一致，使用同一 Developer ID 先签命令，再签整个 App。不得在外层签名后替换命令。
+桌面命令随 App 一起构建，位置及系统依赖见[桌面命令构建](../development/setup-and-commands.md#桌面命令构建)。macOS 的 `ubaa-cli` 与主程序架构一致，使用同一 Developer ID 先签命令，再签整个 App。不得在外层签名后替换命令。
 
 Linux 图形应用还需要 `libmpv-dev` 和 `libepoxy-dev`。图形应用动态链接系统库，tar.gz 不自带这些库；在 Ubuntu 24.04 上运行需要 `libmpv2` 和 `libepoxy0`。Windows 安装器递归打包 Release 目录，其中包含播放器插件和随构建产出的 libmpv DLL。
 

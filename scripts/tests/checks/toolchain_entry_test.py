@@ -202,7 +202,6 @@ class ToolchainEntryTest(unittest.TestCase):
         (self.root / 'scripts/lib').mkdir(parents=True)
         (self.root / 'scripts/tests').mkdir()
         (self.root / 'scripts/tools').mkdir()
-        shutil.copyfile(ROOT / 'scripts/tools/flutter-packages.json', self.root / 'scripts/tools/flutter-packages.json')
         shutil.copyfile(ROOT / 'justfile', self.root / 'justfile')
         for name in ('toolchain.py', 'environment.py', 'repo.py', 'recipe.py'):
             source = ROOT / 'scripts/lib' / name

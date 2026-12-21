@@ -15,12 +15,9 @@
 | `crates/ubaa_cli` | 桌面控制台程序、标准流、信号、命令调度、独立 CLI/MCP 会话与安全存储（`session/`、`vault/`）及桌面 MCP |
 | `tools/core_live` | 独立的只读真实验证程序 |
 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | 官方五平台与 OHOS 薄宿主、原生 runner；官方宿主同时提供桌面命令模式入口 |
-| `packages/ubaa_domain` | 不可变展示、查询、结果和隐私模型 |
-| `packages/ubaa_app` | 会话生命周期、查询目标解析、业务动作与结果处理、槽位缓存和 Bridge 适配 |
-| `packages/ubaa_host` | 常驻外壳、已登录导航树、平台能力和界面反馈 |
-| `packages/ubaa_platform` | 平台能力、安全材料、目录、偏好和类型化错误 |
-| `packages/ubaa_ui` | 领域组件、导航、查询、表单与响应式展示 |
-| `packages/ubaa_bindings` | FRB 生成输出与锁定 Cargokit，不手改生成实现 |
+| `packages/ubaa_app` | 单一 Dart 核心包（`domain`、`platform`、`bridge`、`session`、`store`、`services`、`controller`、`presentation`、`contracts`、`write`、`host`、`ui`） |
+| `packages/ubaa_bindings` | FRB 2.13.0 生成输出与锁定 Cargokit，不手改生成实现 |
+| `packages/ubaa_test_support` | 共享测试夹具（`FakeBridgeAdapter`、`DelegatingBridgeSessionClient`、标准 `navigation.dart`） |
 | 三个 OHOS 插件包 | 上游原生适配和最小本地修订，见[适配清单](platform-adapters.md) |
 
 Rust package 保留 `ubaa-core`，Dart package 保留 `ubaa_app`。领域名称沿用 `schedule/grades/bykc/cgyy/libbook/ygdk/spoc/judge/evaluation/signin`，不继续增加 `boya/rooms/sports` 等目录别名。
@@ -56,7 +53,7 @@ ubaa_app/lib/src/
     records/ business/            # 本机资料和学校业务的范围核实与接线
   presentation/ contracts/
 
-ubaa_ui/lib/src/
+packages/ubaa_app/lib/src/ui/
   widgets.dart                    # 原公开组件的显式导出
   app/                            # 壳、登录、个人页、设置、弹窗与 Shell 写/同步接线
   features/<领域>/                # 独立领域组件
@@ -65,7 +62,7 @@ ubaa_ui/lib/src/
   write/<领域>/                   # 表单、草稿与局部防重入状态
 ```
 
-现行架构按 [ADR 0011](../adr/0011-network-architecture-v2.md) 组织（已废除旧 `AppController`、`WriteCoordinator`、`BridgeBackend` 以及 ADR 0007/0008 的全局 `SessionScope`/`AcademicTermsOwner`/`ControllerActivityOwner`）：
+现行架构按 [ADR 0011](../adr/0011-network-architecture-v2.md) 组织（已废除旧两阶段写协调器、`BridgeBackend` 以及全局 `AcademicTermsOwner`/`ControllerActivityOwner`）：
 
 - **会话与生命周期**：`AppSession` 每次登录或本地恢复时创建独立的 `AuthenticatedSession`。退出后直接释放旧会话，下一次登录使用新的 `ResourceStore`。
 - **读取与状态订阅**：`ResourceStore` 为每个业务槽位维护独立的 `ResourceSlot`，UI 按槽位精准订阅并触发局部刷新，不再使用单一巨型 `ChangeNotifier`；动态查询使用 `DynamicSlotRegistry` 按键隔离。
@@ -82,16 +79,12 @@ UI 模型与 callback 经构造参数传递。`part` 只用于同一局部 State
 
 普通测试在 `packages/ubaa_app/test/` 按 `session`、`store`、`bridge`、`write`、`services`、`features`、`contracts` 与 `command` 组织（UI、Host、Platform 各自放在对应包的 `test/` 目录）；共享夹具放 `packages/ubaa_test_support`。每个行为文件独立注册，不依赖其他文件留下的窗口、时钟或全局状态。
 
-原生集成只保留真实平台能力和真实 FFI，其余合成全流程与人工预览已删除；合成夹具位于 `apps/ubaa_flutter/test/support/`，覆盖范围见[测试策略](../development/testing.md)。
+原生集成只保留真实平台能力和真实 FFI，其余合成全流程与人工预览已删除；合成夹具位于 `apps/ubaa_flutter/test/support/`，覆盖范围见[工程规范与测试](../development/engineering-and-testing.md#测试策略与各层职责)。
 
 ## 防止退化
 
-结构约束由 `just structure-check` 调度布局和模块检查，入口见[开发命令](../development/commands.md)。
-
-- 受管手写源码每文件至多 1,000 行、每目录直属源码至多 16 个，包括 Python、CJS 和 MJS。现有超限写入 A1 baseline，额度只许收紧。FRB 生成文件与 Cargokit 排除在外。
-- 全部自有 Dart 包和 app 的源码都检查 library 聚合规模和 part 唯一归属。UI library 上限 2,000 行，其余 1,000 行。聚合时加总 library 和全部 part，现有超限按 A2 baseline 纳入棘轮。
-- 自有包的生产 `lib` 导入、导出和 pubspec 的生产依赖遵循[工程规范中的依赖方向](../development/engineering-standards.md#跨宿主边界)。D1 baseline 记录现有引用上限。
-- 依赖环从 `ubaa_ui` 和 `ubaa_app` 的 `lib` 播种并沿自有源码依赖验证。
+- 新增校园功能遵循[新增功能最小改动路径规范](../development/adding-a-feature.md)，避免重复 DTO 与透传袋对象。
+- 依赖方向遵循[工程规范与测试](../development/engineering-and-testing.md#跨宿主边界)。
 - 原生入口与清单保持双向一致，真实和人工入口不进入默认 CI。
 - 公开 API 编译、类型、内部成员边界、行为与 FRB 生成一致性各自保留独立覆盖。
 
@@ -99,4 +92,4 @@ UI 模型与 callback 经构造参数传递。`part` 只用于同一局部 State
 
 ## 文档与证据
 
-各类文档的存放位置见[文档规范](../development/conventions.md#文档规范)。默认源码检索使用 `just source-files` 或限定源码目录的 `rg`。
+各类文档的存放位置见[文档规范](../development/engineering-and-testing.md#文档规范)。默认源码检索使用 `just source-files` 或限定源码目录的 `rg`。

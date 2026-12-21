@@ -109,7 +109,6 @@ class HookSdkTest(unittest.TestCase):
         tools.mkdir()
         (tools / 'versions.env').write_text(''.join(
             f'{key}={self.sdk_head if key.endswith("_COMMIT") else value}\n' for key, value in VERSIONS.items()))
-        (tools / 'flutter-packages.json').write_text('{}')
         (self.work / 'pubspec.yaml').write_text('workspace:\n  - example\n')
         (self.work / 'example/lib').mkdir(parents=True)
         (self.work / 'example/pubspec.yaml').write_text('name: example\n')

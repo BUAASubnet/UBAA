@@ -59,7 +59,7 @@ Android、iOS、HarmonyOS 和 macOS 使用系统分享面板，Windows 和 Linux
    |---|---|
    | 初始化、登录、会话与网络重置 | `packages/ubaa_app/lib/src/session/` 与 `store/` |
    | 读取 | `live_bridge_reads.dart`、`live_bridge_dynamic_reads.dart` 与 Core feature |
-   | 单阶段写入与发后不重试 | `packages/ubaa_ui/lib/src/app/shell_write.dart`、`app_session_writes.dart` 与 Core `CommandExecutor` |
+   | 单阶段写入与发后不重试 | `packages/ubaa_app/lib/src/ui/app/shell_write.dart`、`app_session_writes.dart` 与 Core `CommandExecutor` |
    | 写后刷新与评教核对 | `ResourceStore`、`repo.invalidate`、`ResourceUpdated` / `ResourceNeedsRefresh` |
 
 4. 查看 `diagnostic.source` 指向的 Rust 判定分支，并结合 `stage`、`reason`、HTTP 状态和响应结构定位。发送或接收失败的安全原因已进入报告；需要额外耗时日志时，再取得下文的 stderr 证据。
@@ -127,8 +127,8 @@ Flutter 本地报告包含操作、源码位置以及随错误传递的传输阶
 - Bridge typed 错误使用穷尽枚举映射；兼容 JSON 只解析固定字段，未知路线归空。
 - 新增身份字段、授权材料或签名地址时，用脱敏夹具检查完整诊断能遮蔽敏感值，同时保留定位问题所需的业务信息。
 - 新错误场景先写从真实适配器或控制器到最终状态的失败测试，并检查原始响应不会进入普通 UI、日志、摘要存储或遥测。
-- 检查按[检查选择与完成条件](../development/commands.md#检查选择与完成条件)执行，日志字段按[日志与诊断脱敏](../development/conventions.md#日志与诊断脱敏)处理。
-- 全量门禁、宿主 integration、本地回环和真实学校验证的结果分别记录。真实 App 与 Core-live 按 [来源对照与真实验证](../development/commands.md#来源对照与真实验证)运行。
+- 检查按[检查选择与完成条件](../development/setup-and-commands.md#检查选择与完成条件)执行，日志字段按[日志与诊断脱敏](../development/engineering-and-testing.md#日志与诊断脱敏)处理。
+- 全量门禁、宿主 integration、本地回环和真实学校验证的结果分别记录。真实 App 与 Core-live 按 [来源对照与真实验证](../development/setup-and-commands.md#来源对照与真实验证)运行。
 
 ## 结构化错误上下文
 

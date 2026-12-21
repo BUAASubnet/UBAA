@@ -21,7 +21,7 @@
 - **纯 `Auto` 软路由**：生产 CLI 移除了 `LoginArgs` 中的 `--mode`（`CliConnectionMode`），全线运行与 GUI 相同的纯 `Auto` 软路由（15 分钟内存 `DomainRoutes`、`DIRECT_ONLY` 拦截、零字节/69 字节切换 WebVPN）。显式固定路线调试能力独立保留在 `tools/core_live`。
 - **直接写入与独立存储**：常规学校写入（`bykc select/deselect/sign`、`libbook reserve/cancel`、`library renew`、`cgyy submit/cancel`、`ygdk submit`、`spoc submit`、`bhpan`、`ihome`、`cloud-print`）直接调用 Core `CommandExecutor`（写前 401 单飞重放 1 次、发后固定 `retry::never()`），废除通用两阶段 `WriteIntent` / `readback_hints` / `OutcomeUnknown` 包装；仅教学评教与日程同步保留各自业务级 `outcome_unknown` 状态。写成功后 Core 立即调用 `repo.invalidate` 推进 CLI 自身 SQLite v9 的 `control.mutation_seq`。`signin perform` [已弃用](../protocol/parity/signin.md#2026-11-26-停用-stu_auto_sign签到统一为二维码)，保留原有学校写入分类。
 
-CLI 与 MCP 使用与桌面 GUI 隔离的独立数据目录和系统安全存储命名空间，互不干扰。公共协议和命令回归位于 `crates/ubaa_cli/tests`，`core-live` 位于独立的 `tools/core_live`，覆盖归属见[测试策略](../development/testing.md#命令宿主替换后的覆盖)。
+CLI 与 MCP 使用与桌面 GUI 隔离的独立数据目录和系统安全存储命名空间，互不干扰。公共协议和命令回归位于 `crates/ubaa_cli/tests`，`core-live` 位于独立的 `tools/core_live`，覆盖归属见[命令宿主替换后的覆盖](../development/engineering-and-testing.md#命令宿主替换后的覆盖)。
 
 学校客户端读取已保存的安装级更新门控，不主动刷新启动配置。两条标准流刷新成功后，命令按当前隐私政策和安装级统计授权记录启动事件。只有已确认的账号才能附带身份统计，入队时再次核对原账号代次。发送或重试删除最多占用两秒，且不得超过命令剩余期限。取消或断管时跳过收尾，应用服务失败不改变业务退出码。
 
@@ -60,7 +60,7 @@ CLI 与 MCP 通过 `crates/ubaa_cli/src/session` 与 `crates/ubaa_cli/src/vault`
 
 输入由宿主注入，支持逐行、EOF、错误和取消。密码由宿主的隐藏输入能力准备，不新增明文密码 argv，也不把密码交给普通回显输入。文件路径由 Rust 解释一次，保持相对当前目录语义。Windows 分流时保留角色标记之后的 UTF-16 原文，不经过 shell。
 
-执行返回 typed 结果，不向 stdout 渲染。最终尝试确认后才能输出。Rust renderer 遵循 [CLI JSON 合同](../contracts/auth-and-user.md) 及 `ubaa-cli schema` 输出的 JSON Schema 规定的当前 envelope、human 格式和帮助参数树：元数据保留 `schemaVersion` 与 `resolvedRoute` / `networkState` / `usedFallback` 事实观测，移除 `routePolicy` 与 `hints`。评教与日程同步保留 `outcome_unknown` 状态及可供核对的结果。本机结果继续使用 `feature=agenda`、operation、accountState，不伪造 `resolvedRoute`。云盘传输进度最多每 500 毫秒向 stderr 交付一行，逐次等待实际写入，不占用 stdout 的最终结果。进度输出失败取消同一命令并返回 7，总期限停止仍保留在线退出码 5。
+执行返回 typed 结果，不向 stdout 渲染。最终尝试确认后才能输出。Rust renderer 遵循 [认证与用户合同](../contracts/core-and-session.md#认证与用户) 及 `ubaa-cli schema` 输出的 JSON Schema 规定的当前 envelope、human 格式和帮助参数树：元数据保留 `schemaVersion` 与 `resolvedRoute` / `networkState` / `usedFallback` 事实观测，移除 `routePolicy` 与 `hints`。评教与日程同步保留 `outcome_unknown` 状态及可供核对的结果。本机结果继续使用 `feature=agenda`、operation、accountState，不伪造 `resolvedRoute`。云盘传输进度最多每 500 毫秒向 stderr 交付一行，逐次等待实际写入，不占用 stdout 的最终结果。进度输出失败取消同一命令并返回 7，总期限停止仍保留在线退出码 5。
 
 有界输出采用拉取与确认：每块最多 64 KiB，每条流的队列及在途块合计最多四块；stdout/stderr 两条流合计最多 512 KiB。每条流每次只有一个尚未确认的块。生产线程在队列满时等待，消费端完成实际写入及刷新后才确认。不得使用无界 StreamSink 或先构造完整输出字符串代替背压。短写继续写入剩余字节，断管或刷新失败停止输出并返回 7，两条流都刷新完成后才允许返回 0。
 
@@ -127,4 +127,4 @@ Rust `CommandControl` 控制异步尝试和输出队列。Core 的操作作用�
 
 ## 验收
 
-`crates/ubaa_cli/tests` 覆盖命令进程、输入与退出码。`scripts/tests/platform/desktop_command.py` 在三端检查包内命令和 App 分流，单独复制命令验证无参数帮助，并检查 JSON 错误、标准流和退出码。账号恢复和共享材料另用合成数据验证，详见[测试策略](../development/testing.md)。
+`crates/ubaa_cli/tests` 覆盖命令进程、输入与退出码。`scripts/tests/platform/desktop_command.py` 在三端检查包内命令和 App 分流，单独复制命令验证无参数帮助，并检查 JSON 错误、标准流和退出码。账号恢复和共享材料另用合成数据验证，详见[工程规范与测试](../development/engineering-and-testing.md#测试策略与各层职责)。

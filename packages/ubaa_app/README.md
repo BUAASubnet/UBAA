@@ -10,7 +10,7 @@
 
 开发阶段按用户要求使用材料前缀 `ubaa.material.v2.`，不迁移或删除旧v1材料及旧macOS通道条目。密码、账号索引、缓存密钥各自使用独立键；业务正文仍由Core加密缓存拥有。能力探测必须写入、读回、删除并确认；不可用时不构造本机账号仓库、不降级明文。存储错误采用安全中文提示与类型化诊断，不输出原始平台错误正文。
 
-聚焦测试为 `just flutter-test ubaa_app test/platform/credentials`。当前覆盖合成接口与通道合同，真实安全存储、照片权限与系统插件保留原生能力测试，详见[测试策略](../../docs/development/testing.md)。
+聚焦测试为 `just flutter-test ubaa_app test/platform/credentials`。当前覆盖合成接口与通道合同，真实安全存储、照片权限与系统插件保留原生能力测试，详见[工程规范与测试](../../docs/development/engineering-and-testing.md#测试策略与各层职责)。
 
 ## 遥测
 
@@ -24,7 +24,7 @@
 ## UI 错误映射
 
 `UiErrorMapper`/`mapCoreErrorJson` 接受 Rust Core 的稳定 `code`、`kind`、`retryable`
-字段以及 [CLI 合同](../../docs/contracts/auth-and-user.md)定义的 `error` envelope，映射到 `ubaa_app/domain.dart` 的 `UiError` 和
+字段以及 [Core 与会话合同](../../docs/contracts/core-and-session.md#认证与用户)定义的 `error` envelope，映射到 `ubaa_app/domain.dart` 的 `UiError` 和
 安全中文文案，并保留失败实际路线。未知或畸形载荷统一归约为 `internal_error`；上游 message
 不展示也不再保留在 `technicalDetail`，旧详情参数仅供兼容。app 的映射入口委托同一策略。
 

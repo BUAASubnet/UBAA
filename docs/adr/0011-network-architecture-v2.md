@@ -6,7 +6,7 @@
 被取代：无
 
 > [!NOTE]
-> 文中出现的 Bridge v104 / CLI v23 为本 ADR 落地时的版本快照；现行合同版本以 [Bridge 合同](../contracts/flutter-bridge.md) 与 [CLI 合同](../contracts/auth-and-user.md) 为准。
+> 文中出现的 Bridge v104 / CLI v23 为本 ADR 落地时的版本快照；现行合同见 [Bridge 合同](../contracts/flutter-bridge.md) 与 [Core 与会话合同](../contracts/core-and-session.md#认证与用户)。
 
 ## 问题与证据
 

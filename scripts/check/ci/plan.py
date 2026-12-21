@@ -6,26 +6,10 @@ from pathlib import Path
 import subprocess
 import sys
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from changed_checks import BRIDGE_SRC, PACKAGES, generated_binding_input, git_paths, rust_test_input
-from repo import ROOT
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from changes import PACKAGES, ROOT, ci_paths, codegen_required
 
 REQUIRED_JOBS = {'plan', 'scripts', 'rust', 'dependency-audit', 'flutter', 'app-service-contracts', 'native'}
-CODEGEN_INPUTS = {
-    'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/tools/versions.env',
-    'crates/ubaa_flutter_bridge/Cargo.toml', BRIDGE_SRC + 'lib.rs', BRIDGE_SRC + 'api.rs',
-    'packages/ubaa_bindings/flutter_rust_bridge.yaml', 'packages/ubaa_bindings/pubspec.yaml',
-    'scripts/check/flutter-codegen.sh', 'scripts/lib/native_bindings.py', 'scripts/check/ci/plan.py',
-    '.github/workflows/frb-codegen.yml',
-}
-
-
-def codegen_required(paths):
-    return paths is None or any(
-        path in CODEGEN_INPUTS or generated_binding_input(path) or
-        (path.startswith(BRIDGE_SRC + 'api/') and path.endswith('.rs') and not rust_test_input(path))
-        for path in paths
-    )
 
 
 def accepted(jobs, codegen):
@@ -49,9 +33,7 @@ def run_flutter_tests(selected):
 def main():
     operation = sys.argv[1]
     if operation == 'plan':
-        base = os.environ.get('BASE_SHA')
-        paths = git_paths(ROOT, 'diff', '--name-only', '-z', '--no-renames', base, 'HEAD', '--') if base else None
-        codegen = json.dumps(codegen_required(paths))
+        codegen = json.dumps(codegen_required(ci_paths()))
         with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
             output.write(f'codegen={codegen}\n')
         print('FRB 生成检查：' + codegen)

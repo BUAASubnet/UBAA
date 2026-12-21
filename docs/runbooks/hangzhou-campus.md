@@ -33,4 +33,4 @@
 
 1. 运行 `just flutter-codegen`，用版本锁定的工具从 `packages/ubaa_bindings/flutter_rust_bridge.yaml` 重新生成 Rust 和 Dart 绑定（实现见 [codegen 脚本](../../scripts/check/flutter-codegen.sh)）。
 2. 合同变化时同步更新 [Bridge 合同](../contracts/flutter-bridge.md)，并运行 `just flutter-codegen-check` 核对绑定零漂移。
-3. 运行相关的 Core、Bridge、Dart 聚焦测试，提交前运行 `just check-sensitive`。安装包使用仓库的[开发与构建命令](../development/commands.md)。分别报告本地检查、远端开发检查、设备和真实账号验证。
+3. 运行相关的 Core、Bridge、Dart 聚焦测试，提交前运行 `just check-sensitive`。安装包使用仓库的[环境与命令](../development/setup-and-commands.md)。分别报告本地检查、远端开发检查、设备和真实账号验证。

@@ -232,7 +232,8 @@ class SelectionTest(unittest.TestCase):
             output = Path(folder) / 'output'
             with patch.dict(os.environ, BASE_SHA='base', GITHUB_OUTPUT=str(output)), \
                  patch.object(sys, 'argv', ['plan.py', 'plan']), \
-                 patch.object(subprocess, 'check_output', return_value=b'notes\0scripts/lib/native_bindings.py\0') as diff:
+                 patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
+                     [], 0, stdout=b'M\0notes\0D\0scripts/lib/native_bindings.py\0')) as diff:
                 plan.main()
             self.assertIn('-z', diff.call_args.args[0])
             self.assertEqual(output.read_text(), 'codegen=true\n')

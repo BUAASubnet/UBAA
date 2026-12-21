@@ -10,22 +10,9 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT
-from rust_workspace import VAULT_NATIVE, members
-
-RUST_MANIFESTS = {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}
-DART_MANIFESTS = {'pubspec.yaml', 'pubspec.lock', 'analysis_options.yaml'}
-FROZEN_PREFIX = 'packages/ubaa_bindings/cargokit/'
-
-
-def _git_lines(root: Path, args: list[str]) -> list[str]:
-    result = subprocess.run(
-        ['git', '-C', str(root), *args],
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        return []
-    return [item.decode('utf-8', 'surrogateescape') for item in result.stdout.split(b'\0') if item]
+from packages import DART_MANIFESTS
+from rust_workspace import CLI_SCHEMA, RUST_MANIFESTS, VAULT_NATIVE, members
+from source_files import changed_files, third_party
 
 
 def resolve_base(root: Path, explicit: str | None) -> str | None:
@@ -43,15 +30,12 @@ def resolve_base(root: Path, explicit: str | None) -> str | None:
 
 
 def collect_changed_paths(root: Path, mode: str, base: str | None) -> list[str]:
-    paths: set[str] = set()
-    paths.update(_git_lines(root, ['diff', '--cached', '--name-only', '-z']))
-    paths.update(_git_lines(root, ['diff', '--name-only', '-z']))
-    paths.update(_git_lines(root, ['ls-files', '--others', '--exclude-standard', '-z']))
-
+    paths, _ = changed_files(root)
     effective_base = resolve_base(root, base) if (mode == 'push' or base or not paths) else None
     if effective_base:
-        paths.update(_git_lines(root, ['diff', '--name-only', '-z', f'{effective_base}..HEAD']))
-    return sorted(paths)
+        committed, _ = changed_files(root, (f'{effective_base}..HEAD',), worktree=False)
+        return sorted(set(paths) | set(committed))
+    return paths
 
 
 def rust_input(path: str) -> bool:
@@ -63,19 +47,19 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
     existing_dart = [
         path for path in paths
         if path.endswith('.dart')
-        and not path.startswith(FROZEN_PREFIX)
+        and not third_party(path)
         and (root / path).is_file()
     ]
     dart = bool(existing_dart) or any(
         path.endswith('.dart') or Path(path).name in DART_MANIFESTS for path in paths
     )
     shell = any(
-        (path.endswith('.sh') and not path.startswith(FROZEN_PREFIX))
+        (path.endswith('.sh') and not third_party(path))
         or path.startswith('.githooks/')
         for path in paths
     )
     docs = any(path.endswith('.md') for path in paths)
-    cli_api = 'crates/ubaa_cli/src/command/io/schema.rs' in paths
+    cli_api = CLI_SCHEMA in paths
     return {
         'rust': rust,
         'dart': dart,
@@ -87,12 +71,12 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
 
 
 def clippy_scope(root: Path, paths: list[str]) -> list[str]:
-    if {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}.intersection(paths):
+    if RUST_MANIFESTS.intersection(paths):
         return ['--workspace']
     inputs = [root / path for path in paths if rust_input(path)]
     try:
         workspace_members = members(root)
-    except subprocess.CalledProcessError:
+    except (OSError, ValueError, KeyError):
         return ['--workspace']
     crates = [name for name, package in workspace_members.items()
               if any(path.is_relative_to(Path(package['manifest_path']).parent) for path in inputs)]

@@ -151,7 +151,7 @@ def main():
         print('OHOS local.properties 与 .env 不一致：检查 flutter-ohos config --ohos-sdk，'
               '然后在 apps/ubaa_ohos 运行 just flutter-ohos pub get', file=sys.stderr)
     if failed:
-        print(f'{failed} 项必需工具不符；运行 just setup 或按 docs/development/setup.md 安装', file=sys.stderr)
+        print(f'{failed} 项必需工具不符；运行 just setup 或按 docs/development/setup-and-commands.md 安装', file=sys.stderr)
         return 1
     print('必需工具均与锁定版本一致；- 表示可选项未就绪')
     return 0

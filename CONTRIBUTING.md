@@ -59,7 +59,7 @@ Rust Core 负责校园协议和业务，Flutter 负责界面，两者经 flutter
 
 本地提交前运行 `just check-fast` 并审阅提交差异，推送前运行 `just check-fast push`（不跑全量单测或原生构建）。行为改动保留聚焦测试结果，不要求运行 `check-changed` 或 `mode=full`。
 
-推送后核对对应提交的远端 CI 结果。dev 推送执行对应检查，dev 夜间和 main 执行完整验收；未运行、未完成或失败的检查如实说明。需要复现具体 CI 失败时，按[开发命令](docs/development/commands.md#检查选择与完成条件)选择相关入口；本地完整验收仅在维护者明确要求时运行。
+推送后核对对应提交的远端 CI 结果。dev 推送执行对应检查，dev 夜间和 main 执行完整验收；未运行、未完成或失败的检查如实说明。需要复现具体 CI 失败时，按[环境与命令](docs/development/setup-and-commands.md#检查选择与完成条件)选择相关入口；本地完整验收仅在维护者明确要求时运行。
 
 ## 5. 提交与 PR
 

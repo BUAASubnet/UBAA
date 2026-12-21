@@ -10,7 +10,7 @@
 
 ## 前提
 
-- Node.js 与 npm：主版本与 CI 一致，见 `scripts/tools/versions.env`。脚本依赖由根目录 `package-lock.json` 锁定，文档站 VitePress 依赖由 `docs/site/package-lock.json` 独立锁定。
+- Node.js 与 npm：主版本与 CI 一致，见 `scripts/tools/versions.env`。根目录 `package-lock.json` 用于内容校验工具，`docs/site/package.json`（及独立 `docs/site/package-lock.json`）维护 VitePress 文档站。
 - 网站内容的分工：
   - `docs/site/` 保存面向用户的使用说明，首页、下载页和安装指南是主要入口。
   - `docs/site/.vitepress/config.mts` 维护导航、全站共用的侧栏、中文主题、搜索、站点地图、规范地址与分享卡片；`docs/site/.vitepress/theme/` 维护品牌色和首页标题区样式。
@@ -57,7 +57,7 @@ Actions 保存静态网站 artifact，再通过 SSH 发送本次运行的临时�
 
 ### Actions 入口维护
 
-开发检查、合并验收、文档部署和应用服务部署分别维护，原生矩阵由合并验收复用；完整范围见[当前 CI 的实际范围](../development/commands.md#当前-ci-的实际范围)。
+开发检查、合并验收、文档部署和应用服务部署分别维护，原生矩阵由合并验收复用；完整范围见[当前 CI 的实际范围](../development/setup-and-commands.md#当前-ci-的实际范围)。
 
 GitHub 可能保留源码中已删除工作流的历史入口。移除入口前，先确认它没有在途运行或当前调用方，再清理对应的旧运行记录；保留当前发布候选的检查、构建关联与发布资产。GitHub 自动创建的入口可能在功能再次使用时出现。
 

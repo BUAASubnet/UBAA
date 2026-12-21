@@ -8,7 +8,7 @@
 
 - [ ] 已在推送前运行 `just check-fast push`（含敏感扫描、格式、`flutter analyze` 与 `cargo clippy --locked`）；按需复现 CI 范围可运行 `just check-changed`。
 - [ ] 全量单测、多端构建与完整验收将由远端 CI 执行（或已附本地运行结果）。
-- [ ] 涉及协议变更时，已按[协议门禁](https://github.com/BUAASubnet/UBAA/blob/dev/AGENTS.md#协议门禁)记录来源对照，并注明各路线的验证结果或未验证原因。
+- [ ] 涉及协议变更时，已按[协议门禁](https://github.com/BUAASubnet/UBAA/blob/dev/AGENTS.md#协议门禁)记录脱敏证据与 Fixture 测试，并注明各路线的验证结果或未验证原因。
 - [ ] 已运行 `just check-sensitive`，确认未提交凭据、Cookie、Token、原始上游响应、完整个人数据、验证码图片或签名密钥。
 
 代码检查、设备验证、真实账号验证和远端 CI 的结果请分开填写。

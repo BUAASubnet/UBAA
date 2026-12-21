@@ -1,8 +1,8 @@
 # Flutter UI 规格
 
-本文供修改共享界面 `ubaa_ui` 的开发者使用，说明导航、页面状态、写入口和无障碍规则。首页预览与磁贴见[首页规格](home-layout.md)，浅深色角色见[配色规格](color-system.md)。
+本文供修改共享界面（`packages/ubaa_app/lib/src/ui/`）的开发者使用，说明导航、页面状态、写入口和无障碍规则。首页预览与磁贴见[首页规格](home-layout.md)，浅深色角色见[配色规格](color-system.md)。
 
-本规格只描述用户可见状态。上游 URL、Cookie、令牌和原始响应不进入页面模型；页面只消费 `ubaa_domain` 与 `ubaa_app` 映射后的模型，并通过原生 `ValueListenable<T>` / `ValueListenableBuilder` 局部订阅状态。
+本规格只描述用户可见状态。上游 URL、Cookie、令牌和原始响应不进入页面模型；页面直接消费 `packages/ubaa_app` 内的 mirrored/领域模型，并通过原生 `ValueListenable<T>` / `ValueListenableBuilder` 局部订阅状态。
 
 ## 导航与响应式布局
 
@@ -114,6 +114,6 @@
 | 研讨室预约与阳光打卡输入表单 | [features/cgyy/detail_list.dart](../../packages/ubaa_app/lib/src/ui/features/cgyy/detail_list.dart)、[features/ygdk/detail_list.dart](../../packages/ubaa_app/lib/src/ui/features/ygdk/detail_list.dart) |
 | 前端不可逆确认弹窗与写回调定义 | [shared/dialogs/confirmation.dart](../../packages/ubaa_app/lib/src/ui/shared/dialogs/confirmation.dart)、[write_callbacks.dart](../../packages/ubaa_app/lib/src/ui/write_callbacks.dart) |
 
-普通回归按领域位于 [UI tests](../../packages/ubaa_app/test/ui/)、[App session tests](../../packages/ubaa_app/test/session/)、[Host tests](../../packages/ubaa_app/test/host/) 和 [App tests](../../apps/ubaa_flutter/test/)；覆盖范围见[测试策略](../development/testing.md)。
+普通回归按领域位于 [UI tests](../../packages/ubaa_app/test/ui/)、[App session tests](../../packages/ubaa_app/test/session/)、[Host tests](../../packages/ubaa_app/test/host/) 和 [App tests](../../apps/ubaa_flutter/test/)；覆盖范围见[工程规范与测试](../development/engineering-and-testing.md#测试策略与各层职责)。
 
 应用层会话与槽位管理见 [`app_session.dart`](../../packages/ubaa_app/lib/src/session/app_session.dart) 和 [`resource_store.dart`](../../packages/ubaa_app/lib/src/store/resource_store.dart)，生命周期与协议语义见[Bridge 合同](../contracts/flutter-bridge.md#2-生命周期与并发)。

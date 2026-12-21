@@ -123,7 +123,7 @@
 | WebVPN 网关认证 | 固定 buaa-api `api/sso/auth.rs::login_vpn` 的 service 为 `https://d.buaa.edu.cn/login?cas_login=true`，验证落地为网关根地址。旧版通过 UC 链间接完成网关激活，没有独立等价入口。 | 在已有 WebVPN 路线 SSO Cookie 下 GET 同一 service，不重新提交密码。2026-11-06 真实链依次返回包装后的网关 `/login`、`/wengine-vpn-token-login`、网关 `/token-login`。 | 网关自指回调保留真实 Location 的 WebVPN 包装路径。网关 token 回调写入 Cookie 后可能跳回此前业务地址。主登录改为读取网关根地址确认，不依赖该业务站点；随后 SSO 验票确认账号并保存该路线会话。网关 Cookie 与 SSO Cookie 仍保留各自路径，不复制到 Direct。 |
 
 > [!NOTE]
-> 2026-11-06 至 2026-11-10 期间曾采用“24 小时落盘域名路线偏好”和“显式路线切换”，已在 [ADR 0011](../../adr/0011-network-architecture-v2.md) 被纯 `Auto` 软路由与纯内存 15 分钟 `DomainRoutes` 取代；以下原始观测证据保留原文，现行规则以[路由策略合同](../../contracts/route-policy.md)为准。
+> 2026-11-06 至 2026-11-10 期间曾采用“24 小时落盘域名路线偏好”和“显式路线切换”，已在 [ADR 0011](../../adr/0011-network-architecture-v2.md) 被纯 `Auto` 软路由与纯内存 15 分钟 `DomainRoutes` 取代；以下原始观测证据保留原文，现行规则以[路由策略合同](../../contracts/core-and-session.md#路由策略)为准。
 
 当时（v1，现已改为纯内存 15 分钟 `DomainRoutes`）的域名路线记录、24 小时期限及业务缓存去除路线分区是本机编排规则，两份冻结参考没有相同操作，CAS、方法、请求参数、加密和 DTO 列不适用。业务请求继续使用本索引各功能已有的逐操作协议；回退只重放读取及其必要业务认证，不改变参数、日期和分页，不重放业务写入。旧版 `LocalWebVpnSupport.kt`、`LocalConnectionAuth.kt` 与固定 buaa-api `api/sso/auth.rs`、`utils/net.rs`、`store/cookies.rs` 分别提供 URL 包装、独立 SSO 和校园网探测依据。路线记录按实际失败的上游域名保存，仅在同域名 WebVPN 读取成功后生效；同域名功能共用记录。
 
@@ -562,7 +562,7 @@ await 后匹配 backend、认证代次、凭据修订和最新请求；原准备
 
 #### 2026-11-13 校外域名名单
 
-用户授权在本机非校园网环境检测业务域名，并明确财务必须通过 WebVPN。名单采用本次公开入口观察与用户确认，详见[校外域名配置](../../contracts/route-policy.md#校外域名配置)。本次不读取账号凭据，不执行登录或业务写入。HTTPS 保留证书验证，使用公共 DNS 的真实地址和实际联网网卡，避免本机代理 fake-IP 影响公网可达性结论。原始响应、DNS 和计时保存在忽略目录 `.ubaa_local/off_campus_domains/`。
+用户授权在本机非校园网环境检测业务域名，并明确财务必须通过 WebVPN。名单采用本次公开入口观察与用户确认，详见[校外域名配置](../../contracts/core-and-session.md#校外域名配置)。本次不读取账号凭据，不执行登录或业务写入。HTTPS 保留证书验证，使用公共 DNS 的真实地址和实际联网网卡，避免本机代理 fake-IP 影响公网可达性结论。原始响应、DNS 和计时保存在忽略目录 `.ubaa_local/off_campus_domains/`。
 
 冻结旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 的 `shared/src/commonMain/kotlin/cn/edu/ubaa/api/local/LocalWebVpnSupport.kt` 按当前模式包装业务 URL，场馆保留直连；`LocalConnectionAuth.kt` 的 Cookie 按模式隔离。固定 buaa-api `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` 的 `src/utils/net.rs` 探测校园网关。两份来源均没有当前按域名配置的校外名单，不据此推断其他域名可达性。
 

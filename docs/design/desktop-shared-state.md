@@ -31,6 +31,6 @@ macOS 分发、平台目录与旧材料连续性沿用已有决定，具体事�
 
 ## 验收与证据边界
 
-每个可验收场景使用固定候选和对应证据。涉及身份、并发、存储和跨语言边界的实现按 [AGENTS.md](../../AGENTS.md#验收)与[检查选择与完成条件](../development/commands.md#检查选择与完成条件)执行检查及独立审查。
+每个可验收场景使用固定候选和对应证据。涉及身份、并发、存储和跨语言边界的实现按 [AGENTS.md](../../AGENTS.md#验收)与[检查选择与完成条件](../development/setup-and-commands.md#检查选择与完成条件)执行检查及独立审查。
 
-开发验证使用合成材料与 Mock 学校 HTTP，真实操作遵循 [来源对照与真实验证](../development/commands.md#来源对照与真实验证)。运行证据与交接放私有 `.ubaa_local/`。
+开发验证使用合成材料与 Mock 学校 HTTP，真实操作遵循 [来源对照与真实验证](../development/setup-and-commands.md#来源对照与真实验证)。运行证据与交接放私有 `.ubaa_local/`。

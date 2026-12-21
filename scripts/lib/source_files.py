@@ -27,6 +27,25 @@ def worktree_paths(root):
                    for path in paths.split(b'\0') if path})
 
 
+def changed_files(root, *scopes, worktree=True, base=''):
+    paths = set()
+    if worktree:
+        raw = git(root, 'ls-files', '--others', '--exclude-standard', '-z')
+        paths.update(path.decode('utf-8', 'surrogateescape') for path in raw.split(b'\0') if path)
+        scopes = ((), ('--cached',), *scopes)
+    if base:
+        revision = git(root, 'rev-parse', '--verify', '--end-of-options', base + '^{commit}').decode().strip()
+        scopes = (*scopes, (revision + '...HEAD',))
+    removed = False
+    for scope in scopes:
+        raw = git(root, 'diff', '--name-status', '--no-renames', '-z', *scope, '--')
+        entries = iter(raw.split(b'\0')[:-1])
+        for status, path in zip(entries, entries, strict=True):
+            removed |= status == b'D'
+            paths.add(path.decode('utf-8', 'surrogateescape'))
+    return sorted(paths), removed
+
+
 def git_entries(root, reference=None):
     if reference:
         raw = git(root, 'ls-tree', '-r', '-z', reference)

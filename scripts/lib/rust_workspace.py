@@ -1,34 +1,43 @@
 """读取 Cargo 工作区成员及其本地依赖关系。"""
-import json
 from pathlib import Path
-import subprocess
+import tomllib
+from repo import closure
 
 
-DESKTOP_CRATES = ('crates/ubaa_cli/',)
-DESKTOP_MANIFESTS = {prefix + 'Cargo.toml' for prefix in DESKTOP_CRATES}
+RUST_MANIFESTS = {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}
 VAULT_NATIVE = 'crates/ubaa_cli/native/'
+CLI_SCHEMA = 'crates/ubaa_cli/src/command/io/schema.rs'
 
 
 def members(root):
-    metadata = json.loads(subprocess.check_output(
-        ['cargo', 'metadata', '--locked', '--offline', '--no-deps', '--format-version', '1'], cwd=root,
-    ))
-    identities = set(metadata['workspace_members'])
-    return {package['name']: package for package in metadata['packages'] if package['id'] in identities}
+    workspace = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']
+    packages = {}
+    for directory in workspace['members']:
+        manifest = root / directory / 'Cargo.toml'
+        data = tomllib.loads(manifest.read_text())
+        dependencies = []
+        for table in (data, *data.get('target', {}).values()):
+            for kind in ('dependencies', 'dev-dependencies', 'build-dependencies'):
+                for key, spec in table.get(kind, {}).items():
+                    if not isinstance(spec, dict):
+                        continue
+                    inherited = spec.get('workspace', False)
+                    if inherited:
+                        spec = workspace['dependencies'][key]
+                    if isinstance(spec, dict) and 'path' in spec:
+                        base = root if inherited else manifest.parent
+                        dependencies.append({'path': (base / spec['path']).resolve(), 'kind': kind})
+        packages[data['package']['name']] = {'manifest_path': manifest, 'dependencies': dependencies}
+    return packages
 
 
-def affected(packages, seeds):
-    affected_names = set(seeds)
-    if unknown := affected_names - packages.keys():
+def affected(packages, seeds, *, consumers=True):
+    if unknown := set(seeds) - packages.keys():
         raise ValueError('未登记的 Rust crate：' + '、'.join(sorted(unknown)))
     owners = {Path(package['manifest_path']).parent.resolve(): name for name, package in packages.items()}
     dependencies = {
-        name: {owners.get(Path(dependency['path']).resolve()) for dependency in package['dependencies']
-               if dependency.get('path')}
+        name: {owners[dependency['path']] for dependency in package['dependencies']
+               if dependency['path'] in owners and (consumers or dependency['kind'] != 'dev-dependencies')}
         for name, package in packages.items()
     }
-    while True:
-        expanded = affected_names | {name for name, deps in dependencies.items() if deps & affected_names}
-        if expanded == affected_names:
-            return sorted(expanded)
-        affected_names = expanded
+    return sorted(closure(dependencies, seeds, reverse=consumers))

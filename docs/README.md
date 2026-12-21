@@ -14,15 +14,12 @@
 
 ## 贡献者
 
-- 从克隆仓库开始，在本机运行 App。[快速上手](development/getting-started.md)
-- 准备锁定工具、SDK 与 `.env` 配置。[开发环境设置](development/setup.md)
+- 准备环境、运行 App 并查阅全部命令、CI 范围与目录规范。[环境与命令](development/setup-and-commands.md)
+- 查阅工程边界、并发失效防护、文档与提交约定、测试策略及术语表。[工程规范与测试](development/engineering-and-testing.md)
+- 按最小路径新增校园功能（Core → Mirror → Codegen → 单包 UI → 测试）。[新增功能指南](development/adding-a-feature.md)
 - 了解反馈、日常开发和提交 PR 的要求。[贡献指南](../CONTRIBUTING.md)
-- 按改动选择准备、检查和测试命令。[开发命令](development/commands.md)
-- 查阅各层测试分工与覆盖边界。[测试策略](development/testing.md)
-- 查阅分支、提交、文档和日志的约定。[开发约定](development/conventions.md)
-- 核对 Dart 异步任务的账号代次、槽位取消与 Core 失效防护。[异步任务与并发失效防护](development/async-operation-scope.md)
 - 了解分层和请求流转，并定位代码。[架构概览](architecture/overview.md) · [架构决策记录](adr/README.md)
-- 核对助手的工具、权限和数据流。[内置助手架构](architecture/assistant.md) · [用户场景与测试](development/testing.md#助手与共享账号)
+- 核对助手的工具、权限和数据流。[内置助手架构](architecture/assistant.md) · [用户场景与测试](development/engineering-and-testing.md#助手与共享账号)
 - 查阅日程、云盘和命令模式的设计。[产品设计](design/)
 - 查阅导航、响应式布局和操作反馈的规格。[Flutter UI 规格](design/flutter-ui-spec.md)
 - 查阅功能、平台及验证现状。[项目现状](project/status.md)
@@ -30,7 +27,10 @@
 ## 维护者
 
 - 按功能查阅上游证据、协议差异和决策记录。[协议依据](protocol/README.md)
-- 查阅认证、会话、缓存、Bridge 和应用服务的行为约定。[合同](contracts/)
+- 查阅核心与会话、Flutter Bridge 和应用服务的行为合同。[合同](contracts/)
+  - [Core 与会话合同](contracts/core-and-session.md)
+  - [Flutter Bridge 合同](contracts/flutter-bridge.md)
+  - [应用服务合同](contracts/app-service.md)
 - 按平台构建、验收和分发安装包。[客户端发布](runbooks/flutter-release.md)
 - 核对各平台的签名身份、配置与验收步骤。[应用签名](runbooks/app-signing.md)
 - 部署应用服务并维护渠道、公告和数据库。[应用服务部署](runbooks/app-service.md)

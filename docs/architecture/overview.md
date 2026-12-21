@@ -1,18 +1,18 @@
 # 架构概览
 
-本页是新贡献者的架构导读：用一张图说明 UBAA2（网络架构 v2）由哪些层组成、各层负责什么、一次读取和写入如何流转，以及读代码从哪里开始。陌生术语见[术语表](../development/glossary.md)，目录与模块细节见[代码与目录组织](code-organization.md)，Core 内部模块见 [Core 边界](core-boundaries.md)，演进决策见 [ADR 0011](../adr/0011-network-architecture-v2.md)。
+本页是新贡献者的架构导读：用一张图说明 UBAA2（网络架构 v2）由哪些层组成、各层负责什么、一次读取和写入如何流转，以及读代码从哪里开始。陌生术语见[术语表](../development/engineering-and-testing.md#术语表)，目录与模块细节见[代码与目录组织](code-organization.md)，Core 内部模块见 [Core 边界](core-boundaries.md)，演进决策见 [ADR 0011](../adr/0011-network-architecture-v2.md)。
 
 ## 全局图
 
 ```mermaid
 flowchart TD
-  GUI[Flutter / OHOS 界面<br/>apps/*] --> Host[宿主接线<br/>HostPhaseHome · ubaa_host]
-  Host --> UI[零路线领域界面<br/>ubaa_ui · ValueListenableBuilder]
+  GUI[Flutter / OHOS 界面<br/>apps/*] --> Host[宿主接线<br/>HostPhaseHome · ubaa_app/host]
+  Host --> UI[零路线领域界面<br/>ubaa_app/ui · ValueListenableBuilder]
   UI --> Session[AuthenticatedSession & ResourceStore<br/>ComputedListenable · ubaa_app]
   CMD[桌面命令入口<br/>ubaa_cli] --> CliSession[独立 CLI 会话与安全存储<br/>ubaa_cli::session / vault]
   CliSession --> Facade
   Host --> Session
-  Host --> Platform[平台能力<br/>LocalAccountStateStore · ubaa_platform]
+  Host --> Platform[平台能力<br/>LocalAccountStateStore · ubaa_app/platform]
   Session --> Platform
   Session --> Adapter[LiveBridgeAdapter<br/>BootstrapSnapshot + StreamSink]
   Adapter --> Bindings[FRB 2.13.0 生成绑定<br/>ubaa_bindings]
@@ -41,7 +41,7 @@ flowchart TD
 图中的规则：
 
 - 所有学校业务调用都经过 `&self` 并发安全的 Core facade。Dart 和平台宿主不读取 Core 内部状态，不拼接学校 URL，不维护路线策略，也不处理原始响应。
-- GUI 经 [Bridge](../contracts/flutter-bridge.md) 调用 Core，六平台统一通过 `ubaa_platform` 的 `LocalAccountStateStore` 与 `flutter_secure_storage` 管理本机账号及进程内 `AccountFence` 代次。独立桌面 CLI / MCP 在 `ubaa_cli` 内部维护隔离的数据目录与系统安全存储命名空间，不与 GUI 共享账号文件或进程间锁。
+- GUI 经 [Bridge](../contracts/flutter-bridge.md) 调用 Core，六平台统一通过 `packages/ubaa_app` 内的 `platform/`（`LocalAccountStateStore` 与 `flutter_secure_storage`）管理本机账号及进程内 `AccountFence` 代次。独立桌面 CLI / MCP 在 `ubaa_cli` 内部维护隔离的数据目录与系统安全存储命名空间，不与 GUI 共享账号文件或进程间锁。
 - [内置助手](assistant.md)通过 Rig 直连用户选定的模型服务。业务操作复用原有 App 和 Core 服务。桌面 MCP 不建立模型连接，使用[独立的分域许可](../design/app-command-mode.md#桌面-mcp-方案-a)。
 - 应用服务（遥测、更新、公告）由独立的 Node.js 服务提供，未在图中列出，它与学校服务无关，见[应用服务合同](../contracts/app-service.md)。
 
@@ -53,11 +53,10 @@ flowchart TD
 | 查询与计算 | `crates/ubaa_tools` | 复用 Core 公开类型，计算时间区间、筛选候选、汇总成绩 | GUI 内存状态、模型调用、业务写入 |
 | 助手 | `crates/ubaa_ai` | 对话上下文、工具参数、候选引用、确认与回执、本机历史和加密记忆 | 平台凭据、学校协议、系统授权 |
 | 桌面命令宿主 | `crates/ubaa_cli` | 终端与管道、取消和期限、独立 CLI/MCP 账号、会话与系统安全存储 | Flutter 初始化、学校协议 |
-| 公共命令 | `crates/ubaa_cli/src/command` | 命令参数、执行、human/JSON 输出（见[CLI 合同](../contracts/auth-and-user.md)）与退出码（纯 `Auto`，无 `--mode`） | 协议细节 |
-| Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | 单槽 `BridgeClient`（无 `ClientPool`，见[Bridge 合同](../contracts/flutter-bridge.md)）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
-| 应用服务与状态 | `packages/ubaa_app`、`packages/ubaa_domain` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、每次登录独立的 `ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime` + `LocalSlotHydrator` 进程内本地回填）、`ComputedListenable<T>` | 路线选择、两阶段写协调、上游字段推断 |
-| 宿主与平台 | `apps/*`、`packages/ubaa_host`、`packages/ubaa_platform` | `HostPhaseHome` 顶层阶段接线、`LocalNetworkMonitor`（全平台去重、0ms 断网收敛、800ms 防抖）、安全存储、路径、文件与照片选择 | 业务状态机、全树业务重建 |
-| 界面 | `packages/ubaa_ui` | 消费原生 `ValueListenable<T>` 的局部订阅组件、`UiSyncStatus`（600ms/500ms）、零闪动骨架、`AnimatedSize`、确认弹窗 + `_submitting` 防重入与诊断路由重置按钮 | 路线开关、从文案推断写资格 |
+| 公共命令 | `crates/ubaa_cli/src/command` | 命令参数、执行、human/JSON 输出（见[认证与用户合同](../contracts/core-and-session.md#认证与用户)）与退出码（纯 `Auto`，无 `--mode`） | 协议细节 |
+| Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | 单槽 `BridgeClient`（182 个 `#[frb(mirror)]`、`SanitizingHandler`、`BridgeReadMode`，见[Bridge 合同](../contracts/flutter-bridge.md)）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
+| Dart 核心包（`packages/ubaa_app`） | `lib/src/{domain,platform,bridge,session,store,services,host,ui}/` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、`ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime`）、`LocalNetworkMonitor`（0ms 断网收敛、800ms 防抖）、`HostPhaseHome` 与零路线 Material 3 界面（标准嵌套 `Navigator` + `IndexedStack` + `ShellUtility`） | 路线选择、两阶段写协调、上游字段推断 |
+| 薄宿主 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | SDK/FRB 初始化、平台能力注入与 `runApp` | 业务状态机、全树业务重建 |
 
 Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable-transport.md)、[URL、加密与会话](../adr/0003-url-crypto-cookie-session.md)、[HTTP 与 HTML 解析](../adr/0004-verified-http-and-html-parser.md) 与 [网络架构 v2](../adr/0011-network-architecture-v2.md)；六平台选型见 [Flutter + FRB](../adr/0005-flutter-frb-six-platforms.md)。
 
@@ -66,13 +65,13 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 以冷启动或打开成绩页为例：
 
 1. **冷启动 0 帧预填**：已登录账号启动时，`AppSession` 调用 `BridgeClient.open_account`，Core 在单个 SQLite v9 事务中读取 `BootstrapSnapshot`（今日/本周课表、待办预览、个人资料、`mutation_seq`），同步灌入 `ResourceStore` 后才切入 `AppPhase.home`，首帧直接展示本地数据。`AuthenticatedHost` 按 `sessionId` 挂载，后台重验不切换页面。清除业务缓存时，`clearBusinessSlots()` 使清理前的在途请求失效。单槽请求序号仍负责防止乱序覆盖，`LocalSlotHydrator` 负责进程内本地 SQLite 槽位回填与写后核对。
-2. **局部订阅与 SWR 调度**：`ubaa_ui` 页面通过 `ValueListenableBuilder` 局部订阅 `ResourceStore` 的核心常驻槽位或引用计数动态槽位（最后监听者移除 60 秒后自动取消在途请求并回收）。前台恢复或切 Tab 时仅对超出 `staleTime` 的可见槽位触发 `silentRevalidating`（`UiSyncStatus` 不转圈）。
+2. **局部订阅与 SWR 调度**：`packages/ubaa_app/lib/src/ui/` 页面通过 `ValueListenableBuilder` 局部订阅 `ResourceStore` 的核心常驻槽位或引用计数动态槽位（最后监听者移除 60 秒后自动取消在途请求并回收）。前台恢复或切 Tab 时仅对超出 `staleTime` 的可见槽位触发 `silentRevalidating`（`UiSyncStatus` 不转圈）。
 3. **Core `Repository` 与 `QuerySingleflight`**：请求经 `LiveBridgeAdapter` 进入 Core `UbaaClient`。读取前采集轻量 `ReadFence`；同 `(account, query_key)` 经 `QuerySingleflight` 合并；如遇 401，由 `AuthTree`（L0a iBUAA 票据 → L0b 5s 单向事件回填 → L1 双路线单飞 `auth_gen` → L2 子系统锁）无感恢复；如果遇到非 `DIRECT_ONLY` 的零字节建连失败或 69 字节校园网拦截页，软路由引擎切换至 WebVPN 并记入 15 分钟纯内存 `DomainRoutes`。
 4. **原子提交与推流**：结果校验 `ReadFence.started_seq >= scope_watermarks[key]` 后落盘（多子项聚合资源如希冀采用子作用域合并并记录 `failed_subscopes`），并通过 `StreamSink<BridgeEvent>` 推送 `ResourceUpdated` 到 `ResourceStore` 更新局部界面。
 
 ## 一次写入如何流转
 
-写入资格与目标由 Core 在新鲜读取中签发，界面只依据 typed [操作资格](../development/glossary.md#操作资格与目标)开放入口：
+写入资格与目标由 Core 在新鲜读取中签发，界面只依据 typed [操作资格](../development/engineering-and-testing.md#术语表)开放入口：
 
 1. **确认与防重入**：业务页面按操作后果请求确认，按钮防止重复提交。助手入口[核实目标并请求写入确认](assistant.md#本人委托与实际执行)。两者都复用 `AuthenticatedSession` 写方法，不能凭模型输出构造学校业务目标。
 2. **命令级入口与写前恢复**：请求进入 Core `CommandExecutor`。若写前预检遇 401/SSO 跳转，走 `AuthTree` 单飞重放 1 次；若非 `DIRECT_ONLY` 写操作在发送前遇零字节建连失败或 69 字节拦截页，则在**命令入口级**切换至 WebVPN 重建整条命令（含重新获取会话绑定 Token，严禁裸 HTTP 层改写 URL）。
@@ -90,16 +89,16 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 
 | 想了解 | 先读 |
 |---|---|
-| App 如何启动与阶段隔离 | `apps/ubaa_flutter/lib/main.dart`、`packages/ubaa_host/lib/src/ubaa_app_host.dart`、`phase_home.dart` |
+| App 如何启动与阶段隔离 | `apps/ubaa_flutter/lib/main.dart`、`packages/ubaa_app/lib/src/host/ubaa_app_host.dart`、`phase_home.dart` |
 | 助手的对话、工具与回执 | `crates/ubaa_ai/src/lib.rs`、`crates/ubaa_flutter_bridge/src/api/ai.rs`、`packages/ubaa_app/lib/src/services/assistant.dart` |
 | 桌面命令模式 | `crates/ubaa_cli` |
 | 会话协调与资源槽位 | `packages/ubaa_app/lib/src/session/app_session.dart`、`store/resource_store.dart`、`store/computed_listenable.dart` |
-| 断网 0ms 收敛与防抖 | `packages/ubaa_platform/lib/src/infrastructure/network_monitor.dart` |
+| 断网 0ms 收敛与防抖 | `packages/ubaa_app/lib/src/platform/infrastructure/network_monitor.dart` |
 | Dart 如何调用 Bridge | `packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart`、`crates/ubaa_flutter_bridge/src/api/client.rs` |
 | Core 传输、软路由与认证树 | `crates/ubaa_core/src/transport/`、`routing/`、`auth/tree.rs` |
 | Core 统一仓储、v9 缓存与扫描 | `crates/ubaa_core/src/repository/`、`cache/store/` |
 | Core 直写执行器与 facade | `crates/ubaa_core/src/facade/command_executor.rs`、`facade/client.rs` |
-| 某个业务的协议与界面实现 | `crates/ubaa_core/src/features/<领域>/`、`packages/ubaa_ui/lib/src/features/<领域>/` |
+| 某个业务的协议与界面实现 | `crates/ubaa_core/src/features/<领域>/`、`packages/ubaa_app/lib/src/ui/features/<领域>/` |
 
 改动前先读对应领域的[合同](../contracts/)；认证、读取或写入改动还要遵守[协议依据目录](../protocol/README.md)。
 

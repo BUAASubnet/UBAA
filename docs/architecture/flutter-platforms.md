@@ -18,7 +18,7 @@
 | DevEco/CLI | 26.0.0.821 / Hvigor 6.26.4 / ohpm 26.0.0.630 | `$UBAA_DEVECO_HOME` | `check-toolchain.sh` 双布局预检 |
 | OpenHarmony SDK | API 26 / platform 26.0.0 | 上述 DevEco/CLI 的 `sdk` | `check-toolchain.sh` 与 `sdk-pkg.json` |
 
-精确版本以 [`scripts/tools/versions.env`](../../scripts/tools/versions.env) 和锁文件为准，安装步骤见[开发环境](../development/setup.md)。
+精确版本以 [`scripts/tools/versions.env`](../../scripts/tools/versions.env) 和锁文件为准，安装步骤见[环境与命令](../development/setup-and-commands.md)。
 
 官方资料：
 
@@ -66,7 +66,7 @@
 
 ### 4.1 共享平台通道
 
-`ubaa_platform` 通过 `cn.edu.buaa.ubaa/platform` MethodChannel 暴露稳定边界：
+`packages/ubaa_app/platform.dart` 通过 `cn.edu.buaa.ubaa/platform` MethodChannel 暴露稳定边界：
 
 | 方法 | 边界 |
 |---|---|
@@ -74,7 +74,7 @@
 | `photo.capability/pick` | 只传递受限的图片字节、展示名和 MIME |
 | `location.capability/current` | 提供受类型与范围约束的位置坐标 |
 
-`createDefaultPlatformCapabilities()` 在宿主启动时探测照片能力，定位默认使用 `UnavailableLocationProvider`。缺少原生 handler 或返回值不符合合同时安全归约为不可用，不回退到明文文件、内存凭据或原始路径。能力的具体实现见 [ubaa_platform 说明](../../packages/ubaa_app/README.md)。
+`createDefaultPlatformCapabilities()` 在宿主启动时探测照片能力，定位默认使用 `UnavailableLocationProvider`。缺少原生 handler 或返回值不符合合同时安全归约为不可用，不回退到明文文件、内存凭据或原始路径。能力的具体实现见 [ubaa_app/platform.dart 说明](../../packages/ubaa_app/README.md)。
 
 ### 4.2 安全材料
 
@@ -103,7 +103,7 @@ Linux 安全存储的依赖：
 ### 4.4 宿主入口与写入
 
 - 修改 iOS 启动画面时，参见[启动图资源说明](../../apps/ubaa_flutter/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md)。
-- 两个平台的 `main.dart` 只保留锁定 SDK/FRB 初始化、平台能力工厂和 `runApp` 注入；共享 `ubaa_host` 的 `UbaaAppHost` 保留应用级能力和登录入口。`AuthenticatedHost` 为本次会话装配导航、日程、小组件、课表导入、成绩提醒和偏好。扫码、弹窗与平台调用留在宿主，查询目标和业务结果由 `ubaa_app` 处理。
+- 两个平台的 `main.dart` 只保留锁定 SDK/FRB 初始化、平台能力工厂和 `runApp` 注入；`packages/ubaa_app/lib/src/host/` 的 `UbaaAppHost` 保留应用级能力和登录入口。`AuthenticatedHost` 为本次会话装配导航、日程、小组件、课表导入、成绩提醒和偏好。扫码、弹窗与平台调用留在宿主，查询目标和业务结果由 `ubaa_app` 统一处理。
 - 生产默认通过 `LiveBridgeAdapter` 打开单槽 `BridgeClient`（初始化失败时回落到受限/不可用状态提示）；Demo 或合成适配器只用于显式注入的测试或预览。
 - 用户在业务页或助手对话中确认写入后，各入口防重入并调用 `AuthenticatedSession` 写方法，经 Bridge 调用 Core `CommandExecutor` 单阶段执行；平台位置或照片获取期间发生会话失效或页面销毁时，中止后续提交。
 - 取消类写入口：Bridge 适配层可以把图书馆状态名和研讨室订单/审核状态投影为展示字段，但共享 UI 只依据 Core 派生的 typed `cancelEligibility/cancelTarget` 开放入口，不按展示状态、中文文案或时间截止规则自行判断。缺失、格式未知或目标不一致时入口默认关闭；Core `CommandExecutor` 负责最终资格、时区、会话和上游错误判定，发后不自动重试或跨路线切换。
@@ -136,7 +136,7 @@ cargo clippy --locked -p ubaa_flutter_bridge --all-targets --all-features -- -D 
 UBAA_OHOS_NO_CODESIGN=1 just ohos-check mode=debug
 ```
 
-全部命令与检查范围见[开发命令](../development/commands.md)。失败记录只保留安全的错误类别、工具版本和阶段，不保留凭据、个人数据或原始上游响应。
+全部命令与检查范围见[环境与命令](../development/setup-and-commands.md)。失败记录只保留安全的错误类别、工具版本和阶段，不保留凭据、个人数据或原始上游响应。
 
 ## 6. FRB 生成边界
 
