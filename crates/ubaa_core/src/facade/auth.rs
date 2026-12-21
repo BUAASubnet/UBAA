@@ -3,9 +3,8 @@
 use std::sync::{Arc, atomic::Ordering};
 
 use crate::domain::{
-    AuthStatus, ConnectionMode, DualLoginInput, DualLoginPreparation, InteractiveLoginHandle,
-    LoginInput, LoginOutcome, LoginReadiness, RouteLoginResult, RouteLoginState, SafeError,
-    UserProfile,
+    AuthStatus, ConnectionMode, DualLoginInput, InteractiveLoginHandle, LoginInput, LoginOutcome,
+    LoginReadiness, RouteLoginResult, RouteLoginState, SafeError, UserProfile,
 };
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::events::CoreEvent;
@@ -252,34 +251,6 @@ impl UbaaClient {
             }
             Ok(Err(error)) => self.finish_caller_pinned(route, Err(error)),
             Err(error) => Err(error.for_facade()),
-        }
-    }
-
-    /// 预取两条路线的 SSO 登录页，清除先前未完成的待提交状态。
-    pub async fn prepare_login(&self) -> DualLoginPreparation {
-        if let Err(error) = self
-            .guard_latest_session_ownership()
-            .and_then(|()| self.check_school_requests())
-        {
-            return failed_preparation(&error);
-        }
-        self.clear_interactive_context().await;
-        let mut routes = Vec::with_capacity(2);
-        for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-            let preparation = self.prepare_route(route).await;
-            routes.push(match preparation {
-                Ok(()) => ready_route(route),
-                Err(error) => failed_route(route, &error),
-            });
-            if self.sessions.is_conflicted() {
-                break;
-            }
-        }
-        if let Err(error) = self.clear_on_session_conflict() {
-            return failed_preparation(&error);
-        }
-        DualLoginPreparation {
-            routes: fixed_route_results(routes),
         }
     }
 
@@ -628,12 +599,6 @@ impl UbaaClient {
         })
     }
 
-    async fn prepare_route(&self, route: ConnectionMode) -> Result<()> {
-        let mut rt = self.open_call(route, false);
-        let mut wf = self.auth_tree.l1_gate(route).workflow.lock().await;
-        wf.prepare_login(&mut rt).await
-    }
-
     async fn login_route_with_attempt(
         &self,
         route: ConnectionMode,
@@ -683,15 +648,6 @@ impl UbaaClient {
     }
 }
 
-fn failed_preparation(error: &UbaaError) -> DualLoginPreparation {
-    DualLoginPreparation {
-        routes: [
-            failed_route(ConnectionMode::Direct, error),
-            failed_route(ConnectionMode::WebVpn, error),
-        ],
-    }
-}
-
 fn fixed_route_results(routes: Vec<RouteLoginResult>) -> [RouteLoginResult; 2] {
     let mut iter = routes.into_iter();
     [
@@ -702,14 +658,6 @@ fn fixed_route_results(routes: Vec<RouteLoginResult>) -> [RouteLoginResult; 2] {
             failed_route(ConnectionMode::WebVpn, &UbaaError::session_conflict())
         }),
     ]
-}
-
-fn ready_route(route: ConnectionMode) -> RouteLoginResult {
-    RouteLoginResult {
-        route,
-        state: RouteLoginState::Ready,
-        error: None,
-    }
 }
 
 fn failed_route(route: ConnectionMode, error: &UbaaError) -> RouteLoginResult {

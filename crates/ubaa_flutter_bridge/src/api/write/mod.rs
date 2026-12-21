@@ -26,11 +26,6 @@ pub struct BridgeBykcSignCourseRequest {
 }
 
 #[derive(Clone, Debug)]
-pub struct BridgeSigninPerformRequest {
-    pub course_id: String,
-}
-
-#[derive(Clone, Debug)]
 pub struct BridgeLibbookReserveRequest {
     pub area_id: String,
     pub seat_id: String,
@@ -287,27 +282,6 @@ impl BridgeClient {
                 .map_err(BridgeError::from_routed)?;
             let route = map_route(res.resolution).resolved_route;
             Ok(BridgeActionResult::simple(true, res.data.message, route))
-        })
-        .await
-    }
-
-    pub async fn signin_perform(
-        &self,
-        request: BridgeSigninPerformRequest,
-    ) -> Result<BridgeActionResult, BridgeError> {
-        let course_id = validation::validate_signin_perform(&request)?;
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let res = client
-                .signin_perform(&course_id)
-                .await
-                .map_err(BridgeError::from_routed)?;
-            let route = map_route(res.resolution).resolved_route;
-            Ok(BridgeActionResult::simple(
-                res.data.success,
-                res.data.message,
-                route,
-            ))
         })
         .await
     }

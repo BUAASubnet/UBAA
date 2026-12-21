@@ -49,7 +49,6 @@ ubaa_app/lib/src/
   bridge/
     bridge_adapter.dart           # 抽象 Bridge 适配器接口
     live_bridge_adapter.dart      # 生产单槽 BridgeClient 绑定与子域分派
-    contract_version.dart         # Dart 侧接受的 Bridge 合同版本
     agenda/ assignments/ bhpan/ features/ home/ support/
   write/                          # 前端提交前输入预校验（cgyy_validation / ygdk_validation）
   controller/

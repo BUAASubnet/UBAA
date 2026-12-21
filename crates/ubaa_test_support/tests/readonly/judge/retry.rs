@@ -3,12 +3,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot, StoredCookie, to_webvpn_url,
+    DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot, StoredCookie,
 };
 use ubaa_core::facade::{
-    ConnectionMode, DualLoginInput, ErrorCode, ErrorKind, LoginInput, Result, RouteLoginState,
-    SecretValue, UbaaClient, UbaaError,
+    ConnectionMode, ErrorCode, ErrorKind, LoginInput, Result, SecretValue, UbaaClient, UbaaError,
 };
 
 use super::{JUDGE_LOGIN_URL, UnknownGatewayProbe};
@@ -89,79 +88,6 @@ impl HttpTransport for JudgeRetryTransport {
             ErrorKind::Internal,
             false,
             "unexpected Judge retry request",
-        ))
-    }
-}
-
-#[derive(Clone)]
-struct AggregateJudgeInvalidationTransport {
-    mode: ConnectionMode,
-    sso_gets: Arc<AtomicUsize>,
-    sso_posts: Arc<AtomicUsize>,
-}
-
-impl AggregateJudgeInvalidationTransport {
-    fn new(mode: ConnectionMode) -> Self {
-        Self {
-            mode,
-            sso_gets: Arc::new(AtomicUsize::new(0)),
-            sso_posts: Arc::new(AtomicUsize::new(0)),
-        }
-    }
-}
-
-#[async_trait]
-impl HttpTransport for AggregateJudgeInvalidationTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        if let Some(response) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
-            return Ok(response);
-        }
-        let sso_url = match self.mode {
-            ConnectionMode::Direct => "https://sso.buaa.edu.cn/login".to_string(),
-            ConnectionMode::WebVpn => {
-                to_webvpn_url("https://sso.buaa.edu.cn/login").expect("WebVPN SSO URL")
-            }
-        };
-        if request.url == sso_url {
-            return match request.method {
-                HttpMethod::Get => {
-                    let attempt = self.sso_gets.fetch_add(1, Ordering::SeqCst) + 1;
-                    if self.mode == ConnectionMode::Direct && attempt > 1 {
-                        Ok(response(503, &request.url, ""))
-                    } else {
-                        let page = r#"<form id="fm1" action="/login" method="post"><input type="hidden" name="execution" value="fixture-execution"><input name="username"><input name="password"></form>"#;
-                        Ok(response(200, &request.url, page))
-                    }
-                }
-                HttpMethod::Post => {
-                    self.sso_posts.fetch_add(1, Ordering::SeqCst);
-                    Ok(response(503, &request.url, ""))
-                }
-                HttpMethod::Put | HttpMethod::Delete => {
-                    panic!("SSO 测试只接受 GET 和 POST")
-                }
-            };
-        }
-        if self.mode == ConnectionMode::Direct && request.url == JUDGE_LOGIN_URL {
-            return Ok(redirect_from(&request.url, "https://judge.buaa.edu.cn/"));
-        }
-        if self.mode == ConnectionMode::Direct && request.url == "https://judge.buaa.edu.cn/" {
-            return Ok(response(200, &request.url, "judge ready"));
-        }
-        if self.mode == ConnectionMode::Direct
-            && request.url == "https://judge.buaa.edu.cn/courselist.jsp?courseID=0"
-        {
-            let body = r#"<form><input name="execution" value="fixture"></form>统一身份认证"#;
-            return Ok(response(200, &request.url, body));
-        }
-        if self.mode == ConnectionMode::Direct && request.url == UC_STATUS_URL {
-            return Ok(response(401, UC_STATUS_URL, ""));
-        }
-        Err(UbaaError::new(
-            ErrorCode::InternalError,
-            ErrorKind::Internal,
-            false,
-            "unexpected aggregate Judge invalidation request",
         ))
     }
 }
@@ -383,66 +309,6 @@ async fn judge_invalid_primary_session_clears_only_the_selected_route_slot() {
 }
 
 #[tokio::test]
-async fn aggregate_judge_invalidation_clears_the_selected_pending_login_workflow() {
-    let root = std::env::temp_dir().join(format!(
-        "ubaa-judge-workflow-invalidation-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    let store = FileSessionStore::new(&root).expect("session store");
-    let slot = |_mode, label| RouteSessionSnapshot {
-        cookies: vec![StoredCookie::fixture("SID", label)],
-        authenticated_at: 1,
-        last_activity: 2,
-    };
-    store
-        .save_dual(&DualSessionSnapshot::new(
-            Some(slot(ConnectionMode::Direct, "judge-direct-fixture")),
-            Some(slot(ConnectionMode::WebVpn, "judge-webvpn-fixture")),
-        ))
-        .expect("seed dual sessions");
-    let direct = AggregateJudgeInvalidationTransport::new(ConnectionMode::Direct);
-    let observed_direct = direct.clone();
-    let webvpn = AggregateJudgeInvalidationTransport::new(ConnectionMode::WebVpn);
-    let config = Some(ubaa_core::facade::ConnectionMode::Direct);
-    let client = UbaaClient::with_routing(direct, webvpn, store, config, UnknownGatewayProbe)
-        .expect("aggregate client");
-
-    let preparation = client.prepare_login().await;
-    assert!(
-        preparation
-            .routes
-            .iter()
-            .all(|route| { route.state == RouteLoginState::Ready })
-    );
-    let error = client
-        .judge_assignments(false)
-        .await
-        .expect_err("UC must reject the selected Direct route");
-    assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
-
-    let outcome = client
-        .login(DualLoginInput {
-            username: "fixture-user".into(),
-            password: SecretValue::new("fixture-password"),
-        })
-        .await
-        .expect("route failures remain aggregate login data");
-
-    assert_eq!(
-        outcome.routes[0]
-            .error
-            .as_ref()
-            .expect("Direct login failure")
-            .code,
-        "upstream_unavailable"
-    );
-    assert_eq!(observed_direct.sso_gets.load(Ordering::SeqCst), 2);
-    assert_eq!(observed_direct.sso_posts.load(Ordering::SeqCst), 0);
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[tokio::test]
 async fn successful_primary_login_invalidates_route_owned_judge_caches() {
     let judge_login = JUDGE_LOGIN_URL;
     let judge_home = "https://judge.buaa.edu.cn/";
@@ -501,7 +367,6 @@ async fn successful_primary_login_invalidates_route_owned_judge_caches() {
         .judge_assignment("1", "101")
         .await
         .expect("first Judge detail");
-    assert!(client.prepare_login().await.routes[0].error.is_none());
     client
         .login_required_route(
             ConnectionMode::Direct,

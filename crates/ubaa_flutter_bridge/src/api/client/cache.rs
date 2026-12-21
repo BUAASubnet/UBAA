@@ -245,29 +245,7 @@ impl BridgeClient {
         &self,
         account_id: String,
         expected_identity: String,
-        cache_key: Vec<u8>,
-    ) -> Result<BridgeBootstrapSnapshot, BridgeError> {
-        self.bind_account_cache_impl(account_id, expected_identity, cache_key, true)
-            .await
-    }
-
-    pub(crate) async fn attach_account_cache_impl(
-        &self,
-        account_id: String,
-        expected_identity: String,
-        cache_key: Vec<u8>,
-    ) -> Result<(), BridgeError> {
-        self.bind_account_cache_impl(account_id, expected_identity, cache_key, false)
-            .await
-            .map(|_| ())
-    }
-
-    async fn bind_account_cache_impl(
-        &self,
-        account_id: String,
-        expected_identity: String,
         mut cache_key: Vec<u8>,
-        activate: bool,
     ) -> Result<BridgeBootstrapSnapshot, BridgeError> {
         let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
         cache_key.fill(0);
@@ -296,9 +274,7 @@ impl BridgeClient {
                 core::OfflineCache::open(&config_dir, &account_id, &trimmed_identity, key, limits)
             }
             .map_err(cache_error)?;
-            if activate {
-                cache.activate().map_err(cache_error)?;
-            }
+            cache.activate().map_err(cache_error)?;
             client.bind_offline_cache(&cache).map_err(cache_error)?;
             client.remember_account_username(&trimmed_identity);
             let snapshot = client
@@ -413,7 +389,6 @@ impl BridgeClient {
     pub async fn update_grade_score_baseline(
         &self,
         latest: BridgeGradeScoreBaseline,
-        _legacy: Option<BridgeGradeScoreBaseline>,
         degree: Option<BridgeGradeBaselineDegree>,
     ) -> Result<Option<BridgeGradeScoreBaseline>, BridgeError> {
         let client = self.current_client()?;
@@ -517,7 +492,7 @@ mod tests {
         assert!(
             tokio::time::timeout(
                 crate::TEST_HANG_TIMEOUT,
-                client.update_grade_score_baseline(baseline.clone(), None, None),
+                client.update_grade_score_baseline(baseline.clone(), None),
             )
             .await
             .expect("user_state write must not wait on network write lock")

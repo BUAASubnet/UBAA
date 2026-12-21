@@ -87,20 +87,6 @@ impl BridgeClient {
         .await
     }
 
-    /// 清理当前账号的本机原生票据、会话与密钥绑定。
-    ///
-    /// # Errors
-    /// 共享归属失效、本地清理失败或客户端已关闭时返回稳定错误。
-    pub async fn clear_ibuaa_ticket(&self) -> Result<(), BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            client
-                .clear_ibuaa_ticket()
-                .map_err(|error| BridgeError::from_core(error, None))
-        })
-        .await
-    }
-
     /// 仅使用账号密码重建当前账号的 i 北航原生会话，不修改已有 CAS 会话。
     ///
     /// # Errors

@@ -4,15 +4,15 @@ use std::panic::AssertUnwindSafe;
 
 use futures_util::FutureExt;
 use ubaa_core::facade::{
-    BootstrapSnapshot, ConnectionMode, DualLoginPreparation, ErrorCode, ErrorKind, LoginOutcome,
-    NetworkState, RouteLoginResult, RouteLoginState, RouteResolution, SafeError, UserProfile,
+    BootstrapSnapshot, ConnectionMode, ErrorCode, ErrorKind, LoginOutcome, NetworkState,
+    RouteLoginResult, RouteLoginState, RouteResolution, SafeError, UserProfile,
 };
 
 use super::{
     BridgeBootstrapSnapshot, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeErrorKind,
-    BridgeEvent, BridgeEventKind, BridgeLoginOutcome, BridgeLoginPreparation, BridgeLoginReadiness,
-    BridgeNetworkState, BridgeRouteDecision, BridgeRouteLoginResult, BridgeRouteLoginState,
-    BridgeSafeError, BridgeUserProfile,
+    BridgeEvent, BridgeEventKind, BridgeLoginOutcome, BridgeLoginReadiness, BridgeNetworkState,
+    BridgeRouteDecision, BridgeRouteLoginResult, BridgeRouteLoginState, BridgeSafeError,
+    BridgeUserProfile,
 };
 
 impl fmt::Debug for BridgeError {
@@ -196,16 +196,6 @@ pub(crate) fn disposed_error() -> BridgeError {
         false,
         "bridge client is disposed",
     )
-}
-
-pub(super) fn map_preparation(preparation: DualLoginPreparation) -> BridgeLoginPreparation {
-    BridgeLoginPreparation {
-        routes: preparation
-            .routes
-            .into_iter()
-            .map(map_route_login)
-            .collect(),
-    }
 }
 
 pub(crate) fn map_login_outcome(outcome: LoginOutcome) -> BridgeLoginOutcome {

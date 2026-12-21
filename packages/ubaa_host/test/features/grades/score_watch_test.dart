@@ -98,15 +98,10 @@ class _GraduateClient extends FakeBridgeSessionClient {
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
     StudentKind? degree,
   }) {
     baselineDegrees.add(degree);
-    return super.updateGradeScoreBaseline(
-      latest: latest,
-      legacy: legacy,
-      degree: degree,
-    );
+    return super.updateGradeScoreBaseline(latest: latest, degree: degree);
   }
 
   @override

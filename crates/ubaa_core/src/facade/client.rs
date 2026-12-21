@@ -76,12 +76,6 @@ pub struct UbaaClient {
 }
 
 impl UbaaClient {
-    /// 判断持久化双路线存储中是否至少存在一个有效会话快照。
-    #[must_use]
-    pub fn has_saved_session(&self) -> bool {
-        self.sessions.has_saved_session()
-    }
-
     /// 返回当前客户端的安全请求诊断收集器。
     #[must_use]
     pub fn raw_diagnostics(&self) -> super::RawDiagnostics {

@@ -44,9 +44,6 @@ async fn prepared_existing_session_is_consumed_without_reentering_sso() {
     )
     .unwrap();
 
-    let preparation = client.prepare_login().await;
-    assert_eq!(preparation.routes[0].state, RouteLoginState::Ready);
-    assert_eq!(preparation.routes[1].state, RouteLoginState::Failed);
     let outcome = client
         .login(DualLoginInput {
             username: "fixture-user".into(),
@@ -130,7 +127,10 @@ async fn prepared_login_cookies_do_not_authorize_user_requests() {
         client
     };
 
-    assert!(client.prepare_login().await.routes[0].error.is_none());
+    client
+        .prepare_interactive_login("fixture-user".into())
+        .await
+        .unwrap();
     let profile_error = client.get_user_info().await.unwrap_err();
     let status_error = client.auth_status().await.unwrap().routes[0]
         .error

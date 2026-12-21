@@ -15,14 +15,10 @@ pub(crate) mod mappers;
 mod tests;
 
 use events::EventPumpState;
-use mappers::map_preparation;
 pub(crate) use mappers::{
     catch_panic, disposed_error, map_login_outcome, map_profile, map_route, map_safe_error,
     panic_error,
 };
-
-/// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 162;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -128,12 +124,6 @@ pub struct BridgeRouteLoginResult {
 pub enum BridgeRouteLoginState {
     Ready,
     Failed,
-}
-
-/// 两条路线登录准备结果。
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BridgeLoginPreparation {
-    pub routes: Vec<BridgeRouteLoginResult>,
 }
 
 /// 聚合登录状态。
@@ -357,20 +347,6 @@ impl BridgeClient {
             .await
     }
 
-    /// 将已激活账号的 SQLite v9 加密缓存挂载到当前客户端（不触发重新激活代次）。
-    ///
-    /// # Errors
-    /// 密钥非法、账号已失效/被替代、身份不一致或客户端已销毁时返回稳定错误。
-    pub async fn attach_account_cache(
-        &self,
-        account_id: String,
-        expected_identity: String,
-        cache_key: Vec<u8>,
-    ) -> Result<(), BridgeError> {
-        self.attach_account_cache_impl(account_id, expected_identity, cache_key)
-            .await
-    }
-
     pub(crate) fn from_core_at(config_dir: PathBuf, client: ubaa_core::facade::UbaaClient) -> Self {
         let raw_diagnostics = client.raw_diagnostics();
         raw_diagnostics.enable();
@@ -573,21 +549,13 @@ impl BridgeClient {
     }
 
     /// 宿主结束本机会话时立即停止原始诊断采集，无需取得客户端业务锁。
-    #[flutter_rust_bridge::frb(sync)]
-    pub fn end_local_session(&self) {
+    pub(crate) fn end_local_session(&self) {
         self.hangzhou_challenges.clear();
         self.auth_control
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .cancel();
         self.raw_diagnostics.end_local_session();
-    }
-
-    /// 返回 bridge 合同版本。
-    #[flutter_rust_bridge::frb(sync)]
-    #[must_use]
-    pub const fn contract_version(&self) -> u32 {
-        BRIDGE_CONTRACT_VERSION
     }
 
     /// 幂等销毁 Core client。
@@ -626,18 +594,6 @@ impl BridgeClient {
             Ok(())
         })
         .await
-    }
-
-    /// 准备两条路线的登录页状态。
-    ///
-    /// # Errors
-    ///
-    /// 客户端已销毁或 Core 无法准备路线时返回安全错误。
-    pub async fn prepare_login(&self) -> Result<BridgeLoginPreparation, BridgeError> {
-        self.cancel_bhpan_transfers();
-        self.cancel_interactive_login();
-        let client = self.current_client()?;
-        catch_panic(async move { Ok(map_preparation(client.prepare_login().await)) }).await
     }
 
     /// 提交双路线账号密码。
@@ -679,34 +635,6 @@ impl BridgeClient {
             if result.is_ok() {
                 self.hangzhou_challenges.clear();
             }
-            result
-        })
-        .await
-    }
-
-    /// 查看是否存在可恢复的本机会话，不访问网络。
-    ///
-    /// # Errors
-    ///
-    /// 客户端已销毁时返回安全错误。
-    pub fn has_saved_session(&self) -> Result<bool, BridgeError> {
-        Ok(self.current_client()?.has_saved_session())
-    }
-
-    /// 校验本机持有的会话。
-    ///
-    /// # Errors
-    /// 认证状态无法读取时返回安全错误。
-    pub async fn auth_status(&self) -> Result<BridgeLoginOutcome, BridgeError> {
-        self.cancel_interactive_login();
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let result = client
-                .auth_status()
-                .await
-                .map(map_login_outcome)
-                .map_err(|error| BridgeError::from_core(error, None));
-            self.hangzhou_challenges.clear();
             result
         })
         .await

@@ -73,15 +73,6 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
         for path in paths
     )
     docs = any(path.endswith('.md') for path in paths)
-    bridge_api = any(
-        path.startswith('crates/ubaa_flutter_bridge/src/api/')
-        or path.startswith('packages/ubaa_bindings/lib/src/rust/')
-        or path in {
-            'packages/ubaa_bindings/flutter_rust_bridge.yaml',
-            'packages/ubaa_app/lib/src/bridge/contract_version.dart',
-        }
-        for path in paths
-    )
     cli_api = bool({
         'docs/contracts/cli-json.schema.json',
         'crates/ubaa_command/src/io/schema.rs',
@@ -92,7 +83,6 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
         'existing_dart': existing_dart,
         'shell': shell,
         'docs': docs,
-        'bridge_api': bridge_api,
         'cli_api': cli_api,
     }
 
@@ -142,7 +132,7 @@ def build_plan(
         steps.append(('shell-check', ['bash', 'scripts/check/shell.sh', 'lenient'], {}))
     if flags['docs']:
         steps.append(('docs-link-check', [sys.executable, 'scripts/check/docs_links.py'], {}))
-    if flags['bridge_api'] or flags['cli_api']:
+    if flags['cli_api']:
         steps.append(('contract-version-check', ['bash', 'scripts/check/contract-versions.sh'], {}))
 
     if mode == 'push':

@@ -77,7 +77,13 @@ fn old_api_still_rejects_captcha_without_images_or_submissions() {
         .unwrap()
         .block_on(async {
             let (client, requests, root) = test_client();
-            let result = client.prepare_login().await;
+            let result = client
+                .login(ubaa_core::facade::DualLoginInput {
+                    username: "synthetic-user".into(),
+                    password: ubaa_core::facade::SecretValue::new("synthetic-password"),
+                })
+                .await
+                .unwrap();
             assert!(
                 result
                     .routes

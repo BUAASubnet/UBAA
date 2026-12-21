@@ -51,7 +51,7 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertNotIn('flutter-analyze', commit_names)
 
     def test_快检直接执行对应脚本(self):
-        paths = ['.githooks/pre-push', 'docs/index.md', 'crates/ubaa_flutter_bridge/src/api/client.rs']
+        paths = ['.githooks/pre-push', 'docs/index.md', 'crates/ubaa_command/src/io/schema.rs']
         commands = {name: args for name, args, _ in FAST.build_plan(REPO_ROOT, 'commit', paths)}
         self.assertEqual(commands['sensitive'], [sys.executable, 'scripts/check/sensitive.py'])
         self.assertEqual(commands['shell-check'], ['bash', 'scripts/check/shell.sh', 'lenient'])
@@ -90,15 +90,22 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertIn('flutter-analyze', push_names)
             self.assertNotIn('dart-fmt', push_names)  # flutter-workspace.sh analyze 已包含格式检查
 
-    def test_bridge_and_cli_changes_trigger_contract_version_check(self):
+    def test_cli_changes_trigger_contract_version_check(self):
         for path in (
-            'crates/ubaa_flutter_bridge/src/api/client.rs',
             'docs/contracts/cli-json.schema.json',
             'crates/ubaa_command/src/io/schema.rs',
         ):
             with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
                 names = [name for name, _, _ in FAST.build_plan(Path(tmp), 'commit', [path])]
                 self.assertIn('contract-version-check', names)
+        with tempfile.TemporaryDirectory() as tmp:
+            names = [
+                name
+                for name, _, _ in FAST.build_plan(
+                    Path(tmp), 'commit', ['crates/ubaa_flutter_bridge/src/api/client.rs']
+                )
+            ]
+            self.assertNotIn('contract-version-check', names)
 
     def test_run_steps_runs_all_by_default_and_respects_fail_fast(self):
         steps = [

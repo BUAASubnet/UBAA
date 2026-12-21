@@ -21,7 +21,7 @@
 
 - 生产宿主只使用 `facade` 及其稳定 DTO 出口。`auth/config/connection/features/ports/session/upstream/internal` 都不是外部 API。
 - crate 根的 `domain/error` 只为稳定类型兼容而保留，不开放协议操作。
-- `facade::testing` 只在显式 Cargo feature `test-contract` 下提供最小测试注入；CLI、Flutter bridge 与发布构建不启用该 feature。编译夹具见 [facade 测试注入编译夹具](../../crates/ubaa_core/tests/compile/README.md)。
+- `facade::testing` 只在显式 Cargo feature `test-contract` 下提供最小测试注入；CLI、Flutter bridge 与发布构建不启用该 feature（由 `scripts/tests/facade-test-contract.sh` 校验默认 feature 依赖树与编译边界）。
 
 ## 路线与输出
 

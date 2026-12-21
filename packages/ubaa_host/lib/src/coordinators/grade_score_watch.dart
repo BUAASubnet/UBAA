@@ -146,19 +146,15 @@ final class HostGradeScoreWatch {
         }
         final latest = GradeScoreBaseline.fromRead(read);
         if (latest.scores.isEmpty) continue;
-        GradeScoreBaseline? legacy;
         if (!current()) return;
         try {
-          legacy = await _auth.trackWrite(
-            _store.update(account, route, latest),
-          );
+          await _auth.trackWrite(_store.update(account, route, latest));
         } on Object {}
         if (!current()) return;
         GradeScoreBaseline? previous;
         try {
           previous = await _auth.updateGradeScoreBaseline(
             latest: latest,
-            legacy: legacy,
             degree: degree,
           );
         } on Object catch (error, stack) {

@@ -6,8 +6,8 @@ use super::{
     BridgeEvaluationCourseOutcome, BridgeEvaluationCourseResult,
     BridgeEvaluationSubmitCoursesRequest, BridgeHangzhouCgyyCancelRequest,
     BridgeHangzhouCgyyReservationRequest, BridgeLibbookCancelBookingRequest,
-    BridgeLibbookReserveRequest, BridgeLibraryLoanRenewRequest, BridgeSigninPerformRequest,
-    BridgeYgdkSubmitReceipt, BridgeYgdkSubmitRequest,
+    BridgeLibbookReserveRequest, BridgeLibraryLoanRenewRequest, BridgeYgdkSubmitReceipt,
+    BridgeYgdkSubmitRequest,
 };
 use crate::api::client::{BridgeError, BridgeErrorCode, BridgeErrorKind};
 use crate::api::read::BridgeEvaluationSubmitTarget;
@@ -54,16 +54,6 @@ pub(crate) fn validate_bykc_sign_request(
         lng: request.lng,
         sign_type: request.sign_type,
     })
-}
-
-pub(crate) fn validate_signin_perform(
-    request: &BridgeSigninPerformRequest,
-) -> Result<String, BridgeError> {
-    let course_id = request.course_id.trim();
-    if course_id.is_empty() || course_id.len() > 128 {
-        return Err(invalid_input("课堂标识不能为空"));
-    }
-    Ok(course_id.to_owned())
 }
 
 pub(crate) fn validate_libbook_reserve(

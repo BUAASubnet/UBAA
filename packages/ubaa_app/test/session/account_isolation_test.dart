@@ -312,9 +312,6 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
       );
 
   @override
-  int get contractVersion => _inner.contractVersion;
-
-  @override
   Stream<AppBridgeEvent> subscribeEvents() => _controller.stream;
 
   @override

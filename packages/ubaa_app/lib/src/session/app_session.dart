@@ -13,7 +13,6 @@ import '../controller/error_mapper.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
-import '../bridge/contract_version.dart';
 import '../bridge/live_bridge_adapter.dart';
 import '../services/assistant.dart';
 import '../services/assistant_business.dart';
@@ -217,10 +216,6 @@ final class AppSession {
         expectedIdentity: account.username,
         cacheKey: cacheKey,
       );
-      if (!isCurrentBridgeContractVersion(result.client.contractVersion)) {
-        await result.client.dispose();
-        return false;
-      }
       try {
         await binding?.validate();
         await bindSessionSharedAccountAndIbuaa(

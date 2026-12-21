@@ -309,15 +309,6 @@ pub struct BridgeBykcCourse {
     pub deselect_eligibility: BridgeActionEligibility,
 }
 #[derive(Clone, Debug)]
-pub struct BridgeBykcCoursePage {
-    pub complete: bool,
-    pub content: Vec<BridgeBykcCourse>,
-    pub total_elements: i32,
-    pub total_pages: i32,
-    pub size: i32,
-    pub number: i32,
-}
-#[derive(Clone, Debug)]
 pub struct BridgeBykcCourseCatalogItem {
     pub course: BridgeBykcCourse,
     pub category: Option<BridgeBykcCourseCategory>,
@@ -459,13 +450,6 @@ pub struct BridgeLibBookTimeSlot {
     pub end: String,
     pub label: String,
 }
-#[derive(Clone, Debug)]
-pub struct BridgeLibBookAreaDetail {
-    pub id: String,
-    pub name: String,
-    pub available_dates: Vec<String>,
-    pub time_slots: Vec<BridgeLibBookTimeSlot>,
-}
 /// 分区原始日期与其自己的时段，独立于旧展平详情。
 #[derive(Clone, Debug)]
 pub struct BridgeLibBookAreaSchedule {
@@ -574,19 +558,6 @@ pub struct BridgeYgdkRecordsPage {
     pub size: i32,
     pub has_more: bool,
 }
-/// 调用方固定路线的阳光打卡概览；不表示 Core 重新执行了 Auto 探测。
-#[derive(Clone, Debug)]
-pub struct BridgeCallerPinnedYgdkOverview {
-    pub data: BridgeYgdkOverview,
-    pub pinned_route: super::client::BridgeConnectionMode,
-}
-/// 调用方固定路线的阳光打卡记录页；不表示 Core 重新执行了 Auto 探测。
-#[derive(Clone, Debug)]
-pub struct BridgeCallerPinnedYgdkRecords {
-    pub data: BridgeYgdkRecordsPage,
-    pub pinned_route: super::client::BridgeConnectionMode,
-}
-
 /// 杭州滑块验证码：原图、拼图与一次性本地标识。
 #[derive(Clone)]
 pub struct BridgeHangzhouCgyyCaptcha {
@@ -733,11 +704,6 @@ pub struct BridgeCallerPinnedCgyyOrder {
     pub data: BridgeCgyyOrder,
     pub pinned_route: super::client::BridgeConnectionMode,
 }
-#[derive(Clone, Debug)]
-pub struct BridgeCgyyLockCode {
-    pub available: bool,
-}
-
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct BridgeEvaluationSubmitTarget {
     pub rwid: String,
@@ -765,12 +731,6 @@ pub struct BridgeEvaluationCoursesResponse {
     pub failed_scopes: Vec<String>,
     pub courses: Vec<BridgeEvaluationCourse>,
     pub progress: BridgeEvaluationProgress,
-}
-/// 调用方固定路线的评教课程结果；不表示 Core 重新执行了 Auto 探测。
-#[derive(Clone, Debug)]
-pub struct BridgeCallerPinnedEvaluation {
-    pub data: BridgeEvaluationCoursesResponse,
-    pub pinned_route: super::client::BridgeConnectionMode,
 }
 
 routed!(BridgeRoutedTerms, Vec<BridgeTerm>);
@@ -806,12 +766,7 @@ routed!(
     BridgeRoutedJudgeAssignmentDetail,
     BridgeJudgeAssignmentDetail
 );
-routed!(
-    BridgeRoutedJudgeAssignmentDetails,
-    Vec<BridgeJudgeAssignmentDetail>
-);
 routed!(BridgeRoutedBykcProfile, BridgeBykcUserProfile);
-routed!(BridgeRoutedBykcCourses, BridgeBykcCoursePage);
 routed!(BridgeRoutedBykcCourse, BridgeBykcCourse);
 routed!(BridgeRoutedBykcCourseCatalog, BridgeBykcCourseCatalogPage);
 routed!(BridgeRoutedBykcCourseFullDetail, BridgeBykcCourseFullDetail);
@@ -819,7 +774,6 @@ routed!(BridgeRoutedBykcChosenCourses, Vec<BridgeBykcChosenCourse>);
 routed!(BridgeRoutedBykcStatistics, BridgeBykcStatistics);
 routed!(BridgeRoutedLibBookLibraries, Vec<BridgeLibBookLibrary>);
 routed!(BridgeRoutedLibBookAreas, Vec<BridgeLibBookArea>);
-routed!(BridgeRoutedLibBookAreaDetail, BridgeLibBookAreaDetail);
 routed!(BridgeRoutedLibBookAreaSchedule, BridgeLibBookAreaSchedule);
 routed!(BridgeRoutedLibBookSeats, Vec<BridgeLibBookSeat>);
 routed!(BridgeRoutedLibBookBookings, BridgeLibBookBookingsPage);
@@ -835,7 +789,6 @@ routed!(BridgeRoutedCgyyPurposeTypes, BridgeCgyyPurposeTypes);
 routed!(BridgeRoutedCgyyDayInfo, BridgeCgyyDayInfo);
 routed!(BridgeRoutedCgyyOrders, BridgeCgyyOrdersPage);
 routed!(BridgeRoutedCgyyOrder, BridgeCgyyOrder);
-routed!(BridgeRoutedCgyyLockCode, BridgeCgyyLockCode);
 routed!(BridgeRoutedHangzhouCgyyCaptcha, BridgeHangzhouCgyyCaptcha);
 routed!(BridgeRoutedEvaluation, BridgeEvaluationCoursesResponse);
 

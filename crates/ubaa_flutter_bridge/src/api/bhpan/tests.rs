@@ -588,10 +588,6 @@ async fn inflight_bhpan_upload_does_not_block_reads_or_getters() {
     gate.entered.notified().await;
 
     assert!(
-        bridge.has_saved_session().is_ok(),
-        "has_saved_session must not block behind in-flight bhpan transfer"
-    );
-    assert!(
         bridge.bhpan_capabilities().now_or_never().is_some(),
         "bhpan_capabilities must not block behind in-flight bhpan transfer"
     );

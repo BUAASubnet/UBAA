@@ -235,8 +235,6 @@ final class _PausedLocalClient implements BridgeSessionClient {
   }
 
   @override
-  int get contractVersion => inner.contractVersion;
-  @override
   Stream<AppBridgeEvent> subscribeEvents() => inner.subscribeEvents();
   @override
   void supplyL0bCredential(String requestId, String password) =>
@@ -312,13 +310,8 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
     StudentKind? degree,
-  }) => inner.updateGradeScoreBaseline(
-    latest: latest,
-    legacy: legacy,
-    degree: degree,
-  );
+  }) => inner.updateGradeScoreBaseline(latest: latest, degree: degree);
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
       inner.readCachedCampusAccount();

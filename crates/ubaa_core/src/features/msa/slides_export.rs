@@ -550,13 +550,6 @@ fn analyze_ready_slides_with_progress(
     }
 }
 
-pub(crate) async fn export_pdf(
-    image_paths: &[PathBuf],
-    dest_path: &Path,
-) -> Result<ClassroomSlidePdfReceipt> {
-    export_pdf_with_progress(image_paths, dest_path, None).await
-}
-
 pub(crate) async fn export_pdf_with_progress(
     image_paths: &[PathBuf],
     dest_path: &Path,

@@ -144,14 +144,6 @@ pub struct LoginOutcome {
     pub profile: Option<UserProfile>,
 }
 
-/// 准备两条路线登录页的结果。
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DualLoginPreparation {
-    /// 固定 Direct、`WebVPN` 状态顺序。
-    pub routes: [RouteLoginResult; 2],
-}
-
 /// 聚合登录凭据。
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -93,9 +93,6 @@ final class _ParityClient implements BridgeSessionClient {
   int reauthIbuaaCalls = 0;
 
   @override
-  int get contractVersion => _inner.contractVersion;
-
-  @override
   Stream<AppBridgeEvent> subscribeEvents() => _inner.subscribeEvents();
 
   @override

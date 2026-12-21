@@ -37,9 +37,6 @@ final class _OhosTestBridgeAdapter implements BridgeAdapter {
 
 final class _OhosTestClient implements BridgeSessionClient {
   @override
-  int get contractVersion => supportedBridgeContractVersion;
-
-  @override
   Stream<AppBridgeEvent> subscribeEvents() => const Stream.empty();
 
   @override

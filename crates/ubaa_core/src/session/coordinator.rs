@@ -145,32 +145,8 @@ impl DualSessionCoordinator {
         }
     }
 
-    pub(crate) fn active_routes(&self) -> Vec<ConnectionMode> {
-        let state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        [
-            (
-                ConnectionMode::Direct,
-                state.snapshot.sessions.direct.is_some(),
-            ),
-            (
-                ConnectionMode::WebVpn,
-                state.snapshot.sessions.webvpn.is_some(),
-            ),
-        ]
-        .into_iter()
-        .filter_map(|(mode, active)| active.then_some(mode))
-        .collect()
-    }
-
     pub(crate) fn is_conflicted(&self) -> bool {
         self.state.lock().map_or(true, |state| state.conflicted)
-    }
-
-    pub(crate) fn has_saved_session(&self) -> bool {
-        !self.active_routes().is_empty()
     }
 
     pub(crate) fn conflict_error() -> UbaaError {

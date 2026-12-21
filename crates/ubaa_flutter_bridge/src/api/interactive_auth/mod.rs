@@ -28,14 +28,6 @@ pub struct BridgeCaptchaChallenge {
     pub(crate) inner: CaptchaChallenge,
 }
 
-impl BridgeCaptchaChallenge {
-    /// 立即撤销当前挑战；不等待客户端网络锁。
-    #[flutter_rust_bridge::frb(sync)]
-    pub fn cancel(&self) {
-        self.inner.cancel();
-    }
-}
-
 /// 只在当前页面内存中存在的受限 RGBA 帧。
 pub struct BridgeCaptchaFrame {
     pub width: u32,
@@ -159,31 +151,6 @@ impl BridgeClient {
         .await
     }
 
-    /// 接续自动会话恢复留下的人工验证码，不重发自动登录或重开共享账号。
-    ///
-    /// # Errors
-    /// 账号意图、原路线挑战或会话所有权不匹配时拒绝。
-    pub async fn resume_required_captcha(
-        &self,
-        login: &BridgeInteractiveLogin,
-        route: BridgeConnectionMode,
-    ) -> Result<BridgeInteractiveLoginOutcome, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let result = client
-                .resume_required_captcha(&login.inner, route.into())
-                .await
-                .map(map_interactive_outcome)
-                .map_err(|error| BridgeError::from_core(error, Some(route)));
-            client.discard_cancelled_interactive_login();
-            if !login.inner.is_active() {
-                return Err(cancelled_login_error());
-            }
-            result
-        })
-        .await
-    }
-
     /// 同步登记用户的新手动登录，取消动作可在异步准备排队期间撤销它。
     ///
     /// # Errors
@@ -218,32 +185,6 @@ impl BridgeClient {
         if let Ok(client) = self.current_client() {
             client.discard_cancelled_interactive_login();
         }
-    }
-
-    /// 准备同步登记的两路验证状态。
-    ///
-    /// # Errors
-    ///
-    /// 失效句柄、会话冲突、已销毁或准备失败时返回安全错误。
-    pub async fn prepare_interactive_login(
-        &self,
-        login: &BridgeInteractiveLogin,
-    ) -> Result<BridgeInteractiveLoginOutcome, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let result = client
-                .prepare_interactive_login_for(&login.inner)
-                .await
-                .map(map_interactive_outcome)
-                .map_err(|error| BridgeError::from_core(error, None));
-            self.hangzhou_challenges.clear();
-            client.discard_cancelled_interactive_login();
-            if !login.inner.is_active() {
-                return Err(cancelled_login_error());
-            }
-            result
-        })
-        .await
     }
 
     /// 按各路线独立句柄提交答案；成功路线不会再次收到凭据。
@@ -339,19 +280,6 @@ impl BridgeClient {
             Ok(BridgeInteractiveLoginCompletion { outcome })
         })
         .await
-    }
-
-    /// 宿主完成账号接纳后提交暂存诊断，取消或接纳失败时丢弃。
-    pub async fn finish_interactive_login_diagnostics(
-        &self,
-        login: &BridgeInteractiveLogin,
-        accepted: bool,
-    ) {
-        if let Ok(client) = self.current_client() {
-            client
-                .finish_interactive_login_diagnostics(&login.inner, accepted)
-                .await;
-        }
     }
 }
 

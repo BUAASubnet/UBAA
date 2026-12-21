@@ -22,13 +22,6 @@ pub(crate) struct YgdkOverviewContext {
     pub(crate) credential: super::YgdkCredential,
 }
 
-/// 查询阳光打卡概览，按旧版顺序组合分类、项目、统计和学期接口。
-pub(crate) async fn get_overview(runtime: &mut ClientRuntime) -> Result<YgdkOverview> {
-    get_overview_context(runtime)
-        .await
-        .map(|context| context.overview)
-}
-
 pub(crate) async fn get_overview_observed(
     runtime: &mut ClientRuntime,
 ) -> Result<(YgdkOverview, bool)> {

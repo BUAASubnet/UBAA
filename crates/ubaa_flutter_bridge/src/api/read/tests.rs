@@ -249,7 +249,7 @@ fn 评教重复计数归并非canonical空白身份但公开投影仍严格拒�
 }
 
 #[tokio::test]
-async fn 评教公开caller_pinned读取入口() {
+async fn 销毁后的caller_pinned读取入口必须拒绝() {
     let root = std::env::temp_dir().join(format!(
         "ubaa-bridge-evaluation-read-{}-{:?}",
         std::process::id(),
@@ -260,7 +260,7 @@ async fn 评教公开caller_pinned读取入口() {
     client.dispose().await.expect("先销毁 Bridge");
 
     let error = client
-        .evaluation_all_on_route(BridgeConnectionMode::Direct)
+        .cgyy_orders_on_route(BridgeConnectionMode::Direct, 0, 20)
         .await
         .expect_err("销毁后的 caller-pinned 读取必须拒绝");
 

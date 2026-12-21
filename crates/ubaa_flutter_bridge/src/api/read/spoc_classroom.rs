@@ -210,11 +210,6 @@ impl BridgeClassroomSlideExportProgressHandle {
     pub fn progress(&self) -> BridgeClassroomSlideExportProgress {
         self.control.progress().into()
     }
-
-    #[flutter_rust_bridge::frb(sync)]
-    pub fn cancel(&self) {
-        self.control.cancel();
-    }
 }
 
 impl From<core::ClassroomCatalog> for BridgeClassroomCatalog {
@@ -482,16 +477,6 @@ impl BridgeClient {
         Ok(BridgeRoutedClassroomSlides { data, route })
     }
 
-    pub async fn prepare_classroom_slide_export(
-        urls: Vec<String>,
-        work_dir: String,
-    ) -> Result<BridgeClassroomSlideExportPlan, BridgeError> {
-        core::UbaaClient::prepare_classroom_slide_export(&urls, std::path::Path::new(&work_dir))
-            .await
-            .map(BridgeClassroomSlideExportPlan::from)
-            .map_err(|error| BridgeError::from_core(error, None))
-    }
-
     pub async fn prepare_classroom_slide_export_with_progress(
         urls: Vec<String>,
         work_dir: String,
@@ -505,20 +490,6 @@ impl BridgeClient {
         .await
         .map(BridgeClassroomSlideExportPlan::from)
         .map_err(|error| BridgeError::from_core(error, None))
-    }
-
-    pub async fn export_classroom_slides_pdf(
-        image_paths: Vec<String>,
-        dest_path: String,
-    ) -> Result<BridgeClassroomSlidePdfReceipt, BridgeError> {
-        let paths: Vec<std::path::PathBuf> = image_paths
-            .into_iter()
-            .map(std::path::PathBuf::from)
-            .collect();
-        core::UbaaClient::export_classroom_slides_pdf(&paths, std::path::Path::new(&dest_path))
-            .await
-            .map(BridgeClassroomSlidePdfReceipt::from)
-            .map_err(|error| BridgeError::from_core(error, None))
     }
 
     pub async fn export_classroom_slides_pdf_with_progress(

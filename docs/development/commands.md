@@ -108,7 +108,7 @@ just check-changed base=<阶段开始提交> mode=full
 | `just tool-version-check` | 校验版本镜像及全部第三方 Action 的 SHA 锁定 |
 | `just version-check` | 只读核对根 `version.toml`、各平台与自有包声明，以及锁文件中的自有包版本 |
 | `just dependency-audit` | 显式联网运行锁定版本的 cargo-deny，检查 Rust advisories、licenses、bans 和 sources；缺少固定工具或版本不符失败 |
-| `just contract-version-check` | 核对 CLI/Bridge 代码常量、JSON Schema 和 Dart 接受版本，以及应用服务 Schema、Core 与服务端的版本 |
+| `just contract-version-check` | 核对 CLI 代码常量与 JSON Schema，以及应用服务 Schema、Core 与服务端的版本 |
 | `just app-service-check` | 检查 `feature` 与 `error_kind` 枚举，按应用服务的独立锁文件安装 npm 依赖，运行格式、类型、构建、Schema 样例与隔离 PostgreSQL 测试。使用 `scripts/tools/versions.env` 中的 Node 主版本 |
 | `just app-service-content-check` | 按站点 npm 锁文件安装依赖，校验渠道配置与正式公告；用合成公告验证网站构建和列表，用模拟的 `gh` 命令验证发布与部署的触发和前置条件 |
 | `just privacy-policy-check` | 使用固定 Python 工具只读核对网站政策的版本、正文摘要、变更要点和应用内生成物；由按改动检查、`script-check` 与 `check-strict` 调用 |
@@ -145,7 +145,7 @@ live launcher 合同使用假程序和虚构凭据，不请求学校。
 | `cargo test --locked -p ubaa-command --all-targets` | 公共命令、输入、JSON/退出码与共享日程回归 |
 | `cargo test --locked -p ubaa-core-live --all-targets` | Core-live 参数、真实子进程拒绝路径与 facade 分层 |
 | `just command-build host debug` | 单独构建当前平台的 Rust 命令，不需要 Flutter、Dart 或 FRB。打包和输出位置见[桌面命令构建](#桌面命令构建) |
-| `just core-test-contract` | 默认 Core 编译/Rustdoc、启用 test-contract 的全目标测试，以及注入关闭时的预期编译失败合同 |
+| `just core-test-contract` | 默认 Core 编译/Rustdoc、启用 test-contract 的全目标测试，以及生产宿主默认不启用 `test-contract` 的边界检查 |
 | `just test` / `just fmt` | 前者执行 Core test-contract 合同及其余 workspace 测试；后者仅执行 Cargo 格式检查，不写文件 |
 | `just integration-check` / `just integration-list` | 校验并查看保留的原生能力和宿主 smoke 入口 |
 | `just integration-test` | 默认 macOS：宿主 smoke、网络恢复、插件、FFI 缓存、共享账号生命周期、命令输入边界。按清单生成一个临时聚合入口，一次构建、一次启动依次运行，`suite=ci-isolated` 改为逐文件运行以便定位 |

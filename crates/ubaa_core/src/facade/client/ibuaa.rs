@@ -31,21 +31,6 @@ impl UbaaClient {
         Ok(())
     }
 
-    /// 删除本地原生票据并清空原生会话和密钥绑定。
-    ///
-    /// # Errors
-    /// 客户端已关闭或本机账号归属失效时拒绝清理。磁盘删除失败时返回本机存储错误。
-    pub fn clear_ibuaa_ticket(&self) -> Result<()> {
-        let rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
-        rt.check_authentication_scope()?;
-        let shared = self.shared_account_guard();
-        let _permit = shared
-            .as_ref()
-            .map(SharedAccountGuard::acquire)
-            .transpose()?;
-        self.auth_tree.ibuaa.clear_now()
-    }
-
     /// 仅使用账号密码重建当前已核实账号的 i 北航原生会话，不修改已有 CAS 会话。
     ///
     /// # Errors

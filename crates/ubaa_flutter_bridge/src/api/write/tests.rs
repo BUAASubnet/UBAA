@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::{
     BridgeBykcCourseRequest, BridgeBykcSignCourseRequest, BridgeCgyyCancelOrderRequest,
     BridgeCgyyReservationSelection, BridgeCgyySubmitReservationRequest, BridgePhotoUpload,
-    BridgeSigninPerformRequest, BridgeYgdkSubmitRequest, BridgeYgdkSubmitTarget,
+    BridgeYgdkSubmitRequest, BridgeYgdkSubmitTarget,
 };
 use crate::api::client::{BridgeClient, BridgeConnectionMode, BridgeErrorCode};
 use ubaa_core::facade::testing::{

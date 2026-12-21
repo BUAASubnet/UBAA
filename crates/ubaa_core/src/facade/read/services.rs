@@ -721,22 +721,6 @@ impl UbaaClient {
         Ok(routed)
     }
 
-    /// 在调用方固定的已认证路线查询阳光打卡概览，不执行 Auto 探测或回退。
-    ///
-    /// # Errors
-    ///
-    /// 会话所有权失效、指定路线未认证或上游读取失败时返回错误。
-    pub async fn ygdk_overview_on_route(
-        &self,
-        route: ConnectionMode,
-    ) -> crate::error::Result<CallerPinned<YgdkOverview>> {
-        self.guard_caller_pinned_route(route)?;
-        Box::pin(self.read_on_pinned_route(route, async |runtime| {
-            crate::features::ygdk::get_overview(runtime).await
-        }))
-        .await
-    }
-
     /// 查询阳光打卡历史记录。
     ///
     /// # Errors
@@ -763,23 +747,5 @@ impl UbaaClient {
             .await
         );
         self.finish_routed(resolution, result)
-    }
-
-    /// 在调用方固定的已认证路线查询阳光打卡记录，不执行 Auto 探测或回退。
-    ///
-    /// # Errors
-    ///
-    /// 会话所有权失效、指定路线未认证、分页无效或上游读取失败时返回错误。
-    pub async fn ygdk_records_on_route(
-        &self,
-        route: ConnectionMode,
-        page: i32,
-        size: i32,
-    ) -> crate::error::Result<CallerPinned<YgdkRecordsPage>> {
-        self.guard_caller_pinned_route(route)?;
-        Box::pin(self.read_on_pinned_route(route, async |runtime| {
-            crate::features::ygdk::get_records(runtime, page, size, None).await
-        }))
-        .await
     }
 }

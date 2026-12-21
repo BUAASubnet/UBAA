@@ -212,28 +212,6 @@ void main() {
     expect(session.store.scheduleToday.value.hasData, isTrue);
   });
 
-  test('Contract 版本不匹配拒绝打开登录客户端', () async {
-    final badClient = FakeBridgeSessionClient(contractVersion: 99);
-    final adapter = FakeBridgeAdapter(openClientFactory: () => badClient);
-    final session = AppSession(
-      configDir: '/tmp/ubaa-bad-contract',
-      bridge: adapter,
-    );
-    addTearDown(session.dispose);
-
-    await expectLater(
-      session.bootstrap(),
-      throwsA(
-        isA<InitializationException>().having(
-          (e) => e.failure,
-          'failure',
-          InitializationFailure.bridgeIncompatible,
-        ),
-      ),
-    );
-    expect(badClient.disposeCalls, 1);
-  });
-
   test('取消记住密码后冷启动进入登录页', () async {
     final accounts = MemoryLocalAccountStore();
     final adapter = FakeBridgeAdapter();

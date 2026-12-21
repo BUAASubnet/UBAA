@@ -13,8 +13,7 @@ use ubaa_core::facade::{
 use ubaa_test_support::{ExpectedRequest, MockTransport};
 
 use crate::common::{
-    basic_direct_transport, login_input, login_page, persisted_store, redirect, response,
-    set_cookie,
+    basic_direct_transport, login_page, persisted_store, redirect, response, set_cookie,
 };
 
 fn basic_webvpn_transport() -> MockTransport {
@@ -280,14 +279,6 @@ async fn aggregate_status_conflict_clears_both_routes_and_stops_sibling_io() {
     assert_eq!(client.active_routes().len(), 0);
     assert_eq!(store.load_dual().unwrap(), Some(newer));
 
-    let preparation = client.prepare_login().await;
-    assert_eq!(preparation.routes.len(), 2);
-    assert!(
-        preparation
-            .routes
-            .iter()
-            .all(|route| route.state == RouteLoginState::Failed)
-    );
     let repeated_login = client
         .login(DualLoginInput {
             username: "fixture-user".into(),
@@ -318,50 +309,6 @@ fn dual_snapshot(label: &str) -> DualSessionSnapshot {
         Some(slot(ConnectionMode::Direct)),
         Some(slot(ConnectionMode::WebVpn)),
     )
-}
-
-#[tokio::test]
-async fn persistence_conflict_clears_pending_login_workflow_state() {
-    let login = "https://sso.buaa.edu.cn/login";
-    let page = r#"<form id="fm1"><input type="hidden" name="execution" value="e-cap"><input name="username"><input name="password"></form>"#;
-    let transport = MockTransport::with_sso_checks([
-        ExpectedRequest::new(HttpMethod::Get, login, response(200, login, page)),
-        ExpectedRequest::new(HttpMethod::Get, login, response(503, login, Vec::new())),
-    ]);
-    let observer = transport.clone();
-    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
-    let store = ubaa_test_support::FileSessionStore::new(&session_dir3).unwrap();
-    let client = {
-        let http = transport;
-        let client = ubaa_core::facade::UbaaClient::with_transports(
-            http,
-            ubaa_test_support::MockTransport::new([]),
-            store.clone(),
-        )
-        .unwrap();
-        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
-        client
-    };
-
-    assert!(client.prepare_login().await.routes[0].error.is_none());
-    store
-        .compare_exchange_dual(store.load_dual_versioned().unwrap().revision, None)
-        .unwrap();
-    let conflict = client
-        .login_required_route(ConnectionMode::Direct, login_input())
-        .await
-        .unwrap_err();
-    assert_eq!(conflict.code, ErrorCode::InternalError);
-    assert!(conflict.retryable);
-    assert_eq!(observer.requests().unwrap().len(), 1);
-
-    let next = client
-        .login_required_route(ConnectionMode::Direct, login_input())
-        .await
-        .unwrap_err();
-    assert_eq!(next.code, ErrorCode::InternalError);
-    assert!(next.retryable);
-    assert_eq!(observer.requests().unwrap().len(), 1);
 }
 
 #[tokio::test]

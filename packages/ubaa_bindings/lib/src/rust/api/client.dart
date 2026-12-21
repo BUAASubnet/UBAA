@@ -32,8 +32,8 @@ import 'write.dart';
 import 'write/signin.dart';
 import 'write/spoc.dart';
 
-// These functions are ignored because they are not marked as `pub`: `current_client`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `local_cache`, `local_diagnostic`, `local`, `open_inner`, `with_diagnostic`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `local_cache`, `local_diagnostic`, `local`, `open_inner`, `with_diagnostic`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>>
 abstract class BridgeClient implements RustOpaqueInterface {
@@ -49,22 +49,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String expectedIdentity,
     required List<int> cacheKey,
   });
-
-  /// 将已激活账号的 SQLite v9 加密缓存挂载到当前客户端（不触发重新激活代次）。
-  ///
-  /// # Errors
-  /// 密钥非法、账号已失效/被替代、身份不一致或客户端已销毁时返回稳定错误。
-  Future<void> attachAccountCache({
-    required String accountId,
-    required String expectedIdentity,
-    required List<int> cacheKey,
-  });
-
-  /// 校验本机持有的会话。
-  ///
-  /// # Errors
-  /// 认证状态无法读取时返回安全错误。
-  Future<BridgeLoginOutcome> authStatus();
 
   /// 同步登记用户的新手动登录，取消动作可在异步准备排队期间撤销它。
   ///
@@ -148,12 +132,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required PlatformInt64 id,
   });
 
-  Future<BridgeRoutedBykcCourses> bykcCourses({
-    required int page,
-    required int size,
-    required bool all,
-  });
-
   Future<BridgeActionResult> bykcDeselectCourse({
     required BridgeBykcCourseRequest request,
   });
@@ -195,8 +173,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required int siteId,
     required String date,
   });
-
-  Future<BridgeRoutedCgyyLockCode> cgyyLockCode();
 
   Future<BridgeRoutedCgyyOrder> cgyyOrderDetail({required int id});
 
@@ -250,12 +226,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// # Errors
   /// 客户端已销毁、未绑定仓储、共享代次撤销或存储错误时返回稳定缓存错误。
   Future<void> clearCache();
-
-  /// 清理当前账号的本机原生票据、会话与密钥绑定。
-  ///
-  /// # Errors
-  /// 共享归属失效、本地清理失败或客户端已关闭时返回稳定错误。
-  Future<void> clearIbuaaTicket();
 
   Future<List<BridgeError?>> cloudPrintDelete({
     required bool scans,
@@ -314,9 +284,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required bool pinReadyRoute,
   });
 
-  /// 返回 bridge 合同版本。
-  int contractVersion();
-
   /// 在实际执行客户端锁内校验原确认作用域后，尝试首次创建。
   /// # Errors
   /// 作用域已改变、客户端已关闭或同步失败时返回对应错误。
@@ -351,16 +318,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 当前实现不会返回错误；保留 `Result` 以便未来生命周期清理失败时维持稳定 ABI。
   Future<void> dispose();
 
-  /// 宿主结束本机会话时立即停止原始诊断采集，无需取得客户端业务锁。
-  void endLocalSession();
-
-  Future<BridgeRoutedEvaluation> evaluationAll();
-
-  /// 在调用方指定的已认证路线读取评教课程，不执行 Auto 探测或回退。
-  Future<BridgeCallerPinnedEvaluation> evaluationAllOnRoute({
-    required BridgeConnectionMode route,
-  });
-
   Future<BridgeActionResult> evaluationSubmitCourses({
     required BridgeEvaluationSubmitCoursesRequest request,
   });
@@ -368,14 +325,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeRoutedExamArrangement> examArrangement({required String term});
 
   Future<BridgeRoutedTerms> examTerms();
-
-  static Future<BridgeClassroomSlidePdfReceipt> exportClassroomSlidesPdf({
-    required List<String> imagePaths,
-    required String destPath,
-  }) => RustLib.instance.api.crateApiClientBridgeClientExportClassroomSlidesPdf(
-    imagePaths: imagePaths,
-    destPath: destPath,
-  );
 
   static Future<BridgeClassroomSlidePdfReceipt>
   exportClassroomSlidesPdfWithProgress({
@@ -393,12 +342,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<String> exportRawDiagnostics();
 
   Future<BridgeFinanceResult> financeIncomes();
-
-  /// 宿主完成账号接纳后提交暂存诊断，取消或接纳失败时丢弃。
-  Future<void> finishInteractiveLoginDiagnostics({
-    required BridgeInteractiveLogin login,
-    required bool accepted,
-  });
 
   Future<BridgeRoutedGrades> grades({required String term});
 
@@ -437,13 +380,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeHangzhouCgyyReservationRequest request,
   });
 
-  /// 查看是否存在可恢复的本机会话，不访问网络。
-  ///
-  /// # Errors
-  ///
-  /// 客户端已销毁时返回安全错误。
-  Future<bool> hasSavedSession();
-
   /// 读取某个年份或网站当前的体测页面。
   ///
   /// # Errors
@@ -473,18 +409,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeRoutedJudgeAssignmentDetail> judgeAssignment({
     required String courseId,
     required String assignmentId,
-  });
-
-  Future<BridgeRoutedJudgeAssignmentDetails> judgeAssignmentDetails({
-    required List<BridgeJudgeAssignmentKey> keys,
-  });
-
-  Future<BridgeRoutedJudgeSummaries> judgeAssignments({
-    required bool includeExpired,
-  });
-
-  Future<BridgeRoutedLibBookAreaDetail> libbookAreaDetail({
-    required String areaId,
   });
 
   Future<BridgeRoutedLibBookAreaSchedule> libbookAreaSchedule({
@@ -659,15 +583,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String loanId,
   });
 
-  static Future<BridgeClassroomSlideExportPlan> prepareClassroomSlideExport({
-    required List<String> urls,
-    required String workDir,
-  }) => RustLib.instance.api
-      .crateApiClientBridgeClientPrepareClassroomSlideExport(
-        urls: urls,
-        workDir: workDir,
-      );
-
   static Future<BridgeClassroomSlideExportPlan>
   prepareClassroomSlideExportWithProgress({
     required List<String> urls,
@@ -679,22 +594,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
         workDir: workDir,
         progress: progress,
       );
-
-  /// 准备同步登记的两路验证状态。
-  ///
-  /// # Errors
-  ///
-  /// 失效句柄、会话冲突、已销毁或准备失败时返回安全错误。
-  Future<BridgeInteractiveLoginOutcome> prepareInteractiveLogin({
-    required BridgeInteractiveLogin login,
-  });
-
-  /// 准备两条路线的登录页状态。
-  ///
-  /// # Errors
-  ///
-  /// 客户端已销毁或 Core 无法准备路线时返回安全错误。
-  Future<BridgeLoginPreparation> prepareLogin();
 
   /// 打开扫码界面前完成授权并准备本次签名材料。
   ///
@@ -818,15 +717,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端已销毁时返回 `ClientDisposed`。
   Future<void> resetNetworkRouting();
 
-  /// 接续自动会话恢复留下的人工验证码，不重发自动登录或重开共享账号。
-  ///
-  /// # Errors
-  /// 账号意图、原路线挑战或会话所有权不匹配时拒绝。
-  Future<BridgeInteractiveLoginOutcome> resumeRequiredCaptcha({
-    required BridgeInteractiveLogin login,
-    required BridgeConnectionMode route,
-  });
-
   /// 启动 Core 自驱评教扫描并原子更新 SQLite v9。
   Future<BridgeRoutedEvaluation> scanEvaluation();
 
@@ -870,10 +760,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required bool linked,
   });
 
-  Future<BridgeActionResult> signinPerform({
-    required BridgeSigninPerformRequest request,
-  });
-
   Future<BridgeRoutedSigninQr> signinQr({
     required String courseId,
     required int offsetMs,
@@ -884,8 +770,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeRoutedSpocAssignmentDetail> spocAssignment({
     required String assignmentId,
   });
-
-  Future<BridgeRoutedSpocAssignments> spocAssignments();
 
   Future<BridgeRoutedClassroomCatalog> spocClassroomCatalog({
     required String kcid,
@@ -984,7 +868,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 未绑定仓储、输入非法或账号退出时返回缓存错误。
   Future<BridgeGradeScoreBaseline?> updateGradeScoreBaseline({
     required BridgeGradeScoreBaseline latest,
-    BridgeGradeScoreBaseline? legacy,
     BridgeGradeBaselineDegree? degree,
   });
 
@@ -997,22 +880,10 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   Future<BridgeRoutedYgdkOverview> ygdkOverview();
 
-  /// 在调用方指定的已认证路线读取阳光打卡概览，不执行 Auto 探测或回退。
-  Future<BridgeCallerPinnedYgdkOverview> ygdkOverviewOnRoute({
-    required BridgeConnectionMode route,
-  });
-
   Future<BridgeRoutedYgdkRecords> ygdkRecords({
     required int page,
     required int size,
     int? classifyId,
-  });
-
-  /// 在调用方指定的已认证路线读取阳光打卡记录，不执行 Auto 探测或回退。
-  Future<BridgeCallerPinnedYgdkRecords> ygdkRecordsOnRoute({
-    required BridgeConnectionMode route,
-    required int page,
-    required int size,
   });
 
   Future<BridgeActionResult> ygdkSubmit({
@@ -1338,23 +1209,6 @@ class BridgeLoginOutcome {
           readiness == other.readiness &&
           routes == other.routes &&
           profile == other.profile;
-}
-
-/// 两条路线登录准备结果。
-class BridgeLoginPreparation {
-  final List<BridgeRouteLoginResult> routes;
-
-  const BridgeLoginPreparation({required this.routes});
-
-  @override
-  int get hashCode => routes.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeLoginPreparation &&
-          runtimeType == other.runtimeType &&
-          routes == other.routes;
 }
 
 /// 聚合登录状态。

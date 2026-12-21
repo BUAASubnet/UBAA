@@ -127,7 +127,7 @@ _rust-shell-contracts: _script-contracts _script-specialized core-test-contract
 check-sensitive:
     python3 scripts/check/sensitive.py
 
-# 纯静态交叉校验 CLI、Bridge 和应用服务的合同版本。
+# 纯静态交叉校验 CLI 和应用服务的合同版本。
 contract-version-check:
     bash ./scripts/check/contract-versions.sh
 

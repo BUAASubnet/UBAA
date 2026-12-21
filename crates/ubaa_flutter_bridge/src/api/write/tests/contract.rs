@@ -120,16 +120,6 @@ async fn 直接领域写入透传路由并在本地非法输入时零请求拒�
     );
     assert_eq!(
         client
-            .signin_perform(BridgeSigninPerformRequest {
-                course_id: "   ".into()
-            })
-            .await
-            .unwrap_err()
-            .code,
-        BridgeErrorCode::InvalidInput
-    );
-    assert_eq!(
-        client
             .cgyy_cancel_order(BridgeCgyyCancelOrderRequest { order_id: 0 })
             .await
             .unwrap_err()

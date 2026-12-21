@@ -18,14 +18,12 @@ import 'app.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `build`, `drive`
+// These functions are ignored because they are not marked as `pub`: `build`, `drain_writes`, `drive`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentSession>>
 abstract class BridgeAgentSession implements RustOpaqueInterface {
   Future<BridgeDataScope?> cancelTurn({required BigInt turnId});
-
-  Future<BridgeDataScope?> drainWrites();
 
   Future<bool> handoffReauth({
     required BridgeAgentTicket ticket,
@@ -71,8 +69,6 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
     config: config,
     saved: saved,
   );
-
-  Future<String> recipientId();
 
   Future<bool> replyInteraction({
     required BridgeAgentTicket ticket,

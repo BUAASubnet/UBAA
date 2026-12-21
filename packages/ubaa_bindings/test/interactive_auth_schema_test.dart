@@ -62,7 +62,5 @@ class _Login implements BridgeInteractiveLogin {
 
 class _Challenge implements BridgeCaptchaChallenge {
   @override
-  void cancel() {}
-  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

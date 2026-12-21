@@ -112,7 +112,6 @@ async fn successful_login_replacement_clears_classroom_sync_state() {
     };
 
     client.classroom_search(1, "2026-04-20").await.unwrap();
-    assert!(client.prepare_login().await.routes[0].error.is_none());
     client
         .login_required_route(
             ConnectionMode::Direct,

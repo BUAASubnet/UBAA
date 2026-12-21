@@ -136,9 +136,6 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   );
 
   @override
-  int get contractVersion => _client.contractVersion();
-
-  @override
   ClassroomService get classroom => _classroom;
 
   @override
@@ -467,13 +464,11 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
     StudentKind? degree,
   }) async {
     try {
       final raw = await _client.updateGradeScoreBaseline(
         latest: _mapBaselineToBridge(latest),
-        legacy: legacy == null ? null : _mapBaselineToBridge(legacy),
         degree: _gradeDegree(degree),
       );
       return raw == null ? null : _mapBaselineFromBridge(raw);

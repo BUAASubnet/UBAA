@@ -147,16 +147,6 @@ fn project(
         .map(|e| projection::entry(e, context.now))
         .collect())
 }
-/// 无日程句柄时立即投影在线或离线读结果，不等待安全材料。
-///
-/// # Errors
-/// 校园时间、日期非法或结果超限时返回本地错误。
-pub async fn agenda_project_home(
-    values: BridgeHomeAgendaInput,
-    context: BridgeHomeAgendaContext,
-) -> Result<Vec<BridgeAgendaEntry>, BridgeAgendaError> {
-    task(move || project(values, context, None)).await
-}
 impl BridgeAgendaStore {
     /// 用同账号日程覆盖合并已取得读结果，不重新读取学校缓存。
     ///

@@ -207,7 +207,6 @@ final class FakeBridgeAdapter implements BridgeAdapter {
 class FakeBridgeSessionClient implements BridgeSessionClient {
   FakeBridgeSessionClient({
     this.accountId = 'fixture-user',
-    this.contractVersion = supportedBridgeContractVersion,
     this.classroom = const DemoClassroomService(),
     this.spocFiles = const DemoClassroomService(),
     AccountScope scope = const AccountScope(
@@ -217,8 +216,6 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   }) : _scope = scope;
 
   final String accountId;
-  @override
-  final int contractVersion;
   @override
   final ClassroomService classroom;
   @override
@@ -662,10 +659,9 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
     StudentKind? degree,
   }) async {
-    final prev = gradeScoreBaselines[latest.termCode] ?? legacy;
+    final prev = gradeScoreBaselines[latest.termCode];
     gradeScoreBaselines[latest.termCode] = latest;
     return prev;
   }

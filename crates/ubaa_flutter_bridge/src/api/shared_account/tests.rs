@@ -76,9 +76,6 @@ async fn 票据绑定校验密钥并把文件清理交给核心() {
     }
     client.bind_ibuaa_ticket_key(None, None).await.unwrap();
     assert!(ticket.is_file());
-    client.clear_ibuaa_ticket().await.unwrap();
-    assert!(!ticket.exists());
-    client.clear_ibuaa_ticket().await.unwrap();
 }
 
 #[tokio::test]
@@ -94,7 +91,6 @@ async fn 已销毁客户端拒绝绑定和清理票据() {
             .bind_ibuaa_ticket_key(Some("fixture-user".into()), Some(vec![8; 32]))
             .await
             .unwrap_err(),
-        client.clear_ibuaa_ticket().await.unwrap_err(),
         client
             .reauthenticate_ibuaa("fixture-user".into(), "synthetic-password".into())
             .await

@@ -222,26 +222,6 @@ class EvaluationBatchResult {
 }
 
 @immutable
-final class SpocSubmitSummary {
-  const SpocSubmitSummary({
-    required this.title,
-    required this.courseName,
-    required this.fileName,
-    required this.byteLen,
-    this.dueTime,
-    this.pastDue,
-    this.lateSubmissionDeadline,
-    this.submissionCount,
-  });
-
-  final String title, courseName, fileName;
-  final int byteLen;
-  final String? dueTime, lateSubmissionDeadline;
-  final bool? pastDue;
-  final int? submissionCount;
-}
-
-@immutable
 final class SpocSubmitReceipt {
   const SpocSubmitReceipt({
     required this.fileId,

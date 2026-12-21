@@ -71,9 +71,6 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
   int disposeCalls = 0;
 
   @override
-  int get contractVersion => _delegate.contractVersion;
-
-  @override
   ClassroomService? get classroom => _delegate.classroom;
 
   @override
@@ -153,13 +150,8 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
     StudentKind? degree,
-  }) => _delegate.updateGradeScoreBaseline(
-    latest: latest,
-    legacy: legacy,
-    degree: degree,
-  );
+  }) => _delegate.updateGradeScoreBaseline(latest: latest, degree: degree);
 
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>

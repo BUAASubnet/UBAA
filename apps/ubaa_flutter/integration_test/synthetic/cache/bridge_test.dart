@@ -248,7 +248,7 @@ Future<void> _checkEmptyAccountCache(BridgeClient client) async {
 
 Future<void> _checkUnauthenticatedAccountReads(BridgeClient client) async {
   for (final call in <Future<dynamic> Function()>[
-    () => client.bykcCourses(page: 1, size: 20, all: true),
+    () => client.bykcCourseCatalog(page: 1, size: 20, all: true),
     () => client.ygdkRecords(page: 1, size: 20, classifyId: null),
     client.userInfo,
     () => client.cgyyOrders(page: 0, size: 20),

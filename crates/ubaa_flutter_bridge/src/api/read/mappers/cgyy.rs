@@ -1,10 +1,10 @@
 use ubaa_core::facade as domain;
 
 use super::super::{
-    BridgeActionEligibility, BridgeCgyyCancelOrderTarget, BridgeCgyyDayInfo, BridgeCgyyLockCode,
-    BridgeCgyyOrder, BridgeCgyyOrderState, BridgeCgyyOrdersPage, BridgeCgyyPurposeSource,
-    BridgeCgyyPurposeType, BridgeCgyyPurposeTypes, BridgeCgyyReservationTarget,
-    BridgeCgyySlotStatus, BridgeCgyySpaceAvailability, BridgeCgyyTimeSlot, BridgeCgyyVenueSite,
+    BridgeActionEligibility, BridgeCgyyCancelOrderTarget, BridgeCgyyDayInfo, BridgeCgyyOrder,
+    BridgeCgyyOrderState, BridgeCgyyOrdersPage, BridgeCgyyPurposeSource, BridgeCgyyPurposeType,
+    BridgeCgyyPurposeTypes, BridgeCgyyReservationTarget, BridgeCgyySlotStatus,
+    BridgeCgyySpaceAvailability, BridgeCgyyTimeSlot, BridgeCgyyVenueSite,
 };
 use super::map_action_eligibility;
 
@@ -187,11 +187,5 @@ pub(crate) fn map_cgyy_orders(v: domain::CgyyOrdersPage) -> BridgeCgyyOrdersPage
         total_pages: v.total_pages,
         size: v.size,
         number: v.number,
-    }
-}
-
-pub(in crate::api::read) fn map_cgyy_lock_code(v: domain::CgyyLockCode) -> BridgeCgyyLockCode {
-    BridgeCgyyLockCode {
-        available: v.available,
     }
 }

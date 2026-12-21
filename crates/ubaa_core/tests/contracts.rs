@@ -1,9 +1,8 @@
 use serde_json::json;
 use ubaa_core::facade::testing::{HttpRequest, HttpResponse, StoredCookie};
 use ubaa_core::facade::{
-    AuthStatus, ConnectionMode, DualLoginPreparation, ErrorCode, ErrorKind, LoginInput,
-    LoginOutcome, LoginReadiness, RouteLoginResult, RouteLoginState, SecretValue, UbaaError,
-    UserInfoResponse, UserProfile,
+    AuthStatus, ConnectionMode, ErrorCode, ErrorKind, LoginInput, LoginOutcome, LoginReadiness,
+    RouteLoginResult, RouteLoginState, SecretValue, UbaaError, UserInfoResponse, UserProfile,
 };
 
 #[test]
@@ -62,20 +61,12 @@ fn aggregate_login_contract_has_exactly_two_ordered_routes() {
     ];
     let outcome = LoginOutcome {
         readiness: LoginReadiness::Partial,
-        routes: routes.clone(),
+        routes,
         profile: None,
     };
-    let preparation = DualLoginPreparation { routes };
 
     assert_eq!(
         serde_json::to_value(outcome).unwrap()["routes"],
-        json!([
-            {"route": "direct", "state": "ready"},
-            {"route": "webvpn", "state": "failed"}
-        ])
-    );
-    assert_eq!(
-        serde_json::to_value(preparation).unwrap()["routes"],
         json!([
             {"route": "direct", "state": "ready"},
             {"route": "webvpn", "state": "failed"}

@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'read/graduate.dart';
 import 'read/spoc_files.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`
 
 enum BridgeActionEligibility { allowed, denied, unknown }
 
@@ -338,45 +338,6 @@ class BridgeBykcCourseFullDetail {
           attendance == other.attendance;
 }
 
-class BridgeBykcCoursePage {
-  final bool complete;
-  final List<BridgeBykcCourse> content;
-  final int totalElements;
-  final int totalPages;
-  final int size;
-  final int number;
-
-  const BridgeBykcCoursePage({
-    required this.complete,
-    required this.content,
-    required this.totalElements,
-    required this.totalPages,
-    required this.size,
-    required this.number,
-  });
-
-  @override
-  int get hashCode =>
-      complete.hashCode ^
-      content.hashCode ^
-      totalElements.hashCode ^
-      totalPages.hashCode ^
-      size.hashCode ^
-      number.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBykcCoursePage &&
-          runtimeType == other.runtimeType &&
-          complete == other.complete &&
-          content == other.content &&
-          totalElements == other.totalElements &&
-          totalPages == other.totalPages &&
-          size == other.size &&
-          number == other.number;
-}
-
 enum BridgeBykcCourseStatus {
   expired,
   selected,
@@ -622,72 +583,6 @@ class BridgeCallerPinnedCgyyOrders {
           pinnedRoute == other.pinnedRoute;
 }
 
-/// 调用方固定路线的评教课程结果；不表示 Core 重新执行了 Auto 探测。
-class BridgeCallerPinnedEvaluation {
-  final BridgeEvaluationCoursesResponse data;
-  final BridgeConnectionMode pinnedRoute;
-
-  const BridgeCallerPinnedEvaluation({
-    required this.data,
-    required this.pinnedRoute,
-  });
-
-  @override
-  int get hashCode => data.hashCode ^ pinnedRoute.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCallerPinnedEvaluation &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          pinnedRoute == other.pinnedRoute;
-}
-
-/// 调用方固定路线的阳光打卡概览；不表示 Core 重新执行了 Auto 探测。
-class BridgeCallerPinnedYgdkOverview {
-  final BridgeYgdkOverview data;
-  final BridgeConnectionMode pinnedRoute;
-
-  const BridgeCallerPinnedYgdkOverview({
-    required this.data,
-    required this.pinnedRoute,
-  });
-
-  @override
-  int get hashCode => data.hashCode ^ pinnedRoute.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCallerPinnedYgdkOverview &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          pinnedRoute == other.pinnedRoute;
-}
-
-/// 调用方固定路线的阳光打卡记录页；不表示 Core 重新执行了 Auto 探测。
-class BridgeCallerPinnedYgdkRecords {
-  final BridgeYgdkRecordsPage data;
-  final BridgeConnectionMode pinnedRoute;
-
-  const BridgeCallerPinnedYgdkRecords({
-    required this.data,
-    required this.pinnedRoute,
-  });
-
-  @override
-  int get hashCode => data.hashCode ^ pinnedRoute.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCallerPinnedYgdkRecords &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          pinnedRoute == other.pinnedRoute;
-}
-
 class BridgeCgyyCancelOrderTarget {
   final int orderId;
 
@@ -741,22 +636,6 @@ class BridgeCgyyDayInfo {
           timeSlots == other.timeSlots &&
           spaces == other.spaces &&
           reservationTotalNum == other.reservationTotalNum;
-}
-
-class BridgeCgyyLockCode {
-  final bool available;
-
-  const BridgeCgyyLockCode({required this.available});
-
-  @override
-  int get hashCode => available.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCgyyLockCode &&
-          runtimeType == other.runtimeType &&
-          available == other.available;
 }
 
 class BridgeCgyyOrder {
@@ -1817,37 +1696,6 @@ class BridgeLibBookArea {
           totalNum == other.totalNum;
 }
 
-class BridgeLibBookAreaDetail {
-  final String id;
-  final String name;
-  final List<String> availableDates;
-  final List<BridgeLibBookTimeSlot> timeSlots;
-
-  const BridgeLibBookAreaDetail({
-    required this.id,
-    required this.name,
-    required this.availableDates,
-    required this.timeSlots,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      name.hashCode ^
-      availableDates.hashCode ^
-      timeSlots.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeLibBookAreaDetail &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          name == other.name &&
-          availableDates == other.availableDates &&
-          timeSlots == other.timeSlots;
-}
-
 /// 分区原始日期与其自己的时段，独立于旧展平详情。
 class BridgeLibBookAreaSchedule {
   final String id;
@@ -2217,24 +2065,6 @@ class BridgeRoutedBykcCourseFullDetail {
           route == other.route;
 }
 
-class BridgeRoutedBykcCourses {
-  final BridgeBykcCoursePage data;
-  final BridgeRouteDecision route;
-
-  const BridgeRoutedBykcCourses({required this.data, required this.route});
-
-  @override
-  int get hashCode => data.hashCode ^ route.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeRoutedBykcCourses &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          route == other.route;
-}
-
 class BridgeRoutedBykcProfile {
   final BridgeBykcUserProfile data;
   final BridgeRouteDecision route;
@@ -2284,24 +2114,6 @@ class BridgeRoutedCgyyDayInfo {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeRoutedCgyyDayInfo &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          route == other.route;
-}
-
-class BridgeRoutedCgyyLockCode {
-  final BridgeCgyyLockCode data;
-  final BridgeRouteDecision route;
-
-  const BridgeRoutedCgyyLockCode({required this.data, required this.route});
-
-  @override
-  int get hashCode => data.hashCode ^ route.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeRoutedCgyyLockCode &&
           runtimeType == other.runtimeType &&
           data == other.data &&
           route == other.route;
@@ -2499,27 +2311,6 @@ class BridgeRoutedJudgeAssignmentDetail {
           route == other.route;
 }
 
-class BridgeRoutedJudgeAssignmentDetails {
-  final List<BridgeJudgeAssignmentDetail> data;
-  final BridgeRouteDecision route;
-
-  const BridgeRoutedJudgeAssignmentDetails({
-    required this.data,
-    required this.route,
-  });
-
-  @override
-  int get hashCode => data.hashCode ^ route.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeRoutedJudgeAssignmentDetails &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          route == other.route;
-}
-
 class BridgeRoutedJudgeSummaries {
   final List<BridgeJudgeAssignmentSummary> data;
   final BridgeRouteDecision route;
@@ -2549,27 +2340,6 @@ class BridgeRoutedJudgeSummaries {
           route == other.route &&
           complete == other.complete &&
           failedSubscopes == other.failedSubscopes;
-}
-
-class BridgeRoutedLibBookAreaDetail {
-  final BridgeLibBookAreaDetail data;
-  final BridgeRouteDecision route;
-
-  const BridgeRoutedLibBookAreaDetail({
-    required this.data,
-    required this.route,
-  });
-
-  @override
-  int get hashCode => data.hashCode ^ route.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeRoutedLibBookAreaDetail &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          route == other.route;
 }
 
 class BridgeRoutedLibBookAreaSchedule {

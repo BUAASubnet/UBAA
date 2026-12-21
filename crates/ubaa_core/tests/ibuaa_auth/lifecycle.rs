@@ -74,13 +74,6 @@ async fn 同账号重绑及新代次保留原生会话和密钥() {
         .unwrap();
     assert_eq!(&fixture.native.commands()[NATIVE_LOGIN.len() + 1..], [131]);
     assert_eq!(std::fs::read(fixture.ticket()).unwrap(), ticket);
-    client.clear_ibuaa_ticket().unwrap();
-    assert!(!fixture.ticket().exists());
-    client
-        .login_required_route(ConnectionMode::Direct, Fixture::input())
-        .await
-        .unwrap();
-    assert!(!fixture.ticket().exists());
 }
 
 #[tokio::test]
@@ -101,9 +94,9 @@ async fn 原地交互重认证失败及取消保留旧会话_成功发出认证�
         .begin(ACCOUNT)
         .unwrap();
     client.prepare_quiet_login_for(&cancelled).await.unwrap();
-    assert!(client.has_saved_session());
+    assert_eq!(client.active_routes(), [ConnectionMode::Direct]);
     client.interactive_login_cancellation().cancel();
-    assert!(client.has_saved_session());
+    assert_eq!(client.active_routes(), [ConnectionMode::Direct]);
 
     let ready = client
         .interactive_login_cancellation()
@@ -151,7 +144,7 @@ async fn 原地交互重认证失败及取消保留旧会话_成功发出认证�
         result.is_err()
             || result.unwrap().readiness == ubaa_core::facade::LoginReadiness::NoneReady
     );
-    assert!(client.has_saved_session());
+    assert_eq!(client.active_routes(), [ConnectionMode::Direct]);
     let before = fixture.native.commands().len();
     client
         .login_required_route(ConnectionMode::Direct, Fixture::input())
@@ -250,7 +243,7 @@ async fn 同账号发布新代次后使用续期替换的票据并拒绝过时�
     let guard = account_generation(&fixture, 2);
     assert!(
         client
-            .clear_ibuaa_ticket()
+            .bind_ibuaa_ticket_key(Some(ACCOUNT.into()), Some(CacheKey::new([2; 32])))
             .unwrap_err()
             .is_shared_account_conflict()
     );

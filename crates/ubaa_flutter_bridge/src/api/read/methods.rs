@@ -7,31 +7,25 @@ use ubaa_core::facade as domain;
 use ubaa_core::facade::{RoutedResult, UbaaClient};
 use ubaa_runtime::RecoveryTarget;
 
-use super::evaluation::map_evaluation;
 use super::mappers::{
-    map_bykc_catalog, map_bykc_chosen_courses, map_bykc_course, map_bykc_course_page,
-    map_bykc_full_detail, map_bykc_profile, map_bykc_statistics, map_cgyy_day_info,
-    map_cgyy_lock_code, map_cgyy_order, map_cgyy_orders, map_cgyy_purpose_types, map_cgyy_sites,
-    map_classroom_query, map_exam_arrangement, map_grade_data, map_hangzhou_orders,
-    map_judge_detail, map_judge_details, map_judge_summaries, map_libbook_area_detail,
-    map_libbook_area_schedule, map_libbook_areas, map_libbook_bookings, map_libbook_libraries,
-    map_libbook_seats, map_signin_classes, map_spoc_assignments, map_spoc_detail, map_terms,
-    map_today_classes, map_weekly_schedule, map_weeks, map_ygdk_overview, map_ygdk_records,
+    map_bykc_catalog, map_bykc_chosen_courses, map_bykc_course, map_bykc_full_detail,
+    map_bykc_profile, map_bykc_statistics, map_cgyy_day_info, map_cgyy_order, map_cgyy_orders,
+    map_cgyy_purpose_types, map_cgyy_sites, map_classroom_query, map_exam_arrangement,
+    map_grade_data, map_hangzhou_orders, map_judge_detail, map_libbook_area_schedule,
+    map_libbook_areas, map_libbook_bookings, map_libbook_libraries, map_libbook_seats,
+    map_signin_classes, map_spoc_detail, map_terms, map_today_classes, map_weekly_schedule,
+    map_weeks, map_ygdk_overview, map_ygdk_records,
 };
 use super::{
-    BridgeCallerPinnedCgyyOrder, BridgeCallerPinnedCgyyOrders, BridgeCallerPinnedEvaluation,
-    BridgeCallerPinnedYgdkOverview, BridgeCallerPinnedYgdkRecords, BridgeJudgeAssignmentKey,
-    BridgeRoutedBykcChosenCourses, BridgeRoutedBykcCourse, BridgeRoutedBykcCourseCatalog,
-    BridgeRoutedBykcCourseFullDetail, BridgeRoutedBykcCourses, BridgeRoutedBykcProfile,
-    BridgeRoutedBykcStatistics, BridgeRoutedCgyyDayInfo, BridgeRoutedCgyyLockCode,
+    BridgeCallerPinnedCgyyOrder, BridgeCallerPinnedCgyyOrders, BridgeRoutedBykcChosenCourses,
+    BridgeRoutedBykcCourse, BridgeRoutedBykcCourseCatalog, BridgeRoutedBykcCourseFullDetail,
+    BridgeRoutedBykcProfile, BridgeRoutedBykcStatistics, BridgeRoutedCgyyDayInfo,
     BridgeRoutedCgyyOrder, BridgeRoutedCgyyOrders, BridgeRoutedCgyyPurposeTypes,
-    BridgeRoutedCgyySites, BridgeRoutedClassroomQuery, BridgeRoutedEvaluation,
-    BridgeRoutedExamArrangement, BridgeRoutedGrades, BridgeRoutedHangzhouCgyyCaptcha,
-    BridgeRoutedJudgeAssignmentDetail, BridgeRoutedJudgeAssignmentDetails,
-    BridgeRoutedJudgeSummaries, BridgeRoutedLibBookAreaDetail, BridgeRoutedLibBookAreaSchedule,
-    BridgeRoutedLibBookAreas, BridgeRoutedLibBookBookings, BridgeRoutedLibBookLibraries,
-    BridgeRoutedLibBookSeats, BridgeRoutedSigninClasses, BridgeRoutedSigninQr,
-    BridgeRoutedSpocAssignmentDetail, BridgeRoutedSpocAssignments, BridgeRoutedTerms,
+    BridgeRoutedCgyySites, BridgeRoutedClassroomQuery, BridgeRoutedExamArrangement,
+    BridgeRoutedGrades, BridgeRoutedHangzhouCgyyCaptcha, BridgeRoutedJudgeAssignmentDetail,
+    BridgeRoutedLibBookAreaSchedule, BridgeRoutedLibBookAreas, BridgeRoutedLibBookBookings,
+    BridgeRoutedLibBookLibraries, BridgeRoutedLibBookSeats, BridgeRoutedSigninClasses,
+    BridgeRoutedSigninQr, BridgeRoutedSpocAssignmentDetail, BridgeRoutedTerms,
     BridgeRoutedTodayClasses, BridgeRoutedWeeklySchedule, BridgeRoutedWeeks,
     BridgeRoutedYgdkOverview, BridgeRoutedYgdkRecords, BridgeSigninQr,
 };
@@ -225,21 +219,6 @@ impl BridgeClient {
             .await?;
         Ok(BridgeRoutedSigninQr { data, route })
     }
-    pub async fn spoc_assignments(&self) -> Result<BridgeRoutedSpocAssignments, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Spoc),
-                |client| Box::pin(async move { client.spoc_assignments_diagnostics().await }),
-                |value| (map_spoc_assignments(value.result), value.complete),
-            )
-            .await?;
-        Ok(BridgeRoutedSpocAssignments {
-            data: data.0,
-            route,
-            complete: data.1,
-            selected_term: None,
-        })
-    }
     pub async fn spoc_assignment(
         &self,
         assignment_id: String,
@@ -257,24 +236,6 @@ impl BridgeClient {
             data: data.0,
             route,
             complete: data.1,
-        })
-    }
-    pub async fn judge_assignments(
-        &self,
-        include_expired: bool,
-    ) -> Result<BridgeRoutedJudgeSummaries, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Judge),
-                |client| Box::pin(async move { client.judge_assignments(include_expired).await }),
-                map_judge_summaries,
-            )
-            .await?;
-        Ok(BridgeRoutedJudgeSummaries {
-            data,
-            route,
-            complete: true,
-            failed_subscopes: Vec::new(),
         })
     }
     pub async fn judge_assignment(
@@ -295,26 +256,6 @@ impl BridgeClient {
             .await?;
         Ok(BridgeRoutedJudgeAssignmentDetail { data, route })
     }
-    pub async fn judge_assignment_details(
-        &self,
-        keys: Vec<BridgeJudgeAssignmentKey>,
-    ) -> Result<BridgeRoutedJudgeAssignmentDetails, BridgeError> {
-        let keys = keys
-            .into_iter()
-            .map(|key| domain::JudgeAssignmentKey {
-                course_id: key.course_id,
-                assignment_id: key.assignment_id,
-            })
-            .collect::<Vec<_>>();
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Judge),
-                move |client| Box::pin(async move { client.judge_assignment_details(&keys).await }),
-                map_judge_details,
-            )
-            .await?;
-        Ok(BridgeRoutedJudgeAssignmentDetails { data, route })
-    }
     pub async fn bykc_profile(&self) -> Result<BridgeRoutedBykcProfile, BridgeError> {
         let (data, route) = self
             .execute_read(
@@ -324,21 +265,6 @@ impl BridgeClient {
             )
             .await?;
         Ok(BridgeRoutedBykcProfile { data, route })
-    }
-    pub async fn bykc_courses(
-        &self,
-        page: i32,
-        size: i32,
-        all: bool,
-    ) -> Result<BridgeRoutedBykcCourses, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Bykc),
-                |client| Box::pin(async move { client.bykc_courses(page, size, all).await }),
-                map_bykc_course_page,
-            )
-            .await?;
-        Ok(BridgeRoutedBykcCourses { data, route })
     }
     pub async fn bykc_course_detail(&self, id: i64) -> Result<BridgeRoutedBykcCourse, BridgeError> {
         let (data, route) = self
@@ -432,19 +358,6 @@ impl BridgeClient {
             .await?;
         Ok(BridgeRoutedLibBookAreas { data, route })
     }
-    pub async fn libbook_area_detail(
-        &self,
-        area_id: String,
-    ) -> Result<BridgeRoutedLibBookAreaDetail, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::LibBook),
-                move |client| Box::pin(async move { client.libbook_area_detail(&area_id).await }),
-                map_libbook_area_detail,
-            )
-            .await?;
-        Ok(BridgeRoutedLibBookAreaDetail { data, route })
-    }
     pub async fn libbook_area_schedule(
         &self,
         area_id: String,
@@ -504,21 +417,6 @@ impl BridgeClient {
             .await?;
         Ok(BridgeRoutedYgdkOverview { data, route })
     }
-    /// 在调用方指定的已认证路线读取阳光打卡概览，不执行 Auto 探测或回退。
-    pub async fn ygdk_overview_on_route(
-        &self,
-        route: BridgeConnectionMode,
-    ) -> Result<BridgeCallerPinnedYgdkOverview, BridgeError> {
-        let (data, pinned_route) = self
-            .execute_caller_pinned_read(
-                move |client| {
-                    Box::pin(async move { client.ygdk_overview_on_route(route.into()).await })
-                },
-                map_ygdk_overview,
-            )
-            .await?;
-        Ok(BridgeCallerPinnedYgdkOverview { data, pinned_route })
-    }
     pub async fn ygdk_records(
         &self,
         page: i32,
@@ -535,25 +433,6 @@ impl BridgeClient {
             )
             .await?;
         Ok(BridgeRoutedYgdkRecords { data, route })
-    }
-    /// 在调用方指定的已认证路线读取阳光打卡记录，不执行 Auto 探测或回退。
-    pub async fn ygdk_records_on_route(
-        &self,
-        route: BridgeConnectionMode,
-        page: i32,
-        size: i32,
-    ) -> Result<BridgeCallerPinnedYgdkRecords, BridgeError> {
-        let (data, pinned_route) = self
-            .execute_caller_pinned_read(
-                move |client| {
-                    Box::pin(
-                        async move { client.ygdk_records_on_route(route.into(), page, size).await },
-                    )
-                },
-                map_ygdk_records,
-            )
-            .await?;
-        Ok(BridgeCallerPinnedYgdkRecords { data, pinned_route })
     }
     pub async fn cgyy_sites(&self) -> Result<BridgeRoutedCgyySites, BridgeError> {
         let (data, route) = self
@@ -739,42 +618,6 @@ impl BridgeClient {
             .await?;
         ensure_caller_pinned_route(route, pinned_route)?;
         Ok(BridgeCallerPinnedCgyyOrder { data, pinned_route })
-    }
-    pub async fn cgyy_lock_code(&self) -> Result<BridgeRoutedCgyyLockCode, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                None,
-                |client| Box::pin(async move { client.cgyy_lock_code().await }),
-                map_cgyy_lock_code,
-            )
-            .await?;
-        Ok(BridgeRoutedCgyyLockCode { data, route })
-    }
-    pub async fn evaluation_all(&self) -> Result<BridgeRoutedEvaluation, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Evaluation),
-                |client| Box::pin(async move { client.evaluation_all().await }),
-                map_evaluation,
-            )
-            .await?;
-        Ok(BridgeRoutedEvaluation { data, route })
-    }
-    /// 在调用方指定的已认证路线读取评教课程，不执行 Auto 探测或回退。
-    pub async fn evaluation_all_on_route(
-        &self,
-        route: BridgeConnectionMode,
-    ) -> Result<BridgeCallerPinnedEvaluation, BridgeError> {
-        let (data, pinned_route) = self
-            .execute_caller_pinned_read(
-                move |client| {
-                    Box::pin(async move { client.evaluation_all_on_route(route.into()).await })
-                },
-                map_evaluation,
-            )
-            .await?;
-        ensure_caller_pinned_route(route, pinned_route)?;
-        Ok(BridgeCallerPinnedEvaluation { data, pinned_route })
     }
 }
 

@@ -197,10 +197,6 @@ impl BridgeAgentSession {
             session_id,
         })
     }
-    #[must_use]
-    pub fn recipient_id(&self) -> String {
-        self.recipient.clone()
-    }
 
     pub async fn start_turn(
         &self,
@@ -234,7 +230,7 @@ impl BridgeAgentSession {
         self.inner.supersede();
         self.drain_writes().await
     }
-    pub async fn drain_writes(&self) -> Option<BridgeDataScope> {
+    async fn drain_writes(&self) -> Option<BridgeDataScope> {
         self.inner.drain_writes().await.map(Into::into)
     }
     #[must_use]

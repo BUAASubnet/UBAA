@@ -483,62 +483,6 @@ async fn 校外任一路线已就绪即可继续且另一条验证码不强制�
 }
 
 #[tokio::test]
-async fn 会话恢复耗尽后沿原路线交接人工且保留自动路线策略() {
-    let mut fixture = Fixture::new(RoutePolicy::Auto);
-    refuse(&fixture.webvpn);
-    set_captcha_recognizer(&mut fixture.client, |_| Some("a2b3c4".into()));
-    let credentials = input();
-
-    let error = fixture
-        .client
-        .login_required_route(
-            ConnectionMode::WebVpn,
-            LoginInput {
-                username: credentials.username,
-                password: credentials.password,
-            },
-        )
-        .await
-        .unwrap_err();
-    assert!(error.is_captcha_required());
-    assert_eq!(posts(&fixture), 3);
-    let before = fixture.count();
-    let login = fixture
-        .client
-        .interactive_login_cancellation()
-        .begin(SYNTHETIC_USERNAME)
-        .unwrap();
-    let outcome = fixture
-        .client
-        .resume_required_captcha(&login, ConnectionMode::WebVpn)
-        .await
-        .unwrap();
-    assert_eq!(fixture.count(), before, "交接已有图片不重启识别或请求");
-    assert_eq!(outcome.required_route, Some(ConnectionMode::WebVpn));
-    {
-        let mut state = fixture.webvpn.state.lock().unwrap();
-        state.post_status = 200;
-        state.post_body = "synthetic-authenticated".into();
-    }
-    fixture
-        .client
-        .submit_interactive_login(
-            &login,
-            input(),
-            vec![answer(outcome.routes[1].challenge.as_ref().unwrap())],
-        )
-        .await
-        .unwrap();
-    fixture
-        .client
-        .continue_interactive_login(&login, ConnectionMode::WebVpn, false)
-        .await
-        .unwrap();
-    assert_eq!(fixture.client.default_route_policy(), RoutePolicy::Auto);
-    assert_eq!(posts(&fixture), 4);
-}
-
-#[tokio::test]
 async fn 识别期间取消不会发送答案() {
     let mut fixture = Fixture::new(RoutePolicy::Direct);
     let control = fixture.client.interactive_login_cancellation();

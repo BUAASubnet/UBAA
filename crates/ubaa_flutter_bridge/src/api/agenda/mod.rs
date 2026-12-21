@@ -5,7 +5,6 @@ pub mod export;
 pub mod home;
 mod home_input;
 pub mod models;
-pub mod preview;
 pub(crate) mod projection;
 pub mod school;
 pub mod sync;

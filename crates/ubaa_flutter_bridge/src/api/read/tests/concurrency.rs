@@ -141,14 +141,24 @@ async fn 瞬时核验失败仅在材料未变时保留路线采集() {
             )
             .unwrap(),
         );
-        bridge.auth_status().await.unwrap();
+        bridge
+            .current_client()
+            .unwrap()
+            .auth_status()
+            .await
+            .unwrap();
         transport
             .verification_failure
             .store(failure, Ordering::SeqCst);
-        let result = bridge.auth_status().await.unwrap();
+        let result = bridge
+            .current_client()
+            .unwrap()
+            .auth_status()
+            .await
+            .unwrap();
         assert_eq!(
             result.readiness,
-            crate::api::client::BridgeLoginReadiness::NoneReady
+            ubaa_core::facade::LoginReadiness::NoneReady
         );
         transport.verification_failure.store(0, Ordering::SeqCst);
         bridge.schedule_today().await.unwrap();
@@ -207,7 +217,12 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
         )
         .unwrap(),
     );
-    bridge.auth_status().await.unwrap();
+    bridge
+        .current_client()
+        .unwrap()
+        .auth_status()
+        .await
+        .unwrap();
     bridge.schedule_today().await.unwrap();
     assert!(
         bridge
@@ -502,7 +517,12 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
         )
         .unwrap(),
     ));
-    bridge.auth_status().await.unwrap();
+    bridge
+        .current_client()
+        .unwrap()
+        .auth_status()
+        .await
+        .unwrap();
     assert!(
         bridge
             .export_raw_diagnostics()
@@ -520,7 +540,11 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     lock.try_lock().unwrap();
     let pending = tokio::spawn({
         let bridge = bridge.clone();
-        async move { bridge.prepare_interactive_login(&login).await }
+        async move {
+            bridge
+                .login_quietly(&login, "fixture-user".into(), "synthetic-password".into())
+                .await
+        }
     });
     // 旧记录清空说明准备已领取资格，文件锁仍阻止清理槽位完成。
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
@@ -554,10 +578,6 @@ async fn pure_getters_and_reads_do_not_block_behind_inflight_read() {
     let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
     let _client = bridge.current_client().unwrap();
 
-    assert!(
-        bridge.has_saved_session().is_ok(),
-        "has_saved_session must not block"
-    );
     assert!(
         bridge.account_scope().now_or_never().is_some(),
         "account_scope must not block"

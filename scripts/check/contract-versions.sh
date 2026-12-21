@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 纯静态校验 CLI、Bridge 和应用服务版本；不调用构建工具或访问网络。
+# 纯静态校验 CLI 和应用服务版本；不调用构建工具或访问网络。
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
@@ -38,27 +38,6 @@ if read_single_version \
   's/.*pub const CLI_JSON_SCHEMA_VERSION: u32 = ([0-9]+);.*/\1/p' \
   'CLI_JSON_SCHEMA_VERSION'; then
   cli_version=$extracted_version
-fi
-
-bridge_version=
-if read_single_version \
-  'crates/ubaa_flutter_bridge/src/api/client.rs' \
-  's/.*pub const BRIDGE_CONTRACT_VERSION: u32 = ([0-9]+);.*/\1/p' \
-  'BRIDGE_CONTRACT_VERSION'; then
-  bridge_version=$extracted_version
-fi
-
-dart_bridge_version=
-if read_single_version \
-  'packages/ubaa_app/lib/src/bridge/contract_version.dart' \
-  's/.*const supportedBridgeContractVersion = ([0-9]+);.*/\1/p' \
-  'supportedBridgeContractVersion'; then
-  dart_bridge_version=$extracted_version
-fi
-
-if [[ -n $bridge_version && -n $dart_bridge_version && $bridge_version != "$dart_bridge_version" ]]; then
-  report_error \
-    "packages/ubaa_app/lib/src/bridge/contract_version.dart 接受 v${dart_bridge_version}，但 Rust Bridge 为 v${bridge_version}"
 fi
 
 schema_path='docs/contracts/cli-json.schema.json'
@@ -164,5 +143,5 @@ if [[ $error_count -ne 0 ]]; then
   exit 1
 fi
 
-printf 'contract version check passed: CLI v%s / Bridge v%s / 应用服务 v%s\n' \
-  "$cli_version" "$bridge_version" "$app_service_version"
+printf 'contract version check passed: CLI v%s / 应用服务 v%s\n' \
+  "$cli_version" "$app_service_version"

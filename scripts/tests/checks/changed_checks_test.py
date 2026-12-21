@@ -324,7 +324,7 @@ class ChangedChecksTest(unittest.TestCase):
                 self.assertFalse(plan['risk'])
 
     def test_facade_boundary_paths_use_l1_plus_without_promoting_read_models(self):
-        for path in ['client/app_service.rs', 'client/observation.rs', 'offline/grade_baseline.rs',
+        for path in ['client/app_service.rs', 'client/operation_control.rs', 'offline/grade_baseline.rs',
                      'offline/refresh.rs', 'write/mod.rs']:
             with self.subTest(path=path):
                 self.assertTrue(self.plan('crates/ubaa_core/src/facade/' + path)['risk'])

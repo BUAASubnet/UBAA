@@ -12,8 +12,6 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClassroomSlideExportProgressHandle>>
 abstract class BridgeClassroomSlideExportProgressHandle
     implements RustOpaqueInterface {
-  void cancel();
-
   static Future<BridgeClassroomSlideExportProgressHandle> default_() => RustLib
       .instance
       .api

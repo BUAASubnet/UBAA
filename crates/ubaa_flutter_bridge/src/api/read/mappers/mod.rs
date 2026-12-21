@@ -9,13 +9,12 @@ use ubaa_core::facade as domain;
 
 use super::{
     BridgeActionEligibility, BridgeBykcChosenCourse, BridgeBykcCourse, BridgeBykcCourseCategory,
-    BridgeBykcCoursePage, BridgeBykcCourseStatus, BridgeBykcCourseSubCategory,
-    BridgeBykcSignConfig, BridgeBykcSignPoint, BridgeBykcStatistic, BridgeBykcStatistics,
-    BridgeBykcUserProfile, BridgeClassroomFloor, BridgeClassroomInfo, BridgeClassroomQuery,
-    BridgeCourseClass, BridgeExam, BridgeExamArrangement, BridgeGrade, BridgeGradeData,
-    BridgeJudgeAssignmentDetail, BridgeJudgeAssignmentSummary, BridgeJudgeProblem,
-    BridgeJudgeSubmissionStatus, BridgeLibBookArea, BridgeLibBookAreaDetail,
-    BridgeLibBookAreaSchedule, BridgeLibBookBooking, BridgeLibBookBookingsPage,
+    BridgeBykcCourseStatus, BridgeBykcCourseSubCategory, BridgeBykcSignConfig, BridgeBykcSignPoint,
+    BridgeBykcStatistic, BridgeBykcStatistics, BridgeBykcUserProfile, BridgeClassroomFloor,
+    BridgeClassroomInfo, BridgeClassroomQuery, BridgeCourseClass, BridgeExam,
+    BridgeExamArrangement, BridgeGrade, BridgeGradeData, BridgeJudgeAssignmentDetail,
+    BridgeJudgeAssignmentSummary, BridgeJudgeProblem, BridgeJudgeSubmissionStatus,
+    BridgeLibBookArea, BridgeLibBookAreaSchedule, BridgeLibBookBooking, BridgeLibBookBookingsPage,
     BridgeLibBookDaySchedule, BridgeLibBookLibrary, BridgeLibBookSeat, BridgeLibBookStorey,
     BridgeLibBookTimeSlot, BridgeSigninClass, BridgeSpocAssignmentDetail,
     BridgeSpocAssignmentSummary, BridgeSpocAssignments, BridgeSpocSubmissionStatus, BridgeTerm,
@@ -24,7 +23,6 @@ use super::{
 };
 
 mod cgyy;
-pub(super) use cgyy::map_cgyy_lock_code;
 pub(crate) use cgyy::{
     map_cgyy_day_info, map_cgyy_order, map_cgyy_orders, map_cgyy_purpose_types, map_cgyy_sites,
     map_hangzhou_orders,
@@ -299,11 +297,6 @@ pub(crate) fn map_judge_summaries(
 ) -> Vec<BridgeJudgeAssignmentSummary> {
     v.into_iter().map(map_judge_summary).collect()
 }
-pub(super) fn map_judge_details(
-    v: Vec<domain::JudgeAssignmentDetail>,
-) -> Vec<BridgeJudgeAssignmentDetail> {
-    v.into_iter().map(map_judge_detail).collect()
-}
 pub(crate) fn map_bykc_status(v: domain::BykcCourseStatus) -> BridgeBykcCourseStatus {
     match v {
         domain::BykcCourseStatus::Expired => BridgeBykcCourseStatus::Expired,
@@ -347,16 +340,6 @@ pub(crate) fn map_bykc_profile(v: domain::BykcUserProfile) -> BridgeBykcUserProf
         real_name: v.real_name,
         student_no: v.student_no,
         college_name: v.college_name,
-    }
-}
-pub(crate) fn map_bykc_course_page(v: domain::BykcCoursePage) -> BridgeBykcCoursePage {
-    BridgeBykcCoursePage {
-        complete: v.complete,
-        content: v.content.into_iter().map(map_bykc_course).collect(),
-        total_elements: v.total_elements,
-        total_pages: v.total_pages,
-        size: v.size,
-        number: v.number,
     }
 }
 
@@ -518,23 +501,6 @@ pub(crate) fn map_libbook_areas(v: Vec<domain::LibBookArea>) -> Vec<BridgeLibBoo
             total_num: a.total_num,
         })
         .collect()
-}
-pub(crate) fn map_libbook_area_detail(v: domain::LibBookAreaDetail) -> BridgeLibBookAreaDetail {
-    BridgeLibBookAreaDetail {
-        id: v.id,
-        name: v.name,
-        available_dates: v.available_dates,
-        time_slots: v
-            .time_slots
-            .into_iter()
-            .map(|s| BridgeLibBookTimeSlot {
-                id: s.id,
-                start: s.start,
-                end: s.end,
-                label: s.label,
-            })
-            .collect(),
-    }
 }
 pub(crate) fn map_libbook_area_schedule(
     v: domain::LibBookAreaSchedule,

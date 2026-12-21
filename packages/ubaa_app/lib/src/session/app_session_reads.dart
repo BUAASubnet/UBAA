@@ -38,16 +38,11 @@ mixin AppSessionReads {
 
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
     StudentKind? degree,
   }) => runService(
     DiagnosticOperation.gradeWatch,
     (client) => trackWrite(
-      client.updateGradeScoreBaseline(
-        latest: latest,
-        legacy: legacy,
-        degree: degree,
-      ),
+      client.updateGradeScoreBaseline(latest: latest, degree: degree),
     ),
   );
 

@@ -55,10 +55,9 @@ async fn client_lifecycle_rejects_relative_paths_and_disposes_idempotently() {
     let path = std::env::temp_dir().join(format!("ubaa-bridge-client-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     let client = BridgeClient::open(path.to_string_lossy().into_owned()).expect("open client");
-    assert_eq!(client.contract_version(), super::BRIDGE_CONTRACT_VERSION);
     client.dispose().await.expect("dispose client");
     client.dispose().await.expect("dispose client twice");
-    let error = client.auth_status().await.expect_err("disposed client");
+    let error = client.user_info().await.expect_err("disposed client");
     assert_eq!(error.code, BridgeErrorCode::ClientDisposed);
     let _ = std::fs::remove_dir_all(path);
 }
@@ -76,13 +75,14 @@ async fn disposed_handle_stays_terminal_while_a_rebuilt_client_can_reopen() {
     old.dispose().await.expect("dispose old client");
 
     let rebuilt = BridgeClient::open(config_dir).expect("reopen after isolate rebuild");
-    assert_eq!(rebuilt.contract_version(), super::BRIDGE_CONTRACT_VERSION);
     assert_eq!(
-        old.has_saved_session()
+        old.account_scope()
+            .await
             .expect_err("old handle stays terminal")
             .code,
         BridgeErrorCode::ClientDisposed
     );
+    assert!(rebuilt.account_scope().await.is_ok());
     rebuilt.dispose().await.expect("dispose rebuilt client");
     let _ = std::fs::remove_dir_all(path);
 }

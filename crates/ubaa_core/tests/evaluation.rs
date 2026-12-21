@@ -20,8 +20,6 @@ mod batch;
 mod evaluation_support;
 #[path = "evaluation/protocol.rs"]
 mod protocol;
-#[path = "evaluation/readback.rs"]
-mod readback;
 #[path = "evaluation/route_atomicity.rs"]
 mod route_atomicity;
 

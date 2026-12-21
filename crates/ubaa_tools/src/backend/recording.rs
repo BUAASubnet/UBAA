@@ -86,10 +86,11 @@ impl CampusClient {
             return Ok(RecordingFacts::Slides(guid, total, rows));
         }
         if matches!(query, RecordingQuery::Overview { .. }) {
-            let (summary, slides) = futures_util::join!(
+            let (summary, slides) = futures_util::future::join(
                 self.client.spoc_classroom_summary(sub_id, &guid),
-                self.client.spoc_classroom_slides(course_id, sub_id, &guid)
-            );
+                self.client.spoc_classroom_slides(course_id, sub_id, &guid),
+            )
+            .await;
             return overview(
                 guid,
                 summary.map(|value| value.data).map_err(Into::into),

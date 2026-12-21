@@ -10,7 +10,6 @@ import 'package:ubaa_platform/ubaa_platform.dart'
 import '../controller/diagnostic_calls.dart';
 
 import '../bridge/bridge_adapter.dart';
-import '../bridge/contract_version.dart';
 import '../bridge/live_bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
 import '../bridge/support/mapping.dart';
@@ -88,16 +87,7 @@ final class LoginContext {
   final BridgeSessionClient Function() _requireActiveClient;
   BridgeSessionClient? candidate;
 
-  Future<BridgeSessionClient> _newCandidate() async {
-    final client = await _openClient();
-    if (!isCurrentBridgeContractVersion(client.contractVersion)) {
-      await client.dispose();
-      throw const InitializationException(
-        InitializationFailure.bridgeIncompatible,
-      );
-    }
-    return client;
-  }
+  Future<BridgeSessionClient> _newCandidate() => _openClient();
 
   Future<void> prepare() async {
     if (candidate != null) return;

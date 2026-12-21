@@ -204,8 +204,6 @@ abstract interface class InteractiveLoginSessionClient {
 
 /// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB `BridgeClient`，测试使用 Fake）。
 abstract interface class BridgeSessionClient {
-  int get contractVersion;
-
   Stream<AppBridgeEvent> subscribeEvents();
 
   void supplyL0bCredential(String requestId, String password);
@@ -270,7 +268,6 @@ abstract interface class BridgeSessionClient {
 
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
     StudentKind? degree,
   });
 

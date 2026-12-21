@@ -145,9 +145,6 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   final _ObservedBridgeAdapter _observer;
 
   @override
-  int get contractVersion => _inner.contractVersion;
-
-  @override
   ClassroomService? get classroom => _inner.classroom;
 
   @override
@@ -420,13 +417,8 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
     StudentKind? degree,
-  }) => _inner.updateGradeScoreBaseline(
-    latest: latest,
-    legacy: legacy,
-    degree: degree,
-  );
+  }) => _inner.updateGradeScoreBaseline(latest: latest, degree: degree);
 
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>

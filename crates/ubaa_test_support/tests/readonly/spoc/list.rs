@@ -264,7 +264,6 @@ async fn successful_primary_login_invalidates_the_cached_spoc_credential() {
     };
 
     client.spoc_assignments().await.unwrap();
-    assert!(client.prepare_login().await.routes[0].error.is_none());
     client
         .login_required_route(
             ConnectionMode::Direct,

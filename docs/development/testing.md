@@ -4,7 +4,7 @@
 
 ## 检查入口
 
-要运行的命令、按需复现范围、原生专项、真实验证和 CI 范围见[开发命令](commands.md)。CLI、Bridge 与应用服务的版本常量、Dart 接受版本及 JSON Schema 由 `just contract-version-check` 同步检查（不解析 Markdown 正文）；合同文档按[开发约定](conventions.md)仅在 [CLI 合同](../contracts/auth-and-user.md)、[Bridge 合同](../contracts/flutter-bridge.md)和[应用服务合同](../contracts/app-service.md)各自声明当前版本。
+要运行的命令、按需复现范围、原生专项、真实验证和 CI 范围见[开发命令](commands.md)。CLI 与应用服务的版本常量及 JSON Schema 由 `just contract-version-check` 同步检查（不解析 Markdown 正文）；合同文档按[开发约定](conventions.md)仅在 [CLI 合同](../contracts/auth-and-user.md)、[Bridge 合同](../contracts/flutter-bridge.md)和[应用服务合同](../contracts/app-service.md)各自声明当前约束。
 
 ## 各层的独立责任
 

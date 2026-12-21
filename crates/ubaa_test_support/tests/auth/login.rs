@@ -336,7 +336,10 @@ async fn existing_sso_cookie_activates_and_validates_user_center_without_passwor
         client
     };
 
-    assert!(client.prepare_login().await.routes[0].error.is_none());
+    client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap();
     assert!(
         observer
             .requests()
