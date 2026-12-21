@@ -297,6 +297,13 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   Future<String> exportRawDiagnostics() => _client.exportRawDiagnostics();
 
   @override
+  bool rawDiagnosticsEnabled() => _client.rawDiagnosticsEnabled();
+
+  @override
+  void setRawDiagnosticsEnabled(bool enabled) =>
+      _client.setRawDiagnosticsEnabled(enabled: enabled);
+
+  @override
   Future<AccountScope> accountScope() async =>
       mapBridgeAccountScope(await _client.accountScope());
 

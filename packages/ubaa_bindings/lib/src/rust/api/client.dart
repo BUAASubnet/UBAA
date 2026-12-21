@@ -601,6 +601,9 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端、路线、会话或签名材料不可用时不返回句柄。
   Future<BridgeSigninScanPreparation> prepareSigninScan();
 
+  /// 查询本客户端是否已开启脱敏 HTTP 诊断采集。
+  bool rawDiagnosticsEnabled();
+
   Future<BridgeCachedAcademicExams?> readAcademicExamsCached({
     required String term,
   });
@@ -759,6 +762,9 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String courseId,
     required bool linked,
   });
+
+  /// 开启或关闭本客户端会话期间的脱敏 HTTP 诊断采集（默认关闭，不落盘）。
+  void setRawDiagnosticsEnabled({required bool enabled});
 
   Future<BridgeRoutedSigninQr> signinQr({
     required String courseId,

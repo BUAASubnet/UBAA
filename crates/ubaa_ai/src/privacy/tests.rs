@@ -98,7 +98,13 @@ async fn guard_distinguishes_local_refusal_from_provider_errors() {
         client.clone(),
     )
     .unwrap();
-    assert_eq!(ask(&page(&ai), "正常提问").await, Err(AiError::Unavailable));
+    assert_eq!(
+        ask(&page(&ai), "正常提问").await,
+        Err(AiError::Provider {
+            issue: crate::ProviderIssue::Unavailable,
+            status: Some(503),
+        })
+    );
     assert_eq!(client.requests().len(), 1);
 }
 

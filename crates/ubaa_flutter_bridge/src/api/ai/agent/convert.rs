@@ -159,6 +159,8 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
         need: None,
         usage: None,
         failure: None,
+        provider_issue: None,
+        http_status: None,
     };
     data.kind = match event {
         AgentEvent::DataChanged(scopes) => {
@@ -211,7 +213,12 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
                         output_tokens: usage.output_tokens,
                     });
                 }
-                Err(error) => data.failure = Some(BridgeAiError::from(error).failure),
+                Err(error) => {
+                    let mapped = BridgeAiError::from(error);
+                    data.failure = Some(mapped.failure);
+                    data.provider_issue = mapped.provider_issue;
+                    data.http_status = mapped.http_status;
+                }
             }
             Kind::Finished
         }

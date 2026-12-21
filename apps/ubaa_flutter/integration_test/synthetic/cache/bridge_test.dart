@@ -100,9 +100,16 @@ void main() {
 }
 
 Future<void> _checkUnauthenticatedClient(BridgeClient client) async {
+  expect(client.rawDiagnosticsEnabled(), isFalse);
   final raw = jsonDecode(await client.exportRawDiagnostics()) as Map;
-  expect(raw['enabled'], true);
+  expect(raw['enabled'], false);
   expect(raw['records'], isEmpty);
+  client.setRawDiagnosticsEnabled(enabled: true);
+  expect(client.rawDiagnosticsEnabled(), isTrue);
+  final enabledRaw = jsonDecode(await client.exportRawDiagnostics()) as Map;
+  expect(enabledRaw['enabled'], true);
+  client.setRawDiagnosticsEnabled(enabled: false);
+  expect(client.rawDiagnosticsEnabled(), isFalse);
   client.onNetworkChanged(online: false);
   client.onNetworkChanged(online: true);
   await expectLater(

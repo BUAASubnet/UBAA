@@ -139,7 +139,8 @@ pub(super) async fn slides(
                         | crate::AiError::Unavailable
                         | crate::AiError::InvalidResponse
                         | crate::AiError::History
-                        | crate::AiError::ContextLimit,
+                        | crate::AiError::ContextLimit
+                        | crate::AiError::Provider { .. },
                     ) => {
                         item["error"] =
                             json!("当前模型无法识别这页图片，请改用逐字稿或切换支持视觉的模型");

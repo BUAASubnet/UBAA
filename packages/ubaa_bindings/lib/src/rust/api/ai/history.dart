@@ -10,6 +10,7 @@ import '../ai.dart';
 import '../shared_account.dart';
 import 'agent/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'probe.dart';
 
 // These functions are ignored because they are not marked as `pub`: `local_time`, `stored_read`, `task`, `time`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`

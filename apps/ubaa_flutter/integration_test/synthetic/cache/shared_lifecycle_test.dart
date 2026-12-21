@@ -101,6 +101,13 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
   Future<String> exportRawDiagnostics() => _delegate.exportRawDiagnostics();
 
   @override
+  bool rawDiagnosticsEnabled() => _delegate.rawDiagnosticsEnabled();
+
+  @override
+  void setRawDiagnosticsEnabled(bool enabled) =>
+      _delegate.setRawDiagnosticsEnabled(enabled);
+
+  @override
   Future<AccountScope> accountScope() => _delegate.accountScope();
 
   @override
@@ -256,6 +263,9 @@ void main() {
     try {
       await session.bootstrap(triggerStartupRevalidation: false);
       final client = adapter.clients.single;
+      final initial = jsonDecode(await client.exportRawDiagnostics()) as Map;
+      expect(initial['enabled'], isFalse);
+      client.setRawDiagnosticsEnabled(true);
       final before = jsonDecode(await client.exportRawDiagnostics()) as Map;
       expect(before['enabled'], isTrue);
 

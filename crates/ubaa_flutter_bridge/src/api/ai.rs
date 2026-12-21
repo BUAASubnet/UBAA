@@ -24,30 +24,58 @@ pub enum BridgeAiFailure {
     ContextLimit,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct BridgeAiError {
     pub failure: BridgeAiFailure,
+    pub provider_issue: Option<probe::BridgeAiProviderIssue>,
+    pub http_status: Option<u16>,
 }
 impl std::fmt::Display for BridgeAiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "助手请求未完成：{:?}", self.failure)
+        write!(f, "助手请求未完成：{:?}", self.failure)?;
+        if let Some(issue) = self.provider_issue {
+            write!(f, " ({issue:?})")?;
+        }
+        if let Some(status) = self.http_status {
+            write!(f, " [HTTP {status}]")?;
+        }
+        Ok(())
     }
 }
 impl std::error::Error for BridgeAiError {}
 impl From<AiError> for BridgeAiError {
     fn from(value: AiError) -> Self {
+        let (failure, provider_issue, http_status) = match value {
+            AiError::SensitiveInput => (BridgeAiFailure::SensitiveInput, None, None),
+            AiError::Configuration => (BridgeAiFailure::Configuration, None, None),
+            AiError::Authentication => (BridgeAiFailure::Authentication, None, None),
+            AiError::RateLimited => (BridgeAiFailure::RateLimited, None, None),
+            AiError::Unavailable => (BridgeAiFailure::Unavailable, None, None),
+            AiError::InvalidResponse => (BridgeAiFailure::InvalidResponse, None, None),
+            AiError::ContextLimit => (BridgeAiFailure::ContextLimit, None, None),
+            AiError::History => (BridgeAiFailure::History, None, None),
+            AiError::Cancelled => (BridgeAiFailure::Cancelled, None, None),
+            AiError::Provider { issue, status } => {
+                let failure = match issue {
+                    ubaa_ai::ProviderIssue::Configuration
+                    | ubaa_ai::ProviderIssue::Endpoint
+                    | ubaa_ai::ProviderIssue::Parameters => BridgeAiFailure::Configuration,
+                    ubaa_ai::ProviderIssue::Authentication => BridgeAiFailure::Authentication,
+                    ubaa_ai::ProviderIssue::RateLimited => BridgeAiFailure::RateLimited,
+                    ubaa_ai::ProviderIssue::Cancelled => BridgeAiFailure::Cancelled,
+                    ubaa_ai::ProviderIssue::SensitiveInput => BridgeAiFailure::SensitiveInput,
+                    ubaa_ai::ProviderIssue::Transport | ubaa_ai::ProviderIssue::Unavailable => {
+                        BridgeAiFailure::Unavailable
+                    }
+                    ubaa_ai::ProviderIssue::InvalidResponse => BridgeAiFailure::InvalidResponse,
+                };
+                (failure, Some(issue.into()), status)
+            }
+        };
         Self {
-            failure: match value {
-                AiError::SensitiveInput => BridgeAiFailure::SensitiveInput,
-                AiError::Configuration => BridgeAiFailure::Configuration,
-                AiError::Authentication => BridgeAiFailure::Authentication,
-                AiError::RateLimited => BridgeAiFailure::RateLimited,
-                AiError::Unavailable => BridgeAiFailure::Unavailable,
-                AiError::InvalidResponse => BridgeAiFailure::InvalidResponse,
-                AiError::ContextLimit => BridgeAiFailure::ContextLimit,
-                AiError::History => BridgeAiFailure::History,
-                AiError::Cancelled => BridgeAiFailure::Cancelled,
-            },
+            failure,
+            provider_issue,
+            http_status,
         }
     }
 }
@@ -109,5 +137,44 @@ mod tests {
             turn.probe().await.unwrap_err().issue,
             probe::BridgeAiProviderIssue::Cancelled
         );
+    }
+
+    #[test]
+    fn bridge_ai_error_preserves_provider_issue_status_and_safe_display() {
+        let endpoint = BridgeAiError::from(AiError::Provider {
+            issue: ubaa_ai::ProviderIssue::Endpoint,
+            status: Some(404),
+        });
+        assert_eq!(endpoint.failure, BridgeAiFailure::Configuration);
+        assert_eq!(
+            endpoint.provider_issue,
+            Some(probe::BridgeAiProviderIssue::Endpoint)
+        );
+        assert_eq!(endpoint.http_status, Some(404));
+        assert_eq!(
+            endpoint.to_string(),
+            "助手请求未完成：Configuration (Endpoint) [HTTP 404]"
+        );
+
+        let transport = BridgeAiError::from(AiError::Provider {
+            issue: ubaa_ai::ProviderIssue::Transport,
+            status: None,
+        });
+        assert_eq!(transport.failure, BridgeAiFailure::Unavailable);
+        assert_eq!(
+            transport.provider_issue,
+            Some(probe::BridgeAiProviderIssue::Transport)
+        );
+        assert_eq!(transport.http_status, None);
+        assert_eq!(
+            transport.to_string(),
+            "助手请求未完成：Unavailable (Transport)"
+        );
+
+        let local = BridgeAiError::from(AiError::SensitiveInput);
+        assert_eq!(local.failure, BridgeAiFailure::SensitiveInput);
+        assert_eq!(local.provider_issue, None);
+        assert_eq!(local.http_status, None);
+        assert_eq!(local.to_string(), "助手请求未完成：SensitiveInput");
     }
 }

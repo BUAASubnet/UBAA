@@ -229,6 +229,8 @@ class BridgeAgentEvent {
   final BridgeAgentNeed? need;
   final BridgeAgentUsage? usage;
   final BridgeAiFailure? failure;
+  final BridgeAiProviderIssue? providerIssue;
+  final int? httpStatus;
 
   const BridgeAgentEvent({
     this.scopes,
@@ -240,6 +242,8 @@ class BridgeAgentEvent {
     this.need,
     this.usage,
     this.failure,
+    this.providerIssue,
+    this.httpStatus,
   });
 
   @override
@@ -252,7 +256,9 @@ class BridgeAgentEvent {
       card.hashCode ^
       need.hashCode ^
       usage.hashCode ^
-      failure.hashCode;
+      failure.hashCode ^
+      providerIssue.hashCode ^
+      httpStatus.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -267,7 +273,9 @@ class BridgeAgentEvent {
           card == other.card &&
           need == other.need &&
           usage == other.usage &&
-          failure == other.failure;
+          failure == other.failure &&
+          providerIssue == other.providerIssue &&
+          httpStatus == other.httpStatus;
 }
 
 enum BridgeAgentEventKind {

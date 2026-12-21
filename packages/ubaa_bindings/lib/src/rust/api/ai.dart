@@ -8,7 +8,7 @@ import 'ai/probe.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'shared_account.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiTurn>>
 abstract class BridgeAiTurn implements RustOpaqueInterface {
@@ -53,18 +53,27 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
 
 class BridgeAiError implements FrbException {
   final BridgeAiFailure failure;
+  final BridgeAiProviderIssue? providerIssue;
+  final int? httpStatus;
 
-  const BridgeAiError({required this.failure});
+  const BridgeAiError({
+    required this.failure,
+    this.providerIssue,
+    this.httpStatus,
+  });
 
   @override
-  int get hashCode => failure.hashCode;
+  int get hashCode =>
+      failure.hashCode ^ providerIssue.hashCode ^ httpStatus.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeAiError &&
           runtimeType == other.runtimeType &&
-          failure == other.failure;
+          failure == other.failure &&
+          providerIssue == other.providerIssue &&
+          httpStatus == other.httpStatus;
 }
 
 enum BridgeAiFailure {

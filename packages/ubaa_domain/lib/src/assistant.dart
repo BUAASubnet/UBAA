@@ -32,10 +32,12 @@ final class AiImageAttachment {
   String toString() => 'AiImageAttachment($mimeType, $width×$height)';
 }
 
-/// 只包含应用提供的提示，不转发模型服务的原始错误。
+/// 只包含应用提供的提示与安全诊断分类，不转发模型服务的原始错误。
 final class AiException implements Exception {
-  const AiException(this.message);
+  const AiException(this.message, {this.providerIssue, this.httpStatus});
   final String message;
+  final String? providerIssue;
+  final int? httpStatus;
   @override
   String toString() => message;
 }

@@ -279,6 +279,11 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   Future<String> exportRawDiagnostics() => inner.exportRawDiagnostics();
   @override
+  bool rawDiagnosticsEnabled() => inner.rawDiagnosticsEnabled();
+  @override
+  void setRawDiagnosticsEnabled(bool enabled) =>
+      inner.setRawDiagnosticsEnabled(enabled);
+  @override
   Future<AccountScope> accountScope() => inner.accountScope();
   @override
   Future<AccountScope> setCampusPreference(CampusPreference preference) =>

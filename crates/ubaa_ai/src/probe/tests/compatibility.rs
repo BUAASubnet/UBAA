@@ -102,7 +102,10 @@ async fn explicit_modes_preserve_compatible_system_shapes_and_never_replay_chat(
         .unwrap();
     assert_eq!(
         crate::tests::dialogue::ask(&crate::tests::dialogue::page(&ai), "继续").await,
-        Err(crate::AiError::Configuration)
+        Err(crate::AiError::Provider {
+            issue: ProviderIssue::Parameters,
+            status: Some(400),
+        })
     );
     let calls = http.requests();
     assert_eq!(calls.len(), 2);

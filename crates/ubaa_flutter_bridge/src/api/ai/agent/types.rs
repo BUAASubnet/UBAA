@@ -98,6 +98,8 @@ pub struct BridgeAgentEvent {
     pub need: Option<BridgeAgentNeed>,
     pub usage: Option<BridgeAgentUsage>,
     pub failure: Option<BridgeAiFailure>,
+    pub provider_issue: Option<super::super::probe::BridgeAiProviderIssue>,
+    pub http_status: Option<u16>,
 }
 pub enum BridgeAgentCardKind {
     Read,

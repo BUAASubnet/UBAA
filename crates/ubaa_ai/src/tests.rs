@@ -23,10 +23,19 @@ async fn service_error_is_classified_without_exposing_body_or_retrying() {
         client.clone(),
     )
     .unwrap();
+    let err = dialogue::ask(&dialogue::page(&ai), "测试问题")
+        .await
+        .unwrap_err();
     assert_eq!(
-        dialogue::ask(&dialogue::page(&ai), "测试问题").await,
-        Err(AiError::Authentication)
+        err,
+        AiError::Provider {
+            issue: ProviderIssue::Authentication,
+            status: Some(401),
+        }
     );
+    assert_eq!(err.provider_issue(), Some(ProviderIssue::Authentication));
+    assert_eq!(err.http_status(), Some(401));
+    assert_eq!(ProviderIssue::from(err), ProviderIssue::Authentication);
     assert_eq!(client.requests().len(), 1);
     assert_eq!(
         client.requests()[0].uri,
@@ -79,6 +88,31 @@ fn rejects_remote_plaintext_and_credentials_in_the_url() {
             Err(AiError::Configuration)
         ));
     }
+}
+
+#[test]
+fn provider_issue_and_status_round_trip_without_leaking_local_blocks() {
+    assert_eq!(
+        AiError::from_provider(ProviderIssue::SensitiveInput, Some(400)),
+        AiError::SensitiveInput
+    );
+    assert_eq!(AiError::SensitiveInput.provider_issue(), None);
+    assert_eq!(AiError::SensitiveInput.http_status(), None);
+    assert_eq!(
+        AiError::from_provider(ProviderIssue::Cancelled, Some(499)),
+        AiError::Cancelled
+    );
+    let endpoint = AiError::from_provider(ProviderIssue::Endpoint, Some(404));
+    assert_eq!(
+        endpoint,
+        AiError::Provider {
+            issue: ProviderIssue::Endpoint,
+            status: Some(404),
+        }
+    );
+    assert_eq!(endpoint.provider_issue(), Some(ProviderIssue::Endpoint));
+    assert_eq!(endpoint.http_status(), Some(404));
+    assert_eq!(ProviderIssue::from(endpoint), ProviderIssue::Endpoint);
 }
 
 pub(crate) mod account;

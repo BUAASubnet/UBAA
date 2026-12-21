@@ -743,6 +743,13 @@ final class AppSession {
     return client.exportRawDiagnostics();
   }
 
+  bool rawDiagnosticsEnabled() =>
+      activeClient?.rawDiagnosticsEnabled() ?? false;
+
+  void setRawDiagnosticsEnabled(bool enabled) {
+    activeClient?.setRawDiagnosticsEnabled(enabled);
+  }
+
   BridgeSessionClient _requireActiveClient() => _requireActiveScope().client;
 
   AuthenticatedSession _requireActiveScope() {

@@ -57,7 +57,7 @@ impl CaptureMode {
     }
 }
 
-const MAX_BYTES: usize = 32 * 1024 * 1024;
+const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_RECORDS: usize = 256;
 
 /// 请求诊断的本机内存缓冲。
@@ -71,6 +71,7 @@ struct Journal {
     awaiting_account_acceptance: bool,
     started_ms: u64,
     generation: u64,
+    capture_epoch: u64,
     binding: Option<Arc<SharedBinding>>,
     account: Option<VerifiedAccount>,
     attempt: u64,
@@ -236,6 +237,7 @@ impl DeferredRecord {
 #[derive(Clone, Copy)]
 struct CaptureId {
     generation: u64,
+    capture_epoch: u64,
     attempt: Option<u64>,
     sequence: u64,
     mode: CaptureMode,
@@ -384,9 +386,32 @@ impl RawDiagnostics {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// 宿主装配时启用采集。不会发送请求或读取已有会话文件。
+    /// 宿主装配或用户开关启用采集。不会发送请求或读取已有会话文件。
     pub fn enable(&self) {
         self.enable_mode(CaptureMode::Sanitized);
+    }
+
+    /// 停用采集并立即释放已缓冲记录，隔离停用前的在途请求并重置采集计数，保留账号归属代次。
+    pub fn disable(&self) {
+        let cleared = {
+            let mut journal = self.lock();
+            journal.mode = None;
+            journal.started_ms = 0;
+            journal.capture_epoch += 1;
+            journal.sequence = 0;
+            journal.completed = 0;
+            journal.bytes = 0;
+            journal.dropped = 0;
+            std::mem::take(&mut journal.records)
+        };
+        drop(cleared);
+    }
+
+    /// 当前客户端是否处于开启采集状态。
+    #[must_use]
+    pub fn is_enabled(&self) -> bool {
+        let journal = self.lock();
+        journal.mode.is_some() && journal.state == SessionState::Open
     }
 
     /// 首次启用时选用维护者本机的原文模式。导出仅用于本机排查。
@@ -639,6 +664,7 @@ impl RawDiagnostics {
                 journal.sequence += 1;
                 Some(CaptureId {
                     generation: scope.generation,
+                    capture_epoch: journal.capture_epoch,
                     attempt: scope.attempt,
                     sequence: journal.sequence,
                     mode,
@@ -678,7 +704,10 @@ impl RawDiagnostics {
 
     fn record_dropped(&self, id: &CaptureId) {
         let mut journal = self.lock();
-        if !journal.accepts(id.generation) {
+        if journal.mode.is_none()
+            || journal.capture_epoch != id.capture_epoch
+            || !journal.accepts(id.generation)
+        {
             return;
         }
         journal.completed += 1;
@@ -688,7 +717,10 @@ impl RawDiagnostics {
     fn push_record(&self, id: &CaptureId, record: Record) {
         let len = record.bytes;
         let mut journal = self.lock();
-        if !journal.accepts(id.generation) {
+        if journal.mode.is_none()
+            || journal.capture_epoch != id.capture_epoch
+            || !journal.accepts(id.generation)
+        {
             return;
         }
         journal.completed += 1;

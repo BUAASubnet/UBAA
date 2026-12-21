@@ -20,6 +20,8 @@ class UiIssueAccess {
     required this.share,
     required this.markReadback,
     this.prepareFull,
+    this.rawCaptureEnabled,
+    this.setRawCaptureEnabled,
   });
   final Future<List<UiRecentIssue>> Function() recent;
   final UiRecentIssue? Function(String) lookup;
@@ -28,6 +30,8 @@ class UiIssueAccess {
   final bool share;
   final void Function(WriteOperation, UiError, UiError?) markReadback;
   final Future<UiReportPreview> Function()? prepareFull;
+  final bool Function()? rawCaptureEnabled;
+  final void Function(bool)? setRawCaptureEnabled;
 }
 
 String _issueTime(DateTime time) => DateFormat('MM-dd HH:mm:ss').format(time);

@@ -619,8 +619,8 @@ async fn 放不下的新暂存不淘汰先前暂存() {
     let diagnostics = RawDiagnostics::default();
     diagnostics.enable();
     let owner = bind(&diagnostics);
-    for index in 0..32 {
-        let length = if index == 31 { 768 } else { 1024 } * 1024;
+    for index in 0..4 {
+        let length = if index == 3 { 768 } else { 1024 } * 1024;
         let id = diagnostics
             .capture_for(owner, async { diagnostics.begin().unwrap() })
             .await;
@@ -642,7 +642,7 @@ async fn 放不下的新暂存不淘汰先前暂存() {
             .iter()
             .any(|record| record.text.contains("sso.buaa.edu.cn/login"))
     );
-    assert_eq!(journal.records.len(), 33);
+    assert_eq!(journal.records.len(), 5);
     assert_eq!(journal.dropped, 1);
 }
 
@@ -899,4 +899,74 @@ async fn capture_defers_html_and_json_projection_until_export() {
     let json_body: Value =
         serde_json::from_str(records[1]["response"]["body"].as_str().unwrap()).unwrap();
     assert_eq!(json_body["code"], "0");
+}
+
+#[tokio::test]
+async fn 开关控制清空缓冲且允许重新启用并维持_4mib_上限() {
+    assert_eq!(MAX_BYTES, 4 * 1024 * 1024);
+
+    let diagnostics = RawDiagnostics::default();
+    assert!(!diagnostics.is_enabled());
+    let owner = bind(&diagnostics);
+    let generation_before = diagnostics.generation();
+
+    diagnostics.enable();
+    assert!(diagnostics.is_enabled());
+
+    let in_flight = diagnostics
+        .capture_for(owner, async { diagnostics.begin().unwrap() })
+        .await;
+    let in_flight_late = diagnostics
+        .capture_for(owner, async { diagnostics.begin().unwrap() })
+        .await;
+    let recorded = diagnostics
+        .capture_for(owner, async { diagnostics.begin().unwrap() })
+        .await;
+    diagnostics.push(&recorded, &json!({"message": "before-disable"}));
+    assert!(diagnostics.lock().bytes > 0);
+    assert_eq!(diagnostics.lock().records.len(), 1);
+
+    diagnostics.disable();
+    assert!(!diagnostics.is_enabled());
+    assert_eq!(diagnostics.generation(), generation_before);
+    {
+        let journal = diagnostics.lock();
+        assert_eq!(journal.bytes, 0);
+        assert_eq!(journal.dropped, 0);
+        assert_eq!(journal.sequence, 0);
+        assert_eq!(journal.completed, 0);
+        assert!(journal.records.is_empty());
+        assert_eq!(journal.started_ms, 0);
+    }
+
+    // 停用前已开始的在途请求完成后不再写入缓冲。
+    diagnostics.push(&in_flight, &json!({"message": "late-inflight"}));
+    let report: Value = serde_json::from_str(&diagnostics.export_json()).unwrap();
+    assert_eq!(report["enabled"], false);
+    assert_eq!(report["max_bytes"], 4 * 1024 * 1024);
+    assert_eq!(report["records"], json!([]));
+    assert_eq!(report["dropped_records"], 0);
+    assert_eq!(report["started_requests"], 0);
+    assert_eq!(report["completed_requests"], 0);
+    assert_eq!(report["unfinished_requests"], 0);
+
+    // 停用后允许重新启用，并沿用同一归属代次继续采集；上一轮未完成请求即使此时才返回也不得混入新报告。
+    diagnostics.enable();
+    assert!(diagnostics.is_enabled());
+    diagnostics.push(
+        &in_flight_late,
+        &json!({"message": "stale-from-prev-epoch"}),
+    );
+    diagnostics.record_dropped(&in_flight_late);
+    let after = diagnostics
+        .capture_for(owner, async { diagnostics.begin().unwrap() })
+        .await;
+    diagnostics.push(&after, &json!({"message": "after-reenable"}));
+    let report: Value = serde_json::from_str(&diagnostics.export_json()).unwrap();
+    assert_eq!(report["enabled"], true);
+    assert_eq!(report["records"], json!([{"message": "after-reenable"}]));
+    assert_eq!(report["dropped_records"], 0);
+    assert_eq!(report["started_requests"], 1);
+    assert_eq!(report["completed_requests"], 1);
+    assert_eq!(report["unfinished_requests"], 0);
 }

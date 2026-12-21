@@ -47,7 +47,10 @@ impl Assistant {
         .preamble(prompt);
         let streaming = self.uses_streaming();
         let model = self.provider.model(&self.model, streaming);
-        let classify = |error| crate::provider::ProviderIssue::from_provider(&error);
+        let classify = |error| {
+            let (issue, status) = crate::provider::ProviderIssue::diagnose_provider(&error);
+            AiError::from_provider(issue, status)
+        };
         let response = if streaming {
             let mut stream = model.stream(request).map_err(classify)?;
             while let Some(event) = stream.next().await {

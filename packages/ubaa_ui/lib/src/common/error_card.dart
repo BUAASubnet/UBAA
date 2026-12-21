@@ -264,6 +264,24 @@ Future<void> uiShowDiagnosticsDialog(
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _showRecent(context, issues),
             ),
+          if (!summaryOnly &&
+              scope?.issues?.rawCaptureEnabled != null &&
+              scope?.issues?.setRawCaptureEnabled != null)
+            StatefulBuilder(
+              builder: (context, setState) {
+                final enabled = scope!.issues!.rawCaptureEnabled!();
+                return SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('记录本次运行请求（脱敏）'),
+                  subtitle: const Text('默认关闭，仅在需要排查网络问题时临时开启'),
+                  value: enabled,
+                  onChanged: (value) {
+                    scope.issues!.setRawCaptureEnabled!(value);
+                    setState(() {});
+                  },
+                );
+              },
+            ),
           const SizedBox(height: 16),
           if (!summaryOnly && scope?.issues?.prepareFull != null)
             const Text('完整诊断可能包含其他问题和本次运行的脱敏请求记录，仅在需要进一步排查时使用。'),

@@ -387,8 +387,18 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   Future<void> reauthenticateIbuaa(String username, String password) async {}
 
+  bool _rawDiagnosticsEnabled = false;
+
   @override
   Future<String> exportRawDiagnostics() async => '{}';
+
+  @override
+  bool rawDiagnosticsEnabled() => _rawDiagnosticsEnabled;
+
+  @override
+  void setRawDiagnosticsEnabled(bool enabled) {
+    _rawDiagnosticsEnabled = enabled;
+  }
 
   @override
   Future<AccountScope> accountScope() async => _scope;

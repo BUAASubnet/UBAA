@@ -50,26 +50,34 @@ impl ProviderIssue {
         }
     }
 
+    /// 将 Rig 调用错误转成可交付给宿主的诊断与安全 HTTP 状态码（100..=599）。
+    #[must_use]
+    pub fn diagnose_provider(error: &ProviderError) -> (Self, Option<u16>) {
+        if privacy::provider_blocked(error) {
+            return (Self::SensitiveInput, None);
+        }
+        let status = error
+            .provider_response_status()
+            .map(|s| s.as_u16())
+            .filter(|s| (100..=599).contains(s));
+        if matches!(error, ProviderError::Http(http) if matches!(http.as_ref(), rig_core::http_client::Error::InvalidContentType(_)))
+        {
+            return (Self::InvalidResponse, status);
+        }
+        (Self::classify(status, error.kind()), status)
+    }
+
     /// 将 Rig 调用错误转成可交付给宿主的诊断。
     #[must_use]
     pub fn from_provider(error: &ProviderError) -> Self {
-        if privacy::provider_blocked(error) {
-            return Self::SensitiveInput;
-        }
-        if matches!(error, ProviderError::Http(http) if matches!(http.as_ref(), rig_core::http_client::Error::InvalidContentType(_)))
-        {
-            return Self::InvalidResponse;
-        }
-        Self::classify(
-            error.provider_response_status().map(|s| s.as_u16()),
-            error.kind(),
-        )
+        Self::diagnose_provider(error).0
     }
 }
 
 impl From<AiError> for ProviderIssue {
     fn from(error: AiError) -> Self {
         match error {
+            AiError::Provider { issue, .. } => issue,
             AiError::ContextLimit | AiError::Configuration => Self::Configuration,
             AiError::Authentication => Self::Authentication,
             AiError::SensitiveInput => Self::SensitiveInput,
@@ -83,16 +91,6 @@ impl From<AiError> for ProviderIssue {
 
 impl From<ProviderIssue> for AiError {
     fn from(issue: ProviderIssue) -> Self {
-        match issue {
-            ProviderIssue::Configuration | ProviderIssue::Endpoint | ProviderIssue::Parameters => {
-                Self::Configuration
-            }
-            ProviderIssue::Authentication => Self::Authentication,
-            ProviderIssue::RateLimited => Self::RateLimited,
-            ProviderIssue::Cancelled => Self::Cancelled,
-            ProviderIssue::SensitiveInput => Self::SensitiveInput,
-            ProviderIssue::Transport | ProviderIssue::Unavailable => Self::Unavailable,
-            ProviderIssue::InvalidResponse => Self::InvalidResponse,
-        }
+        Self::from_provider(issue, None)
     }
 }

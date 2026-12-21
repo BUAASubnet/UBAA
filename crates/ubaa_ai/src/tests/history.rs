@@ -86,7 +86,13 @@ async fn provider_errors_and_answers_without_visible_text_do_not_add_history() {
         client.clone(),
     )
     .unwrap();
-    for error in [AiError::Authentication, AiError::InvalidResponse] {
+    for error in [
+        AiError::Provider {
+            issue: crate::ProviderIssue::Authentication,
+            status: Some(401),
+        },
+        AiError::InvalidResponse,
+    ] {
         assert_eq!(
             saved(&ai, &history, "one", &id, "失败问题").await,
             Err(error)

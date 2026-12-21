@@ -9,20 +9,33 @@ AiPhase assistantFailurePhase(Object error) =>
 AiException assistantFailure(Object error) {
   if (error is AiException) return error;
   if (error is BridgeAiProviderError) {
-    return AiException(probeIssue(error.issue));
+    return AiException(
+      probeIssue(error.issue),
+      providerIssue: error.issue.name,
+    );
   }
-  final failure = error is BridgeAiError ? error.failure : null;
-  return AiException(switch (failure) {
-    BridgeAiFailure.sensitiveInput => '内容可能含凭据，请移除密钥、密码或令牌后再试',
-    BridgeAiFailure.authentication => '模型服务拒绝访问，请检查 API 密钥',
-    BridgeAiFailure.rateLimited => '模型服务已限流或额度不足',
-    BridgeAiFailure.configuration => '请检查服务地址、模型名和接口兼容性',
-    BridgeAiFailure.invalidResponse => '模型未返回可用内容，请检查模型是否支持所需功能',
-    BridgeAiFailure.contextLimit => '本轮必要内容超过模型上下文预算，请缩小查询范围或拆分任务',
-    BridgeAiFailure.history => '本机对话历史不可用，请稍后重试',
-    BridgeAiFailure.cancelled => '本次请求已取消',
-    BridgeAiFailure.unavailable || null => '无法连接模型服务，请检查网络和服务地址',
-  });
+  if (error is BridgeAiError) {
+    final issue = error.providerIssue;
+    final message = issue != null
+        ? probeIssue(issue)
+        : switch (error.failure) {
+            BridgeAiFailure.sensitiveInput => '内容可能含凭据，请移除密钥、密码或令牌后再试',
+            BridgeAiFailure.authentication => '模型服务拒绝访问，请检查 API 密钥',
+            BridgeAiFailure.rateLimited => '模型服务已限流或额度不足',
+            BridgeAiFailure.configuration => '请检查服务地址、模型名和接口兼容性',
+            BridgeAiFailure.invalidResponse => '模型未返回可用内容，请检查模型是否支持所需功能',
+            BridgeAiFailure.contextLimit => '本轮必要内容超过模型上下文预算，请缩小查询范围或拆分任务',
+            BridgeAiFailure.history => '本机对话历史不可用，请稍后重试',
+            BridgeAiFailure.cancelled => '本次请求已取消',
+            BridgeAiFailure.unavailable => '无法连接模型服务，请检查网络和服务地址',
+          };
+    return AiException(
+      message,
+      providerIssue: issue?.name,
+      httpStatus: error.httpStatus,
+    );
+  }
+  return const AiException('无法连接模型服务，请检查网络和服务地址');
 }
 
 /// 只显示固定诊断。提供方响应和底层错误链不交给界面。

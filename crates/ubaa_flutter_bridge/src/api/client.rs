@@ -349,7 +349,6 @@ impl BridgeClient {
 
     pub(crate) fn from_core_at(config_dir: PathBuf, client: ubaa_core::facade::UbaaClient) -> Self {
         let raw_diagnostics = client.raw_diagnostics();
-        raw_diagnostics.enable();
         Self {
             raw_diagnostics,
             close_control: client.close_control(),
@@ -546,6 +545,22 @@ impl BridgeClient {
         tokio::task::spawn_blocking(move || diagnostics.export_json())
             .await
             .unwrap_or_else(|_| r#"{"enabled":false,"records":[]}"#.to_owned())
+    }
+
+    /// 开启或关闭本客户端会话期间的脱敏 HTTP 诊断采集（默认关闭，不落盘）。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn set_raw_diagnostics_enabled(&self, enabled: bool) {
+        if enabled {
+            self.raw_diagnostics.enable();
+        } else {
+            self.raw_diagnostics.disable();
+        }
+    }
+
+    /// 查询本客户端是否已开启脱敏 HTTP 诊断采集。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn raw_diagnostics_enabled(&self) -> bool {
+        self.raw_diagnostics.is_enabled()
     }
 
     /// 宿主结束本机会话时立即停止原始诊断采集，无需取得客户端业务锁。

@@ -607,4 +607,41 @@ void main() {
     await done;
     expect(turn.cancelled, isTrue);
   });
+
+  for (final (issue, status, expectedText) in [
+    (BridgeAiProviderIssue.endpoint, 404, '未找到接口'),
+    (BridgeAiProviderIssue.parameters, 400, '不接受请求参数'),
+  ]) {
+    test('聊天失败事件在应用层保留 providerIssue 与 httpStatus（HTTP $status）', () async {
+      final done = service
+          .chat(
+            '提问',
+            conversationId: '对话',
+            expectedProfile: selected,
+            tools: testChatTools(),
+          )
+          .drain<void>();
+      await turn.started.future;
+      final check = expectLater(
+        done,
+        throwsA(
+          isA<AiException>()
+              .having((error) => error.providerIssue, '分类', issue.name)
+              .having((error) => error.httpStatus, '状态码', status)
+              .having((error) => error.message, '提示', contains(expectedText)),
+        ),
+      );
+      turn.replies.add(
+        BridgeAgentEvent(
+          turnId: BigInt.one,
+          kind: BridgeAgentEventKind.finished,
+          failure: BridgeAiFailure.configuration,
+          providerIssue: issue,
+          httpStatus: status,
+        ),
+      );
+      await turn.replies.close();
+      await check;
+    });
+  }
 }

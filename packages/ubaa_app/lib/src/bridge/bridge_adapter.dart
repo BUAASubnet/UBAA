@@ -239,6 +239,10 @@ abstract interface class BridgeSessionClient {
 
   Future<String> exportRawDiagnostics();
 
+  bool rawDiagnosticsEnabled();
+
+  void setRawDiagnosticsEnabled(bool enabled);
+
   Future<AccountScope> accountScope();
 
   Future<AccountScope> setCampusPreference(CampusPreference preference);

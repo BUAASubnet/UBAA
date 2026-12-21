@@ -319,6 +319,13 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
   Future<String> exportRawDiagnostics() => _delegate.exportRawDiagnostics();
 
   @override
+  bool rawDiagnosticsEnabled() => _delegate.rawDiagnosticsEnabled();
+
+  @override
+  void setRawDiagnosticsEnabled(bool enabled) =>
+      _delegate.setRawDiagnosticsEnabled(enabled);
+
+  @override
   Future<AccountScope> accountScope() => _delegate.accountScope();
 
   @override

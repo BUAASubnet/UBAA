@@ -33,7 +33,8 @@ fn provider_error(error: &ProviderError) -> AiError {
     if error.report().is_context_overflow() {
         return AiError::ContextLimit;
     }
-    crate::provider::ProviderIssue::from_provider(error).into()
+    let (issue, status) = crate::provider::ProviderIssue::diagnose_provider(error);
+    AiError::from_provider(issue, status)
 }
 
 impl AgentTurn {

@@ -258,6 +258,13 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   Future<String> exportRawDiagnostics() => _inner.exportRawDiagnostics();
 
   @override
+  bool rawDiagnosticsEnabled() => _inner.rawDiagnosticsEnabled();
+
+  @override
+  void setRawDiagnosticsEnabled(bool enabled) =>
+      _inner.setRawDiagnosticsEnabled(enabled);
+
+  @override
   Future<AccountScope> accountScope() => _inner.accountScope();
 
   @override

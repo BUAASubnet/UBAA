@@ -480,7 +480,11 @@ final class _AssistantChat {
         );
       case BridgeAgentEventKind.finished:
         if (value.failure case final failure?)
-          throw BridgeAiError(failure: failure);
+          throw BridgeAiError(
+            failure: failure,
+            providerIssue: value.providerIssue,
+            httpStatus: value.httpStatus,
+          );
         usage = value.usage;
         if (usage case final count?)
           tools.onTask(

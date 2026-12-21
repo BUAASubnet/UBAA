@@ -141,6 +141,7 @@ async fn 瞬时核验失败仅在材料未变时保留路线采集() {
             )
             .unwrap(),
         );
+        bridge.set_raw_diagnostics_enabled(true);
         bridge
             .current_client()
             .unwrap()
@@ -217,6 +218,7 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
         )
         .unwrap(),
     );
+    bridge.set_raw_diagnostics_enabled(true);
     bridge
         .current_client()
         .unwrap()
@@ -271,6 +273,7 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
     transport.finish_logout.notify_one();
     logout.await.unwrap();
     empty().await;
+    bridge.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -517,6 +520,7 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
         )
         .unwrap(),
     ));
+    bridge.set_raw_diagnostics_enabled(true);
     bridge
         .current_client()
         .unwrap()
@@ -568,6 +572,73 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     assert_eq!(report["records"], serde_json::json!([]));
     assert_eq!(report["enabled"], false);
     assert_eq!(report["started_requests"], 0);
+}
+
+#[tokio::test]
+async fn 原始诊断默认关闭且开启后关闭会立即清空记录() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_raw_diag_opt_in").unwrap();
+    let store = FileSessionStore::new(&root).unwrap();
+    store
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
+        .unwrap();
+    let bridge = BridgeClient::from_core(
+        UbaaClient::with_routing(
+            Transport::default(),
+            Transport::default(),
+            store,
+            Some(ubaa_core::facade::ConnectionMode::Direct),
+            NoProbe,
+        )
+        .unwrap(),
+    );
+    assert!(!bridge.raw_diagnostics_enabled());
+    let initial: serde_json::Value =
+        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
+    assert_eq!(initial["enabled"], false);
+    assert_eq!(initial["records"], serde_json::json!([]));
+    assert_eq!(initial["max_bytes"], 4 * 1024 * 1024);
+
+    // 默认关闭时发起请求不会写入诊断缓冲。
+    bridge
+        .current_client()
+        .unwrap()
+        .auth_status()
+        .await
+        .unwrap();
+    bridge.schedule_today().await.unwrap();
+    let still_empty: serde_json::Value =
+        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
+    assert_eq!(still_empty["enabled"], false);
+    assert_eq!(still_empty["records"], serde_json::json!([]));
+
+    // 手动开启后记录脱敏请求，关闭后立即清空记录。
+    bridge.set_raw_diagnostics_enabled(true);
+    assert!(bridge.raw_diagnostics_enabled());
+    bridge.schedule_today().await.unwrap();
+    let captured: serde_json::Value =
+        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
+    assert_eq!(captured["enabled"], true);
+    assert!(
+        captured["records"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    );
+
+    bridge.set_raw_diagnostics_enabled(false);
+    assert!(!bridge.raw_diagnostics_enabled());
+    let cleared: serde_json::Value =
+        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
+    assert_eq!(cleared["enabled"], false);
+    assert_eq!(cleared["records"], serde_json::json!([]));
+    bridge.dispose().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
