@@ -3,7 +3,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../common/detail_paging.dart';
 import '../../common/feature_detail.dart';
 import '../../write_callbacks.dart';
-import '../../common/read_navigator.dart' show FeatureReadPage;
+import '../../common/feature_feed_controller.dart' show FeatureReadPage;
 import 'detail_list.dart';
 import 'reservation_flow.dart'
     show LibbookReservationFlow, LibbookReservationFlowState;

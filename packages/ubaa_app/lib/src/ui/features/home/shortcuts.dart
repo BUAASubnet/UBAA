@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../app/navigation/shell_utility.dart' show ShellUtility;
 import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../health_cloud/view.dart' show healthCloudTitle;
@@ -69,7 +70,7 @@ List<String> defaultHomeShortcutIds(AccountScope scope) =>
 List<HomeShortcutItem> buildHomeShortcutOptions({
   required AccountScope scope,
   required ValueChanged<FeatureId> onFeatureTap,
-  required ValueChanged<String> onOpenUtility,
+  required ValueChanged<ShellUtility> onOpenUtility,
   bool hasCloudPrint = false,
   bool hasFinance = false,
   bool hasHealthCloud = false,
@@ -88,14 +89,14 @@ List<HomeShortcutItem> buildHomeShortcutOptions({
     title: 'iHome',
     shortTitle: 'iHome',
     icon: Icons.forum_outlined,
-    onTap: () => onOpenUtility('iHome'),
+    onTap: () => onOpenUtility(ShellUtility.ihome),
   ),
   HomeShortcutItem(
     id: 'bhpan',
     title: '云盘',
     shortTitle: '云盘',
     icon: Icons.cloud_outlined,
-    onTap: () => onOpenUtility('云盘'),
+    onTap: () => onOpenUtility(ShellUtility.bhpan),
   ),
   if (hasCloudPrint)
     HomeShortcutItem(
@@ -103,7 +104,7 @@ List<HomeShortcutItem> buildHomeShortcutOptions({
       title: '图书馆云打印',
       shortTitle: '云打印',
       icon: Icons.print_outlined,
-      onTap: () => onOpenUtility('图书馆云打印'),
+      onTap: () => onOpenUtility(ShellUtility.cloudPrint),
     ),
   if (hasFinance)
     HomeShortcutItem(
@@ -111,7 +112,7 @@ List<HomeShortcutItem> buildHomeShortcutOptions({
       title: '财务查询',
       shortTitle: '财务',
       icon: Icons.account_balance_wallet_outlined,
-      onTap: () => onOpenUtility('财务查询'),
+      onTap: () => onOpenUtility(ShellUtility.finance),
     ),
   if (hasHealthCloud && scope.academic != StudentKind.graduate)
     HomeShortcutItem(
@@ -119,7 +120,7 @@ List<HomeShortcutItem> buildHomeShortcutOptions({
       title: healthCloudTitle,
       shortTitle: healthCloudTitle,
       icon: Icons.monitor_heart_outlined,
-      onTap: () => onOpenUtility(healthCloudTitle),
+      onTap: () => onOpenUtility(ShellUtility.healthCloud),
     ),
 ];
 

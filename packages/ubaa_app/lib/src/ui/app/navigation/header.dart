@@ -36,6 +36,7 @@ class UiShellHeaderSpec {
     required FeatureId? feature,
     required String rootTitle,
     required Future<void> Function()? refreshAction,
+    bool backTooltip = true,
   }) => uiShellHeader(
     context,
     spec: this,
@@ -44,6 +45,7 @@ class UiShellHeaderSpec {
     feature: feature,
     rootTitle: rootTitle,
     syncStatus: syncStatusBuilder(feature, touchRefresh ? null : refreshAction),
+    backTooltip: backTooltip,
   );
 }
 
@@ -55,6 +57,7 @@ AppBar uiShellHeader(
   required FeatureId? feature,
   required String rootTitle,
   required Widget syncStatus,
+  bool backTooltip = true,
 }) {
   final visiblePage = spec.visiblePage;
   final slots = spec.slots;
@@ -85,7 +88,7 @@ AppBar uiShellHeader(
     ),
     leading: !atRoot
         ? IconButton(
-            tooltip: '返回',
+            tooltip: backTooltip ? '返回' : null,
             onPressed: goBack,
             icon: const Icon(Icons.arrow_back),
           )

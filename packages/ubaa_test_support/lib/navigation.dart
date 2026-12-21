@@ -3,35 +3,69 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
 
-/// 回归用例沿实际分类入口进入领域，查询和写入断言继续由原用例负责。
-/// 确保目标可见后点击，并等待一次稳定帧。
-Future<void> tapVisible(WidgetTester tester, Finder finder) async {
-  await tester.ensureVisible(finder);
-  await tester.pumpAndSettle();
-  await tester.tap(finder);
-  await tester.pumpAndSettle();
+Future<void> _pumpStep(
+  WidgetTester tester, {
+  required bool settle,
+  int frames = 6,
+}) async {
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    for (var frame = 0; frame < frames; frame++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
 }
 
-Future<void> openFeature(WidgetTester tester, FeatureId feature) async {
-  final destination = UiDestination.forFeature(feature);
-  final nav = find.byType(NavigationBar);
-  if (nav.evaluate().isNotEmpty) {
-    await tester.tap(find.byType(NavigationDestination).at(destination.index));
-  } else {
-    final rail = find.byType(NavigationRail);
-    final selected = find.descendant(
-      of: rail,
-      matching: find.byIcon(destination.selectedIcon),
-    );
-    final target = rail.evaluate().isEmpty
-        ? find.widgetWithText(ListTile, destination.label)
-        : selected.evaluate().isNotEmpty
-        ? selected
-        : find.descendant(of: rail, matching: find.byIcon(destination.icon));
-    await tester.ensureVisible(target.first);
-    await tester.tap(target.first);
+/// 确保目标可见后点击，并等待一次稳定帧。
+Future<void> tapVisible(
+  WidgetTester tester,
+  Finder finder, {
+  bool settle = true,
+}) async {
+  await tester.ensureVisible(finder);
+  await _pumpStep(tester, settle: settle);
+  await tester.tap(finder);
+  await _pumpStep(tester, settle: settle);
+}
+
+Future<void> _returnToRootIfMobile(
+  WidgetTester tester, {
+  bool settle = true,
+}) async {
+  while (find.byType(NavigationBar).evaluate().isEmpty &&
+      find.byType(NavigationRail).evaluate().isEmpty &&
+      find.widgetWithText(ListTile, '首页').evaluate().isEmpty) {
+    final back = find.byTooltip('返回').hitTestable();
+    if (back.evaluate().isEmpty) break;
+    await tester.tap(back.first);
+    await _pumpStep(tester, settle: settle);
   }
-  await tester.pumpAndSettle();
+}
+
+Finder uiDestinationFinder(WidgetTester tester, UiDestination destination) {
+  if (find.byType(NavigationBar).evaluate().isNotEmpty) {
+    return find.byType(NavigationDestination).at(destination.index);
+  }
+  final rail = find.byType(NavigationRail);
+  return rail.evaluate().isEmpty
+      ? find.widgetWithText(ListTile, destination.label).first
+      : find
+            .descendant(of: rail, matching: find.byTooltip(destination.label))
+            .first;
+}
+
+Future<void> openFeature(
+  WidgetTester tester,
+  FeatureId feature, {
+  bool settle = true,
+}) async {
+  await _returnToRootIfMobile(tester, settle: settle);
+  final destination = UiDestination.forFeature(feature);
+  final destFinder = uiDestinationFinder(tester, destination);
+  await tester.ensureVisible(destFinder);
+  await tester.tap(destFinder);
+  await _pumpStep(tester, settle: settle);
   final landingPage = find.byKey(const PageStorageKey('course-hub-landing'));
   Finder card = find.widgetWithText(Card, feature.title);
   if (destination == UiDestination.study && landingPage.evaluate().isNotEmpty) {
@@ -46,7 +80,7 @@ Future<void> openFeature(WidgetTester tester, FeatureId feature) async {
               .first,
         );
       }
-      await tapVisible(tester, sources);
+      await tapVisible(tester, sources, settle: settle);
       card = find.byKey(ValueKey('course-hub-source-${feature.name}'));
     } else if ({
       FeatureId.schedule,
@@ -57,19 +91,18 @@ Future<void> openFeature(WidgetTester tester, FeatureId feature) async {
     }
   }
   if (card.evaluate().isEmpty) {
-    await tester.scrollUntilVisible(
-      card,
-      200,
-      scrollable: find.descendant(
-        of: find.byType(CustomScrollView),
-        matching: find.byType(Scrollable),
-      ),
+    final scrollable = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
     );
+    await tester.drag(scrollable, const Offset(0, 2400));
+    await _pumpStep(tester, settle: settle);
+    await tester.scrollUntilVisible(card, 200, scrollable: scrollable);
   }
   await tester.ensureVisible(card);
-  await tester.pumpAndSettle();
+  await _pumpStep(tester, settle: settle);
   await tester.tap(card);
-  await tester.pumpAndSettle();
+  await _pumpStep(tester, settle: settle, frames: 20);
   final landing = find.byKey(ValueKey(('feature-landing', feature)));
   if (landing.evaluate().isNotEmpty) {
     final title = switch (feature) {
@@ -81,11 +114,10 @@ Future<void> openFeature(WidgetTester tester, FeatureId feature) async {
     await tester.tap(
       find.descendant(of: landing, matching: find.widgetWithText(Card, title)),
     );
-    await tester.pumpAndSettle();
+    await _pumpStep(tester, settle: settle);
   }
 }
 
-/// 只沿用户可操作入口打开面板；入口缺失必须使调用测试失败。
 /// 列表顶部常驻的搜索框；搜索不再藏在面板中。
 final searchField = find.byKey(const ValueKey<String>('feature-search-field'));
 
@@ -112,6 +144,7 @@ Future<void> closeQueryPanel(WidgetTester tester) async {
 }
 
 Future<void> openUtility(WidgetTester tester, String title) async {
+  await _returnToRootIfMobile(tester);
   final mobile = find.byType(NavigationBar).evaluate().isNotEmpty;
   if (mobile || title == '我的资料' || title == '我的') {
     final target = mobile
@@ -121,16 +154,18 @@ Future<void> openUtility(WidgetTester tester, String title) async {
     await tester.pumpAndSettle();
     if (title == '我的') return;
   }
-  final target = title == '我的资料'
+  final scrollTarget = title == '我的资料'
       ? find.byKey(const ValueKey('me-profile'))
       : find.byTooltip(title).evaluate().isNotEmpty
       ? find.byTooltip(title)
-      : find.text(title).last;
+      : find.text(title);
+  // 懒加载列表里目标可能尚未构建；`.last` 在空结果上会直接抛错，滚动时先用原查找。
   await tester.scrollUntilVisible(
-    target,
+    scrollTarget,
     250,
     scrollable: find.byType(Scrollable).last,
   );
+  final target = scrollTarget.last;
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
   await tester.tap(target);

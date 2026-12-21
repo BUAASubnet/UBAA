@@ -24,13 +24,17 @@ android_spec.loader.exec_module(android_runner)
 
 
 class CatalogTest(unittest.TestCase):
-    def test_默认桌面回归执行中断后的安全材料对账(self):
+    def test_五平台默认回归覆盖插件和合成客户端生命周期(self):
         entries = catalog.validate(json.loads(catalog.MANIFEST.read_text())["tests"])
-        for platform in ("macos", "linux", "windows"):
+        for platform in ("macos", "linux", "windows", "ios", "android"):
             with self.subTest(platform=platform):
                 selected = catalog.select(entries, "ci", platform)
-                self.assertIn("synthetic/cache/material_reconciliation_test.dart",
-                              [entry["path"] for entry in selected])
+                self.assertCountEqual([entry["path"] for entry in selected], [
+                    "synthetic/app/smoke_test.dart",
+                    "platform/plugins_test.dart",
+                    "synthetic/cache/bridge_test.dart",
+                    "synthetic/cache/shared_lifecycle_test.dart",
+                ])
 
     def test_实际集成入口共用Bash及平台SDK执行文件(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -392,11 +396,9 @@ class MaterialDeviceRoutingTest(unittest.TestCase):
         commands = self.invoke([self.device("macos", "darwin")], device=None)
         self.assertEqual(commands[-1][-2:], ["-d", "macos"])
 
-    def test_其他材料入口同样在安装前核对实际平台(self):
-        for entry, platform in (("platform/credentials/plugin_test.dart", "macos"),
-                                ("platform/credentials/linux_test.dart", "linux")):
-            with self.subTest(entry=entry):
-                self.invoke([self.device()], platform=platform, reject=True, entry=entry)
+    def test_Linux材料入口在安装前核对实际平台(self):
+        self.invoke([self.device()], platform="linux", reject=True,
+                    entry="platform/credentials/linux_test.dart")
 
 
 class AndroidMaterialsTest(unittest.TestCase):

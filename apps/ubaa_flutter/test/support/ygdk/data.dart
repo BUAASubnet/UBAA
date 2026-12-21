@@ -1,11 +1,26 @@
-part of 'backend.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-FeatureResult sportsData(
-  FeatureQuery query,
-  String state, {
-  int version = 1,
-  bool includeRecords = true,
-}) {
+import '../feature_adapter.dart';
+
+FakeBridgeAdapter createSportsAdapter({
+  String state = 'normal',
+  List<FeatureQuery>? queries,
+}) => featureAdapter(
+  read: (feature, query) {
+    if (feature != FeatureId.ygdk) {
+      return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+    }
+    final records = query.view == FeatureQueryView.ygdkRecords;
+    if (records) queries?.add(query);
+    return _sportsData(query, state);
+  },
+  configure: (client) {
+    client.onYgdkSubmit = (_) async => throw StateError('只读测试不允许提交阳光打卡');
+  },
+);
+
+FeatureResult _sportsData(FeatureQuery query, String state) {
   final page = query.page <= 0 ? 1 : query.page;
   final size = query.size.clamp(1, 100);
   final total = state == 'empty'
@@ -16,23 +31,23 @@ FeatureResult sportsData(
   final long = state == 'long'
       ? List.filled(3, '与校园运动生活及合成体育项目的较长名称').join(' ')
       : '';
-  final all = [
-    for (var i = 1; i <= total; i++)
-      YgdkRecordPresentation(
-        recordId: i,
-        itemId: 7,
-        itemName: '合成运动记录 $i${version == 1 ? '' : ' 更新$version'}$long',
-        startTime: '2026-09-09 08:00',
-        endTime: '2026-09-09 09:00',
-        place: '合成操场$long',
-        imageCount: i == 1 ? 2 : 0,
-        isOpen: i == 2,
-        state: i == 3 ? 999 : null,
-        createdAtLabel: '合成提交时间',
-      ),
-  ];
-  final rows = all.skip((page - 1) * size).take(size).toList();
   if (query.view == FeatureQueryView.ygdkRecords) {
+    final all = [
+      for (var i = 1; i <= total; i++)
+        YgdkRecordPresentation(
+          recordId: i,
+          itemId: 7,
+          itemName: '合成运动记录 $i$long',
+          startTime: '2026-09-09 08:00',
+          endTime: '2026-09-09 09:00',
+          place: '合成操场$long',
+          imageCount: i == 1 ? 2 : 0,
+          isOpen: i == 2,
+          state: i == 3 ? 999 : null,
+          createdAtLabel: '合成提交时间',
+        ),
+    ];
+    final rows = all.skip((page - 1) * size).take(size).toList();
     final pagination = FeaturePagination(
       page: page,
       size: size,
@@ -70,18 +85,7 @@ FeatureResult sportsData(
       classifyName: '合成体育',
       defaultItemId: 7,
       defaultItemName: '合成跑步',
-      records: includeRecords
-          ? YgdkHomeRecords(
-              page: page,
-              size: size,
-              total: state == 'partial-error' ? null : total,
-              hasMore: state == 'partial-error' ? null : page * size < total,
-              errorCode: state == 'partial-error'
-                  ? UbaaErrorCode.networkError
-                  : null,
-              content: state == 'partial-error' ? const [] : rows,
-            )
-          : null,
+      records: null,
     ),
     details: [
       for (var i = 0; i < 3; i++)

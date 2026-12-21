@@ -6,11 +6,11 @@ import '../agenda/format.dart' show AgendaAccess;
 import '../coursework/spoc_classroom_access.dart' show SpocClassroomAccess;
 import '../../app/account/account_scope.dart';
 import '../../app/app_service/settings.dart' show AppServiceControls;
+import '../../app/navigation/shell_utility.dart' show ShellUtility;
 import '../../common/error_card.dart' show uiShowDiagnosticsDialog;
 import '../../shared/feature_catalog.dart';
 import '../course_hub/navigation.dart' show CourseHubPage;
 import '../../theme.dart';
-import '../health_cloud/view.dart' show healthCloudTitle;
 
 typedef AssistantLink = ({String label, IconData icon, VoidCallback open});
 
@@ -95,7 +95,7 @@ final class AssistantShell {
       reminder?.value() != null;
   final ValueChanged<int>? tab;
   final ValueChanged<FeatureId>? feature;
-  final ValueChanged<String>? utility;
+  final ValueChanged<ShellUtility>? utility;
   final Future<void> Function()? resetRoute, resetRecent, resetBoya;
 
   Map<String, AssistantLink> get links {
@@ -117,7 +117,7 @@ final class AssistantShell {
         'privacy',
         '数据与隐私',
         Icons.privacy_tip_outlined,
-        () => utility!('数据与隐私'),
+        () => utility!(ShellUtility.dataPrivacy),
       );
     }
     if (tab != null) {
@@ -145,17 +145,17 @@ final class AssistantShell {
     }
     if (utility != null) {
       final pages = {
-        'settings': '设置',
-        'profile': '我的资料',
-        'about': '关于',
-        if (hasBhpan) 'drive': '云盘',
-        if (hasCloudPrint) 'printing': '图书馆云打印',
-        if (hasFinance) 'finance': '财务查询',
-        if (hasHealthCloud) 'health': healthCloudTitle,
-        if (available?.loans == true) 'loans': '当前借阅',
+        'settings': ShellUtility.settings,
+        'profile': ShellUtility.profile,
+        'about': ShellUtility.about,
+        if (hasBhpan) 'drive': ShellUtility.bhpan,
+        if (hasCloudPrint) 'printing': ShellUtility.cloudPrint,
+        if (hasFinance) 'finance': ShellUtility.finance,
+        if (hasHealthCloud) 'health': ShellUtility.healthCloud,
+        if (available?.loans == true) 'loans': ShellUtility.libraryLoans,
       };
-      for (final MapEntry(key: key, value: label) in pages.entries) {
-        link(key, label, Icons.open_in_new, () => utility!(label));
+      for (final MapEntry(key: key, value: target) in pages.entries) {
+        link(key, target.title, Icons.open_in_new, () => utility!(target));
       }
     }
     if (feature != null) {

@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_test_support/navigation.dart';
 
-import '../../../test/support/navigation/native.dart';
 import '../../../test/support/inspection/backend.dart' show createInspectionApp;
 
 void main() {
@@ -185,7 +185,7 @@ void main() {
     for (final brightness in [Brightness.dark, Brightness.light]) {
       if (useUserTheme) {
         // 使用真实个人页控件切换当前宿主的内存主题，不覆盖平台亮度。
-        await uiOpenUtility(tester, '设置');
+        await openUtility(tester, '设置');
         final themeMenu = find.byType(DropdownButton<ThemeMode>);
         await tester.ensureVisible(themeMenu);
         await tester.tap(themeMenu);

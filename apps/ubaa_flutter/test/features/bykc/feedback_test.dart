@@ -1,18 +1,35 @@
-import 'package:ubaa_test_support/privacy.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ubaa_app.dart' show BackendException;
 import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as startup;
 
-import '../../support/bykc/feedback_backend.dart';
+import '../../support/bykc/data.dart';
+
+final class _Refresh {
+  _Refresh({this.state = 'normal'});
+  final String state;
+  final trace = BoyaTrace();
+  final refreshedPages = <int>[];
+  final refresh = Completer<void>();
+  bool failRefresh = false;
+  Future<void> wait(int page) async {
+    refreshedPages.add(page);
+    await refresh.future;
+    if (failRefresh) throw const BackendException(UbaaErrorCode.networkError);
+  }
+}
 
 void main() {
   testWidgets('第二页选课后更新已加载页并保留原卡片位置', (tester) async {
-    final backend = BoyaFeedbackBackend(state: 'many');
+    final backend = _Refresh(state: 'many');
     await _open(tester, backend);
     final list = find.byType(ListView).last;
     final scrollFinder = find
@@ -50,11 +67,11 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(backend.commitCalls, 1);
+    expect(backend.trace.commitCalls, 1);
   });
   for (final failRefresh in [false, true]) {
     testWidgets('选课回读和刷新${failRefresh ? '失败' : '成功'}期间保留列表与位置', (tester) async {
-      final backend = BoyaFeedbackBackend()..failRefresh = failRefresh;
+      final backend = _Refresh()..failRefresh = failRefresh;
       await _open(tester, backend);
       final card = find.widgetWithText(Card, '合成课程 1');
       final button = find.descendant(
@@ -72,8 +89,8 @@ void main() {
       await tester.tap(button);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(backend.commitCalls, 1);
-      expect(backend.refreshes, 1);
+      expect(backend.trace.commitCalls, 1);
+      expect(backend.refreshedPages.length, 1);
       expect(card, findsOneWidget);
       expect(scroll.mounted, isTrue);
       expect(scroll.position.pixels, closeTo(offset, 1));
@@ -83,7 +100,7 @@ void main() {
       expect(card, findsOneWidget);
       expect(scroll.mounted, isTrue);
       expect(scroll.position.pixels, closeTo(offset, 1));
-      expect(backend.commitCalls, 1);
+      expect(backend.trace.commitCalls, 1);
       if (failRefresh) {
         expect(find.byType(MaterialBanner), findsOneWidget);
         expect(
@@ -109,13 +126,13 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(backend.commitCalls, 1);
+      expect(backend.trace.commitCalls, 1);
       expect(tester.takeException(), isNull);
     });
   }
 }
 
-Future<void> _open(WidgetTester tester, BoyaFeedbackBackend backend) async {
+Future<void> _open(WidgetTester tester, _Refresh backend) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(402, 874);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -127,7 +144,11 @@ Future<void> _open(WidgetTester tester, BoyaFeedbackBackend backend) async {
   await tester.pumpWidget(
     UbaaFlutterApp(
       preferenceValues: acceptedPrivacyPreferences(),
-      backend: backend,
+      backend: createBoyaAdapter(
+        state: backend.state,
+        trace: backend.trace,
+        beforeRefresh: backend.wait,
+      ),
       credentialVault: MemoryCredentialVault(),
       localAccountStore: accounts,
       initialDestination: UiDestination.study,

@@ -3,7 +3,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../common/detail_fields.dart' show FeatureDetailCard;
 import '../../common/detail_paging.dart';
 import '../../common/feature_detail.dart';
-import '../../common/read_navigator.dart' show FeatureReadPage;
+import '../../common/feature_feed_controller.dart' show FeatureReadPage;
 import '../../common/filters/feature_filters.dart';
 import '../../shared/infinite_scroll.dart';
 import '../../shared/refresh.dart' show RefreshViewport;

@@ -16,6 +16,7 @@ void main() {
     expect(harness.queries, hasLength(1));
     await tester.tap(find.byTooltip('返回'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('秋季学期'), findsNothing);
     expect(harness.queries, hasLength(1));
     await tester.tap(find.byTooltip('刷新当前查询'));
@@ -66,7 +67,7 @@ void main() {
     harness.pending = Completer<void>();
     await tester.tap(find.text('查看周次'));
     await tester.pump();
-    await tester.tap(find.byTooltip('返回'));
+    await tester.binding.handlePopRoute();
     await tester.pump();
     harness.pending!.complete();
     await tester.pumpAndSettle();

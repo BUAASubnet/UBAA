@@ -1,21 +1,98 @@
 part of 'shell.dart';
 
 extension _ShellCourseHub on _UbaaMainShellState {
-  /// 课程主页的标题用课程名；找不到课程时退回页面名。
-  String? get _hubTitle =>
-      _hubPage?.pageTitle(_host.courseHub?.value, _courseKey);
+  bool get _hubVisible =>
+      !_wideAbout &&
+      _selectedIndex == UiDestination.study.index &&
+      _atActiveRoot;
 
   void _openHub(CourseHubPage page, [String? key]) {
     if (_writeBusy || _host.courseHub == null) return;
     final snapshot = _host.courseHub!.value;
     if (key != null && !snapshot.courses.any((item) => item.key == key)) return;
+    final term = snapshot.termCode;
     _selectTab(UiDestination.study.index);
-    _changeNavigation(() {
-      _hubPage = page;
-      _courseKey = key;
-      _courseTerm = snapshot.termCode;
+    _runOnTabNavigator(UiDestination.study, (navigator) {
+      unawaited(
+        navigator.push(
+          shellRoute<void>(
+            context: navigator.context,
+            settings: RouteSettings(
+              name: 'course-hub:${page.name}:${key ?? ''}',
+              arguments: CourseHubRouteInfo(page, key),
+            ),
+            builder: (routeContext) => _buildCourseHubRoute(
+              routeContext,
+              page: page,
+              courseKey: key,
+              term: term,
+            ),
+          ),
+        ),
+      );
     });
   }
+
+  Widget _buildCourseHubRoute(
+    BuildContext context, {
+    required CourseHubPage page,
+    required String? courseKey,
+    required String? term,
+  }) => ValueListenableBuilder<CourseHubSnapshot>(
+    valueListenable: _host.courseHub!,
+    builder: (context, snapshot, _) {
+      final wide = MediaQuery.sizeOf(context).width >= 600;
+      final touchRefresh = uiIsTouchPlatform(context);
+      final title = page.pageTitle(snapshot, courseKey);
+      return Builder(
+        builder: (context) {
+          _ShellEnvScope.depend(context);
+          return PopScope<void>(
+            canPop: !_writeBusy,
+            child: Material(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              child: uiShellPane(
+                maxWidth: UbaaTheme.pageMaxWidth,
+                wide: wide,
+                header:
+                    _buildHeaderSpec(
+                      touchRefresh: touchRefresh,
+                      goBack: () {
+                        if (!_writeBusy) Navigator.of(context).maybePop();
+                      },
+                    ).build(
+                      context,
+                      wide: wide,
+                      atRoot: false,
+                      feature: null,
+                      rootTitle: title,
+                      refreshAction: _courseHubRefreshAction,
+                    ),
+                body: page.build(
+                  snapshot,
+                  courseKey: courseKey,
+                  term: term,
+                  callbacks: CourseHubCallbacks(
+                    onOpenAssignment: _openHomeNavigation,
+                    onOpenFeature: _openFeatureList,
+                    onRefresh: _courseHubRefreshAction,
+                    onSetJudgeLink: _host.setCourseHubJudgeLink,
+                    classroomAccess: _host.classroomAccess,
+                    filesAccess: _host.spocFiles,
+                    onFetchSigninQr: _host.signin.fetchQr,
+                    onSaveSigninQr: _host.signin.saveQr,
+                    onCheckSigninStatus: _host.signin.checkStatus,
+                    agendaAccess: _host.agenda,
+                    courseHub: _host.courseHub,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
 
   Future<void> Function()? get _courseHubRefreshAction {
     final refresh = _host.refreshCourseHub;
@@ -48,28 +125,6 @@ extension _ShellCourseHub on _UbaaMainShellState {
       onSources: () => _openHub(CourseHubPage.sources),
     );
   }
-
-  Widget _buildHubPage() => ValueListenableBuilder(
-    valueListenable: _host.courseHub!,
-    builder: (_, snapshot, _) => _hubPage!.build(
-      snapshot,
-      courseKey: _courseKey,
-      term: _courseTerm,
-      callbacks: CourseHubCallbacks(
-        onOpenAssignment: _openHomeNavigation,
-        onOpenFeature: _openFeatureList,
-        onRefresh: _courseHubRefreshAction,
-        onSetJudgeLink: _host.setCourseHubJudgeLink,
-        classroomAccess: _host.classroomAccess,
-        filesAccess: _host.spocFiles,
-        onFetchSigninQr: _host.signin.fetchQr,
-        onSaveSigninQr: _host.signin.saveQr,
-        onCheckSigninStatus: _host.signin.checkStatus,
-        agendaAccess: _host.agenda,
-        courseHub: _host.courseHub,
-      ),
-    ),
-  );
 
   void _openCourseEntry(String key) {
     if (mounted) _openHub(CourseHubPage.course, key);

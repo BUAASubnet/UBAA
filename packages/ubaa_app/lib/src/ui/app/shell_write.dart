@@ -43,7 +43,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
         isCurrent: () =>
             mounted &&
             identical(service, _host.bhpanService) &&
-            _utilityPage == '云盘',
+            _activeUtility == ShellUtility.bhpan,
       );
     } finally {
       if (mounted) _setDirectWriteActive(null);
@@ -59,89 +59,24 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
 
   bool get _writeBusy => _directWriteActive != null || _bykcWriteActive != null;
 
-  Future<void> _startBykcWrite(WriteOperation operation, int courseId) async {
-    final action = _host.bykcCourseAction;
-    if (_writeBusy ||
-        !_hasWriteCommands ||
-        action == null ||
-        courseId <= 0 ||
-        !const {
-          WriteOperation.bykcSelectCourse,
-          WriteOperation.bykcDeselectCourse,
-        }.contains(operation)) {
-      return;
-    }
-    if (operation == WriteOperation.bykcDeselectCourse &&
-        !await uiConfirmIrreversible(
-          context,
-          title: '退选这门课程？',
-          message: '退选后名额可能被他人选走，无法保证再次选上。',
-          action: '确认退选',
-          danger: true,
-        )) {
-      return;
-    }
-    if (!mounted || _writeBusy) return;
-    final page = _readPageKeys[FeatureId.bykc]?.currentState;
-    var attempted = false;
-    ActionResult? result;
-    String? failure;
-    Object? failureDetails;
-    _setBykcWriteActive((operation, courseId));
-    page?.beginBykcCourseWrite();
-    try {
-      attempted = true;
-      result = await action(operation, courseId);
-    } on Object catch (error) {
-      if (mounted) {
-        failure = UbaaFeedback.writeFailure(error, '提交失败，请刷新后重试', attempted);
-        failureDetails = error;
-      }
-    } finally {
-      try {
-        if (mounted) {
-          final refreshed = await page?.finishBykcCourseWrite(
-            refresh:
-                attempted &&
-                (result?.success == true ||
-                    failureDetails is UiError &&
-                        failureDetails.action == UiErrorAction.verify),
-          );
-          if (mounted) {
-            if (failure != null) {
-              UbaaFeedback.showWarning(context, failure, failureDetails);
-            } else if (result != null) {
-              final label = operation == WriteOperation.bykcSelectCourse
-                  ? '选课'
-                  : '退选';
-              UbaaFeedback.show(
-                context,
-                result.success
-                    ? (refreshed == true ? '$label成功' : '$label成功，列表暂未更新')
-                    : result.message,
-                error: result.issue,
-                kind: result.success && refreshed == true
-                    ? UbaaFeedbackKind.success
-                    : result.success
-                    ? UbaaFeedbackKind.warning
-                    : UbaaFeedbackKind.error,
-              );
-            }
-          }
-        }
-      } on Object {
-        if (mounted) {
-          UbaaFeedback.show(
-            context,
-            '列表暂未更新，请刷新后查看',
-            kind: UbaaFeedbackKind.warning,
-          );
-        }
-      } finally {
-        if (mounted) _setBykcWriteActive(null);
-      }
-    }
-  }
+  Future<void> _startBykcWrite(WriteOperation operation, int courseId) =>
+      _bykcWriter.run(
+        context: context,
+        operation: operation,
+        courseId: courseId,
+        writeBusy: _writeBusy,
+        writesEnabled: _hasWriteCommands,
+        execute: _host.bykcCourseAction,
+        onQuery: _host.queryFeature == null
+            ? null
+            : (query) => _host.queryFeature!(FeatureId.bykc, query),
+        feed: _currentFeatureController(FeatureId.bykc),
+        readSnapshot: () =>
+            _host.snapshotListenables[FeatureId.bykc]?.value ??
+            _host.snapshots[FeatureId.bykc]!,
+        setActive: _setBykcWriteActive,
+        isAlive: () => mounted,
+      );
 
   Future<void> _startBykcSignWrite(BykcSignAction action) async {
     final execute = _host.bykcSign;

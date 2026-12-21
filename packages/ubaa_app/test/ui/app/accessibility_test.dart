@@ -6,7 +6,7 @@ import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/app/home.dart' show FeatureGridView;
 import 'package:ubaa_app/src/ui/features/agenda/view.dart';
 import '../support/write_harness.dart';
-import '../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../support/home_shell_harness.dart';
 
 void _registerResponsiveAccessibilityTests() {

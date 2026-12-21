@@ -1,14 +1,13 @@
-import 'package:ubaa_test_support/privacy.dart';
-import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_flutter/main.dart';
+import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-import '../support/assignments/backend.dart';
-import '../support/navigation/native.dart';
+import '../support/assignments/data.dart';
 
 class _Information implements PlatformAppInformation {
   @override
@@ -27,7 +26,7 @@ void main() {
       await tester.pumpWidget(
         UbaaFlutterApp(
           preferenceValues: acceptedPrivacyPreferences(),
-          backend: CourseworkBackend()..signedIn = true,
+          backend: createCourseworkAdapter(),
           credentialVault: MemoryCredentialVault(),
           localAccountStore: MemoryLocalAccountStore(
             initialAccount: const LocalAccount(
@@ -40,7 +39,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await uiOpenUtility(tester, '关于');
+      await openUtility(tester, '关于');
       expect(find.widgetWithText(AppBar, '关于'), findsOneWidget);
       expect(find.textContaining('0.1.0+1'), findsOneWidget);
       expect(tester.takeException(), isNull);

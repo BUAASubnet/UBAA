@@ -1,24 +1,20 @@
-import 'package:ubaa_test_support/ubaa_test_support.dart';
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/ui.dart' show UbaaMainShell, UiDestination;
+import 'package:ubaa_flutter/main.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../../support/schedule/navigation/backend.dart';
 
-Future<void> mount(
-  WidgetTester tester,
-  ScheduleNavigationBackend backend,
-) async {
+Future<void> mount(WidgetTester tester, ScheduleTrace backend) async {
   await tester.pumpWidget(
     UbaaFlutterApp(
       preferenceValues: acceptedPrivacyPreferences(),
-      backend: backend,
+      backend: createScheduleNavigationAdapter(trace: backend),
       credentialVault: MemoryCredentialVault(),
       localAccountStore: MemoryLocalAccountStore(
         initialAccount: const LocalAccount(
@@ -62,7 +58,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final backend = ScheduleNavigationBackend();
+    final backend = ScheduleTrace();
     await mount(tester, backend);
     final selected = backend.scheduleReads.last;
     final before = backend.scheduleReads.length;
@@ -78,7 +74,7 @@ void main() {
   });
 
   testWidgets('顶栏直接选择学期，取消不查询，确认后读取新学期当前周', (tester) async {
-    final backend = ScheduleNavigationBackend();
+    final backend = ScheduleTrace();
     await mount(tester, backend);
     await tap(tester, find.byTooltip('选择学期'));
     await tap(tester, find.byTooltip('关闭'));
@@ -97,7 +93,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final backend = ScheduleNavigationBackend(state: 'long');
+    final backend = ScheduleTrace(state: 'long');
     await mount(tester, backend);
     await tap(tester, find.text(backend.title('合成教学第4周')));
     Finder option(int n) => find.descendant(
@@ -111,7 +107,7 @@ void main() {
   });
 
   testWidgets('周选项失败后重新获取恢复列表且不发课程查询', (tester) async {
-    final backend = ScheduleNavigationBackend();
+    final backend = ScheduleTrace();
     await mount(tester, backend);
     backend.failOptions = FeatureQueryView.scheduleWeeks;
     await tap(tester, find.text('合成教学第4周'));
@@ -127,7 +123,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final backend = ScheduleNavigationBackend(state: 'long');
+    final backend = ScheduleTrace(state: 'long');
     await mount(tester, backend);
     final heading = tester.widget<Text>(find.text(backend.title('合成教学第4周')));
     expect(heading.maxLines, 1);
@@ -138,7 +134,7 @@ void main() {
   });
 
   testWidgets('课表刷新失败保留旧课程的教学周日期与名称', (tester) async {
-    final backend = ScheduleNavigationBackend();
+    final backend = ScheduleTrace();
     await mount(tester, backend);
     backend.fail = true;
     await tap(tester, find.byTooltip('刷新'));
@@ -148,7 +144,7 @@ void main() {
 
   testWidgets('周次未返回时退出不在后台继续读课表，回来后才能推进', (tester) async {
     final gate = Completer<void>();
-    final backend = ScheduleNavigationBackend()..weekGate = gate;
+    final backend = ScheduleTrace()..weekGate = gate;
     await mount(tester, backend);
     expect(
       backend.selections.any((q) => q.view == FeatureQueryView.scheduleWeeks),
@@ -174,7 +170,7 @@ void main() {
   });
 
   testWidgets('周次选择取消保留当前周，选择后立即更新课程与日期', (tester) async {
-    final backend = ScheduleNavigationBackend();
+    final backend = ScheduleTrace();
     await mount(tester, backend);
     await tap(tester, find.text('合成教学第4周'));
     await tap(tester, find.byTooltip('关闭'));
@@ -186,7 +182,7 @@ void main() {
   });
 
   testWidgets('换学期后按该学期真实周列表切换', (tester) async {
-    final backend = ScheduleNavigationBackend();
+    final backend = ScheduleTrace();
     await mount(tester, backend);
     await tap(tester, find.byTooltip('选择学期'));
     await tap(tester, find.text('合成上一学期'));
@@ -197,7 +193,7 @@ void main() {
   });
 
   testWidgets('课表自动进入唯一当前周并使用真实七日日期', (tester) async {
-    final backend = ScheduleNavigationBackend();
+    final backend = ScheduleTrace();
     await mount(tester, backend);
     expect(find.text('合成教学第4周'), findsOneWidget);
     expect(find.text('7日'), findsOneWidget);
@@ -208,7 +204,7 @@ void main() {
   });
 
   testWidgets('无唯一当前学期不猜默认，明确选择后可进入课表', (tester) async {
-    final backend = ScheduleNavigationBackend(state: 'no-current');
+    final backend = ScheduleTrace(state: 'no-current');
     await mount(tester, backend);
     expect(backend.scheduleReads, isEmpty);
     expect(

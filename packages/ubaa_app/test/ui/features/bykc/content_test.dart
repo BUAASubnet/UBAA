@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/bykc/detail_list.dart';
 import 'package:ubaa_app/src/ui/common/paged_results.dart';
-import '../../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../../support/write_harness.dart';
 
 void main() {

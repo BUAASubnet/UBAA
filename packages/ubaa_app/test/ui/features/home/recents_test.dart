@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/app/home.dart';
-import 'package:ubaa_app/src/ui/common/read_navigator.dart';
+import 'package:ubaa_app/src/ui/common/feature_feed_controller.dart';
 import 'package:ubaa_app/src/ui/shared/refresh.dart';
 import '../../support/home_shell_harness.dart';
 
@@ -65,7 +65,7 @@ void main() {
       await tester.ensureVisible(entry);
       await tester.tap(entry);
       await tester.pumpAndSettle();
-      final page = find.byType(FeatureReadNavigator);
+      final page = find.byType(FeatureFeedView);
       await tester
           .widget<PullToRefresh>(
             find
@@ -73,7 +73,7 @@ void main() {
                 .last,
           )
           .onRefresh();
-      await tester.widget<FeatureReadNavigator>(page).onRetry();
+      await tester.widget<FeatureFeedView>(page).onRetry();
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();

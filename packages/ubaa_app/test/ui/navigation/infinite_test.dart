@@ -2,9 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/src/ui/common/read_navigator.dart';
+import 'package:ubaa_app/src/ui/common/feature_feed_controller.dart';
 import 'package:ubaa_app/src/ui/features/bykc/detail_view.dart';
-import '../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../support/home_shell_harness.dart';
 
 void main() {
@@ -173,12 +173,12 @@ void main() {
       closeTo(position, 1),
       reason: '恢复响应到达后也必须保留多页列表的滚动位置',
     );
-    final restored = tester.state<FeatureReadNavigatorState>(
-      find.byType(FeatureReadNavigator),
+    final restored = tester.state<FeatureFeedViewState>(
+      find.byType(FeatureFeedView),
     );
-    expect(restored.currentFrame.snapshot.details, hasLength(20));
+    expect(restored.controller.snapshot.details, hasLength(20));
     expect(
-      restored.currentFrame.snapshot.details.every(
+      restored.controller.snapshot.details.every(
         (item) => item.title.startsWith('新项目'),
       ),
       isTrue,
@@ -246,8 +246,8 @@ void main() {
     state.dropSuperseded = true;
     final oldGate = state.gate = Completer<void>();
     final list = find.byType(ListView).last;
-    final navigator = tester.state<FeatureReadNavigatorState>(
-      find.byType(FeatureReadNavigator),
+    final navigator = tester.state<FeatureFeedViewState>(
+      find.byType(FeatureFeedView),
     );
     await tester.drag(list, const Offset(0, -3000));
     await tester.pump();
@@ -260,20 +260,20 @@ void main() {
     await tester.drag(list, const Offset(0, -3000));
     await tester.pump();
     expect(state.requests.map((q) => q.page), [2, 1, 2]);
-    expect(navigator.currentFrame.requestingMore, isTrue);
+    expect(navigator.controller.requestingMore, isTrue);
 
     oldGate.complete();
     await tester.pump();
     await tester.pump();
-    expect(navigator.currentFrame.requestingMore, isTrue);
-    expect(navigator.currentFrame.feed.error, isNull);
+    expect(navigator.controller.requestingMore, isTrue);
+    expect(navigator.controller.feed.error, isNull);
     newGate.complete();
     await tester.pumpAndSettle();
-    expect(navigator.currentFrame.requestingMore, isFalse);
-    expect(navigator.currentFrame.snapshot.details.map((row) => row.title), [
+    expect(navigator.controller.requestingMore, isFalse);
+    expect(navigator.controller.snapshot.details.map((row) => row.title), [
       for (var i = 0; i < 20; i++) '项目$i',
     ]);
-    expect(navigator.currentFrame.snapshot.pagination?.page, 2);
+    expect(navigator.controller.snapshot.pagination?.page, 2);
     expect(find.text('没有更多课程').hitTestable(), findsOneWidget);
     expect(state.requests.map((q) => q.page), [2, 1, 2]);
   });
@@ -283,8 +283,8 @@ void main() {
     state.dropSuperseded = true;
     final oldGate = state.gate = Completer<void>();
     final list = find.byType(ListView).last;
-    final navigator = tester.state<FeatureReadNavigatorState>(
-      find.byType(FeatureReadNavigator),
+    final navigator = tester.state<FeatureFeedViewState>(
+      find.byType(FeatureFeedView),
     );
     await tester.drag(list, const Offset(0, -3000));
     await tester.pump();
@@ -296,16 +296,16 @@ void main() {
     state.gatedPage = 1;
     await state.read(FeatureId.bykc, state.requests.single);
     await tester.pump();
-    expect(navigator.currentFrame.snapshot.details.first.title, '项目0');
-    expect(navigator.currentFrame.snapshot.pagination?.page, 1);
+    expect(navigator.controller.snapshot.details.first.title, '项目0');
+    expect(navigator.controller.snapshot.pagination?.page, 1);
     expect(state.requests.map((q) => q.page), [2, 2, 1]);
     expect(find.text('没有更多课程'), findsNothing);
 
     oldGate.complete();
     firstGate.complete();
     await tester.pumpAndSettle();
-    expect(navigator.currentFrame.snapshot.details.first.title, '新项目0');
-    expect(navigator.currentFrame.feed.error, isNull);
+    expect(navigator.controller.snapshot.details.first.title, '新项目0');
+    expect(navigator.controller.feed.error, isNull);
   });
 
   for (final omitPage in [false, true]) {
@@ -320,20 +320,17 @@ void main() {
         state.omitEmptyPagination = omitPage;
         await _replaySecondPage(tester, state, firstPage);
 
-        expect(
-          navigator.currentFrame.snapshot.details.firstOrNull?.title,
-          '项目0',
-        );
-        expect(navigator.currentFrame.snapshot.pagination?.page, 1);
+        expect(navigator.controller.snapshot.details.firstOrNull?.title, '项目0');
+        expect(navigator.controller.snapshot.pagination?.page, 1);
         expect(find.text('没有更多课程'), findsNothing);
         expect(state.requests.map((query) => query.page), [2, 2, 1]);
 
         oldPage.complete();
         firstPage.complete();
         await tester.pumpAndSettle();
-        expect(navigator.currentFrame.snapshot.details.first.title, '新项目0');
-        expect(navigator.currentFrame.snapshot.details, hasLength(10));
-        expect(navigator.currentFrame.feed.hasMore, isFalse);
+        expect(navigator.controller.snapshot.details.first.title, '新项目0');
+        expect(navigator.controller.snapshot.details, hasLength(10));
+        expect(navigator.controller.feed.hasMore, isFalse);
       } finally {
         if (!oldPage.isCompleted) oldPage.complete();
         if (!firstPage.isCompleted) firstPage.complete();
@@ -352,22 +349,22 @@ void main() {
       final navigator = await _pauseSecondPage(tester, state, oldPage);
       visible.value = false;
       await tester.pump();
-      expect(find.byType(FeatureReadNavigator), findsNothing);
+      expect(find.byType(FeatureFeedView), findsNothing);
       await _replaySecondPage(tester, state, firstPage);
       expect(navigator.mounted, isTrue);
       expect(state.requests.map((query) => query.page), [2, 2]);
-      expect(navigator.currentFrame.snapshot.details.first.title, '项目0');
+      expect(navigator.controller.snapshot.details.first.title, '项目0');
 
       visible.value = true;
       await tester.pump();
-      expect(tester.state(find.byType(FeatureReadNavigator)), same(navigator));
+      expect(tester.state(find.byType(FeatureFeedView)), same(navigator));
       expect(state.requests.map((query) => query.page), [2, 2, 1]);
-      expect(navigator.currentFrame.snapshot.details.first.title, '项目0');
+      expect(navigator.controller.snapshot.details.first.title, '项目0');
 
       oldPage.complete();
       firstPage.complete();
       await tester.pumpAndSettle();
-      expect(navigator.currentFrame.snapshot.details.first.title, '新项目0');
+      expect(navigator.controller.snapshot.details.first.title, '新项目0');
       expect(state.requests.where((query) => query.page == 1), hasLength(1));
     } finally {
       if (!oldPage.isCompleted) oldPage.complete();
@@ -415,7 +412,7 @@ void main() {
   });
 }
 
-Future<FeatureReadNavigatorState> _pauseSecondPage(
+Future<FeatureFeedViewState> _pauseSecondPage(
   WidgetTester tester,
   _HarnessState state,
   Completer<void> oldPage,
@@ -425,9 +422,7 @@ Future<FeatureReadNavigatorState> _pauseSecondPage(
   await tester.drag(find.byType(ListView).last, const Offset(0, -3000));
   await tester.pump();
   expect(state.requests.map((query) => query.page), [2]);
-  return tester.state<FeatureReadNavigatorState>(
-    find.byType(FeatureReadNavigator),
-  );
+  return tester.state<FeatureFeedViewState>(find.byType(FeatureFeedView));
 }
 
 Future<void> _replaySecondPage(

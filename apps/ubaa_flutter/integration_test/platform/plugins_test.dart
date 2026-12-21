@@ -3,11 +3,34 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
+
+import '../../test/support/platform/system_version.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('读取原生安装包版本', (tester) async {
+    expect(await SystemAppInformation().version(), isNotEmpty);
+  });
+  testWidgets('系统可枚举网络接口', (tester) async {
+    final interfaces = await NetworkInterface.list(
+      includeLoopback: false,
+      includeLinkLocal: false,
+    );
+    expect(interfaces, isA<List<NetworkInterface>>());
+  });
+  testWidgets('原生照片选择器及权限可用', (tester) async {
+    final expected = Platform.isMacOS
+        ? photoExpectationForMacOS(await readMacOSProductVersion())
+        : (available: true, permission: PlatformPermissionStatus.granted);
+    final capabilities = await createDefaultPhotoCapabilities();
+    expect(capabilities.picker.isAvailable, expected.available);
+    expect(
+      await capabilities.permissions.request(PlatformPermission.photos),
+      expected.permission,
+    );
+  });
   testWidgets('真实网络插件通道可读取、订阅及重新订阅', (tester) async {
     // 不创建学校客户端、不改变系统网络；none 也是合法的离线结果。
     final connectivity = Connectivity();

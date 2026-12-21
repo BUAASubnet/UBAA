@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/coursework/signin_qr_sheet.dart';
 import 'package:ubaa_app/ui.dart';
-import '../../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../../support/write_harness.dart';
 
 final _clock = Clock.fixed(DateTime.utc(2026, 11, 26, 7));

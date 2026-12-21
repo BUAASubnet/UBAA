@@ -4,7 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import '../../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 
 void main() {
   testWidgets('缓存待办恢复不生成失败重试入口，来源失败后保留内容并可重试', (tester) async {

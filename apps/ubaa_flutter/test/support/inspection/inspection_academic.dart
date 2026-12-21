@@ -1,6 +1,6 @@
 part of 'backend.dart';
 
-extension _AcademicInspection on _InspectionBackend {
+extension _AcademicInspection on _InspectionData {
   List<FeatureDetail> _academicDetails(FeatureId feature, FeatureQuery q) {
     switch (feature) {
       case FeatureId.schedule:

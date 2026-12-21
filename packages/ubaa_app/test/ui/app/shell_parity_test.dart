@@ -235,7 +235,7 @@ void main() {
     );
   });
 
-  testWidgets('功能页点另一底栏后内容与选中项一致，滑动从该页切到日程', (tester) async {
+  testWidgets('功能页点另一底栏后内容与选中项一致，再切到日程和学习保持一致', (tester) async {
     await mount(tester, tab: UiDestination.study);
     await openGrade(tester);
     expect(find.byType(NavigationBar), findsNothing);
@@ -253,7 +253,9 @@ void main() {
       find.widgetWithText(Card, FeatureId.cgyy.title).hitTestable(),
       findsOneWidget,
     );
-    await tester.drag(find.byType(PageView), const Offset(350, 0));
+    await tester.tap(
+      find.byType(NavigationDestination).at(UiDestination.agenda.index),
+    );
     await tester.pumpAndSettle();
     expect(
       find
@@ -304,17 +306,21 @@ void main() {
       findsOneWidget,
     );
   });
-  testWidgets('滑出首页保留 State 并停用可见性与 Ticker，滑回恢复', (tester) async {
+  testWidgets('切出首页保留 State 并停用可见性与 Ticker，切回恢复', (tester) async {
     await mount(tester);
     final home = find.byType(HomeView, skipOffstage: false);
     final state = tester.state(home);
-    await tester.drag(find.byType(PageView), const Offset(-350, 0));
+    await tester.tap(
+      find.byType(NavigationDestination).at(UiDestination.study.index),
+    );
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, '学习'), findsOneWidget);
     expect(tester.state(home), same(state));
     expect(tester.widget<HomeView>(home).visible, isFalse);
     expect(TickerMode.of(tester.element(home)), isFalse);
-    await tester.drag(find.byType(PageView), const Offset(350, 0));
+    await tester.tap(
+      find.byType(NavigationDestination).at(UiDestination.home.index),
+    );
     await tester.pumpAndSettle();
     expect(tester.state(home), same(state));
     expect(tester.widget<HomeView>(home).visible, isTrue);
@@ -387,6 +393,33 @@ void main() {
     expect(
       find.widgetWithText(Card, FeatureId.cgyy.title).hitTestable(),
       findsNothing,
+    );
+  });
+
+  testWidgets('根标签打开底部弹窗时保留底栏且系统返回先关弹窗', (tester) async {
+    await mount(tester);
+    final homeContext = tester.element(find.byType(HomeView));
+    unawaited(
+      showModalBottomSheet<void>(
+        context: homeContext,
+        builder: (_) => const SizedBox(height: 120, child: Text('根标签临时弹层')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('根标签临时弹层'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(
+      tester.widget<PopScope<void>>(find.byType(PopScope<void>).first).canPop,
+      isFalse,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('根标签临时弹层'), findsNothing);
+    expect(find.byType(HomeView).hitTestable(), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(
+      tester.widget<PopScope<void>>(find.byType(PopScope<void>).first).canPop,
+      isTrue,
     );
   });
 }

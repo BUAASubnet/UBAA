@@ -1,4 +1,66 @@
-part of 'backend.dart';
+import 'dart:async';
+
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+import '../feature_adapter.dart';
+
+final class LibraryTrace {
+  final libraryReads = <LibbookKey>[];
+  final preparedSeats = <LibbookReserveAction>[];
+  final preparedBookings = <(String, int, int)>[];
+  Completer<void>? pending;
+  bool failNext = false;
+  bool emptyNext = false;
+  int get commitCalls => preparedSeats.length + preparedBookings.length;
+}
+
+FakeBridgeAdapter createLibraryAdapter({
+  String state = 'normal',
+  LibraryTrace? trace,
+  FeatureResult Function(LibbookKey, FeatureResult)? transform,
+}) {
+  final log = trace ?? LibraryTrace();
+  return featureAdapter(
+    read: (_, _) =>
+        const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
+    readLibrary: (query) async {
+      log.libraryReads.add(query);
+      final gate = log.pending;
+      if (gate != null) await gate.future;
+      if (identical(log.pending, gate)) log.pending = null;
+      if (log.failNext ||
+          (state == 'first-error' && log.libraryReads.length == 1)) {
+        log.failNext = false;
+        throw const BackendException(UbaaErrorCode.networkError);
+      }
+      if (log.emptyNext || state == 'empty') {
+        log.emptyNext = false;
+        return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+      }
+      final result = libraryData(query, state);
+      return transform?.call(query, result) ?? result;
+    },
+    configure: (client) {
+      client.onLibbookReserve = (action) async {
+        log.preparedSeats.add(action);
+        return const ActionResult(
+          operation: WriteOperation.libbookReserve,
+          success: true,
+          message: '合成操作已提交',
+        );
+      };
+      client.onLibbookCancelBooking = (action) async {
+        log.preparedBookings.add((action.bookingId, action.page, action.limit));
+        return const ActionResult(
+          operation: WriteOperation.libbookCancelBooking,
+          success: true,
+          message: '合成操作已提交',
+        );
+      };
+    },
+  );
+}
 
 FeatureResult libraryData(LibbookKey key, String state) {
   FeaturePagination? pagination;

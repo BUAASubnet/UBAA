@@ -38,6 +38,25 @@ bool uiReadableCachedContent(FeatureSnapshot snapshot) =>
     }.contains(snapshot.feature) &&
     snapshot.evidence?.origin == DataOrigin.persisted;
 
+/// 轻量搜索词记忆作用域，用于在重入功能页时恢复本地搜索输入而不常驻离屏子树。
+class FeatureSearchMemoryScope extends InheritedWidget {
+  const FeatureSearchMemoryScope({
+    super.key,
+    required this.initialText,
+    required this.onChanged,
+    required super.child,
+  });
+
+  final String initialText;
+  final ValueChanged<String> onChanged;
+
+  static FeatureSearchMemoryScope? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<FeatureSearchMemoryScope>();
+
+  @override
+  bool updateShouldNotify(FeatureSearchMemoryScope oldWidget) => false;
+}
+
 class FeatureDetailView extends StatefulWidget {
   const FeatureDetailView({
     required this.feature,
@@ -88,13 +107,21 @@ class FeatureDetailView extends StatefulWidget {
 class FeatureDetailViewState extends State<FeatureDetailView> {
   Future<void>? refreshDetails() => null;
 
-  final _searchController = TextEditingController();
+  late final TextEditingController _searchController;
   final _filterRevision = ValueNotifier<int>(0);
   bool _filterSheetOpen = false;
   bool _filterBumpScheduled = false;
   bool _hasShownDetails = false;
   bool _wasShowingDetails = false;
   Widget? _cachedDetails;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController(
+      text: FeatureSearchMemoryScope.maybeOf(context)?.initialText ?? '',
+    );
+  }
 
   void _scheduleFilterRefresh() {
     if (!_filterSheetOpen || _filterBumpScheduled) return;
@@ -199,6 +226,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
 
   void _clearSearch() {
     _searchController.clear();
+    FeatureSearchMemoryScope.maybeOf(context)?.onChanged('');
     setState(() {});
   }
 
@@ -374,7 +402,10 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     fieldKey: const ValueKey<String>('feature-search-field'),
     controller: _searchController,
     hintText: searchHint,
-    onChanged: (_) => setState(() {}),
+    onChanged: (value) {
+      FeatureSearchMemoryScope.maybeOf(context)?.onChanged(value);
+      setState(() {});
+    },
     onClear: _clearSearch,
   );
 

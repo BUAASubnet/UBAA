@@ -1,4 +1,3 @@
-import 'package:ubaa_test_support/privacy.dart';
 // 这个 Widget 测试放在 store/，只由宣传图命令显式运行。
 // ignore_for_file: invalid_use_of_visible_for_testing_member
 
@@ -10,9 +9,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_flutter/main.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../test_driver/evidence_directory.dart';
 import 'support/frame.dart';
@@ -104,9 +104,14 @@ Future<ui.Image> _renderScreen(
     RepaintBoundary(
       key: _screenKey,
       child: UbaaFlutterApp(
-        backend: PromoBackend(),
+        backend: createPromoAdapter(),
         credentialVault: MemoryCredentialVault(),
-        localAccountStore: const PromoAccountStore(),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: storeUsername,
+            username: storeUsername,
+          ),
+        ),
         preferenceValues: acceptedPrivacyPreferences(),
         initialThemeMode: ThemeMode.light,
         initialDestination: scene.destination,

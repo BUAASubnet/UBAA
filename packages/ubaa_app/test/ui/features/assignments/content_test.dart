@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/common/feature_detail.dart';
-import '../../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../../support/home_shell_harness.dart';
 
 void main() {

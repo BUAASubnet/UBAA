@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/bykc/detail_view.dart';
 import '../../support/home_shell_harness.dart';
-import '../../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../../support/write_harness.dart';
 
 Finder actionButton(String label) => find

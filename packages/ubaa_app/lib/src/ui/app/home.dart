@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:clock/clock.dart';
+import 'navigation/shell_utility.dart' show ShellUtility;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
@@ -586,17 +587,21 @@ Widget uiBuildCampusTab({
   required Map<FeatureId, FeatureSnapshot> snapshots,
   required ValueChanged<FeatureId> onFeatureTap,
   required Future<void> Function(FeatureId) onRetryFeature,
-  required ValueChanged<String> onOpenUtility,
+  required ValueChanged<ShellUtility> onOpenUtility,
   required ({bool cloudPrint, bool finance, bool healthCloud}) services,
 }) => FeatureGridView(
-  onOpenCloudPrint: services.cloudPrint ? () => onOpenUtility('图书馆云打印') : null,
-  onOpenBhpan: () => onOpenUtility('云盘'),
-  onOpenIhome: () => onOpenUtility('iHome'),
+  onOpenCloudPrint: services.cloudPrint
+      ? () => onOpenUtility(ShellUtility.cloudPrint)
+      : null,
+  onOpenBhpan: () => onOpenUtility(ShellUtility.bhpan),
+  onOpenIhome: () => onOpenUtility(ShellUtility.ihome),
   onOpenHealthCloud:
       !services.healthCloud || scope.academic == StudentKind.graduate
       ? null
-      : () => onOpenUtility('健康云'),
-  onOpenFinance: services.finance ? () => onOpenUtility('财务查询') : null,
+      : () => onOpenUtility(ShellUtility.healthCloud),
+  onOpenFinance: services.finance
+      ? () => onOpenUtility(ShellUtility.finance)
+      : null,
   features: UiDestination.campus.features
       .where((feature) => featureAudience(feature).matches(scope))
       .toList(growable: false),

@@ -1,9 +1,8 @@
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../../support/home/backend.dart';
@@ -11,11 +10,11 @@ import '../../support/home/scroll.dart';
 
 void main() {
   testWidgets('首页四项预览保留上课与作业导航，今日课程按时间排序', (tester) async {
-    final backend = _PreviewBackend();
+    final backend = HomeTrace();
     await tester.pumpWidget(
       UbaaFlutterApp(
         preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
+        backend: createHomeAdapter(trace: backend),
         localAccountStore: MemoryLocalAccountStore(
           initialAccount: const LocalAccount(
             id: 'coursework-fixture',
@@ -23,7 +22,7 @@ void main() {
           ),
         ),
         credentialVault: MemoryCredentialVault(),
-        reminderStore: await _enabledReminderStore(backend),
+        reminderStore: await _enabledReminderStore(),
       ),
     );
     await tester.pumpAndSettle();
@@ -85,11 +84,11 @@ void main() {
     expect(backend.commitCalls, 0);
   });
   testWidgets('首页阳光提醒可关闭且返回不增加额外查询', (tester) async {
-    final backend = _PreviewBackend();
+    final backend = HomeTrace();
     await tester.pumpWidget(
       UbaaFlutterApp(
         preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
+        backend: createHomeAdapter(trace: backend),
         localAccountStore: MemoryLocalAccountStore(
           initialAccount: const LocalAccount(
             id: 'coursework-fixture',
@@ -97,7 +96,7 @@ void main() {
           ),
         ),
         credentialVault: MemoryCredentialVault(),
-        reminderStore: await _enabledReminderStore(backend),
+        reminderStore: await _enabledReminderStore(),
       ),
     );
     await tester.pumpAndSettle();
@@ -121,33 +120,11 @@ void main() {
   });
 }
 
-Future<MemoryYgdkReminderStore> _enabledReminderStore(
-  _PreviewBackend backend,
-) async {
+Future<MemoryYgdkReminderStore> _enabledReminderStore() async {
   final store = MemoryYgdkReminderStore();
-  final user = (await backend.userInfo())!;
   await store.write(
-    user.username,
+    'coursework-fixture',
     const YgdkReminderSettings(manualEnabled: true),
   );
   return store;
-}
-
-/// 固定预览顺序，分别验收首页的提醒设置和作业详情。
-class _PreviewBackend extends HomeBackend {
-  @override
-  Future<List<HomeTodo>> projectHomeTodos(HomeTodoRequest request) async {
-    final value = await super.projectHomeTodos(request);
-    const preview = [
-      FeatureId.signin,
-      FeatureId.ygdk,
-      FeatureId.spoc,
-      FeatureId.bykc,
-    ];
-    return [
-      for (final feature in preview)
-        ...value.where((t) => t.feature == feature),
-      ...value.where((t) => !preview.contains(t.feature)),
-    ];
-  }
 }

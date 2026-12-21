@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../common/detail_fields.dart' show FeatureDetailCard;
 import '../../common/feature_detail.dart';
-import '../../common/read_navigator.dart' show FeatureReadPage;
+import '../../common/feature_feed_controller.dart' show FeatureReadPage;
 import '../../shared/refresh.dart' show RefreshViewport;
 import '../../shared/schedule_values.dart' show uiIsWeeklyScheduleQuery;
 import '../../theme.dart';

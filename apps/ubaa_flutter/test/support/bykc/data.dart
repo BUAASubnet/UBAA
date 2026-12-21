@@ -1,4 +1,59 @@
-part of 'backend.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+import '../feature_adapter.dart';
+
+final class BoyaTrace {
+  final boyaReads = <FeatureQuery>[];
+  final selections = <int, bool>{};
+  final preparedBoya = <(WriteOperation, int, int?)>[];
+  bool emptyNext = false;
+  int get commitCalls => preparedBoya.length;
+}
+
+FakeBridgeAdapter createBoyaAdapter({
+  String state = 'normal',
+  BoyaTrace? trace,
+  Future<void> Function(int page)? beforeRefresh,
+}) {
+  final log = trace ?? BoyaTrace();
+  Future<ActionResult> select(int courseId, bool selected) async {
+    final operation = selected
+        ? WriteOperation.bykcSelectCourse
+        : WriteOperation.bykcDeselectCourse;
+    log.preparedBoya.add((operation, courseId, null));
+    log.selections[courseId] = selected;
+    return ActionResult(operation: operation, success: true, message: '合成选退成功');
+  }
+
+  return featureAdapter(
+    read: (feature, query) async {
+      if (feature != FeatureId.bykc) {
+        return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+      }
+      if (log.commitCalls > 0 && query.view == FeatureQueryView.summary) {
+        await beforeRefresh?.call(query.page);
+      }
+      log.boyaReads.add(query);
+      final empty = log.emptyNext || state == 'empty';
+      log.emptyNext = false;
+      return boyaData(query, state, empty: empty, selections: log.selections);
+    },
+    configure: (client) {
+      client.onBykcSelect = (id) => select(id, true);
+      client.onBykcDeselect = (id) => select(id, false);
+      client.onBykcSign = ({required courseId, required kind, lat, lng}) async {
+        if (lat != null || lng != null) throw StateError('此合成目标不要求外部定位');
+        log.preparedBoya.add((
+          WriteOperation.bykcSignCourse,
+          courseId,
+          kind.index,
+        ));
+        throw StateError('合成上课只允许准备和取消');
+      };
+    },
+  );
+}
 
 FeatureResult boyaData(
   FeatureQuery query,

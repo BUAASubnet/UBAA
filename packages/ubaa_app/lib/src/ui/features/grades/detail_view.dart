@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../common/feature_detail.dart';
-import '../../common/read_navigator.dart' show FeatureReadPage;
+import '../../common/feature_feed_controller.dart' show FeatureReadPage;
 import 'flow.dart';
 
 /// 成绩详情页承接全部学期统计读取能力。

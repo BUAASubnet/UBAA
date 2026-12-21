@@ -1,8 +1,5 @@
-import 'package:ubaa_test_support/privacy.dart';
-
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +8,8 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     hide HealthCloudPage, SpocSubmitAction;
 import 'package:ubaa_flutter/main.dart';
+import 'package:ubaa_test_support/delegating_bridge.dart';
+import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as fixtures;
 
 import '../../support/rust_library.dart';
@@ -136,20 +135,11 @@ final class _ObservedBridgeAdapter implements BridgeAdapter {
   }
 }
 
-final class _ObservedBridgeClient implements BridgeSessionClient {
-  _ObservedBridgeClient(this._inner, this._observer);
-
-  final BridgeSessionClient _inner;
+final class _ObservedBridgeClient extends DelegatingBridgeSessionClient {
+  _ObservedBridgeClient(super.inner, this._observer);
   final _ObservedBridgeAdapter _observer;
-
   @override
-  ClassroomService? get classroom => _inner.classroom;
-
-  @override
-  SpocFilesService? get spocFiles => _inner.spocFiles;
-
-  @override
-  Stream<AppBridgeEvent> subscribeEvents() => _inner.subscribeEvents().map((e) {
+  Stream<AppBridgeEvent> subscribeEvents() => inner.subscribeEvents().map((e) {
     if (e is AuthNeedsInteractionEvent) {
       _observer.sawNeedsInteraction = true;
       _observer._completeRecovery();
@@ -165,7 +155,7 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
     RequestCancellation? cancellation,
   }) async {
     try {
-      return await _inner.fetchCoreSlot(
+      return await inner.fetchCoreSlot(
         id,
         scopeKey: scopeKey,
         forceRefresh: forceRefresh,
@@ -177,285 +167,4 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
       rethrow;
     }
   }
-
-  @override
-  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) =>
-      _inner.readLocalDynamicSlot(key);
-
-  @override
-  Future<Object?> fetchDynamicSlot(
-    DynamicResourceKey key, {
-    bool forceRefresh = false,
-    RequestCancellation? cancellation,
-  }) => _inner.fetchDynamicSlot(
-    key,
-    forceRefresh: forceRefresh,
-    cancellation: cancellation,
-  );
-
-  @override
-  Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) =>
-      _inner.readLocalCoreSlot(id, scopeKey: scopeKey);
-
-  @override
-  void supplyL0bCredential(String requestId, String password) =>
-      _inner.supplyL0bCredential(requestId, password);
-
-  @override
-  void declineL0bCredential(String requestId) =>
-      _inner.declineL0bCredential(requestId);
-
-  @override
-  Future<BridgeLoginOutcome> login(String username, String password) =>
-      _inner.login(username, password);
-
-  @override
-  Future<BootstrapData> activateAccount({
-    required String accountId,
-    required String expectedIdentity,
-    required List<int> cacheKey,
-  }) => _inner.activateAccount(
-    accountId: accountId,
-    expectedIdentity: expectedIdentity,
-    cacheKey: cacheKey,
-  );
-
-  @override
-  Future<void> logout() => _inner.logout();
-
-  @override
-  Future<void> dispose() => _inner.dispose();
-
-  @override
-  void onNetworkChanged({required bool online}) =>
-      _inner.onNetworkChanged(online: online);
-
-  @override
-  Future<void> resetNetworkRouting() => _inner.resetNetworkRouting();
-
-  @override
-  void bindAccountGeneration({
-    required int generation,
-    required bool retainSession,
-    String? expectedUsername,
-  }) => _inner.bindAccountGeneration(
-    generation: generation,
-    retainSession: retainSession,
-    expectedUsername: expectedUsername,
-  );
-
-  @override
-  void revokeAccountGeneration() => _inner.revokeAccountGeneration();
-
-  @override
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
-      _inner.bindIbuaaTicketKey(accountId: accountId, key: key);
-
-  @override
-  Future<void> reauthenticateIbuaa(String username, String password) =>
-      _inner.reauthenticateIbuaa(username, password);
-
-  @override
-  Future<String> exportRawDiagnostics() => _inner.exportRawDiagnostics();
-
-  @override
-  bool rawDiagnosticsEnabled() => _inner.rawDiagnosticsEnabled();
-
-  @override
-  void setRawDiagnosticsEnabled(bool enabled) =>
-      _inner.setRawDiagnosticsEnabled(enabled);
-
-  @override
-  Future<AccountScope> accountScope() => _inner.accountScope();
-
-  @override
-  Future<AccountScope> setCampusPreference(CampusPreference preference) =>
-      _inner.setCampusPreference(preference);
-
-  @override
-  Future<ActionResult> bykcSelectCourse(int courseId) =>
-      _inner.bykcSelectCourse(courseId);
-
-  @override
-  Future<ActionResult> bykcDeselectCourse(int courseId) =>
-      _inner.bykcDeselectCourse(courseId);
-
-  @override
-  Future<ActionResult> bykcSignCourse({
-    required int courseId,
-    required BykcSignKind kind,
-    double? lat,
-    double? lng,
-  }) =>
-      _inner.bykcSignCourse(courseId: courseId, kind: kind, lat: lat, lng: lng);
-
-  @override
-  ScannedSigninQr parseSigninScanQr(String raw) =>
-      _inner.parseSigninScanQr(raw);
-
-  @override
-  Future<SigninScanHandle> prepareSigninScan() => _inner.prepareSigninScan();
-
-  @override
-  Future<ActionResult> libbookReserve(LibbookReserveAction action) =>
-      _inner.libbookReserve(action);
-
-  @override
-  Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) =>
-      _inner.libbookCancelBooking(action);
-
-  @override
-  Future<ActionResult> libraryLoanRenew(
-    LibraryLoanRenewRequest request, {
-    ConnectionMode? expectedRoute,
-  }) => _inner.libraryLoanRenew(request, expectedRoute: expectedRoute);
-
-  @override
-  Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
-      _inner.ygdkSubmit(input);
-
-  @override
-  Future<ActionResult> cgyySubmitReservation(
-    CgyySubmitInput input, {
-    ConnectionMode? expectedRoute,
-  }) => _inner.cgyySubmitReservation(input, expectedRoute: expectedRoute);
-
-  @override
-  Future<ActionResult> cgyyCancelOrder(int orderId) =>
-      _inner.cgyyCancelOrder(orderId);
-
-  @override
-  Future<HangzhouCgyyCaptcha> hangzhouCgyyCaptcha() =>
-      _inner.hangzhouCgyyCaptcha();
-
-  @override
-  Future<ActionResult> hangzhouCgyySubmitReservation(
-    HangzhouCgyySubmitInput input,
-  ) => _inner.hangzhouCgyySubmitReservation(input);
-
-  @override
-  Future<ActionResult> hangzhouCgyyCancelOrder({
-    required int orderId,
-    required String reason,
-  }) => _inner.hangzhouCgyyCancelOrder(orderId: orderId, reason: reason);
-
-  @override
-  Future<ActionResult> evaluationSubmitCourses(
-    List<EvaluationSubmitTarget> targets,
-  ) => _inner.evaluationSubmitCourses(targets);
-
-  @override
-  Future<ActionResult> spocSubmitAssignment({
-    required SpocSubmitAction action,
-    required String path,
-    required String name,
-  }) => _inner.spocSubmitAssignment(action: action, path: path, name: name);
-
-  @override
-  Future<void> ihomeSetReaction({
-    required int id,
-    required IhomeReaction reaction,
-    required bool enabled,
-    required ConnectionMode expectedRoute,
-  }) => _inner.ihomeSetReaction(
-    id: id,
-    reaction: reaction,
-    enabled: enabled,
-    expectedRoute: expectedRoute,
-  );
-
-  @override
-  Future<List<UiError?>> cloudPrintUpload({
-    required List<PrintSource> files,
-    required PrintOptions options,
-  }) => _inner.cloudPrintUpload(files: files, options: options);
-
-  @override
-  Future<List<UiError?>> cloudPrintDelete({
-    required bool scans,
-    required List<String> ids,
-  }) => _inner.cloudPrintDelete(scans: scans, ids: ids);
-
-  @override
-  Future<ActionResult> bhpanWrite(BhpanMutation request) =>
-      _inner.bhpanWrite(request);
-
-  @override
-  Future<ActionResult> bhpanUpload({
-    required String parent,
-    required String path,
-    required String name,
-  }) => _inner.bhpanUpload(parent: parent, path: path, name: name);
-
-  @override
-  Future<void> setCourseHubLink({
-    required String term,
-    required String courseId,
-    required bool linked,
-  }) => _inner.setCourseHubLink(term: term, courseId: courseId, linked: linked);
-
-  @override
-  IhomeService? get ihome => _inner.ihome;
-
-  @override
-  BhpanService? get bhpan => _inner.bhpan;
-
-  @override
-  CloudPrintService? get cloudPrint => _inner.cloudPrint;
-
-  @override
-  AgendaBackend? get agendaBackend => _inner.agendaBackend;
-
-  @override
-  Future<CacheUsageSummary> cacheUsage() => _inner.cacheUsage();
-
-  @override
-  Future<CacheClearOutcome> clearBusinessCache() => _inner.clearBusinessCache();
-
-  @override
-  Future<List<String>> readJudgeOverrides({required String term}) =>
-      _inner.readJudgeOverrides(term: term);
-
-  @override
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({
-    required String term,
-    StudentKind? degree,
-  }) => _inner.readGradeScoreBaseline(term: term, degree: degree);
-
-  @override
-  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
-    required GradeScoreBaseline latest,
-    StudentKind? degree,
-  }) => _inner.updateGradeScoreBaseline(latest: latest, degree: degree);
-
-  @override
-  Future<CampusAccountSnapshot> readCachedCampusAccount() =>
-      _inner.readCachedCampusAccount();
-
-  @override
-  Future<FinanceSnapshot?> readCachedFinance() => _inner.readCachedFinance();
-
-  @override
-  Future<FinanceSnapshot> fetchFinanceIncomes() => _inner.fetchFinanceIncomes();
-
-  @override
-  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
-      _inner.fetchHealthCloudPage(year: year);
-
-  @override
-  Future<HomeTodoProjection?> projectHomeTodos({
-    required HomeTodoRequest request,
-  }) => _inner.projectHomeTodos(request: request);
-
-  @override
-  Future<String> signinQr(String courseId, {int offsetMs = 0}) =>
-      _inner.signinQr(courseId, offsetMs: offsetMs);
-
-  @override
-  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) =>
-      _inner.cgyyPurposeTypes(forceRefresh: forceRefresh);
-
-  @override
-  Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
-      _inner.openCgyyLockDisplay();
 }

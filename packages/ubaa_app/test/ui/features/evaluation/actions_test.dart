@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
 import '../../support/write_harness.dart';
-import '../../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 
 void _registerEvaluationWriteTests() {
   testWidgets('评教课程行只消费 typed action 且展示字段改名不改变提交目标', (tester) async {

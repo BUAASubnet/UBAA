@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
 import '../../support/write_harness.dart';
-import '../../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../../support/ui/cgyy_writes.dart'
     show fixtureCgyyTextField, fixtureFillCgyyForm;
 

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/features/bhpan/view.dart';
+import 'interaction/support.dart' show openPlace;
 import 'support.dart';
 import '../support/home_shell_harness.dart';
 
@@ -69,6 +70,99 @@ void main() {
       2,
     );
   });
+
+  testWidgets('云盘回收站子页内执行恢复写入仍通过归属校验', (tester) async {
+    tester.view.physicalSize = const Size(500, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final files = _RecycleFiles();
+    final requests = <BhpanMutation>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: ShellFixture(
+          initialDestination: UiDestination.campus,
+          bhpanService: files,
+          onBhpanWrite: (request) async {
+            requests.add(request);
+            return const ActionResult(
+              operation: WriteOperation.bhpan,
+              success: true,
+              message: '已恢复',
+            );
+          },
+          snapshots: resolvedHomeSnapshots(),
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('云盘'));
+    await tester.pumpAndSettle();
+    await openPlace(tester, '回收站');
+    expect(find.text('回收站'), findsOneWidget);
+    await tester.tap(find.text('报告.txt').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, '恢复'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '恢复'));
+    await tester.pumpAndSettle();
+    expect(requests.map((r) => (r.kind, r.target)), [
+      (BhpanMutationKind.restore, 'deleted-file'),
+    ]);
+  });
+
+  testWidgets('云盘子目录打开底部弹窗时返回先关弹窗不退出子目录', (tester) async {
+    tester.view.physicalSize = const Size(500, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: ShellFixture(
+          initialDestination: UiDestination.campus,
+          bhpanService: Files(),
+          snapshots: resolvedHomeSnapshots(),
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('云盘'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('课程资料'));
+    await tester.pumpAndSettle();
+    expect(find.text('这个文件夹是空的'), findsOneWidget);
+    showModalBottomSheet<void>(
+      context: tester.element(find.byType(BhpanView)),
+      builder: (_) => const SizedBox(height: 120, child: Text('云盘临时弹层')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('云盘临时弹层'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('云盘临时弹层'), findsNothing);
+    expect(find.text('这个文件夹是空的'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('课程资料'), findsOneWidget);
+  });
+}
+
+class _RecycleFiles extends Files {
+  @override
+  Future<BhpanPage> read(BhpanRead query) async {
+    if (query.view != BhpanReadView.recycle) return super.read(query);
+    reads.add(query);
+    return page([
+      const BhpanItem(
+        handle: 'deleted-file',
+        name: '报告.txt',
+        kind: BhpanItemKind.file,
+        scope: BhpanScope.recycle,
+      ),
+    ]);
+  }
 }
 
 class _ReboundFiles extends Files {

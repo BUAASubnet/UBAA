@@ -1,68 +1,71 @@
 import 'dart:async';
-import '../features/assistant/assistant_shell.dart';
-import '../features/course_hub/navigation.dart';
-import '../features/course_hub/entries.dart';
-import '../features/course_hub/pages.dart' show SetJudgeLink;
-import '../features/bykc/agenda_conflicts.dart';
-import '../features/bykc/detail_view.dart';
-import '../features/cloud_print/access.dart' show CloudPrintAccess;
-import '../features/coursework/spoc_classroom_access.dart'
-    show SpocClassroomAccess;
-import '../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
-import '../shared/layout/rail_identity.dart';
-import '../shared/dialogs/confirmation.dart';
-import 'navigation/layers.dart';
-import '../features/bhpan/write_flow.dart';
-import '../features/bhpan/view.dart' show BhpanAccess, BhpanBackHandle;
-import '../features/agenda/format.dart' show AgendaAccess, AgendaLiveState;
-import '../features/agenda/view.dart';
-import '../shared/tab_navigation.dart' show TabPager, currentTabPager;
-import '../features/health_cloud/view.dart' show healthCloudTitle;
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
-import '../shared/app_bar_slot.dart' show UiAppBarSlot;
-import '../shared/create_button.dart' show UiCreateButtonHost;
-import '../shared/place_memory.dart' show UiPlaceMemory, UiPlaceKeys;
-import '../shared/layout/refresh_shortcuts.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:ubaa_app/domain.dart';
-import '../write_callbacks.dart';
-import '../shared/sync_status.dart' show uiIsTouchPlatform;
-import '../shared/feedback.dart';
-import '../shared/refresh.dart' show PullToRefresh;
-import 'about.dart' show AboutView;
-import 'app_service/notices.dart' show AppServiceNotices;
-import 'app_service/settings.dart' show AppServiceControls;
-import 'home.dart'
-    show FeatureGridView, HomeView, HomeViewState, uiBuildCampusTab;
-import '../shared/feature_catalog.dart' show UiDestination;
-import 'navigation/rail.dart' show uiShellRail;
-import 'navigation/bottom_bar.dart' show uiShellBottomBar;
-import 'navigation/sync.dart';
-import '../features/home/shell_helpers.dart';
-import '../features/home/shortcuts.dart';
-import '../features/course_hub/study_root.dart';
-import '../features/home/ygdk_schedule.dart';
-import '../features/schedule/detail_view.dart' show ScheduleDetailView;
-import '../features/ygdk/detail_view.dart' show YgdkDetailView;
+import '../common/feature_detail.dart'
+    show FeatureDetailView, FeatureSearchMemoryScope;
+import '../common/feature_feed_controller.dart';
+import '../features/agenda/format.dart' show AgendaAccess, AgendaLiveState;
+import '../features/agenda/view.dart';
+import '../features/assistant/assistant_shell.dart';
+import '../features/bhpan/view.dart' show BhpanAccess, BhpanBackHandle;
+import '../features/bhpan/write_flow.dart';
+import '../features/bykc/agenda_conflicts.dart';
+import '../features/bykc/detail_view.dart';
+import '../features/bykc/write_coordinator.dart';
 import '../features/cgyy/detail_view.dart' show CgyyDetailView;
-import '../features/libbook/detail_view.dart' show LibbookDetailView;
+import '../features/cloud_print/access.dart' show CloudPrintAccess;
+import '../features/course_hub/entries.dart';
+import '../features/course_hub/navigation.dart';
+import '../features/course_hub/pages.dart' show SetJudgeLink;
+import '../features/course_hub/study_root.dart';
+import '../features/coursework/assignment_view.dart' show AssignmentDetailView;
+import '../features/coursework/spoc_classroom_access.dart'
+    show SpocClassroomAccess;
+import '../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
+import '../features/evaluation/detail_view.dart' show EvaluationDetailView;
 import '../features/exam/detail_view.dart' show ExamDetailView;
 import '../features/grades/detail_view.dart' show GradesDetailView;
-import '../features/evaluation/detail_view.dart' show EvaluationDetailView;
+import '../features/home/shell_helpers.dart';
+import '../features/home/shortcuts.dart';
+import '../features/home/ygdk_schedule.dart';
+import '../features/libbook/detail_view.dart' show LibbookDetailView;
+import '../features/schedule/detail_view.dart' show ScheduleDetailView;
 import '../features/signin/detail_view.dart' show SigninDetailView;
-import 'account/me.dart' show MeView;
-import 'profile.dart' show ProfileView;
-import '../common/feature_detail.dart' show FeatureDetailView;
-import '../features/coursework/assignment_view.dart' show AssignmentDetailView;
-import '../common/read_navigator.dart'
-    show FeatureReadNavigator, FeatureReadNavigatorState, FeatureReadPage;
-import '../theme.dart' show UiAppearanceSettings;
-import 'account/campus_account_loader.dart';
+import '../features/ygdk/detail_view.dart' show YgdkDetailView;
+import '../shared/app_bar_slot.dart' show UiAppBarSlot;
+import '../shared/create_button.dart' show UiCreateButtonHost;
+import '../shared/dialogs/confirmation.dart';
+import '../shared/feature_catalog.dart' show UiDestination;
+import '../shared/feedback.dart';
+import '../shared/layout/rail_identity.dart';
+import '../shared/layout/refresh_shortcuts.dart';
+import '../shared/place_memory.dart' show UiPlaceKeys, UiPlaceMemory;
+import '../shared/refresh.dart' show PullToRefresh;
+import '../shared/sync_status.dart' show uiIsTouchPlatform;
+import '../theme.dart' show UbaaTheme, UiAppearanceSettings;
+import '../write_callbacks.dart';
+import 'about.dart' show AboutView;
 import 'account/account_scope.dart' show AccountScopeScope;
+import 'account/campus_account_loader.dart';
+import 'account/me.dart' show MeView;
+import 'app_service/notices.dart' show AppServiceNotices;
+import 'app_service/settings.dart' show AppServiceControls;
 import 'bykc_preferences.dart';
+import 'home.dart'
+    show FeatureGridView, HomeView, HomeViewState, uiBuildCampusTab;
+import 'navigation/bottom_bar.dart' show uiShellBottomBar;
+import 'navigation/content.dart' show uiShellPane;
+import 'navigation/header.dart' show UiShellHeaderSpec;
+import 'navigation/rail.dart' show uiShellRail;
+import 'navigation/shell_utility.dart';
+import 'navigation/sync.dart';
+import 'navigation/tab_navigator.dart';
 import 'preferences/places.dart';
 import 'preferences/recent_features.dart';
+import 'profile.dart' show ProfileView;
 
 part 'shell_write.dart';
 part 'shell_navigation.dart';
@@ -190,7 +193,7 @@ abstract interface class UbaaShellHost {
   BykcSignExecutor? get bykcSign;
 }
 
-/// 主界面容器：窄屏使用底部导航，桌面宽屏使用侧边导航。
+/// 主界面容器：窄屏使用底部导航，桌面宽屏使用侧边导航，各标签页持有独立嵌套导航栈。
 class UbaaMainShell extends StatefulWidget {
   const UbaaMainShell({
     required this.host,
@@ -258,7 +261,10 @@ class _UbaaMainShellState extends WidgetNavigationState {
         onRefreshCourseHub: _host.refreshCourseHub,
         openHub: _openHub,
         diagnostics: _host.readDiagnostics,
-        data: _buildProfile().hasDataSettings,
+        data: _buildProfile(
+          dataOnly: false,
+          settingsOnly: false,
+        ).hasDataSettings,
         loans: _host.readLibraryLoans != null,
       ),
       reminder: (
@@ -313,10 +319,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
         final nav =
             target.navigation ?? await target.scheduleNavigation(weekOn);
         if (!current()) return;
-        _utilityPage = null;
-        _hubPage = null;
+        _wideAbout = false;
         if (nav != null) {
-          _openHomeNavigation(nav);
+          _openHomeNavigation(nav, replaceTopFeature: true);
         } else {
           _openFeatureList(FeatureId.schedule);
         }
@@ -327,7 +332,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
 
   // 页面内容只随账号、路线策略和明确清理变化；网络请求代次独立推进。
   int _contentEpoch = 0;
+  int _navEpoch = 0;
   int _navigationGeneration = 0;
+  int _nextRouteId = 0;
   Object get _pageContentScope => (
     _host.cacheAccountId ?? _host.user?.accountScope ?? _host.user?.username,
     _host.businessCacheEpoch,
@@ -386,7 +393,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
       reader: _host.loadBykcFilters,
       isCurrentAccount: () => mounted,
       notify: () {
-        if (mounted) setState(() {});
+        if (mounted) _updateShell(() {});
       },
     );
   }
@@ -397,105 +404,103 @@ class _UbaaMainShellState extends WidgetNavigationState {
       writer: _host.saveBykcFilters,
       isCurrentAccount: () => mounted,
       notify: () {
-        if (mounted) setState(() {});
+        if (mounted) _updateShell(() {});
       },
     );
   }
 
   late int _selectedIndex;
-  late PageController _tabPager;
-  FeatureId? _openedFeature;
-  FeatureReadNavigation? _pendingHomeTarget;
-  String? _utilityPage;
-  final _visiblePage = ValueNotifier<(FeatureSnapshot, String)?>(null);
+  bool _wideAbout = false;
+  late Set<UiDestination> _visitedTabs;
+  late Map<UiDestination, GlobalKey<NavigatorState>> _tabNavKeys;
+  late Map<UiDestination, TabRouteObserver> _tabObservers;
+  final _featureMemory = FeatureViewMemory();
+  final _featureControllers = <(FeatureId, FeatureFeedController)>[];
+  final _bykcWriter = BykcWriteCoordinator();
 
-  /// 各功能内部的页面层数，由其导航器上报；变化时只重建页面过渡。
-  final Map<FeatureId, int> _readDepths = {};
-  final _depthRevision = ValueNotifier<int>(0);
+  final _navRevision = ValueNotifier<int>(0);
+  final _bottomBarVisible = ValueNotifier<bool>(true);
+  final _rootCanPop = ValueNotifier<bool>(true);
+  int _envRevision = 0;
   final _appBarSlot = ValueNotifier<Map<FeatureId, Widget>>(const {});
   late final _places = <String, String>{..._host.placePreferences};
   bool _cgyyOnlyAvailable = true;
-  final Set<FeatureId> _visitedFeatures = <FeatureId>{};
-  FeatureId? _lastOpenedFeature;
   HangzhouCgyyShellCallbacks? _lastHangzhouCallbacks;
   HangzhouCgyyWriteCallbacks? _hangzhouCallbacks;
   final _bhpanModalScope = ValueNotifier<int>(0);
   final _bhpanBack = BhpanBackHandle();
   final _homeKey = GlobalKey<HomeViewState>();
 
+  FeatureId? _reportedFeature;
+  bool _reportedMeVisible = false;
+  bool _reportedLoansVisible = false;
+  bool _reportedHubVisible = false;
+
   int _pulling = 0;
   Future<void> _pull(Future<void> Function() refresh) async {
-    setState(() => _pulling++);
+    _updateShell(() => _pulling++);
     try {
       await refresh();
     } finally {
-      if (mounted) setState(() => _pulling--);
+      if (mounted) _updateShell(() => _pulling--);
     }
   }
 
   late final _campusLoader = CampusAccountLoader(
     service: _host.campusAccountService,
     now: () => (_host.homeClock ?? clock).now(),
-    changed: () => mounted ? setState(() {}) : null,
+    changed: () => mounted ? _updateShell(() {}) : null,
   );
-  void _updateShell(VoidCallback change) => setState(change);
-  CourseHubPage? _hubPage;
-  String? _courseKey, _courseTerm;
-  bool get _hubVisible =>
-      _selectedIndex == UiDestination.study.index &&
-      _utilityPage == null &&
-      _openedFeature == null;
 
-  void _changeNavigation(VoidCallback change, {String? openedFeature}) {
-    _navigationGeneration++;
-    _widgetAgendaDate = null;
-    final wasVisible = _hubVisible;
-    final previousFeature = _openedFeature;
-    final meWasVisible = _onMeTab;
-    final loansWereVisible = _utilityPage == '当前借阅';
-    _updateShell(change);
-    if (previousFeature != _openedFeature) {
-      if (previousFeature != null) _host.onFeatureExit?.call(previousFeature);
-      if (_openedFeature case final feature?)
-        _host.onFeatureEnter?.call(feature);
+  void _updateShell(VoidCallback change) {
+    setState(change);
+    _syncNavNotifiers();
+  }
+
+  void _initNavContainers() {
+    _tabNavKeys = {
+      for (final tab in UiDestination.values) tab: GlobalKey<NavigatorState>(),
+    };
+    _tabObservers = {
+      for (final tab in UiDestination.values)
+        tab: TabRouteObserver(onChanged: _onRouteStackChanged),
+    };
+  }
+
+  void _disposeNavObservers() {
+    for (final observer in _tabObservers.values) {
+      observer.dispose();
     }
-    if (meWasVisible != _onMeTab) {
-      _host.onCampusVisibilityChanged?.call(_onMeTab);
-    }
-    final loansVisible = _utilityPage == '当前借阅';
-    if (loansWereVisible != loansVisible) {
-      _host.onLoansVisibilityChanged?.call(loansVisible);
-    }
-    if (wasVisible != _hubVisible) {
-      (_hubVisible ? _host.onEnterCourseHub : _host.onLeaveCourseHub)?.call();
-    }
-    if (openedFeature != null) _host.onFeatureOpened?.call(openedFeature);
   }
 
   int _lockRefreshRevision = 0;
-  void _refreshLockDisplay() => setState(() => _lockRefreshRevision++);
-  final Map<FeatureId, GlobalKey<FeatureReadNavigatorState>> _readPageKeys = {};
+  void _refreshLockDisplay() => _updateShell(() => _lockRefreshRevision++);
+
   WriteOperation? _directWriteActive;
   void _setDirectWriteActive(WriteOperation? operation) =>
-      setState(() => _directWriteActive = operation);
+      _updateShell(() => _directWriteActive = operation);
   (WriteOperation, int)? _bykcWriteActive;
   void _setBykcWriteActive((WriteOperation, int)? action) =>
-      setState(() => _bykcWriteActive = action);
+      _updateShell(() => _bykcWriteActive = action);
+
   @override
   void initState() {
     super.initState();
     _selectedIndex = widget.initialDestination.index;
-    if (_selectedIndex == UiDestination.study.index) {
+    _visitedTabs = {widget.initialDestination};
+    _initNavContainers();
+    _reportedMeVisible = _selectedIndex == UiDestination.me.index;
+    _reportedHubVisible = _selectedIndex == UiDestination.study.index;
+    if (_reportedHubVisible) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _hubVisible) _host.onEnterCourseHub?.call();
+        if (mounted && _reportedHubVisible) _host.onEnterCourseHub?.call();
       });
     }
-    _tabPager = PageController(keepPage: false);
     _checkYgdkSchedule();
     unawaited(_loadReminderSettings());
     unawaited(_loadBykcFilters());
     unawaited(_loadRecentFeatures());
-    if (_onMeTab) {
+    if (_reportedMeVisible) {
       _host.onCampusVisibilityChanged?.call(true);
       _afterCampusFrame(_ensureCampusAccountLoaded);
     }
@@ -511,9 +516,23 @@ class _UbaaMainShellState extends WidgetNavigationState {
   void didUpdateWidget(covariant UbaaMainShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     _checkYgdkSchedule();
+    final accountChanged =
+        oldWidget.host.cacheAccountId != _host.cacheAccountId;
     final contentChanged =
+        accountChanged ||
         oldWidget.host.businessCacheEpoch != _host.businessCacheEpoch;
     if (contentChanged) _contentEpoch++;
+    if (accountChanged) {
+      _disposeNavObservers();
+      _navEpoch++;
+      _selectedIndex = widget.initialDestination.index;
+      _wideAbout = false;
+      _visitedTabs = {widget.initialDestination};
+      _featureMemory.clear();
+      _featureControllers.clear();
+      _initNavContainers();
+      _syncNavNotifiers();
+    }
     _updatePlaces(oldWidget);
     if (!identical(oldWidget.host.bhpanService, _host.bhpanService)) {
       _bhpanModalScope.value++;
@@ -528,7 +547,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     }
     if (contentChanged) {
       _refreshes.clear();
-      _readPageKeys[FeatureId.bykc]?.currentState?.cancelBykcCourseWrite();
+      _bykcWriter.cancel();
     }
     if (oldWidget.host.localPreferencesRevision !=
         _host.localPreferencesRevision) {
@@ -552,35 +571,47 @@ class _UbaaMainShellState extends WidgetNavigationState {
   }
 
   void _openFeatureList(FeatureId feature) {
-    // 打开功能列表会回到第一层；先按第一层播放进入过渡，避免随后再反向播放一次。
-    _readDepths[feature] = 1;
-    _changeNavigation(
-      () => _openedFeature = feature,
-      openedFeature: feature.wireName,
+    if (_writeBusy) return;
+    final snapshot =
+        _host.snapshotListenables[feature]?.value ?? _host.snapshots[feature]!;
+    final restoreDetailAsList = uiIsDetailOnlySnapshot(
+      snapshot,
+      snapshot.readContext?.query,
     );
-    _recordFeatureVisit(feature);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _openedFeature == feature) {
-        _readPageKeys[feature]?.currentState?.openList();
-      }
-    });
+    if (restoreDetailAsList) {
+      _featureMemory.of(feature).activeQuery = null;
+    }
+    final memory = _featureMemory.of(feature);
+    _pushFeatureRoute(
+      feature,
+      initialQuery: memory.activeQuery,
+      forceInitialQuery: false,
+      restoreDetailAsList: restoreDetailAsList,
+      isRootRoute: true,
+      fromHome: false,
+      recordVisit: true,
+    );
   }
 
   @override
   void dispose() {
-    if (_hubVisible) _host.onLeaveCourseHub?.call();
-    if (_onMeTab) _host.onCampusVisibilityChanged?.call(false);
-    if (_utilityPage == '当前借阅') _host.onLoansVisibilityChanged?.call(false);
-    if (_openedFeature case final feature?) _host.onFeatureExit?.call(feature);
+    _bykcWriter.cancel();
+    if (_reportedHubVisible) _host.onLeaveCourseHub?.call();
+    if (_reportedMeVisible) _host.onCampusVisibilityChanged?.call(false);
+    if (_reportedLoansVisible) _host.onLoansVisibilityChanged?.call(false);
+    if (_reportedFeature case final feature?) {
+      _host.onFeatureExit?.call(feature);
+    }
+    _disposeNavObservers();
     _ygdkSchedule.dispose();
     _campusLoader.dispose();
     _bhpanModalScope.value++;
     _bhpanModalScope.dispose();
     _bhpanBack.dispose();
-    _visiblePage.dispose();
-    _depthRevision.dispose();
+    _navRevision.dispose();
+    _bottomBarVisible.dispose();
+    _rootCanPop.dispose();
     _appBarSlot.dispose();
-    _tabPager.dispose();
     super.dispose();
   }
 
@@ -591,18 +622,75 @@ class _UbaaMainShellState extends WidgetNavigationState {
 
   @override
   Widget build(BuildContext context) {
+    _envRevision++;
     final wide = MediaQuery.sizeOf(context).width >= 600;
+    if (!wide && _wideAbout) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _wideAbout && MediaQuery.sizeOf(context).width < 600) {
+          _updateShell(() => _wideAbout = false);
+        }
+      });
+    }
     final touchRefresh = uiIsTouchPlatform(context);
-    final refreshPage = _currentRefreshAction();
-    final shell = PopScope<void>(
-      canPop:
-          !_writeBusy &&
-          _openedFeature == null &&
-          _utilityPage == null &&
-          _hubPage == null,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_writeBusy) _goBack();
-      },
+    final shellBody = _ShellEnvScope(
+      revision: _envRevision,
+      child: Row(
+        children: [
+          if (wide)
+            homeRailScroll(
+              context,
+              ListenableBuilder(
+                listenable: _navRevision,
+                builder: (context, _) => _buildRailContent(context),
+              ),
+            ),
+          Expanded(
+            key: const ValueKey<String>('feature-pages'),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(
+                  offstage: wide && _wideAbout,
+                  child: TickerMode(
+                    enabled: !(wide && _wideAbout),
+                    child: IndexedStack(
+                      key: ValueKey<int>(_navEpoch),
+                      index: _selectedIndex,
+                      children: [
+                        for (final tab in _tabs)
+                          TabNavigatorSlot(
+                            key: ValueKey<UiDestination>(tab),
+                            tab: tab,
+                            active:
+                                tab.index == _selectedIndex &&
+                                !(wide && _wideAbout),
+                            visited: _visitedTabs.contains(tab),
+                            navigatorKey: _tabNavKeys[tab]!,
+                            observer: _tabObservers[tab]!,
+                            rootBuilder: (routeContext) =>
+                                _buildTabRootPane(routeContext, tab),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (wide && _wideAbout)
+                  _buildWideAboutPane(context, wide: wide),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    final shell = ValueListenableBuilder<bool>(
+      valueListenable: _rootCanPop,
+      builder: (context, canPop, child) => PopScope<void>(
+        canPop: canPop,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !_writeBusy) _goBack();
+        },
+        child: child!,
+      ),
       // 创建按钮叠在页面里；占位让浮动提示排在当前可见的创建按钮上方。
       child: UiCreateButtonHost(
         builder: (_, createButton) => UiAppBarSlot(
@@ -611,18 +699,52 @@ class _UbaaMainShellState extends WidgetNavigationState {
           child: UiPlaceMemory(
             values: _places,
             onChanged: _savePlace,
-            child: _buildTwoLayerShell(
-              context,
-              wide: wide,
-              touchRefresh: touchRefresh,
-              createButton: createButton,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _bottomBarVisible,
+              builder: (context, showBar, body) => Scaffold(
+                floatingActionButton: createButton,
+                body: body,
+                bottomNavigationBar:
+                    !wide &&
+                        (showBar ||
+                            (_wideAbout && _activeObserver.depth.value <= 1))
+                    ? uiShellBottomBar(
+                        context,
+                        selectedIndex: _selectedIndex,
+                        onSelectTab: _selectTab,
+                      )
+                    : null,
+              ),
+              child: shellBody,
             ),
           ),
         ),
       ),
     );
-    return touchRefresh ? shell : withRefreshShortcuts(shell, refreshPage);
+    return touchRefresh
+        ? shell
+        : ListenableBuilder(
+            listenable: _navRevision,
+            child: shell,
+            builder: (_, child) =>
+                withRefreshShortcuts(child!, _currentRefreshAction()),
+          );
   }
 
   final _refreshes = <Object, Future<void>>{};
+}
+
+/// 同步通知嵌套导航器内的二级路由读取最新宿主状态，同时不惊动未订阅的离屏根页面。
+class _ShellEnvScope extends InheritedWidget {
+  const _ShellEnvScope({required this.revision, required super.child});
+
+  final int revision;
+
+  static void depend(BuildContext context) {
+    context.dependOnInheritedWidgetOfExactType<_ShellEnvScope>();
+  }
+
+  @override
+  bool updateShouldNotify(_ShellEnvScope oldWidget) =>
+      oldWidget.revision != revision;
 }

@@ -7,7 +7,7 @@ import 'package:ubaa_app/src/ui/app/profile.dart';
 import 'package:ubaa_app/src/ui/features/agenda/view.dart';
 import 'package:ubaa_app/ui.dart';
 import '../agenda/support.dart';
-import '../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../support/write_harness.dart';
 
 void main() {

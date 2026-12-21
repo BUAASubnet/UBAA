@@ -4,8 +4,6 @@ import 'dart:typed_data';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     hide HealthCloudPage, NetworkUsage, SpocSubmitAction;
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/platform.dart';
 
 import 'async_pause.dart';
 import 'demo_classroom.dart';
@@ -20,6 +18,7 @@ BootstrapData sampleBootstrapData({
     FeatureDetail(title: '高等数学', subtitle: '08:00 沙河 J3-201'),
   ],
   List<HomeTodo> homeTodos = const <HomeTodo>[],
+  FeatureResult? weekSchedule,
 }) {
   final ts = fetchedAt ?? DateTime.now();
   final evidence = DataEvidence(
@@ -38,11 +37,13 @@ BootstrapData sampleBootstrapData({
             details: todayDetails,
             evidence: evidence,
           ),
-    weekSchedule: FeatureResult.success(
-      summary: '${todayDetails.length}门课程',
-      details: todayDetails,
-      evidence: evidence,
-    ),
+    weekSchedule:
+        weekSchedule ??
+        FeatureResult.success(
+          summary: '${todayDetails.length}门课程',
+          details: todayDetails,
+          evidence: evidence,
+        ),
     homeTodos: homeTodos,
     maskedProfile: UserSummary(username: accountId, displayName: displayName),
     displayProfile: UserSummary(username: accountId, displayName: displayName),
@@ -153,6 +154,7 @@ final class FakeBridgeAdapter implements BridgeAdapter {
   FakeBridgeAdapter({
     this.openClientFactory,
     this.accountClientFactory,
+    this.bootstrapFactory,
     this.bootstrapByAccount = const <String, BootstrapData>{},
     this.openError,
     this.openAccountError,
@@ -161,6 +163,8 @@ final class FakeBridgeAdapter implements BridgeAdapter {
   FakeBridgeSessionClient Function()? openClientFactory;
   FakeBridgeSessionClient Function(String accountId, String expectedIdentity)?
   accountClientFactory;
+  BootstrapData Function(String accountId, String expectedIdentity)?
+  bootstrapFactory;
   Map<String, BootstrapData> bootstrapByAccount;
   Object? openError;
   Object? openAccountError;
@@ -177,6 +181,7 @@ final class FakeBridgeAdapter implements BridgeAdapter {
   }) async {
     if (openError != null) throw openError!;
     final client = openClientFactory?.call() ?? FakeBridgeSessionClient();
+    client._bootstrapFactory = bootstrapFactory;
     openedPreAuthClients.add(client);
     return client;
   }
@@ -195,6 +200,7 @@ final class FakeBridgeAdapter implements BridgeAdapter {
         FakeBridgeSessionClient(accountId: expectedIdentity);
     accountClients[accountId] = client;
     final snapshot =
+        bootstrapFactory?.call(accountId, expectedIdentity) ??
         bootstrapByAccount[expectedIdentity] ??
         bootstrapByAccount[accountId] ??
         sampleBootstrapData(accountId: expectedIdentity);
@@ -271,6 +277,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   BridgeLoginOutcome? loginOutcome;
   AsyncPause? activatePause;
   BootstrapData? activateSnapshot;
+  BootstrapData Function(String, String)? _bootstrapFactory;
   AsyncPause? Function(CoreSlotId id)? corePauseFor;
   AsyncPause? Function(DynamicResourceKey key)? dynamicPauseFor;
   Future<Object?> Function(
@@ -285,6 +292,47 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     RequestCancellation? cancellation,
   )?
   onFetchDynamicSlot;
+  Future<Object?> Function(
+    CoreSlotId id,
+    String? scopeKey,
+    bool forceRefresh,
+    RequestCancellation? cancellation,
+  )?
+  onFetchCoreSlotWithScope;
+  Future<Object?> Function(CoreSlotId id, {String? scopeKey})?
+  onReadLocalCoreSlot;
+  Future<Object?> Function(DynamicResourceKey key)? onReadLocalDynamicSlot;
+  bool localCoreFallsThroughToFetch = false;
+  Future<SigninScanHandle> Function()? onPrepareSigninScan;
+  ScannedSigninQr Function(String raw)? onParseSigninScanQr;
+  Future<ActionResult> Function(int courseId)? onBykcSelect;
+  Future<ActionResult> Function(int courseId)? onBykcDeselect;
+  Future<ActionResult> Function({
+    required int courseId,
+    required BykcSignKind kind,
+    double? lat,
+    double? lng,
+  })?
+  onBykcSign;
+  Future<ActionResult> Function(LibbookReserveAction action)? onLibbookReserve;
+  Future<ActionResult> Function(LibbookCancelAction action)?
+  onLibbookCancelBooking;
+  Future<ActionResult> Function(String loanId)? onLibraryLoanRenew;
+  Future<ActionResult> Function(YgdkSubmitInput input)? onYgdkSubmit;
+  Future<ActionResult> Function(CgyySubmitInput input)? onCgyySubmitReservation;
+  Future<ActionResult> Function(int orderId)? onCgyyCancelOrder;
+  Future<ActionResult> Function(HangzhouCgyySubmitInput input)?
+  onHangzhouCgyySubmitReservation;
+  Future<ActionResult> Function({required int orderId, required String reason})?
+  onHangzhouCgyyCancelOrder;
+  Future<ActionResult> Function(List<EvaluationSubmitTarget> targets)?
+  onEvaluationSubmitCourses;
+  Future<ActionResult> Function({
+    required SpocSubmitAction action,
+    required String path,
+    required String name,
+  })?
+  onSpocSubmitAssignment;
   Future<ActionResult> Function(WriteOperation op)? onWrite;
   Future<List<HomeTodo>?> Function(HomeTodoRequest request)? onProjectHomeTodos;
   final Map<String, List<String>> judgeOverridesByTerm =
@@ -337,6 +385,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     await activatePause?.pause();
     final snapshot =
         activateSnapshot ??
+        _bootstrapFactory?.call(accountId, expectedIdentity) ??
         sampleBootstrapData(
           accountId: expectedIdentity,
           mutationSeq: mutationSeq,
@@ -418,10 +467,18 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
     localReadCoreSlots.add(id);
+    if (onReadLocalCoreSlot != null) {
+      return onReadLocalCoreSlot!(id, scopeKey: scopeKey);
+    }
     if (id == CoreSlotId.importedSchedule && scopeKey != null) {
-      return localImportedSchedules[scopeKey];
+      if (localImportedSchedules.containsKey(scopeKey)) {
+        return localImportedSchedules[scopeKey];
+      }
     }
     if (localCoreData.containsKey(id)) return localCoreData[id];
+    if (localCoreFallsThroughToFetch) {
+      return fetchCoreSlot(id, scopeKey: scopeKey);
+    }
     if (id == CoreSlotId.homeTodos) return _bootstrapHomeTodos;
     return null;
   }
@@ -436,6 +493,14 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     fetchedCoreSlots.add(id);
     await corePauseFor?.call(id)?.pause();
     if (cancellation?.isCancelled == true) return null;
+    if (onFetchCoreSlotWithScope != null) {
+      return onFetchCoreSlotWithScope!(
+        id,
+        scopeKey,
+        forceRefresh,
+        cancellation,
+      );
+    }
     if (onFetchCoreSlot != null) {
       return onFetchCoreSlot!(id, forceRefresh, cancellation);
     }
@@ -444,12 +509,12 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       return remoteImportedSchedules[scopeKey];
     }
     if (remoteCoreData.containsKey(id)) return remoteCoreData[id];
-    return _defaultCoreValue(id);
+    return defaultCoreValue(id);
   }
 
   @override
   Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) async =>
-      localDynamicData[key];
+      onReadLocalDynamicSlot?.call(key) ?? localDynamicData[key];
 
   @override
   Future<Object?> fetchDynamicSlot(
@@ -471,7 +536,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   List<SpocCourse>? remoteSpocCourses;
   String? importedScheduleTermOverride;
 
-  Object? _defaultCoreValue(CoreSlotId id) => switch (id) {
+  Object? defaultCoreValue(CoreSlotId id) => switch (id) {
     CoreSlotId.campusProfile => UserSummary(username: accountId),
     CoreSlotId.portalIdentity => PortalIdentity(
       identity: '本科生',
@@ -506,19 +571,28 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     _ => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
   };
 
-  Future<ActionResult> _runWrite(WriteOperation op) async {
+  Future<ActionResult> _runWrite(
+    WriteOperation op, [
+    Future<ActionResult>? Function()? handler,
+  ]) async {
     writeOperations.add(op);
+    final result = handler?.call();
+    if (result != null) return result;
     if (onWrite != null) return onWrite!(op);
     return ActionResult(operation: op, success: true, message: '合成成功');
   }
 
   @override
-  Future<ActionResult> bykcSelectCourse(int courseId) =>
-      _runWrite(WriteOperation.bykcSelectCourse);
+  Future<ActionResult> bykcSelectCourse(int courseId) => _runWrite(
+    WriteOperation.bykcSelectCourse,
+    () => onBykcSelect?.call(courseId),
+  );
 
   @override
-  Future<ActionResult> bykcDeselectCourse(int courseId) =>
-      _runWrite(WriteOperation.bykcDeselectCourse);
+  Future<ActionResult> bykcDeselectCourse(int courseId) => _runWrite(
+    WriteOperation.bykcDeselectCourse,
+    () => onBykcDeselect?.call(courseId),
+  );
 
   @override
   Future<ActionResult> bykcSignCourse({
@@ -526,42 +600,60 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     required BykcSignKind kind,
     double? lat,
     double? lng,
-  }) => _runWrite(WriteOperation.bykcSignCourse);
+  }) => _runWrite(
+    WriteOperation.bykcSignCourse,
+    () => onBykcSign?.call(courseId: courseId, kind: kind, lat: lat, lng: lng),
+  );
 
   @override
   ScannedSigninQr parseSigninScanQr(String raw) =>
+      onParseSigninScanQr?.call(raw) ??
       const ScannedSigninQr(courseId: '1', timestamp: '2026-09-21T08:00:00Z');
 
   @override
-  Future<SigninScanHandle> prepareSigninScan() async => FakeSigninScanHandle();
+  Future<SigninScanHandle> prepareSigninScan() async =>
+      onPrepareSigninScan?.call() ?? FakeSigninScanHandle();
 
   @override
-  Future<ActionResult> libbookReserve(LibbookReserveAction action) =>
-      _runWrite(WriteOperation.libbookReserve);
+  Future<ActionResult> libbookReserve(LibbookReserveAction action) => _runWrite(
+    WriteOperation.libbookReserve,
+    () => onLibbookReserve?.call(action),
+  );
 
   @override
   Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) =>
-      _runWrite(WriteOperation.libbookCancelBooking);
+      _runWrite(
+        WriteOperation.libbookCancelBooking,
+        () => onLibbookCancelBooking?.call(action),
+      );
 
   @override
   Future<ActionResult> libraryLoanRenew(
     LibraryLoanRenewRequest request, {
     ConnectionMode? expectedRoute,
-  }) => _runWrite(WriteOperation.libraryLoanRenew);
+  }) => _runWrite(
+    WriteOperation.libraryLoanRenew,
+    () => onLibraryLoanRenew?.call(request.loanId),
+  );
 
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
-      _runWrite(WriteOperation.ygdkSubmit);
+      _runWrite(WriteOperation.ygdkSubmit, () => onYgdkSubmit?.call(input));
 
   @override
   Future<ActionResult> cgyySubmitReservation(
     CgyySubmitInput input, {
     ConnectionMode? expectedRoute,
-  }) => _runWrite(WriteOperation.cgyySubmitReservation);
+  }) => _runWrite(
+    WriteOperation.cgyySubmitReservation,
+    () => onCgyySubmitReservation?.call(input),
+  );
 
   @override
-  Future<ActionResult> cgyyCancelOrder(int orderId) =>
-      _runWrite(WriteOperation.cgyyCancelOrder);
+  Future<ActionResult> cgyyCancelOrder(int orderId) => _runWrite(
+    WriteOperation.cgyyCancelOrder,
+    () => onCgyyCancelOrder?.call(orderId),
+  );
 
   @override
   Future<HangzhouCgyyCaptcha> hangzhouCgyyCaptcha() async =>
@@ -574,25 +666,37 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   Future<ActionResult> hangzhouCgyySubmitReservation(
     HangzhouCgyySubmitInput input,
-  ) => _runWrite(WriteOperation.hangzhouCgyySubmitReservation);
+  ) => _runWrite(
+    WriteOperation.hangzhouCgyySubmitReservation,
+    () => onHangzhouCgyySubmitReservation?.call(input),
+  );
 
   @override
   Future<ActionResult> hangzhouCgyyCancelOrder({
     required int orderId,
     required String reason,
-  }) => _runWrite(WriteOperation.hangzhouCgyyCancelOrder);
+  }) => _runWrite(
+    WriteOperation.hangzhouCgyyCancelOrder,
+    () => onHangzhouCgyyCancelOrder?.call(orderId: orderId, reason: reason),
+  );
 
   @override
   Future<ActionResult> evaluationSubmitCourses(
     List<EvaluationSubmitTarget> targets,
-  ) => _runWrite(WriteOperation.evaluationSubmitCourses);
+  ) => _runWrite(
+    WriteOperation.evaluationSubmitCourses,
+    () => onEvaluationSubmitCourses?.call(targets),
+  );
 
   @override
   Future<ActionResult> spocSubmitAssignment({
     required SpocSubmitAction action,
     required String path,
     required String name,
-  }) => _runWrite(WriteOperation.spocSubmitAssignment);
+  }) => _runWrite(
+    WriteOperation.spocSubmitAssignment,
+    () => onSpocSubmitAssignment?.call(action: action, path: path, name: name),
+  );
 
   @override
   Future<void> ihomeSetReaction({

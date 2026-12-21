@@ -1,6 +1,91 @@
 part of 'shell.dart';
 
 extension UbaaShellNavigation on _UbaaMainShellState {
+  UiDestination get _activeTab => _UbaaMainShellState._tabs[_selectedIndex];
+  TabRouteObserver get _activeObserver => _tabObservers[_activeTab]!;
+  NavigatorState? get _activeNavigator => _tabNavKeys[_activeTab]?.currentState;
+  TabRouteInfo? get _activeRouteInfo => _activeObserver.topInfo;
+  FeatureId? get _activeFeature => _wideAbout
+      ? null
+      : switch (_activeRouteInfo) {
+          final FeatureRouteInfo info => info.feature,
+          _ => null,
+        };
+  ShellUtility? get _activeUtility => _wideAbout
+      ? ShellUtility.about
+      : switch (_activeRouteInfo) {
+          final UtilityRouteInfo info => info.utility,
+          _ => null,
+        };
+  bool get _atActiveRoot => !_wideAbout && _activeObserver.depth.value <= 1;
+
+  void _runOnTabNavigator(
+    UiDestination tab,
+    void Function(NavigatorState navigator) action,
+  ) {
+    final existing = _tabNavKeys[tab]?.currentState;
+    if (existing != null) {
+      action(existing);
+      return;
+    }
+    final generation = _navigationGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _writeBusy || generation != _navigationGeneration) return;
+      final navigator = _tabNavKeys[tab]?.currentState;
+      if (navigator != null) action(navigator);
+    });
+  }
+
+  void _updateNotifier<T>(ValueNotifier<T> notifier, T value) {
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && notifier.value != value) notifier.value = value;
+      });
+    } else if (notifier.value != value) {
+      notifier.value = value;
+    }
+  }
+
+  void _syncNavNotifiers() {
+    final nextBottomBar = !_wideAbout && _activeObserver.depth.value <= 1;
+    final nextCanPop = !_writeBusy && !_activeObserver.canPop;
+    _updateNotifier(_bottomBarVisible, nextBottomBar);
+    _updateNotifier(_rootCanPop, nextCanPop);
+    _updateNotifier(_navRevision, _navRevision.value + 1);
+    _syncActiveRouteEffects();
+  }
+
+  void _onRouteStackChanged() {
+    if (!mounted) return;
+    _syncNavNotifiers();
+  }
+
+  void _syncActiveRouteEffects() {
+    final currentFeature = _activeFeature;
+    if (_reportedFeature != currentFeature) {
+      final previous = _reportedFeature;
+      _reportedFeature = currentFeature;
+      if (previous != null) _host.onFeatureExit?.call(previous);
+      if (currentFeature != null) _host.onFeatureEnter?.call(currentFeature);
+    }
+    final currentMe = _onMeTab;
+    if (_reportedMeVisible != currentMe) {
+      _reportedMeVisible = currentMe;
+      _host.onCampusVisibilityChanged?.call(currentMe);
+    }
+    final currentLoans = _activeUtility == ShellUtility.libraryLoans;
+    if (_reportedLoansVisible != currentLoans) {
+      _reportedLoansVisible = currentLoans;
+      _host.onLoansVisibilityChanged?.call(currentLoans);
+    }
+    final currentHub = _hubVisible;
+    if (_reportedHubVisible != currentHub) {
+      _reportedHubVisible = currentHub;
+      (currentHub ? _host.onEnterCourseHub : _host.onLeaveCourseHub)?.call();
+    }
+  }
+
   void _openAgenda([DateTime? date]) {
     if (_writeBusy) return;
     if (date == null) {
@@ -14,90 +99,99 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   void _goBack() {
     if (_writeBusy) return;
     _navigationGeneration++;
-    if (_openedFeature == null && _hubPage != null) {
-      _changeNavigation(() => _hubPage = null);
+    _widgetAgendaDate = null;
+    if (!_activeObserver.hasPopup &&
+        _activeUtility == ShellUtility.bhpan &&
+        _bhpanBack.handleBack()) {
       return;
     }
-    if (_utilityPage == '云盘' && _bhpanBack.handleBack()) return;
-    if (_utilityPage != null) {
-      _changeNavigation(() => _utilityPage = null);
-    } else {
-      _readPageKeys[_openedFeature]?.currentState?.goBack();
+    final navigator = _activeNavigator;
+    if (navigator != null && navigator.canPop()) {
+      unawaited(navigator.maybePop());
     }
   }
 
-  void _selectTab(int index, {bool fromSwipe = false, DateTime? agendaDate}) {
-    if (fromSwipe && index == _selectedIndex) return;
-    if (_writeBusy) {
-      // 写入进行中不能换页；滑动已移动的页面退回原位。
-      if (fromSwipe && _tabPager.hasClients) {
-        _tabPager.jumpToPage(_selectedIndex);
-      }
-      return;
+  void _selectTab(int index, {DateTime? agendaDate}) {
+    if (_writeBusy) return;
+    _navigationGeneration++;
+    _widgetAgendaDate = agendaDate;
+    final targetTab = _UbaaMainShellState._tabs[index];
+    final targetNav = _tabNavKeys[targetTab]?.currentState;
+    if (targetNav != null && targetNav.canPop()) {
+      targetNav.popUntil((route) => route.isFirst);
     }
-    _changeNavigation(() {
+    _updateShell(() {
       _selectedIndex = index;
-      _hubPage = null;
-      _utilityPage = null;
-      _openedFeature = null;
-      _widgetAgendaDate = agendaDate;
+      _wideAbout = false;
+      _visitedTabs.add(targetTab);
     });
-    if (!fromSwipe &&
-        index < UiDestination.settings.index &&
-        _tabPager.hasClients) {
-      _tabPager.jumpToPage(index);
-    }
     if (index == UiDestination.me.index) _ensureCampusAccountLoaded();
   }
 
   DateTime? _takeAgendaDate() {
-    if (_selectedIndex != UiDestination.agenda.index || _openedFeature != null)
+    if (_selectedIndex != UiDestination.agenda.index || !_atActiveRoot) {
       return null;
+    }
     final date = _widgetAgendaDate;
     _widgetAgendaDate = null;
     return date;
   }
 
-  void _openUtility(String page) {
+  void _openUtility(ShellUtility page) {
     if (_writeBusy) return;
-    if (page == UiDestination.settings.label &&
-        MediaQuery.sizeOf(context).width >= 600) {
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    if (page == ShellUtility.settings && wide) {
       _selectTab(UiDestination.settings.index);
       return;
     }
-    _changeNavigation(
-      () {
-        _openedFeature = null;
-        _utilityPage = page;
-        _hubPage = null;
-      },
-      openedFeature: switch (page) {
-        '图书馆云打印' => 'cloud_print',
-        '云盘' => 'bhpan',
-        'iHome' => 'ihome',
-        '财务查询' => 'finance',
-        '当前借阅' => 'library_loans',
-        healthCloudTitle => 'health_cloud',
-        _ => null,
-      },
-    );
+    if (page == ShellUtility.about && wide) {
+      _navigationGeneration++;
+      _widgetAgendaDate = null;
+      _updateShell(() => _wideAbout = true);
+      return;
+    }
+    _navigationGeneration++;
+    _widgetAgendaDate = null;
+    if (_wideAbout) _updateShell(() => _wideAbout = false);
+    final tab = _activeTab;
+    _runOnTabNavigator(tab, (navigator) {
+      if (_tabObservers[tab]?.topInfo case UtilityRouteInfo(
+        :final utility,
+      ) when utility == page) {
+        return;
+      }
+      final wire = page.wireName;
+      if (wire != null) _host.onFeatureOpened?.call(wire);
+      unawaited(
+        navigator.push(
+          shellRoute<void>(
+            context: navigator.context,
+            settings: RouteSettings(
+              name: 'utility:${page.name}',
+              arguments: UtilityRouteInfo(page),
+            ),
+            builder: (routeContext) => _buildUtilityRoute(routeContext, page),
+          ),
+        ),
+      );
+    });
   }
 
-  void _openHomeNavigation(FeatureReadNavigation target) {
-    final page = _readPageKeys[target.feature]?.currentState;
-    _readDepths[target.feature] = 1;
-    _changeNavigation(() {
-      _openedFeature = target.feature;
-      if (page == null) _pendingHomeTarget = target;
-    }, openedFeature: target.feature.wireName);
-    _recordFeatureVisit(target.feature);
-    if (page != null) {
-      unawaited(page.openFromHome(target));
-    } else {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _pendingHomeTarget = null,
-      );
-    }
+  void _openHomeNavigation(
+    FeatureReadNavigation target, {
+    bool replaceTopFeature = false,
+  }) {
+    if (_writeBusy) return;
+    _pushFeatureRoute(
+      target.feature,
+      initialQuery: target.query,
+      forceInitialQuery: true,
+      restoreDetailAsList: false,
+      isRootRoute: false,
+      fromHome: true,
+      recordVisit: true,
+      replaceTopFeature: replaceTopFeature,
+    );
   }
 
   void _openHomeTodo(HomeTodo item) {
@@ -110,134 +204,150 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   }
 
   Future<void> Function()? _currentRefreshAction() {
-    if (_openedFeature != null) return () => _refreshFeature(_openedFeature!);
-    if (_utilityPage == null && _selectedIndex == 0) return _refreshHome;
+    if (_activeFeature case final feature?) {
+      return () => _refreshFeature(feature, _currentFeatureController(feature));
+    }
+    if (_activeUtility == null && _selectedIndex == 0) return _refreshHome;
     if (_onMeTab && _host.campusAccountService != null) {
       return _refreshCampusAccount;
     }
-    if (_utilityPage == null && _selectedIndex == UiDestination.study.index) {
+    if (_activeUtility == null && _selectedIndex == UiDestination.study.index) {
       return _courseHubRefreshAction;
     }
     return null;
   }
 
-  UiShellPaneSpec _buildRootSpec(bool wide, {required bool secondaryOpen}) {
-    final wideAbout = wide && _utilityPage == '关于';
-    final rootTitle = wideAbout
-        ? '关于'
-        : (_selectedIndex == 0
-              ? '首页'
-              : _UbaaMainShellState._tabs[_selectedIndex].label);
-    return UiShellPaneSpec(
-      showHeader: wideAbout || _selectedIndex != UiDestination.agenda.index,
-      title: rootTitle,
-      refresh: wideAbout ? null : _currentRefreshAction(),
-      body: UiRetainedOffscreenSlot(
-        active: !secondaryOpen,
-        builder: (context) => wideAbout
-            ? AboutView(
-                loadVersion: _host.loadAppVersion,
-                openLink: _host.openAppLink,
-              )
-            : _selectedIndex == UiDestination.settings.index
-            ? _buildProfile()
-            : wide
-            ? _buildTabPage(context, _selectedIndex)
-            : _buildTabPager(context, secondaryOpen: secondaryOpen),
-      ),
-    );
-  }
-
-  Widget _buildTwoLayerShell(
-    BuildContext context, {
-    required bool wide,
-    required bool touchRefresh,
-    required Widget? createButton,
-  }) {
-    if (_openedFeature case final feature?) {
-      _visitedFeatures.add(feature);
-      _lastOpenedFeature = feature;
-    }
-    final secondaryOpen =
-        _openedFeature != null ||
-        _hubPage != null ||
-        (_utilityPage != null && !(wide && _utilityPage == '关于'));
-    final ephemeralOpen =
-        _hubPage != null ||
-        (_utilityPage != null && !(wide && _utilityPage == '关于'));
-    final persistentFeature = _openedFeature ?? _lastOpenedFeature;
-    return UiShellLayers(
-      wide: wide,
-      secondaryOpen: secondaryOpen,
-      header: UiShellHeaderSpec(
-        visiblePage: _visiblePage,
-        slots: _appBarSlot,
-        goBack: _goBack,
-        selectTerm: () => _readPageKeys[FeatureId.schedule]?.currentState
-            ?.selectScheduleTerm(),
-        connectionStatus: _host.connectionStatus,
-        onReconnect: _host.onReconnect,
-        onCompleteLogin: _host.onCompleteLogin,
-        syncStatusBuilder: (feature, refresh) =>
-            _buildSyncStatus(refresh, feature: feature),
-        touchRefresh: touchRefresh,
-      ),
-      rail: homeRailScroll(context, _buildRailContent(context)),
-      root: _buildRootSpec(wide, secondaryOpen: secondaryOpen),
-      ephemeral: ephemeralOpen
-          ? UiShellPaneSpec(
-              title: _utilityPage ?? _hubTitle ?? '',
-              refresh:
-                  _utilityPage == null &&
-                      _hubPage != null &&
-                      _selectedIndex == UiDestination.study.index
-                  ? _courseHubRefreshAction
-                  : null,
-              body: KeyedSubtree(
-                key: ValueKey<Object>((_utilityPage, _hubPage, _courseKey)),
-                child: _utilityPage != null
-                    ? _buildUtilityBody()
-                    : _buildHubPage(),
+  Widget _buildTabRootPane(BuildContext context, UiDestination tab) {
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    final touchRefresh = uiIsTouchPlatform(context);
+    final refreshAction = switch (tab) {
+      UiDestination.home => _refreshHome,
+      UiDestination.me when _host.campusAccountService != null =>
+        _refreshCampusAccount,
+      UiDestination.study => _courseHubRefreshAction,
+      _ => null,
+    };
+    final rootTitle = tab == UiDestination.home ? '首页' : tab.label;
+    return Material(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: uiShellPane(
+        maxWidth: UbaaTheme.pageMaxWidth,
+        wide: wide,
+        header: tab == UiDestination.agenda
+            ? null
+            : _buildHeaderSpec(touchRefresh: touchRefresh).build(
+                context,
+                wide: wide,
+                atRoot: true,
+                feature: null,
+                rootTitle: rootTitle,
+                refreshAction: refreshAction,
               ),
-            )
-          : null,
-      ephemeralKey: ephemeralOpen ? (_utilityPage, _hubPage, _courseKey) : null,
-      ephemeralInnerBack: _utilityPage == '云盘'
-          ? (
-              listenable: _bhpanBack.revision,
-              isBlocked: () => _bhpanBack.hasInnerBack,
-            )
-          : null,
-      featureStack: UiFeatureStackSpec(
-        openedFeature: _openedFeature,
-        persistentFeature: persistentFeature,
-        visitedFeatures: _visitedFeatures.toList(growable: false),
-        depthRevision: _depthRevision,
-        readDepths: _readDepths,
-        writeBusy: _writeBusy,
-        goBack: _goBack,
-        onRefreshFeature: persistentFeature != null
-            ? () => _refreshFeature(persistentFeature)
-            : null,
-        buildFeaturePage: _buildFeaturePage,
-      ),
-      onEdgeSwipeBack: touchRefresh && secondaryOpen && !_writeBusy
-          ? _goBack
-          : null,
-      createButton: createButton,
-      bottomBar: uiShellBottomBar(
-        context,
-        selectedIndex: _selectedIndex,
-        onSelectTab: _selectTab,
+        body: _buildTabPage(context, tab.index),
       ),
     );
   }
 
-  Widget _buildUtilityBody() =>
-      _utilityPage == '设置' || _utilityPage == '我的资料' || _utilityPage == '数据与隐私'
-      ? _buildProfile()
+  Widget _buildWideAboutPane(BuildContext context, {required bool wide}) {
+    final touchRefresh = uiIsTouchPlatform(context);
+    return Material(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: uiShellPane(
+        maxWidth: UbaaTheme.pageMaxWidth,
+        wide: wide,
+        header: _buildHeaderSpec(touchRefresh: touchRefresh).build(
+          context,
+          wide: wide,
+          atRoot: true,
+          feature: null,
+          rootTitle: ShellUtility.about.title,
+          refreshAction: null,
+        ),
+        body: AboutView(
+          loadVersion: _host.loadAppVersion,
+          openLink: _host.openAppLink,
+        ),
+      ),
+    );
+  }
+
+  UiShellHeaderSpec _buildHeaderSpec({
+    required bool touchRefresh,
+    ValueListenable<(FeatureSnapshot, String)?>? visiblePage,
+    VoidCallback? goBack,
+    VoidCallback? selectTerm,
+  }) => UiShellHeaderSpec(
+    visiblePage: visiblePage ?? _emptyVisiblePage,
+    slots: _appBarSlot,
+    goBack: goBack ?? _goBack,
+    selectTerm: selectTerm ?? () {},
+    connectionStatus: _host.connectionStatus,
+    onReconnect: _host.onReconnect,
+    onCompleteLogin: _host.onCompleteLogin,
+    syncStatusBuilder: (feature, refresh) =>
+        _buildSyncStatus(refresh, feature: feature, visiblePage: visiblePage),
+    touchRefresh: touchRefresh,
+  );
+
+  static final _emptyVisiblePage = ValueNotifier<(FeatureSnapshot, String)?>(
+    null,
+  );
+
+  Widget _buildUtilityRoute(BuildContext context, ShellUtility page) {
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    final touchRefresh = uiIsTouchPlatform(context);
+    final isBhpan = page == ShellUtility.bhpan;
+    Widget buildPane(bool canPop) => PopScope<void>(
+      canPop: canPop,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_writeBusy && isBhpan) _bhpanBack.handleBack();
+      },
+      child: Material(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: uiShellPane(
+          maxWidth: UbaaTheme.pageMaxWidth,
+          wide: wide,
+          header:
+              _buildHeaderSpec(
+                touchRefresh: touchRefresh,
+                goBack: () {
+                  if (_writeBusy) return;
+                  if (isBhpan && _bhpanBack.handleBack()) return;
+                  Navigator.of(context).maybePop();
+                },
+              ).build(
+                context,
+                wide: wide,
+                atRoot: false,
+                feature: null,
+                rootTitle: page.title,
+                refreshAction: null,
+              ),
+          body: _buildUtilityBody(page),
+        ),
+      ),
+    );
+    return Builder(
+      builder: (context) {
+        _ShellEnvScope.depend(context);
+        return isBhpan
+            ? ListenableBuilder(
+                listenable: _bhpanBack.revision,
+                builder: (_, _) =>
+                    buildPane(!_writeBusy && !_bhpanBack.hasInnerBack),
+              )
+            : buildPane(!_writeBusy);
+      },
+    );
+  }
+
+  Widget _buildUtilityBody(ShellUtility page) => page.isProfileSubpage
+      ? _buildProfile(
+          dataOnly: page == ShellUtility.dataPrivacy,
+          settingsOnly: page == ShellUtility.settings,
+        )
       : UiShellUtilityBody(
-          page: _utilityPage,
+          page: page,
           scopeKey: _pageContentScope,
           connecting: _host.connecting,
           bhpanBack: _bhpanBack,
@@ -262,20 +372,6 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           onLoadAppVersion: _host.loadAppVersion,
           onOpenAppLink: _host.openAppLink,
         );
-  Widget _buildTabPager(BuildContext context, {required bool secondaryOpen}) {
-    _tabPager = currentTabPager(_tabPager, _selectedIndex);
-    return TabPager(
-      controller: _tabPager,
-      selectedIndex: _selectedIndex,
-      enabled: !_writeBusy,
-      itemCount: UiDestination.settings.index,
-      onSelected: (index) => _selectTab(index, fromSwipe: true),
-      itemBuilder: (context, index) => UiRetainedOffscreenSlot(
-        active: !secondaryOpen && index == _selectedIndex,
-        builder: (context) => _buildTabPage(context, index),
-      ),
-    );
-  }
 
   Widget _buildAgendaTab() {
     Widget buildWithLive(
@@ -305,10 +401,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           initialDate: _takeAgendaDate(),
           dateRequest: _widgetDateRequest,
           visible:
-              _selectedIndex == UiDestination.agenda.index &&
-              _openedFeature == null &&
-              _utilityPage == null &&
-              _hubPage == null,
+              _selectedIndex == UiDestination.agenda.index && _atActiveRoot,
           agendaClock: _host.homeClock,
         ),
         school: AgendaSchoolOptions(
@@ -370,21 +463,21 @@ extension UbaaShellNavigation on _UbaaMainShellState {
             )
           : _buildMeView(context, _campusOverview),
     ),
-    _ => _buildProfile(),
+    _ => _buildProfile(dataOnly: false, settingsOnly: true),
   };
 
   Widget _buildMeView(BuildContext context, CampusAccountOverview? overview) =>
       MeView(
-        onOpenBhpan: () => _openUtility('云盘'),
+        onOpenBhpan: () => _openUtility(ShellUtility.bhpan),
         onOpenLibraryLoans: _host.readLibraryLoans == null
             ? null
-            : () => _openUtility('当前借阅'),
+            : () => _openUtility(ShellUtility.libraryLoans),
         user: _host.user,
         overview: overview,
         showShortcuts: MediaQuery.sizeOf(context).width < 600,
-        onOpenProfile: () => _openUtility('我的资料'),
-        onOpenSettings: () => _openUtility(UiDestination.settings.label),
-        onOpenAbout: () => _openUtility('关于'),
+        onOpenProfile: () => _openUtility(ShellUtility.profile),
+        onOpenSettings: () => _openUtility(ShellUtility.settings),
+        onOpenAbout: () => _openUtility(ShellUtility.about),
         onLogout: _logout,
       );
 
@@ -398,12 +491,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       recentFeatures: _recentFeatures,
       ygdkReminderEnabled: _effectiveReminder?.enabled ?? true,
       state: state,
-      visible:
-          _openedFeature == null &&
-          _utilityPage == null &&
-          _hubPage == null &&
-          _selectedIndex == 0 &&
-          !_writeBusy,
+      visible: _atActiveRoot && _selectedIndex == 0 && !_writeBusy,
       onTodoTap: _openHomeTodo,
       onViewAllTodos: _openAgenda,
       appNotices: _host.appNotices,
@@ -463,18 +551,18 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     return buildGrid(_host.homeState);
   }
 
-  ProfileView _buildProfile() => ProfileView(
-    dataOnly: _utilityPage == '数据与隐私',
+  ProfileView _buildProfile({
+    required bool dataOnly,
+    required bool settingsOnly,
+  }) => ProfileView(
+    dataOnly: dataOnly,
     cacheAccountId: _host.cacheAccountId,
     canClearBusinessCache: _host.canClearBusinessCache,
     onReadCacheUsage: _host.readCacheUsage,
     onClearBusinessCache: _host.clearBusinessCache,
-    settingsOnly:
-        _utilityPage == '设置' ||
-        (_utilityPage == null &&
-            _selectedIndex == UiDestination.settings.index),
+    settingsOnly: settingsOnly,
     onOpenProfile: () => _selectTab(UiDestination.me.index),
-    onOpenAbout: () => _openUtility('关于'),
+    onOpenAbout: () => _openUtility(ShellUtility.about),
     user: _host.user,
     appService: _host.appService,
     onLogout: _logout,
@@ -483,11 +571,12 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     onResetNetworkRouting: _host.resetNetworkRouting,
     appearance: _host.appearance,
   );
+
   Widget _buildRailContent(BuildContext context) => uiShellRail(
     context,
     selectedIndex: _selectedIndex,
-    utilityPage: _utilityPage,
-    featureOpen: _openedFeature != null,
+    utilityPage: _activeUtility,
+    featureOpen: _activeFeature != null,
     leading: (extended) => uiRailIdentity(
       context,
       extended,
@@ -495,11 +584,12 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       // “我的资料”是“我的”的下一级，打开时身份区保持高亮。
       selected:
           _selectedIndex == UiDestination.me.index &&
-          (_utilityPage == null || _utilityPage == '我的资料'),
+          !_wideAbout &&
+          (_activeUtility == null || _activeUtility == ShellUtility.profile),
       onTap: () => _selectTab(UiDestination.me.index),
     ),
     onSelectTab: _selectTab,
-    onOpenAbout: () => _openUtility('关于'),
+    onOpenAbout: () => _openUtility(ShellUtility.about),
   );
 
   Future<void> _logout() async {
@@ -529,22 +619,27 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   );
 
   Future<void> _refreshFeature(
-    FeatureId feature, {
+    FeatureId feature,
+    FeatureFeedController? controller, {
     bool currentQueryOnly = false,
   }) => _joinRefresh(feature, () async {
-    final page = _readPageKeys[feature]?.currentState;
     if (feature == FeatureId.cgyy &&
-        page?.currentFrame.query?.view == FeatureQueryView.cgyyLockCode) {
+        controller?.query?.view == FeatureQueryView.cgyyLockCode) {
       _refreshLockDisplay();
     } else if (feature == FeatureId.schedule &&
         !currentQueryOnly &&
         _host.saveScheduleImport != null &&
-        (page?.currentFrame.query?.term?.trim().isNotEmpty ?? false) &&
-        _host.scheduleImports[page!.currentFrame.query!.term!]?.status ==
+        (controller?.query?.term?.trim().isNotEmpty ?? false) &&
+        _host.scheduleImports[controller!.query!.term!]?.status ==
             ScheduleImportStatus.saved) {
-      await _host.saveScheduleImport!(page.currentFrame.query!.term!);
+      await _host.saveScheduleImport!(controller.query!.term!);
     } else {
-      await page?.refreshCurrent();
+      await controller?.refreshCurrent(
+        onRetry: () => _host.retryFeature(feature),
+        onQuery: _host.queryFeature == null
+            ? null
+            : (query) => _host.queryFeature!(feature, query),
+      );
     }
   });
 }

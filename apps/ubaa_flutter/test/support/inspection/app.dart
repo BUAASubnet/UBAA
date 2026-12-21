@@ -7,7 +7,7 @@ Widget createInspectionApp({
   Future<void> Function()? beforeRead,
 }) => UbaaFlutterApp(
   preferenceValues: acceptedPrivacyPreferences(),
-  backend: _InspectionBackend(
+  backend: createInspectionAdapter(
     state: state,
     failingReads: failingReads,
     beforeRead: beforeRead,

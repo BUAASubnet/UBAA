@@ -6,7 +6,7 @@ import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_app/src/ui/common/read_navigator.dart';
+import 'package:ubaa_app/src/ui/features/bykc/detail_view.dart';
 
 import '../../support/host_harness.dart';
 
@@ -80,10 +80,9 @@ void main() {
 
       expect(client.writeOperations, [WriteOperation.bykcSelectCourse]);
       expect(postWriteReads, greaterThan(0));
-      final page = tester.state<FeatureReadNavigatorState>(
-        find.byType(FeatureReadNavigator),
-      );
-      final snapshot = page.currentFrame.snapshot;
+      final snapshot = tester
+          .widget<BykcDetailView>(find.byType(BykcDetailView))
+          .snapshot;
       if (failRefresh) {
         expect(snapshot.error?.code, UbaaErrorCode.networkError);
       } else {

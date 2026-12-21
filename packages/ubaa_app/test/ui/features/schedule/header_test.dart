@@ -5,7 +5,7 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/schedule/content.dart';
 import 'package:ubaa_app/src/ui/features/schedule/detail_view.dart';
 import 'package:ubaa_app/src/ui/features/schedule/flow.dart';
-import 'package:ubaa_app/src/ui/common/read_navigator.dart';
+import 'package:ubaa_app/src/ui/common/feature_feed_controller.dart';
 import 'package:ubaa_app/src/ui/shared/app_bar_slot.dart';
 
 void main() {
@@ -209,12 +209,11 @@ void main() {
           body: StatefulBuilder(
             builder: (context, setState) {
               update = setState;
-              return FeatureReadNavigator(
+              return FeatureFeedView(
                 snapshot: snapshot,
                 cacheEpoch: 0,
-                onExit: () {},
+                onBack: () {},
                 onRetry: () async {},
-                onVisibleSnapshot: (_, _) {},
                 onQuery: (query) async {
                   update(() {
                     snapshot = weekSnapshot(query.week ?? 1, ++revision);

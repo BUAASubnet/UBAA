@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import '../assignments/content_test.dart' show showFeature;
-import '../../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 
 void main() {
   testWidgets('后台恢复中仍显示已保存考试内容和原时间', (tester) {

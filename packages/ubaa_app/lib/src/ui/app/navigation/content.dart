@@ -108,18 +108,3 @@ class _UiShellPaneState extends State<_UiShellPane> {
     );
   }
 }
-
-Widget uiShellContent({
-  required double maxWidth,
-  required bool wide,
-  required Widget? header,
-  required Widget body,
-}) => Expanded(
-  key: const ValueKey<String>('feature-pages'),
-  child: uiShellPane(
-    maxWidth: maxWidth,
-    wide: wide,
-    header: header,
-    body: body,
-  ),
-);

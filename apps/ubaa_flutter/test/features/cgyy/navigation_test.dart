@@ -1,14 +1,13 @@
-import 'package:ubaa_test_support/privacy.dart';
-import 'package:ubaa_app/ui.dart' show UiDestination;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ui.dart' show UiDestination;
+import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_app/platform.dart';
 
-import '../../support/cgyy/backend.dart';
+import '../../support/cgyy/data.dart';
 
 void main() {
   WidgetController.hitTestWarningShouldBeFatal = true;
@@ -139,7 +138,7 @@ void main() {
   });
 }
 
-Future<RoomBackend> _open(
+Future<RoomTrace> _open(
   WidgetTester tester, {
   double width = 402,
   String state = 'normal',
@@ -148,11 +147,11 @@ Future<RoomBackend> _open(
   tester.view.physicalSize = Size(width, 874);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
-  final backend = RoomBackend(state: state);
+  final backend = RoomTrace();
   await tester.pumpWidget(
     UbaaFlutterApp(
       preferenceValues: acceptedPrivacyPreferences(),
-      backend: backend,
+      backend: createRoomAdapter(state: state, trace: backend),
       credentialVault: MemoryCredentialVault(),
       localAccountStore: MemoryLocalAccountStore(
         initialAccount: const LocalAccount(

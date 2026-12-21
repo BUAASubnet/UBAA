@@ -9,10 +9,7 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
 import '../../support/rust_library.dart';
-import 'agenda_delivery_probe.dart';
 import 'agenda_probe.dart';
-import 'agenda_repeat_probe.dart';
-import 'agenda_write_probe.dart';
 
 const _accountId = '0123456789abcdef0123456789abcdef';
 
@@ -31,9 +28,6 @@ void main() {
     BridgeClient? accountClient;
     try {
       await probeAgenda(directory.path);
-      await probeAgendaDelivery(tester, directory.path);
-      await probeAgendaRepeat(tester, directory.path);
-      await probeAgendaWriteFence(directory.path);
 
       unauthClient = await BridgeClient.open(configDir: directory.path);
       await _checkUnauthenticatedClient(unauthClient);

@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/bykc/display.dart'
     show BykcInfoLine, uiMatchesBykcFilters;
-import '../../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../../support/write_harness.dart';
 
 void main() {
@@ -369,7 +369,7 @@ void main() {
     await tester.tap(find.widgetWithText(Card, '合成已选记录'));
     await tester.pump();
     expect(state.queries.last.courseId, '71');
-    await tester.tap(find.byTooltip('返回'));
+    await tester.binding.handlePopRoute();
     await tester.pump();
     state.pendingFull!.complete();
     await tester.pumpAndSettle();

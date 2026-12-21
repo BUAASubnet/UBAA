@@ -4,7 +4,7 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/app/home.dart';
 import 'package:ubaa_app/src/ui/common/details/detail_list.dart';
 import 'package:ubaa_app/src/ui/common/feature_detail.dart';
-import 'package:ubaa_app/src/ui/common/read_navigator.dart';
+import 'package:ubaa_app/src/ui/common/feature_feed_controller.dart';
 
 import '../support/home_shell_harness.dart';
 
@@ -53,7 +53,7 @@ void main() {
     expect(find.byType(FeatureDetailList, skipOffstage: false), findsOneWidget);
   });
 
-  testWidgets('FeatureReadNavigator 离屏时不重建页面，切回后响应失效重载', (tester) async {
+  testWidgets('FeatureFeedView 离屏时不重建页面，切回后响应失效重载', (tester) async {
     var active = true;
     var epoch = 0;
     var snapshot = const FeatureSnapshot(
@@ -69,12 +69,11 @@ void main() {
         home: Scaffold(
           body: TickerMode(
             enabled: active,
-            child: FeatureReadNavigator(
+            child: FeatureFeedView(
               snapshot: snapshot,
               cacheEpoch: epoch,
-              onExit: () {},
+              onBack: () {},
               onRetry: () async {},
-              onVisibleSnapshot: (_, _) {},
               onQuery: (_) async {
                 queries++;
               },
@@ -208,8 +207,10 @@ void main() {
     expect(homeBuilds, 1);
   });
 
-  testWidgets('离屏 cacheEpoch 失效后回退再重建，后台旧帧不复用失效前 cachedChild', (tester) async {
-    final navKey = GlobalKey<FeatureReadNavigatorState>();
+  testWidgets('离屏 cacheEpoch 失效后回退再重建，后台旧路由更新为 stale 状态', (tester) async {
+    final navKey = GlobalKey<NavigatorState>();
+    final env = ValueNotifier<int>(0);
+    addTearDown(env.dispose);
     var active = true;
     var epoch = 0;
     var revision = 0;
@@ -220,37 +221,60 @@ void main() {
     );
     FeatureReadPage? rootPage;
     FeatureReadPage? secondPage;
+    final rootStatuses = <String>[];
+
+    var rootIsCurrent = true;
+    Widget routeView({required bool isRoot, FeatureQuery? initialQuery}) =>
+        ValueListenableBuilder<int>(
+          valueListenable: env,
+          builder: (_, _, _) => FeatureFeedView(
+            snapshot: snapshot,
+            cacheEpoch: epoch,
+            initialQuery: initialQuery,
+            forceInitialQuery: !isRoot,
+            isRootRoute: isRoot,
+            isCurrentRoute: isRoot ? rootIsCurrent : true,
+            onBack: () => navKey.currentState?.maybePop(),
+            onRetry: () async {},
+            onQuery: (query) async {
+              snapshot = FeatureSnapshot(
+                feature: FeatureId.exam,
+                status: FeatureLoadStatus.success,
+                readContext: FeatureReadContext(
+                  query: query,
+                  requestRevision: ++revision,
+                ),
+                details: const [FeatureDetail(title: '子页')],
+              );
+              env.value++;
+            },
+            pageBuilder: (page) {
+              if (isRoot) {
+                rootPage = page;
+                rootStatuses.add(
+                  '${page.snapshot.status.name}:${page.query?.view}',
+                );
+              }
+              if (page.query?.view == FeatureQueryView.examTerms) {
+                secondPage = page;
+              }
+              return Text('${page.snapshot.status.name}:${page.query?.view}');
+            },
+          ),
+        );
 
     Future<void> mount() => tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: TickerMode(
             enabled: active,
-            child: FeatureReadNavigator(
+            child: Navigator(
               key: navKey,
-              snapshot: snapshot,
-              cacheEpoch: epoch,
-              onExit: () {},
-              onRetry: () async {},
-              onVisibleSnapshot: (_, _) {},
-              onQuery: (query) async {
-                snapshot = FeatureSnapshot(
-                  feature: FeatureId.exam,
-                  status: FeatureLoadStatus.success,
-                  readContext: FeatureReadContext(
-                    query: query,
-                    requestRevision: ++revision,
-                  ),
-                  details: const [FeatureDetail(title: '子页')],
-                );
-              },
-              pageBuilder: (page) {
-                if (page.query == null) rootPage = page;
-                if (page.query?.view == FeatureQueryView.examTerms) {
-                  secondPage = page;
-                }
-                return Text('${page.snapshot.status.name}:${page.query?.view}');
-              },
+              onGenerateInitialRoutes: (_, _) => [
+                MaterialPageRoute<void>(
+                  builder: (_) => routeView(isRoot: true),
+                ),
+              ],
             ),
           ),
         ),
@@ -261,47 +285,52 @@ void main() {
     await tester.pump();
     expect(rootPage, isNotNull);
 
-    // 连续压入两层子帧，使第 0 帧与第 1 帧都在后台缓存 success 时的 cachedChild
-    await rootPage!.onNavigate!(
-      const FeatureReadNavigation(
-        feature: FeatureId.exam,
-        query: FeatureQuery(view: FeatureQueryView.examTerms),
+    // 压入两层子路由，使根路由留在导航栈后台
+    rootIsCurrent = false;
+    env.value++;
+    navKey.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => routeView(
+          isRoot: false,
+          initialQuery: const FeatureQuery(view: FeatureQueryView.examTerms),
+        ),
       ),
     );
-    await mount();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(secondPage, isNotNull);
-    await secondPage!.onNavigate!(
-      const FeatureReadNavigation(
-        feature: FeatureId.exam,
-        query: FeatureQuery(view: FeatureQueryView.examNotArranged),
+    navKey.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => routeView(
+          isRoot: false,
+          initialQuery: const FeatureQuery(
+            view: FeatureQueryView.examNotArranged,
+          ),
+        ),
       ),
     );
-    await mount();
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     // 切到离屏并触发 cacheEpoch 失效
     active = false;
     await mount();
     await tester.pump();
     epoch++;
-    await mount();
+    env.value++;
     await tester.pump();
 
-    // 切回前台并回退一层：第 0 帧仍处于后台栈，应使用已失效的 stale 状态而非旧 cachedChild
+    // 切回前台并弹出全部子路由：根路由回到栈顶后应先以 stale 状态重建（不复用旧 success 缓存）
     active = true;
     await mount();
     await tester.pump();
-    navKey.currentState!.goBack();
+    rootIsCurrent = true;
+    env.value++;
+    navKey.currentState!.popUntil((route) => route.isFirst);
     await tester.pump();
 
-    final stack = tester.widget<IndexedStack>(find.byType(IndexedStack));
-    final rootText = tester.widget<Text>(
-      find.descendant(
-        of: find.byWidget(stack.children.first, skipOffstage: false),
-        matching: find.byType(Text, skipOffstage: false),
-      ),
+    expect(
+      rootStatuses,
+      contains('stale:null'),
+      reason: '失效后的根路由重新激活时应先展示 stale 状态而非旧 success 快照',
     );
-    expect(rootText.data, startsWith('stale:'));
   });
 }

@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/coursework/signin_qr_sheet.dart';
 import 'package:ubaa_app/ui.dart';
-import '../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../support/write_harness.dart';
 
 void _registerInitialWriteTests() {

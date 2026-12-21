@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/shared/feature_catalog.dart';
 import 'package:ubaa_app/ui.dart';
-import '../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../support/home_shell_harness.dart';
 
 const _featureExpectations =

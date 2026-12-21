@@ -3,7 +3,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../common/detail_paging.dart';
 import '../../common/feature_detail.dart';
 import '../../common/filters/feature_filters.dart';
-import '../../common/read_navigator.dart' show FeatureReadPage;
+import '../../common/feature_feed_controller.dart' show FeatureReadPage;
 import '../../write_callbacks.dart' show BykcSignStarter;
 import 'agenda_conflicts.dart';
 import 'detail_list.dart';

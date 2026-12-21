@@ -1,4 +1,53 @@
-part of 'backend.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+import '../feature_adapter.dart';
+
+final class RoomTrace {
+  final roomReads = <FeatureQuery>[];
+  final preparedRooms = <CgyySubmitInput>[];
+  int commitCalls = 0;
+  bool emptyNext = false;
+}
+
+FakeBridgeAdapter createRoomAdapter({
+  String state = 'normal',
+  RoomTrace? trace,
+}) {
+  final log = trace ?? RoomTrace();
+  return featureAdapter(
+    read: (feature, query) {
+      if (feature != FeatureId.cgyy) {
+        return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+      }
+      log.roomReads.add(query);
+      if (log.emptyNext || state == 'empty') {
+        log.emptyNext = false;
+        return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+      }
+      return roomData(query, state);
+    },
+    configure: (client) {
+      client.onCgyySubmitReservation = (input) async {
+        log.preparedRooms.add(input);
+        log.commitCalls++;
+        return const ActionResult(
+          operation: WriteOperation.cgyySubmitReservation,
+          success: true,
+          message: '合成操作已提交',
+        );
+      };
+      client.onCgyyCancelOrder = (id) async {
+        log.commitCalls++;
+        return const ActionResult(
+          operation: WriteOperation.cgyyCancelOrder,
+          success: true,
+          message: '合成操作已提交',
+        );
+      };
+    },
+  );
+}
 
 FeatureResult roomData(FeatureQuery query, String state) {
   final suffix = state == 'long' ? '——跨学科协作学习与讨论空间长名称' : '';

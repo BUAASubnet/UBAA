@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-import '../../support/bykc/backend.dart';
+import '../../support/bykc/data.dart';
 
 void main() {
   testWidgets('课程列表选课和确认退选后刷新原列表，不跳详情或已选页', (tester) async {
@@ -91,16 +91,16 @@ void main() {
   });
 }
 
-Future<BoyaBackend> _open(WidgetTester tester, {bool chosen = true}) async {
+Future<BoyaTrace> _open(WidgetTester tester, {bool chosen = true}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(402, 874);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
-  final backend = BoyaBackend();
+  final backend = BoyaTrace();
   await tester.pumpWidget(
     UbaaFlutterApp(
       preferenceValues: acceptedPrivacyPreferences(),
-      backend: backend,
+      backend: createBoyaAdapter(trace: backend),
       credentialVault: MemoryCredentialVault(),
       localAccountStore: MemoryLocalAccountStore(
         initialAccount: const LocalAccount(

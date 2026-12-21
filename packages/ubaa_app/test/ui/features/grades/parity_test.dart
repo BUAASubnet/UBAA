@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import '../assignments/content_test.dart' show showFeature;
-import '../../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 
 void main() {
   testWidgets('研究生展示Core统计且历史学期不冒充当前学期', (tester) async {

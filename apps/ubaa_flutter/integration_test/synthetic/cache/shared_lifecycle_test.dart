@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart' hide HealthCloudPage;
 import 'package:ubaa_app/shared_accounts.dart';
+import 'package:ubaa_app/src/bridge/agenda/live_agenda_backend.dart';
+import 'package:ubaa_app/ubaa_app.dart' hide SecureMaterialStore;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide HealthCloudPage;
+import 'package:ubaa_test_support/delegating_bridge.dart';
+import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 
 import '../../support/rust_library.dart';
 import '_bridge_agenda.dart';
@@ -55,64 +57,10 @@ final class _LocalOnlyAdapter implements BridgeAdapter {
   }
 }
 
-final class _LocalOnlyLogoutClient implements BridgeSessionClient {
-  _LocalOnlyLogoutClient(this._delegate);
-
-  final BridgeSessionClient _delegate;
+final class _LocalOnlyLogoutClient extends DelegatingBridgeSessionClient {
+  _LocalOnlyLogoutClient(super.inner);
   int logoutCalls = 0;
   int disposeCalls = 0;
-
-  @override
-  ClassroomService? get classroom => _delegate.classroom;
-
-  @override
-  SpocFilesService? get spocFiles => _delegate.spocFiles;
-
-  @override
-  Stream<AppBridgeEvent> subscribeEvents() => _delegate.subscribeEvents();
-
-  @override
-  void bindAccountGeneration({
-    required int generation,
-    required bool retainSession,
-    String? expectedUsername,
-  }) => _delegate.bindAccountGeneration(
-    generation: generation,
-    retainSession: retainSession,
-    expectedUsername: expectedUsername,
-  );
-
-  @override
-  void revokeAccountGeneration() => _delegate.revokeAccountGeneration();
-
-  @override
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
-      _delegate.bindIbuaaTicketKey(accountId: accountId, key: key);
-
-  @override
-  Future<void> reauthenticateIbuaa(String username, String password) =>
-      _delegate.reauthenticateIbuaa(username, password);
-
-  @override
-  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) =>
-      _delegate.readLocalDynamicSlot(key);
-
-  @override
-  Future<String> exportRawDiagnostics() => _delegate.exportRawDiagnostics();
-
-  @override
-  bool rawDiagnosticsEnabled() => _delegate.rawDiagnosticsEnabled();
-
-  @override
-  void setRawDiagnosticsEnabled(bool enabled) =>
-      _delegate.setRawDiagnosticsEnabled(enabled);
-
-  @override
-  Future<AccountScope> accountScope() => _delegate.accountScope();
-
-  @override
-  void onNetworkChanged({required bool online}) =>
-      _delegate.onNetworkChanged(online: online);
 
   @override
   Future<void> logout() async {
@@ -121,72 +69,67 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
 
   @override
   Future<void> dispose() async {
-    await _delegate.dispose();
+    await inner.dispose();
     disposeCalls++;
   }
+}
+
+const _indexKey = 'ubaa.material.v2.account-state.v1';
+
+final class _InterruptBeforeRevocation extends MemoryMaterials {
+  bool interrupt = false;
 
   @override
-  IhomeService? get ihome => _delegate.ihome;
-
-  @override
-  BhpanService? get bhpan => _delegate.bhpan;
-
-  @override
-  CloudPrintService? get cloudPrint => _delegate.cloudPrint;
-
-  @override
-  AgendaBackend? get agendaBackend => _delegate.agendaBackend;
-
-  @override
-  Future<CacheUsageSummary> cacheUsage() => _delegate.cacheUsage();
-
-  @override
-  Future<CacheClearOutcome> clearBusinessCache() =>
-      _delegate.clearBusinessCache();
-
-  @override
-  Future<List<String>> readJudgeOverrides({required String term}) =>
-      _delegate.readJudgeOverrides(term: term);
-
-  @override
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({
-    required String term,
-    StudentKind? degree,
-  }) => _delegate.readGradeScoreBaseline(term: term, degree: degree);
-
-  @override
-  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
-    required GradeScoreBaseline latest,
-    StudentKind? degree,
-  }) => _delegate.updateGradeScoreBaseline(latest: latest, degree: degree);
-
-  @override
-  Future<CampusAccountSnapshot> readCachedCampusAccount() =>
-      _delegate.readCachedCampusAccount();
-
-  @override
-  Future<FinanceSnapshot?> readCachedFinance() => _delegate.readCachedFinance();
-
-  @override
-  Future<FinanceSnapshot> fetchFinanceIncomes() =>
-      _delegate.fetchFinanceIncomes();
-
-  @override
-  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
-      _delegate.fetchHealthCloudPage(year: year);
-
-  @override
-  Future<HomeTodoProjection?> projectHomeTodos({
-    required HomeTodoRequest request,
-  }) => _delegate.projectHomeTodos(request: request);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw StateError('本机退出用例不得触发其他客户端入口: ${invocation.memberName}');
+  Future<void> write(String key, String value) async {
+    if (interrupt && key == _indexKey) throw StateError('合成写入中断');
+    await super.write(key, value);
+  }
 }
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('退出写入失败仍撤销旧内存句柄，不生成协调文件', (tester) async {
+    await initializeRustLibrary();
+    final root = await Directory.systemTemp.createTemp('ubaa-material-');
+    addTearDown(() => root.delete(recursive: true));
+    final directory = Directory('${root.path}/materials');
+    final transport = _InterruptBeforeRevocation();
+    final old = LocalAccountStateStore(
+      SecureMaterialStore(
+        configDirectory: directory.path,
+        transport: transport,
+      ),
+    );
+    await old.materials.probe();
+    final state = await old.retain('fixture-user', retainSession: true);
+    final account = state.account!;
+    await old.cacheKey(account);
+    final client = await openFencedClient(root, old);
+    addTearDown(client.dispose);
+    final opened = await BridgeAgendaStore.open(
+      configDir: root.path,
+      accountId: account.id,
+    );
+    final live = opened.bindClient(client: client);
+    opened.dispose();
+    addTearDown(live.dispose);
+    expect(await live.unsyncedCount(), 0);
+
+    transport.interrupt = true;
+    await expectLater(old.signOut(), throwsA(isA<SecureMaterialException>()));
+    expect(await directory.exists(), isFalse);
+    await expectLater(
+      live.unsyncedCount(),
+      throwsA(
+        isA<BridgeAgendaError>().having(
+          (error) => error.failure,
+          'failure',
+          BridgeAgendaFailure.superseded,
+        ),
+      ),
+    );
+  });
 
   testWidgets('同名账号重新登录后旧代次不能读取或修改助手配置', (tester) async {
     await initializeRustLibrary();
@@ -343,8 +286,11 @@ void main() {
         retainSession: true,
       );
       final fencedClient = await openFencedClient(root, accounts);
-      final backend = BridgeAgendaBackend(root.path)
-        ..bindFencedClient(fencedClient);
+      final backend = LiveAgendaBackend(
+        configDir: root.path,
+        client: () => fencedClient,
+        boundClient: () => fencedClient,
+      );
       final agenda = AgendaService(backend);
       try {
         await agenda.openAccount(retained.account!.id);
@@ -369,7 +315,7 @@ void main() {
       } finally {
         await agenda.dispose();
         await fencedClient.dispose();
-        await backend.dispose();
+        backend.close();
         await root.delete(recursive: true);
       }
     });

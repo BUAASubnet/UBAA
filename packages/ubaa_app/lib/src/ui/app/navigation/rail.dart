@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../../features/home/shell_helpers.dart' show homeRailButtonStyle;
 import '../../shared/feature_catalog.dart' show UiDestination;
+import 'shell_utility.dart' show ShellUtility;
 
 /// 宽屏侧边导航：窄于 1000 时为图标栏，更宽时为带文字的抽屉式列表。
 Widget uiShellRail(
   BuildContext context, {
   required int selectedIndex,
-  required String? utilityPage,
+  required ShellUtility? utilityPage,
   required bool featureOpen,
   required Widget Function(bool extended) leading,
   required ValueChanged<int> onSelectTab,
@@ -50,7 +51,8 @@ Widget uiShellRail(
                   const SizedBox(height: 8),
                   IconButton(
                     tooltip: '关于',
-                    isSelected: utilityPage == '关于' && !featureOpen,
+                    isSelected:
+                        utilityPage == ShellUtility.about && !featureOpen,
                     style: railButtonStyle,
                     onPressed: onOpenAbout,
                     icon: const Icon(Icons.info_outline),
@@ -116,11 +118,13 @@ Widget uiShellRail(
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 3, 12, 16),
               child: ListTile(
-                selected: utilityPage == '关于' && !featureOpen,
+                selected: utilityPage == ShellUtility.about && !featureOpen,
                 selectedTileColor: colors.secondaryContainer,
                 selectedColor: colors.onSecondaryContainer,
                 leading: Icon(
-                  utilityPage == '关于' ? Icons.info : Icons.info_outline,
+                  utilityPage == ShellUtility.about
+                      ? Icons.info
+                      : Icons.info_outline,
                 ),
                 title: const Text('关于'),
                 onTap: onOpenAbout,

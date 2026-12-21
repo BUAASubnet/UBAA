@@ -218,6 +218,17 @@ class ScheduleFlowState extends State<ScheduleFlow> {
       );
     }
     _downloadSemester();
+    if (!_started &&
+        _settled &&
+        widget.query?.view == FeatureQueryView.scheduleWeeks &&
+        widget.query?.term != null &&
+        _weekCandidates(widget.query!.term!).isNotEmpty) {
+      _started = true;
+      _automatic = _ScheduleAutoStage.weeks;
+      _expected = widget.query;
+      _advanceAutomatic();
+      return;
+    }
     if ((_automatic == _ScheduleAutoStage.terms ||
             _automatic == _ScheduleAutoStage.weeks) &&
         _sameQuery(_expected, widget.query) &&

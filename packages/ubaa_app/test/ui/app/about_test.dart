@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
-import '../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import '../support/home_shell_harness.dart';
 
 void main() {
@@ -79,6 +79,28 @@ void main() {
     expect(find.text('链接未能打开'), findsNothing);
     expect(find.text('关于'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('宽屏打开关于后缩窄窗口显示底栏且清除宽屏关于状态', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _mount(tester);
+    await _open(tester);
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.widgetWithText(AppBar, '关于'), findsOneWidget);
+    tester.view.physicalSize = const Size(402, 900);
+    await tester.pump();
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.widgetWithText(AppBar, '关于'), findsNothing);
+    tester.view.physicalSize = const Size(900, 900);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.widgetWithText(AppBar, '关于'), findsNothing);
   });
 }
 

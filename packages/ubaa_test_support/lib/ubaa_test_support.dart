@@ -2,6 +2,7 @@
 library;
 
 export 'async_pause.dart';
+export 'delegating_bridge.dart';
 export 'demo_classroom.dart';
 export 'fake_bridge.dart';
 export 'home_todos.dart';

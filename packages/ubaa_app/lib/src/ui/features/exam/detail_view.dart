@@ -3,7 +3,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../common/detail_paging.dart';
 import '../../common/feature_detail.dart';
 import '../../common/filters/feature_filters.dart';
-import '../../common/read_navigator.dart' show FeatureReadPage;
+import '../../common/feature_feed_controller.dart' show FeatureReadPage;
 import 'detail_list.dart';
 
 /// 考试详情页负责学期选择和考试列表。

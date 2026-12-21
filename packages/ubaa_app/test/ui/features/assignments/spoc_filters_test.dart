@@ -3,7 +3,7 @@ import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
 import 'package:ubaa_app/src/ui/features/coursework/assignment_filters.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import '../../support/navigation.dart';
+import 'package:ubaa_test_support/navigation.dart';
 import 'content_test.dart' show showFeature;
 
 FeatureDetail spoc(

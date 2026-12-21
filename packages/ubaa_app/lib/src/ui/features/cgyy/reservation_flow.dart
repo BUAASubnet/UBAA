@@ -18,7 +18,7 @@ import '../../write/cgyy/hangzhou_form.dart'
     show uiCollectHangzhouCgyyReservation;
 import '../../common/state_panel.dart';
 import '../../common/chip_strip.dart';
-import '../../shared/layout/page_transition.dart' show UiSecondaryRouteLayer;
+import '../../shared/layout/page_transition.dart' show uiIsRouteEnteringOf;
 part 'table.dart';
 part 'choices.dart';
 part 'selection_bar.dart';
@@ -310,8 +310,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
                   icon: Icons.meeting_room_outlined,
                   title: widget.hangzhouVenue ? '当前暂无可预约时段' : '当前暂无研讨室时段',
                 )
-              : !_readyAfterTransition &&
-                    UiSecondaryRouteLayer.isRouteEnteringOf(context)
+              : !_readyAfterTransition && uiIsRouteEnteringOf(context)
               ? const LoadingPlaceholder()
               : Padding(
                   padding: UbaaTheme.pageInsets(context, top: 0, bottom: 0),

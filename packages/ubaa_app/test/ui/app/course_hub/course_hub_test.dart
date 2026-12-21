@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_app/src/ui/features/agenda/view.dart';
 import 'package:ubaa_app/src/ui/features/course_hub/entries.dart';
 import 'package:ubaa_app/src/ui/features/course_hub/study_landing.dart';
 import 'package:ubaa_app/src/ui/features/schedule/detail.dart';
@@ -335,6 +336,34 @@ void main() {
       isTrue,
       reason: '从作业详情返回全部作业时应保留课程筛选状态',
     );
+  });
+
+  testWidgets('首次从日程跨标签打开未挂载的学习课程主页不丢失路由', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(402, 874);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final hub = ValueNotifier(snapshot);
+    addTearDown(hub.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: ShellFixture(
+          initialDestination: UiDestination.agenda,
+          courseHub: hub,
+          snapshots: resolvedHomeSnapshots(),
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final entries = CourseHubEntries.of(
+      tester.element(find.byType(AgendaView)),
+    );
+    expect(entries, isNotNull);
+    entries!.open('code:A');
+    await tester.pumpAndSettle();
+    expect(find.byType(CourseHubCoursePage), findsOneWidget);
+    expect(find.widgetWithText(AppBar, '合成课程'), findsOneWidget);
   });
 }
 
