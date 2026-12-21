@@ -7,8 +7,8 @@ use std::sync::{
 
 use ubaa_core::facade::testing::FileSessionStore;
 use ubaa_core::facade::{
-    CacheKey, ConnectionMode, CoreEvent, ErrorCode, ErrorKind, ReadonlyFeature,
-    RequiredRecoveryControl, RoutePolicy, SharedAccountGuard, UbaaError, with_operation_control,
+    CacheKey, ConnectionMode, CoreEvent, ErrorCode, ErrorKind, ReadonlyFeature, RoutePolicy,
+    SharedAccountGuard, UbaaError, with_operation_control,
 };
 
 use super::{ACCOUNT, Fixture, NATIVE_LOGIN, seed_ticket};
@@ -346,9 +346,8 @@ async fn 冷启动所需路线无密码时可用本机原生票据恢复() {
     reopened.bind_shared_account_with_diagnostics(Some(guard), Some(ACCOUNT.into()));
     Fixture::bind(&mut reopened);
 
-    let control = RequiredRecoveryControl::new(std::time::Duration::from_secs(5)).unwrap();
     let recovered = reopened
-        .recover_required_session_controlled(ReadonlyFeature::Schedule, control.claim().unwrap())
+        .recover_required_session(ReadonlyFeature::Schedule)
         .await
         .unwrap();
 

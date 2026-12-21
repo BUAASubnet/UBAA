@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteConfig, RouteSessionSnapshot, SessionSnapshot, SessionStore,
+    RouteSessionSnapshot,
 };
 use ubaa_core::facade::{
     ConnectionMode, ErrorCode, NetworkState, ReadonlyFeature, Result, RoutePolicy, UbaaClient,

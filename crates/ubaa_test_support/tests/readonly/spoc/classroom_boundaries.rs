@@ -289,8 +289,8 @@ async fn 两个并发读取遇到5002只重新认证一次() {
             .spoc_classroom_transcript("200001", TEACHER)
             .await
             .unwrap();
-        let first = client.fork_parallel_readonly().unwrap();
-        let second = client.fork_parallel_readonly().unwrap();
+        let first = &client;
+        let second = &client;
         let (left, right) = tokio::join!(
             first.spoc_classroom_transcript("200001", TEACHER),
             second.spoc_classroom_transcript("200001", TEACHER)

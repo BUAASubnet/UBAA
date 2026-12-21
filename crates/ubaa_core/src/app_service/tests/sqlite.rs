@@ -145,8 +145,8 @@ fn facade_uses_shared_install_and_discards_revoked_account() {
 
     let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     {
-        let gui_client = UbaaClient::open(&root).unwrap();
-        let command_client = UbaaClient::open(&root).unwrap();
+        let _gui_client = UbaaClient::open(&root).unwrap();
+        let _command_client = UbaaClient::open(&root).unwrap();
         let cfg = AppServiceConfig::from_build(
             Some("http://[::1]:8787"),
             Some("github"),
@@ -156,14 +156,14 @@ fn facade_uses_shared_install_and_discards_revoked_account() {
         );
         let on_first_day = || "2026-11-10T15:59:59Z".parse().unwrap();
         let on_second_day = || "2026-11-10T16:00:00Z".parse().unwrap();
-        let gui = gui_client
-            .open_app_service(cfg.clone(), Surface::Gui, 1)
-            .unwrap()
-            .with_runtime(on_first_day, false);
-        let command = command_client
-            .open_app_service(cfg, Surface::Command, 1)
-            .unwrap()
-            .with_runtime(on_second_day, false);
+        let gui =
+            crate::facade::app_service::open_installation(&root, cfg.clone(), Surface::Gui, 1)
+                .unwrap()
+                .with_runtime(on_first_day, false);
+        let command =
+            crate::facade::app_service::open_installation(&root, cfg, Surface::Command, 1)
+                .unwrap()
+                .with_runtime(on_second_day, false);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
@@ -238,7 +238,7 @@ fn 校园午夜后原会话再次登记同一用户和年级() {
 
     let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     {
-        let client = UbaaClient::open(&root).unwrap();
+        let _client = UbaaClient::open(&root).unwrap();
         let config = AppServiceConfig::from_build(
             Some("http://[::1]:8787"),
             Some("github"),
@@ -250,10 +250,10 @@ fn 校园午夜后原会话再次登记同一用户和年级() {
             "2026-11-10T15:59:59Z".parse::<DateTime<Utc>>().unwrap(),
         ));
         let gui_clock = Arc::clone(&clock);
-        let gui = client
-            .open_app_service(config.clone(), Surface::Gui, 1)
-            .unwrap()
-            .with_runtime(move || *gui_clock.lock().unwrap(), false);
+        let gui =
+            crate::facade::app_service::open_installation(&root, config.clone(), Surface::Gui, 1)
+                .unwrap()
+                .with_runtime(move || *gui_clock.lock().unwrap(), false);
         gui.agree(1).unwrap();
         for (name, value) in [
             ("materials.lock", ""),
@@ -277,11 +277,11 @@ fn 校园午夜后原会话再次登记同一用户和年级() {
         // 不重新登录：前台句柄继续使用原绑定，另一宿主也复用已确认会话。
         *clock.lock().unwrap() += TimeDelta::seconds(1);
         assert!(gui.enqueue(&event, Some(&confirmed)).unwrap());
-        let reopened = UbaaClient::open(&root).unwrap();
-        let command = reopened
-            .open_app_service(config, Surface::Command, 1)
-            .unwrap()
-            .with_runtime(move || *clock.lock().unwrap(), false);
+        let _reopened = UbaaClient::open(&root).unwrap();
+        let command =
+            crate::facade::app_service::open_installation(&root, config, Surface::Command, 1)
+                .unwrap()
+                .with_runtime(move || *clock.lock().unwrap(), false);
         assert!(command.enqueue(&event, Some(&confirmed)).unwrap());
 
         let batch = command.freeze_next().unwrap().unwrap();

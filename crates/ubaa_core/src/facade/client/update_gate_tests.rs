@@ -5,7 +5,7 @@ use crate::{
     facade::{
         AgendaContent, AgendaItem, AgendaKind, AgendaQuery, AgendaStore, AgendaTime,
         CacheCompleteness, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
-        OfflineCache, OfflineRepository, testing::RouteConfig,
+        OfflineCache, OfflineRepository,
     },
     ports::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, HttpTransport},
     session::FileSessionStore,
@@ -100,7 +100,7 @@ async fn 门控拒绝学校发送与路由探测并保留本机缓存日程和�
             school.clone(),
             school.clone(),
             FileSessionStore::new(&root).unwrap(),
-            RouteConfig::default(),
+            None,
             Probe,
         )
         .unwrap();
@@ -124,22 +124,12 @@ async fn 门控拒绝学校发送与路由探测并保留本机缓存日程和�
                 .await
                 .unwrap_err(),
         );
-        expected(client.recover_connection_session().await.unwrap_err().error);
         let Err(crate::facade::AgendaSyncError::Remote(error)) = client.agenda_sync_scope() else {
             panic!("门控应先于日程同步的 Auto 路线缓存检查");
         };
         expected(error);
 
         expected(client.grades("2026-1").await.unwrap_err().error);
-        expected(
-            client
-                .fork_parallel_readonly()
-                .unwrap()
-                .grades("2026-1")
-                .await
-                .unwrap_err()
-                .error,
-        );
         let url = "https://school.example.test/request";
         assert_runtime_gate(&mut client, &school, url, &root).await;
         assert_local_features(&root);
@@ -169,7 +159,7 @@ async fn 门控读锁超时放行学校请求且不删除已保存门控() {
             school.clone(),
             school.clone(),
             FileSessionStore::new(&root).unwrap(),
-            RouteConfig::default(),
+            None,
             Probe,
         )
         .unwrap();
@@ -278,7 +268,6 @@ async fn assert_runtime_gate(client: &mut UbaaClient, school: &School, url: &str
         assert_eq!(error.code, ErrorCode::UpdateRequired);
         assert!(!error.retryable);
     };
-    let observed = client.observe_write_boundary();
     let mut runtime = client.runtime_for(ConnectionMode::Direct);
     expected(runtime.request(HttpRequest::get(url)).await.unwrap_err());
     expected(
@@ -310,7 +299,6 @@ async fn assert_runtime_gate(client: &mut UbaaClient, school: &School, url: &str
             .await
             .unwrap_err(),
     );
-    assert!(!observed.may_have_been_sent());
     assert_eq!(school.0.load(Ordering::SeqCst), 0);
 }
 

@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use std::sync::Arc;
 use ubaa_core::facade::testing::{
     FileSessionStore, GatewayProbe, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
-    RouteConfig, to_webvpn_url,
+    to_webvpn_url,
 };
 use ubaa_test_support::{ExpectedRequest, MockTransport};
 
@@ -177,7 +177,7 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
             direct.clone(),
             web.clone(),
             FileSessionStore::new(root.join("core")).unwrap(),
-            RouteConfig::default(),
+            None,
             NeverProbe,
         )
         .unwrap(),
@@ -258,7 +258,7 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
             WaitingTransport(entered.clone()),
             MockTransport::new([]),
             FileSessionStore::new(root.join("core")).unwrap(),
-            RouteConfig::default(),
+            None,
             NeverProbe,
         )
         .unwrap(),
@@ -335,7 +335,7 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
                 PanicTransport,
                 MockTransport::new([]),
                 session,
-                RouteConfig::default(),
+                None,
                 NeverProbe,
             )
         } else {
@@ -344,7 +344,7 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
                 MockTransport::new([]),
                 MockTransport::new([]),
                 session,
-                RouteConfig::default(),
+                None,
                 NeverProbe,
             )
         }
@@ -410,7 +410,7 @@ async fn 受限退出本地失败也恢复旧归属不采纳更新版本() {
             RevokeTransport(root.clone()),
             MockTransport::new([]),
             FileSessionStore::new(root.join("core")).unwrap(),
-            RouteConfig::default(),
+            None,
             NeverProbe,
         )
         .unwrap(),

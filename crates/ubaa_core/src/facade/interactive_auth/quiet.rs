@@ -78,7 +78,6 @@ impl UbaaClient {
             enabled[index] = true;
         }
         self.ensure_interactive_active(login)?;
-        self.invalidate_read_recovery_batch();
         let [direct, webvpn] = &mut context.routes;
         let shared = SharedAttempt::default();
         let native = (&*self.auth_tree.ibuaa, &shared);

@@ -151,17 +151,6 @@ fn require_list_shape<T>((data, complete): (Vec<T>, bool)) -> Result<Vec<T>> {
     Ok(data)
 }
 
-/// 查询当前用户的预约记录。
-pub(crate) async fn get_bookings(
-    runtime: &mut crate::runtime::ClientRuntime,
-    page: i32,
-    limit: i32,
-) -> Result<LibBookBookingsPage> {
-    get_bookings_observed(runtime, page, limit)
-        .await
-        .map(|(data, _)| data)
-}
-
 pub(crate) async fn get_bookings_observed(
     runtime: &mut crate::runtime::ClientRuntime,
     page: i32,

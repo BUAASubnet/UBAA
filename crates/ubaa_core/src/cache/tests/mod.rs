@@ -488,83 +488,16 @@ fn read_ticket_validation_detects_newer_request_and_cross_handle_logout() {
     let root = root();
     let mut first = open(&root);
     let old = first.begin_read(scope()).unwrap();
-    first.validate_read(&old).unwrap();
     let latest = first.begin_read(scope()).unwrap();
-    assert_eq!(first.validate_read(&old), Err(CacheError::Superseded));
-    first.validate_read(&latest).unwrap();
+    assert_eq!(first.record_failure(&old, 200), Err(CacheError::Superseded));
     let mut second = open(&root);
     second.deactivate().unwrap();
-    assert_eq!(first.validate_read(&latest), Err(CacheError::Inactive));
+    assert_eq!(
+        first.record_failure(&latest, 200),
+        Err(CacheError::Inactive)
+    );
     drop(first);
     drop(second);
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
-fn scan_lease_renewal_preserves_long_progress_but_cannot_reclaim_superseded_scope() {
-    let root = root();
-    let mut repository = open(&root);
-    // 本例验证修订回收与续租，不模拟断电；保留全部事务，回滚日志留在内存。
-    repository
-        .db
-        .execute_batch("PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF;")
-        .unwrap();
-    let mut parent = repository.begin_read(scope()).unwrap();
-    let mut course_review = repository
-        .begin_read(CacheScope {
-            route: ConnectionMode::Direct,
-            query: CacheQuery::JudgeCourseReview {
-                course_id: "long-course".into(),
-            },
-        })
-        .unwrap();
-    for index in 0..4100 {
-        repository.renew_read(&mut parent).unwrap();
-        repository.renew_read(&mut course_review).unwrap();
-        let child = repository
-            .begin_read(CacheScope {
-                route: ConnectionMode::Direct,
-                query: CacheQuery::JudgeAssignments {
-                    course_id: format!("{index}"),
-                },
-            })
-            .unwrap();
-        let _ = repository
-            .publish_guarded(
-                &child,
-                &parent,
-                CachePayload::JudgeAssignments(Vec::new()),
-                100,
-                CacheCompleteness::Complete,
-            )
-            .unwrap();
-    }
-    repository.validate_read(&parent).unwrap();
-    repository.validate_read(&course_review).unwrap();
-    let replacement = repository.begin_read(scope()).unwrap();
-    assert_eq!(
-        repository.renew_read(&mut parent),
-        Err(CacheError::Superseded)
-    );
-    repository.validate_read(&replacement).unwrap();
-    let child_scope = CacheScope {
-        route: ConnectionMode::Direct,
-        query: CacheQuery::JudgeAssignments {
-            course_id: "late".into(),
-        },
-    };
-    let child = repository.begin_read(child_scope.clone()).unwrap();
-    assert_eq!(
-        repository.publish_guarded(
-            &child,
-            &parent,
-            CachePayload::JudgeAssignments(Vec::new()),
-            200,
-            CacheCompleteness::Complete
-        ),
-        Err(CacheError::Superseded)
-    );
-    assert!(repository.read(&child_scope, 200).unwrap().is_none());
     let _ = std::fs::remove_dir_all(root);
 }
 

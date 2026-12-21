@@ -12,7 +12,7 @@ use ubaa_core::facade::{
     app_service::{
         AppServiceConfig, ConfirmedAccount, Consent, CounterDimensions, CounterEvent,
         CounterResult, EraseAttempt, ErrorDimensions, ErrorEvent, Feature, Platform, Route,
-        Surface, TelemetryEvent, TimingBucket, TimingDimensions, TimingMetric,
+        Surface, TelemetryEvent, TimingBucket, TimingDimensions, TimingMetric, open_installation,
     },
 };
 
@@ -26,7 +26,7 @@ async fn bootstrap_and_gate_over_http() {
     };
     use ubaa_core::facade::{
         ErrorCode, NetworkState,
-        app_service::{AppAnnouncementLevel, AppUpdateStatus, open_installation},
+        app_service::{AppAnnouncementLevel, AppUpdateStatus},
         testing::{
             GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
             with_routing_in_config_directory,
@@ -85,11 +85,7 @@ async fn bootstrap_and_gate_over_http() {
     let school = SchoolTransport(Arc::clone(&count));
     let client =
         with_routing_in_config_directory(school.clone(), school, &root, SchoolProbe).unwrap();
-    let command = Arc::new(
-        client
-            .open_app_service(config.clone(), Surface::Command, 1)
-            .unwrap(),
-    );
+    let command = Arc::new(open_installation(&root, config.clone(), Surface::Command, 1).unwrap());
     client.bind_app_service(Arc::clone(&command));
     assert_eq!(command.refresh_bootstrap(true).await.unwrap(), view);
     let blocked = client.auth_status().await.unwrap_err();
@@ -113,20 +109,19 @@ async fn upload_retry_and_erase_over_http() {
     let url = format!("http://{}:{port}", Ipv4Addr::LOCALHOST);
     let root = PathBuf::from(env::var_os("UBAA_APP_SERVICE_TEST_STATE").expect("缺少隔离配置目录"));
     if env::var_os("UBAA_APP_SERVICE_TEST_ERASE_CHILD").is_some() {
-        let client = UbaaClient::open(&root).unwrap();
-        let gui = client
-            .open_app_service(test_config(&url), Surface::Gui, 1)
-            .unwrap();
+        let _client = UbaaClient::open(&root).unwrap();
+        let gui = open_installation(&root, test_config(&url), Surface::Gui, 1).unwrap();
         assert_eq!(gui.erase_once().await.unwrap(), EraseAttempt::Pending);
         return;
     }
     reject_untrusted_certificate(&root).await;
     let config = test_config(&url);
     let client = UbaaClient::open(&root).expect("打开隔离配置目录");
-    let gui = client
-        .open_app_service(config.clone(), Surface::Gui, 1)
-        .unwrap();
-    assert_eq!(gui.upload_once().await.unwrap().batches_sent, 0);
+    let gui = open_installation(&root, config.clone(), Surface::Gui, 1).unwrap();
+    assert_eq!(
+        gui.upload_scheduled(true, None).await.unwrap().batches_sent,
+        0
+    );
     gui.agree(1).unwrap();
     assert!(gui.snapshot().unwrap().can_telemetry());
     let old_install = gui.snapshot().unwrap().install_id;
@@ -166,14 +161,17 @@ async fn upload_retry_and_erase_over_http() {
         assert!(gui.enqueue(event, Some(&account)).unwrap());
     }
 
-    let lost = gui.upload_once().await.unwrap();
+    let lost = gui.upload_scheduled(true, None).await.unwrap();
     assert_eq!(format!("{:?}", lost.last_batch), "Some(Retry)");
-    let retried = gui.upload_once().await.unwrap();
+    let retried = gui.upload_scheduled(true, None).await.unwrap();
     assert_eq!(format!("{:?}", retried.last_batch), "Some(Accepted)");
     assert!(gui.freeze_next().unwrap().is_none());
 
     assert!(gui.enqueue(&counter, Some(&account)).unwrap());
-    let (late, ()) = tokio::join!(gui.upload_once(), erase_in_another_process(&url));
+    let (late, ()) = tokio::join!(
+        gui.upload_scheduled(true, None),
+        erase_in_another_process(&url)
+    );
     assert_eq!(
         format!("{:?}", late.unwrap().last_batch),
         "Some(InstallErased)"
@@ -183,12 +181,13 @@ async fn upload_retry_and_erase_over_http() {
     drop(gui);
     drop(client);
 
-    let reopened = UbaaClient::open(&root).unwrap();
-    let command = reopened
-        .open_app_service(config.clone(), Surface::Command, 1)
-        .unwrap();
-    let gui = reopened.open_app_service(config, Surface::Gui, 1).unwrap();
-    let (command_result, gui_result) = tokio::join!(command.upload_once(), gui.upload_once());
+    let _reopened = UbaaClient::open(&root).unwrap();
+    let command = open_installation(&root, config.clone(), Surface::Command, 1).unwrap();
+    let gui = open_installation(&root, config, Surface::Gui, 1).unwrap();
+    let (command_result, gui_result) = tokio::join!(
+        command.upload_scheduled(true, None),
+        gui.upload_scheduled(true, None)
+    );
     let command_result = command_result.unwrap();
     assert_eq!(command_result.erase, EraseAttempt::NotAttempted);
     assert_eq!(command_result.batches_sent, 0);
@@ -249,10 +248,8 @@ async fn reject_untrusted_certificate(root: &Path) {
     let url = format!("https://{}:{port}", Ipv4Addr::LOCALHOST);
     let directory = root.join("tls_probe");
     fs::create_dir(&directory).unwrap();
-    let client = UbaaClient::open(&directory).unwrap();
-    let app = client
-        .open_app_service(test_config(&url), Surface::Gui, 1)
-        .unwrap();
+    let _client = UbaaClient::open(&directory).unwrap();
+    let app = open_installation(&directory, test_config(&url), Surface::Gui, 1).unwrap();
     app.agree(1).unwrap();
     assert!(app.snapshot().unwrap().can_telemetry());
     let counter = TelemetryEvent::Counter(CounterDimensions {
@@ -263,7 +260,7 @@ async fn reject_untrusted_certificate(root: &Path) {
     });
     assert!(app.enqueue(&counter, None).unwrap());
     let batch = app.freeze_next().unwrap().unwrap();
-    let upload = app.upload_once().await.unwrap();
+    let upload = app.upload_scheduled(true, None).await.unwrap();
     assert_eq!(format!("{:?}", upload.last_batch), "Some(Retry)");
     assert!(app.freeze_next().unwrap().unwrap().id() == batch.id());
 }

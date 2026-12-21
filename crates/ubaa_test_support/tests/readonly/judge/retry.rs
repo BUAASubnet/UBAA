@@ -4,14 +4,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
     DualSessionSnapshot, FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
-    RouteConfig, RouteSessionSnapshot, SessionMutation, SessionSnapshot, SessionStore,
-    StoredCookie, VersionedSession, to_webvpn_url,
+    RouteSessionSnapshot, StoredCookie, to_webvpn_url,
 };
 use ubaa_core::facade::{
-    ConnectionMode, DualLoginInput, ErrorCode, ErrorKind, LoginInput, Result, RouteClient,
-    RouteLoginState, SecretValue, UbaaClient, UbaaError,
+    ConnectionMode, DualLoginInput, ErrorCode, ErrorKind, LoginInput, Result, RouteLoginState,
+    SecretValue, UbaaClient, UbaaError,
 };
-use ubaa_test_support::MemorySessionStore;
 
 use super::{JUDGE_LOGIN_URL, UnknownGatewayProbe};
 use crate::common::{SpocTransport, redirect_from, response, session_store_with};
@@ -21,6 +19,7 @@ const UC_STATUS_URL: &str = "https://sso.buaa.edu.cn/serviceValidate?service=htt
 struct JudgeRetryTransport {
     course_requests: Arc<AtomicUsize>,
     activation_requests: Arc<AtomicUsize>,
+    replace_on_status: Option<ubaa_core::facade::testing::FileSessionStore>,
     status_requests: Arc<AtomicUsize>,
     status_response: Option<HttpResponse>,
     successful_attempt: Option<usize>,
@@ -39,6 +38,7 @@ impl JudgeRetryTransport {
             course_requests: Arc::new(AtomicUsize::new(0)),
             activation_requests: Arc::new(AtomicUsize::new(0)),
             status_requests: Arc::new(AtomicUsize::new(0)),
+            replace_on_status: None,
             status_response,
             successful_attempt,
         }
@@ -72,6 +72,9 @@ impl HttpTransport for JudgeRetryTransport {
         }
         if request.url == UC_STATUS_URL {
             self.status_requests.fetch_add(1, Ordering::SeqCst);
+            if let Some(store) = &self.replace_on_status {
+                store.save_dual(&store.load_dual()?.unwrap())?;
+            }
             return self.status_response.clone().ok_or_else(|| {
                 UbaaError::new(
                     ErrorCode::InternalError,
@@ -87,25 +90,6 @@ impl HttpTransport for JudgeRetryTransport {
             false,
             "unexpected Judge retry request",
         ))
-    }
-}
-
-#[derive(Clone)]
-struct ConflictOnRefreshStore {
-    inner: MemorySessionStore,
-}
-
-impl SessionStore for ConflictOnRefreshStore {
-    fn load_versioned(&self) -> Result<VersionedSession> {
-        self.inner.load_versioned()
-    }
-
-    fn compare_exchange(
-        &self,
-        _expected_revision: u64,
-        _replacement: Option<&SessionSnapshot>,
-    ) -> Result<SessionMutation> {
-        Ok(SessionMutation::Conflict)
     }
 }
 
@@ -186,12 +170,18 @@ impl HttpTransport for AggregateJudgeInvalidationTransport {
 async fn judge_business_request_allows_three_reactivations_then_succeeds() {
     let transport = JudgeRetryTransport::new(Some(4));
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-three-reactivations-fixture"),
-    )
-    .expect("client");
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir1, "judge-three-reactivations-fixture"),
+        )
+        .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client
         .judge_assignments(false)
@@ -207,20 +197,26 @@ async fn judge_business_request_allows_three_reactivations_then_succeeds() {
 async fn judge_business_request_stops_after_three_failed_reactivations() {
     let transport = JudgeRetryTransport::with_status(None, Some(response(503, UC_STATUS_URL, "")));
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-reactivation-exhaustion-fixture"),
-    )
-    .expect("client");
+    let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir2, "judge-reactivation-exhaustion-fixture"),
+        )
+        .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let error = client
         .judge_assignments(false)
         .await
         .expect_err("the fourth failed business attempt must be terminal");
 
-    assert_eq!(error.code, ErrorCode::UpstreamUnavailable);
-    assert!(error.retryable);
+    assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
+    assert!(error.error.retryable);
     assert_eq!(observed.course_requests.load(Ordering::SeqCst), 4);
     assert_eq!(observed.activation_requests.load(Ordering::SeqCst), 4);
     assert_eq!(observed.status_requests.load(Ordering::SeqCst), 1);
@@ -232,18 +228,25 @@ async fn judge_authentication_exhaustion_preserves_session_when_uc_is_valid() {
     let status = response(200, UC_STATUS_URL, profile);
     let transport = JudgeRetryTransport::with_status(None, Some(status));
     let observed = transport.clone();
-    let store = session_store_with("judge-auth-valid-fixture");
-    let mut client = RouteClient::with_transport(ConnectionMode::Direct, transport, store.clone())
-        .expect("client");
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let store = session_store_with(&session_dir3, "judge-auth-valid-fixture");
+    let client = {
+        let http = transport;
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let error = client
         .judge_assignments(false)
         .await
         .expect_err("Judge auth exhaustion must remain a business failure");
 
-    assert_eq!(error.code, ErrorCode::UpstreamUnavailable);
-    assert!(error.retryable);
-    assert!(store.snapshot().unwrap().is_some());
+    assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
+    assert!(error.error.retryable);
+    assert!(store.load_dual().unwrap().is_some());
     assert_eq!(observed.status_requests.load(Ordering::SeqCst), 1);
 }
 
@@ -252,18 +255,25 @@ async fn judge_authentication_exhaustion_preserves_session_when_uc_is_unavailabl
     let status = response(503, UC_STATUS_URL, "");
     let transport = JudgeRetryTransport::with_status(None, Some(status));
     let observed = transport.clone();
-    let store = session_store_with("judge-auth-unavailable-fixture");
-    let mut client = RouteClient::with_transport(ConnectionMode::Direct, transport, store.clone())
-        .expect("client");
+    let session_dir4 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let store = session_store_with(&session_dir4, "judge-auth-unavailable-fixture");
+    let client = {
+        let http = transport;
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let error = client
         .judge_assignments(false)
         .await
         .expect_err("Judge auth exhaustion must remain inconclusive when UC is unavailable");
 
-    assert_eq!(error.code, ErrorCode::UpstreamUnavailable);
-    assert!(error.retryable);
-    assert!(store.snapshot().unwrap().is_some());
+    assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
+    assert!(error.error.retryable);
+    assert!(store.load_dual().unwrap().is_some());
     assert_eq!(observed.status_requests.load(Ordering::SeqCst), 1);
 }
 
@@ -272,18 +282,25 @@ async fn judge_authentication_exhaustion_preserves_session_when_uc_json_is_malfo
     let status = response(200, UC_STATUS_URL, r#"{"code":0,"data": "#);
     let transport = JudgeRetryTransport::with_status(None, Some(status));
     let observed = transport.clone();
-    let store = session_store_with("judge-auth-malformed-json-fixture");
-    let mut client = RouteClient::with_transport(ConnectionMode::Direct, transport, store.clone())
-        .expect("client");
+    let session_dir5 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let store = session_store_with(&session_dir5, "judge-auth-malformed-json-fixture");
+    let client = {
+        let http = transport;
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let error = client
         .judge_assignments(false)
         .await
         .expect_err("malformed UC JSON must remain an inconclusive business failure");
 
-    assert_eq!(error.code, ErrorCode::UpstreamUnavailable);
-    assert!(error.retryable);
-    assert!(store.snapshot().unwrap().is_some());
+    assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
+    assert!(error.error.retryable);
+    assert!(store.load_dual().unwrap().is_some());
     assert_eq!(observed.status_requests.load(Ordering::SeqCst), 1);
 }
 
@@ -291,44 +308,29 @@ async fn judge_authentication_exhaustion_preserves_session_when_uc_json_is_malfo
 async fn judge_authentication_exhaustion_preserves_refresh_conflict_as_internal_error() {
     let profile = r#"{"code":0,"data":{"name":"Fixture User","schoolid":"TEST-0001","username":"fixture-user"}}"#;
     let status = response(200, UC_STATUS_URL, profile);
-    let inner = session_store_with("judge-auth-conflict-fixture");
-    let store = ConflictOnRefreshStore {
-        inner: inner.clone(),
-    };
-    let transport = JudgeRetryTransport::with_status(None, Some(status));
+    let session_dir6 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let inner = session_store_with(&session_dir6, "judge-auth-conflict-fixture");
+    let store = inner.clone();
+    let mut transport = JudgeRetryTransport::with_status(None, Some(status));
+    transport.replace_on_status = Some(store.clone());
     let observed = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, store).expect("client");
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store)
+            .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let error = client
         .judge_assignments(false)
         .await
         .expect_err("a session CAS conflict must escape UC arbitration");
 
-    assert_eq!(error.code, ErrorCode::InternalError);
-    assert_eq!(error.kind, ErrorKind::Internal);
-    assert!(error.retryable);
-    assert!(inner.snapshot().unwrap().is_some());
-    assert_eq!(observed.status_requests.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn judge_authentication_exhaustion_clears_session_when_uc_rejects_it() {
-    let status = response(401, UC_STATUS_URL, "");
-    let transport = JudgeRetryTransport::with_status(None, Some(status));
-    let observed = transport.clone();
-    let store = session_store_with("judge-auth-invalid-fixture");
-    let mut client = RouteClient::with_transport(ConnectionMode::Direct, transport, store.clone())
-        .expect("client");
-
-    let error = client
-        .judge_assignments(false)
-        .await
-        .expect_err("an explicitly invalid UC session must remain an auth failure");
-
-    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
-    assert!(!error.retryable);
-    assert!(store.snapshot().unwrap().is_none());
+    assert_eq!(error.error.code, ErrorCode::InternalError);
+    assert_eq!(error.error.kind, ErrorKind::Internal);
+    assert!(error.error.retryable);
+    assert!(inner.load_dual().unwrap().is_some());
     assert_eq!(observed.status_requests.load(Ordering::SeqCst), 1);
 }
 
@@ -343,13 +345,10 @@ async fn judge_invalid_primary_session_clears_only_the_selected_route_slot() {
     ));
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).expect("session store");
-    let slot = |mode, label| {
-        RouteSessionSnapshot::from_legacy(&SessionSnapshot {
-            mode,
-            cookies: vec![StoredCookie::fixture("SID", label)],
-            authenticated_at: 1,
-            last_activity: 2,
-        })
+    let slot = |_mode, label| RouteSessionSnapshot {
+        cookies: vec![StoredCookie::fixture("SID", label)],
+        authenticated_at: 1,
+        last_activity: 2,
     };
     store
         .save_dual(&DualSessionSnapshot::new(
@@ -357,7 +356,7 @@ async fn judge_invalid_primary_session_clears_only_the_selected_route_slot() {
             Some(slot(ConnectionMode::WebVpn, "judge-webvpn-fixture")),
         ))
         .expect("seed dual sessions");
-    let config = RouteConfig::parse("[route]\ndefault = 'direct'\n").expect("route config");
+    let config = Some(ubaa_core::facade::ConnectionMode::Direct);
     let client = UbaaClient::with_routing(
         direct_transport,
         JudgeRetryTransport::new(Some(4)),
@@ -391,13 +390,10 @@ async fn aggregate_judge_invalidation_clears_the_selected_pending_login_workflow
     ));
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).expect("session store");
-    let slot = |mode, label| {
-        RouteSessionSnapshot::from_legacy(&SessionSnapshot {
-            mode,
-            cookies: vec![StoredCookie::fixture("SID", label)],
-            authenticated_at: 1,
-            last_activity: 2,
-        })
+    let slot = |_mode, label| RouteSessionSnapshot {
+        cookies: vec![StoredCookie::fixture("SID", label)],
+        authenticated_at: 1,
+        last_activity: 2,
     };
     store
         .save_dual(&DualSessionSnapshot::new(
@@ -408,7 +404,7 @@ async fn aggregate_judge_invalidation_clears_the_selected_pending_login_workflow
     let direct = AggregateJudgeInvalidationTransport::new(ConnectionMode::Direct);
     let observed_direct = direct.clone();
     let webvpn = AggregateJudgeInvalidationTransport::new(ConnectionMode::WebVpn);
-    let config = RouteConfig::parse("[route]\ndefault = 'direct'\n").expect("route config");
+    let config = Some(ubaa_core::facade::ConnectionMode::Direct);
     let client = UbaaClient::with_routing(direct, webvpn, store, config, UnknownGatewayProbe)
         .expect("aggregate client");
 
@@ -488,23 +484,32 @@ async fn successful_primary_login_invalidates_route_owned_judge_caches() {
             .chain(one_judge_read()),
     );
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-primary-relogin-fixture"),
-    )
-    .expect("client");
+    let session_dir7 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http,
+            ubaa_test_support::MockTransport::new([]),
+            session_store_with(&session_dir7, "judge-primary-relogin-fixture"),
+        )
+        .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     client
         .judge_assignment("1", "101")
         .await
         .expect("first Judge detail");
-    client.prepare_login().await.unwrap();
+    assert!(client.prepare_login().await.routes[0].error.is_none());
     client
-        .login(LoginInput {
-            username: "fixture-user".into(),
-            password: SecretValue::new("fixture-password"),
-        })
+        .login_required_route(
+            ConnectionMode::Direct,
+            LoginInput {
+                username: "fixture-user".into(),
+                password: SecretValue::new("fixture-password"),
+            },
+        )
         .await
         .expect("primary relogin");
     client

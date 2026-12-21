@@ -2,7 +2,7 @@
 #![allow(clippy::missing_errors_doc)]
 use super::{CachedRefresh, OfflineCache, OfflineReadError, RoutedResult, UbaaClient};
 use crate::cache::{CachePayload, CacheQuery, CacheWriteMode};
-use crate::domain::{ConnectionMode, FinanceIncomes, ReadonlyFeature};
+use crate::domain::{FinanceIncomes, ReadonlyFeature};
 
 /// 本次在线结果及其发布回执。未绑定仓储时没有回执。
 #[derive(Debug)]
@@ -78,13 +78,5 @@ impl UbaaClient {
                 None,
             )
             .await
-    }
-}
-impl OfflineCache {
-    pub fn read_finance(
-        &self,
-        route: ConnectionMode,
-    ) -> super::CacheResult<Option<super::CacheRecord>> {
-        self.read_query(route, CacheQuery::FinanceIncomes)
     }
 }

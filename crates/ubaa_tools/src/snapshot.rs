@@ -3,41 +3,6 @@ use chrono::{NaiveDateTime, TimeDelta};
 use ubaa_core::facade::CgyyOrderState;
 
 #[derive(Clone, Copy)]
-pub struct BoyaCandidate<'row> {
-    pub id: &'row str,
-    pub available: bool,
-    pub selectable: bool,
-    pub enrolled: bool,
-    pub capacity: Option<i32>,
-    pub selected: Option<i32>,
-}
-
-pub fn available_courses<'row>(
-    rows: impl IntoIterator<Item = BoyaCandidate<'row>>,
-) -> (Vec<usize>, bool) {
-    let mut positions = std::collections::HashMap::new();
-    let mut indices = Vec::new();
-    let mut duplicate = false;
-    for (index, row) in rows.into_iter().enumerate() {
-        if !row.available
-            || !row.selectable
-            || row.enrolled
-            || matches!((row.capacity, row.selected), (Some(limit), Some(count)) if limit > 0 && count >= limit)
-        {
-            continue;
-        }
-        if let Some(&position) = positions.get(row.id) {
-            duplicate = true;
-            indices[position] = index;
-        } else {
-            positions.insert(row.id, indices.len());
-            indices.push(index);
-        }
-    }
-    (indices, duplicate)
-}
-
-#[derive(Clone, Copy)]
 pub struct AgendaFact<'row> {
     pub id: Option<&'row str>,
     pub title: &'row str,

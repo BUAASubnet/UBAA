@@ -163,7 +163,7 @@ mod tests {
         error::{ErrorCode, ErrorKind, Result, UbaaError},
         facade::testing::{
             DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
-            RouteConfig, RouteSessionSnapshot, sso_fixture_ticket,
+            RouteSessionSnapshot, sso_fixture_ticket,
         },
     };
     use std::sync::{
@@ -236,7 +236,7 @@ mod tests {
         store
             .save_dual(&DualSessionSnapshot::new(Some(direct), Some(webvpn)))
             .unwrap();
-        let config = RouteConfig::parse("[route]\ndefault = 'direct'\n").unwrap();
+        let config = Some(crate::facade::ConnectionMode::Direct);
         let transport = IdentityMismatchTransport::default();
         let client = UbaaClient::with_routing(
             transport.clone(),

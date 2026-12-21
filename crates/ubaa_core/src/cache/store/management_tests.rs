@@ -39,7 +39,7 @@ fn seed(repo: &mut OfflineRepository, scope: CacheScope) {
         .unwrap();
 }
 #[test]
-fn 用量不解密正文且清理回收空间并保持账号活动() {
+fn 用量不解密正文且清理删除条目并保持账号活动() {
     let (root, mut repo, scope) = fixture();
     seed(&mut repo, scope.clone());
     let before = repo.usage().unwrap();
@@ -54,19 +54,11 @@ fn 用量不解密正文且清理回收空间并保持账号活动() {
     )
     .unwrap();
     let old = other.begin_read(scope.clone()).unwrap();
-    let result = repo.clear_for_reopen().unwrap();
-    assert!(result.compacted);
-    assert!(result.maintenance_error.is_none());
-    let after = result.usage.unwrap();
+    repo.clear().unwrap();
+    let after = repo.usage().unwrap();
     assert_eq!(after.entry_count, 0);
     assert_eq!(after.content_bytes, 0);
-    assert!(after.database_bytes < before.database_bytes);
     assert!(repo.begin_read(scope.clone()).is_ok());
-    assert!(matches!(
-        other.begin_read(scope.clone()),
-        Err(CacheError::Superseded)
-    ));
-    assert_eq!(other.activate(), Err(CacheError::Superseded));
     assert_eq!(
         other.publish(
             &old,
@@ -84,24 +76,9 @@ fn 清理事务失败不推进代次且不丢旧数据() {
     let (root, mut repo, scope) = fixture();
     seed(&mut repo, scope.clone());
     repo.db.execute_batch("CREATE TRIGGER reject_clear BEFORE DELETE ON entries BEGIN SELECT RAISE(ABORT, 'synthetic'); END;").unwrap();
-    assert!(repo.clear_for_reopen().is_err());
+    assert!(repo.clear().is_err());
     assert_eq!(repo.usage().unwrap().entry_count, 1);
     assert!(repo.read(&scope, 120).unwrap().is_some());
-    drop(repo);
-    let _ = std::fs::remove_dir_all(root);
-}
-#[test]
-fn 清除提交后的压缩失败明确返回且旧数据确实已删除() {
-    let (root, mut repo, scope) = fixture();
-    seed(&mut repo, scope.clone());
-    let result = repo
-        .clear_with_maintenance(|_| Err(CacheError::Capacity))
-        .unwrap();
-    assert!(!result.compacted);
-    assert_eq!(result.maintenance_error, Some(CacheError::Capacity));
-    assert_eq!(result.usage.unwrap().entry_count, 0);
-    assert!(repo.read(&scope, 120).unwrap().is_none());
-    assert!(repo.begin_read(scope).is_ok());
     drop(repo);
     let _ = std::fs::remove_dir_all(root);
 }
@@ -183,14 +160,6 @@ fn 旧开发格式一律拒绝且普通打开不改原库() {
             "开发格式 {version} 需要用户显式重建"
         );
         assert_eq!(std::fs::read(&path).unwrap(), before);
-        let recovery = OfflineRepository::clear_or_rebuild(
-            &root,
-            "0123456789abcdef0123456789abcdef",
-            CacheKey::new([9; 32]),
-            CacheLimits::default(),
-        )
-        .unwrap();
-        assert_eq!(recovery.repository.unwrap().usage().unwrap().entry_count, 0);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

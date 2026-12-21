@@ -1,6 +1,5 @@
 //! Rig 编码前检查模型密钥是否出现在消息中，发送前核对认证头与请求正文。
 use crate::AiError;
-use rig_agent::completion::PromptError;
 use rig_core::completion::CompletionRequest;
 use rig_core::{
     ProviderError,
@@ -35,20 +34,6 @@ impl std::error::Error for Blocked {}
 pub(crate) fn provider_blocked(error: &ProviderError) -> bool {
     matches!(error, ProviderError::Request(cause) if cause.is::<Blocked>())
         || matches!(error, ProviderError::Http(http) if matches!(http.as_ref(), http_client::Error::Permanent(cause) if cause.is::<Blocked>()))
-}
-
-pub(crate) fn is_blocked(error: &PromptError) -> bool {
-    match error {
-        PromptError::Provider(error) => provider_blocked(error),
-        // 流式调用经 Rig 转成报告后不再保留原始错误类型。只比对本地传输错误，不看响应正文。
-        PromptError::Report(report) if report.kind == rig_core::ErrorKind::Http => {
-            report.message == ProviderError::from(blocked_error()).to_string()
-        }
-        PromptError::Report(report) if report.kind == rig_core::ErrorKind::Request => {
-            report.message == ProviderError::request(Blocked).to_string()
-        }
-        _ => false,
-    }
 }
 
 fn blocked_error() -> http_client::Error {

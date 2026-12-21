@@ -1,48 +1,5 @@
 use ubaa_tools::snapshot::{AgendaFact, OrderEvidence, OrderResult, campus_matches, review_agenda};
 
-#[test]
-fn available_courses_keep_latest_eligible_copy_and_mark_duplicates() {
-    use ubaa_tools::snapshot::{BoyaCandidate, available_courses};
-    let course = BoyaCandidate {
-        id: "1",
-        available: true,
-        selectable: true,
-        enrolled: false,
-        capacity: Some(2),
-        selected: Some(1),
-    };
-    let rows = [
-        course,
-        BoyaCandidate { id: "2", ..course },
-        BoyaCandidate {
-            selected: Some(2),
-            ..course
-        },
-        BoyaCandidate {
-            id: "3",
-            enrolled: true,
-            ..course
-        },
-        BoyaCandidate {
-            selectable: false,
-            ..course
-        },
-        BoyaCandidate {
-            available: false,
-            ..course
-        },
-        BoyaCandidate {
-            capacity: None,
-            ..course
-        },
-    ];
-    assert_eq!(
-        available_courses(rows[..6].iter().copied()),
-        (vec![0, 1], false)
-    );
-    assert_eq!(available_courses(rows), (vec![6, 1], true));
-}
-
 fn event<'row>(
     id: Option<&'row str>,
     title: &'row str,

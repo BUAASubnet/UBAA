@@ -15,7 +15,7 @@ use ubaa_core::facade::{
 };
 use ubaa_test_support::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteConfig, RouteSessionSnapshot,
+    RouteSessionSnapshot,
 };
 
 fn fixture() -> ubaa_test_support::TestTempDir {
@@ -404,7 +404,7 @@ async fn concurrent_event_starts_leave_one_pump_and_replay_pending_l0b_once() {
         StubTransport,
         StubTransport,
         FileSessionStore::new(&root).unwrap(),
-        RouteConfig::default(),
+        None,
         CountingProbe::default(),
     )
     .unwrap();
@@ -517,7 +517,7 @@ async fn spoc_submission_stays_registered_while_waiting_for_core() {
         BlockingSpoc(Arc::clone(&entered)),
         StubTransport,
         store,
-        RouteConfig::default(),
+        None,
         CountingProbe::default(),
     )
     .unwrap();
@@ -651,7 +651,7 @@ async fn routing_controls_and_shared_account_isolation() {
         StubTransport,
         StubTransport,
         FileSessionStore::new(root.join("core")).unwrap(),
-        RouteConfig::default(),
+        None,
         probe.clone(),
     )
     .unwrap();
@@ -693,7 +693,7 @@ async fn 共享运行时关闭恢复许可时不向宿主取凭据() {
         StubTransport,
         StubTransport,
         FileSessionStore::new(root.join("empty")).unwrap(),
-        RouteConfig::default(),
+        None,
         CountingProbe::default(),
     )
     .unwrap();

@@ -18,7 +18,6 @@ impl IbuaaCoordinator {
         current_account: &str,
         input: &LoginInput,
     ) -> Result<()> {
-        runtime.ensure_primary_client()?;
         check_scope(runtime)?;
         let username = input.username.trim();
         if username.is_empty() || input.password.expose_secret().is_empty() {

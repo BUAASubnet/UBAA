@@ -1,8 +1,7 @@
 //! 研讨室只读持久范围不恢复学校写资格，静态用途回退不替换旧动态结果。
 use super::{
     CachePayload, CacheQuery, CgyyDayInfo, CgyyOrder, CgyyOrdersPage, CgyyPurposeSource,
-    CgyyPurposeTypes, CgyyVenueSite, ConnectionMode, OfflineCache, OfflineReadError,
-    ReadonlyFeature, UbaaClient,
+    CgyyPurposeTypes, CgyyVenueSite, OfflineCache, OfflineReadError, ReadonlyFeature, UbaaClient,
 };
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CgyyCacheQuery {
@@ -54,19 +53,6 @@ impl CgyyReadData {
     }
 }
 pub type CgyyRefresh = super::CachedRefresh<CgyyReadData>;
-impl OfflineCache {
-    /// 读取明确查询范围的缓存，不获取网络锁或恢复学校写资格。
-    ///
-    /// # Errors
-    /// 参数、账号栅栏或存储错误按本地缓存分类返回。
-    pub fn read_cgyy(
-        &self,
-        route: ConnectionMode,
-        query: &CgyyCacheQuery,
-    ) -> super::CacheResult<Option<super::CacheRecord>> {
-        self.read_query(route, query.cache_query())
-    }
-}
 impl UbaaClient {
     /// 身份核对后沿原协议读取，使用明确查询日期，部分结果不替换旧完整集合。
     ///

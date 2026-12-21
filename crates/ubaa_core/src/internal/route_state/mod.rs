@@ -79,20 +79,8 @@ impl RouteFeatureState {
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             area.map(|area| (*generation, area));
     }
-    pub(crate) fn seed_signin_if_generation(&self, expected: u64, credential: SigninCredential) {
-        let generation = self.lifecycle_lock();
-        if *generation == expected {
-            self.signin.seed_if_empty(credential);
-        }
-    }
     pub(crate) fn clear(&self) {
         self.clear_locked(&mut self.lifecycle_lock());
-    }
-    pub(crate) fn clear_if_generation(&self, expected: u64) {
-        let mut generation = self.lifecycle_lock();
-        if *generation == expected {
-            self.clear_locked(&mut generation);
-        }
     }
     fn lifecycle_lock(&self) -> std::sync::MutexGuard<'_, u64> {
         self.lifecycle_generation
@@ -149,7 +137,7 @@ mod tests {
         state.clear();
         assert_eq!(state.cached_detected_campus(), None);
         state.seed_detected_campus(Some(CampusArea::Beijing));
-        state.clear_if_generation(generation);
+        assert_ne!(generation, state.lifecycle_generation());
         assert_eq!(state.cached_detected_campus(), Some(CampusArea::Beijing));
     }
 
@@ -165,31 +153,6 @@ mod tests {
         let rendered = format!("{state:?}");
         assert!(!rendered.contains("cgyy-state-secret-token"));
         assert!(!rendered.contains("ygdk-state-secret-token"));
-    }
-
-    #[test]
-    fn 只读签到凭据不覆盖主客户端凭据且不能跨清理代次回填() {
-        let state = RouteFeatureState::default();
-        let generation = state.lifecycle_generation();
-        let primary = SigninCredential {
-            user_id: "fixture-user".into(),
-            session_id: "fixture-primary".into(),
-        };
-        let worker = SigninCredential {
-            user_id: "fixture-user".into(),
-            session_id: "fixture-reader".into(),
-        };
-        assert!(
-            state
-                .signin
-                .store_credential(state.signin.generation(), primary.clone())
-        );
-
-        state.seed_signin_if_generation(generation, worker.clone());
-        assert_eq!(state.signin.credential(), Some(primary));
-        state.clear();
-        state.seed_signin_if_generation(generation, worker);
-        assert!(state.signin.credential().is_none());
     }
 
     #[test]

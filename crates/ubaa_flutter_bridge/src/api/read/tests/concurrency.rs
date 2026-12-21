@@ -6,8 +6,7 @@ use std::sync::{
 use tokio::sync::Notify;
 use ubaa_core::facade::{ConnectionMode, NetworkState, UbaaClient};
 use ubaa_test_support::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, Result, RouteConfig,
-    SessionSnapshot, SessionStore,
+    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, Result,
 };
 
 const VERIFIED_RESPONSE: &str = "https://sso.buaa.edu.cn/serviceValidate";
@@ -122,12 +121,14 @@ async fn 瞬时核验失败仅在材料未变时保留路线采集() {
         let root = ubaa_test_support::test_temp_dir("ubaa_verification_diagnostics").unwrap();
         let store = FileSessionStore::new(&root).unwrap();
         store
-            .save(&SessionSnapshot {
-                mode: ConnectionMode::Direct,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
-            })
+            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+                Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                }),
+                None,
+            ))
             .unwrap();
         let transport = Transport::default();
         let bridge = BridgeClient::from_core(
@@ -135,7 +136,7 @@ async fn 瞬时核验失败仅在材料未变时保留路线采集() {
                 transport.clone(),
                 Transport::default(),
                 store,
-                RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+                Some(ubaa_core::facade::ConnectionMode::Direct),
                 NoProbe,
             )
             .unwrap(),
@@ -183,12 +184,14 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
     let root = ubaa_test_support::test_temp_dir("ubaa_logout_diagnostics").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: vec![],
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = Transport {
         logout_started: Some(Arc::new(Notify::new())),
@@ -199,7 +202,7 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
             transport.clone(),
             Transport::default(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+            Some(ubaa_core::facade::ConnectionMode::Direct),
             NoProbe,
         )
         .unwrap(),
@@ -263,12 +266,14 @@ async fn 撤销门锁租约后课表可以在门锁响应前完成() {
     let root = ubaa_test_support::test_temp_dir("ubaa_cancel_lock_display").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: vec![],
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = Transport::default();
     let bridge = BridgeClient::from_core(
@@ -276,7 +281,7 @@ async fn 撤销门锁租约后课表可以在门锁响应前完成() {
             transport.clone(),
             transport.clone(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"").unwrap(),
+            Some(ubaa_core::facade::ConnectionMode::Direct),
             NoProbe,
         )
         .unwrap(),
@@ -314,12 +319,14 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
     let root = ubaa_test_support::test_temp_dir("ubaa_cancel_queued_lock_display").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: vec![],
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = Transport::default();
     let bridge = BridgeClient::from_core(
@@ -327,7 +334,7 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
             transport.clone(),
             transport.clone(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+            Some(ubaa_core::facade::ConnectionMode::Direct),
             NoProbe,
         )
         .unwrap(),
@@ -377,15 +384,17 @@ async fn 换网与重置路由不取消健康在途读取并保持客户端可�
     for reset in [false, true] {
         let root =
             ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_read_concurrency").unwrap();
-        std::fs::write(root.join("config.toml"), "[route]\ndefault = \"direct\"\n").unwrap();
+        let config = Some(ubaa_core::facade::ConnectionMode::Direct);
         FileSessionStore::new(&root)
             .unwrap()
-            .save(&SessionSnapshot {
-                mode: ConnectionMode::Direct,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
-            })
+            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+                Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                }),
+                None,
+            ))
             .unwrap();
         let transport = Transport::default();
         let core = ubaa_core::facade::testing::with_routing_in_config_directory(
@@ -395,6 +404,7 @@ async fn 换网与重置路由不取消健康在途读取并保持客户端可�
             OffCampusProbe,
         )
         .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&core, config);
         let bridge = BridgeClient::from_core(core);
         if reset {
             bridge.reset_network_routing().await.unwrap();
@@ -432,12 +442,14 @@ async fn 慢考试在途时签到和课表仍可完成() {
     let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = Transport::default();
     bridge.replace_core_for_test(
@@ -445,7 +457,7 @@ async fn 慢考试在途时签到和课表仍可完成() {
             transport.clone(),
             transport.clone(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"").unwrap(),
+            Some(ubaa_core::facade::ConnectionMode::Direct),
             NoProbe,
         )
         .unwrap(),
@@ -471,19 +483,21 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     let root = ubaa_test_support::test_temp_dir("ubaa_cancel_diagnostics_prepare").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: vec![],
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let bridge = Arc::new(BridgeClient::from_core(
         UbaaClient::with_routing(
             Transport::default(),
             Transport::default(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+            Some(ubaa_core::facade::ConnectionMode::Direct),
             NoProbe,
         )
         .unwrap(),
@@ -609,7 +623,7 @@ async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重�
             Transport::default(),
             Transport::default(),
             FileSessionStore::new(root.join("core")).unwrap(),
-            RouteConfig::default(),
+            None,
             NoProbe,
         )
         .unwrap(),
@@ -675,11 +689,20 @@ async fn 共享运行时读取只恢复一次且无许可或无目标不补跑()
         let store = FileSessionStore::new(root.join("core")).unwrap();
         let mode = ConnectionMode::Direct;
         store
-            .save(&SessionSnapshot {
-                mode,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
+            .save_dual(&{
+                let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                };
+                match mode {
+                    ConnectionMode::Direct => {
+                        ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                    }
+                    ConnectionMode::WebVpn => {
+                        ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                    }
+                }
             })
             .unwrap();
         let bridge = BridgeClient::from_core(
@@ -687,7 +710,7 @@ async fn 共享运行时读取只恢复一次且无许可或无目标不补跑()
                 Transport::default(),
                 Transport::default(),
                 store,
-                RouteConfig::parse("[route]\ndefault = \"direct\"").unwrap(),
+                Some(ubaa_core::facade::ConnectionMode::Direct),
                 NoProbe,
             )
             .unwrap(),

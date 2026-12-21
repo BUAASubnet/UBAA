@@ -37,7 +37,7 @@ async fn 直接领域写入通过单阶段执行并推进sqlite写版本号() {
         direct.clone(),
         MockTransport::new([]),
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
     )
     .unwrap();
@@ -87,7 +87,7 @@ async fn 直接博雅签到仅命中已解析路线并透传结果() {
     install_core(
         &client,
         store,
-        "[route]\ndefault = \"direct\"\n",
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         direct.clone(),
         MockTransport::new([]),
     );

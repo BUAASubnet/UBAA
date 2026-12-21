@@ -8,10 +8,9 @@ use std::{
     path::PathBuf,
     sync::{Arc, OnceLock, Weak},
 };
-use ubaa_core::facade::{ConnectionMode, NetworkState, SharedAccountGuard, UbaaClient, UbaaError};
+use ubaa_core::facade::{NetworkState, SharedAccountGuard, UbaaClient, UbaaError};
 use ubaa_test_support::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, Result, RouteConfig,
-    SessionSnapshot, SessionStore,
+    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, Result,
 };
 
 #[derive(Clone)]
@@ -48,12 +47,14 @@ async fn 专用读取交付前校验原代次() {
         }
         let store = FileSessionStore::new(root.join("core")).unwrap();
         store
-            .save(&SessionSnapshot {
-                mode: ConnectionMode::Direct,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
-            })
+            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+                Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                }),
+                None,
+            ))
             .unwrap();
         let transport = Rebind {
             root: root.to_path_buf(),
@@ -63,7 +64,7 @@ async fn 专用读取交付前校验原代次() {
             transport.clone(),
             transport.clone(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"").unwrap(),
+            Some(ubaa_core::facade::ConnectionMode::Direct),
             transport.clone(),
         )
         .unwrap();

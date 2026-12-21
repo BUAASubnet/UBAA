@@ -16,8 +16,8 @@ mod tests;
 pub(crate) use crate::internal::route_state::LibBookCredential;
 
 pub(crate) use service::{
-    cancel_booking, get_area_detail, get_area_schedule, get_areas, get_bookings, get_libraries,
-    get_seats, preflight_cancel, preflight_reserve, reserve,
+    cancel_booking, get_area_detail, get_area_schedule, get_areas, get_libraries, get_seats,
+    preflight_cancel, preflight_reserve, reserve,
 };
 
 mod observed;

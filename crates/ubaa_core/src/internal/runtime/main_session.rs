@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::error::Result;
 use crate::session::business_cache::Invalidation;
-use crate::session::{SessionMutation, SessionSnapshot};
+use crate::session::{DualSessionMutation, RouteSessionSnapshot};
 
 use super::{ClientRuntime, now_seconds_at, session_conflict};
 
@@ -89,10 +89,6 @@ impl ClientRuntime {
             meta.last_activity = Some(now);
             (authenticated_at, meta.persisted_authentication.clone())
         };
-        if self.readonly_generation.is_some() || self.is_primary_lane {
-            self.ensure_session_revision()?;
-            return Ok((authenticated_at, now));
-        }
         let matches_persisted = persisted_snapshot.as_ref().is_some_and(|saved| {
             authenticated_at == saved.authenticated_at
                 && now.saturating_sub(saved.last_activity) < SESSION_ACTIVITY_SAVE_INTERVAL_SECS
@@ -136,8 +132,7 @@ impl ClientRuntime {
         now: i64,
     ) -> Result<(i64, i64)> {
         let cookies = self.with_jar_read(persistable_cookies);
-        let snapshot = SessionSnapshot {
-            mode: self.mode(),
+        let snapshot = RouteSessionSnapshot {
             cookies,
             authenticated_at,
             last_activity: now,
@@ -159,16 +154,12 @@ impl ClientRuntime {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let revision = self.current_session_revision();
-            let result = match &self.shared.coordinated_store {
-                Some(store) => {
-                    store.compare_exchange_with_revocation(revision, Some(&snapshot), revocation)
-                }
-                None => self
-                    .shared
-                    .store
-                    .compare_exchange(revision, Some(&snapshot)),
-            };
-            if let Ok(SessionMutation::Applied { revision: next }) = &result {
+            let result = self.shared.store.compare_exchange_with_revocation(
+                revision,
+                Some(&snapshot),
+                revocation,
+            );
+            if let Ok(DualSessionMutation::Applied { revision: next }) = &result {
                 self.shared.set_session_revision(*next);
             }
             result
@@ -182,7 +173,7 @@ impl ClientRuntime {
             }
         };
         match mutation {
-            SessionMutation::Applied { .. } => {
+            DualSessionMutation::Applied { .. } => {
                 let mut meta = self
                     .shared
                     .meta
@@ -193,7 +184,7 @@ impl ClientRuntime {
                 self.authentication_revoked = Arc::clone(&meta.authentication_revoked);
                 Ok((authenticated_at, now))
             }
-            SessionMutation::Conflict => {
+            DualSessionMutation::Conflict => {
                 self.clear_memory();
                 clear_workflow();
                 Err(session_conflict())
@@ -231,7 +222,8 @@ impl ClientRuntime {
     }
 
     fn check_revision_without_save(&self, event: Option<Invalidation>) -> Result<()> {
-        let (Some(event), Some(store)) = (event, &self.shared.coordinated_store) else {
+        let store = &self.shared.store;
+        let Some(event) = event else {
             return self.ensure_session_revision();
         };
         let shared_account = self
@@ -305,16 +297,6 @@ impl ClientRuntime {
         (revision, authentication): (u64, uuid::Uuid),
         clear_workflow: impl FnOnce(),
     ) -> Result<()> {
-        if self.readonly_generation.is_some() || self.is_primary_lane {
-            if !self.shared.store.revision_matches_for_cache(revision)? {
-                return Err(session_conflict());
-            }
-            if authentication == self.shared.authentication_generation() {
-                self.clear_memory();
-                clear_workflow();
-            }
-            return Ok(());
-        }
         let shared = Arc::clone(&self.shared);
         let shared_account = shared
             .shared_account
@@ -335,13 +317,13 @@ impl ClientRuntime {
             return Ok(());
         }
         match shared.store.compare_exchange(revision, None)? {
-            SessionMutation::Applied { revision } => {
+            DualSessionMutation::Applied { revision } => {
                 shared.set_session_revision(revision);
                 self.clear_memory();
                 clear_workflow();
                 Ok(())
             }
-            SessionMutation::Conflict => Err(session_conflict()),
+            DualSessionMutation::Conflict => Err(session_conflict()),
         }
     }
 }

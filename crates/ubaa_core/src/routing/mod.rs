@@ -8,8 +8,6 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 
-#[cfg(feature = "test-contract")]
-use crate::config::RouteConfig;
 use crate::connection::{
     CachingGatewayProbe, GatewayProbe, NetworkState, RouteDiagnostic, RouteResolution,
 };
@@ -98,12 +96,9 @@ pub(crate) struct RoutingEngine {
     domain_routes: DomainRoutes,
     probe: Arc<dyn AsyncGatewayProbe>,
     route_pin: std::sync::RwLock<Option<ConnectionMode>>,
-    #[cfg(feature = "test-contract")]
-    test_config: std::sync::RwLock<Option<RouteConfig>>,
 }
 
 impl RoutingEngine {
-    #[cfg(not(feature = "test-contract"))]
     #[must_use]
     pub(crate) fn production_with_probe<P: GatewayProbe + 'static>(
         probe: Arc<CachingGatewayProbe<P>>,
@@ -114,22 +109,6 @@ impl RoutingEngine {
             domain_routes: DomainRoutes::new(),
             probe: Arc::new(probe),
             route_pin: std::sync::RwLock::new(route_pin),
-        }
-    }
-
-    #[cfg(feature = "test-contract")]
-    #[must_use]
-    pub(crate) fn for_test<P: GatewayProbe + 'static>(
-        probe: Arc<CachingGatewayProbe<P>>,
-        route_pin: Option<ConnectionMode>,
-        test_config: Option<RouteConfig>,
-    ) -> Self {
-        Self {
-            hint: RouteHint::default(),
-            domain_routes: DomainRoutes::new(),
-            probe: Arc::new(probe),
-            route_pin: std::sync::RwLock::new(route_pin),
-            test_config: std::sync::RwLock::new(test_config),
         }
     }
 
@@ -147,14 +126,6 @@ impl RoutingEngine {
             .route_pin
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = pin;
-    }
-
-    #[cfg(feature = "test-contract")]
-    pub(crate) fn set_test_config(&self, config: Option<RouteConfig>) {
-        *self
-            .test_config
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = config;
     }
 
     /// 显式刷新（如 `userRefreshing`）在探测到回到校园网时立刻切回 `PreferDirect` 并清空域名记忆。
@@ -212,7 +183,7 @@ impl RoutingEngine {
         target: RouteTarget,
         for_recovery: bool,
     ) -> RouteSelection {
-        if let Some(pinned) = self.pinned_or_test_selection(target) {
+        if let Some(pinned) = self.pinned_selection(target) {
             return pinned;
         }
 
@@ -235,7 +206,7 @@ impl RoutingEngine {
     }
 
     pub(crate) fn select_initial_route_sync(&self, target: RouteTarget) -> RouteResolution {
-        if let Some(pinned) = self.pinned_or_test_selection(target) {
+        if let Some(pinned) = self.pinned_selection(target) {
             return pinned.resolution;
         }
         let network = if is_direct_only_target(target) {
@@ -249,12 +220,13 @@ impl RoutingEngine {
         self.auto_selection(target, network, false).resolution
     }
 
+    #[cfg(any(test, feature = "test-contract"))]
     pub(crate) fn invalidate_probe(&self) {
         self.probe.invalidate();
     }
 
     pub(crate) fn default_policy(&self) -> RoutePolicy {
-        self.pinned_or_test_selection(RouteTarget::Authentication)
+        self.pinned_selection(RouteTarget::Authentication)
             .map_or(RoutePolicy::Auto, |selection| selection.resolution.policy)
     }
 
@@ -358,7 +330,7 @@ pub(crate) fn should_fallback_to_webvpn(
 }
 
 impl RoutingEngine {
-    fn pinned_or_test_selection(&self, target: RouteTarget) -> Option<RouteSelection> {
+    fn pinned_selection(&self, target: RouteTarget) -> Option<RouteSelection> {
         if let Some(pinned) = self.route_pin() {
             let policy = match pinned {
                 ConnectionMode::Direct => RoutePolicy::Direct,
@@ -373,39 +345,6 @@ impl RoutingEngine {
                 use_fast_connect: false,
                 allow_webvpn_fallback: false,
             });
-        }
-        #[cfg(feature = "test-contract")]
-        if let Some(config) = self
-            .test_config
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-        {
-            let explicit_policy = match target {
-                RouteTarget::Feature(feature) => config.feature(feature),
-                RouteTarget::User
-                | RouteTarget::CloudPrint
-                | RouteTarget::Bhpan
-                | RouteTarget::Authentication
-                | RouteTarget::ConnectionRecovery
-                | RouteTarget::HangzhouCgyy => config.default,
-            };
-            let mode = match explicit_policy {
-                RoutePolicy::Direct => Some(ConnectionMode::Direct),
-                RoutePolicy::WebVpn => Some(ConnectionMode::WebVpn),
-                RoutePolicy::Auto => None,
-            };
-            if let Some(mode) = mode {
-                return Some(RouteSelection {
-                    resolution: RouteResolution {
-                        mode,
-                        policy: explicit_policy,
-                        diagnostic: RouteDiagnostic::new(NetworkState::Unknown, mode),
-                    },
-                    use_fast_connect: false,
-                    allow_webvpn_fallback: false,
-                });
-            }
         }
         let _ = target;
         None

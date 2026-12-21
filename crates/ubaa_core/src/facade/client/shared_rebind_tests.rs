@@ -38,7 +38,6 @@ fn fixture_client(
         direct,
         webvpn,
         FileSessionStore::new(directory).unwrap(),
-        crate::config::RouteConfig::default(),
         crate::connection::CachingGatewayProbe::with_default_ttl(Box::new(UnknownProbe)),
         (
             crate::facade::RawDiagnostics::default(),

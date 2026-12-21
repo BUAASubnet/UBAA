@@ -3,12 +3,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot, SessionStore,
-};
+use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
 use ubaa_core::facade::{
     ConnectionMode, ErrorCode, ErrorKind, EvaluationSubmitCoursesRequest, EvaluationSubmitTarget,
-    Result, RouteClient, UbaaError,
+    Result, UbaaError,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -273,20 +271,28 @@ pub(super) fn target(kcdm: &str, bpdm: Option<&str>) -> EvaluationSubmitTarget {
 pub(super) fn route_client(
     label: &str,
     transport: EvaluationMock,
-) -> (RouteClient, std::path::PathBuf) {
+) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     let root = super::test_root(label);
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     (
-        RouteClient::with_transport(ConnectionMode::Direct, transport, store).unwrap(),
+        {
+            let http = transport;
+            let client =
+                ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+            client
+        },
         root,
     )
 }

@@ -56,15 +56,14 @@ fn shared_read_second_competition_preserves_previous_content_and_next_ticket() {
         a.publish(&first, class("本轮"), 101, CacheCompleteness::Complete),
         Err(CacheError::Superseded)
     );
-    assert_eq!(a.validate_read(&first), Err(CacheError::Superseded));
+    assert_eq!(a.record_failure(&first, 200), Err(CacheError::Superseded));
     let record = a.read(&scope, 102).unwrap().unwrap();
     assert_eq!(record.payload, class("旧缓存"));
     assert_eq!(record.fetched_at, 100);
-    a.validate_read(&pending).unwrap();
     let winner = a.begin_read(scope.clone()).unwrap();
-    assert_eq!(a.validate_read(&pending), Err(CacheError::Superseded));
+    assert_eq!(a.record_failure(&pending, 200), Err(CacheError::Superseded));
     assert_eq!(a.read(&scope, 102).unwrap(), Some(record));
-    a.validate_read(&winner).unwrap();
+    a.record_failure(&winner, 200).unwrap();
 }
 
 #[test]
@@ -82,7 +81,7 @@ fn shared_read_prefers_newer_complete_even_with_later_request_pending() {
         panic!("已完成的较新缓存优先");
     };
     assert_eq!(record.payload, class("已更新"));
-    b.validate_read(&winner).unwrap();
+    b.record_failure(&winner, 200).unwrap();
 }
 
 #[test]
@@ -97,7 +96,7 @@ fn shared_read_cannot_revive_earlier_local_ticket_after_external_replacement() {
         a.recover_shared_read(&old, true),
         Err(CacheError::Superseded)
     ));
-    b.validate_read(&winner).unwrap();
+    b.record_failure(&winner, 200).unwrap();
 }
 
 #[tokio::test]

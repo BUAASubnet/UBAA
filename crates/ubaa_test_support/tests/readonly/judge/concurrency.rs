@@ -6,7 +6,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{HttpRequest, HttpResponse, HttpTransport};
 use ubaa_core::facade::{
-    ConnectionMode, ErrorCode, ErrorKind, JudgeAssignmentKey, Result, RouteClient, UbaaError,
+    ConnectionMode, ErrorCode, ErrorKind, JudgeAssignmentKey, Result, UbaaError,
 };
 
 use super::JUDGE_LOGIN_URL;
@@ -86,12 +86,18 @@ impl HttpTransport for JudgeConcurrencyTransport {
 async fn judge_limits_course_queries_to_four_workers() {
     let transport = JudgeConcurrencyTransport::new();
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-concurrency-fixture"),
-    )
-    .expect("client");
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir1, "judge-concurrency-fixture"),
+        )
+        .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client.judge_assignments(false).await.expect("Judge list");
     assert_eq!(result.data.len(), 8);
@@ -109,12 +115,18 @@ async fn judge_limits_course_queries_to_four_workers() {
 async fn judge_batch_details_preserve_input_order_with_four_workers() {
     let transport = JudgeConcurrencyTransport::new();
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-batch-concurrency-fixture"),
-    )
-    .expect("client");
+    let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir2, "judge-batch-concurrency-fixture"),
+        )
+        .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let keys = (1..=8)
         .map(|course_id| JudgeAssignmentKey {
             course_id: course_id.to_string(),
@@ -204,12 +216,18 @@ impl HttpTransport for JudgeGroupedBatchTransport {
 async fn judge_same_course_batch_fetches_one_list_and_preserves_input_order() {
     let transport = JudgeGroupedBatchTransport::default();
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-grouped-batch-fixture"),
-    )
-    .expect("client");
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir3, "judge-grouped-batch-fixture"),
+        )
+        .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let keys = [
         JudgeAssignmentKey {
             course_id: "1".into(),
@@ -245,12 +263,18 @@ async fn judge_same_course_batch_fetches_one_list_and_preserves_input_order() {
 async fn judge_batch_filters_blank_and_deduplicates_keys_in_first_seen_order() {
     let transport = JudgeGroupedBatchTransport::default();
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-normalized-batch-fixture"),
-    )
-    .expect("client");
+    let session_dir4 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir4, "judge-normalized-batch-fixture"),
+        )
+        .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let keys = [
         JudgeAssignmentKey {
             course_id: "1".into(),
@@ -297,12 +321,18 @@ async fn judge_batch_filters_blank_and_deduplicates_keys_in_first_seen_order() {
 #[tokio::test]
 async fn judge_clients_with_the_same_route_and_cookie_do_not_share_cache() {
     let first_transport = JudgeGroupedBatchTransport::default();
-    let mut first = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        first_transport,
-        session_store_with("judge-client-isolation-fixture"),
-    )
-    .expect("first client");
+    let session_dir5 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let first = {
+        let http = first_transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir5, "judge-client-isolation-fixture"),
+        )
+        .expect("first client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     first
         .judge_assignment("1", "101")
         .await
@@ -310,12 +340,18 @@ async fn judge_clients_with_the_same_route_and_cookie_do_not_share_cache() {
 
     let second_transport = JudgeGroupedBatchTransport::default();
     let observed_second = second_transport.clone();
-    let mut second = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        second_transport,
-        session_store_with("judge-client-isolation-fixture"),
-    )
-    .expect("second client");
+    let session_dir6 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let second = {
+        let http = second_transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir6, "judge-client-isolation-fixture"),
+        )
+        .expect("second client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     second
         .judge_assignment("1", "101")
         .await

@@ -7,8 +7,8 @@ use std::{
 use ubaa_core::facade::{ClassroomStatus, NetworkState, UbaaClient};
 use ubaa_test_support::{
     ConnectionMode, DualSessionSnapshot, ErrorCode, FileSessionStore, GatewayProbe, HttpMethod,
-    HttpRequest, HttpResponse, HttpTransport, RouteConfig, RouteSessionSnapshot, SessionSnapshot,
-    StoredCookie, TestTempDir, from_webvpn_url, test_temp_dir, to_webvpn_url,
+    HttpRequest, HttpResponse, HttpTransport, RouteSessionSnapshot, StoredCookie, TestTempDir,
+    from_webvpn_url, test_temp_dir, to_webvpn_url,
 };
 use url::Url;
 
@@ -236,16 +236,11 @@ fn setup_with_cookies(
             "sso.buaa.edu.cn"
         }
         .into();
-        RouteSessionSnapshot::from_legacy(&SessionSnapshot {
-            mode: if route_vpn {
-                ConnectionMode::WebVpn
-            } else {
-                ConnectionMode::Direct
-            },
+        RouteSessionSnapshot {
             cookies: [vec![cookie], extra.to_vec()].concat(),
             authenticated_at: 1,
             last_activity: 2,
-        })
+        }
     };
     store
         .save_dual(&DualSessionSnapshot::new(
@@ -254,12 +249,11 @@ fn setup_with_cookies(
         ))
         .unwrap();
     let script = Script(Arc::new(Mutex::new(steps.into())));
-    let config = RouteConfig::parse(if vpn {
-        "[route]\ndefault='webvpn'"
+    let config = Some(if vpn {
+        ubaa_core::facade::ConnectionMode::WebVpn
     } else {
-        "[route]\ndefault='direct'"
-    })
-    .unwrap();
+        ubaa_core::facade::ConnectionMode::Direct
+    });
     (
         UbaaClient::with_routing(script.clone(), script.clone(), store, config, NoProbe).unwrap(),
         script,
@@ -428,8 +422,8 @@ async fn 两个并发读取只认证一次并拒绝不合法输入() {
         let mut steps = auth(vpn);
         steps.extend([transcript(vpn, &empty), transcript(vpn, &empty)]);
         let (parent, script, _root) = setup(vpn, steps);
-        let first = parent.fork_parallel_readonly().unwrap();
-        let second = parent.fork_parallel_readonly().unwrap();
+        let first = &parent;
+        let second = &parent;
         let (left, right) = tokio::join!(
             first.spoc_classroom_transcript("200001", TEACHER),
             second.spoc_classroom_transcript("200001", TEACHER)

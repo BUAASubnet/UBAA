@@ -13,8 +13,8 @@ use ubaa_core::facade::{
 };
 use ubaa_runtime::{Error, Session};
 use ubaa_test_support::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
-    TestTempDir, from_webvpn_url, test_temp_dir,
+    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, TestTempDir,
+    from_webvpn_url, test_temp_dir,
 };
 use ubaa_vault::Vault;
 
@@ -121,7 +121,7 @@ fn open_client(root: &Path) -> Result<UbaaClient, Error> {
         transport.clone(),
         transport.clone(),
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         transport,
     )?)
 }

@@ -166,10 +166,13 @@ fn 扩展只读命令全部要求已有会话并映射正确功能() {
     ];
 
     for (arguments, feature) in cases {
-        let cli = Cli::try_parse_from(arguments.clone())
-            .unwrap_or_else(|error| panic!("命令解析失败 {arguments:?}: {error}"));
-        assert!(cli.requires_session(), "命令未要求会话: {arguments:?}");
-        assert_eq!(cli.feature(), feature, "功能映射错误: {arguments:?}");
+        let plan = ubaa_command::parse(arguments.clone()).unwrap();
+        assert_eq!(
+            plan.requirements().class,
+            ubaa_command::runtime::CommandClass::Readonly,
+            "{arguments:?}"
+        );
+        assert_eq!(plan.cli().feature(), feature, "{arguments:?}");
     }
 }
 
@@ -201,7 +204,7 @@ async fn routed_feature_error_preserves_post_resolution_core_diagnostics() {
 
 #[test]
 fn login_without_diagnostic_mode_uses_aggregate_path() {
-    let cli = Cli::try_parse_from([
+    Cli::try_parse_from([
         "ubaa-cli",
         "auth",
         "login",
@@ -210,7 +213,6 @@ fn login_without_diagnostic_mode_uses_aggregate_path() {
         "--password-stdin",
     ])
     .unwrap();
-    assert_eq!(cli.login_mode(), None);
     assert!(
         Cli::try_parse_from(["ubaa-cli", "auth", "login", "--mode", "direct"]).is_err(),
         "v23 起 auth login 不再接受 --mode 参数"

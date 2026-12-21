@@ -121,18 +121,6 @@ pub(crate) async fn preflight_signin(
     }
 }
 
-/// 已弃用：2026-11-26 学校拒绝该接口，签到统一为二维码。
-/// 见 `docs/protocol/parity/signin.md` 的 2026-11-26 记录。
-#[deprecated(
-    note = "2026-11-26 学校拒绝该接口，签到统一为二维码；见 docs/protocol/parity/signin.md"
-)]
-pub(crate) async fn perform_signin(
-    runtime: &mut crate::runtime::ClientRuntime,
-    course_id: &str,
-) -> Result<SigninActionResult> {
-    perform_signin_impl(runtime, course_id).await
-}
-
 pub(crate) async fn perform_signin_impl(
     runtime: &mut crate::runtime::ClientRuntime,
     course_id: &str,

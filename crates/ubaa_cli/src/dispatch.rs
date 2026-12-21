@@ -14,16 +14,6 @@ use ubaa_runtime::{Binding, Error, Session};
 type Result<T> = std::result::Result<T, Error>;
 type Open = fn(&Path) -> Result<UbaaClient>;
 
-/// 在输入准备成功后才打开桌面账号材料。
-pub async fn desktop(request: Request) -> Delivery {
-    let session = desktop_session(
-        request.plan.requirements().config_dir,
-        request.control.clone(),
-    )
-    .await;
-    execute(request, session, open_client, &mut None).await
-}
-
 pub(super) async fn desktop_session(
     root: Option<std::path::PathBuf>,
     control: ubaa_command::CommandControl,

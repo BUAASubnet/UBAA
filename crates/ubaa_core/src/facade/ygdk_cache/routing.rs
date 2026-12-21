@@ -9,23 +9,15 @@ impl UbaaClient {
     pub(super) async fn ygdk_records_context(
         &self,
         resolution: crate::connection::RouteResolution,
-        pinned: bool,
     ) -> (
         crate::connection::RouteResolution,
         crate::error::Result<crate::features::ygdk::YgdkOverviewContext>,
     ) {
-        if pinned {
-            (
-                resolution,
-                ygdk::get_overview_context(&mut self.runtime_for(resolution.mode)).await,
-            )
-        } else {
-            crate::facade::routing::read_with_fallback!(
-                self,
-                resolution,
-                ygdk::get_overview_context(&mut self.runtime_for(resolution.mode)).await
-            )
-        }
+        crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            ygdk::get_overview_context(&mut self.runtime_for(resolution.mode)).await
+        )
     }
     pub(super) async fn ygdk_records_page(
         &self,
@@ -33,20 +25,7 @@ impl UbaaClient {
         context: &YgdkOverviewContext,
         page: i32,
         size: i32,
-        pinned: bool,
     ) -> (RouteResolution, Result<(YgdkRecordsPage, bool)>) {
-        if pinned {
-            return (
-                resolution,
-                ygdk::get_records_in_context(
-                    &mut self.runtime_for(resolution.mode),
-                    context,
-                    page,
-                    size,
-                )
-                .await,
-            );
-        }
         let initial_route = resolution.mode;
         crate::facade::routing::read_with_fallback!(self, resolution, {
             let mut runtime = self.runtime_for(resolution.mode);

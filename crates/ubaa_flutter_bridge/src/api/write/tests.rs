@@ -10,7 +10,7 @@ use super::{
 use crate::api::client::{BridgeClient, BridgeConnectionMode, BridgeErrorCode};
 use ubaa_core::facade::testing::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpMethod, HttpResponse, HttpTransport,
-    RouteConfig, RouteSessionSnapshot,
+    RouteSessionSnapshot,
 };
 use ubaa_core::facade::{ErrorCode, ErrorKind, NetworkState, RoutedError, UbaaClient, UbaaError};
 use ubaa_test_support::{ExpectedRequest, MockTransport};
@@ -91,21 +91,15 @@ fn bykc_sign_write_request(status: u16, body: &'static str) -> ExpectedRequest {
 fn install_core<Direct, WebVpn>(
     bridge: &BridgeClient,
     store: FileSessionStore,
-    config: &str,
+    config: Option<ubaa_core::facade::ConnectionMode>,
     direct: Direct,
     webvpn: WebVpn,
 ) where
     Direct: HttpTransport + 'static,
     WebVpn: HttpTransport + 'static,
 {
-    let core = UbaaClient::with_routing(
-        direct,
-        webvpn,
-        store,
-        RouteConfig::parse(config).expect("解析测试路线配置"),
-        NeverProbe,
-    )
-    .expect("创建测试 Core client");
+    let core = UbaaClient::with_routing(direct, webvpn, store, config, NeverProbe)
+        .expect("创建测试 Core client");
     bridge.replace_core_for_test(core);
 }
 

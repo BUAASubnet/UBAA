@@ -7,7 +7,7 @@ use crate::api::{
 use async_trait::async_trait;
 use std::path::Path;
 use ubaa_core::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
+    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
 };
 struct NeverNetwork;
 #[async_trait]
@@ -32,8 +32,11 @@ fn root() -> ubaa_test_support::TestTempDir {
     ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_agenda_sync").unwrap()
 }
 fn bridge_client(directory: &Path, policy: core::RoutePolicy) -> BridgeClient {
-    let mut config = RouteConfig::default();
-    config.default = policy;
+    let config = match policy {
+        ubaa_core::facade::RoutePolicy::Direct => Some(ubaa_core::facade::ConnectionMode::Direct),
+        ubaa_core::facade::RoutePolicy::WebVpn => Some(ubaa_core::facade::ConnectionMode::WebVpn),
+        ubaa_core::facade::RoutePolicy::Auto => None,
+    };
     let client = core::UbaaClient::with_routing(
         NeverNetwork,
         NeverNetwork,

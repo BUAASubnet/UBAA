@@ -5,8 +5,8 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use ubaa_core::facade::{ConnectionMode, CoreEvent, ErrorCode, NetworkState};
 
-use super::helpers::{login_input, test_root};
 use super::support::{V2MockState, make_client};
+use super::{login_input, test_root};
 
 #[tokio::test]
 async fn probe_2_l0b_decline_and_concurrent_l1_direct_vs_webvpn_isolation() {

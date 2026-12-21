@@ -2,7 +2,6 @@
 mod sso;
 pub use sso::{sso_fixture_response, sso_fixture_ticket};
 
-pub use crate::config::RouteConfig;
 pub use crate::connection::{GatewayProbe, from_webvpn_url, to_webvpn_url};
 pub use crate::ports::{
     HttpFileRange, HttpMethod, HttpRequest, HttpResponse, HttpTransferObserver, HttpTransport,
@@ -10,20 +9,8 @@ pub use crate::ports::{
 };
 pub use crate::session::{
     DualSessionMutation, DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot,
-    RouteSessions, SessionMutation, SessionSnapshot, SessionStore, StoredCookie,
-    VersionedDualSession, VersionedSession,
+    RouteSessions, StoredCookie, VersionedDualSession,
 };
-
-/// 提供三种带进程内原因的错误，供宿主验证错误分类。
-#[must_use]
-pub fn client_lifecycle_errors() -> [crate::error::UbaaError; 3] {
-    use crate::error::UbaaError;
-    [
-        UbaaError::client_closed(),
-        UbaaError::captcha_required(),
-        UbaaError::shared_account_conflict(),
-    ]
-}
 
 /// 为两条独立认证流程注入合成验证码识别结果，不读取真实图像或模型。
 pub fn set_captcha_recognizer(
@@ -41,7 +28,7 @@ pub fn set_captcha_recognizer(
     }
 }
 
-/// 在合成配置目录中使用可注入传输和探测器，验证原子策略保存。
+/// 在测试目录中创建使用指定传输和探测器的双路线客户端。
 ///
 /// # Errors
 ///
@@ -62,7 +49,7 @@ where
         direct,
         webvpn,
         FileSessionStore::new(directory)?,
-        RouteConfig::load(directory)?,
+        None,
         probe,
     )?;
     client.config_dir = Some(directory.to_path_buf());
@@ -77,12 +64,13 @@ pub fn set_route_pin(client: &super::UbaaClient, pin: Option<crate::domain::Conn
         .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
 }
 
-/// 仅供测试使用的路由配置覆盖更新入口。
-pub fn set_test_route_config(client: &super::UbaaClient, config: RouteConfig) {
-    client.routing.set_test_config(Some(config));
-    client
-        .route_generation
-        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+pub fn set_test_clock(client: &super::UbaaClient, now: std::time::SystemTime) {
+    for state in [&client.direct_state, &client.webvpn_state] {
+        *state
+            .clock
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = std::sync::Arc::new(move || now);
+    }
 }
 
 /// 构造标记为 0 字节 TCP 未建连失败的测试网络错误。

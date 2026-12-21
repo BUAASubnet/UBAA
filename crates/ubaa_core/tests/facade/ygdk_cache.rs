@@ -72,12 +72,14 @@ impl HttpTransport for CacheTransport {
 fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
     let store = FileSessionStore::new(root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = CacheTransport {
         mode: Arc::new(AtomicUsize::new(0)),
@@ -89,7 +91,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
         transport.clone(),
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
     )
     .unwrap();
@@ -108,6 +110,15 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
 fn 阳光记录按分类页码隔离且失败不抹旧记录或保存照片地址() {
     let root = test_root("ygdk-record-cache");
     let (client, cache, transport) = setup(&root);
+    let now = chrono::Utc::now().timestamp();
+    let scope = ubaa_core::facade::CacheScope {
+        route: ConnectionMode::Direct,
+        query: ubaa_core::facade::CacheQuery::YgdkRecords {
+            classify_id: 1,
+            page: 2,
+            size: 5,
+        },
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -116,33 +127,28 @@ fn 阳光记录按分类页码隔离且失败不抹旧记录或保存照片地�
         .block_on(client.refresh_cached_ygdk_records(&cache, 2, 5))
         .unwrap();
     assert!(fresh.complete);
-    let old = cache
-        .read_ygdk_records(ConnectionMode::Direct, 1, 2, 5)
-        .unwrap()
-        .unwrap();
+    let old = cache.read(&scope, now).unwrap().unwrap();
     let CachePayload::YgdkRecords(saved) = &old.payload else {
         panic!("必须为阳光记录")
     };
     assert_eq!(saved.content[0].image_count, 1);
-    assert!(!serde_json::to_string(saved).unwrap().contains("https://"));
-    assert!(
-        cache
-            .read_ygdk_records(ConnectionMode::Direct, 2, 2, 5)
-            .unwrap()
-            .is_none()
-    );
-    assert!(
-        cache
-            .read_ygdk_records(ConnectionMode::Direct, 1, 1, 5)
-            .unwrap()
-            .is_none()
-    );
-    assert!(
-        cache
-            .read_ygdk_records(ConnectionMode::WebVpn, 1, 2, 5)
-            .unwrap()
-            .is_some()
-    );
+    assert!(!serde_json::to_string(&saved).unwrap().contains("https://"));
+    for (classify_id, page) in [(2, 2), (1, 1)] {
+        let other = ubaa_core::facade::CacheScope {
+            route: ConnectionMode::Direct,
+            query: ubaa_core::facade::CacheQuery::YgdkRecords {
+                classify_id,
+                page,
+                size: 5,
+            },
+        };
+        assert!(cache.read(&other, now).unwrap().is_none());
+    }
+    let vpn = ubaa_core::facade::CacheScope {
+        route: ConnectionMode::WebVpn,
+        ..scope.clone()
+    };
+    assert!(cache.read(&vpn, now).unwrap().is_some());
     transport.mode.store(1, Ordering::SeqCst);
     assert!(
         runtime
@@ -156,11 +162,7 @@ fn 阳光记录按分类页码隔离且失败不抹旧记录或保存照片地�
     assert!(!partial.complete);
     assert_eq!(partial.publication, Some(CachePublication::Preserved));
     assert_eq!(
-        cache
-            .read_ygdk_records(ConnectionMode::Direct, 1, 2, 5)
-            .unwrap()
-            .unwrap()
-            .payload,
+        cache.read(&scope, now).unwrap().unwrap().payload,
         old.payload
     );
     transport.mode.store(3, Ordering::SeqCst);
@@ -168,7 +170,13 @@ fn 阳光记录按分类页码隔离且失败不抹旧记录或保存照片地�
         .block_on(client.refresh_cached_ygdk_records(&cache, 2, 5))
         .unwrap();
     let CachePayload::YgdkRecordsSelection(selected) = cache
-        .read_ygdk_records_selection(ConnectionMode::Direct)
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: ubaa_core::facade::CacheQuery::YgdkRecordsSelection,
+            },
+            now,
+        )
         .unwrap()
         .unwrap()
         .payload
@@ -176,22 +184,13 @@ fn 阳光记录按分类页码隔离且失败不抹旧记录或保存照片地�
         panic!("必须为分类索引")
     };
     assert_eq!(selected.classify_id, 2);
-    assert!(
-        cache
-            .read_ygdk_records(ConnectionMode::Direct, 1, 2, 5)
-            .unwrap()
-            .is_some()
-    );
+    assert!(cache.read(&scope, now).unwrap().is_some());
+
     transport.mode.store(4, Ordering::SeqCst);
     runtime
         .block_on(client.refresh_cached_ygdk_records(&cache, 2, 5))
         .unwrap();
-    let CachePayload::YgdkRecords(empty) = cache
-        .read_ygdk_records(ConnectionMode::Direct, 1, 2, 5)
-        .unwrap()
-        .unwrap()
-        .payload
-    else {
+    let CachePayload::YgdkRecords(empty) = cache.read(&scope, now).unwrap().unwrap().payload else {
         panic!("必须为记录")
     };
     assert_eq!(empty.content.len(), 0);
@@ -211,6 +210,15 @@ fn 阳光记录按分类页码隔离且失败不抹旧记录或保存照片地�
 fn 阳光分类索引被替代后旧请求不能发布数据页() {
     let root = test_root("ygdk-record-parent-fence");
     let (client, cache, transport) = setup(&root);
+    let now = chrono::Utc::now().timestamp();
+    let scope = ubaa_core::facade::CacheScope {
+        route: ConnectionMode::Direct,
+        query: ubaa_core::facade::CacheQuery::YgdkRecords {
+            classify_id: 1,
+            page: 2,
+            size: 5,
+        },
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -218,10 +226,7 @@ fn 阳光分类索引被替代后旧请求不能发布数据页() {
     runtime
         .block_on(client.refresh_cached_ygdk_records(&cache, 2, 5))
         .unwrap();
-    let _old = cache
-        .read_ygdk_records(ConnectionMode::Direct, 1, 2, 5)
-        .unwrap()
-        .unwrap();
+    let _old = cache.read(&scope, now).unwrap().unwrap();
     for mode in [6, 7] {
         transport.mode.store(mode, Ordering::SeqCst);
         let error = runtime
@@ -235,119 +240,10 @@ fn 阳光分类索引被替代后旧请求不能发布数据页() {
                 )
             ));
         }
-        let current = cache
-            .read_ygdk_records(ConnectionMode::Direct, 1, 2, 5)
-            .unwrap();
+        let current = cache.read(&scope, now).unwrap();
         assert!(current.is_none());
     }
     drop(cache);
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn 阳光概览记录匹配入口在路线或分类变化时拒绝业务记录请求() {
-    let root = test_root("ygdk-overview-matching");
-    let (client, cache, transport) = setup(&root);
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let calls = transport.calls.load(Ordering::SeqCst);
-    assert!(
-        runtime
-            .block_on(client.refresh_cached_ygdk_records_for_overview(
-                &cache,
-                ConnectionMode::WebVpn,
-                1,
-                1,
-                20
-            ))
-            .is_err()
-    );
-    assert_eq!(transport.calls.load(Ordering::SeqCst), calls);
-    transport.mode.store(3, Ordering::SeqCst);
-    assert!(
-        runtime
-            .block_on(client.refresh_cached_ygdk_records_for_overview(
-                &cache,
-                ConnectionMode::Direct,
-                1,
-                1,
-                20
-            ))
-            .is_err()
-    );
-    assert!(
-        cache
-            .read_ygdk_records_selection(ConnectionMode::Direct)
-            .unwrap()
-            .is_none()
-    );
-    assert_eq!(transport.records_calls.load(Ordering::SeqCst), 0);
-    let result = runtime
-        .block_on(client.refresh_cached_ygdk_records_for_overview(
-            &cache,
-            ConnectionMode::Direct,
-            2,
-            1,
-            20,
-        ))
-        .unwrap();
-    assert_eq!(result.selection.classify_id, 2);
-    drop(cache);
-    drop(client);
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[tokio::test]
-async fn 普通读取统计不可用时保留已核实的阳光次数() {
-    use chrono::Datelike;
-    use ubaa_core::facade::CacheQuery;
-    let root = test_root("ygdk-observed-read");
-    let (client, cache, transport) = setup(&root);
-    client.bind_offline_cache(&cache).unwrap();
-    client.ygdk_overview().await.unwrap();
-    let day = chrono::Utc::now()
-        .with_timezone(&chrono_tz::Asia::Shanghai)
-        .date_naive();
-    let week_start =
-        (day - chrono::Days::new(u64::from(day.weekday().num_days_from_monday()))).to_string();
-    let query = CacheQuery::YgdkOverviewPeriod {
-        classify_id: 1,
-        term_id: Some(7),
-        week_start,
-    };
-    transport.mode.store(8, Ordering::SeqCst);
-    let online = client.ygdk_overview().await.unwrap().data;
-    assert!(!online.complete);
-    assert!(online.retained_counts);
-    assert_eq!(online.summary.term_count, 3);
-    assert_eq!(online.summary.week_count, Some(2));
-
-    transport.mode.store(9, Ordering::SeqCst);
-    let online = client.ygdk_overview().await.unwrap().data;
-    assert!(!online.complete);
-    assert_eq!(online.summary.term_count, 3);
-    assert_eq!(online.summary.week_count, Some(0));
-    let persisted = client.read_cached_query(query.clone()).unwrap().unwrap();
-    assert_eq!(
-        persisted.completeness,
-        ubaa_core::facade::CacheCompleteness::Partial
-    );
-    let CachePayload::YgdkOverview(persisted) = persisted.payload else {
-        panic!("阳光概览缓存类型不符");
-    };
-    assert_eq!(persisted.summary, online.summary);
-    cache.clear().unwrap();
-    client.ygdk_overview().await.unwrap();
-    let partial = client.read_cached_query(query).unwrap().unwrap();
-    assert_eq!(
-        partial.completeness,
-        ubaa_core::facade::CacheCompleteness::Partial
-    );
-    let CachePayload::YgdkOverview(overview) = partial.payload else {
-        panic!("阳光概览缓存类型不符");
-    };
-    assert!(overview.summary.term_count_unobserved);
 }

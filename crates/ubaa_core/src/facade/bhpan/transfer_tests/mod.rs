@@ -1,11 +1,8 @@
 use super::tests::{NeverProbe, Script};
 use super::*;
 use crate::{
-    domain::{
-        RoutePolicy,
-        bhpan::{BhpanItem, BhpanItemKind, BhpanTransferPhase},
-    },
-    facade::testing::{FileSessionStore, RouteConfig},
+    domain::bhpan::{BhpanItem, BhpanItemKind, BhpanTransferPhase},
+    facade::testing::FileSessionStore,
     ports::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, HttpTransport},
 };
 use serde_json::json;
@@ -170,8 +167,7 @@ impl Fixture {
     fn new() -> Self {
         let transport = Transport::default();
         let root = crate::test_tmp::test_temp_dir("ubaa_core_bhpan_transfer").unwrap();
-        let mut config = RouteConfig::default();
-        config.replace_default_policy(RoutePolicy::Direct);
+        let config = Some(crate::facade::ConnectionMode::Direct);
         let mut client = UbaaClient::with_routing(
             transport.clone(),
             transport.clone(),

@@ -54,6 +54,7 @@ impl AppService {
     /// # Errors
     /// 无法使用存储或初始化独立传输时返回错误。请求失败保留数据和标记，
     /// 由返回值报告是否需要重试。宿主应保持原业务结果。
+    #[cfg(test)]
     pub async fn upload_once(&self) -> AppServiceResult<UploadAttempt> {
         let Some(endpoint) = self.endpoint() else {
             return Ok(UploadAttempt::default());

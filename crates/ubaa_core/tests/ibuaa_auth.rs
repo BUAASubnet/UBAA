@@ -440,8 +440,9 @@ async fn 原生请求期间取消或会话冲突均终止认证() {
     let other = FileSessionStore::new(&fixture.root).unwrap();
     fixture.native.hook(move |command| {
         if command == 5006 {
-            use ubaa_core::facade::testing::SessionStore as _;
-            other.clear().unwrap();
+            other
+                .compare_exchange_dual(other.load_dual_versioned().unwrap().revision, None)
+                .unwrap();
         }
     });
     let result = client

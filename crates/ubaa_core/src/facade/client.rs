@@ -13,7 +13,6 @@ use zeroize::Zeroizing;
 
 use crate::auth::ibuaa::IbuaaCoordinator;
 use crate::auth::tree::AuthTree;
-use crate::config::RouteConfig;
 #[cfg(any(not(feature = "ux-sim"), feature = "test-contract"))]
 use crate::connection::SystemGatewayProbe;
 use crate::connection::{CachingGatewayProbe, GatewayProbe, NetworkState};
@@ -59,7 +58,6 @@ pub struct UbaaClient {
     pub(super) auth_tree: Arc<AuthTree>,
     pub(super) repository: Arc<Repository>,
     pub(super) network: super::ClientNetworkControl,
-    pub(super) read_recovery_batch: super::required_recovery::ReadRecoveryBatch,
     pub(super) config_dir: Option<PathBuf>,
     pub(super) route_generation: Arc<AtomicU64>,
     pub(super) direct_state: Arc<RouteSessionState>,
@@ -75,8 +73,6 @@ pub struct UbaaClient {
     pub(super) verified_login: RwLock<Option<(String, uuid::Uuid, bool, std::time::Instant)>>,
     pub(super) verified_login_generations: RwLock<Option<(uuid::Uuid, uuid::Uuid)>>,
     pub(super) consumer_closed: Arc<AtomicBool>,
-    pub(super) is_readonly_fork: bool,
-    pub(super) forked_direct_auth_gen: Option<uuid::Uuid>,
 }
 
 impl UbaaClient {
@@ -84,13 +80,6 @@ impl UbaaClient {
     #[must_use]
     pub fn has_saved_session(&self) -> bool {
         self.sessions.has_saved_session()
-    }
-
-    #[cfg(all(test, feature = "test-contract"))]
-    pub(crate) fn business_cache_for_test(
-        &self,
-    ) -> &Arc<crate::session::business_cache::BusinessSessionCache> {
-        &self.business_sessions
     }
 
     /// 返回当前客户端的安全请求诊断收集器。
@@ -102,7 +91,7 @@ impl UbaaClient {
     /// 返回不持有业务锁的网络观察入口。
     #[must_use]
     pub fn network_control(&self) -> super::ClientNetworkControl {
-        self.network.clone()
+        self.network
     }
 
     /// 返回当前正在等待宿主回填密码的 L0b 请求编号列表，供事件流迟到挂载时补发。
@@ -186,9 +175,6 @@ impl UbaaClient {
         guard: Option<super::SharedAccountGuard>,
         username: Option<String>,
     ) {
-        if self.is_readonly_fork {
-            return;
-        }
         let current = self.shared_account_guard();
         let guard = guard.map(|guard| {
             if username.is_none() && guard.account_identity().is_some() {
@@ -208,7 +194,6 @@ impl UbaaClient {
         };
         if changed {
             self.reset_campus_preference();
-            self.invalidate_read_recovery_batch();
             let adopting_account = username
                 .as_deref()
                 .filter(|_| current.is_none() && guard.is_some());
@@ -299,15 +284,6 @@ impl UbaaClient {
         diagnostics: super::RawDiagnostics,
         route_pin: Option<ConnectionMode>,
     ) -> Result<Self> {
-        let mut config = RouteConfig::load(config_dir).map_err(|error| {
-            error.with_initialization_failure(InitializationFailure::Configuration)
-        })?;
-        // 生产宿主恒使用纯 Auto 软路由（显式 pin 例外仅由 open_with_route_pin 持有）。
-        config.replace_default_policy(match route_pin {
-            None => RoutePolicy::Auto,
-            Some(ConnectionMode::Direct) => RoutePolicy::Direct,
-            Some(ConnectionMode::WebVpn) => RoutePolicy::WebVpn,
-        });
         #[cfg(feature = "ux-sim")]
         {
             let sim = crate::ports::loopback_sim::config_for(config_dir).ok_or_else(|| {
@@ -334,7 +310,6 @@ impl UbaaClient {
                 FileSessionStore::new(config_dir).map_err(|error| {
                     error.with_initialization_failure(InitializationFailure::Session)
                 })?,
-                config,
                 probe,
                 (diagnostics, route_pin, Some(config_dir.to_path_buf())),
             )
@@ -351,7 +326,6 @@ impl UbaaClient {
                 FileSessionStore::new(config_dir).map_err(|error| {
                     error.with_initialization_failure(InitializationFailure::Session)
                 })?,
-                config,
                 probe,
                 (diagnostics, route_pin, Some(config_dir.to_path_buf())),
             )
@@ -379,7 +353,6 @@ impl UbaaClient {
             direct_transport,
             webvpn_transport,
             store,
-            RouteConfig::default(),
             CachingGatewayProbe::with_default_ttl(
                 Box::new(SystemGatewayProbe) as Box<dyn GatewayProbe>
             ),
@@ -397,7 +370,7 @@ impl UbaaClient {
         direct_transport: TDirect,
         webvpn_transport: TWebVpn,
         store: FileSessionStore,
-        config: RouteConfig,
+        route_pin: Option<ConnectionMode>,
         probe: P,
     ) -> Result<Self>
     where
@@ -409,9 +382,8 @@ impl UbaaClient {
             direct_transport,
             webvpn_transport,
             store,
-            config,
             CachingGatewayProbe::with_default_ttl(Box::new(probe) as Box<dyn GatewayProbe>),
-            (super::RawDiagnostics::default(), None, None),
+            (super::RawDiagnostics::default(), route_pin, None),
         )
     }
 
@@ -425,7 +397,7 @@ impl UbaaClient {
         direct_transport: TDirect,
         webvpn_transport: TWebVpn,
         store: FileSessionStore,
-        config: RouteConfig,
+        route_pin: Option<ConnectionMode>,
         probe: P,
         probe_ttl: Duration,
     ) -> Result<Self>
@@ -438,9 +410,8 @@ impl UbaaClient {
             direct_transport,
             webvpn_transport,
             store,
-            config,
             CachingGatewayProbe::new(Box::new(probe) as Box<dyn GatewayProbe>, probe_ttl),
-            (super::RawDiagnostics::default(), None, None),
+            (super::RawDiagnostics::default(), route_pin, None),
         )
     }
 
@@ -449,7 +420,6 @@ impl UbaaClient {
         direct_transport: TDirect,
         webvpn_transport: TWebVpn,
         store: FileSessionStore,
-        config: RouteConfig,
         probe: CachingGatewayProbe<Box<dyn GatewayProbe>>,
         extras: (
             super::RawDiagnostics,
@@ -466,7 +436,6 @@ impl UbaaClient {
             webvpn_transport,
             Arc::new(ReqwestTransport::new()),
             store,
-            config,
             probe,
             extras,
         )
@@ -477,8 +446,6 @@ impl UbaaClient {
         webvpn_transport: TWebVpn,
         ibuaa_http: Arc<dyn HttpTransport>,
         store: FileSessionStore,
-        #[cfg(feature = "test-contract")] config: RouteConfig,
-        #[cfg(not(feature = "test-contract"))] _: RouteConfig,
         probe: CachingGatewayProbe<Box<dyn GatewayProbe>>,
         extras: (
             super::RawDiagnostics,
@@ -521,13 +488,6 @@ impl UbaaClient {
         let auth_tree = Arc::new(AuthTree::new(Arc::clone(&events), Arc::clone(&ibuaa)));
         let repository = Repository::new(Arc::clone(&events));
 
-        #[cfg(feature = "test-contract")]
-        let routing = Arc::new(RoutingEngine::for_test(
-            Arc::clone(&probe),
-            route_pin,
-            Some(config),
-        ));
-        #[cfg(not(feature = "test-contract"))]
         let routing = Arc::new(RoutingEngine::production_with_probe(
             Arc::clone(&probe),
             route_pin,
@@ -554,11 +514,7 @@ impl UbaaClient {
         direct_state.shared_account = Arc::clone(&repository.shared_account);
         webvpn_state.shared_account = Arc::clone(&repository.shared_account);
 
-        let network = super::ClientNetworkControl::new(probe.clone());
-        let hub_for_change = Arc::clone(&transport_hub);
-        network.on_network_change(Arc::new(move || {
-            hub_for_change.reset_connections();
-        }));
+        let network = super::ClientNetworkControl;
         let (direct_state, webvpn_state) = RouteSessionState::pair(direct_state, webvpn_state);
         Ok(Self {
             raw_diagnostics: diagnostics,
@@ -568,7 +524,6 @@ impl UbaaClient {
             auth_tree,
             repository: Arc::new(repository),
             network,
-            read_recovery_batch: super::required_recovery::ReadRecoveryBatch::default(),
             config_dir,
             route_generation: Arc::new(AtomicU64::new(0)),
             direct_state,
@@ -588,8 +543,6 @@ impl UbaaClient {
             verified_login: RwLock::new(None),
             verified_login_generations: RwLock::new(None),
             consumer_closed: shared_closed,
-            is_readonly_fork: false,
-            forked_direct_auth_gen: None,
         })
     }
 
@@ -598,11 +551,7 @@ impl UbaaClient {
     pub(crate) fn open_call(&self, route: ConnectionMode, use_fast_connect: bool) -> ClientRuntime {
         let state = Arc::clone(self.state_for(route));
         let ctx = RequestContext::for_read(use_fast_connect);
-        if self.is_readonly_fork {
-            ClientRuntime::from_route_state_readonly(state, ctx)
-        } else {
-            ClientRuntime::from_route_state(state, ctx)
-        }
+        ClientRuntime::from_route_state(state, ctx)
     }
 
     #[must_use]
@@ -647,13 +596,10 @@ fn build_route_state(
     business_sessions: &Arc<crate::session::business_cache::BusinessSessionCache>,
 ) -> Result<RouteSessionState> {
     let store = sessions.route_store(mode);
-    let persisted = crate::session::SessionStore::load_versioned(&store)?;
     let mut state = RouteSessionState::from_versioned(
         mode,
         Arc::clone(transport_hub),
-        Arc::new(store.clone()),
-        Some(store),
-        persisted,
+        store,
         Arc::new(SystemTime::now),
     )?;
     state.diagnostics = diagnostics.clone();

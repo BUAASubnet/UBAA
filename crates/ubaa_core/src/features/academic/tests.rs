@@ -1,35 +1,14 @@
 use super::*;
 use crate::domain::ConnectionMode;
 use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
-use crate::session::{SessionMutation, SessionSnapshot, SessionStore, VersionedSession};
+
 use async_trait::async_trait;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
-struct Store(Arc<Mutex<VersionedSession>>);
-impl SessionStore for Store {
-    fn load_versioned(&self) -> Result<VersionedSession> {
-        Ok(self.0.lock().unwrap().clone())
-    }
-    fn compare_exchange(
-        &self,
-        revision: u64,
-        replacement: Option<&SessionSnapshot>,
-    ) -> Result<SessionMutation> {
-        let mut state = self.0.lock().unwrap();
-        if state.revision != revision {
-            return Ok(SessionMutation::Conflict);
-        }
-        state.revision += 1;
-        state.snapshot = replacement.cloned();
-        Ok(SessionMutation::Applied {
-            revision: state.revision,
-        })
-    }
-}
-#[derive(Clone)]
 struct Transport {
+    _root: Arc<crate::test_tmp::TestTempDir>,
     identity: &'static str,
     requests: Arc<Mutex<Vec<HttpRequest>>>,
     duplicate: bool,
@@ -98,19 +77,30 @@ fn client(
     nonempty_exam: bool,
 ) -> (ClientRuntime, Arc<Mutex<Vec<HttpRequest>>>) {
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let store = Store(Arc::new(Mutex::new(VersionedSession {
-        revision: 1,
-        snapshot: Some(SessionSnapshot {
-            mode,
-            cookies: vec![],
-            authenticated_at: 1000,
-            last_activity: 1001,
-        }),
-    })));
+    let root = crate::test_tmp::test_temp_dir("session").unwrap();
+    let store = crate::session::FileSessionStore::new(&root).unwrap();
+    store
+        .save_dual(&{
+            let slot = crate::session::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            };
+            match mode {
+                ConnectionMode::Direct => {
+                    crate::session::DualSessionSnapshot::new(Some(slot), None)
+                }
+                ConnectionMode::WebVpn => {
+                    crate::session::DualSessionSnapshot::new(None, Some(slot))
+                }
+            }
+        })
+        .unwrap();
     (
         ClientRuntime::new(
             mode,
             Transport {
+                _root: Arc::new(root),
                 identity,
                 requests: requests.clone(),
                 duplicate,

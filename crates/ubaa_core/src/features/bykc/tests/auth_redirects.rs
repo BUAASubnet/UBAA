@@ -6,7 +6,7 @@ use crate::connection::{from_webvpn_url, to_webvpn_url};
 use crate::domain::ConnectionMode;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::{FileSessionStore, SessionMutation, SessionSnapshot, SessionStore};
+use crate::session::FileSessionStore;
 
 #[test]
 fn 包装跳转沿固定路线继续且回调令牌不再发请求() {
@@ -20,17 +20,29 @@ fn 包装跳转沿固定路线继续且回调令牌不再发请求() {
             std::env::temp_dir().join(format!("ubaa-bykc-redirect-{case}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let store = FileSessionStore::new(&root).unwrap();
-        let snapshot = SessionSnapshot {
-            mode,
-            cookies: vec![],
-            authenticated_at: 1_000,
-            last_activity: 1_001,
+        let snapshot = {
+            let slot = crate::session::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            };
+            match mode {
+                ConnectionMode::Direct => {
+                    crate::session::DualSessionSnapshot::new(Some(slot), None)
+                }
+                ConnectionMode::WebVpn => {
+                    crate::session::DualSessionSnapshot::new(None, Some(slot))
+                }
+            }
         };
         assert!(matches!(
             store
-                .compare_exchange(store.load_versioned().unwrap().revision, Some(&snapshot))
+                .compare_exchange_dual(
+                    store.load_dual_versioned().unwrap().revision,
+                    Some(&snapshot)
+                )
                 .unwrap(),
-            SessionMutation::Applied { .. }
+            crate::session::DualSessionMutation::Applied { .. }
         ));
         let requests = Arc::new(Mutex::new(Vec::new()));
         let mut runtime = ClientRuntime::new(

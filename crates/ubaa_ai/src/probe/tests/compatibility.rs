@@ -3,11 +3,10 @@ use super::{
 };
 use crate::probe::Support;
 use crate::provider::{Dialect, Effort, ProviderIssue, ProviderOptions, Reasoning, StreamMode};
-use futures_util::StreamExt;
-use rig_agent::{AgentBuilder, agent::MultiTurnStreamItem};
 use rig_core::{
     completion::{CompletionRequest, ToolDefinition},
-    message::ToolChoice,
+    message::{Message, ToolChoice, ToolResultContent},
+    tool::{Tool, ToolContext},
 };
 
 fn configured(
@@ -45,22 +44,30 @@ async fn plain_deepseek_round_keeps_tool_events_and_matches_the_call_id() {
         ],
     );
     assert!(!ai.uses_streaming());
-    let agent = AgentBuilder::new(ai.chat_model())
-        .tool(crate::probe::Sum)
+    let tool = crate::probe::Sum;
+    let definition = ToolDefinition::new(
+        crate::probe::Sum::NAME.try_into().unwrap(),
+        tool.description(),
+        tool.parameters(),
+    );
+    let model = ai.chat_model();
+    let question = Message::user("请计算");
+    let request = CompletionRequest::new(question.clone())
         .preamble("计算后回答")
-        .build();
-    let mut stream = agent.prompt("请计算").max_turns(2).stream();
-    let mut events = 0;
-    let mut answer = None;
-    while let Some(event) = stream.next().await {
-        match event.unwrap() {
-            MultiTurnStreamItem::ToolResult { .. } => events += 1,
-            MultiTurnStreamItem::FinalResponse(response) => answer = Some(response.output()),
-            _ => {}
-        }
-    }
-    assert_eq!(events, 1);
-    assert_eq!(answer.as_deref(), Some("结果为43"));
+        .tool(definition.clone());
+    let response = model.call(request).await.unwrap();
+    let calls: Vec<_> = response.tool_calls().collect();
+    assert_eq!(calls.len(), 1);
+    let call = &calls[0];
+    assert_eq!(call.function.name.as_str(), crate::probe::Sum::NAME);
+    let args = serde_json::from_value(Value::Object(call.function.arguments.clone())).unwrap();
+    let sum = tool.call(&mut ToolContext::new(), args).await.unwrap();
+    let result = call.result(vec![ToolResultContent::text(sum.to_string())]);
+    let request = CompletionRequest::new(Message::tool_results(vec![result]))
+        .messages([question, response.message().unwrap()])
+        .preamble("计算后回答")
+        .tool(definition);
+    assert_eq!(model.call(request).await.unwrap().text(), "结果为43");
     let calls = http.requests();
     assert_eq!(calls.len(), 2);
     for call in &calls {

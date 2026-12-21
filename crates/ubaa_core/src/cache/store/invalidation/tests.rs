@@ -55,7 +55,7 @@ fn 两条路线读取同一业务缓存且任一路线写后失效同时生效()
     let old = repo.begin_read(scope(ConnectionMode::Direct, 42)).unwrap();
     let current = repo.begin_read(scope(ConnectionMode::WebVpn, 42)).unwrap();
     assert!(matches!(
-        repo.validate_read(&old),
+        repo.record_failure(&old, 200),
         Err(CacheError::Superseded)
     ));
     let _ = repo
@@ -130,7 +130,7 @@ fn 写后精确失效阻止两路线迟到结果并保留其他目标和账号()
             .is_none()
     );
     assert!(matches!(
-        other.validate_read(&unseen),
+        other.record_failure(&unseen, 200),
         Err(CacheError::Superseded)
     ));
     assert!(matches!(
@@ -199,7 +199,7 @@ fn 持久失效事务失败保留条目和未发送读取资格() {
         .is_err()
     );
     assert!(repo.read(&cgyy_scope(1), 200).unwrap().is_some());
-    repo.validate_read(&ticket).unwrap();
+    repo.record_failure(&ticket, 200).unwrap();
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -236,12 +236,12 @@ fn 各领域失效同时撤销两路线相关范围并保留无关日期() {
         )
         .unwrap();
         assert!(matches!(
-            repo.validate_read(&old),
+            repo.record_failure(&old, 200),
             Err(CacheError::Superseded)
         ));
-        repo.validate_read(&other).unwrap();
+        repo.record_failure(&other, 200).unwrap();
         assert!(matches!(
-            repo.validate_read(&route),
+            repo.record_failure(&route, 200),
             Err(CacheError::Superseded)
         ));
         drop(repo);
@@ -258,7 +258,10 @@ fn 水位标记按账号作用域阻断失效前票据提交() {
         &CacheInvalidation::Bykc { course_id: 1 },
     )
     .unwrap();
-    assert_eq!(repo.validate_read(&ticket), Err(CacheError::Superseded));
+    assert_eq!(
+        repo.record_failure(&ticket, 200),
+        Err(CacheError::Superseded)
+    );
     assert_eq!(
         repo.publish(&ticket, payload(1), 200, CacheCompleteness::Complete),
         Err(CacheError::Superseded)
@@ -318,11 +321,11 @@ fn 资源关联分页均失效_缺少资源定位只扩大本领域而不清全�
     assert_eq!(report.removed_entries, 0);
     for ticket in tickets {
         assert!(matches!(
-            repo.validate_read(&ticket),
+            repo.record_failure(&ticket, 200),
             Err(CacheError::Superseded)
         ));
     }
-    repo.validate_read(&preserved).unwrap();
+    repo.record_failure(&preserved, 200).unwrap();
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -341,7 +344,7 @@ fn 无效范围输入不得清除已有条目或推进水位() {
         Err(CacheError::InvalidInput)
     ));
     assert_eq!(repo.mutation_seq().unwrap(), seq_before);
-    repo.validate_read(&ticket).unwrap();
+    repo.record_failure(&ticket, 200).unwrap();
     assert!(
         repo.read(&scope(ConnectionMode::Direct, 1), 200)
             .unwrap()
@@ -352,9 +355,9 @@ fn 无效范围输入不得清除已有条目或推进水位() {
 }
 
 #[test]
-fn 损坏水位记录不得续租或发布_不靠失效操作才发现() {
+fn 损坏水位记录不得发布_不靠失效操作才发现() {
     let (root, mut repo) = fixture();
-    let mut ticket = repo.begin_read(scope(ConnectionMode::Direct, 1)).unwrap();
+    let ticket = repo.begin_read(scope(ConnectionMode::Direct, 1)).unwrap();
     let key = repo
         .crypto
         .index(&(&repo.account, &scope(ConnectionMode::Direct, 1).query))
@@ -366,11 +369,7 @@ fn 损坏水位记录不得续租或发布_不靠失效操作才发现() {
         )
         .unwrap();
     assert!(matches!(
-        repo.validate_read(&ticket),
-        Err(CacheError::Corrupt)
-    ));
-    assert!(matches!(
-        repo.renew_read(&mut ticket),
+        repo.record_failure(&ticket, 200),
         Err(CacheError::Corrupt)
     ));
     assert!(matches!(

@@ -17,7 +17,7 @@ fn cgyy_webvpn_only_session_does_not_require_direct_session() {
         .unwrap();
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let config = RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap();
+    let config = Some(ubaa_core::facade::ConnectionMode::WebVpn);
     let client = UbaaClient::with_routing(
         TaggedTransport {
             calls: direct_calls.clone(),
@@ -69,7 +69,7 @@ fn cgyy_auto_uses_the_resolved_webvpn_runtime() {
         .unwrap();
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
-    let config = RouteConfig::parse("[route]\ndefault = \"auto\"\n").unwrap();
+    let config = None;
     let client = UbaaClient::with_routing(
         TaggedTransport {
             calls: direct_calls.clone(),
@@ -123,7 +123,7 @@ fn cgyy_auto_uses_resolved_direct_runtime_when_on_campus() {
             status: 500,
         },
         store,
-        RouteConfig::parse("[route]\ndefault = \"auto\"\n").unwrap(),
+        None,
         CampusProbe,
     )
     .unwrap();
@@ -150,25 +150,18 @@ fn stale_writer_is_rejected_before_any_write_request() {
     let root = test_root("stale-writer-before-request");
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
-    let initial = SessionSnapshot {
-        mode: ConnectionMode::Direct,
-        cookies: Vec::new(),
-        authenticated_at: 1_000,
-        last_activity: 1_001,
-    };
-    store
-        .save_dual(&DualSessionSnapshot::new(
-            Some(RouteSessionSnapshot {
-                cookies: initial.cookies.clone(),
-                authenticated_at: initial.authenticated_at,
-                last_activity: initial.last_activity,
-            }),
-            None,
-        ))
-        .unwrap();
+    let initial = ubaa_core::facade::testing::DualSessionSnapshot::new(
+        Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+            cookies: Vec::new(),
+            authenticated_at: 1_000,
+            last_activity: 1_001,
+        }),
+        None,
+    );
+    store.save_dual(&initial).unwrap();
     let writes = Arc::new(AtomicUsize::new(0));
     let probes = Arc::new(AtomicUsize::new(0));
-    let config = RouteConfig::parse("[route]\ndefault = \"auto\"\n").unwrap();
+    let config = None;
     let client = UbaaClient::with_routing(
         CountingTransport(writes.clone()),
         CountingTransport(writes.clone()),
@@ -223,7 +216,7 @@ fn stale_reader_is_rejected_before_any_read_request() {
         CountingTransport(reads.clone()),
         CountingTransport(reads.clone()),
         FileSessionStore::new(&root).unwrap(),
-        RouteConfig::parse("[route]\ndefault = \"auto\"\n").unwrap(),
+        None,
         CountingProbe(probes.clone()),
     )
     .unwrap();

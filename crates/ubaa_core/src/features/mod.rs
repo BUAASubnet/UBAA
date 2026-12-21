@@ -31,18 +31,6 @@ pub(crate) use http::{
     require_session,
 };
 
-use crate::runtime::ClientRuntime;
-
-pub(crate) fn feature_result<T>(
-    runtime: &ClientRuntime,
-    data: T,
-) -> crate::domain::FeatureResult<T> {
-    crate::domain::FeatureResult {
-        data,
-        resolved_route: runtime.mode(),
-    }
-}
-
 #[cfg(test)]
 mod cloud_print_contract_tests;
 #[cfg(test)]

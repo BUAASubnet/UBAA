@@ -6,12 +6,10 @@ use async_trait::async_trait;
 use base64::Engine;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use serde_json::{Map, Value, json};
-use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot, SessionStore,
-};
+use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
 use ubaa_core::facade::{
     CgyyReservationSelection, CgyyReservationSubmitRequest, ConnectionMode, ErrorCode, ErrorKind,
-    Result, RouteClient, UbaaError,
+    Result, UbaaError,
 };
 
 pub(super) const SITE_ID: i32 = 4;
@@ -161,7 +159,10 @@ impl HttpTransport for Scenario {
     }
 }
 
-pub(super) fn client_for(name: &str, scenario: Scenario) -> (RouteClient, std::path::PathBuf) {
+pub(super) fn client_for(
+    name: &str,
+    scenario: Scenario,
+) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!(
         "ubaa-cgyy-reservation-authority-{name}-{}-{:?}",
         std::process::id(),
@@ -170,15 +171,22 @@ pub(super) fn client_for(name: &str, scenario: Scenario) -> (RouteClient, std::p
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).expect("创建场馆测试会话存储");
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .expect("写入脱敏场馆测试会话");
-    let client = RouteClient::with_transport(ConnectionMode::Direct, scenario, store)
-        .expect("创建场馆测试客户端");
+    let client = {
+        let http = scenario;
+        let client = ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store)
+            .expect("创建场馆测试客户端");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     (client, root)
 }
 
@@ -226,11 +234,13 @@ pub(super) fn reservation_request(
 pub(super) fn external_captcha_request(
     selections: Vec<CgyyReservationSelection>,
 ) -> CgyyReservationSubmitRequest {
-    reservation_request(selections).with_captcha_material(
-        "verification-fixture",
-        "point-fixture",
-        "captcha-fixture",
-    )
+    {
+        let mut fixture = serde_json::to_value(reservation_request(selections)).unwrap();
+        fixture["captchaVerification"] = "verification-fixture".into();
+        fixture["captchaPointJson"] = "point-fixture".into();
+        fixture["captchaToken"] = "captcha-fixture".into();
+        serde_json::from_value(fixture).unwrap()
+    }
 }
 
 pub(super) fn standard_spaces(slot: Value) -> Vec<Value> {

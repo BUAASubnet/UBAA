@@ -255,6 +255,7 @@ impl AgendaStore {
     ///
     /// # Errors
     /// 旧作用域、内容冲突或存储失败时保持本机数据。
+    #[cfg(test)]
     pub fn merge_sync(
         &self,
         scope: &AgendaSyncSnapshot,

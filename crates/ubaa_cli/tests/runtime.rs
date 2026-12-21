@@ -119,19 +119,7 @@ async fn 完成输入后只将准备好的命令交给一次回调() {
                 req.plan.requirements().config_dir.unwrap(),
                 std::path::Path::new(".")
             );
-            let outcome = ubaa_command::runtime::preflight_failure(
-                &req.prepared,
-                ubaa_core::facade::RoutedError {
-                    error: UbaaError::new(
-                        ErrorCode::AuthenticationRequired,
-                        ErrorKind::Authentication,
-                        false,
-                        "合成认证失败",
-                    ),
-                    resolution: None,
-                },
-            );
-            Delivery::new(Outcome::Command(outcome.into_result()))
+            failure()
         },
     )
     .await;

@@ -1,8 +1,8 @@
 //! 博雅在线资格和只读持久快照分开；不新增学校协议或写路径。
 use super::{
     BykcChosenCourse, BykcCourse, BykcCoursePage, BykcStatistics, BykcUserProfile, CachePayload,
-    CacheQuery, CachedBykcChosen, ConnectionMode, OfflineCache, OfflineReadError, OfflineRefresh,
-    ReadonlyFeature, UbaaClient,
+    CacheQuery, CachedBykcChosen, OfflineCache, OfflineReadError, OfflineRefresh, ReadonlyFeature,
+    UbaaClient,
 };
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BykcCacheQuery {
@@ -146,20 +146,6 @@ fn chosen_from_cache(payload: CachePayload) -> super::CacheResult<BykcReadData> 
             })
             .collect(),
     })
-}
-
-impl OfflineCache {
-    /// 独立本地读取，不访问网络客户端或授予学校写资格。
-    ///
-    /// # Errors
-    /// 参数、退出或损坏返回稳定本地错误。
-    pub fn read_bykc(
-        &self,
-        route: ConnectionMode,
-        query: &BykcCacheQuery,
-    ) -> super::CacheResult<Option<super::CacheRecord>> {
-        self.read_query(route, query.cache_query())
-    }
 }
 
 impl BykcCacheQuery {

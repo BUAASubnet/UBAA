@@ -1,7 +1,6 @@
 use super::*;
 
-#[path = "../../../../ubaa_test_support/src/test_tmp.rs"]
-mod test_tmp;
+use crate::test_tmp;
 
 struct RefreshingHangzhou {
     transport: HzTransport,
@@ -37,9 +36,7 @@ impl HttpTransport for RefreshingHangzhou {
 async fn 杭州主站未签发票据时两个读取入口均经_l1_重放() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use ubaa_core::facade::UbaaClient;
-    use ubaa_core::facade::testing::{
-        DualSessionSnapshot, GatewayProbe, RouteConfig, RouteSessionSnapshot,
-    };
+    use ubaa_core::facade::testing::{DualSessionSnapshot, GatewayProbe, RouteSessionSnapshot};
     struct Campus;
     impl GatewayProbe for Campus {
         fn probe(&self, _: std::time::Duration) -> ubaa_core::facade::NetworkState {
@@ -69,7 +66,7 @@ async fn 杭州主站未签发票据时两个读取入口均经_l1_重放() {
             },
             HzTransport::new(Arc::new(Mutex::new(Vec::new())), false),
             store,
-            RouteConfig::default(),
+            None,
             Campus,
         )
         .unwrap();

@@ -1,6 +1,7 @@
 //! 客户端离线仓储、读缓存与渐进扫描入口。
 
 use std::path::Path;
+#[cfg(any(test, feature = "test-contract"))]
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -24,9 +25,6 @@ impl UbaaClient {
     /// # Errors
     /// 保留结果类型以兼容调用方；当前绑定不会失败。
     pub fn bind_offline_cache(&self, cache: &OfflineCache) -> CacheResult<()> {
-        if self.is_readonly_fork {
-            return Err(crate::cache::CacheError::Superseded);
-        }
         if let Some(guard) = &cache.guard {
             self.bind_shared_account_with_diagnostics(
                 Some(guard.clone()),
@@ -38,10 +36,8 @@ impl UbaaClient {
     }
 
     /// 直接绑定 `OfflineRepository` 到 Core 统一 `Repository`。
+    #[cfg(any(test, feature = "test-contract"))]
     pub fn bind_sqlite_repository(&self, repo: OfflineRepository) {
-        if self.is_readonly_fork {
-            return;
-        }
         let owner = self
             .direct_state
             .account_name()
@@ -52,9 +48,7 @@ impl UbaaClient {
 
     /// 解绑并清除内存仓储（退出/切号时使用）。
     pub fn unbind_repository(&self) {
-        if !self.is_readonly_fork {
-            self.repository.unbind_sqlite();
-        }
+        self.repository.unbind_sqlite();
     }
 
     /// 记录当前绑定账号的用户名，供冷启动 L0b 重认证、原生会话校验与业务会话缓存恢复使用。
@@ -162,6 +156,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 未绑定仓储或账号已退出时返回稳定缓存错误。
+    #[cfg(any(test, feature = "test-contract"))]
     pub fn check_mutation_seq(&self) -> CacheResult<u64> {
         self.repository.current_mutation_seq()
     }

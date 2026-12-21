@@ -101,7 +101,7 @@ async fn 同号重新登录后丢弃旧会话迟到的资料() {
 
 #[tokio::test]
 async fn 非幂等写在初选和回退的异号路线都拒绝发出() {
-    use ubaa_core::facade::testing::{RouteConfig, set_test_route_config};
+    use ubaa_core::facade::testing::set_route_pin;
     for pinned in [true, false] {
         let root = test_root("write_owner");
         let state = V2MockState::default();
@@ -117,10 +117,7 @@ async fn 非幂等写在初选和回退的异号路线都拒绝发出() {
         let _cache = open_bound_cache(&root, &client);
         state.webvpn_other_identity.store(true, Ordering::SeqCst);
         if pinned {
-            set_test_route_config(
-                &client,
-                RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap(),
-            );
+            set_route_pin(&client, Some(ubaa_core::facade::ConnectionMode::WebVpn));
         } else {
             state.direct_zero_byte_fail.store(true, Ordering::SeqCst);
         }
@@ -405,7 +402,7 @@ async fn 同一学工号以sso别名重新登录保留显式校区() {
 
 #[tokio::test]
 async fn 校外命令在实际直连路线核对账号并同代次复用() {
-    use ubaa_core::facade::testing::{RouteConfig, set_test_route_config};
+    use ubaa_core::facade::testing::set_route_pin;
     use ubaa_core::facade::with_command_route_owner;
 
     let root = test_root("command-direct-owner");
@@ -417,11 +414,7 @@ async fn 校外命令在实际直连路线核对账号并同代次复用() {
         .unwrap();
     drop(client);
     let (client, _, _) = make_client(&root, state.clone(), NetworkState::OffCampus);
-    set_test_route_config(
-        &client,
-        RouteConfig::parse("[route]\ndefault = \"auto\"\n[route.features]\ncgyy = \"direct\"\n")
-            .unwrap(),
-    );
+    set_route_pin(&client, Some(ubaa_core::facade::ConnectionMode::Direct));
     state.identity_checks.store(0, Ordering::SeqCst);
     with_command_route_owner(ACCOUNT.into(), async {
         for _ in 0..2 {

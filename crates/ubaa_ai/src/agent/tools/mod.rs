@@ -71,10 +71,12 @@ pub enum Campus {
     Unknown,
 }
 
+#[cfg(test)]
 pub fn register_tools(registry: &mut ToolRegistry, campus: Campus) {
     register_with_host(registry, campus, AppCapabilities::default());
 }
 
+#[cfg(test)]
 pub fn register_with_host(
     registry: &mut ToolRegistry,
     campus: Campus,

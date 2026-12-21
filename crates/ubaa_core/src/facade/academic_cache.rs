@@ -1,7 +1,7 @@
 //! 学业只读缓存复用既有协议，持久范围不由宿主序列化任意正文。
 use super::{
-    CachePayload, CacheQuery, CacheScope, ConnectionMode, OfflineCache, OfflineReadError,
-    OfflineRefresh, ReadonlyFeature, UbaaClient,
+    CachePayload, CacheQuery, OfflineCache, OfflineReadError, OfflineRefresh, ReadonlyFeature,
+    UbaaClient,
 };
 use crate::runtime::ClientRuntime;
 
@@ -107,47 +107,5 @@ impl UbaaClient {
             .finish_async(data, true, Clone::clone, Some(Ok))
             .await
             .map(|value| value.result)
-    }
-}
-
-impl OfflineCache {
-    /// 精确读取已保存学业范围，不校验网络会话。
-    ///
-    /// # Errors
-    /// 参数无效、账号关闭或本地记录损坏时返回稳定缓存错误。
-    pub fn read_academic(
-        &self,
-        route: ConnectionMode,
-        query: &AcademicQuery,
-    ) -> super::CacheResult<Option<super::CacheRecord>> {
-        let now = chrono::Utc::now().timestamp();
-        let scope = CacheScope {
-            route,
-            query: query.cache_query(),
-        };
-        let current = self.read(&scope, now)?;
-        let mut selected = if matches!(
-            query,
-            AcademicQuery::Terms | AcademicQuery::Week { .. } | AcademicQuery::Weeks { .. }
-        ) {
-            let imported =
-                self.repository(|repo| repo.read_imported_schedule(route, scope.query, now))?;
-            match (current, imported) {
-                (Some(current), Some(imported)) => Some(if imported.revision > current.revision {
-                    imported
-                } else {
-                    current
-                }),
-                (current, imported) => current.or(imported),
-            }
-        } else {
-            current
-        };
-        if let (AcademicQuery::Weeks { term }, Some(record)) = (query, &mut selected)
-            && let CachePayload::Weeks(weeks) = &mut record.payload
-        {
-            super::CachedSemesterSchedule::project_week_dates(term, weeks, now)?;
-        }
-        Ok(selected)
     }
 }

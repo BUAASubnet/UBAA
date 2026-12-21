@@ -4,22 +4,7 @@ use std::ops::Deref;
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::ConnectionMode;
-
 use super::cookies::StoredCookie;
-
-/// 可跨 CLI 进程持久化的会话快照。
-#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
-pub struct SessionSnapshot {
-    /// 此会话使用的连接策略。
-    pub mode: ConnectionMode,
-    /// 过滤后的上游 Cookie。
-    pub cookies: Vec<StoredCookie>,
-    /// 认证成功时的 Unix 时间戳。
-    pub authenticated_at: i64,
-    /// 最近一次成功校验的 Unix 时间戳。
-    pub last_activity: i64,
-}
 
 /// schema-v2 会话文件中的一个持久化路线槽位。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -31,29 +16,6 @@ pub struct RouteSessionSnapshot {
     pub authenticated_at: i64,
     /// 最近一次成功校验的 Unix 时间戳。
     pub last_activity: i64,
-}
-
-impl RouteSessionSnapshot {
-    /// 转换已有旧版快照，不修改或复制其中的 Cookie。
-    #[must_use]
-    pub fn from_legacy(snapshot: &SessionSnapshot) -> Self {
-        Self {
-            cookies: snapshot.cookies.clone(),
-            authenticated_at: snapshot.authenticated_at,
-            last_activity: snapshot.last_activity,
-        }
-    }
-
-    /// 将此槽位转换为旧版路线范围运行时值。
-    #[must_use]
-    pub fn into_legacy(self, mode: ConnectionMode) -> SessionSnapshot {
-        SessionSnapshot {
-            mode,
-            cookies: self.cookies,
-            authenticated_at: self.authenticated_at,
-            last_activity: self.last_activity,
-        }
-    }
 }
 
 /// 在 schema 版本 2 中原子持久化的 Direct 与 `WebVPN` 槽位。
@@ -120,36 +82,6 @@ impl Deref for DualSessionSnapshot {
     fn deref(&self) -> &Self::Target {
         &self.sessions
     }
-}
-
-impl std::fmt::Debug for SessionSnapshot {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("SessionSnapshot")
-            .field("mode", &self.mode)
-            .field("cookie_count", &self.cookies.len())
-            .field("authenticated_at", &self.authenticated_at)
-            .field("last_activity", &self.last_activity)
-            .finish()
-    }
-}
-
-/// 原子加载的持久化快照及其变更版本号。
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct VersionedSession {
-    /// 持久化会话（如果存在）。
-    pub snapshot: Option<SessionSnapshot>,
-    /// 用于拒绝过期写入方的本地单调修订。
-    pub revision: u64,
-}
-
-/// 会话变更比较交换的结果。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SessionMutation {
-    /// 变更已应用，并产生此版本号。
-    Applied { revision: u64 },
-    /// 调用方加载后，另一个进程修改了会话。
-    Conflict,
 }
 
 /// schema-v2 双路线会话比较交换的结果。

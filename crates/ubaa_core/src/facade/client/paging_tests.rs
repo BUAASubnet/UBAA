@@ -6,7 +6,7 @@ use crate::error::ErrorCode;
 use crate::features::bykc::{PAGING_TEST_KEY, decrypt_response};
 use crate::internal::route_state::{BykcCredential, LibBookCredential, YgdkCredential};
 use crate::ports::{HttpRequest, HttpResponse};
-use crate::session::{SessionSnapshot, SessionStore};
+
 use serde_json::{Value, json};
 use std::sync::Mutex;
 
@@ -100,14 +100,16 @@ async fn 五项共享分页样本验证_core_校验与实际发送() {
     let root = crate::test_tmp::test_temp_dir("ubaa_core_business_paging").unwrap();
     let store = FileSessionStore::new(root.path()).unwrap();
     store
-        .compare_exchange(
-            store.load_versioned().unwrap().revision,
-            Some(&SessionSnapshot {
-                mode: ConnectionMode::Direct,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
-            }),
+        .compare_exchange_dual(
+            store.load_dual_versioned().unwrap().revision,
+            Some(&crate::session::DualSessionSnapshot::new(
+                Some(crate::session::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                }),
+                None,
+            )),
         )
         .unwrap();
     let transport = PagingTransport::default();
@@ -115,7 +117,6 @@ async fn 五项共享分页样本验证_core_校验与实际发送() {
         transport.clone(),
         transport.clone(),
         store,
-        RouteConfig::default(),
         CachingGatewayProbe::with_default_ttl(Box::new(NoProbe) as Box<dyn GatewayProbe>),
         (crate::facade::RawDiagnostics::default(), None, None),
     )

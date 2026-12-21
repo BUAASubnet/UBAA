@@ -84,7 +84,7 @@ async fn session_conflict_error() -> UbaaError {
         MockTransport::new([]),
         MockTransport::new([]),
         store.clone(),
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
     )
     .unwrap();
@@ -105,7 +105,7 @@ async fn 直接领域写入透传路由并在本地非法输入时零请求拒�
     install_core(
         &client,
         store,
-        "[route]\ndefault=\"direct\"\n",
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         direct.clone(),
         MockTransport::new([]),
     );
@@ -152,7 +152,7 @@ async fn 任务路线改变时两类提交都在发送前拒绝() {
     install_core(
         &client,
         store,
-        "[route]\ndefault=\"direct\"\n",
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         transport.clone(),
         transport.clone(),
     );

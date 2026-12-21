@@ -30,6 +30,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 网络、认证作用域冲突或准备交互页失败时返回错误。
+    #[cfg(any(test, feature = "test-contract"))]
     pub async fn prepare_interactive_login(
         &self,
         username: String,
@@ -65,16 +66,12 @@ impl UbaaClient {
             .verified_login
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        if self.is_readonly_fork {
-            return Err(UbaaError::invalid_input("只读派生实例不能发起交互登录"));
-        }
         self.check_school_requests()?;
         login.claim_preparation()?;
         let diagnostic_generation = self
             .raw_diagnostics
             .begin_interactive(previous_generation, || login.is_active());
         self.guard_latest_session_ownership()?;
-        self.invalidate_read_recovery_batch();
         self.reset_campus_preference_for_login(login.username());
         {
             let mut inner = self.interactive.inner.lock().await;
@@ -129,9 +126,6 @@ impl UbaaClient {
         answers: Vec<CaptchaAnswer>,
     ) -> Result<InteractiveLoginOutcome> {
         self.ensure_interactive(login).await?;
-        if self.is_readonly_fork {
-            return Err(UbaaError::invalid_input("只读派生实例不能发起交互登录"));
-        }
         self.check_school_requests()?;
         if input.username.trim() != login.username() || input.password.expose_secret().is_empty() {
             return Err(invalid_interaction());
@@ -145,7 +139,6 @@ impl UbaaClient {
             .context
             .take()
             .ok_or_else(invalid_interaction)?;
-        self.invalidate_read_recovery_batch();
         let mut frames = [None, None];
         for (index, frame) in frames.iter_mut().enumerate() {
             self.ensure_interactive_active(login)?;
@@ -320,9 +313,6 @@ impl UbaaClient {
         route: ConnectionMode,
     ) -> Result<InteractiveLoginOutcome> {
         self.ensure_interactive(login).await?;
-        if self.is_readonly_fork {
-            return Err(UbaaError::invalid_input("只读派生实例不能发起交互登录"));
-        }
         self.check_school_requests()?;
         let index = route_index(route);
         let mut context = {

@@ -2,9 +2,7 @@ use super::{BridgeClient, BridgeConnectionMode, BridgeIhomeReaction};
 use crate::api::client::BridgeErrorCode;
 use std::time::Duration;
 use ubaa_core::facade::{NetworkState, UbaaClient};
-use ubaa_test_support::{
-    FileSessionStore, GatewayProbe, MockTransport, RouteConfig, test_temp_dir,
-};
+use ubaa_test_support::{FileSessionStore, GatewayProbe, MockTransport, test_temp_dir};
 
 struct NeverProbe;
 impl GatewayProbe for NeverProbe {
@@ -24,7 +22,12 @@ async fn 原路线已变化时发送前拒绝且保留实际路线() {
                 transport.clone(),
                 transport.clone(),
                 FileSessionStore::new(root.path()).unwrap(),
-                RouteConfig::parse(&format!("[route]\ndefault = \"{policy}\"\n")).unwrap(),
+                match policy {
+                    "direct" => Some(ubaa_core::facade::ConnectionMode::Direct),
+                    "webvpn" => Some(ubaa_core::facade::ConnectionMode::WebVpn),
+                    "auto" => None,
+                    _ => unreachable!(),
+                },
                 NeverProbe,
             )
             .unwrap(),

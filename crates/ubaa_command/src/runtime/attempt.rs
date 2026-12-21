@@ -1,6 +1,4 @@
 use super::{CommandClass, CommandControl, CommandPlan, RecoveryTarget, StopReason};
-#[cfg(test)]
-use crate::ReadonlyRouteContext;
 use crate::io::{render::render_routed_result, schema::CommandOutput};
 use crate::{CliFeature, RoutedCliBackend};
 use std::io::{BufRead, Cursor, Write};
@@ -55,11 +53,6 @@ impl ResultHandle {
     #[must_use]
     pub fn authentication_succeeded(&self) -> bool {
         matches!(&self.extra,Some(ExtraResult::Auth(value)) if matches!(value.as_ref(),crate::execute::aggregate::AggregateResult::Auth{outcome,..} if outcome.readiness!=ubaa_core::facade::LoginReadiness::NoneReady))
-    }
-    /// 只有完整交付的确定结果才清除本次学校写入的核对提示。
-    #[must_use]
-    pub fn write_result_known(&self) -> bool {
-        self.stop.is_none()
     }
     #[must_use]
     pub fn registration_succeeded(mut self) -> Self {
@@ -375,11 +368,6 @@ pub(super) fn outcome(
         None => AttemptOutcome::Completed(handle),
     }
 }
-/// 本机已核实账号的会话检查失败沿用相同命令元数据和恢复分类。
-#[must_use]
-pub fn preflight_failure(prepared: &PreparedCommand, error: RoutedError) -> AttemptOutcome {
-    outcome(prepared, Ok(Err(error)))
-}
 
 /// 显式聚合认证沿自身语义执行，不进入认证过期重跑器。
 pub async fn execute_auth_attempt(
@@ -452,20 +440,26 @@ mod delivery_tests {
             &CommandControl::default(),
         )
         .unwrap();
-        let result = preflight_failure(
+        let result = outcome(
             &prepared,
-            RoutedError {
+            Ok(Err(RoutedError {
                 error: UbaaError::new(
                     ErrorCode::UpstreamUnavailable,
                     ErrorKind::Network,
                     false,
                     "上游暂不可用",
                 ),
-                resolution: Some(
-                    ReadonlyRouteContext::explicit(ConnectionMode::WebVpn)
-                        .resolution(ConnectionMode::WebVpn),
-                ),
-            },
+                resolution: Some(ubaa_core::facade::RouteResolution {
+                    mode: ConnectionMode::WebVpn,
+                    policy: ubaa_core::facade::RoutePolicy::WebVpn,
+                    diagnostic: ubaa_core::facade::RouteDiagnostic {
+                        network: ubaa_core::facade::NetworkState::Unknown,
+                        initial_route: ConnectionMode::WebVpn,
+                        mode: ConnectionMode::WebVpn,
+                        used_fallback: false,
+                    },
+                }),
+            })),
         )
         .into_result();
         let (mut out, mut err) = (vec![], vec![]);

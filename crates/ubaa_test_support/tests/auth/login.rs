@@ -1,37 +1,31 @@
 use ubaa_core::facade::testing::{HttpMethod, from_webvpn_url, to_webvpn_url};
-use ubaa_core::facade::{ConnectionMode, ErrorCode, RouteClient};
-use ubaa_test_support::{ExpectedRequest, MemorySessionStore, MockTransport};
+use ubaa_core::facade::{ConnectionMode, ErrorCode};
+use ubaa_test_support::{ExpectedRequest, MockTransport};
 
 use crate::common::{
     basic_direct_transport, login_input, login_page, persisted_store, redirect, response,
 };
 
-#[test]
-fn public_client_facade_is_concrete_and_accepts_injected_ports() {
-    fn accepts_concrete_client(client: RouteClient) -> RouteClient {
-        client
-    }
-
-    let client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        MockTransport::with_sso_checks([]),
-        MemorySessionStore::new(),
-    )
-    .unwrap();
-
-    let _client = accepts_concrete_client(client);
-}
-
 #[tokio::test]
 async fn direct_login_follows_cas_and_returns_userinfo_profile() {
-    let (transport, store) = basic_direct_transport();
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let (transport, store) = basic_direct_transport(&session_dir1);
     let observer = transport.clone();
-    let mut client = RouteClient::with_transport(ConnectionMode::Direct, transport, store).unwrap();
+    let client = {
+        let http = transport;
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
-    let profile = client.login(login_input()).await.unwrap();
+    let profile = client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap();
 
-    assert_eq!(profile.name.as_deref(), Some("Fixture User"));
-    assert_eq!(profile.school_id.as_deref(), Some("TEST-0001"));
+    assert_eq!(profile.data.name.as_deref(), Some("Fixture User"));
+    assert_eq!(profile.data.school_id.as_deref(), Some("TEST-0001"));
     let requests = observer.requests().unwrap();
     let body = String::from_utf8_lossy(&requests[1].body);
     assert!(body.contains("execution=e1s1-fixture"));
@@ -58,11 +52,23 @@ async fn captcha_marker_is_rejected_without_fetching_image_or_posting_credential
         response(200, login, page),
     )]);
     let observer = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, MemorySessionStore::new())
-            .unwrap();
+    let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            ubaa_test_support::FileSessionStore::new(&session_dir2).unwrap(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
-    let error = client.login(login_input()).await.unwrap_err();
+    let error = client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap_err();
 
     assert_eq!(error.code, ErrorCode::UpstreamChanged);
     let requests = observer.requests().unwrap();
@@ -93,11 +99,23 @@ async fn nonstandard_interactive_login_control_is_rejected_without_posting_crede
         response(200, login, page),
     )]);
     let observer = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, MemorySessionStore::new())
-            .unwrap();
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            ubaa_test_support::FileSessionStore::new(&session_dir3).unwrap(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
-    let error = client.login(login_input()).await.unwrap_err();
+    let error = client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap_err();
 
     assert_eq!(error.code, ErrorCode::UpstreamChanged);
     let requests = observer.requests().unwrap();
@@ -128,11 +146,23 @@ async fn nameless_input_and_button_login_controls_are_rejected_without_posting_c
         response(200, login, page),
     )]);
     let observer = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, MemorySessionStore::new())
-            .unwrap();
+    let session_dir4 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            ubaa_test_support::FileSessionStore::new(&session_dir4).unwrap(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
-    let error = client.login(login_input()).await.unwrap_err();
+    let error = client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap_err();
 
     assert_eq!(error.code, ErrorCode::UpstreamChanged);
     let requests = observer.requests().unwrap();
@@ -166,11 +196,23 @@ async fn password_risk_page_is_continued_once_with_new_execution() {
         ),
     ]);
     let observer = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, MemorySessionStore::new())
-            .unwrap();
+    let session_dir5 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            ubaa_test_support::FileSessionStore::new(&session_dir5).unwrap(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
-    client.login(login_input()).await.unwrap();
+    client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap();
 
     let requests = observer.requests().unwrap();
     let body = String::from_utf8_lossy(&requests[2].body);
@@ -188,11 +230,23 @@ async fn repeated_password_risk_page_fails_after_one_continuation() {
         ExpectedRequest::new(HttpMethod::Post, login, response(200, login, warning)),
         ExpectedRequest::new(HttpMethod::Post, login, response(200, login, warning)),
     ]);
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, MemorySessionStore::new())
-            .unwrap();
+    let session_dir6 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            ubaa_test_support::FileSessionStore::new(&session_dir6).unwrap(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
-    let error = client.login(login_input()).await.unwrap_err();
+    let error = client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap_err();
 
     assert_eq!(error.code, ErrorCode::PasswordRiskConfirmationFailed);
 }
@@ -219,11 +273,23 @@ async fn webvpn_login_uses_gateway_for_every_auth_request() {
         ),
     ]);
     let observer = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::WebVpn, transport, MemorySessionStore::new())
-            .unwrap();
+    let session_dir7 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            ubaa_test_support::FileSessionStore::new(&session_dir7).unwrap(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        client
+    };
 
-    client.login(login_input()).await.unwrap();
+    client
+        .login_required_route(ConnectionMode::WebVpn, login_input())
+        .await
+        .unwrap();
     assert!(
         observer
             .requests()
@@ -256,10 +322,21 @@ async fn existing_sso_cookie_activates_and_validates_user_center_without_passwor
         ),
     ]);
     let observer = transport.clone();
-    let store = persisted_store();
-    let mut client = RouteClient::with_transport(ConnectionMode::Direct, transport, store).unwrap();
+    let session_dir8 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let store = persisted_store(&session_dir8);
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http,
+            ubaa_test_support::MockTransport::new([]),
+            store,
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
-    assert!(client.prepare_login().await.is_ok());
+    assert!(client.prepare_login().await.routes[0].error.is_none());
     assert!(
         observer
             .requests()

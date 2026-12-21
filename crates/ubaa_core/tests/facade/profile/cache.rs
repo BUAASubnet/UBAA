@@ -90,12 +90,14 @@ async fn 用户中心资料匹配才导出资料和激活链() {
 fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, ProfileTransport) {
     let store = FileSessionStore::new(root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = ProfileTransport {
         mode: Arc::new(AtomicUsize::new(0)),
@@ -106,7 +108,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, ProfileTransport)
         transport.clone(),
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
     )
     .unwrap();
@@ -130,7 +132,16 @@ fn 离线资料保留在线展示字段() {
         let root = test_root("profile-display");
         let (client, cache, _) = setup(&root);
         let fresh = client.refresh_cached_profile(&cache).await.unwrap();
-        let record = cache.read_profile(ConnectionMode::Direct).unwrap().unwrap();
+        let record = cache
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: ubaa_core::facade::CacheQuery::DisplayProfile,
+                },
+                chrono::Utc::now().timestamp(),
+            )
+            .unwrap()
+            .unwrap();
         let payload = serde_json::to_value(&record.payload).unwrap();
         let shown = &payload["DisplayProfile"];
         assert_eq!(shown["username"], fresh.data.username.unwrap());
@@ -156,7 +167,7 @@ fn 资料缓存保留展示字段且失败保留成功范围() {
         assert_eq!(fresh.data.username.as_deref(), Some("fixture-user"));
         assert_eq!(fresh.data.phone.as_deref(), Some("PHONE-REDACTED"));
         assert_eq!(transport.calls.load(Ordering::SeqCst), 2);
-        let old = cache.read_profile(ConnectionMode::Direct).unwrap().unwrap();
+        let old = cache.read(&ubaa_core::facade::CacheScope{route:ConnectionMode::Direct,query:ubaa_core::facade::CacheQuery::DisplayProfile},chrono::Utc::now().timestamp()).unwrap().unwrap();
         let CachePayload::DisplayProfile(value) = &old.payload else {
             panic!("资料类型错误")
         };
@@ -170,19 +181,19 @@ fn 资料缓存保留展示字段且失败保留成功范围() {
         assert!(shown.id_card_type.is_none());
         assert!(
             cache
-                .read_profile(ConnectionMode::WebVpn)
+                .read(&ubaa_core::facade::CacheScope{route:ConnectionMode::WebVpn,query:ubaa_core::facade::CacheQuery::DisplayProfile},chrono::Utc::now().timestamp())
                 .unwrap()
                 .is_some()
         );
         transport.mode.store(1, Ordering::SeqCst);
         assert!(client.refresh_cached_profile(&cache).await.is_err());
-        let after = cache.read_profile(ConnectionMode::Direct).unwrap().unwrap();
+        let after = cache.read(&ubaa_core::facade::CacheScope{route:ConnectionMode::Direct,query:ubaa_core::facade::CacheQuery::DisplayProfile},chrono::Utc::now().timestamp()).unwrap().unwrap();
         assert_eq!(old.payload, after.payload);
         assert_eq!(old.fetched_at, after.fetched_at);
         transport.mode.store(4, Ordering::SeqCst);
         client.refresh_cached_profile(&cache).await.unwrap();
         let CachePayload::DisplayProfile(value) = cache
-            .read_profile(ConnectionMode::Direct)
+            .read(&ubaa_core::facade::CacheScope{route:ConnectionMode::Direct,query:ubaa_core::facade::CacheQuery::DisplayProfile},chrono::Utc::now().timestamp())
             .unwrap()
             .unwrap()
             .payload
@@ -195,7 +206,7 @@ fn 资料缓存保留展示字段且失败保留成功范围() {
         transport.mode.store(6, Ordering::SeqCst);
         let failure = client.refresh_cached_profile(&cache).await;
         assert!(matches!(failure, Err(OfflineReadError::Read(error)) if error.error.code == ErrorCode::UpstreamChanged));
-        assert!(cache.read_profile(ConnectionMode::Direct).unwrap().is_some());
+        assert!(cache.read(&ubaa_core::facade::CacheScope{route:ConnectionMode::Direct,query:ubaa_core::facade::CacheQuery::DisplayProfile},chrono::Utc::now().timestamp()).unwrap().is_some());
         assert_eq!(client.active_routes(), vec![ConnectionMode::Direct]);
         let _ = std::fs::remove_dir_all(root);
     });
@@ -227,7 +238,13 @@ fn 资料状态和响应均需身份核对且退出阻止迟到回写() {
                 ));
             }
             assert!(matches!(
-                cache.read_profile(ConnectionMode::Direct),
+                cache.read(
+                    &ubaa_core::facade::CacheScope {
+                        route: ConnectionMode::Direct,
+                        query: ubaa_core::facade::CacheQuery::DisplayProfile
+                    },
+                    chrono::Utc::now().timestamp()
+                ),
                 Err(CacheError::Inactive)
             ));
             assert_eq!(
@@ -314,7 +331,16 @@ fn 资料持久入口拒绝未遮罩载荷且重开保留原范围() {
         CacheLimits::default(),
     )
     .unwrap();
-    let record = cache.read_profile(ConnectionMode::Direct).unwrap().unwrap();
+    let record = cache
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: ubaa_core::facade::CacheQuery::MaskedProfile,
+            },
+            chrono::Utc::now().timestamp(),
+        )
+        .unwrap()
+        .unwrap();
     assert_eq!(record.fetched_at, 101);
     assert_eq!(record.payload, CachePayload::MaskedProfile(good));
     let _ = std::fs::remove_dir_all(root);
@@ -331,11 +357,11 @@ fn 资料缺少身份不能冒认另一账号或清除既有缓存() {
             let root = test_root(&format!("profile-missing-{mode}"));
             let (client, cache, transport) = setup(&root);
             client.refresh_cached_profile(&cache).await.unwrap();
-            let old = cache.read_profile(ConnectionMode::Direct).unwrap().unwrap();
+            let old = cache.read(&ubaa_core::facade::CacheScope{route:ConnectionMode::Direct,query:ubaa_core::facade::CacheQuery::DisplayProfile},chrono::Utc::now().timestamp()).unwrap().unwrap();
             transport.mode.store(mode, Ordering::SeqCst);
             let result = client.refresh_cached_profile(&cache).await;
             assert!(matches!(result, Err(OfflineReadError::Read(error)) if error.error.code == ErrorCode::UpstreamChanged));
-            let kept = cache.read_profile(ConnectionMode::Direct).unwrap().unwrap();
+            let kept = cache.read(&ubaa_core::facade::CacheScope{route:ConnectionMode::Direct,query:ubaa_core::facade::CacheQuery::DisplayProfile},chrono::Utc::now().timestamp()).unwrap().unwrap();
             assert_eq!(kept.payload, old.payload); assert_eq!(kept.fetched_at, old.fetched_at);
             assert_eq!(transport.calls.load(Ordering::SeqCst), if mode == 8 {3} else {4});
             let _ = std::fs::remove_dir_all(root);

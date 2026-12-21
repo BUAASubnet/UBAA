@@ -6,8 +6,7 @@ use ubaa_vault::Error;
 
 pub(super) const GRANT: &str = "mcp-grant.v3";
 pub(super) fn clear(tx: &mut ubaa_vault::Transaction<'_>) -> ubaa_vault::Result<()> {
-    tx.delete(GRANT)?;
-    tx.delete("mcp-grant.v2")
+    tx.delete(GRANT)
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,7 +97,6 @@ impl Session {
                 grant_id,
                 scope,
             };
-            tx.delete("mcp-grant.v2")?;
             tx.write(
                 GRANT,
                 &serde_json::to_string(&grant).map_err(|_| Error::Unavailable)?,

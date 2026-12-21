@@ -40,7 +40,7 @@ async fn 直接写入内部panic由catch_panic收敛为内部错误而不泄漏(
         install_core(
             &client,
             store,
-            "[route]\ndefault=\"direct\"\n",
+            Some(ubaa_core::facade::ConnectionMode::Direct),
             InterruptedTransport {
                 mock: MockTransport::new([
                     bykc_login_request(),

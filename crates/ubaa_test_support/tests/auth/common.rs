@@ -1,10 +1,8 @@
 use std::collections::BTreeMap;
 
-use ubaa_core::facade::testing::{
-    HttpMethod, HttpResponse, SessionSnapshot, SessionStore, StoredCookie,
-};
-use ubaa_core::facade::{ConnectionMode, LoginInput, SecretValue};
-use ubaa_test_support::{ExpectedRequest, MemorySessionStore, MockTransport};
+use ubaa_core::facade::testing::{HttpMethod, HttpResponse, StoredCookie};
+use ubaa_core::facade::{LoginInput, SecretValue};
+use ubaa_test_support::{ExpectedRequest, FileSessionStore, MockTransport};
 
 pub(crate) fn response(status: u16, url: &str, body: impl Into<Vec<u8>>) -> HttpResponse {
     ubaa_core::facade::testing::sso_fixture_response(status, url, body.into())
@@ -50,7 +48,7 @@ pub(crate) fn login_page() -> String {
     .into()
 }
 
-pub(crate) fn basic_direct_transport() -> (MockTransport, MemorySessionStore) {
+pub(crate) fn basic_direct_transport(root: &std::path::Path) -> (MockTransport, FileSessionStore) {
     let login = "https://sso.buaa.edu.cn/login";
     let landing = "https://uc.buaa.edu.cn/landing";
     let status = "https://sso.buaa.edu.cn/serviceValidate?service=https%3A%2F%2Fbyxt.buaa.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do%3FcontextPath%3D%2Fjwapp&ticket=ST-fixture&format=JSON";
@@ -81,18 +79,20 @@ pub(crate) fn basic_direct_transport() -> (MockTransport, MemorySessionStore) {
             ),
         ),
     ]);
-    (transport, MemorySessionStore::new())
+    (transport, FileSessionStore::new(root).unwrap())
 }
 
-pub(crate) fn persisted_store() -> MemorySessionStore {
-    let store = MemorySessionStore::new();
+pub(crate) fn persisted_store(root: &std::path::Path) -> FileSessionStore {
+    let store = FileSessionStore::new(root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: vec![StoredCookie::fixture("SESSION", "fixture-cookie")],
-            authenticated_at: 1,
-            last_activity: 1,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![StoredCookie::fixture("SESSION", "fixture-cookie")],
+                authenticated_at: 1,
+                last_activity: 1,
+            }),
+            None,
+        ))
         .unwrap();
     store
 }

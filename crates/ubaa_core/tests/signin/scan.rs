@@ -52,7 +52,7 @@ async fn 今日签到读取向主客户端共享内存凭据() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let case = Case::new(route, true, [], Submit::Malformed).await;
         let client = case.client;
-        let worker = client.fork_parallel_readonly().unwrap();
+        let worker = &client;
         worker.signin_today().await.unwrap();
         worker.persist_business_session(route);
 
@@ -408,9 +408,15 @@ impl Case {
             ConnectionMode::Direct => RoutePolicy::Direct,
             ConnectionMode::WebVpn => RoutePolicy::WebVpn,
         };
-        let mut config = ubaa_core::facade::testing::RouteConfig::default();
-        config.default = policy;
-        config.save(&fixture.root).unwrap();
+        let config = match policy {
+            ubaa_core::facade::RoutePolicy::Direct => {
+                Some(ubaa_core::facade::ConnectionMode::Direct)
+            }
+            ubaa_core::facade::RoutePolicy::WebVpn => {
+                Some(ubaa_core::facade::ConnectionMode::WebVpn)
+            }
+            ubaa_core::facade::RoutePolicy::Auto => None,
+        };
         let transport = ScanTransport {
             sso: fixture.sso.clone(),
             state: state.clone(),
@@ -424,6 +430,7 @@ impl Case {
         )
         .unwrap()
         .with_ibuaa_transport(fixture.native.clone());
+        ubaa_core::facade::testing::set_route_pin(&client, config);
         let diagnostics = client.raw_diagnostics();
         #[cfg(feature = "local-maintainer-diagnostics")]
         diagnostics.enable_local_maintainer_capture();

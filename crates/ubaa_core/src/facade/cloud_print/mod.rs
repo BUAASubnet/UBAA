@@ -124,7 +124,6 @@ impl UbaaClient {
         let _login = self.cloud_print_login.lock().await;
         Box::pin(self.ensure_route_owner(mode)).await?;
         let parent = self.runtime_for(mode);
-        parent.ensure_primary_client()?;
         crate::features::require_session(&parent)?;
         let generation = parent.authentication_generation();
         {
@@ -597,9 +596,7 @@ where
 mod tests {
     use super::*;
     use crate::connection::{GatewayProbe, NetworkState};
-    use crate::facade::testing::{
-        FileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
-    };
+    use crate::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
     use std::sync::Arc;
     use tokio::sync::Notify;
 
@@ -644,7 +641,7 @@ mod tests {
             transport.clone(),
             transport,
             FileSessionStore::new(&root).unwrap(),
-            RouteConfig::default(),
+            None,
             Campus,
         )
         .unwrap();

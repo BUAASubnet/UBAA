@@ -25,7 +25,7 @@ fn ygdk_submit_expected_route_mismatch_is_rejected_before_http() {
         CountingTransport(direct_calls.clone()),
         CountingTransport(webvpn_calls.clone()),
         store,
-        RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::WebVpn),
         NeverProbe,
     )
     .unwrap();
@@ -64,7 +64,7 @@ fn ygdk_invalid_input_is_rejected_before_auto_probe_or_http() {
         CountingTransport(http_calls.clone()),
         CountingTransport(http_calls.clone()),
         FileSessionStore::new(&root).unwrap(),
-        RouteConfig::default(),
+        None,
         CountingProbe(probe_calls.clone()),
     )
     .unwrap();
@@ -126,7 +126,7 @@ fn ygdk_caller_pinned_readback_ignores_current_auto_route_without_fallback() {
             status: 500,
         },
         store,
-        RouteConfig::parse("[route]\ndefault = \"auto\"\n").unwrap(),
+        None,
         CountingProbe(probe_calls.clone()),
     )
     .unwrap();

@@ -19,8 +19,6 @@ use serde::Serialize;
 use tokio::sync::watch;
 use url::Url;
 
-#[cfg(test)]
-use crate::config::FeatureRouteConfig;
 use crate::connection_codec::{decrypt_host, encrypt_host};
 use crate::domain::{ConnectionMode, RoutePolicy};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
@@ -382,33 +380,6 @@ pub struct RouteResolution {
 }
 
 /// 根据有效策略和矩阵行解析唯一初始路线。
-#[cfg(test)]
-#[must_use]
-pub(crate) fn resolve_route<P: GatewayProbe + ?Sized>(
-    effective_policy: RoutePolicy,
-    row: FeatureRouteConfig,
-    probe: &P,
-) -> RouteResolution {
-    let network = if effective_policy == RoutePolicy::Auto {
-        probe.probe(Duration::from_millis(500))
-    } else {
-        NetworkState::Unknown
-    };
-    let mode = match effective_policy {
-        RoutePolicy::Direct => ConnectionMode::Direct,
-        RoutePolicy::WebVpn => ConnectionMode::WebVpn,
-        RoutePolicy::Auto => row.auto_route_override.unwrap_or(match network {
-            NetworkState::Campus | NetworkState::OffCampus => ConnectionMode::Direct,
-            NetworkState::Unknown => row.unknown_default,
-        }),
-    };
-    RouteResolution {
-        mode,
-        policy: effective_policy,
-        diagnostic: RouteDiagnostic::new(network, mode),
-    }
-}
-
 /// 冻结 SSO/用户中心认证流程中观察到的主机。
 #[derive(Clone, Debug)]
 pub struct AuthHostPolicy {

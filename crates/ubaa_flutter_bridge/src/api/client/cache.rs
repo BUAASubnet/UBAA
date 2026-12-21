@@ -413,7 +413,7 @@ impl BridgeClient {
     pub async fn update_grade_score_baseline(
         &self,
         latest: BridgeGradeScoreBaseline,
-        legacy: Option<BridgeGradeScoreBaseline>,
+        _legacy: Option<BridgeGradeScoreBaseline>,
         degree: Option<BridgeGradeBaselineDegree>,
     ) -> Result<Option<BridgeGradeScoreBaseline>, BridgeError> {
         let client = self.current_client()?;
@@ -422,7 +422,6 @@ impl BridgeClient {
                 .update_grade_score_baseline(
                     core::ConnectionMode::Direct,
                     latest.into(),
-                    legacy.map(Into::into),
                     degree.map(Into::into),
                 )
                 .map(|value| value.map(Into::into))

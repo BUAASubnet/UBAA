@@ -3,13 +3,10 @@ use crate::{
     agenda::sync::coordinator::{
         BeforeCommit, RemoteCommit, RemoteError, RemoteLocation, SyncCoordinator, SyncRemote,
     },
-    domain::RoutePolicy,
     error::{ErrorCode, ErrorKind, Result, UbaaError},
     facade::{
         NetworkState, SharedAccountGuard,
-        testing::{
-            FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
-        },
+        testing::{FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport},
     },
 };
 use async_trait::async_trait;
@@ -44,8 +41,7 @@ fn fixture() -> (crate::test_tmp::TestTempDir, AgendaStore, UbaaClient) {
     let owner = SharedAccountGuard::new(&root, 1).unwrap();
     let store =
         AgendaStore::open_shared(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", owner.clone()).unwrap();
-    let mut config = RouteConfig::default();
-    config.default = RoutePolicy::Direct;
+    let config = Some(crate::facade::ConnectionMode::Direct);
     let mut client = UbaaClient::with_routing(
         NeverNetwork,
         NeverNetwork,
@@ -188,8 +184,7 @@ fn auto_client(
         campus: campus.into(),
         calls: 0.into(),
     });
-    let mut config = RouteConfig::default();
-    config.default = RoutePolicy::Auto;
+    let config = None;
     let client = UbaaClient::with_routing_and_probe_ttl(
         NeverNetwork,
         NeverNetwork,
@@ -408,87 +403,9 @@ async fn auto下bhpan_scope不触发网关探测并仍校验策略与确认路�
     }
 }
 
-#[test]
-fn fork_primary_lane共享同作用域云盘token并在代次变化后隔离() {
-    let root = root();
-    let (primary, _network) = auto_client(&root, true, std::time::Duration::from_secs(60));
-    let lane_a = primary.fork_primary_lane().unwrap();
-    let lane_b = primary.fork_primary_lane().unwrap();
-    lane_a.bhpan_scope().unwrap();
-    lane_b.bhpan_scope().unwrap();
-    let binding_a = lane_a.bhpan_binding();
-    let token = crate::domain::SecretValue::new("synthetic-bhpan-token");
-    lane_a.bhpan_token.set(binding_a.clone(), token.clone());
-    assert_eq!(
-        lane_b
-            .bhpan_token
-            .get(&lane_b.bhpan_binding())
-            .map(|value| value.expose_secret().to_owned()),
-        Some("synthetic-bhpan-token".to_owned())
-    );
-    let rejected = lane_b.finish_bhpan_oauth_call::<()>(
-        Some(&token),
-        Err(UbaaError::new(
-            ErrorCode::PermissionDenied,
-            ErrorKind::Authentication,
-            false,
-            "expired",
-        )),
-    );
-    assert_eq!(rejected.unwrap_err().code, ErrorCode::PermissionDenied);
-    assert!(lane_a.bhpan_token.get(&binding_a).is_none());
-    lane_a.bhpan_token.set(binding_a, token);
-    primary
-        .state_for(ConnectionMode::Direct)
-        .renew_authentication_generation();
-    assert!(!lane_b.synchronize_primary_lane(&primary).unwrap());
-    let lane_c = primary.fork_primary_lane().unwrap();
-    assert!(lane_c.bhpan_token.get(&lane_c.bhpan_binding()).is_none());
-    drop((lane_a, lane_b, lane_c, primary));
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn synchronize_primary_lane_propagates_rotated_jar_and_account_name() {
-    let root = root();
-    let (primary, _network) = auto_client(&root, true, std::time::Duration::from_secs(60));
-    let lane = primary.fork_primary_lane().unwrap();
-    assert_eq!(lane.state_for(ConnectionMode::Direct).account_name(), None);
-
-    primary
-        .runtime_for(ConnectionMode::Direct)
-        .remember_account_name(Some("24000001"));
-    primary
-        .runtime_for(ConnectionMode::Direct)
-        .set_scoped_cookie(
-            "CASTGC=rotated-ticket; Path=/; Secure",
-            "https://sso.buaa.edu.cn/login",
-        )
-        .unwrap();
-    primary
-        .runtime_for(ConnectionMode::Direct)
-        .refresh_authentication(&mut || {})
-        .unwrap();
-
-    assert!(lane.synchronize_primary_lane(&primary).unwrap());
-    assert_eq!(
-        lane.state_for(ConnectionMode::Direct).account_name(),
-        Some("24000001".to_owned())
-    );
-    assert_eq!(
-        lane.runtime_for(ConnectionMode::Direct)
-            .cookie_value("CASTGC", "https://sso.buaa.edu.cn/login")
-            .unwrap()
-            .as_deref(),
-        Some("rotated-ticket")
-    );
-    drop((lane, primary));
-    std::fs::remove_dir_all(root).unwrap();
-}
-
 #[tokio::test]
 async fn reset_network_routing_preserves_account_name_on_authenticated_route() {
-    let (root, store, client) = fixture();
+    let (root, _store, client) = fixture();
     client
         .runtime_for(ConnectionMode::Direct)
         .remember_account_name(Some("24000001"));
@@ -505,11 +422,5 @@ async fn reset_network_routing_preserves_account_name_on_authenticated_route() {
         client.state_for(ConnectionMode::WebVpn).account_name(),
         None
     );
-    let child = client.fork_parallel_readonly().unwrap();
-    assert_eq!(
-        child.state_for(ConnectionMode::Direct).account_name(),
-        Some("24000001".to_owned())
-    );
-    drop((child, store, client));
     std::fs::remove_dir_all(root).unwrap();
 }

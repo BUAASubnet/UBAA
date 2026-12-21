@@ -143,11 +143,20 @@ fn setup(
 ) -> (UbaaClient, OfflineCache) {
     let store = FileSessionStore::new(root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode,
-            cookies: Vec::new(),
-            authenticated_at: 1000,
-            last_activity: 1001,
+        .save_dual(&{
+            let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1001,
+            };
+            match mode {
+                ConnectionMode::Direct => {
+                    ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                }
+                ConnectionMode::WebVpn => {
+                    ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                }
+            }
         })
         .unwrap();
     let mode = if mode == ConnectionMode::Direct {
@@ -159,7 +168,12 @@ fn setup(
         transport.clone(),
         transport,
         store,
-        RouteConfig::parse(&format!("[route]\ndefault=\"{mode}\"\n")).unwrap(),
+        match mode {
+            "direct" => Some(ubaa_core::facade::ConnectionMode::Direct),
+            "webvpn" => Some(ubaa_core::facade::ConnectionMode::WebVpn),
+            "auto" => None,
+            _ => unreachable!(),
+        },
         NeverProbe,
     )
     .unwrap();
@@ -195,16 +209,36 @@ async fn 缺少账号仓库时优先报告缺会话且不发送请求() {
             let store = FileSessionStore::new(&root).unwrap();
             if signed_in {
                 store
-                    .save(&SessionSnapshot {
-                        mode,
-                        cookies: Vec::new(),
-                        authenticated_at: 1000,
-                        last_activity: 1001,
+                    .save_dual(&{
+                        let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
+                            cookies: Vec::new(),
+                            authenticated_at: 1000,
+                            last_activity: 1001,
+                        };
+                        match mode {
+                            ConnectionMode::Direct => {
+                                ubaa_core::facade::testing::DualSessionSnapshot::new(
+                                    Some(slot),
+                                    None,
+                                )
+                            }
+                            ConnectionMode::WebVpn => {
+                                ubaa_core::facade::testing::DualSessionSnapshot::new(
+                                    None,
+                                    Some(slot),
+                                )
+                            }
+                        }
                     })
                     .unwrap();
             }
             let requests = Arc::new(AtomicUsize::new(0));
-            let config = RouteConfig::parse(&format!("[route]\ndefault=\"{policy}\"\n")).unwrap();
+            let config = match policy {
+                "direct" => Some(ubaa_core::facade::ConnectionMode::Direct),
+                "webvpn" => Some(ubaa_core::facade::ConnectionMode::WebVpn),
+                "auto" => None,
+                _ => unreachable!(),
+            };
             let client = UbaaClient::with_routing(
                 CountingTransport(Arc::clone(&requests)),
                 CountingTransport(Arc::clone(&requests)),
@@ -369,9 +403,9 @@ fn facade精确读取已导入的周次与日期_不发送网络() {
             .is_some()
     );
     let value = cache
-        .read_academic(
+        .read_imported_schedule(
             ConnectionMode::Direct,
-            &ubaa_core::facade::AcademicQuery::Week {
+            CacheQuery::ScheduleWeek {
                 term: "2025-2026-1".into(),
                 week: 2,
             },
@@ -576,12 +610,16 @@ fn 完整导入收尾不遮蔽后来完成的精确周查询_时钟回退也保�
         pause.1.notify_one();
         scan.await.unwrap().unwrap();
         let read = cache
-            .read_academic(
-                ConnectionMode::Direct,
-                &ubaa_core::facade::AcademicQuery::Week {
-                    term: "2025-2026-1".into(),
-                    week: 1,
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: (ubaa_core::facade::AcademicQuery::Week {
+                        term: "2025-2026-1".into(),
+                        week: 1,
+                    })
+                    .cache_query(),
                 },
+                chrono::Utc::now().timestamp(),
             )
             .unwrap()
             .unwrap();
@@ -628,106 +666,16 @@ fn 完整导入可恢复学期索引_保留原取得修订且较新普通索引�
     )
     .unwrap();
     runtime.block_on(async {
-        assert!(cache.read_academic(ConnectionMode::Direct, &ubaa_core::facade::AcademicQuery::Terms).unwrap().is_none());
+assert!(cache.read_imported_schedule(ConnectionMode::Direct, CacheQuery::ScheduleTerms).unwrap().is_none());
         client.scan_schedule_import("2025-2026-1").await.unwrap();
-        let terms = cache.read_academic(ConnectionMode::Direct, &ubaa_core::facade::AcademicQuery::Terms).unwrap().expect("完整导入需提供索引退路");
+let terms=cache.read_imported_schedule(ConnectionMode::Direct,CacheQuery::ScheduleTerms).unwrap().unwrap();
         assert!(matches!(&terms.payload, CachePayload::Terms(items) if items.iter().any(|term| term.item_code == "2025-2026-1")));
         let ordinary = repo.begin_read(CacheScope { route: ConnectionMode::Direct, query: CacheQuery::ScheduleTerms }).unwrap();
         let _ = repo.publish(&ordinary, CachePayload::Terms(vec![ubaa_core::facade::Term { item_code: "newer".into(), ..Default::default() }]), 1, ubaa_core::facade::CacheCompleteness::Complete).unwrap();
-        let newer = cache.read_academic(ConnectionMode::Direct, &ubaa_core::facade::AcademicQuery::Terms).unwrap().unwrap();
+let newer=client.read_cached_query(CacheQuery::ScheduleTerms).unwrap().unwrap();assert!(newer.revision>terms.revision);
         assert_eq!(newer.fetched_at, 1);
         assert!(matches!(newer.payload, CachePayload::Terms(items) if items[0].item_code == "newer"));
     });
     drop((client, cache, repo));
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn 普通教学周缓存跨周重算当前周_未知日期和错学期不沿用旧标记() {
-    use ubaa_core::facade::{AcademicQuery, CacheCompleteness, OfflineRepository, Week};
-    let root = test_root("ordinary-week-current");
-    let (_, cache) = setup(&root, ConnectionMode::Direct, ImportTransport::default());
-    let mut repo = OfflineRepository::open(
-        &root,
-        "0123456789abcdef0123456789abcdef",
-        CacheKey::new([9; 32]),
-        CacheLimits::default(),
-    )
-    .unwrap();
-    let today = chrono::Utc::now()
-        .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
-        .date_naive();
-    let past = today - chrono::Days::new(7);
-    let weeks = vec![
-        Week {
-            term: "term".into(),
-            serial_number: 1,
-            start_date: past.to_string(),
-            end_date: past.to_string(),
-            cur_week: true,
-            ..Default::default()
-        },
-        Week {
-            term: "term".into(),
-            serial_number: 2,
-            start_date: format!("{today} 00:00:00"),
-            end_date: today.to_string(),
-            cur_week: false,
-            ..Default::default()
-        },
-        Week {
-            term: "term".into(),
-            serial_number: 3,
-            start_date: "unknown".into(),
-            cur_week: true,
-            ..Default::default()
-        },
-        Week {
-            term: "other".into(),
-            serial_number: 4,
-            start_date: today.to_string(),
-            end_date: today.to_string(),
-            cur_week: true,
-            ..Default::default()
-        },
-    ];
-    let ticket = repo
-        .begin_read(CacheScope {
-            route: ConnectionMode::Direct,
-            query: CacheQuery::ScheduleWeeks {
-                term: "term".into(),
-            },
-        })
-        .unwrap();
-    let _ = repo
-        .publish(
-            &ticket,
-            CachePayload::Weeks(weeks),
-            100,
-            CacheCompleteness::Complete,
-        )
-        .unwrap();
-    let value = cache
-        .read_academic(
-            ConnectionMode::Direct,
-            &AcademicQuery::Weeks {
-                term: "term".into(),
-            },
-        )
-        .unwrap()
-        .unwrap();
-    assert_eq!(value.fetched_at, 100);
-    let CachePayload::Weeks(weeks) = value.payload else {
-        panic!("需要周次")
-    };
-    assert_eq!(
-        weeks
-            .iter()
-            .filter(|week| week.cur_week)
-            .map(|week| week.serial_number)
-            .collect::<Vec<_>>(),
-        [2]
-    );
-    drop((repo, cache));
     std::fs::remove_dir_all(root).unwrap();
 }

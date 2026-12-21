@@ -4,11 +4,9 @@ use ubaa_core::facade::UbaaError;
 #[tokio::test]
 async fn 固定webvpn首次创建通过同步服务输出未验证且不启用同步() {
     use ubaa_core::facade::{
-        AgendaStore, AgendaSyncAction, AgendaSyncService, AgendaTime, NetworkState, RoutePolicy,
+        AgendaStore, AgendaSyncAction, AgendaSyncService, AgendaTime, NetworkState,
         SharedAccountGuard, UbaaClient,
-        testing::{
-            FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
-        },
+        testing::{FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport},
     };
 
     struct NeverNetwork;
@@ -36,8 +34,7 @@ async fn 固定webvpn首次创建通过同步服务输出未验证且不启用�
     let owner = SharedAccountGuard::new(&root, 1).unwrap();
     let store =
         AgendaStore::open_shared(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", owner.clone()).unwrap();
-    let mut config = RouteConfig::default();
-    config.default = RoutePolicy::WebVpn;
+    let config = Some(ubaa_core::facade::ConnectionMode::WebVpn);
     let client = UbaaClient::with_routing(
         NeverNetwork,
         NeverNetwork,

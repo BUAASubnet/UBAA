@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ubaa_core::facade::testing::{
     from_webvpn_url, sso_fixture_ticket, with_routing_in_config_directory,
 };
-use ubaa_core::facade::{CgyyPurposeSource, ErrorKind, RouteClient, UbaaError};
+use ubaa_core::facade::{CgyyPurposeSource, ErrorKind, UbaaError};
 
 const PAGE: &[u8] = include_bytes!("../../../../../fixtures/readonly/campus-network-required.html");
 const BYKC_LOGIN: &str = "/sscv/cas/login";
@@ -26,6 +26,7 @@ enum Reply {
     Timeout,
 }
 
+#[derive(Clone)]
 struct Transport {
     mode: ConnectionMode,
     visits: Visits,
@@ -442,16 +443,24 @@ async fn 固定路线读与云盘登录的提示不可重试() {
     let route_root = case.root.join("route-client");
     let store = FileSessionStore::new(&route_root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1000,
-            last_activity: 1000,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1000,
+            }),
+            None,
+        ))
         .unwrap();
-    let mut route = RouteClient::with_transport(ConnectionMode::Direct, transport, store).unwrap();
-    assert_campus_error(&route.ihome_config().await.unwrap_err());
-    assert_campus_error(&route.finance_incomes().await.unwrap_err());
+    let route = {
+        let http = transport;
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
+    assert_campus_error(&route.ihome_config().await.unwrap_err().error);
+    assert_campus_error(&route.finance_incomes().await.unwrap_err().error);
 }
 
 #[tokio::test]

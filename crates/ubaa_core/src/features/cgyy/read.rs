@@ -17,10 +17,6 @@ use super::parser::{
 };
 use super::site::CgyySite;
 
-pub(crate) async fn get_sites(runtime: &mut ClientRuntime) -> Result<Vec<CgyyVenueSite>> {
-    get_sites_observed(runtime).await.map(|(sites, _)| sites)
-}
-
 pub(crate) async fn get_sites_observed(
     runtime: &mut ClientRuntime,
 ) -> Result<(Vec<CgyyVenueSite>, bool)> {
@@ -64,10 +60,6 @@ pub(crate) async fn get_hangzhou_orders(
     .collect();
     let body = get_at(runtime, CgyySite::Hangzhou, "/api/orders/mine", params).await?;
     parse_orders_at(&body, crate::time::shanghai_datetime(runtime.now()))
-}
-
-pub(crate) async fn get_purpose_types(runtime: &mut ClientRuntime) -> Result<Vec<CgyyPurposeType>> {
-    Ok(get_purpose_types_with_source(runtime).await?.0)
 }
 
 pub(crate) async fn get_purpose_types_with_source(

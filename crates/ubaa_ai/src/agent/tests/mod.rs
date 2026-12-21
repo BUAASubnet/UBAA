@@ -83,7 +83,6 @@ fn strict_inputs_and_orthogonal_coverage() {
     }
     assert!(from_value::<ClockTime>(json!("24:00")).is_err());
     assert!(from_value::<BeijingDateTime>(json!("2026-12-14 08:00:00")).is_err());
-    assert!(from_value::<Pagination>(json!({"page":0})).is_err());
     assert!(
         from_value::<Duration>(json!({"duration_minutes":1,"min_duration_minutes":2})).is_err()
     );

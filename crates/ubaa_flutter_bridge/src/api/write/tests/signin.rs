@@ -37,7 +37,7 @@ async fn 扫码签到保留所需路线认证错误与销毁状态() {
     install_core(
         &client,
         store,
-        "[route]\ndefault = \"direct\"\n",
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         direct.clone(),
         webvpn.clone(),
     );
@@ -62,7 +62,7 @@ async fn 扫码准备和提交在并发无锁读取下可立即推进() {
     install_core(
         &client,
         store,
-        "[route]\ndefault = \"direct\"\n",
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         MockTransport::new([]),
         MockTransport::new([]),
     );
@@ -101,7 +101,7 @@ async fn 扫码准备透传原生会话不可用诊断() {
     install_core(
         &client,
         store,
-        "[route]\ndefault = \"direct\"\n",
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         MockTransport::new([]),
         MockTransport::new([]),
     );

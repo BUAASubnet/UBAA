@@ -4,7 +4,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{HttpRequest, HttpResponse, HttpTransport, from_webvpn_url};
 use ubaa_core::facade::{
-    ConnectionMode, ErrorCode, ErrorKind, JudgeAssignmentKey, Result, RouteClient, UbaaError,
+    ConnectionMode, ErrorCode, ErrorKind, JudgeAssignmentKey, Result, UbaaError,
 };
 
 use crate::common::{response, session_store_for};
@@ -139,12 +139,18 @@ async fn judge_官网https_service才能读取作业() {
         scenario: Scenario::StrictService,
         ..Default::default()
     };
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_for(ConnectionMode::Direct, "judge-repair"),
-    )
-    .unwrap();
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(&session_dir1, ConnectionMode::Direct, "judge-repair"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     assert_eq!(client.judge_assignments(false).await.unwrap().data.len(), 1);
 }
 
@@ -155,14 +161,22 @@ async fn judge_原生登录页不能作为空课程成功() {
             scenario: Scenario::NativeLogin,
             ..Default::default()
         };
-        let store = session_store_for(mode, "judge-native-login");
-        let mut client = RouteClient::with_transport(mode, transport, store.clone()).unwrap();
+        let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+        let store = session_store_for(&session_dir2, mode, "judge-native-login");
+        let client = {
+            let http = transport;
+            let client =
+                ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                    .unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(mode));
+            client
+        };
         let error = client
             .judge_assignments(false)
             .await
             .expect_err("原生登录页必须失败");
-        assert_eq!(error.code, ErrorCode::UpstreamUnavailable);
-        assert!(store.snapshot().unwrap().is_some(), "UC有效时保留主会话");
+        assert_eq!(error.error.code, ErrorCode::UpstreamUnavailable);
+        assert!(store.load_dual().unwrap().is_some(), "UC有效时保留主会话");
     }
 }
 
@@ -172,12 +186,18 @@ async fn judge_webvpn网关共享课程时不能串课() {
         scenario: Scenario::SharedCourses,
         ..Default::default()
     };
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::WebVpn,
-        transport,
-        session_store_for(ConnectionMode::WebVpn, "judge-shared-course"),
-    )
-    .unwrap();
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(&session_dir3, ConnectionMode::WebVpn, "judge-shared-course"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        client
+    };
     let data = client.judge_assignments(false).await.unwrap().data;
     let mut actual: Vec<_> = data
         .iter()
@@ -210,12 +230,18 @@ async fn judge_历史作业不截断后续近期作业也不排除刷新课程()
         scenario: Scenario::MixedHistory,
         ..Default::default()
     };
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_for(ConnectionMode::Direct, "judge-mixed-history"),
-    )
-    .unwrap();
+    let session_dir4 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(&session_dir4, ConnectionMode::Direct, "judge-mixed-history"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     for _ in 0..2 {
         let data = client.judge_assignments(false).await.unwrap().data;
         let mut ids = data
@@ -234,9 +260,18 @@ async fn judge_详情重新认证后恢复目标课程() {
             scenario: Scenario::ExpireDetail,
             ..Default::default()
         };
-        let mut client =
-            RouteClient::with_transport(mode, transport, session_store_for(mode, "judge-reselect"))
-                .unwrap();
+        let session_dir5 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+        let client = {
+            let http = transport;
+            let client = ubaa_core::facade::UbaaClient::with_transports(
+                http.clone(),
+                http,
+                session_store_for(&session_dir5, mode, "judge-reselect"),
+            )
+            .unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(mode));
+            client
+        };
         assert_eq!(client.judge_assignments(false).await.unwrap().data.len(), 1);
     }
 }

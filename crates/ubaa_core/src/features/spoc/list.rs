@@ -250,7 +250,7 @@ mod tests {
     use crate::domain::ConnectionMode;
     use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
     use crate::runtime::ClientRuntime;
-    use crate::session::{FileSessionStore, SessionSnapshot, SessionStore};
+    use crate::session::FileSessionStore;
 
     struct DuplicateSpocTransport {
         page_calls: Arc<AtomicUsize>,
@@ -303,16 +303,18 @@ mod tests {
         ));
         std::fs::create_dir_all(&root).unwrap();
         let store = FileSessionStore::new(&root).unwrap();
-        let current = store.load_versioned().unwrap();
+        let current = store.load_dual_versioned().unwrap();
         let _ = store
-            .compare_exchange(
+            .compare_exchange_dual(
                 current.revision,
-                Some(&SessionSnapshot {
-                    mode: ConnectionMode::Direct,
-                    cookies: Vec::new(),
-                    authenticated_at: 1000,
-                    last_activity: 1000,
-                }),
+                Some(&crate::session::DualSessionSnapshot::new(
+                    Some(crate::session::RouteSessionSnapshot {
+                        cookies: Vec::new(),
+                        authenticated_at: 1000,
+                        last_activity: 1000,
+                    }),
+                    None,
+                )),
             )
             .unwrap();
         let mut runtime = ClientRuntime::new(

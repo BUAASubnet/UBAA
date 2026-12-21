@@ -1,12 +1,9 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot, SessionStore,
-};
+use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
 use ubaa_core::facade::{
     ActionEligibility, ConnectionMode, LibBookCancelRequest, LibBookReserveRequest, Result,
-    RouteClient,
 };
 
 #[path = "libbook/area_schedule.rs"]
@@ -22,22 +19,25 @@ fn 图书馆查询完成八跳内的_cas_换票并复用独立令牌() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        MockLibBookTransport {
+    let client = {
+        let http = MockLibBookTransport {
             requests: Arc::clone(&requests),
-        },
-        store,
-    )
-    .unwrap();
+        };
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -95,22 +95,25 @@ fn 图书馆预约取消写链发送冻结加密请求() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        MockLibBookTransport {
+    let client = {
+        let http = MockLibBookTransport {
             requests: Arc::clone(&requests),
-        },
-        store,
-    )
-    .unwrap();
+        };
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

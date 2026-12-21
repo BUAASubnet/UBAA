@@ -114,7 +114,7 @@ mod tests {
             transport.clone(),
             transport.clone(),
             FileSessionStore::new(root).unwrap(),
-            ubaa_test_support::RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+            Some(ubaa_core::facade::ConnectionMode::Direct),
             禁止探测,
         )
         .unwrap();

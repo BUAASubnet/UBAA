@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use ubaa_core::facade::testing::{FileSessionStore, RouteConfig};
+use ubaa_core::facade::testing::FileSessionStore;
 use ubaa_core::facade::{ConnectionMode, UbaaClient};
 
 use super::evaluation_support::{EvaluationMock, Scenario, runtime};
@@ -19,7 +19,7 @@ fn caller_pinned_readback_uses_only_the_requested_route_and_never_sends_final() 
         direct.clone(),
         CountingTransport(Arc::clone(&webvpn_calls)),
         store,
-        RouteConfig::parse("[route]\ndefault = \"auto\"\n").unwrap(),
+        None,
         NeverProbe,
     )
     .unwrap();

@@ -75,10 +75,6 @@ async fn preflight(client: &UbaaClient, entry: &str) -> Result<RouteResolution, 
             })
             .await
             .map(|r| r.resolution),
-        "signin" => client
-            .preflight_signin_perform("4")
-            .await
-            .map(|r| r.resolution),
         "ygdk" => client
             .preflight_ygdk_submit(&YgdkClockinSubmitRequest {
                 target: YgdkSubmitTarget {
@@ -108,15 +104,6 @@ async fn preflight(client: &UbaaClient, entry: &str) -> Result<RouteResolution, 
             })
             .await
             .map(|r| r.resolution),
-        "spoc" => client
-            .prepare_spoc_submit_assignment(
-                &assignment(),
-                std::path::Path::new("notes.txt"),
-                "notes.txt",
-                BhpanTransfer::new(),
-            )
-            .await
-            .map(|r| r.resolution),
         "library_renew" => client
             .preflight_library_loan_renew("7")
             .await
@@ -138,10 +125,8 @@ async fn all_preflights_and_hangzhou_reads_enter_l1_when_session_is_missing() {
         "libbook_reserve",
         "libbook_cancel",
         "bykc",
-        "signin",
         "ygdk",
         "evaluation",
-        "spoc",
         "library_renew",
         "hangzhou_sites",
         "hangzhou_orders",

@@ -1,7 +1,7 @@
 use super::flows::*;
 use super::*;
 use ubaa_core::facade::testing::{HttpMethod, set_captcha_recognizer};
-use ubaa_core::facade::{LoginInput, NetworkState, RequiredRecoveryControl, RoutePolicy};
+use ubaa_core::facade::{LoginInput, NetworkState, RoutePolicy};
 
 fn refuse(transport: &ScenarioTransport) {
     let mut state = transport.state.lock().unwrap();
@@ -169,16 +169,15 @@ async fn 静默恢复成功或失败都保留恢复前的诊断() {
             fixture.direct.state.lock().unwrap().post_content_location = Some(RECOVERY_RESPONSE);
         }
         let credentials = input();
-        let control = RequiredRecoveryControl::new(std::time::Duration::from_secs(10)).unwrap();
+
         let result = fixture
             .client
-            .login_required_route_controlled(
+            .login_required_route(
                 ConnectionMode::Direct,
                 LoginInput {
                     username: credentials.username,
                     password: credentials.password,
                 },
-                control.claim().unwrap(),
             )
             .await;
         assert_eq!(result.is_err(), failed);
@@ -211,16 +210,15 @@ async fn 静默恢复核验出不同身份时只丢弃恢复期间的诊断() {
             state.post_content_location = Some(RECOVERY_RESPONSE);
         }
         let credentials = input();
-        let control = RequiredRecoveryControl::new(std::time::Duration::from_secs(10)).unwrap();
+
         let result = fixture
             .client
-            .login_required_route_controlled(
+            .login_required_route(
                 route,
                 LoginInput {
                     username: credentials.username,
                     password: credentials.password,
                 },
-                control.claim().unwrap(),
             )
             .await;
         let error = result.unwrap_err();
@@ -490,16 +488,15 @@ async fn 会话恢复耗尽后沿原路线交接人工且保留自动路线策�
     refuse(&fixture.webvpn);
     set_captcha_recognizer(&mut fixture.client, |_| Some("a2b3c4".into()));
     let credentials = input();
-    let control = RequiredRecoveryControl::new(std::time::Duration::from_secs(10)).unwrap();
+
     let error = fixture
         .client
-        .login_required_route_controlled(
+        .login_required_route(
             ConnectionMode::WebVpn,
             LoginInput {
                 username: credentials.username,
                 password: credentials.password,
             },
-            control.claim().unwrap(),
         )
         .await
         .unwrap_err();

@@ -1,36 +1,8 @@
 //! 资料在线与离线使用相同展示字段，缓存不提供认证资格。
 use super::{
-    CacheError, CachePayload, CacheQuery, CacheScope, CachedDisplayProfile, ConnectionMode,
-    OfflineCache, OfflineReadError, OfflineRefresh, UbaaClient, UserProfile,
+    CacheError, CachePayload, CacheQuery, CacheScope, CachedDisplayProfile, OfflineCache,
+    OfflineReadError, OfflineRefresh, UbaaClient, UserProfile,
 };
-impl OfflineCache {
-    /// 优先读取展示资料；旧账号缓存保留遮罩资料直至在线更新。
-    ///
-    /// # Errors
-    /// 本地损坏、账号关闭或存储失败按缓存错误返回。
-    pub fn read_profile(
-        &self,
-        route: ConnectionMode,
-    ) -> super::CacheResult<Option<super::CacheRecord>> {
-        let current = self.read(
-            &CacheScope {
-                route,
-                query: CacheQuery::DisplayProfile,
-            },
-            chrono::Utc::now().timestamp(),
-        )?;
-        if current.is_some() {
-            return Ok(current);
-        }
-        self.read(
-            &CacheScope {
-                route,
-                query: CacheQuery::MaskedProfile,
-            },
-            chrono::Utc::now().timestamp(),
-        )
-    }
-}
 impl UbaaClient {
     /// 按默认 User 路线核对身份后取资料，将展示字段写入账号加密缓存。
     ///

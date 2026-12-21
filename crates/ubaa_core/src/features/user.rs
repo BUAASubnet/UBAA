@@ -8,13 +8,6 @@ use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 use crate::upstream::{UC_USERINFO_URL, parse_user_info};
 
-pub(crate) async fn auth_status(
-    runtime: &mut ClientRuntime,
-    clear_workflow: &mut (dyn FnMut() + Send),
-) -> Result<AuthStatus> {
-    auth_status_for(runtime, clear_workflow, None).await
-}
-
 pub(crate) async fn auth_status_for(
     runtime: &mut ClientRuntime,
     clear_workflow: &mut (dyn FnMut() + Send),

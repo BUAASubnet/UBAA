@@ -123,14 +123,6 @@ pub(crate) async fn get_course_sign_config_for_write(
         .and_then(parse_sign_config))
 }
 
-pub(crate) async fn get_chosen_courses(
-    runtime: &mut crate::runtime::ClientRuntime,
-) -> Result<Vec<BykcChosenCourse>> {
-    get_chosen_courses_observed(runtime)
-        .await
-        .map(|(_, _, courses)| courses)
-}
-
 pub(crate) async fn get_chosen_courses_for_write(
     runtime: &mut crate::runtime::ClientRuntime,
 ) -> Result<Vec<BykcChosenCourse>> {

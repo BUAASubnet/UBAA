@@ -1,7 +1,9 @@
 //! 门面工作流共享的线程安全路线会话与栈上请求视图。
+#[cfg(test)]
+use crate::{ports::ReqwestTransport, transport::TransportHub};
 
 use std::sync::{
-    Arc, RwLock, Weak,
+    Arc, RwLock,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -11,9 +13,9 @@ use crate::domain::{ConnectionMode, InteractiveLoginHandle, UserProfile};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::internal::route_state::RouteFeatureState;
 use crate::ports::diagnostics::{DiagnosticAttempt, RawDiagnostics};
-use crate::ports::{HttpRequest, HttpResponse, HttpTransport, ReqwestTransport};
-use crate::session::{CookieJar, SessionStore};
-use crate::transport::{RequestContext, TransportHub};
+use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
+use crate::session::CookieJar;
+use crate::transport::RequestContext;
 
 mod account_scope;
 mod diagnostics;
@@ -21,7 +23,6 @@ pub(crate) mod session_state;
 
 #[path = "runtime_readonly.rs"]
 mod readonly;
-use readonly::ReadonlyOwner;
 pub(crate) use session_state::RouteSessionState;
 
 #[cfg(test)]
@@ -61,31 +62,11 @@ pub(crate) struct ClientRuntime {
     authentication_generation: uuid::Uuid,
     authentication_revoked: Arc<AtomicBool>,
     isolated_jar: Option<RwLock<CookieJar>>,
-    isolated_feature_state: Option<Arc<RouteFeatureState>>,
     interactive_login_scope: Option<InteractiveLoginHandle>,
-    required_recovery_scope: Option<crate::domain::RequiredRecoveryControl>,
-    readonly_generation: Option<ReadonlyOwner>,
-    is_primary_lane: bool,
-    pub(super) lifecycle_owner: Option<Arc<()>>,
 }
 
 impl ClientRuntime {
     pub(crate) fn from_route_state(shared: Arc<RouteSessionState>, ctx: RequestContext) -> Self {
-        Self::from_route_state_inner(shared, ctx, false)
-    }
-
-    pub(crate) fn from_route_state_readonly(
-        shared: Arc<RouteSessionState>,
-        ctx: RequestContext,
-    ) -> Self {
-        Self::from_route_state_inner(shared, ctx, true)
-    }
-
-    fn from_route_state_inner(
-        shared: Arc<RouteSessionState>,
-        ctx: RequestContext,
-        readonly: bool,
-    ) -> Self {
         let (authentication_generation, authentication_revoked) = {
             let meta = shared
                 .meta
@@ -96,42 +77,37 @@ impl ClientRuntime {
                 Arc::clone(&meta.authentication_revoked),
             )
         };
-        let readonly_generation = readonly.then(|| ReadonlyOwner::for_shared(&shared));
-        let isolated_feature_state = None;
         Self {
             shared,
             ctx,
             authentication_generation,
             authentication_revoked,
             isolated_jar: None,
-            isolated_feature_state,
             interactive_login_scope: None,
-            required_recovery_scope: None,
-            readonly_generation,
-            is_primary_lane: false,
-            lifecycle_owner: None,
         }
     }
 
-    #[cfg(any(test, feature = "test-contract"))]
-    pub(crate) fn new<T, S>(mode: ConnectionMode, transport: T, store: S) -> Result<Self>
+    #[cfg(test)]
+    pub(crate) fn new<T>(
+        mode: ConnectionMode,
+        transport: T,
+        store: crate::session::FileSessionStore,
+    ) -> Result<Self>
     where
         T: HttpTransport + 'static,
-        S: SessionStore + 'static,
     {
         Self::new_at(mode, transport, store, SystemTime::now())
     }
 
-    #[cfg(any(test, feature = "test-contract"))]
-    pub(crate) fn new_with_now<T, S>(
+    #[cfg(test)]
+    pub(crate) fn new_with_now<T>(
         mode: ConnectionMode,
         transport: T,
-        store: S,
+        store: crate::session::FileSessionStore,
         clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
     ) -> Result<Self>
     where
         T: HttpTransport + 'static,
-        S: SessionStore + 'static,
     {
         let transport: Arc<dyn HttpTransport> = Arc::new(transport);
         let fallback_http: Arc<dyn HttpTransport> = Arc::new(ReqwestTransport::new());
@@ -143,59 +119,25 @@ impl ClientRuntime {
                 TransportHub::from_transports(Arc::clone(&fallback_http), transport, fallback_http)
             }
         });
-        let store: Arc<dyn SessionStore> = Arc::new(store);
-        let persisted = store.load_versioned()?;
-        let shared = Arc::new(RouteSessionState::from_versioned(
-            mode, hub, store, None, persisted, clock,
-        )?);
-        let mut runtime = Self::from_route_state(shared, RequestContext::for_read(false));
-        runtime.lifecycle_owner = Some(Arc::new(()));
-        Ok(runtime)
+        let store = crate::session::DualSessionCoordinator::new(store)?.route_store(mode);
+        let shared = Arc::new(RouteSessionState::from_versioned(mode, hub, store, clock)?);
+        Ok(Self::from_route_state(
+            shared,
+            RequestContext::for_read(false),
+        ))
     }
 
-    #[cfg(any(test, feature = "test-contract"))]
-    pub(crate) fn new_at<T, S>(
+    #[cfg(test)]
+    pub(crate) fn new_at<T>(
         mode: ConnectionMode,
         transport: T,
-        store: S,
+        store: crate::session::FileSessionStore,
         now: SystemTime,
     ) -> Result<Self>
     where
         T: HttpTransport + 'static,
-        S: SessionStore + 'static,
     {
         Self::new_with_now(mode, transport, store, Arc::new(move || now))
-    }
-
-    pub(crate) fn new_coordinated(
-        mode: ConnectionMode,
-        transport: impl HttpTransport + 'static,
-        sessions: &crate::session::DualSessionCoordinator,
-    ) -> Result<Self> {
-        let transport: Arc<dyn HttpTransport> = Arc::new(transport);
-        let fallback_http: Arc<dyn HttpTransport> = Arc::new(ReqwestTransport::new());
-        let hub = Arc::new(match mode {
-            ConnectionMode::Direct => {
-                TransportHub::from_transports(transport, Arc::clone(&fallback_http), fallback_http)
-            }
-            ConnectionMode::WebVpn => {
-                TransportHub::from_transports(Arc::clone(&fallback_http), transport, fallback_http)
-            }
-        });
-        let coordinated = sessions.route_store(mode);
-        let store: Arc<dyn SessionStore> = Arc::new(coordinated.clone());
-        let persisted = store.load_versioned()?;
-        let shared = Arc::new(RouteSessionState::from_versioned(
-            mode,
-            hub,
-            store,
-            Some(coordinated),
-            persisted,
-            Arc::new(SystemTime::now),
-        )?);
-        let mut runtime = Self::from_route_state(shared, RequestContext::for_read(false));
-        runtime.lifecycle_owner = Some(Arc::new(()));
-        Ok(runtime)
     }
 
     #[must_use]
@@ -226,12 +168,7 @@ impl ClientRuntime {
             authentication_generation: self.authentication_generation,
             authentication_revoked: Arc::clone(&self.authentication_revoked),
             isolated_jar: Some(RwLock::new(jar)),
-            isolated_feature_state: None,
             interactive_login_scope: None,
-            required_recovery_scope: None,
-            readonly_generation: self.readonly_generation.clone(),
-            is_primary_lane: self.is_primary_lane,
-            lifecycle_owner: None,
         }
     }
 
@@ -257,12 +194,7 @@ impl ClientRuntime {
             authentication_generation: self.authentication_generation,
             authentication_revoked: Arc::clone(&self.authentication_revoked),
             isolated_jar: Some(RwLock::new(jar)),
-            isolated_feature_state: None,
             interactive_login_scope: None,
-            required_recovery_scope: None,
-            readonly_generation: self.readonly_generation.clone(),
-            is_primary_lane: self.is_primary_lane,
-            lifecycle_owner: None,
         }
     }
 
@@ -306,14 +238,6 @@ impl ClientRuntime {
         self.ctx.campus_network_write_status = None;
     }
 
-    pub(crate) fn observe_write_boundary(&mut self, observer: Weak<AtomicBool>) {
-        *self
-            .shared
-            .write_observer
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(observer);
-    }
-
     /// 取走本次写操作的发送边界状态，确保后续操作不会读到陈旧标记。
     pub(crate) fn take_non_idempotent_boundary_crossed(&mut self) -> bool {
         std::mem::take(&mut self.ctx.non_idempotent_boundary_crossed)
@@ -331,9 +255,7 @@ impl ClientRuntime {
     }
 
     pub(crate) fn feature_state(&self) -> Arc<RouteFeatureState> {
-        self.isolated_feature_state
-            .as_ref()
-            .map_or_else(|| Arc::clone(&self.shared.feature_state), Arc::clone)
+        Arc::clone(&self.shared.feature_state)
     }
 
     pub(crate) fn transport(&self) -> Arc<dyn HttpTransport> {
@@ -399,24 +321,12 @@ impl ClientRuntime {
         }
     }
 
-    pub(crate) fn set_required_recovery_scope(
-        &mut self,
-        scope: Option<crate::domain::RequiredRecoveryControl>,
-    ) {
-        self.required_recovery_scope = scope;
-    }
-
     fn check_consumer(&self) -> Result<()> {
         self.shared.check_consumer()
     }
 
     pub(crate) fn check_authentication_scope(&self) -> Result<()> {
         self.check_operation_controls()?;
-        if let Some(scope) = &self.required_recovery_scope {
-            scope.check()?;
-            self.ensure_session_revision()?;
-            scope.check()?;
-        }
         if let Some(scope) = &self.interactive_login_scope {
             scope.ensure_active()?;
             self.ensure_session_revision()?;
@@ -435,9 +345,6 @@ impl ClientRuntime {
             ));
         }
         self.check_consumer()?;
-        if let Some(scope) = &self.required_recovery_scope {
-            scope.check()?;
-        }
         if let Some(scope) = &self.interactive_login_scope {
             scope.ensure_active()?;
         }
@@ -489,18 +396,13 @@ impl ClientRuntime {
 
     pub(crate) fn ensure_session_revision(&self) -> Result<()> {
         self.check_consumer()?;
-        self.ensure_readonly_generation()?;
         let _store_guard = self
             .shared
             .session_store_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let revision = self.shared.current_session_revision();
-        let current = if self.shared.readonly_parent.is_some() {
-            self.shared.store.revision_matches_for_cache(revision)?
-        } else {
-            self.shared.store.is_revision_current(revision)?
-        };
+        let current = self.shared.store.is_revision_current(revision)?;
         if !current {
             return Err(session_conflict());
         }
@@ -509,14 +411,6 @@ impl ClientRuntime {
 
     pub(crate) fn current_session_revision(&self) -> u64 {
         self.shared.current_session_revision()
-    }
-
-    /// 会话为空时同步最新修订，允许随后开始新的登录流程。
-    pub(crate) fn sync_empty_session_revision(&mut self) -> Result<()> {
-        if !self.has_local_session() {
-            self.set_session_revision(self.shared.store.current_revision()?);
-        }
-        Ok(())
     }
 
     pub(crate) fn begin_diagnostic_verification(&mut self, generation: u64) -> DiagnosticAttempt {
@@ -677,7 +571,6 @@ impl ClientRuntime {
     where
         F: Fn(&Self) -> Result<()> + Sync,
     {
-        self.ensure_primary_client()?;
         let now = self.now();
         self.prepare_request_cookie(&mut request, now)?;
         self.ensure_session_revision()?;
@@ -687,16 +580,6 @@ impl ClientRuntime {
         self.check_school_requests_async().await?;
         let prev_crossed = self.ctx.non_idempotent_boundary_crossed;
         self.ctx.non_idempotent_boundary_crossed = true;
-        if let Some(observer) = self
-            .shared
-            .write_observer
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .and_then(Weak::upgrade)
-        {
-            observer.store(true, Ordering::SeqCst);
-        }
         let transport = self.transport();
         let check = || {
             let permit = self.acquire_write_send_permit()?;
@@ -791,9 +674,6 @@ impl ClientRuntime {
         if let Some(jar) = &self.isolated_jar {
             *jar.write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = CookieJar::default();
-        }
-        if let Some(owner) = &self.readonly_generation {
-            owner.invalidate();
         }
     }
 

@@ -1,11 +1,9 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot, SessionStore,
-};
+use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
 use ubaa_core::facade::{
-    ConnectionMode, ErrorCode, ErrorKind, Result, RouteClient, UbaaError, YgdkClockinSubmitRequest,
+    ConnectionMode, ErrorCode, ErrorKind, Result, UbaaError, YgdkClockinSubmitRequest,
     YgdkPhotoUpload, YgdkSubmitTarget,
 };
 
@@ -33,15 +31,22 @@ fn 概览统计和学期请求失败仍按冻结实现返回基础数据() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, YgdkOptionalTransport, store).unwrap();
+    let client = {
+        let http = YgdkOptionalTransport;
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -59,22 +64,25 @@ fn 阳光打卡写链按冻结顺序完成登录概览上传和提交() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        YgdkWriteTransport {
+    let client = {
+        let http = YgdkWriteTransport {
             requests: Arc::clone(&requests),
-        },
-        store,
-    )
-    .unwrap();
+        };
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let request = valid_submit_request();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -132,28 +140,31 @@ fn 记录查询在概览刷新凭据后使用当前代次() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let state = Arc::new(Mutex::new(YgdkRefreshState::default()));
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        YgdkCredentialRefreshTransport {
+    let client = {
+        let http = YgdkCredentialRefreshTransport {
             state: Arc::clone(&state),
-        },
-        store,
-    )
-    .unwrap();
+        };
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
 
-    runtime.block_on(client.ygdk_records(1, 20)).unwrap();
+    runtime.block_on(client.ygdk_records(1, 20, None)).unwrap();
 
     let state = state.lock().unwrap();
     assert_eq!(state.login_calls, 2);
@@ -178,30 +189,34 @@ async fn 记录认证拒绝单次返回且保留路线会话() {
     let root = std::env::temp_dir().join(format!("ubaa-ygdk-records-auth-{}", std::process::id()));
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let state = Arc::new(Mutex::new(YgdkRefreshState {
         classify_calls: 1,
         reject_records: true,
         ..Default::default()
     }));
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        YgdkCredentialRefreshTransport {
+    let client = {
+        let http = YgdkCredentialRefreshTransport {
             state: state.clone(),
-        },
-        store.clone(),
-    )
-    .unwrap();
+        };
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
-    let error = client.ygdk_records(1, 20).await.unwrap_err();
-    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
-    assert!(store.load().unwrap().is_some());
+    let error = client.ygdk_records(1, 20, None).await.unwrap_err();
+    assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
+    assert!(store.load_dual().unwrap().is_some());
     {
         let state = state.lock().unwrap();
         assert_eq!(state.login_calls, 1);
@@ -293,7 +308,7 @@ fn run_write_failure_scenario(
     stage: FailureStage,
     reply: FailureReply,
     assert_result: impl FnOnce(
-        Result<ubaa_core::facade::FeatureResult<ubaa_core::facade::YgdkClockinSubmitResult>>,
+        Result<ubaa_core::facade::Routed<ubaa_core::facade::YgdkClockinSubmitResult>>,
     ),
 ) -> Vec<HttpRequest> {
     let stage_name = match stage {
@@ -307,30 +322,38 @@ fn run_write_failure_scenario(
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        YgdkWriteFailureTransport {
+    let client = {
+        let http = YgdkWriteFailureTransport {
             requests: Arc::clone(&requests),
             stage,
             reply,
-        },
-        store.clone(),
-    )
-    .unwrap();
+        };
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    assert_result(runtime.block_on(client.ygdk_submit(valid_submit_request())));
-    assert!(store.load().unwrap().is_some());
+    assert_result(
+        runtime
+            .block_on(client.ygdk_submit(valid_submit_request()))
+            .map_err(|error| error.error),
+    );
+    assert!(store.load_dual().unwrap().is_some());
     let collected = requests.lock().unwrap().clone();
     let _ = std::fs::remove_dir_all(root);
     collected
@@ -404,6 +427,7 @@ struct YgdkWriteTransport {
     requests: Arc<Mutex<Vec<HttpRequest>>>,
 }
 
+#[derive(Clone)]
 struct YgdkOptionalTransport;
 
 #[derive(Default)]

@@ -1,6 +1,6 @@
 use ubaa_core::facade::testing::{HttpMethod, to_webvpn_url};
-use ubaa_core::facade::{ConnectionMode, ErrorCode, JudgeAssignmentKey, RouteClient};
-use ubaa_test_support::{ExpectedRequest, MemorySessionStore, MockTransport, readonly_fixture};
+use ubaa_core::facade::{ConnectionMode, ErrorCode, JudgeAssignmentKey};
+use ubaa_test_support::{ExpectedRequest, MockTransport, readonly_fixture};
 
 use super::JUDGE_LOGIN_URL;
 use crate::common::{
@@ -46,12 +46,18 @@ async fn judge_selects_courses_before_reading_assignment_details() {
             ),
         ),
     ]);
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-fixture"),
-    )
-    .expect("client");
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir1, "judge-fixture"),
+        )
+        .expect("client");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client.judge_assignments(false).await.expect("Judge list");
     assert_eq!(result.data.len(), 1);
@@ -101,12 +107,18 @@ async fn judge_diagnostics_reuse_the_list_chain_and_report_safe_parser_counts() 
         ),
     ]);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-diagnostic-counts-fixture"),
-    )
-    .unwrap();
+    let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir2, "judge-diagnostic-counts-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let ordinary = client.judge_assignments(false).await.unwrap();
     let diagnostic = client.judge_assignments_diagnostics(false).await.unwrap();
@@ -177,12 +189,18 @@ async fn judge_reactivates_once_when_a_business_page_returns_login_html() {
             ),
         ),
     ]);
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-reactivation-fixture"),
-    )
-    .unwrap();
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir3, "judge-reactivation-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client
         .judge_assignments(false)
@@ -224,12 +242,18 @@ async fn judge_follows_business_redirects_before_parsing() {
             response(200, assignments_url, "no assignments"),
         ),
     ]);
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-business-redirect-fixture"),
-    )
-    .unwrap();
+    let session_dir4 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir4, "judge-business-redirect-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client
         .judge_assignments(false)
@@ -242,12 +266,18 @@ async fn judge_follows_business_redirects_before_parsing() {
 #[tokio::test]
 async fn judge_empty_batch_and_missing_course_have_stable_semantics() {
     let transport = MockTransport::new([]);
-    let mut empty_client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport.clone(),
-        session_store_with("judge-empty-batch-fixture"),
-    )
-    .unwrap();
+    let session_dir5 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let empty_client = {
+        let http = transport.clone();
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir5, "judge-empty-batch-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let empty = empty_client.judge_assignment_details(&[]).await.unwrap();
 
@@ -267,37 +297,49 @@ async fn judge_empty_batch_and_missing_course_have_stable_semantics() {
         expected_get(judge_home, "judge home"),
         expected_get(courses_url, readonly_fixture("judge-courses.html").unwrap()),
     ]);
-    let mut missing_client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport.clone(),
-        session_store_with("judge-missing-course-fixture"),
-    )
-    .unwrap();
+    let session_dir6 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let missing_client = {
+        let http = transport.clone();
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir6, "judge-missing-course-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let error = missing_client
         .judge_assignment("missing", "101")
         .await
         .expect_err("unknown Judge course must fail safely");
 
-    assert_eq!(error.code, ErrorCode::UpstreamChanged);
+    assert_eq!(error.error.code, ErrorCode::UpstreamChanged);
     transport.assert_exhausted().unwrap();
 }
 
 #[tokio::test]
 async fn judge_empty_batches_require_a_local_session_before_zero_network_short_circuit() {
     let transport = MockTransport::new([]);
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport.clone(),
-        MemorySessionStore::new(),
-    )
-    .unwrap();
+    let session_dir7 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport.clone();
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            ubaa_test_support::FileSessionStore::new(&session_dir7).unwrap(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let empty_error = client
         .judge_assignment_details(&[])
         .await
         .expect_err("an unauthenticated empty batch must fail");
-    assert_eq!(empty_error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(empty_error.error.code, ErrorCode::AuthenticationRequired);
 
     let blank_error = client
         .judge_assignment_details(&[JudgeAssignmentKey {
@@ -306,7 +348,7 @@ async fn judge_empty_batches_require_a_local_session_before_zero_network_short_c
         }])
         .await
         .expect_err("an unauthenticated all-blank batch must fail");
-    assert_eq!(blank_error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(blank_error.error.code, ErrorCode::AuthenticationRequired);
     assert_eq!(transport.requests().unwrap().len(), 0);
 }
 
@@ -342,12 +384,18 @@ async fn judge_历史作业逐项过滤且仍可显式包含() {
             "作业时间: 2020-01-01 08:00:00 至 2020-01-31 23:00:00 未提交",
         ),
     ]);
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport.clone(),
-        session_store_with("judge-historical-fixture"),
-    )
-    .unwrap();
+    let session_dir8 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport.clone();
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir8, "judge-historical-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let first = client.judge_assignments(false).await.unwrap();
     let skipped = client.judge_assignments(false).await.unwrap();
@@ -390,12 +438,22 @@ async fn judge_webvpn_batch_details_keep_every_request_on_gateway_host() {
         expected_get(&urls[7], readonly_fixture("judge-detail.html").unwrap()),
     ]);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::WebVpn,
-        transport,
-        session_store_for(ConnectionMode::WebVpn, "judge-webvpn-fixture"),
-    )
-    .unwrap();
+    let session_dir9 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(
+                &session_dir9,
+                ConnectionMode::WebVpn,
+                "judge-webvpn-fixture",
+            ),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        client
+    };
 
     let result = client
         .judge_assignment_details(&[JudgeAssignmentKey {

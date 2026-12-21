@@ -22,8 +22,8 @@ pub(crate) use hangzhou_write::{
 };
 pub(crate) use read::{
     get_day_info, get_hangzhou_day_info, get_hangzhou_orders, get_hangzhou_sites, get_lock_code,
-    get_order_detail, get_orders, get_orders_observed, get_purpose_types,
-    get_purpose_types_with_source, get_sites, get_sites_observed,
+    get_order_detail, get_orders, get_orders_observed, get_purpose_types_with_source,
+    get_sites_observed,
 };
 #[allow(unused_imports)]
 pub use write::build_submit_form;

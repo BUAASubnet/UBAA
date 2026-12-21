@@ -36,15 +36,21 @@ fn 双路线只从回调取一次授权码并编码后交换() {
             std::env::temp_dir().join(format!("ubaa-ygdk-redirect-{case}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let store = FileSessionStore::new(&root).unwrap();
-        save_session(
-            &store,
-            &SessionSnapshot {
-                mode,
+        save_session(&store, &{
+            let slot = crate::session::RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1_000,
                 last_activity: 1_001,
-            },
-        )
+            };
+            match mode {
+                ConnectionMode::Direct => {
+                    crate::session::DualSessionSnapshot::new(Some(slot), None)
+                }
+                ConnectionMode::WebVpn => {
+                    crate::session::DualSessionSnapshot::new(None, Some(slot))
+                }
+            }
+        })
         .unwrap();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let mut runtime = ClientRuntime::new(
@@ -128,15 +134,21 @@ fn 双路线阳光登录经过_sso_后才交换回调授权码() {
         let root =
             crate::test_tmp::test_temp_dir("ubaa_core_features_ygdk_auth_redirects").unwrap();
         let store = FileSessionStore::new(&root).unwrap();
-        save_session(
-            &store,
-            &SessionSnapshot {
-                mode,
+        save_session(&store, &{
+            let slot = crate::session::RouteSessionSnapshot {
                 cookies: vec![],
                 authenticated_at: 1_000,
                 last_activity: 1_001,
-            },
-        )
+            };
+            match mode {
+                ConnectionMode::Direct => {
+                    crate::session::DualSessionSnapshot::new(Some(slot), None)
+                }
+                ConnectionMode::WebVpn => {
+                    crate::session::DualSessionSnapshot::new(None, Some(slot))
+                }
+            }
+        })
         .unwrap();
         let direct_locations = [
             "https://app.buaa.edu.cn/uc/wap/login",

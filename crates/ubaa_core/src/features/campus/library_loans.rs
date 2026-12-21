@@ -516,9 +516,9 @@ fn renew_rejection(reason: Option<&Value>) -> UbaaError {
         "学校未接受本次续借，请刷新后查看借阅记录",
     );
     match reason.and_then(Value::as_str).map(str::trim) {
-        Some("META-403060: 不允许续借,未达到到期前续借天数") => error
-            .with_diagnostic("response", "library_renew_rejected_with_message")
-            .with_private_display_message("尚未进入续借窗口，请稍后再试".to_owned()),
+        Some("META-403060: 不允许续借,未达到到期前续借天数") => {
+            error.with_diagnostic("response", "library_renew_rejected_with_message")
+        }
         _ => error.with_diagnostic("response", "library_renew_rejected"),
     }
 }

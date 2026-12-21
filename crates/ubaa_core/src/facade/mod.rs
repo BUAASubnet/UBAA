@@ -1,9 +1,5 @@
 //! CLI 与未来绑定层使用的稳定 facade。
 mod auth;
-mod required_recovery;
-pub use crate::domain::{
-    RequiredRecoveryControl, RequiredRecoveryInterruption, RequiredRecoveryOperation,
-};
 pub use crate::repository::scanners::judge::JudgeScanOutcome;
 pub use crate::repository::scanners::spoc::SpocScanOutcome;
 #[path = "auth/verified_identity.rs"]
@@ -30,10 +26,9 @@ pub use crate::domain::bhpan::{
 };
 pub use operation_control::{with_command_route_owner, with_operation_control};
 mod shared_account;
+pub use crate::ports::diagnostics::RawDiagnostics;
 pub(crate) use shared_account::SharedAccountPermit;
 pub use shared_account::{ClientCloseControl, SharedAccountGuard};
-mod diagnostic;
-pub use crate::ports::diagnostics::RawDiagnostics;
 mod academic_cache;
 mod bykc_cache;
 mod cgyy_cache;
@@ -59,9 +54,6 @@ pub use crate::domain::{
     IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply, IhomeScope,
 };
 mod routing;
-#[path = "client/observation.rs"]
-mod write_observation;
-pub use write_observation::WriteBoundaryObservation;
 #[cfg(feature = "test-contract")]
 #[doc(hidden)]
 pub mod testing;
@@ -82,7 +74,6 @@ pub use crate::domain::{CgyyLockDisplay, CgyyOrderState};
 pub use crate::events::{CoreEvent, CoreEventReceiver};
 pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub use client::UbaaClient;
-pub use diagnostic::RouteClient;
 mod sensitive;
 pub use sensitive::CgyyLockDisplayLease;
 pub use types::{CallerPinned, Routed, RoutedError, RoutedResult};
@@ -122,35 +113,34 @@ pub use crate::domain::{
     ScannedSigninQr, SecretValue, SectionTime, SigninActionResult, SigninClass, SigninQr,
     SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments, SpocAssignmentsDiagnostics,
     SpocAttachment, SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocDownloadTarget,
-    SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt, SpocSubmitSummary,
-    SpocSubmittedFile, Term, TodayClass, UserInfoResponse, UserProfile, Week, WeeklySchedule,
-    YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkItem, YgdkOverview, YgdkPhotoUpload,
-    YgdkRecord, YgdkRecordsPage, YgdkSubmitPreflight, YgdkSubmitTarget, YgdkTermSummary,
+    SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt, SpocSubmittedFile, Term, TodayClass,
+    UserInfoResponse, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
+    YgdkClockinSubmitResult, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
+    YgdkSubmitPreflight, YgdkSubmitTarget, YgdkTermSummary,
 };
 pub use crate::error::{
     ErrorCode, ErrorDiagnostic, ErrorKind, InitializationFailure, Result, UbaaError,
 };
-pub use crate::features::spoc::submit::SpocPreparedSubmission;
 
 // 这些类型是宿主可见的安全路线诊断投影；其余 connection 实现仍属于 Core 内部。
-pub use crate::connection::control::{ClientNetworkChange, ClientNetworkControl};
+pub use crate::connection::control::ClientNetworkControl;
 pub use crate::connection::{NetworkState, RouteDiagnostic, RouteResolution};
 
 // 独立本地仓库不获取 UbaaClient 网络锁；载荷白名单不包含学校写入资格。
 pub use crate::cache::{
-    CACHE_SCHEMA_VERSION, CacheClearReport, CacheCompleteness, CacheError, CacheInvalidation,
+    CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheInvalidation,
     CacheInvalidationReport, CacheKey, CacheLimits, CacheObservation, CachePayload,
-    CachePublication, CacheQuery, CacheReadTicket, CacheRecord, CacheRecovery, CacheResult,
-    CacheScope, CacheUsage, CacheWriteMode, CachedBykcChosen, CachedBykcChosenCourse,
-    CachedBykcCourse, CachedBykcCoursePage, CachedBykcSignDisplay, CachedBykcSignWindow,
-    CachedBykcSupplement, CachedCampusItem, CachedCampusMetrics, CachedCgyyDayInfo,
-    CachedCgyyOrder, CachedCgyyOrdersPage, CachedCgyySlotStatus, CachedCgyySpaceAvailability,
-    CachedDisplayProfile, CachedEvaluationCourse, CachedEvaluationCourses,
-    CachedGradeScoreBaseline, CachedGradeScoreEntry, CachedLibBookBooking,
-    CachedLibBookBookingsPage, CachedLibBookSeat, CachedMaskedProfile, CachedSemesterSchedule,
-    CachedSigninClass, CachedYgdkItem, CachedYgdkOverview, CachedYgdkRecord, CachedYgdkRecordsPage,
-    CachedYgdkRecordsSelection, CommitOutcome, GradeBaselineDegree, JudgeCourseReview,
-    OfflineRepository, ReadFence, StorageWatermark, SubscopeFailure,
+    CachePublication, CacheQuery, CacheReadTicket, CacheRecord, CacheResult, CacheScope,
+    CacheUsage, CacheWriteMode, CachedBykcChosen, CachedBykcChosenCourse, CachedBykcCourse,
+    CachedBykcCoursePage, CachedBykcSignDisplay, CachedBykcSignWindow, CachedBykcSupplement,
+    CachedCampusItem, CachedCampusMetrics, CachedCgyyDayInfo, CachedCgyyOrder,
+    CachedCgyyOrdersPage, CachedCgyySlotStatus, CachedCgyySpaceAvailability, CachedDisplayProfile,
+    CachedEvaluationCourse, CachedEvaluationCourses, CachedGradeScoreBaseline,
+    CachedGradeScoreEntry, CachedLibBookBooking, CachedLibBookBookingsPage, CachedLibBookSeat,
+    CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass, CachedYgdkItem,
+    CachedYgdkOverview, CachedYgdkRecord, CachedYgdkRecordsPage, CachedYgdkRecordsSelection,
+    CommitOutcome, GradeBaselineDegree, JudgeCourseReview, OfflineRepository, ReadFence,
+    StorageWatermark, SubscopeFailure,
 };
 
 mod libbook_cache;

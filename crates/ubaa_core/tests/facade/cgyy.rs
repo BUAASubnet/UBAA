@@ -21,7 +21,7 @@ fn cgyy_webvpn_uses_webvpn_business_transport_after_route_resolution() {
         .unwrap();
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
-    let config = RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap();
+    let config = Some(ubaa_core::facade::ConnectionMode::WebVpn);
     let client = UbaaClient::with_routing(
         TaggedTransport {
             calls: direct_calls.clone(),
@@ -71,7 +71,7 @@ fn cgyy_webvpn_writes_use_webvpn_business_transport() {
         .unwrap();
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
-    let config = RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap();
+    let config = Some(ubaa_core::facade::ConnectionMode::WebVpn);
     let client = UbaaClient::with_routing(
         TaggedTransport {
             calls: direct_calls.clone(),
@@ -128,7 +128,7 @@ fn cgyy_cancel_expected_route_mismatch_is_rejected_before_http() {
         CountingTransport(direct_calls.clone()),
         CountingTransport(webvpn_calls.clone()),
         store,
-        RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::WebVpn),
         NeverProbe,
     )
     .unwrap();
@@ -167,7 +167,7 @@ fn cgyy_cancel_invalid_id_is_rejected_before_auto_probe_or_http() {
         CountingTransport(http_calls.clone()),
         CountingTransport(http_calls.clone()),
         FileSessionStore::new(&root).unwrap(),
-        RouteConfig::default(),
+        None,
         CountingProbe(probe_calls.clone()),
     )
     .unwrap();
@@ -228,7 +228,7 @@ fn cgyy_caller_pinned_readback_ignores_current_auto_route_without_fallback() {
             status: 500,
         },
         store,
-        RouteConfig::parse("[route]\ndefault = \"auto\"\n").unwrap(),
+        None,
         CountingProbe(probe_calls.clone()),
     )
     .unwrap();
@@ -303,10 +303,7 @@ fn 门锁页面固定webvpn并拒绝取消路线变更异实例和迟到结果()
     let direct = Arc::new(AtomicUsize::new(0));
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let cancel = Arc::new(std::sync::Mutex::new(None));
-    RouteConfig::parse("[route]\ndefault = \"webvpn\"\n")
-        .unwrap()
-        .save(&root)
-        .unwrap();
+    let config = Some(ubaa_core::facade::ConnectionMode::WebVpn);
     let client = ubaa_core::facade::testing::with_routing_in_config_directory(
         CountingTransport(direct.clone()),
         LockDisplayTransport {
@@ -317,6 +314,7 @@ fn 门锁页面固定webvpn并拒绝取消路线变更异实例和迟到结果()
         NeverProbe,
     )
     .unwrap();
+    ubaa_core::facade::testing::set_route_pin(&client, config);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

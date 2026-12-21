@@ -1,5 +1,4 @@
 use super::*;
-use crate::domain::RoutePolicy;
 use crate::domain::bhpan::{
     BhpanItem, BhpanItemKind, BhpanPermission, BhpanShareSettings, BhpanTransferPhase,
     BhpanWriteIntent,
@@ -7,7 +6,7 @@ use crate::domain::bhpan::{
 use crate::error::ErrorCode;
 use crate::facade::NetworkState;
 use crate::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
+    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
 };
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -147,8 +146,7 @@ fn executor() -> tokio::runtime::Runtime {
 }
 fn client(script: Script) -> (UbaaClient, crate::test_tmp::TestTempDir) {
     let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_bhpan").unwrap();
-    let mut config = RouteConfig::default();
-    config.replace_default_policy(RoutePolicy::Direct);
+    let config = Some(crate::facade::ConnectionMode::Direct);
     let client = UbaaClient::with_routing(
         script,
         Script::default(),
@@ -829,7 +827,7 @@ async fn external_session_change_blocks_oauth_read_retry() {
             LogoutTransport,
             LogoutTransport,
             FileSessionStore::new(&root).unwrap(),
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+            Some(crate::facade::ConnectionMode::Direct),
             NeverProbe,
         )
         .unwrap();

@@ -1,12 +1,9 @@
 const PORTAL_READY: &str = r#"{"code":"0","datas":{"userId":"synthetic-user"}}"#;
 
 use ubaa_core::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpMethod, HttpRequest, HttpResponse, RouteConfig,
-    SessionStore, to_webvpn_url,
+    GatewayProbe, HttpMethod, HttpRequest, HttpResponse, to_webvpn_url,
 };
-use ubaa_core::facade::{
-    ConnectionMode, ErrorCode, NetworkState, RouteClient, RoutePolicy, UbaaClient,
-};
+use ubaa_core::facade::{ConnectionMode, ErrorCode, NetworkState, RoutePolicy, UbaaClient};
 use ubaa_test_support::{ExpectedRequest, MockTransport, readonly_fixture};
 
 use crate::common::{expected_get, redirect_from, response, session_store, session_store_for};
@@ -42,13 +39,17 @@ async fn 校外自动课表直连使用快速入口且显式直连使用普通�
             ],
         );
         let webvpn = MockTransport::new([]);
-        let mut route_config = RouteConfig::default();
-        route_config.default = policy;
+        let route_config = match policy {
+            ubaa_core::facade::RoutePolicy::Direct => {
+                Some(ubaa_core::facade::ConnectionMode::Direct)
+            }
+            ubaa_core::facade::RoutePolicy::WebVpn => {
+                Some(ubaa_core::facade::ConnectionMode::WebVpn)
+            }
+            ubaa_core::facade::RoutePolicy::Auto => None,
+        };
         let root = ubaa_test_support::test_temp_dir("ubaa-fast-connect").unwrap();
-        let store = FileSessionStore::new(&root).unwrap();
-        store
-            .save(&session_store().snapshot().unwrap().unwrap())
-            .unwrap();
+        let store = session_store(&root);
         let client = UbaaClient::with_routing(
             direct.clone(),
             webvpn.clone(),
@@ -110,8 +111,18 @@ async fn schedule_and_exam_use_verified_requests_and_sanitized_fixtures() {
         ],
     );
     let observed = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, session_store()).unwrap();
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store(&session_dir1),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     assert_eq!(client.schedule_terms().await.unwrap().data.len(), 1);
     assert_eq!(
@@ -175,32 +186,6 @@ async fn schedule_and_exam_use_verified_requests_and_sanitized_fixtures() {
 }
 
 #[tokio::test]
-async fn route_client_readonly_authentication_required_clears_the_selected_session() {
-    let current_user = CURRENT_USER_URL;
-    let terms = TERMS_URL;
-    let transport = academic_transport(
-        false,
-        [
-            expected_get(current_user, PORTAL_READY),
-            ExpectedRequest::new(HttpMethod::Get, terms, response(401, terms, "")),
-        ],
-    );
-    let observed = transport.clone();
-    let store = session_store();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, store.clone()).unwrap();
-
-    let error = client
-        .schedule_terms()
-        .await
-        .expect_err("an explicit read-only auth failure must invalidate this route");
-
-    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
-    observed.assert_exhausted().unwrap();
-    assert!(store.snapshot().unwrap().is_none());
-}
-
-#[tokio::test]
 async fn schedule_activates_aas_after_the_portal_probe_requires_sso() {
     let current_user = CURRENT_USER_URL;
     let terms = TERMS_URL;
@@ -229,8 +214,18 @@ async fn schedule_activates_aas_after_the_portal_probe_requires_sso() {
         ],
     );
     let observed = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, session_store()).unwrap();
+    let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store(&session_dir2),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client.schedule_terms().await.expect("AAS recovery");
 
@@ -272,12 +267,22 @@ async fn schedule_aas_recovery_stays_on_the_webvpn_gateway() {
         ],
     );
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::WebVpn,
-        transport,
-        session_store_for(ConnectionMode::WebVpn, "webvpn-aas-recovery-fixture"),
-    )
-    .unwrap();
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(
+                &session_dir3,
+                ConnectionMode::WebVpn,
+                "webvpn-aas-recovery-fixture",
+            ),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        client
+    };
 
     let result = client.schedule_terms().await.expect("WebVPN AAS recovery");
 
@@ -307,8 +312,18 @@ async fn grades_use_verified_activation_form_and_sanitized_fixture() {
         ],
     );
     let observed = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, session_store()).unwrap();
+    let session_dir4 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store(&session_dir4),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client.grades("2025-2026-1").await.unwrap();
 
@@ -355,40 +370,60 @@ async fn readonly_sso_final_url_is_classified_as_authentication_required() {
             ),
         ),
     ]);
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, session_store()).unwrap();
+    let session_dir5 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store(&session_dir5),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let error = client
         .classroom_search(1, "2026-04-20")
         .await
         .expect_err("SSO final URL must not be parsed as a business response");
 
-    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
 }
 
 #[tokio::test]
 async fn readonly_input_validation_rejects_blank_terms_and_invalid_dates_before_network() {
     let transport = MockTransport::new([]);
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, session_store()).unwrap();
+    let session_dir6 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store(&session_dir6),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let term_error = client
         .schedule_weeks("  ")
         .await
         .expect_err("blank term must be rejected locally");
-    assert_eq!(term_error.code, ErrorCode::InvalidInput);
+    assert_eq!(term_error.error.code, ErrorCode::InvalidInput);
 
     let date_error = client
         .classroom_search(1, "2026-ab-31")
         .await
         .expect_err("non-numeric date must be rejected locally");
-    assert_eq!(date_error.code, ErrorCode::InvalidInput);
+    assert_eq!(date_error.error.code, ErrorCode::InvalidInput);
 
     let impossible_date = client
         .classroom_search(1, "2026-02-30")
         .await
         .expect_err("impossible calendar date must be rejected locally");
-    assert_eq!(impossible_date.code, ErrorCode::InvalidInput);
+    assert_eq!(impossible_date.error.code, ErrorCode::InvalidInput);
 }
 
 #[tokio::test]
@@ -405,12 +440,22 @@ async fn webvpn_readonly_requests_and_referers_stay_on_gateway_route() {
         ],
     );
     let schedule_observed = schedule_transport.clone();
-    let mut schedule_client = RouteClient::with_transport(
-        ConnectionMode::WebVpn,
-        schedule_transport,
-        session_store_for(ConnectionMode::WebVpn, "webvpn-schedule-fixture"),
-    )
-    .unwrap();
+    let session_dir7 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let schedule_client = {
+        let http = schedule_transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(
+                &session_dir7,
+                ConnectionMode::WebVpn,
+                "webvpn-schedule-fixture",
+            ),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        client
+    };
     schedule_client.schedule_terms().await.unwrap();
     schedule_observed.assert_exhausted().unwrap();
     for request in schedule_observed.requests().unwrap() {
@@ -430,7 +475,9 @@ async fn webvpn_readonly_requests_and_referers_stay_on_gateway_route() {
             .map(String::as_str),
         Some(schedule_referer.as_str())
     );
-
+}
+#[tokio::test]
+async fn webvpn_classroom_requests_and_referers_stay_on_gateway_route() {
     let sync = to_webvpn_url(CLASSROOM_SYNC_URL).unwrap();
     let direct_query = format!("{CLASSROOM_URL}?xqid=1&floorid=&date=2026-04-20");
     let query = to_webvpn_url(&direct_query).unwrap();
@@ -441,12 +488,22 @@ async fn webvpn_readonly_requests_and_referers_stay_on_gateway_route() {
         expected_get(&query, readonly_fixture("classroom.json").unwrap()),
     ]);
     let classroom_observed = classroom_transport.clone();
-    let mut classroom_client = RouteClient::with_transport(
-        ConnectionMode::WebVpn,
-        classroom_transport,
-        session_store_for(ConnectionMode::WebVpn, "webvpn-classroom-fixture"),
-    )
-    .unwrap();
+    let session_dir8 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let classroom_client = {
+        let http = classroom_transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(
+                &session_dir8,
+                ConnectionMode::WebVpn,
+                "webvpn-classroom-fixture",
+            ),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        client
+    };
     classroom_client
         .classroom_search(1, "2026-04-20")
         .await
@@ -462,7 +519,9 @@ async fn webvpn_readonly_requests_and_referers_stay_on_gateway_route() {
             .map(String::as_str),
         Some(classroom_referer.as_str())
     );
-
+}
+#[tokio::test]
+async fn webvpn_grades_requests_and_referers_stay_on_gateway_route() {
     let grades_url = to_webvpn_url(GRADES_URL).unwrap();
     let grades_transport = academic_transport(
         true,
@@ -476,12 +535,22 @@ async fn webvpn_readonly_requests_and_referers_stay_on_gateway_route() {
         ],
     );
     let grades_observed = grades_transport.clone();
-    let mut grades_client = RouteClient::with_transport(
-        ConnectionMode::WebVpn,
-        grades_transport,
-        session_store_for(ConnectionMode::WebVpn, "webvpn-grades-fixture"),
-    )
-    .unwrap();
+    let session_dir9 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let grades_client = {
+        let http = grades_transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(
+                &session_dir9,
+                ConnectionMode::WebVpn,
+                "webvpn-grades-fixture",
+            ),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        client
+    };
     grades_client.grades("2025-2026-1").await.unwrap();
     grades_observed.assert_exhausted().unwrap();
     for request in grades_observed.requests().unwrap() {

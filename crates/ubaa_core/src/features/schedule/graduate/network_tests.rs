@@ -3,7 +3,7 @@ use crate::domain::ConnectionMode;
 use crate::error::Result;
 use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::{FileSessionStore, SessionSnapshot, SessionStore};
+use crate::session::FileSessionStore;
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 
@@ -124,11 +124,20 @@ fn client(
     let store = FileSessionStore::new(&root).unwrap();
     if session {
         store
-            .save(&SessionSnapshot {
-                mode,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
+            .save_dual(&{
+                let slot = crate::session::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                };
+                match mode {
+                    ConnectionMode::Direct => {
+                        crate::session::DualSessionSnapshot::new(Some(slot), None)
+                    }
+                    ConnectionMode::WebVpn => {
+                        crate::session::DualSessionSnapshot::new(None, Some(slot))
+                    }
+                }
             })
             .unwrap();
     }

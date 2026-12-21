@@ -3,8 +3,7 @@ use serde_json::{Value, json};
 use ubaa_core::facade::{NetworkState, SpocDownloadTarget, UbaaClient};
 use ubaa_test_support::{
     ConnectionMode, DualSessionSnapshot, ErrorCode, FileSessionStore, GatewayProbe, HttpMethod,
-    HttpResponse, RouteConfig, RouteSessionSnapshot, SessionSnapshot, StoredCookie, TestTempDir,
-    test_temp_dir, to_webvpn_url,
+    HttpResponse, RouteSessionSnapshot, StoredCookie, TestTempDir, test_temp_dir, to_webvpn_url,
 };
 
 struct NoProbe;
@@ -46,7 +45,7 @@ pub(super) fn step(path: &str, vpn: bool, status: u16, kind: &str, body: &str) -
 pub(super) fn client(script: Vec<Step>, vpn: bool) -> (UbaaClient, SpocTransport, TestTempDir) {
     let root = test_temp_dir("spoc_files").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
-    let mode = if vpn {
+    let _mode = if vpn {
         ConnectionMode::WebVpn
     } else {
         ConnectionMode::Direct
@@ -58,12 +57,11 @@ pub(super) fn client(script: Vec<Step>, vpn: bool) -> (UbaaClient, SpocTransport
         "spoc.buaa.edu.cn"
     }
     .into();
-    let slot = RouteSessionSnapshot::from_legacy(&SessionSnapshot {
-        mode,
+    let slot = RouteSessionSnapshot {
         cookies: vec![StoredCookie::fixture("SID", "fixture"), navigation],
         authenticated_at: 1,
         last_activity: 2,
-    });
+    };
     let (direct, webvpn) = if vpn {
         (None, Some(slot))
     } else {
@@ -79,12 +77,11 @@ pub(super) fn client(script: Vec<Step>, vpn: bool) -> (UbaaClient, SpocTransport
     } else {
         (transport.clone(), empty)
     };
-    let config = RouteConfig::parse(if vpn {
-        "[route]\ndefault='webvpn'"
+    let config = Some(if vpn {
+        ubaa_core::facade::ConnectionMode::WebVpn
     } else {
-        "[route]\ndefault='direct'"
-    })
-    .unwrap();
+        ubaa_core::facade::ConnectionMode::Direct
+    });
     (
         UbaaClient::with_routing(direct, webvpn, store, config, NoProbe).unwrap(),
         transport,

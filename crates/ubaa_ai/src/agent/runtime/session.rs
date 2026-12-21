@@ -1,7 +1,6 @@
 use super::{
     AgentBinding, AgentEvent, AgentHistory, AgentNeed, AgentReply, AgentUsage, HistoryClue,
-    HistoryExchange, InteractionTicket, ReceiptView, RefStore, WriteLog, dialogue::Dialogue,
-    unique,
+    HistoryExchange, InteractionTicket, RefStore, WriteLog, dialogue::Dialogue, unique,
 };
 use crate::{AiError, Assistant, agent::protocol::ToolError};
 use futures_util::future::{AbortHandle, AbortRegistration};
@@ -229,7 +228,8 @@ impl AgentSession {
     }
 
     #[must_use]
-    pub fn receipts(&self) -> Vec<ReceiptView> {
+    #[cfg(test)]
+    pub fn receipts(&self) -> Vec<super::ReceiptView> {
         let state = self.lock();
         if state.closed {
             return vec![];

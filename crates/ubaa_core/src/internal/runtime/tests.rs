@@ -9,9 +9,7 @@ use super::ClientRuntime;
 use crate::domain::ConnectionMode;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
-use crate::session::{
-    FileSessionStore, SessionMutation, SessionSnapshot, SessionStore, StoredCookie,
-};
+use crate::session::{FileSessionStore, StoredCookie};
 
 #[derive(Clone, Default)]
 struct NoopTransport;
@@ -196,21 +194,26 @@ fn 非幂等请求发送前失败保留原错误且不调用传输() {
         )
         .expect("创建修订冲突运行时");
         let revision = revision_store
-            .load_versioned()
+            .load_dual_versioned()
             .expect("读取外部更新前修订")
             .revision;
         let mutation = revision_store
-            .compare_exchange(
+            .compare_exchange_dual(
                 revision,
-                Some(&SessionSnapshot {
-                    mode: ConnectionMode::Direct,
-                    cookies: Vec::new(),
-                    authenticated_at: 1_000,
-                    last_activity: 1_001,
-                }),
+                Some(&crate::session::DualSessionSnapshot::new(
+                    Some(crate::session::RouteSessionSnapshot {
+                        cookies: Vec::new(),
+                        authenticated_at: 1_000,
+                        last_activity: 1_001,
+                    }),
+                    None,
+                )),
             )
             .expect("外部更新测试会话");
-        assert!(matches!(mutation, SessionMutation::Applied { .. }));
+        assert!(matches!(
+            mutation,
+            crate::session::DualSessionMutation::Applied { .. }
+        ));
         revision_runtime.begin_non_idempotent_operation();
 
         let revision_error = revision_runtime
@@ -392,7 +395,6 @@ fn fork_shares_immutable_handles_and_feature_state_but_isolates_cookies() {
         "子任务不能继承选课记忆"
     );
     assert!(Arc::ptr_eq(&parent.transport(), &child.transport()));
-    assert!(Arc::ptr_eq(&parent.shared.store, &child.shared.store));
     assert!(Arc::ptr_eq(&parent.feature_state(), &child.feature_state()));
     assert_eq!(child.mode(), parent.mode());
     assert_eq!(

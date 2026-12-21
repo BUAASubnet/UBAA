@@ -16,7 +16,6 @@ impl UbaaClient {
         key: Option<CacheKey>,
     ) -> Result<()> {
         let rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
-        rt.ensure_primary_client()?;
         rt.check_authentication_scope()?;
         let shared = self.shared_account_guard();
         let _permit = shared
@@ -38,7 +37,6 @@ impl UbaaClient {
     /// 客户端已关闭或本机账号归属失效时拒绝清理。磁盘删除失败时返回本机存储错误。
     pub fn clear_ibuaa_ticket(&self) -> Result<()> {
         let rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
-        rt.ensure_primary_client()?;
         rt.check_authentication_scope()?;
         let shared = self.shared_account_guard();
         let _permit = shared
@@ -53,8 +51,7 @@ impl UbaaClient {
     /// # Errors
     /// 输入无效、未登录、路线账号不一致、共享账号代次冲突、操作取消或原生认证失败时返回安全错误。
     pub async fn reauthenticate_ibuaa(&self, input: crate::domain::LoginInput) -> Result<()> {
-        let direct_rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
-        direct_rt.ensure_primary_client()?;
+        let _direct_rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
         self.guard_latest_session_ownership()?;
         self.check_school_requests()?;
         if input.username.trim().is_empty() || input.password.expose_secret().is_empty() {

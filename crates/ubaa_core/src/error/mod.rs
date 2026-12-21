@@ -84,8 +84,6 @@ pub struct UbaaError {
     #[serde(skip)]
     auth_diagnostic: Option<AuthDiagnostic>,
     #[serde(skip)]
-    private_display_message: Option<String>,
-    #[serde(skip)]
     zero_byte_connect: bool,
     #[serde(skip)]
     invalid_session: Option<(u64, uuid::Uuid)>,
@@ -93,7 +91,6 @@ pub struct UbaaError {
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum ErrorCause {
-    NetworkChanged,
     SessionReplaced,
     SessionConflict,
     SharedAccountConflict,
@@ -205,17 +202,6 @@ impl UbaaError {
     #[must_use]
     pub fn diagnostic(&self) -> &ErrorDiagnostic {
         &self.diagnostic
-    }
-
-    /// 仅提供给当前操作页面；不得放入通用错误、诊断或导出。
-    #[must_use]
-    pub fn private_display_message(&self) -> Option<&str> {
-        self.private_display_message.as_deref()
-    }
-
-    pub(crate) fn with_private_display_message(mut self, message: String) -> Self {
-        self.private_display_message = Some(message);
-        self
     }
 
     pub(crate) fn with_diagnostic(mut self, stage: &'static str, reason: &'static str) -> Self {
@@ -343,28 +329,10 @@ impl UbaaError {
     }
 
     #[track_caller]
-    pub(crate) fn network_changed() -> Self {
-        Self {
-            cause: Some(ErrorCause::NetworkChanged),
-            ..Self::new(
-                ErrorCode::NetworkError,
-                ErrorKind::Network,
-                false,
-                "网络已变化，读取已取消",
-            )
-            .with_diagnostic("network", "network_revision_changed")
-        }
-    }
-
     pub(crate) fn network_error(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::NetworkError, ErrorKind::Network, true, message)
     }
 
-    /// 本机换网取消，与学校认证失败区分。
-    #[must_use]
-    pub const fn is_network_changed(&self) -> bool {
-        matches!(self.cause, Some(ErrorCause::NetworkChanged))
-    }
     /// 构造不可重试的输入错误。
     #[track_caller]
     pub fn invalid_input(message: impl Into<String>) -> Self {
@@ -597,7 +565,6 @@ impl UbaaError {
             diagnostic: Box::new(ErrorDiagnostic::at(std::panic::Location::caller())),
             cause: None,
             auth_diagnostic: None,
-            private_display_message: None,
             zero_byte_connect: false,
             invalid_session: None,
         }

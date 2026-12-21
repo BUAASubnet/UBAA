@@ -4,7 +4,6 @@ use std::path::PathBuf;
 
 use crate::io::schema::CliFeature;
 use clap::{Parser, Subcommand};
-use ubaa_core::facade::ConnectionMode;
 
 mod bhpan;
 pub use bhpan::*;
@@ -111,74 +110,6 @@ pub enum Command {
 }
 
 impl Cli {
-    /// 当前命令是否为认证登录命令。
-    #[must_use]
-    pub const fn is_login(&self) -> bool {
-        matches!(
-            self.command,
-            Command::Auth(AuthArgs {
-                command: AuthCommand::Login(_)
-            })
-        )
-    }
-
-    /// 当前命令为认证登录命令时，返回显式登录模式（v23 起固定走纯 Auto 聚合路径）。
-    #[must_use]
-    pub const fn login_mode(&self) -> Option<ConnectionMode> {
-        None
-    }
-
-    /// 构造客户端前，当前命令是否要求已有会话。
-    #[must_use]
-    pub const fn requires_session(&self) -> bool {
-        matches!(
-            self.command,
-            Command::Auth(AuthArgs {
-                command: AuthCommand::Status
-            }) | Command::User(UserArgs {
-                command: UserCommand::Show
-            }) | Command::Schedule(_)
-                | Command::Exam(_)
-                | Command::Grades(_)
-                | Command::Classroom(_)
-                | Command::Spoc(_)
-                | Command::Judge(_)
-                | Command::Signin(_)
-                | Command::Libbook(_)
-                | Command::Bykc(_)
-                | Command::Cgyy(_)
-                | Command::Ihome(_)
-                | Command::Ygdk(_)
-                | Command::Evaluation(_)
-                | Command::Portal(_)
-                | Command::Finance(_)
-                | Command::Network(_)
-                | Command::Bhpan(_)
-        )
-    }
-
-    /// 当前命令是否为退出命令。
-    #[must_use]
-    pub const fn is_logout(&self) -> bool {
-        matches!(
-            self.command,
-            Command::Auth(AuthArgs {
-                command: AuthCommand::Logout { .. }
-            })
-        )
-    }
-
-    /// 当前命令是否为普通的聚合认证状态命令。
-    #[must_use]
-    pub const fn is_auth_status(&self) -> bool {
-        matches!(
-            self.command,
-            Command::Auth(AuthArgs {
-                command: AuthCommand::Status
-            })
-        )
-    }
-
     /// 返回与当前命令关联的稳定 JSON 功能标识。
     #[must_use]
     pub const fn feature(&self) -> CliFeature {

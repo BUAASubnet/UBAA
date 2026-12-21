@@ -8,12 +8,14 @@ fn fresh_项目响应期间凭据代次变化时不得上传或最终提交() {
     let store = FileSessionStore::new(&root).unwrap();
     save_session(
         &store,
-        &SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        },
+        &crate::session::DualSessionSnapshot::new(
+            Some(crate::session::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ),
     )
     .unwrap();
     let state = Arc::new(Mutex::new(None));
@@ -68,12 +70,14 @@ fn 记录读取在项目响应期间代次变化后重新完整读取权威() {
     let store = FileSessionStore::new(&root).unwrap();
     save_session(
         &store,
-        &SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        },
+        &crate::session::DualSessionSnapshot::new(
+            Some(crate::session::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ),
     )
     .unwrap();
     let state = Arc::new(Mutex::new(None));
@@ -203,13 +207,15 @@ fn oauth_响应期间会话修订变化时不得发送业务登录请求() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-fn authenticated_session() -> SessionSnapshot {
-    SessionSnapshot {
-        mode: ConnectionMode::Direct,
-        cookies: Vec::new(),
-        authenticated_at: 1_000,
-        last_activity: 1_001,
-    }
+fn authenticated_session() -> crate::session::DualSessionSnapshot {
+    crate::session::DualSessionSnapshot::new(
+        Some(crate::session::RouteSessionSnapshot {
+            cookies: Vec::new(),
+            authenticated_at: 1_000,
+            last_activity: 1_001,
+        }),
+        None,
+    )
 }
 
 #[derive(Default)]
@@ -277,18 +283,20 @@ async fn 业务登录响应在途时失去路线凭据归属或主会话修订�
                     drop(release);
                 } else {
                     let other = FileSessionStore::new(&root).unwrap();
-                    let expected = other.load_versioned().unwrap().revision;
-                    let replacement = SessionSnapshot {
-                        authenticated_at: session.authenticated_at + 100,
-                        last_activity: session.last_activity + 100,
-                        ..session.clone()
-                    };
-                    let mutation = other.compare_exchange(
+                    let expected = other.load_dual_versioned().unwrap().revision;
+                    let mut replacement = session.clone();
+                    let slot = replacement.sessions.direct.as_mut().unwrap();
+                    slot.authenticated_at += 100;
+                    slot.last_activity += 100;
+                    let mutation = other.compare_exchange_dual(
                         expected,
                         (change == "外部快照换号").then_some(&replacement),
                     );
                     drop(release);
-                    assert!(matches!(mutation.unwrap(), SessionMutation::Applied { .. }));
+                    assert!(matches!(
+                        mutation.unwrap(),
+                        crate::session::DualSessionMutation::Applied { .. }
+                    ));
                 }
             })
         })
@@ -337,35 +345,6 @@ async fn 同一路线内存槽的并发获取只建立一次阳光打卡业务�
     assert_eq!(transport.logins.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test]
-async fn 路线运行时重建后旧读组不能交付阳光打卡业务凭据() {
-    let root = crate::test_tmp::test_temp_dir("ygdk_business_login_route_rebuild").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
-    save_session(&store, &authenticated_session()).unwrap();
-    let transport = Arc::new(PendingBusinessLogin::default());
-    let route = ConnectionMode::Direct;
-    let mut parent = ClientRuntime::new(route, transport.clone(), store.clone()).unwrap();
-    let mut old = parent.fork_parallel_readonly();
-    let release = ReleaseBusinessLogin(&transport.release);
-    let (result, successor) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(ensure_login(&mut old), async {
-            transport.started.notified().await;
-            drop(parent);
-            let replacement = ClientRuntime::new(route, transport.clone(), store);
-            drop(release);
-            replacement.unwrap()
-        })
-    })
-    .await
-    .expect("路线重建交错必须在期限内结束");
-    assert_eq!(
-        result.unwrap_err().code,
-        crate::error::ErrorCode::AuthenticationRequired
-    );
-    assert!(old.feature_state().ygdk.credential().is_none());
-    assert!(successor.feature_state().ygdk.credential().is_none());
-}
-
 fn assert_login_guard_requests(
     requests: &Arc<Mutex<Vec<HttpRequest>>>,
     oauth_count: usize,
@@ -386,56 +365,6 @@ fn assert_login_guard_requests(
             .count(),
         login_count
     );
-}
-
-#[tokio::test]
-async fn 两个同路线读组的迟到业务凭据不能覆盖已经发布的继任凭据() {
-    use crate::session::business_cache::BusinessSessionCache;
-    let root = crate::test_tmp::test_temp_dir("ygdk_persist_login_order").unwrap();
-    let store = FileSessionStore::new(&root).unwrap();
-    save_session(&store, &authenticated_session()).unwrap();
-    let transport = Arc::new(PendingBusinessLogin::default());
-    let route = ConnectionMode::Direct;
-    let mut parent = ClientRuntime::new(route, transport.clone(), store.clone()).unwrap();
-    parent.remember_account_name(Some("fixture-ygdk-account"));
-    *parent.shared.business_sessions.write().unwrap() =
-        Some(Arc::new(BusinessSessionCache::new(&store)));
-    let mut old = parent.fork_parallel_readonly();
-    let mut new = parent.fork_parallel_readonly();
-    let release = ReleaseBusinessLogin(&transport.release);
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(
-            async {
-                assert_eq!(ensure_login(&mut old).await.unwrap().uid, 7);
-                old.persist_business_session();
-            },
-            async {
-                transport.started.notified().await;
-                let credential = ensure_login(&mut new).await.unwrap();
-                new.persist_business_session();
-                drop(release);
-                assert_eq!(credential.uid, 8);
-            }
-        );
-    })
-    .await
-    .expect("两个读组的业务登录必须在期限内结束");
-    let next = parent.fork_parallel_readonly();
-    let cached_uid = next.feature_state().ygdk.credential().unwrap().uid;
-    drop((next, new, old, parent));
-    let mut reopened = ClientRuntime::new(route, transport.clone(), store.clone()).unwrap();
-    reopened.remember_account_name(Some("fixture-ygdk-account"));
-    *reopened.shared.business_sessions.write().unwrap() =
-        Some(Arc::new(BusinessSessionCache::new(&store)));
-    let restored = reopened.fork_parallel_readonly();
-    assert_eq!(
-        (
-            cached_uid,
-            restored.feature_state().ygdk.credential().unwrap().uid
-        ),
-        (8, 8)
-    );
-    assert_eq!(transport.logins.load(Ordering::SeqCst), 2);
 }
 
 #[test]
@@ -722,7 +651,7 @@ enum OauthGuardMutation {
     Generation(Arc<Mutex<Option<Arc<crate::internal::route_state::RouteFeatureState>>>>),
     Session {
         store: FileSessionStore,
-        replacement: SessionSnapshot,
+        replacement: crate::session::DualSessionSnapshot,
     },
 }
 

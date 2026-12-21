@@ -8,7 +8,7 @@ use std::sync::{
 use std::time::Duration;
 use ubaa_core::facade::testing::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteConfig, RouteSessionSnapshot,
+    RouteSessionSnapshot,
 };
 use ubaa_core::facade::{NetworkState, UbaaClient};
 struct NeverProbe;
@@ -74,7 +74,7 @@ async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
         CampusOnlyTransport,
         CampusOnlyTransport,
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
     )
     .unwrap();
@@ -117,7 +117,7 @@ async fn 直接写入内部panic由catch_panic收敛且不透传异常正文() {
         ))
         .unwrap();
     let count = Arc::new(AtomicUsize::new(0));
-    let config = RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap();
+    let config = Some(ubaa_core::facade::ConnectionMode::Direct);
     let core = UbaaClient::with_routing(
         Transport(count.clone()),
         Transport(count.clone()),
@@ -234,7 +234,7 @@ async fn dispose在等待读取时取消旧上传() {
         transport.clone(),
         transport,
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
     )
     .unwrap();
@@ -353,7 +353,7 @@ async fn setup_write_fixture(
         writes: writes.clone(),
         gate,
     };
-    std::fs::write(root.join("config.toml"), "[route]\ndefault = \"direct\"\n").unwrap();
+    let config = Some(ubaa_core::facade::ConnectionMode::Direct);
     let core = ubaa_core::facade::testing::with_routing_in_config_directory(
         transport.clone(),
         transport,
@@ -361,6 +361,7 @@ async fn setup_write_fixture(
         NeverProbe,
     )
     .unwrap();
+    ubaa_core::facade::testing::set_route_pin(&core, config);
     let bridge = BridgeClient::from_core(core);
     let item = bridge
         .bhpan_read(BridgeBhpanQuery {
@@ -552,7 +553,7 @@ async fn inflight_bhpan_upload_does_not_block_reads_or_getters() {
         transport.clone(),
         transport,
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
     )
     .unwrap();

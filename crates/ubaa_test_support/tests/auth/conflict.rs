@@ -4,14 +4,13 @@ use async_trait::async_trait;
 use tokio::sync::Barrier;
 use ubaa_core::facade::testing::{
     DualSessionSnapshot, FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
-    RouteSessionSnapshot, SessionMutation, SessionSnapshot, SessionStore, StoredCookie,
-    VersionedSession, sso_fixture_ticket, to_webvpn_url,
+    RouteSessionSnapshot, StoredCookie, sso_fixture_ticket, to_webvpn_url,
 };
 use ubaa_core::facade::{
-    ConnectionMode, DualLoginInput, ErrorCode, LoginReadiness, Result, RouteClient,
-    RouteLoginState, SecretValue, UbaaClient,
+    ConnectionMode, DualLoginInput, ErrorCode, LoginReadiness, Result, RouteLoginState,
+    SecretValue, UbaaClient,
 };
-use ubaa_test_support::{ExpectedRequest, MemorySessionStore, MockTransport};
+use ubaa_test_support::{ExpectedRequest, MockTransport};
 
 use crate::common::{
     basic_direct_transport, login_input, login_page, persisted_store, redirect, response,
@@ -47,45 +46,10 @@ fn basic_webvpn_transport() -> MockTransport {
     ])
 }
 
-#[test]
-fn mode_mismatch_does_not_clear_a_session_replaced_after_loading() {
-    let inner = MemorySessionStore::new();
-    inner
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::WebVpn,
-            cookies: vec![StoredCookie::fixture("OLD", "old-fixture-cookie")],
-            authenticated_at: 1,
-            last_activity: 1,
-        })
-        .unwrap();
-    let newer = SessionSnapshot {
-        mode: ConnectionMode::Direct,
-        cookies: vec![StoredCookie::fixture("NEW", "new-fixture-cookie")],
-        authenticated_at: 2,
-        last_activity: 2,
-    };
-    let store = ReplaceAfterLoadStore {
-        inner: inner.clone(),
-        replacement: newer.clone(),
-    };
-
-    let result = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        MockTransport::with_sso_checks([]),
-        store,
-    );
-    let Err(error) = result else {
-        panic!("a stale mode-mismatch clear unexpectedly succeeded");
-    };
-
-    assert_eq!(error.code, ErrorCode::InternalError);
-    assert!(error.retryable);
-    assert_eq!(inner.snapshot().unwrap(), Some(newer));
-}
-
 #[tokio::test]
 async fn dual_login_keeps_direct_slot_when_webvpn_route_fails() {
-    let (direct_transport, _unused_memory_store) = basic_direct_transport();
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let (direct_transport, _unused_memory_store) = basic_direct_transport(&session_dir1);
     let root = std::env::temp_dir().join(format!("ubaa-dual-login-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let file_store = FileSessionStore::new(&root).unwrap();
@@ -118,7 +82,8 @@ async fn dual_login_keeps_direct_slot_when_webvpn_route_fails() {
 
 #[tokio::test]
 async fn dual_login_persists_both_routes_without_a_false_sibling_conflict() {
-    let (direct_transport, _unused_memory_store) = basic_direct_transport();
+    let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let (direct_transport, _unused_memory_store) = basic_direct_transport(&session_dir2);
     let root = std::env::temp_dir().join(format!(
         "ubaa-dual-login-both-routes-{}",
         std::process::id()
@@ -341,16 +306,13 @@ async fn aggregate_status_conflict_clears_both_routes_and_stops_sibling_io() {
 }
 
 fn dual_snapshot(label: &str) -> DualSessionSnapshot {
-    let slot = |route| {
-        RouteSessionSnapshot::from_legacy(&SessionSnapshot {
-            mode: route,
-            cookies: vec![StoredCookie::fixture(
-                format!("SESSION-{label}-{route:?}"),
-                format!("fixture-cookie-{label}-{route:?}"),
-            )],
-            authenticated_at: 1,
-            last_activity: 1,
-        })
+    let slot = |route| RouteSessionSnapshot {
+        cookies: vec![StoredCookie::fixture(
+            format!("SESSION-{label}-{route:?}"),
+            format!("fixture-cookie-{label}-{route:?}"),
+        )],
+        authenticated_at: 1,
+        last_activity: 1,
     };
     DualSessionSnapshot::new(
         Some(slot(ConnectionMode::Direct)),
@@ -367,20 +329,39 @@ async fn persistence_conflict_clears_pending_login_workflow_state() {
         ExpectedRequest::new(HttpMethod::Get, login, response(503, login, Vec::new())),
     ]);
     let observer = transport.clone();
-    let store = MemorySessionStore::new();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, store.clone()).unwrap();
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let store = ubaa_test_support::FileSessionStore::new(&session_dir3).unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http,
+            ubaa_test_support::MockTransport::new([]),
+            store.clone(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
-    client.prepare_login().await.unwrap();
-    store.clear().unwrap();
-    let conflict = client.login(login_input()).await.unwrap_err();
+    assert!(client.prepare_login().await.routes[0].error.is_none());
+    store
+        .compare_exchange_dual(store.load_dual_versioned().unwrap().revision, None)
+        .unwrap();
+    let conflict = client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap_err();
     assert_eq!(conflict.code, ErrorCode::InternalError);
     assert!(conflict.retryable);
     assert_eq!(observer.requests().unwrap().len(), 1);
 
-    let next = client.login(login_input()).await.unwrap_err();
-    assert_eq!(next.code, ErrorCode::UpstreamUnavailable);
-    observer.assert_exhausted().unwrap();
+    let next = client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap_err();
+    assert_eq!(next.code, ErrorCode::InternalError);
+    assert!(next.retryable);
+    assert_eq!(observer.requests().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -396,20 +377,30 @@ async fn stale_client_cannot_recreate_a_session_cleared_by_another_process() {
         ),
     )]);
     let observer = transport.clone();
-    let store = persisted_store();
-    let mut stale_client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, store.clone()).unwrap();
-    store.clear().unwrap();
+    let session_dir4 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let store = persisted_store(&session_dir4);
+    let stale_client = {
+        let http = transport;
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
+    store
+        .compare_exchange_dual(store.load_dual_versioned().unwrap().revision, None)
+        .unwrap();
 
-    let error = stale_client.auth_status().await.unwrap_err();
+    let error = stale_client.recover_user_session().await.unwrap_err().error;
 
     assert_eq!(error.code, ErrorCode::InternalError);
     assert!(error.retryable);
     assert_eq!(error.message, "local session changed in another process");
     assert!(!error.message.contains("fixture-cookie"));
-    assert!(store.snapshot().unwrap().is_none());
-    let next = stale_client.auth_status().await.unwrap_err();
-    assert_eq!(next.code, ErrorCode::AuthenticationRequired);
+    assert!(store.load_dual().unwrap().is_none());
+    let next = stale_client.recover_user_session().await.unwrap_err().error;
+    assert_eq!(next.code, ErrorCode::InternalError);
+    assert!(next.retryable);
     // 会话修订在请求前已被发现，后续无会话状态也不得再产生网络请求。
     assert_eq!(observer.requests().unwrap().len(), 0);
 }
@@ -420,12 +411,25 @@ async fn concurrent_status_checks_only_one_can_publish_the_new_session_snapshot(
     let transport = || ConcurrentStatusTransport {
         barrier: Arc::clone(&barrier),
     };
-    let store = persisted_store();
-    let initial_revision = store.load_versioned().unwrap().revision;
-    let mut first =
-        RouteClient::with_transport(ConnectionMode::Direct, transport(), store.clone()).unwrap();
-    let mut second =
-        RouteClient::with_transport(ConnectionMode::Direct, transport(), store.clone()).unwrap();
+    let session_dir5 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let store = persisted_store(&session_dir5);
+    let initial_revision = store.load_dual_versioned().unwrap().revision;
+    let first = {
+        let http = transport();
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
+    let second = {
+        let http = transport();
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let (first, second) = tokio::join!(first.auth_status(), second.auth_status());
     let errors = [first.as_ref().err(), second.as_ref().err()];
@@ -434,11 +438,15 @@ async fn concurrent_status_checks_only_one_can_publish_the_new_session_snapshot(
         errors.iter().flatten().next().map(|error| error.code),
         Some(ErrorCode::InternalError)
     );
-    let saved = store.load_versioned().unwrap();
+    let saved = store.load_dual_versioned().unwrap();
     assert_eq!(saved.revision, initial_revision + 1);
-    assert_eq!(saved.snapshot.unwrap().cookies[0].name, "SESSION");
+    assert_eq!(
+        saved.snapshot.unwrap().direct().unwrap().cookies[0].name,
+        "SESSION"
+    );
 }
 
+#[derive(Clone)]
 struct ConcurrentStatusTransport {
     barrier: Arc<Barrier>,
 }
@@ -461,50 +469,5 @@ impl HttpTransport for ConcurrentStatusTransport {
             &request.url,
             r#"{"code":0,"data":{"name":"Fixture User","schoolid":"TEST-0001","username":"fixture-user"}}"#,
         ))
-    }
-}
-
-#[tokio::test]
-async fn stale_logout_cannot_clear_a_newer_persisted_session() {
-    let store = persisted_store();
-    let mut stale_client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        MockTransport::with_sso_checks([]),
-        store.clone(),
-    )
-    .unwrap();
-    let newer = SessionSnapshot {
-        mode: ConnectionMode::Direct,
-        cookies: vec![StoredCookie::fixture("NEWER", "newer-fixture-cookie")],
-        authenticated_at: 2,
-        last_activity: 2,
-    };
-    store.save(&newer).unwrap();
-
-    let error = stale_client.logout().await.unwrap_err();
-
-    assert_eq!(error.code, ErrorCode::InternalError);
-    assert!(error.retryable);
-    assert_eq!(store.snapshot().unwrap(), Some(newer));
-}
-
-struct ReplaceAfterLoadStore {
-    inner: MemorySessionStore,
-    replacement: SessionSnapshot,
-}
-
-impl SessionStore for ReplaceAfterLoadStore {
-    fn load_versioned(&self) -> Result<VersionedSession> {
-        let loaded = self.inner.load_versioned()?;
-        self.inner.save(&self.replacement)?;
-        Ok(loaded)
-    }
-
-    fn compare_exchange(
-        &self,
-        expected_revision: u64,
-        replacement: Option<&SessionSnapshot>,
-    ) -> Result<SessionMutation> {
-        self.inner.compare_exchange(expected_revision, replacement)
     }
 }

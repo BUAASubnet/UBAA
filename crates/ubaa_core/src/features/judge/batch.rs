@@ -14,18 +14,6 @@ use super::service::{get_course_assignments_cached, get_courses_cached, get_deta
 
 const ASSIGNMENT_QUERY_CONCURRENCY: usize = 4;
 
-/// 通过当前认证路线获取 Judge 作业链接。
-pub(crate) async fn get_assignments(
-    runtime: &mut crate::runtime::ClientRuntime,
-    include_expired: bool,
-) -> crate::error::Result<Vec<JudgeAssignmentSummary>> {
-    Ok(
-        get_assignments_diagnostics_with_workflow_cleanup(runtime, include_expired, &mut || {})
-            .await?
-            .summaries,
-    )
-}
-
 pub(crate) async fn get_assignments_with_workflow_cleanup(
     runtime: &mut crate::runtime::ClientRuntime,
     include_expired: bool,

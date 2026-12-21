@@ -160,10 +160,6 @@ impl<'a> BhpanRemote<'a> {
 impl SyncRemote for BhpanRemote<'_> {
     type Version = BhpanFileVersion;
     fn check_current(&self) -> Result<(), RemoteError> {
-        self.client
-            .runtime_for(crate::domain::ConnectionMode::Direct)
-            .ensure_primary_client()
-            .map_err(core_error)?;
         if Binding::capture(self.client) != self.binding {
             return Err(RemoteError::Superseded);
         }
@@ -473,12 +469,10 @@ mod tests {
             }
         }
         let root = crate::test_tmp::test_temp_dir("ubaa_remote_stray_files").unwrap();
-        let config = crate::config::RouteConfig::default();
         let client = UbaaClient::build_with_probe(
             UnusedTransport,
             UnusedTransport,
             crate::session::FileSessionStore::new(&root).unwrap(),
-            config,
             crate::connection::CachingGatewayProbe::with_default_ttl(
                 Box::new(UnusedProbe) as Box<dyn crate::connection::GatewayProbe>
             ),

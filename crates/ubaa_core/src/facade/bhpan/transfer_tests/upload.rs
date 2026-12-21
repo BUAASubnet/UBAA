@@ -154,8 +154,7 @@ async fn 传输授权等待期间取消立即结束且不继续对象或最终�
         let transfer = BhpanTransfer::new();
         f.transport.business_gate = Some(Arc::new(tokio::sync::Notify::new()));
         // 客户端持有同一合成传输实例。
-        let mut config = RouteConfig::default();
-        config.replace_default_policy(RoutePolicy::Direct);
+        let config = Some(crate::facade::ConnectionMode::Direct);
         f.client = UbaaClient::with_routing(
             f.transport.clone(),
             f.transport.clone(),
@@ -221,8 +220,7 @@ async fn 传输授权等待期间取消立即结束且不继续对象或最终�
 async fn 对象提前成功但正文未完整消费不能登记文件() {
     let mut f = Fixture::new();
     f.transport.skip_upload_body = true;
-    let mut config = RouteConfig::default();
-    config.replace_default_policy(RoutePolicy::Direct);
+    let config = Some(crate::facade::ConnectionMode::Direct);
     f.client = UbaaClient::with_routing(
         f.transport.clone(),
         f.transport.clone(),

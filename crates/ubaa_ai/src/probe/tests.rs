@@ -56,7 +56,7 @@ async fn measures_independent_text_deltas_and_actual_local_execution() {
         tool("sample_sum", &json!({"left":17,"right":26})),
         sse(vec![json!({"content":"黑色"})], "stop"),
     ]);
-    let result = ai.probe().await.unwrap();
+    let result = ai.probe_detailed().await.unwrap();
     assert!(result.streaming == Support::Supported && result.tools == Support::Supported);
     assert_eq!(result.stream_failure, None);
     assert_eq!(result.tool_failure, None);
@@ -106,7 +106,7 @@ async fn one_visible_delta_reasoning_and_claims_are_not_evidence() {
         "stop",
     );
     let (ai, client) = model([single, claims]);
-    let result = ai.probe().await.unwrap();
+    let result = ai.probe_detailed().await.unwrap();
     assert_eq!(result.reasoning, Support::Supported);
     assert_eq!(result.streaming, Support::Unknown);
     assert_eq!(result.vision, Support::Unsupported);
@@ -125,7 +125,7 @@ async fn unsupported_or_invalid_tools_never_erase_text_success() {
         tool("sample_sum", &json!({"left":17,"right":999})),
     ] {
         let (ai, client) = model([text(), failed]);
-        let result = ai.probe().await.unwrap();
+        let result = ai.probe_detailed().await.unwrap();
         assert_eq!(result.streaming, Support::Supported);
         assert_ne!(result.tools, Support::Supported);
         assert_eq!(client.requests().len(), 3);
@@ -136,11 +136,17 @@ async fn unsupported_or_invalid_tools_never_erase_text_success() {
 async fn ordinary_text_fallback_is_confirmed_without_assuming_streaming() {
     let response=MockHttpResponse::success(json!({"id":"test","object":"chat.completion","created":1,"model":"demo","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"春暖花开"}}]}).to_string());
     let (ai, client) = model([rejected(400), response, rejected(400)]);
-    let result = ai.probe().await.unwrap();
+    let result = ai.probe_detailed().await.unwrap();
     assert_eq!(result.streaming, Support::Unsupported);
     assert_eq!(result.tools, Support::Unsupported);
-    assert_eq!(result.stream_failure, Some(AiError::Configuration));
-    assert_eq!(result.tool_failure, Some(AiError::Configuration));
+    assert_eq!(
+        result.stream_failure.map(AiError::from),
+        Some(AiError::Configuration)
+    );
+    assert_eq!(
+        result.tool_failure.map(AiError::from),
+        Some(AiError::Configuration)
+    );
     let calls = client.requests();
     assert_eq!(calls.len(), 4);
     assert_ne!(
@@ -153,7 +159,13 @@ async fn ordinary_text_fallback_is_confirmed_without_assuming_streaming() {
 async fn auth_and_quota_failures_stop_before_the_tool_request() {
     for (code, expected) in [(401, AiError::Authentication), (429, AiError::RateLimited)] {
         let (ai, client) = model([rejected(code)]);
-        assert_eq!(ai.probe().await.unwrap_err(), expected);
+        assert_eq!(
+            ai.probe_detailed()
+                .await
+                .map_err(AiError::from)
+                .unwrap_err(),
+            expected
+        );
         assert_eq!(client.requests().len(), 1);
     }
 }
@@ -167,7 +179,7 @@ async fn ordinary_tool_support_requires_one_real_typed_call() {
             &json!({"role":"assistant","content":null,"tool_calls":[{"id":"tool","type":"function","function":{"name":"sample_sum","arguments":"{\"left\":17,\"right\":26}"}}]}),
         ),
     ]);
-    let result = ai.probe().await.unwrap();
+    let result = ai.probe_detailed().await.unwrap();
     assert!(result.tools == Support::Supported && result.streaming != Support::Supported);
     assert_eq!(http.requests().len(), 4);
 }
@@ -193,7 +205,7 @@ async fn confirmed_plain_mode_is_used_for_subsequent_chat_without_replaying() {
         plain(&json!({"role":"assistant","reasoning_content":"内部内容","content":"完整回答"})),
     ]);
     let clone = ai.clone();
-    let report = ai.probe().await.unwrap();
+    let report = ai.probe_detailed().await.unwrap();
     assert!(report.streaming != Support::Supported && report.tools == Support::Supported);
     let answer =
         crate::tests::dialogue::answer(&crate::tests::dialogue::page(&clone), "本轮问题", |_| {})
@@ -248,7 +260,7 @@ async fn deepseek_flash_probes_tools_without_forcing_tool_choice() {
         http.clone(),
     )
     .unwrap();
-    assert_eq!(ai.probe().await.unwrap().tools, Support::Supported);
+    assert_eq!(ai.probe_detailed().await.unwrap().tools, Support::Supported);
     let body: Value = serde_json::from_slice(&http.requests()[1].body).unwrap();
     assert_eq!(body["model"], "deepseek-flash");
     assert_eq!(body["tools"][0]["function"]["name"], "sample_sum");

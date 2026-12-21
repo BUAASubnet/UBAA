@@ -7,7 +7,7 @@ use crate::domain::agenda::{
     AgendaContent, AgendaEditScope, AgendaItem, AgendaOccurrence, AgendaTime, SchoolAgendaKey,
     SchoolAgendaOverlay,
 };
-use chrono::{Duration, NaiveDate};
+use chrono::NaiveDate;
 use uuid::Uuid;
 
 impl AgendaStore {
@@ -234,13 +234,14 @@ impl AgendaStore {
     ///
     /// # Errors
     /// 时间无效、账号关闭或事务失败时保留原数据。
+    #[cfg(test)]
     pub fn purge_tombstones(&self, now: AgendaTime) -> CacheResult<usize> {
         if !now.valid() {
             return Err(CacheError::InvalidInput);
         }
         let cutoff = now
             .datetime
-            .checked_sub_signed(Duration::days(180))
+            .checked_sub_signed(chrono::Duration::days(180))
             .ok_or(CacheError::InvalidInput)?;
         self.access(true, true, |d| Ok(purge_before(d, cutoff)))
     }

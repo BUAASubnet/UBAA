@@ -50,16 +50,6 @@ pub struct EvaluationProgress {
     pub evaluated_courses: i32,
     pub pending_courses: i32,
 }
-impl EvaluationProgress {
-    #[must_use]
-    pub fn progress_percent(&self) -> i32 {
-        if self.total_courses > 0 {
-            self.evaluated_courses.saturating_mul(100) / self.total_courses
-        } else {
-            0
-        }
-    }
-}
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvaluationCoursesResponse {

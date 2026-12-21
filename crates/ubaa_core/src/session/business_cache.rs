@@ -149,7 +149,6 @@ pub(crate) struct BusinessSeed {
 pub(crate) struct SeedSource {
     pub(crate) state: Weak<RouteFeatureState>,
     pub(crate) lifecycle_generation: u64,
-    pub(crate) ygdk_login_revision: Option<u64>,
 }
 
 impl SeedSource {
@@ -209,7 +208,6 @@ pub(crate) struct BusinessCacheStamp {
 struct RouteSeeds {
     entries: BusinessSeeds,
     observed: Option<(Option<ClearNonce>, Option<ContentVersion>)>,
-    ygdk_login_revision: u64,
 }
 
 #[derive(Default)]
@@ -270,7 +268,6 @@ impl State {
 pub(crate) struct BusinessSessionCache {
     file: Arc<file::BusinessSessionFile>,
     state: Mutex<State>,
-    ygdk_login_revision: AtomicU64,
 }
 
 impl BusinessSessionCache {
@@ -278,17 +275,12 @@ impl BusinessSessionCache {
         Self {
             file: Arc::new(file::BusinessSessionFile::new(store.directory())),
             state: Mutex::default(),
-            ygdk_login_revision: AtomicU64::new(0),
         }
     }
 
-    #[cfg(all(test, feature = "test-contract"))]
+    #[cfg(test)]
     pub(crate) fn wait_for_pending_writes(&self) {
         self.lock().writer.drain();
-    }
-
-    pub(crate) fn next_ygdk_login_revision(&self) -> u64 {
-        self.ygdk_login_revision.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -407,7 +399,6 @@ impl BusinessSessionCache {
             saved_at,
             (true, || true, current, None),
         )
-        .map(|(seeds, _)| seeds)
     }
 
     pub(crate) fn write_after_revision_check(
@@ -415,7 +406,7 @@ impl BusinessSessionCache {
         account: &str,
         stamp: BusinessCacheStamp,
         route: ConnectionMode,
-        mut changes: Vec<(BusinessScope, Option<BusinessMaterial>)>,
+        changes: Vec<(BusinessScope, Option<BusinessMaterial>)>,
         saved_at: i64,
         persistence: (
             bool,
@@ -423,26 +414,12 @@ impl BusinessSessionCache {
             impl FnOnce() -> bool + Send + 'static,
             Option<SeedSource>,
         ),
-    ) -> Option<(BusinessSeeds, [bool; BusinessScope::ALL.len()])> {
+    ) -> Option<BusinessSeeds> {
         let mut state = self.lock();
         if !state.accepts(account, route, &stamp) {
             return None;
         }
         let (persist, revision_current, lifecycle_current, source) = persistence;
-        let ygdk_login_revision = source
-            .as_ref()
-            .and_then(|source| source.ygdk_login_revision);
-        // 同路线的多个读组可独立登录，只接受仍能更新已发布凭据的请求。
-        if ygdk_login_revision
-            .is_some_and(|revision| revision < state.route(route).ygdk_login_revision)
-        {
-            changes.retain(|(scope, _)| *scope != BusinessScope::Ygdk);
-            if changes.is_empty() {
-                return None;
-            }
-        }
-        let updated_scopes =
-            BusinessScope::ALL.map(|scope| changes.iter().any(|(key, _)| scope == *key));
         let pending_job = if persist {
             let account = account.to_owned();
             let pending = changes.clone();
@@ -477,11 +454,6 @@ impl BusinessSessionCache {
             None
         };
         let route_seeds = state.route(route);
-        if updated_scopes[BusinessScope::Ygdk as usize]
-            && let Some(revision) = ygdk_login_revision
-        {
-            route_seeds.ygdk_login_revision = revision;
-        }
         let entries = &mut route_seeds.entries;
         for (scope, material) in changes {
             let slot = &mut entries[scope as usize];
@@ -491,7 +463,7 @@ impl BusinessSessionCache {
             slot.source.clone_from(&source);
             slot.pending.clone_from(&pending_job);
         }
-        Some((entries.clone(), updated_scopes))
+        Some(entries.clone())
     }
 
     pub(crate) fn reject(
@@ -565,16 +537,6 @@ impl BusinessSessionCache {
         result
     }
 
-    #[cfg(all(test, feature = "test-contract"))]
-    pub(crate) fn inherit_revocation_failure(&self, previous: &Self) {
-        let pending = previous.lock().pending_revocation;
-        if let Some(routes) = pending {
-            let mut state = self.lock();
-            state.invalidate_all();
-            state.pending_revocation = Some(routes);
-        }
-    }
-
     pub(crate) fn discard_seeds(&self) {
         self.lock().invalidate_all();
     }
@@ -601,5 +563,4 @@ fn revoke(file: &file::BusinessSessionFile, routes: RevocationRoutes) -> Result<
     }
 }
 #[cfg(test)]
-#[path = "business_cache_p2_tests.rs"]
-mod p2_tests;
+mod tests;

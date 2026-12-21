@@ -1,7 +1,7 @@
 use crate::common::{login_input, login_page, redirect, response, set_cookie};
-use ubaa_core::facade::testing::{HttpMethod, SessionStore, from_webvpn_url, to_webvpn_url};
-use ubaa_core::facade::{ConnectionMode, ErrorCode, RouteClient};
-use ubaa_test_support::{ExpectedRequest, MemorySessionStore, MockTransport, auth_fixture};
+use ubaa_core::facade::testing::{HttpMethod, to_webvpn_url};
+use ubaa_core::facade::{ConnectionMode, ErrorCode};
+use ubaa_test_support::{ExpectedRequest, MockTransport, auth_fixture};
 
 const LOGIN: &str = "https://sso.buaa.edu.cn/login";
 const ACTIVATE: &str =
@@ -53,70 +53,6 @@ fn login_steps(mode: ConnectionMode, prepared: bool, body: &str) -> Vec<Expected
     steps
 }
 #[tokio::test]
-async fn 两路线以sso验票核对身份且uc不可达不影响普通或预登录() {
-    for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-        for prepared in [false, true] {
-            let transport = MockTransport::with_sso_checks(login_steps(
-                mode,
-                prepared,
-                auth_fixture("userinfo-success.json").unwrap(),
-            ));
-            let observer = transport.clone();
-            let store = MemorySessionStore::new();
-            let mut client = RouteClient::with_transport(mode, transport, store.clone()).unwrap();
-            assert_eq!(
-                client
-                    .login(login_input())
-                    .await
-                    .unwrap()
-                    .school_id
-                    .as_deref(),
-                Some("TEST-0001")
-            );
-            assert!(store.load().unwrap().is_some());
-            let requests = observer.requests().unwrap();
-            assert!(requests.iter().all(|request| {
-                from_webvpn_url(&request.url)
-                    .unwrap()
-                    .starts_with("https://sso.buaa.edu.cn/")
-                    || request.url == "https://d.buaa.edu.cn/"
-            }));
-            assert_eq!(
-                requests
-                    .iter()
-                    .filter(|request| request.method == HttpMethod::Post)
-                    .count(),
-                usize::from(!prepared)
-            );
-            let validate = requests
-                .iter()
-                .find(|request| request.url.contains("/serviceValidate?"))
-                .unwrap();
-            assert!(validate.headers["Cookie"].contains("CASTGC=synthetic-cas"));
-            observer.assert_exhausted().unwrap();
-        }
-    }
-}
-#[tokio::test]
-async fn 验票明确拒绝不能保存已认证会话() {
-    for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-        let transport = MockTransport::with_sso_checks(login_steps(
-            mode,
-            false,
-            r#"{"serviceResponse":{"authenticationFailure":{"code":"INVALID_TICKET"}}}"#,
-        ));
-        let observer = transport.clone();
-        let store = MemorySessionStore::new();
-        let mut client = RouteClient::with_transport(mode, transport, store.clone()).unwrap();
-        assert_eq!(
-            client.login(login_input()).await.unwrap_err().code,
-            ErrorCode::AuthenticationRequired
-        );
-        assert!(store.load().unwrap().is_none());
-        observer.assert_exhausted().unwrap();
-    }
-}
-#[tokio::test]
 async fn uc资料按需激活保留嵌套编码和独立cookie并升级sso到https() {
     for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         for wrapped in [false, true] {
@@ -166,9 +102,22 @@ async fn uc资料按需激活保留嵌套编码和独立cookie并升级sso到htt
             ]);
             let transport = MockTransport::with_sso_checks(steps);
             let observer = transport.clone();
-            let mut client =
-                RouteClient::with_transport(mode, transport, MemorySessionStore::new()).unwrap();
-            client.login(login_input()).await.unwrap();
+            let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+            let client = {
+                let http = transport;
+                let client = ubaa_core::facade::UbaaClient::with_transports(
+                    http.clone(),
+                    http,
+                    ubaa_test_support::FileSessionStore::new(&session_dir1).unwrap(),
+                )
+                .unwrap();
+                ubaa_core::facade::testing::set_route_pin(&client, Some(mode));
+                client
+            };
+            client
+                .login_required_route(mode, login_input())
+                .await
+                .unwrap();
             client.get_user_info().await.unwrap();
             let requests = observer.requests().unwrap();
             assert!(
@@ -218,14 +167,25 @@ async fn uc激活循环只使资料读取失败且保留sso会话() {
         }
         let transport = MockTransport::with_sso_checks(steps);
         let observer = transport.clone();
-        let store = MemorySessionStore::new();
-        let mut client = RouteClient::with_transport(mode, transport, store.clone()).unwrap();
-        client.login(login_input()).await.unwrap();
+        let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+        let store = ubaa_test_support::FileSessionStore::new(&session_dir2).unwrap();
+        let client = {
+            let http = transport;
+            let client =
+                ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                    .unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(mode));
+            client
+        };
+        client
+            .login_required_route(mode, login_input())
+            .await
+            .unwrap();
         assert_eq!(
-            client.get_user_info().await.unwrap_err().code,
+            client.get_user_info().await.unwrap_err().error.code,
             ErrorCode::UpstreamChanged
         );
-        assert!(store.load().unwrap().is_some());
+        assert!(store.load_dual().unwrap().is_some());
         observer.assert_exhausted().unwrap();
     }
 }

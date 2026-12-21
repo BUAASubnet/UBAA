@@ -2,7 +2,8 @@ use aes::Aes128;
 use aes::cipher::{Block, BlockCipherDecrypt, KeyInit};
 use base64::Engine as _;
 use ubaa_core::facade::testing::{HttpRequest, to_webvpn_url};
-use ubaa_core::facade::{ConnectionMode, LoginInput, RouteClient, SecretValue};
+use ubaa_core::facade::{ConnectionMode, LoginInput, SecretValue};
+use ubaa_core::facade::{UbaaClient, testing::set_route_pin};
 use ubaa_test_support::readonly_fixture;
 
 use crate::common::{
@@ -87,9 +88,10 @@ async fn spoc_list_follows_cas_and_maps_all_pages() {
         ),
     ]);
     let observed = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, session_store())
-            .expect("client");
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let store = session_store(&session_dir1);
+    let client = UbaaClient::with_transports(transport.clone(), transport, store).unwrap();
+    set_route_pin(&client, Some(ConnectionMode::Direct));
 
     let result = client
         .spoc_assignments_diagnostics()
@@ -177,12 +179,18 @@ async fn spoc_sequential_reads_reuse_one_route_owned_login() {
         ),
     ]);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("spoc-reuse-fixture"),
-    )
-    .unwrap();
+    let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir2, "spoc-reuse-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     client.spoc_assignments().await.unwrap();
     client.spoc_assignments().await.unwrap();
@@ -242,20 +250,29 @@ async fn successful_primary_login_invalidates_the_cached_spoc_credential() {
         (assignments.into(), response(200, assignments, empty_page)),
     ]);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("spoc-primary-relogin-fixture"),
-    )
-    .unwrap();
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http,
+            ubaa_test_support::MockTransport::new([]),
+            session_store_with(&session_dir3, "spoc-primary-relogin-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     client.spoc_assignments().await.unwrap();
-    client.prepare_login().await.unwrap();
+    assert!(client.prepare_login().await.routes[0].error.is_none());
     client
-        .login(LoginInput {
-            username: "fixture-user".into(),
-            password: SecretValue::new("fixture-password"),
-        })
+        .login_required_route(
+            ConnectionMode::Direct,
+            LoginInput {
+                username: "fixture-user".into(),
+                password: SecretValue::new("fixture-password"),
+            },
+        )
         .await
         .unwrap();
     client.spoc_assignments().await.unwrap();
@@ -311,12 +328,18 @@ async fn spoc_login_follows_the_bounded_direct_cas_chain() {
         ),
     ]);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("spoc-chain-fixture"),
-    )
-    .unwrap();
+    let session_dir4 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir4, "spoc-chain-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     client.spoc_assignments().await.unwrap();
 
@@ -387,12 +410,22 @@ async fn spoc_webvpn_login_resolves_gateway_relative_redirects_without_double_en
         ),
     ]);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::WebVpn,
-        transport,
-        session_store_for(ConnectionMode::WebVpn, "spoc-webvpn-chain-fixture"),
-    )
-    .unwrap();
+    let session_dir5 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(
+                &session_dir5,
+                ConnectionMode::WebVpn,
+                "spoc-webvpn-chain-fixture",
+            ),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        client
+    };
 
     client.spoc_assignments().await.unwrap();
 
@@ -461,18 +494,21 @@ async fn direct_and_webvpn_clients_do_not_share_spoc_credentials() {
     ]);
     let first_observed = first_transport.clone();
     let second_observed = second_transport.clone();
-    let mut first = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        first_transport,
-        session_store_with("spoc-first-route-fixture"),
-    )
-    .unwrap();
-    let mut second = RouteClient::with_transport(
+    let session_dir6 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let first_store = session_store_with(&session_dir6, "spoc-first-route-fixture");
+    let first =
+        UbaaClient::with_transports(first_transport.clone(), first_transport, first_store).unwrap();
+    set_route_pin(&first, Some(ConnectionMode::Direct));
+    let session_dir7 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let second_store = session_store_for(
+        &session_dir7,
         ConnectionMode::WebVpn,
-        second_transport,
-        session_store_for(ConnectionMode::WebVpn, "spoc-second-route-fixture"),
-    )
-    .unwrap();
+        "spoc-second-route-fixture",
+    );
+    let second =
+        UbaaClient::with_transports(second_transport.clone(), second_transport, second_store)
+            .unwrap();
+    set_route_pin(&second, Some(ConnectionMode::WebVpn));
 
     first.spoc_assignments().await.unwrap();
     second.spoc_assignments().await.unwrap();

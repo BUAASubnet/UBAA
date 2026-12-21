@@ -26,11 +26,7 @@ impl UbaaClient {
         let date = crate::time::shanghai_compact_date(SystemTime::now());
         let (resolution, result) = crate::facade::routing::read_with_fallback!(self, resolution, {
             let mut runtime = self.runtime_for(resolution.mode);
-            let result = crate::features::signin::get_today(&mut runtime).await;
-            if result.is_ok() && self.is_readonly_fork {
-                runtime.persist_business_session();
-            }
-            result
+            crate::features::signin::get_today(&mut runtime).await
         });
         let routed = self.finish_routed(resolution, result)?;
         let _ = self.persist_read_cache(

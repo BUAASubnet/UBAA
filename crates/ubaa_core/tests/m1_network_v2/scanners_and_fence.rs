@@ -7,17 +7,13 @@ use ubaa_core::facade::testing::{
     FileSessionStore, HttpRequest, HttpResponse, HttpTransport, with_routing_in_config_directory,
     zero_byte_connect_error,
 };
-use ubaa_core::facade::{
-    CacheInvalidation, CacheKey, CacheLimits, CacheObservation, CachePayload, CacheQuery,
-    CacheScope, CachedCgyyDayInfo, CachedCgyySlotStatus, CachedCgyySpaceAvailability,
-    ConnectionMode, NetworkState, OfflineRepository,
-};
+use ubaa_core::facade::{ConnectionMode, NetworkState};
 
-use super::helpers::{login_input, test_root};
-use super::support::{self, CACHE_ACCOUNT, SwitchableProbe, V2MockState, make_client};
+use super::support::{self, SwitchableProbe, V2MockState, make_client};
+use super::{login_input, test_root};
 
 #[tokio::test]
-async fn probe_4_judge_3xx_waits_for_all_4_before_reauth_and_read_fence_blocks_stale_tag() {
+async fn probe_4_judge_3xx_waits_for_all_4_before_reauth() {
     let root = test_root("p4_judge_and_fence");
     let state = V2MockState::default();
     let (client, _probe, _store) = make_client(&root, state.clone(), NetworkState::Campus);
@@ -38,64 +34,6 @@ async fn probe_4_judge_3xx_waits_for_all_4_before_reauth_and_read_fence_blocks_s
     assert_eq!(state.judge_batch_arrivals.load(Ordering::SeqCst), 4);
     assert!(state.judge_select_course_calls.load(Ordering::SeqCst) >= 2);
 
-    // Tag-based ReadFence + scope_watermarks test on CgyyDay (where entry didn't exist at invalidate time).
-    let mut repo = OfflineRepository::open(
-        &root,
-        CACHE_ACCOUNT,
-        CacheKey::new([4; 32]),
-        CacheLimits::default(),
-    )
-    .unwrap();
-    let cgyy_scope = CacheScope {
-        route: ConnectionMode::Direct,
-        query: CacheQuery::CgyyDay {
-            site_id: 4,
-            date: "2099-05-01".into(),
-        },
-    };
-    let stale_fence = repo.begin_fence().unwrap();
-    repo.invalidate(
-        ConnectionMode::Direct,
-        &CacheInvalidation::Cgyy {
-            site_id: Some(4),
-            date: Some("2099-05-01".into()),
-            order_id: None,
-        },
-    )
-    .unwrap();
-    let day_payload = CachePayload::CgyyDay(CachedCgyyDayInfo {
-        venue_site_id: 4,
-        reservation_date: "2099-05-01".into(),
-        available_dates: vec!["2099-05-01".into()],
-        time_slots: vec![],
-        spaces: vec![CachedCgyySpaceAvailability {
-            space_id: 1,
-            space_name: "A".into(),
-            venue_site_id: 4,
-            venue_space_group_id: None,
-            slots: vec![CachedCgyySlotStatus {
-                time_id: 1,
-                reservation_status: Some(1),
-                start_date: Some("2099-05-01 08:00:00".into()),
-                end_date: Some("2099-05-01 09:00:00".into()),
-            }],
-        }],
-        reservation_total_num: Some(1),
-    });
-    let err = repo
-        .commit_with_fence(
-            &stale_fence,
-            &cgyy_scope,
-            day_payload,
-            CacheObservation {
-                source_at: 100,
-                attempted_at: 100,
-            },
-            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
-        )
-        .unwrap_err();
-    assert_eq!(err, ubaa_core::facade::CacheError::Superseded);
-    assert!(repo.read(&cgyy_scope, 200).unwrap().is_none());
     drop(root);
 }
 

@@ -8,11 +8,7 @@ use crate::error::{Result, UbaaError};
 use super::business_cache::{BusinessSessionCache, Invalidation};
 use super::file_safety::session_error;
 use super::file_store::FileSessionStore;
-use super::ports::SessionStore;
-use super::types::{
-    DualSessionMutation, DualSessionSnapshot, RouteSessionSnapshot, SessionMutation,
-    SessionSnapshot, VersionedSession,
-};
+use super::types::{DualSessionMutation, DualSessionSnapshot, RouteSessionSnapshot};
 
 /// 一个客户端拥有的完整双路线会话快照及版本号视图。
 ///
@@ -54,7 +50,7 @@ pub(crate) struct DualRouteRevisions {
     pub(crate) webvpn: u64,
 }
 
-/// 由客户端拥有的双路线协调器支持的路线本地 `SessionStore` 适配器。
+/// 双路线协调器中指定路线的会话存储。
 #[derive(Clone)]
 pub(crate) struct CoordinatedRouteSessionStore {
     coordinator: DualSessionCoordinator,
@@ -317,9 +313,9 @@ impl CoordinatedRouteSessionStore {
     pub(crate) fn compare_exchange_with_revocation(
         &self,
         expected_revision: u64,
-        replacement: Option<&SessionSnapshot>,
+        replacement: Option<&RouteSessionSnapshot>,
         revocation: Option<Invalidation>,
-    ) -> Result<SessionMutation> {
+    ) -> Result<DualSessionMutation> {
         let mut state = self
             .coordinator
             .state
@@ -333,13 +329,13 @@ impl CoordinatedRouteSessionStore {
         let route_revision = state.route_revision(self.mode);
         if expected_revision != route_revision {
             self.coordinator.lose_ownership(state);
-            return Ok(SessionMutation::Conflict);
+            return Ok(DualSessionMutation::Conflict);
         }
         let next_route_revision = route_revision
             .checked_add(1)
             .ok_or_else(|| session_error("session revision is exhausted"))?;
         let mut candidate = state.snapshot.clone();
-        let slot = replacement.map(RouteSessionSnapshot::from_legacy);
+        let slot = replacement.cloned();
         let revocation = revocation.or_else(|| {
             slot.is_none()
                 .then_some(Invalidation::RevokeRoute(self.mode))
@@ -360,7 +356,7 @@ impl CoordinatedRouteSessionStore {
                 ConnectionMode::Direct => state.direct_revision = next_route_revision,
                 ConnectionMode::WebVpn => state.webvpn_revision = next_route_revision,
             }
-            return Ok(SessionMutation::Applied {
+            return Ok(DualSessionMutation::Applied {
                 revision: next_route_revision,
             });
         }
@@ -384,20 +380,20 @@ impl CoordinatedRouteSessionStore {
                     ConnectionMode::Direct => state.direct_revision = next_route_revision,
                     ConnectionMode::WebVpn => state.webvpn_revision = next_route_revision,
                 }
-                Ok(SessionMutation::Applied {
+                Ok(DualSessionMutation::Applied {
                     revision: next_route_revision,
                 })
             }
             DualSessionMutation::Conflict => {
                 self.coordinator.lose_ownership(state);
-                Ok(SessionMutation::Conflict)
+                Ok(DualSessionMutation::Conflict)
             }
         }
     }
 }
 
-impl SessionStore for CoordinatedRouteSessionStore {
-    fn load_versioned(&self) -> Result<VersionedSession> {
+impl CoordinatedRouteSessionStore {
+    pub(crate) fn load_versioned(&self) -> Result<(u64, Option<RouteSessionSnapshot>)> {
         let state = self
             .coordinator
             .state
@@ -414,21 +410,18 @@ impl SessionStore for CoordinatedRouteSessionStore {
             ConnectionMode::Direct => state.direct_revision,
             ConnectionMode::WebVpn => state.webvpn_revision,
         };
-        Ok(VersionedSession {
-            revision,
-            snapshot: snapshot.map(|slot| slot.into_legacy(self.mode)),
-        })
+        Ok((revision, snapshot))
     }
 
-    fn compare_exchange(
+    pub(crate) fn compare_exchange(
         &self,
         expected_revision: u64,
-        replacement: Option<&SessionSnapshot>,
-    ) -> Result<SessionMutation> {
+        replacement: Option<&RouteSessionSnapshot>,
+    ) -> Result<DualSessionMutation> {
         self.compare_exchange_with_revocation(expected_revision, replacement, None)
     }
 
-    fn revision_matches_for_cache(&self, expected_revision: u64) -> Result<bool> {
+    pub(crate) fn revision_matches_for_cache(&self, expected_revision: u64) -> Result<bool> {
         let state = self
             .coordinator
             .state
@@ -443,7 +436,7 @@ impl SessionStore for CoordinatedRouteSessionStore {
             && state.store.read_current_revision()? == state.revision)
     }
 
-    fn is_revision_current(&self, expected_revision: u64) -> Result<bool> {
+    pub(crate) fn is_revision_current(&self, expected_revision: u64) -> Result<bool> {
         self.coordinator
             .is_revision_current(self.mode, expected_revision)
     }
@@ -472,22 +465,19 @@ mod tests {
             DualSessionCoordinator::new(file_store.clone()).expect("coordinator opens");
         let direct = coordinator.route_store(ConnectionMode::Direct);
         let loaded = direct.load_versioned().unwrap();
-        let snapshot = SessionSnapshot {
-            mode: ConnectionMode::Direct,
+        let snapshot = RouteSessionSnapshot {
             cookies: vec![StoredCookie::fixture("SESSION", "fixture-cookie")],
             authenticated_at: 1,
             last_activity: 1,
         };
 
         assert!(matches!(
-            direct
-                .compare_exchange(loaded.revision, Some(&snapshot))
-                .unwrap(),
-            SessionMutation::Applied { .. }
+            direct.compare_exchange(loaded.0, Some(&snapshot)).unwrap(),
+            DualSessionMutation::Applied { .. }
         ));
         assert_eq!(
-            direct.compare_exchange(loaded.revision, None).unwrap(),
-            SessionMutation::Conflict
+            direct.compare_exchange(loaded.0, None).unwrap(),
+            DualSessionMutation::Conflict
         );
         assert!(coordinator.is_conflicted());
         let persisted = std::fs::read(file_store.path()).unwrap();
@@ -495,18 +485,12 @@ mod tests {
         let error = direct.load_versioned().unwrap_err();
         assert_eq!(error.message, "local session changed in another process");
         let error = direct
-            .compare_exchange(loaded.revision, None)
+            .compare_exchange(loaded.0, None)
             .expect_err("a terminal coordinator must reject later CAS calls");
         assert_eq!(error.message, "local session changed in another process");
         assert_eq!(std::fs::read(file_store.path()).unwrap(), persisted);
         let persisted: DualSessionSnapshot = serde_json::from_slice(&persisted).unwrap();
-        assert_eq!(
-            persisted
-                .sessions
-                .direct
-                .map(|slot| slot.into_legacy(ConnectionMode::Direct)),
-            Some(snapshot)
-        );
+        assert_eq!(persisted.sessions.direct, Some(snapshot));
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -522,40 +506,41 @@ mod tests {
             .expect("coordinator opens");
         let direct = coordinator.route_store(ConnectionMode::Direct);
         let webvpn = coordinator.route_store(ConnectionMode::WebVpn);
-        let direct_snapshot = snapshot(ConnectionMode::Direct, "DIRECT");
-        let webvpn_snapshot = snapshot(ConnectionMode::WebVpn, "WEBVPN");
+        let direct_snapshot = snapshot("DIRECT");
+        let webvpn_snapshot = snapshot("WEBVPN");
 
-        let initial_direct = direct.load_versioned().unwrap().revision;
+        let initial_direct = direct.load_versioned().unwrap().0;
         assert_eq!(
             direct
                 .compare_exchange(initial_direct, Some(&direct_snapshot))
                 .unwrap(),
-            SessionMutation::Applied {
+            DualSessionMutation::Applied {
                 revision: initial_direct + 1
             }
         );
         let stable_direct = direct.load_versioned().unwrap();
-        let initial_webvpn = webvpn.load_versioned().unwrap().revision;
+        let initial_webvpn = webvpn.load_versioned().unwrap().0;
         assert_eq!(
             webvpn
                 .compare_exchange(initial_webvpn, Some(&webvpn_snapshot))
                 .unwrap(),
-            SessionMutation::Applied {
+            DualSessionMutation::Applied {
                 revision: initial_webvpn + 1
             }
         );
 
-        assert!(direct.is_revision_current(stable_direct.revision).unwrap());
-        assert_eq!(direct.load().unwrap(), Some(direct_snapshot));
-        assert_eq!(webvpn.load().unwrap(), Some(webvpn_snapshot.clone()));
+        assert!(direct.is_revision_current(stable_direct.0).unwrap());
+        assert_eq!(direct.load_versioned().unwrap().1, Some(direct_snapshot));
+        assert_eq!(
+            webvpn.load_versioned().unwrap().1,
+            Some(webvpn_snapshot.clone())
+        );
         assert!(matches!(
-            direct
-                .compare_exchange(stable_direct.revision, None)
-                .unwrap(),
-            SessionMutation::Applied { .. }
+            direct.compare_exchange(stable_direct.0, None).unwrap(),
+            DualSessionMutation::Applied { .. }
         ));
-        assert!(direct.load().unwrap().is_none());
-        assert_eq!(webvpn.load().unwrap(), Some(webvpn_snapshot));
+        assert!(direct.load_versioned().unwrap().1.is_none());
+        assert_eq!(webvpn.load_versioned().unwrap().1, Some(webvpn_snapshot));
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -570,11 +555,10 @@ mod tests {
         let coordinator = DualSessionCoordinator::new(FileSessionStore::new(&root).unwrap())
             .expect("coordinator opens");
         let direct = coordinator.route_store(ConnectionMode::Direct);
-        let before_clear = direct.load_versioned().unwrap().revision;
+        let before_clear = direct.load_versioned().unwrap().0;
 
         let revisions = coordinator.clear_both().unwrap();
-        let snapshot = SessionSnapshot {
-            mode: ConnectionMode::Direct,
+        let snapshot = RouteSessionSnapshot {
             cookies: vec![StoredCookie::fixture("SESSION", "fixture-cookie")],
             authenticated_at: 1,
             last_activity: 1,
@@ -585,14 +569,13 @@ mod tests {
             direct
                 .compare_exchange(revisions.direct, Some(&snapshot))
                 .unwrap(),
-            SessionMutation::Applied { .. }
+            DualSessionMutation::Applied { .. }
         ));
         let _ = std::fs::remove_dir_all(root);
     }
 
-    fn snapshot(mode: ConnectionMode, name: &str) -> SessionSnapshot {
-        SessionSnapshot {
-            mode,
+    fn snapshot(name: &str) -> RouteSessionSnapshot {
+        RouteSessionSnapshot {
             cookies: vec![StoredCookie::fixture(name, "fixture-cookie")],
             authenticated_at: 1,
             last_activity: 1,
@@ -614,15 +597,14 @@ mod tests {
             .expect("coordinator opens");
         let direct = coordinator.route_store(ConnectionMode::Direct);
         let loaded = direct.load_versioned().unwrap();
-        let snapshot = SessionSnapshot {
-            mode: ConnectionMode::Direct,
+        let snapshot = RouteSessionSnapshot {
             cookies: vec![StoredCookie::fixture("SESSION", "fixture-cookie")],
             authenticated_at: 1,
             last_activity: 1,
         };
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
 
-        let result = direct.compare_exchange(loaded.revision, Some(&snapshot));
+        let result = direct.compare_exchange(loaded.0, Some(&snapshot));
 
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(result.is_err());
@@ -642,16 +624,16 @@ mod tests {
         let store = FileSessionStore::new(&root).unwrap();
         let coordinator = DualSessionCoordinator::new(store.clone()).expect("coordinator opens");
         let direct = coordinator.route_store(ConnectionMode::Direct);
-        let initial = direct.load_versioned().unwrap().revision;
+        let initial = direct.load_versioned().unwrap().0;
         assert_eq!(
             direct
-                .compare_exchange(initial, Some(&snapshot(ConnectionMode::Direct, "SESSION")))
+                .compare_exchange(initial, Some(&snapshot("SESSION")))
                 .unwrap(),
-            SessionMutation::Applied {
+            DualSessionMutation::Applied {
                 revision: initial + 1
             }
         );
-        let current_rev = direct.load_versioned().unwrap().revision;
+        let current_rev = direct.load_versioned().unwrap().0;
 
         // 破坏 session.json 内容但保持 session.lock 修订号不变，验证校验不触碰或解析全量 JSON。
         std::fs::write(store.path(), b"{invalid-json").unwrap();

@@ -1,15 +1,12 @@
 //! SPOC 作业提交入口（`&self` + `CommandExecutor`）。
 
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-
-use crate::facade::routing::read_with_fallback;
 
 use crate::cache::CacheInvalidation;
 use crate::domain::{
     ReadonlyFeature, SpocSubmitAction, SpocSubmitReceipt, bhpan::transfer::BhpanTransfer,
 };
-use crate::facade::{RoutedResult, SpocPreparedSubmission, UbaaClient};
+use crate::facade::{RoutedResult, UbaaClient};
 use crate::features::spoc::submit;
 use crate::routing::domains::RouteTarget;
 
@@ -40,52 +37,6 @@ fn submit_cache_effect(
 }
 
 impl UbaaClient {
-    /// 重新读取作业资格并将确认摘要绑定到所选文件。
-    ///
-    /// # Errors
-    /// 未认证、文件无效或作业资格检查失败时返回错误。
-    pub async fn prepare_spoc_submit_assignment(
-        &self,
-        action: &SpocSubmitAction,
-        path: &Path,
-        name: &str,
-        transfer: BhpanTransfer,
-    ) -> RoutedResult<SpocPreparedSubmission> {
-        let resolution = self
-            .resolve_write_route(ReadonlyFeature::Spoc, None)
-            .await?;
-        let mut attempted = false;
-        let (resolution, result) = read_with_fallback!(self, resolution, {
-            if std::mem::replace(&mut attempted, true) {
-                transfer.reset_for_fallback();
-            }
-            let mut rt = self.runtime_for(resolution.mode);
-            submit::prepare(&mut rt, action, path, name, transfer.clone()).await
-        });
-        self.finish_routed(resolution, result)
-    }
-
-    /// 消费预检结果提交一次，成功或结果未知时失效作业列表和目标详情。
-    ///
-    /// # Errors
-    /// 路线不匹配、预检材料失效或提交请求失败时返回错误。
-    pub async fn confirm_spoc_submit_assignment(
-        &self,
-        prepared: SpocPreparedSubmission,
-    ) -> RoutedResult<SpocSubmitReceipt> {
-        let resolution = self
-            .resolve_write_route(ReadonlyFeature::Spoc, Some(prepared.route()))
-            .await?;
-        let spec = submit_spec(prepared.assignment_id().to_owned());
-        self.execute_prepared_write(resolution, async move |rt| {
-            let result = submit::confirm(rt, prepared).await;
-            let effect = submit_cache_effect(&result, rt.has_sent_write());
-            self.apply_write_cache_effect(resolution.mode, &spec, effect);
-            result
-        })
-        .await
-    }
-
     /// 直接提交 SPOC 作业。仅在写入前允许重认证和切换路线。
     ///
     /// # Errors
@@ -109,11 +60,7 @@ impl UbaaClient {
                     transfer.reset_for_fallback();
                 }
                 let transfer = transfer.clone();
-                Box::pin(async move {
-                    let prepared = submit::prepare(rt, &action, &path, &name, transfer).await?;
-                    rt.begin_non_idempotent_operation();
-                    submit::confirm(rt, prepared).await
-                })
+                Box::pin(async move { submit::submit(rt, &action, &path, &name, transfer).await })
             },
             submit_cache_effect,
         )

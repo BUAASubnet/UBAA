@@ -157,10 +157,6 @@ impl AgendaSyncService {
         let tracker = SyncPhaseTracker::from_handle(self.phase_handle());
         tracker.set(AgendaSyncPhase::Connecting);
         let _reset = PhaseResetGuard(self.phase_handle());
-        client
-            .runtime_for(ConnectionMode::Direct)
-            .ensure_primary_client()
-            .map_err(AgendaSyncError::Remote)?;
         let binding = Binding::capture(client);
         let guard = client.shared_account_guard();
         if !self

@@ -13,40 +13,6 @@ pub struct YgdkRecordsRefresh {
     pub publication: Option<CachePublication>,
     pub selection_saved: bool,
 }
-impl OfflineCache {
-    /// 只读上次观察分类；数据页必须另按该分类的精确参数读取。
-    ///
-    /// # Errors
-    /// 退出和本地损坏保持稳定错误。
-    pub fn read_ygdk_records_selection(
-        &self,
-        route: ConnectionMode,
-    ) -> super::CacheResult<Option<super::CacheRecord>> {
-        self.read(
-            &CacheScope {
-                route,
-                query: CacheQuery::YgdkRecordsSelection,
-            },
-            chrono::Utc::now().timestamp(),
-        )
-    }
-    /// 分类、页码和大小不能被当前默认值替换。
-    ///
-    /// # Errors
-    /// 无效范围、退出或存储失败返回稳定错误。
-    pub fn read_ygdk_records(
-        &self,
-        route: ConnectionMode,
-        classify_id: i32,
-        page: i32,
-        size: i32,
-    ) -> super::CacheResult<Option<super::CacheRecord>> {
-        self.read(
-            &records_scope(route, classify_id, page, size),
-            chrono::Utc::now().timestamp(),
-        )
-    }
-}
 impl UbaaClient {
     /// 原上下文确定真实分类后，先建立该页票据再读记录；不持本地锁等待学校网络。
     ///
@@ -58,61 +24,13 @@ impl UbaaClient {
         page: i32,
         size: i32,
     ) -> Result<YgdkRecordsRefresh, OfflineReadError> {
-        self.refresh_ygdk_records_scoped(cache, page, size, None)
-            .await
-    }
-
-    /// 组合概览与记录时要求本次所需路线、实际分类均与已显示概览一致。
-    ///
-    /// # Errors
-    /// 不匹配在对应业务读取前返回 Superseded；不改路由配置或旧固定路线接口。
-    pub async fn refresh_cached_ygdk_records_for_overview(
-        &self,
-        cache: &OfflineCache,
-        route: ConnectionMode,
-        classify_id: i32,
-        page: i32,
-        size: i32,
-    ) -> Result<YgdkRecordsRefresh, OfflineReadError> {
-        if classify_id <= 0 {
-            return Err(OfflineReadError::Cache(CacheError::InvalidInput));
-        }
-        self.refresh_ygdk_records_scoped(cache, page, size, Some((route, classify_id)))
-            .await
-    }
-
-    async fn ygdk_records_session(
-        &self,
-        expected: Option<ConnectionMode>,
-    ) -> Result<super::Routed<super::AuthStatus>, OfflineReadError> {
-        let resolution = self
-            .resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Ygdk))
-            .await
-            .map_err(OfflineReadError::Read)?;
-        if expected.is_some_and(|route| route != resolution.mode) {
-            return Err(OfflineReadError::Cache(CacheError::Superseded));
-        }
-        self.recover_resolved_session(resolution)
-            .await
-            .map_err(OfflineReadError::Read)
-    }
-
-    async fn refresh_ygdk_records_scoped(
-        &self,
-        cache: &OfflineCache,
-        page: i32,
-        size: i32,
-        expected: Option<(ConnectionMode, i32)>,
-    ) -> Result<YgdkRecordsRefresh, OfflineReadError> {
         cache
             .check_read_generation()
             .map_err(OfflineReadError::Cache)?;
         if page <= 0 || size <= 0 {
             return Err(OfflineReadError::Cache(CacheError::InvalidInput));
         }
-        let authenticated = self
-            .ygdk_records_session(expected.map(|value| value.0))
-            .await?;
+        let authenticated = self.ygdk_records_session().await?;
         let resolution = authenticated.resolution;
         verify_identity(cache, &authenticated)?;
         let (mut selection_ticket, mut save_error) = super::begin_refresh_async(
@@ -123,9 +41,7 @@ impl UbaaClient {
             },
         )
         .await?;
-        let (resolution, context) = self
-            .ygdk_records_context(resolution, expected.is_some())
-            .await;
+        let (resolution, context) = self.ygdk_records_context(resolution).await;
         if let Some(ticket) = &mut selection_ticket {
             ticket.set_source_route(resolution.mode);
         }
@@ -144,15 +60,13 @@ impl UbaaClient {
             classify_id: context.overview.classify_id,
             classify_name: context.overview.classify_name.clone(),
         };
-        if expected.is_some_and(|(_, classify_id)| classify_id != selection.classify_id) {
-            return Err(OfflineReadError::Cache(CacheError::Superseded));
-        }
+
         let mut scope = records_scope(resolution.mode, selection.classify_id, page, size);
         scope.validate().map_err(OfflineReadError::Cache)?;
         let (mut ticket, page_error) = super::begin_refresh_async(cache, scope.clone()).await?;
         save_error = page_error.or(save_error);
         let (resolution, result) = self
-            .ygdk_records_page(resolution, &context, page, size, expected.is_some())
+            .ygdk_records_page(resolution, &context, page, size)
             .await;
         scope.route = resolution.mode;
         for ticket in [&mut selection_ticket, &mut ticket].into_iter().flatten() {
@@ -190,8 +104,18 @@ impl UbaaClient {
             selection_saved,
         })
     }
+    async fn ygdk_records_session(
+        &self,
+    ) -> Result<super::Routed<super::AuthStatus>, OfflineReadError> {
+        let resolution = self
+            .resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Ygdk))
+            .await
+            .map_err(OfflineReadError::Read)?;
+        self.recover_resolved_session(resolution)
+            .await
+            .map_err(OfflineReadError::Read)
+    }
 }
-
 fn verify_identity(
     cache: &OfflineCache,
     authenticated: &super::Routed<super::AuthStatus>,

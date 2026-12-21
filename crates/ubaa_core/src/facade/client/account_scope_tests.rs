@@ -23,7 +23,7 @@ fn offline_client(directory: &std::path::Path) -> UbaaClient {
         OfflineTransport,
         OfflineTransport,
         FileSessionStore::new(directory).unwrap(),
-        crate::config::RouteConfig::default(),
+        None,
         crate::connection::SystemGatewayProbe,
     )
     .unwrap();
@@ -35,14 +35,12 @@ fn offline_client(directory: &std::path::Path) -> UbaaClient {
 async fn preference_is_shared_and_follows_the_account_lifecycle() {
     let directory = crate::test_tmp::test_temp_dir("campus_preference_lifecycle").unwrap();
     let client = offline_client(&directory);
-    let reader = client.fork_parallel_readonly().unwrap();
     let child = client
         .runtime_for(crate::domain::ConnectionMode::Direct)
         .fork_with_cookie_filter(|_| true);
 
     let scope = client.set_campus_preference(CampusPreference::Hangzhou);
     assert_eq!(scope.effective_campus(), CampusArea::Hangzhou);
-    assert_eq!(reader.account_scope(), scope);
     assert_eq!(child.effective_campus(), CampusArea::Hangzhou);
     assert_eq!(
         client
@@ -50,26 +48,28 @@ async fn preference_is_shared_and_follows_the_account_lifecycle() {
             .effective_campus(),
         CampusArea::Hangzhou
     );
-    reader
+    client
         .state_for(crate::domain::ConnectionMode::Direct)
         .feature_state
         .seed_detected_campus(Some(CampusArea::Hangzhou));
-    reader
+    client
         .state_for(crate::domain::ConnectionMode::Direct)
         .feature_state
         .seed_academic_identity(Some(StudentKind::Graduate));
 
     crate::facade::testing::set_route_pin(&client, Some(crate::domain::ConnectionMode::WebVpn));
-    let reopened = client.fork_parallel_readonly().unwrap();
-    assert_eq!(reopened.account_scope(), scope);
+    assert_eq!(
+        client.account_scope().campus_preference,
+        CampusPreference::Hangzhou
+    );
 
     client.logout().await.unwrap();
     assert_eq!(
-        reopened.account_scope().campus_preference,
+        client.account_scope().campus_preference,
         CampusPreference::Auto
     );
     assert_eq!(
-        reader.account_scope(),
+        client.account_scope(),
         crate::domain::AccountScope::default()
     );
 }
@@ -134,38 +134,4 @@ fn account_scope_prefers_current_route_evidence_to_the_school_id() {
         client.account_scope().campus_preference,
         CampusPreference::Auto
     );
-}
-
-#[test]
-fn 公开只读副本复用独立业务材料并独立清除() {
-    use crate::domain::ConnectionMode::Direct;
-    let directory = crate::test_tmp::test_temp_dir("readonly_state_isolation").unwrap();
-    let parent = offline_client(&directory);
-    let mut primary = parent.runtime_for(Direct);
-    primary.refresh_authentication(&mut || {}).unwrap();
-    primary.remember_account_name(Some("fixture-account"));
-    let features = primary.feature_state();
-    features.hz_cgyy.set("fixture-parent".into());
-    let fork = parent.fork_parallel_readonly().unwrap();
-    fork.runtime_for(Direct)
-        .feature_state()
-        .hz_cgyy
-        .set("fixture-child".into());
-    assert_eq!(
-        fork.runtime_for(Direct)
-            .feature_state()
-            .hz_cgyy
-            .token()
-            .as_deref(),
-        Some("fixture-child")
-    );
-    assert_eq!(features.hz_cgyy.token().as_deref(), Some("fixture-parent"));
-    fork.clear_business_session_cache();
-    assert_eq!(
-        fork.runtime_for(Direct).feature_state().hz_cgyy.token(),
-        None
-    );
-    assert_eq!(features.hz_cgyy.token().as_deref(), Some("fixture-parent"));
-    primary.renew_authentication_generation();
-    assert!(!fork.synchronize_parallel_readonly(&parent).unwrap());
 }

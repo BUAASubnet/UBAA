@@ -5,17 +5,14 @@ mod cookies;
 mod coordinator;
 pub(crate) mod file_safety;
 mod file_store;
-mod ports;
 mod storage;
 mod types;
 
 pub use cookies::{CookieJar, StoredCookie};
 pub(crate) use coordinator::{CoordinatedRouteSessionStore, DualSessionCoordinator};
 pub use file_store::FileSessionStore;
-pub use ports::SessionStore;
+#[cfg(any(test, feature = "test-contract"))]
+pub use types::DualSessionSnapshot;
+pub use types::{DualSessionMutation, RouteSessionSnapshot};
 #[cfg(feature = "test-contract")]
-pub use types::{
-    DualSessionMutation, DualSessionSnapshot, RouteSessionSnapshot, RouteSessions,
-    VersionedDualSession,
-};
-pub use types::{SessionMutation, SessionSnapshot, VersionedSession};
+pub use types::{RouteSessions, VersionedDualSession};

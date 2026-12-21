@@ -37,7 +37,7 @@ fn 借阅列表仅将_webvpn_跳回图书馆原站识别为路线不支持() {
 #[tokio::test]
 async fn 借阅核对固定直连且拒绝通过其他路线读取() {
     use crate::facade::testing::{
-        DualSessionSnapshot, FileSessionStore, GatewayProbe, RouteConfig, RouteSessionSnapshot,
+        DualSessionSnapshot, FileSessionStore, GatewayProbe, RouteSessionSnapshot,
     };
     use crate::facade::{
         ErrorCode, LibraryLoanRenewRequest, LibraryRenewStatus, NetworkState, UbaaClient,
@@ -85,7 +85,7 @@ async fn 借阅核对固定直连且拒绝通过其他路线读取() {
         Transport(vpn.clone()),
         store.clone(),
         // 默认路线与提交时不同，回查仍只能用调用方指定的直连。
-        RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap(),
+        Some(crate::facade::ConnectionMode::WebVpn),
         NoProbe,
     )
     .unwrap();

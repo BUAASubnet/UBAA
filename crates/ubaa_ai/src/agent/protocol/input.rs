@@ -80,18 +80,3 @@ impl TryFrom<String> for RefId {
         Ok(Self(value))
     }
 }
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Pagination {
-    #[serde(default = "first_page")]
-    pub page: NonZeroU32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub limit: Option<NonZeroU32>,
-    #[serde(default)]
-    pub offset: u32,
-}
-
-fn first_page() -> NonZeroU32 {
-    NonZeroU32::MIN
-}

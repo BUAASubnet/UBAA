@@ -179,7 +179,9 @@ fn 阳光迟到父票据与写后失效不能重建旧周期或撤销新读取()
         ygdk::publish(&cache, &parent, &value(Some(10), 1, 3), at, at + 2, true),
         Err(CacheError::Superseded)
     ));
-    cache.repository(|repo| repo.validate_read(&newer)).unwrap();
+    cache
+        .repository(|repo| repo.record_failure(&newer, 200))
+        .unwrap();
     let other = save(
         &cache,
         ConnectionMode::WebVpn,
@@ -195,7 +197,7 @@ fn 阳光迟到父票据与写后失效不能重建旧周期或撤销新读取()
     assert!(ygdk::read(&cache, route, at).unwrap().is_none());
     assert!(cache.read(&other, at).unwrap().is_none());
     assert!(matches!(
-        cache.repository(|repo| repo.validate_read(&newer)),
+        cache.repository(|repo| repo.record_failure(&newer, 200)),
         Err(CacheError::Superseded)
     ));
     drop(cache);

@@ -2,12 +2,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot, SessionStore,
-};
-use ubaa_core::facade::{
-    BykcSignRequest, ConnectionMode, ErrorCode, ErrorKind, Result, RouteClient, UbaaError,
-};
+use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
+use ubaa_core::facade::{BykcSignRequest, ConnectionMode, ErrorCode, ErrorKind, Result, UbaaError};
 
 #[path = "bykc/full_detail.rs"]
 mod full_detail;
@@ -20,23 +16,26 @@ fn 博雅选课写链发送加密正文和双令牌头() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        BykcWriteTransport {
+    let client = {
+        let http = BykcWriteTransport {
             requests: Arc::clone(&requests),
             detail_calls: Arc::new(AtomicUsize::new(0)),
-        },
-        store,
-    )
-    .unwrap();
+        };
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -118,17 +117,18 @@ fn 博雅签到写入前重读当前学期资格并形成坐标() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        BykcSignPreflightTransport {
+    let client = {
+        let http = BykcSignPreflightTransport {
             requests: Arc::clone(&requests),
             include_pass: true,
             include_inline_config: false,
@@ -137,10 +137,12 @@ fn 博雅签到写入前重读当前学期资格并形成坐标() {
             all_config_response_body: None,
             string_status_fields: false,
             chosen_response_body: None,
-        },
-        store,
-    )
-    .unwrap();
+        };
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -182,17 +184,18 @@ fn 博雅未考核课程允许在时间窗口内签到() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        BykcSignPreflightTransport {
+    let client = {
+        let http = BykcSignPreflightTransport {
             requests: Arc::clone(&requests),
             include_pass: false,
             include_inline_config: true,
@@ -201,10 +204,12 @@ fn 博雅未考核课程允许在时间窗口内签到() {
             all_config_response_body: None,
             string_status_fields: false,
             chosen_response_body: None,
-        },
-        store,
-    )
-    .unwrap();
+        };
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -244,17 +249,18 @@ fn 博雅签到预检期间会话变化时不发送写请求() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        BykcSignPreflightTransport {
+    let client = {
+        let http = BykcSignPreflightTransport {
             requests: Arc::clone(&requests),
             include_pass: true,
             include_inline_config: true,
@@ -263,10 +269,12 @@ fn 博雅签到预检期间会话变化时不发送写请求() {
             all_config_response_body: None,
             string_status_fields: false,
             chosen_response_body: None,
-        },
-        store,
-    )
-    .unwrap();
+        };
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -281,7 +289,7 @@ fn 博雅签到预检期间会话变化时不发送写请求() {
         }))
         .expect_err("会话归属变化后不得发送博雅签到");
 
-    assert_eq!(error.code, ErrorCode::InternalError);
+    assert_eq!(error.error.code, ErrorCode::InternalError);
     let paths = requests
         .lock()
         .unwrap()
@@ -312,17 +320,18 @@ fn 博雅签到_status_成功且_data_缺失或为_null_时保持确定成功() 
         let _ = std::fs::remove_dir_all(&root);
         let store = FileSessionStore::new(&root).unwrap();
         store
-            .save(&SessionSnapshot {
-                mode: ConnectionMode::Direct,
-                cookies: Vec::new(),
-                authenticated_at: 1_000,
-                last_activity: 1_001,
-            })
+            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+                Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                    cookies: Vec::new(),
+                    authenticated_at: 1_000,
+                    last_activity: 1_001,
+                }),
+                None,
+            ))
             .unwrap();
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let mut client = RouteClient::with_transport(
-            ConnectionMode::Direct,
-            BykcSignPreflightTransport {
+        let client = {
+            let http = BykcSignPreflightTransport {
                 requests: Arc::clone(&requests),
                 include_pass: true,
                 include_inline_config: true,
@@ -331,10 +340,12 @@ fn 博雅签到_status_成功且_data_缺失或为_null_时保持确定成功() 
                 all_config_response_body: None,
                 string_status_fields: false,
                 chosen_response_body: None,
-            },
-            store,
-        )
-        .unwrap();
+            };
+            let client =
+                ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+            client
+        };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -471,17 +482,18 @@ fn 博雅签到写前核对拒绝宽松信封与畸形资格且不发送写请�
         let _ = std::fs::remove_dir_all(&root);
         let store = FileSessionStore::new(&root).unwrap();
         store
-            .save(&SessionSnapshot {
-                mode: ConnectionMode::Direct,
-                cookies: Vec::new(),
-                authenticated_at: 1_000,
-                last_activity: 1_001,
-            })
+            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+                Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                    cookies: Vec::new(),
+                    authenticated_at: 1_000,
+                    last_activity: 1_001,
+                }),
+                None,
+            ))
             .unwrap();
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let mut client = RouteClient::with_transport(
-            ConnectionMode::Direct,
-            BykcSignPreflightTransport {
+        let client = {
+            let http = BykcSignPreflightTransport {
                 requests: Arc::clone(&requests),
                 include_pass: true,
                 include_inline_config: true,
@@ -492,10 +504,12 @@ fn 博雅签到写前核对拒绝宽松信封与畸形资格且不发送写请�
                     .map(|response| response.to_string().into_bytes()),
                 string_status_fields: test_case.string_status_fields,
                 chosen_response_body: test_case.chosen_response_body,
-            },
-            store,
-        )
-        .unwrap();
+            };
+            let client =
+                ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+            client
+        };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -511,13 +525,13 @@ fn 博雅签到写前核对拒绝宽松信封与畸形资格且不发送写请�
             .expect_err("宽松配置信封不得成为签到资格证据");
 
         let expected = if case == "nonzero-status" {
-            assert_eq!(error.diagnostic().upstream_code, Some(1));
+            assert_eq!(error.error.diagnostic().upstream_code, Some(1));
             ErrorCode::BusinessRejected
         } else {
             ErrorCode::UpstreamChanged
         };
-        assert_eq!(error.code, expected, "{case}");
-        assert!(!error.retryable, "{case}");
+        assert_eq!(error.error.code, expected, "{case}");
+        assert!(!error.error.retryable, "{case}");
         let paths = requests
             .lock()
             .unwrap()
@@ -656,12 +670,14 @@ impl HttpTransport for BykcSignPreflightTransport {
                     );
                 }
                 if let Some(store) = &self.mutate_store_after_chosen {
-                    store.save(&SessionSnapshot {
-                        mode: ConnectionMode::Direct,
-                        cookies: Vec::new(),
-                        authenticated_at: 2_000,
-                        last_activity: 2_001,
-                    })?;
+                    store.save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+                        Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                            cookies: Vec::new(),
+                            authenticated_at: 2_000,
+                            last_activity: 2_001,
+                        }),
+                        None,
+                    ))?;
                 }
                 serde_json::json!({
                     "status": "0",

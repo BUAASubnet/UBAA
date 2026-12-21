@@ -2,7 +2,7 @@ use super::*;
 use std::collections::BTreeMap;
 use std::time::Duration;
 use ubaa_core::facade::testing::{
-    GatewayProbe, HttpMethod, RouteConfig, from_webvpn_url, with_routing_in_config_directory,
+    GatewayProbe, HttpMethod, from_webvpn_url, with_routing_in_config_directory,
 };
 use ubaa_core::facade::{
     CaptchaAnswer, DualLoginInput, LoginReadiness, NetworkState, RoutePolicy, SecretValue,
@@ -155,9 +155,15 @@ impl Fixture {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        let mut config = RouteConfig::default();
-        config.default = policy;
-        config.save(&root).unwrap();
+        let config = match policy {
+            ubaa_core::facade::RoutePolicy::Direct => {
+                Some(ubaa_core::facade::ConnectionMode::Direct)
+            }
+            ubaa_core::facade::RoutePolicy::WebVpn => {
+                Some(ubaa_core::facade::ConnectionMode::WebVpn)
+            }
+            ubaa_core::facade::RoutePolicy::Auto => None,
+        };
         let requests = Arc::new(Mutex::new(Vec::new()));
         let direct = ScenarioTransport::new("direct", requests.clone());
         let webvpn = ScenarioTransport::new("webvpn", requests.clone());
@@ -168,6 +174,7 @@ impl Fixture {
             SyntheticProbe(network),
         )
         .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, config);
         Self {
             client,
             direct,
@@ -524,11 +531,6 @@ fn captcha_failure_never_claims_invalid_credentials_or_leaks_material() {
             "synthetic-password",
         ] {
             assert!(!formatted.contains(value));
-            assert!(
-                !std::fs::read_to_string(fixture.root.join("config.toml"))
-                    .unwrap()
-                    .contains(value)
-            );
             if let Ok(session) = std::fs::read_to_string(fixture.root.join("session.json")) {
                 assert!(!session.contains(value));
             }

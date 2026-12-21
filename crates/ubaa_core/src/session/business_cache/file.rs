@@ -164,16 +164,6 @@ pub(super) struct BusinessSessionFile {
     path: PathBuf,
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_FILE_READ_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-pub(super) fn file_read_parse_calls() -> usize {
-    TEST_FILE_READ_PARSES.with(std::cell::Cell::get)
-}
-
 impl BusinessSessionFile {
     pub(super) fn new(directory: &Path) -> Self {
         Self {
@@ -241,8 +231,6 @@ impl BusinessSessionFile {
         if contents.len() as u64 > MAX_BYTES {
             return Ok(None);
         }
-        #[cfg(test)]
-        TEST_FILE_READ_PARSES.with(|count| count.set(count.get() + 1));
         Ok(serde_json::from_slice::<Document>(&contents)
             .ok()
             .filter(|document| document.schema == SCHEMA))

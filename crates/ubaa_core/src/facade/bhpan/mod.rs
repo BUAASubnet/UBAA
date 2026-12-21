@@ -108,8 +108,6 @@ impl UbaaClient {
         }
     }
     pub(in crate::facade) fn bhpan_scope(&self) -> Result<()> {
-        self.runtime_for(ConnectionMode::Direct)
-            .ensure_primary_client()?;
         let resolution = self
             .resolve_operation_sync(crate::facade::types::Operation::Bhpan)
             .map_err(|failure| failure.error)?;

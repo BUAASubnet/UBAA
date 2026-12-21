@@ -277,20 +277,6 @@ impl OfflineRepository {
         })
     }
 
-    /// 显式推进一次持久化 `mutation_seq`（用于无本地条目失效域的云盘/云打印写后跨进程通知）。
-    ///
-    /// # Errors
-    /// 账号失活或事务提交失败时返回错误。
-    pub fn bump_mutation_seq(&mut self) -> CacheResult<u64> {
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(CacheError::from)?;
-        let seq = bump_mutation_control(&tx, &self.crypto, &self.account, self.generation)?;
-        tx.commit().map_err(CacheError::from)?;
-        Ok(seq)
-    }
-
     /// 主动退出先调用此持久栅栏，再执行网络注销。
     ///
     /// # Errors

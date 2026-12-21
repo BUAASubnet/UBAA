@@ -4,16 +4,17 @@ use super::*;
 fn reused_payload_keeps_its_original_source_time_and_new_attempt_time() {
     let root = root();
     let mut repository = open(&root);
-    let ticket = repository.begin_read(scope()).unwrap();
+    let fence = repository.begin_fence().unwrap();
     let _ = repository
-        .publish_observed(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &scope(),
             payload("合成复用"),
             CacheObservation {
                 source_at: 100,
                 attempted_at: 200,
             },
-            CacheCompleteness::Complete,
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     let record = repository.read(&scope(), 200).unwrap().unwrap();

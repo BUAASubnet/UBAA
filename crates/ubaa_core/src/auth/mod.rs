@@ -109,11 +109,7 @@ pub(crate) struct AuthWorkflow {
 type CaptchaRecognizer = dyn Fn(&crate::domain::CaptchaFrame) -> Option<String> + Send + Sync;
 
 impl AuthWorkflow {
-    #[cfg(all(test, feature = "test-contract"))]
-    pub(crate) fn has_pending_login(&self) -> bool {
-        self.state.page().is_some() || self.state.execution().is_some()
-    }
-
+    #[cfg(any(test, feature = "test-contract"))]
     pub(crate) fn has_captcha_recognizer(&self) -> bool {
         #[cfg(feature = "test-contract")]
         {
@@ -127,7 +123,6 @@ impl AuthWorkflow {
     }
 
     pub(crate) async fn prepare_login(&mut self, runtime: &mut ClientRuntime) -> Result<()> {
-        runtime.ensure_primary_client()?;
         self.state.clear();
         let response = runtime
             .request(HttpRequest::get(runtime.url(SSO_LOGIN_URL)?))
@@ -208,7 +203,6 @@ impl AuthWorkflow {
         runtime: &mut ClientRuntime,
         input: LoginInput,
     ) -> Result<PlainLoginOutcome> {
-        runtime.ensure_primary_client()?;
         if input.username.trim().is_empty() || input.password.expose_secret().is_empty() {
             return Err(UbaaError::new(
                 ErrorCode::InvalidInput,
@@ -277,12 +271,6 @@ impl AuthWorkflow {
         runtime.confirm_route_identity(&profile);
         self.state.clear();
         profile
-    }
-
-    pub(crate) async fn logout(&mut self, runtime: &mut ClientRuntime) -> Result<()> {
-        runtime.ensure_primary_client()?;
-        self.remote_logout(runtime).await;
-        runtime.clear_with(|| self.state.clear())
     }
 
     pub(crate) async fn remote_logout(&mut self, runtime: &mut ClientRuntime) {

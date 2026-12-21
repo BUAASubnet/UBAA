@@ -216,56 +216,6 @@ impl OfflineRepository {
         Ok(())
     }
 
-    /// 在短只读事务中核对在途读取资格，不写 `requests` 表。
-    ///
-    /// # Errors
-    /// 账号关闭、作用域已被写失效或存储故障时返回稳定错误。
-    pub fn validate_read(&mut self, ticket: &CacheReadTicket) -> CacheResult<()> {
-        let key = self.crypto.index(&(&self.account, &ticket.scope.query))?;
-        self.ensure_local_ticket(&key, ticket, None)?;
-        let tx = self.db.transaction().map_err(CacheError::from)?;
-        validate_ticket(
-            &tx,
-            &self.crypto,
-            &self.account,
-            ticket,
-            &key,
-            self.generation,
-        )?;
-        tx.commit().map_err(CacheError::from)
-    }
-
-    /// 原子续租仍有效的长扫描；推进票据修订并检查水位未超越。
-    ///
-    /// # Errors
-    /// 原票据失效、账号关闭或事务失败时保持原票据不变。
-    pub fn renew_read(&mut self, ticket: &mut CacheReadTicket) -> CacheResult<()> {
-        let key = self.crypto.index(&(&self.account, &ticket.scope.query))?;
-        self.ensure_local_ticket(&key, ticket, None)?;
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(CacheError::from)?;
-        validate_ticket(
-            &tx,
-            &self.crypto,
-            &self.account,
-            ticket,
-            &key,
-            self.generation,
-        )?;
-        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
-        control.revision = control
-            .revision
-            .checked_add(1)
-            .ok_or(CacheError::Capacity)?;
-        save_control(&tx, &self.crypto, &self.account, &control)?;
-        tx.commit().map_err(CacheError::from)?;
-        ticket.revision = control.revision;
-        self.shared_reads.register(key, ticket);
-        Ok(())
-    }
-
     /// 分配一次读取凭据（递增 `control.revision` 并记录进程内读者顺序，不写入 `requests` 表）。
     ///
     /// # Errors
@@ -523,20 +473,6 @@ impl OfflineRepository {
         )
     }
 
-    /// 复用内容保留原取得/校验时间，本次尝试单独计时。
-    ///
-    /// # Errors
-    /// 与普通发布相同；原票据失效时不能发布。
-    pub fn publish_observed(
-        &mut self,
-        ticket: &CacheReadTicket,
-        payload: CachePayload,
-        observation: CacheObservation,
-        completeness: CacheCompleteness,
-    ) -> CacheResult<CachePublication> {
-        self.publish_inner(ticket, None, payload, observation, completeness)
-    }
-
     fn publish_inner(
         &mut self,
         ticket: &CacheReadTicket,
@@ -722,7 +658,7 @@ impl From<rusqlite::Error> for CacheError {
 mod management_tests;
 
 mod management;
-pub use management::{CacheClearReport, CacheUsage};
+pub use management::CacheUsage;
 
 mod migration;
 
@@ -750,11 +686,6 @@ mod shared_read;
 pub(crate) use shared_read::SharedReadRecovery;
 
 mod retention;
-
-mod semester;
-
-#[cfg(test)]
-mod rebuild_tests;
 
 fn load_control(db: &Connection, crypto: &Crypto, account: &str) -> CacheResult<Control> {
     let body: Vec<u8> = db
@@ -789,11 +720,9 @@ fn require_active(control: &Control) -> CacheResult<()> {
     }
 }
 
-mod rebuild;
-pub use rebuild::CacheRecovery;
-
 mod invalidation;
+
+pub use invalidation::{CacheInvalidation, CacheInvalidationReport};
 
 #[cfg(test)]
 pub(super) use invalidation::invalidate_entry_decrypt_calls;
-pub use invalidation::{CacheInvalidation, CacheInvalidationReport};

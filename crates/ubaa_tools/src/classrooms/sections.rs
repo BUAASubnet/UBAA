@@ -50,14 +50,6 @@ fn available(raw: &str, start_minute: u16, end_minute: u16, partial: &mut bool) 
         .collect()
 }
 
-#[must_use]
-pub fn free_sections(raw: &str, start: u16, end: u16) -> Vec<Section> {
-    available(raw, start, end, &mut false)
-        .into_iter()
-        .map(Slot::section)
-        .collect()
-}
-
 /// 将同一时段（上午 1–5 节、下午 6–10 节、晚上 11–14 节）内的连续空闲节次合并为连续区间，便于按自习时长筛选。
 #[must_use]
 pub fn free_runs(raw: &str, start: u16, end: u16) -> Vec<Section> {

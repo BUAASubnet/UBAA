@@ -147,7 +147,6 @@ impl IbuaaCoordinator {
         runtime: &ClientRuntime,
         authorization_url: &Url,
     ) -> Result<Url> {
-        runtime.ensure_primary_client()?;
         check_scope(runtime)?;
         let authentication_required = || {
             UbaaError::authentication_required("扫码签到需要 i 北航原生会话，请重新登录后重试")
@@ -430,7 +429,7 @@ impl IbuaaCoordinator {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .is_some_and(crate::facade::SharedAccountGuard::retains_session);
-        if runtime.ensure_primary_client().is_err() || !retains_session {
+        if !retains_session {
             return Ok(None);
         }
         let account = self
@@ -529,7 +528,6 @@ async fn login_via_ibuaa(
     {
         return Ok(None);
     }
-    runtime.ensure_primary_client()?;
     check_scope(runtime)?;
     let session = if let Some(shared) = shared {
         shared
@@ -585,5 +583,4 @@ fn is_terminal(error: &UbaaError) -> bool {
     ) || error.is_session_conflict()
         || error.is_shared_account_conflict()
         || error.is_client_closed()
-        || error.is_network_changed()
 }

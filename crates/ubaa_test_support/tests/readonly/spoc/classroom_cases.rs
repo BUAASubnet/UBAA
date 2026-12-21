@@ -192,14 +192,9 @@ async fn 自动路线重新认证且登出后不复用旧会话() {
     drop(initial);
     let store = FileSessionStore::new(&root).unwrap();
     let seeded = store.load_dual().unwrap().unwrap();
-    let client = UbaaClient::with_routing(
-        script.clone(),
-        script.clone(),
-        store.clone(),
-        RouteConfig::default(),
-        NoProbe,
-    )
-    .unwrap();
+    let client =
+        UbaaClient::with_routing(script.clone(), script.clone(), store.clone(), None, NoProbe)
+            .unwrap();
     assert_eq!(
         client
             .spoc_classroom_transcript("200001", TEACHER)
@@ -218,7 +213,7 @@ async fn 自动路线重新认证且登出后不复用旧会话() {
             .mode,
         ConnectionMode::WebVpn
     );
-    let old_group = client.fork_parallel_readonly().unwrap();
+    let old_group = &client;
     client.logout().await.unwrap();
     assert_eq!(client.active_routes().len(), 0);
     assert!(
@@ -241,7 +236,7 @@ async fn 自动路线重新认证且登出后不复用旧会话() {
         script.clone(),
         script.clone(),
         store,
-        RouteConfig::parse("[route]\ndefault='direct'").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NoProbe,
     )
     .unwrap();

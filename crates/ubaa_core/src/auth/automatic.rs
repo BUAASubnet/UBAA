@@ -27,7 +27,6 @@ impl AuthWorkflow {
         runtime: &mut ClientRuntime,
         input: LoginInput,
     ) -> Result<UserProfile> {
-        runtime.ensure_primary_client()?;
         runtime.check_authentication_scope()?;
         if input.username.trim().is_empty() || input.password.expose_secret().is_empty() {
             return Err(UbaaError::invalid_input("用户名和密码不能为空"));

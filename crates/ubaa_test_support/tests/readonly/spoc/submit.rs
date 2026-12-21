@@ -92,13 +92,8 @@ async fn check_chunk_upload_export(route: ConnectionMode) {
     api.recover_connection_session().await.unwrap();
     let path = root.join(NAME);
     std::fs::write(&path, b"abc").unwrap();
-    let prepared = api
-        .prepare_spoc_submit_assignment(&action(), &path, NAME, BhpanTransfer::new())
-        .await
-        .unwrap()
-        .data;
     assert_eq!(
-        api.confirm_spoc_submit_assignment(prepared)
+        api.spoc_submit_assignment(action(), path.clone(), NAME.into(), BhpanTransfer::new())
             .await
             .unwrap_err()
             .error
@@ -130,16 +125,7 @@ async fn check_chunk_upload_export(route: ConnectionMode) {
 
 #[tokio::test]
 async fn 文件校验大小摘要和预检资格变化均不发出写请求() {
-    for case in [
-        "缺失",
-        "空",
-        "超限",
-        "扩展名",
-        "变化",
-        "摘要变化",
-        "标识",
-        "方式",
-    ] {
+    for case in ["缺失", "空", "超限", "扩展名", "标识", "方式"] {
         let (api, transport, root) = client(
             preflight(
                 false,
@@ -163,38 +149,12 @@ async fn 文件校验大小摘要和预检资格变化均不发出写请求() {
                 .unwrap(),
             _ => std::fs::write(&path, b"abc").unwrap(),
         }
-        let prepared = api
-            .prepare_spoc_submit_assignment(&action(), &path, file_name, BhpanTransfer::new())
-            .await;
-        if matches!(case, "变化" | "摘要变化") {
-            let prepared = prepared.unwrap().data;
-            let old = std::fs::metadata(&path).unwrap().modified().unwrap();
-            std::fs::write(
-                &path,
-                if case == "变化" {
-                    b"abcd".as_slice()
-                } else {
-                    b"abd"
-                },
-            )
-            .unwrap();
-            std::fs::OpenOptions::new()
-                .write(true)
-                .open(&path)
-                .unwrap()
-                .set_modified(old)
-                .unwrap();
-            assert_eq!(
-                api.confirm_spoc_submit_assignment(prepared)
-                    .await
-                    .unwrap_err()
-                    .error
-                    .code,
-                ErrorCode::InvalidInput
-            );
-        } else {
-            assert!(prepared.is_err(), "{case}");
-        }
+        assert!(
+            api.spoc_submit_assignment(action(), path, file_name.into(), BhpanTransfer::new())
+                .await
+                .is_err(),
+            "{case}"
+        );
         transport.assert_exhausted();
     }
 }
@@ -239,15 +199,9 @@ async fn 分片恢复认证与最终单发后只读核对() {
                 b"abc".to_vec()
             };
             std::fs::write(&path, bytes).unwrap();
-            let prepared = api
-                .prepare_spoc_submit_assignment(&action(), &path, NAME, BhpanTransfer::new())
-                .await
-                .unwrap()
-                .data;
-            assert_eq!(prepared.summary().past_due, Some(true));
-            assert_eq!(prepared.summary().byte_len, size);
-            assert_eq!(prepared.summary().submission_count, Some(0));
-            let result = api.confirm_spoc_submit_assignment(prepared).await;
+            let result = api
+                .spoc_submit_assignment(action(), path.clone(), NAME.into(), BhpanTransfer::new())
+                .await;
             match case {
                 "超时不匹配" => {
                     let error = result.unwrap_err().error;
@@ -273,10 +227,11 @@ async fn 分片恢复认证与最终单发后只读核对() {
                         .is_some()
                     );
                 }
-                "明确拒绝" => assert_eq!(
-                    result.unwrap_err().error.private_display_message(),
-                    Some("提交已关闭")
-                ),
+                "明确拒绝" => {
+                    let error = result.unwrap_err().error;
+                    assert_ne!(error.code, ErrorCode::OutcomeUnknown);
+                    assert!(!error.message.contains("提交已关闭"));
+                }
                 _ if !sent => assert_ne!(result.unwrap_err().error.code, ErrorCode::OutcomeUnknown),
                 _ => {
                     let receipt = result.unwrap().data;
@@ -480,16 +435,8 @@ async fn 缓存无扩展名路径使用显式文件名通过预检并上传原�
     let cache_path = root.join("selected_550e8400-e29b-41d4-a716-446655440000");
     std::fs::write(&cache_path, b"abc").unwrap();
 
-    let prepared = api
-        .prepare_spoc_submit_assignment(&action(), &cache_path, NAME, BhpanTransfer::new())
-        .await
-        .unwrap()
-        .data;
-    assert_eq!(prepared.summary().file_name, NAME);
-    assert_eq!(prepared.summary().byte_len, 3);
-
     let receipt = api
-        .confirm_spoc_submit_assignment(prepared)
+        .spoc_submit_assignment(action(), cache_path, NAME.into(), BhpanTransfer::new())
         .await
         .unwrap()
         .data;
@@ -505,7 +452,7 @@ async fn 无效显式文件名不发出任何网络请求() {
         let path = root.join(NAME);
         std::fs::write(&path, b"abc").unwrap();
         let error = match api
-            .prepare_spoc_submit_assignment(&action(), &path, invalid_name, BhpanTransfer::new())
+            .spoc_submit_assignment(action(), path, invalid_name.into(), BhpanTransfer::new())
             .await
         {
             Err(err) => err.error,

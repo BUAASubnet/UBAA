@@ -2,10 +2,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot,
-    SessionStore, from_webvpn_url, to_webvpn_url,
+    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url,
+    to_webvpn_url,
 };
-use ubaa_core::facade::{ConnectionMode, Result, RouteClient};
+use ubaa_core::facade::{ConnectionMode, Result};
 
 const RESPONSE: &str = r#"{"code":1,"data":{"area":{"name":"合成分区"},"date":{"list":[{"day":"2026-09-04","book_start":"00:00","book_end":"23:59","book_close":"23:59","times":[{"id":"first-slot","start":"08:00","end":"10:00"}]},{"day":"2026-09-05","book_start":"00:00","book_end":"23:59","book_close":"23:59","times":[{"id":"second-slot","start":"14:00","end":"16:00"}]}]}}}"#;
 
@@ -22,23 +22,33 @@ fn 图书馆日程两路线各一次原请求保留关联且旧详情形状不�
         ));
         let store = FileSessionStore::new(&root).unwrap();
         store
-            .save(&SessionSnapshot {
-                mode,
-                cookies: vec![],
-                authenticated_at: 1_000,
-                last_activity: 1_001,
+            .save_dual(&{
+                let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1_000,
+                    last_activity: 1_001,
+                };
+                match mode {
+                    ConnectionMode::Direct => {
+                        ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                    }
+                    ConnectionMode::WebVpn => {
+                        ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                    }
+                }
             })
             .unwrap();
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let mut client = RouteClient::with_transport(
-            mode,
-            ScheduleTransport {
+        let client = {
+            let http = ScheduleTransport {
                 mode,
                 requests: requests.clone(),
-            },
-            store,
-        )
-        .unwrap();
+            };
+            let client =
+                ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(mode));
+            client
+        };
         let schedule = runtime
             .block_on(client.libbook_area_schedule("area-safe"))
             .unwrap()
@@ -113,6 +123,7 @@ fn routed(mode: ConnectionMode, url: &str) -> String {
     }
 }
 
+#[derive(Clone)]
 struct ScheduleTransport {
     mode: ConnectionMode,
     requests: Arc<Mutex<Vec<HttpRequest>>>,

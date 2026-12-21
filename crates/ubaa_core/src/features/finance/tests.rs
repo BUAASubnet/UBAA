@@ -92,7 +92,7 @@ use crate::domain::ConnectionMode;
 use crate::error::Result;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::{FileSessionStore, SessionSnapshot, SessionStore};
+use crate::session::FileSessionStore;
 use std::sync::{Arc, Mutex};
 #[derive(Default)]
 struct Scenario {
@@ -229,15 +229,24 @@ fn fixture(
 ) {
     let root = crate::test_tmp::test_temp_dir("ubaa_core_features_finance").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
-    let version = store.load_versioned().unwrap();
+    let version = store.load_dual_versioned().unwrap();
     store
-        .compare_exchange(
+        .compare_exchange_dual(
             version.revision,
-            Some(&SessionSnapshot {
-                mode,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
+            Some(&{
+                let slot = crate::session::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                };
+                match mode {
+                    ConnectionMode::Direct => {
+                        crate::session::DualSessionSnapshot::new(Some(slot), None)
+                    }
+                    ConnectionMode::WebVpn => {
+                        crate::session::DualSessionSnapshot::new(None, Some(slot))
+                    }
+                }
             }),
         )
         .unwrap();
@@ -351,7 +360,7 @@ async fn finance_二次收入401淘汰财务令牌并保留主会话() {
         Transport(state.clone()),
         Transport(state.clone()),
         store.clone(),
-        crate::config::RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(crate::facade::ConnectionMode::Direct),
         crate::connection::SystemGatewayProbe,
     )
     .unwrap();
@@ -649,7 +658,7 @@ async fn 财务在线结果只承认本次加密仓储发布回执() {
             Transport(state.clone()),
             Transport(state),
             FileSessionStore::new(&root).unwrap(),
-            crate::config::RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+            Some(crate::facade::ConnectionMode::Direct),
             crate::connection::SystemGatewayProbe,
         )
         .unwrap();

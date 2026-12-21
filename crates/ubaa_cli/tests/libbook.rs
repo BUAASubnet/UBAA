@@ -5,9 +5,7 @@ use ubaa_core::facade::{self as core, CacheKey, CacheLimits, ErrorCode, OfflineC
 #[tokio::test]
 async fn 带缓存的图书馆命令列表区分异常形状与显式空数组() {
     use ubaa_command::RoutedCliBackend;
-    use ubaa_test_support::{
-        FileSessionStore, GatewayProbe, MockTransport, RouteConfig, SessionSnapshot, SessionStore,
-    };
+    use ubaa_test_support::{FileSessionStore, GatewayProbe, MockTransport};
 
     struct NoProbe;
     impl GatewayProbe for NoProbe {
@@ -19,19 +17,21 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
     let root = ubaa_test_support::test_temp_dir("command-libbook-list-shape").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: core::ConnectionMode::Direct,
-            cookies: vec![],
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = libbook_list_shape_transport();
     let client = core::UbaaClient::with_routing(
         transport.clone(),
         MockTransport::new([]),
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NoProbe,
     )
     .unwrap();

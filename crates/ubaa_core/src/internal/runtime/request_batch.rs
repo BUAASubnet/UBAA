@@ -28,11 +28,8 @@ impl ClientRuntime {
         drop(permit);
         let result = self.capture_transport(pending).await;
         let head = self.finish_request_response(result, &url, session_cookies.then_some(now))?;
-        if self.readonly_generation.is_none() {
-            self.ensure_session_revision()?;
-        }
+        self.ensure_session_revision()?;
         let deliver = || {
-            self.ensure_readonly_generation()?;
             self.check_operation_controls()?;
             sink.deliver(head)
         };
@@ -72,9 +69,7 @@ impl ClientRuntime {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let permit = if self.readonly_generation.is_some() {
-            self.ensure_session_revision_with_permit()?
-        } else {
+        let permit = {
             shared_account
                 .as_ref()
                 .map(crate::facade::SharedAccountGuard::acquire)
@@ -127,9 +122,7 @@ impl ClientRuntime {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        if self.readonly_generation.is_some() {
-            self.ensure_session_revision_with_permit()?;
-        } else if let Some(scope) = &shared_account {
+        if let Some(scope) = &shared_account {
             scope.check()?;
         }
         self.check_authentication_scope()?;

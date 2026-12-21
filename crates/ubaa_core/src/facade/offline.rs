@@ -74,23 +74,6 @@ impl OfflineCache {
         drop(permit);
         Ok(cache.with_shared_account(guard))
     }
-    /// 显式维护也必须在真实持久提交前核对原身份。
-    ///
-    /// # Errors
-    /// 原持久身份已撤销或存储不可用时返回稳定本地错误。
-    pub fn clear_or_rebuild_shared(
-        root: &Path,
-        account: &str,
-        identity: &str,
-        key: CacheKey,
-        limits: CacheLimits,
-        guard: super::SharedAccountGuard,
-    ) -> CacheResult<(Option<Self>, super::CacheClearReport)> {
-        let permit = guard.acquire().map_err(|_| CacheError::Superseded)?;
-        let (cache, report) = Self::clear_or_rebuild(root, account, identity, key, limits)?;
-        drop(permit);
-        Ok((cache.map(|cache| cache.with_shared_account(guard)), report))
-    }
     /// 返回绑定固定共享代次的新句柄，原句柄保持原归属。
     #[must_use]
     pub fn with_shared_account(mut self, guard: super::SharedAccountGuard) -> Self {
@@ -124,32 +107,6 @@ impl OfflineCache {
             account_alias: Arc::from(account_id.to_ascii_lowercase()),
             guard: None,
         })
-    }
-    /// 用户确认后清理或重建当前账号业务副本；不处理认证材料。
-    ///
-    /// # Errors
-    /// 清空前失败返回错误；清空后不可用返回空句柄及维护报告。
-    pub fn clear_or_rebuild(
-        root: &Path,
-        account_id: &str,
-        expected_identity: &str,
-        key: CacheKey,
-        limits: CacheLimits,
-    ) -> CacheResult<(Option<Self>, super::CacheClearReport)> {
-        if expected_identity.trim().is_empty() || expected_identity.len() > 128 {
-            return Err(CacheError::InvalidInput);
-        }
-        let recovery = OfflineRepository::clear_or_rebuild(root, account_id, key, limits)?;
-        Ok((
-            recovery.repository.map(|repository| Self {
-                repository: Arc::new(Mutex::new(Some(repository))),
-                calendar_refresh_lock: Arc::default(),
-                expected_identity: Arc::from(expected_identity.trim()),
-                account_alias: Arc::from(account_id.to_ascii_lowercase()),
-                guard: None,
-            }),
-            recovery.report,
-        ))
     }
     /// 释放当前句柄及其 clone 的本进程仓库，保留数据库与其他进程句柄。
     ///
@@ -262,35 +219,6 @@ impl OfflineCache {
         }
         self.read_imported_schedule(route, query)
     }
-    /// 精确读取希冀摘要范围，不获取网络客户端锁。
-    ///
-    /// # Errors
-    /// 账号关闭、记录损坏或存储不可用时返回稳定错误。
-    pub fn read_judge(
-        &self,
-        route: ConnectionMode,
-        include_expired: bool,
-    ) -> CacheResult<Option<CacheRecord>> {
-        self.read_query(route, CacheQuery::JudgeSummaries { include_expired })
-    }
-    /// 精确读取课程内的作业详情，不依赖在线会话。
-    ///
-    /// # Errors
-    /// 账号关闭、范围无效、记录损坏或存储不可用时返回稳定错误。
-    pub fn read_judge_detail(
-        &self,
-        route: ConnectionMode,
-        course_id: String,
-        assignment_id: String,
-    ) -> CacheResult<Option<CacheRecord>> {
-        self.read_query(
-            route,
-            CacheQuery::JudgeDetail {
-                course_id,
-                assignment_id,
-            },
-        )
-    }
     /// 先关闭缓存，再执行学校注销；阻止已发送读取回写。
     ///
     /// # Errors
@@ -329,37 +257,6 @@ impl OfflineCache {
     /// 旧句柄、账号关闭和存储失败按缓存类别返回。
     pub fn usage(&self) -> CacheResult<super::CacheUsage> {
         self.repository(OfflineRepository::usage)
-    }
-    /// 清理后交付新句柄；当前句柄及其所有clone永久失效。
-    ///
-    /// # Errors
-    /// 清除事务失败时保留原句柄；提交后维护结果独立报告。
-    pub fn clear_and_reopen(&self) -> CacheResult<(Self, super::CacheClearReport)> {
-        let _permit = self
-            .guard
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()
-            .map_err(|_| CacheError::Superseded)?;
-        let mut slot = self
-            .repository
-            .lock()
-            .map_err(|_| CacheError::Unavailable)?;
-        let report = slot
-            .as_mut()
-            .ok_or(CacheError::Superseded)?
-            .clear_for_reopen()?;
-        let repository = slot.take().ok_or(CacheError::Unavailable)?;
-        Ok((
-            Self {
-                repository: Arc::new(Mutex::new(Some(repository))),
-                calendar_refresh_lock: Arc::default(),
-                expected_identity: Arc::clone(&self.expected_identity),
-                account_alias: Arc::clone(&self.account_alias),
-                guard: self.guard.clone(),
-            },
-            report,
-        ))
     }
     // 只串行化校历网络刷新。缓存读取、清理和关闭直接使用仓库锁。
     pub(super) async fn lock_calendar_refresh(&self) -> tokio::sync::OwnedMutexGuard<()> {

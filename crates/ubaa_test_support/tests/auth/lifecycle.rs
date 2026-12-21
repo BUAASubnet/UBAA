@@ -1,13 +1,12 @@
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport, SessionMutation,
-    SessionSnapshot, SessionStore, VersionedSession,
+    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
 };
 use ubaa_core::facade::{
-    ConnectionMode, DualLoginInput, ErrorCode, ErrorKind, LoginReadiness, Result, RouteClient,
-    RouteLoginState, SecretValue, UbaaClient, UbaaError,
+    ConnectionMode, DualLoginInput, ErrorCode, ErrorKind, LoginReadiness, Result, RouteLoginState,
+    SecretValue, UbaaClient, UbaaError,
 };
-use ubaa_test_support::{ExpectedRequest, MemorySessionStore, MockTransport};
+use ubaa_test_support::{ExpectedRequest, MockTransport};
 
 use crate::common::{
     basic_direct_transport, login_input, login_page, persisted_store, redirect, response,
@@ -87,13 +86,22 @@ async fn prepared_existing_session_is_consumed_without_reentering_sso() {
 async fn user_info_without_local_session_makes_zero_requests() {
     let transport = MockTransport::with_sso_checks([]);
     let observer = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, MemorySessionStore::new())
-            .unwrap();
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            ubaa_test_support::FileSessionStore::new(&session_dir1).unwrap(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let error = client.get_user_info().await.unwrap_err();
 
-    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
     assert_eq!(observer.requests().unwrap().len(), 0);
 }
 
@@ -109,33 +117,61 @@ async fn prepared_login_cookies_do_not_authorize_user_requests() {
         ),
     )]);
     let observer = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, MemorySessionStore::new())
-            .unwrap();
+    let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http,
+            ubaa_test_support::MockTransport::new([]),
+            ubaa_test_support::FileSessionStore::new(&session_dir2).unwrap(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
-    assert!(client.prepare_login().await.is_ok());
+    assert!(client.prepare_login().await.routes[0].error.is_none());
     let profile_error = client.get_user_info().await.unwrap_err();
-    let status_error = client.auth_status().await.unwrap_err();
+    let status_error = client.auth_status().await.unwrap().routes[0]
+        .error
+        .clone()
+        .unwrap();
 
-    assert_eq!(profile_error.code, ErrorCode::AuthenticationRequired);
-    assert_eq!(status_error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(profile_error.error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(status_error.code, "authentication_required");
     assert_eq!(observer.requests().unwrap().len(), 1);
     observer.assert_exhausted().unwrap();
 }
 
 #[tokio::test]
 async fn persistence_error_after_status_clears_uncommitted_authentication() {
-    let (transport, _unused_store) = basic_direct_transport();
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let (transport, store) = basic_direct_transport(&session_dir3);
     let observer = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, FailingMutationStore)
-            .unwrap();
-
-    let persistence_error = client.login(login_input()).await.unwrap_err();
+    let client = {
+        let http = transport;
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
+    std::fs::create_dir(session_dir3.join("session.json")).unwrap();
+    let persistence_error = client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap_err();
+    std::fs::remove_dir(session_dir3.join("session.json")).unwrap();
     let profile_error = client.get_user_info().await.unwrap_err();
 
     assert_eq!(persistence_error.code, ErrorCode::InternalError);
-    assert_eq!(profile_error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(profile_error.error.code, ErrorCode::InternalError);
+    assert!(
+        FileSessionStore::new(&session_dir3)
+            .unwrap()
+            .load_dual()
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(observer.requests().unwrap().len(), 4);
 }
 
@@ -147,32 +183,50 @@ async fn invalid_status_clears_session_but_server_error_keeps_it() {
         status,
         response(401, status, Vec::new()),
     )]);
-    let invalid_store = persisted_store();
-    let mut invalid_client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        invalid_transport,
-        invalid_store.clone(),
-    )
-    .unwrap();
-    let error = invalid_client.auth_status().await.unwrap_err();
-    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
-    assert!(invalid_store.snapshot().unwrap().is_none());
+    let session_dir4 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let invalid_store = persisted_store(&session_dir4);
+    let invalid_client = {
+        let http = invalid_transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            invalid_store.clone(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
+    let error = invalid_client.auth_status().await.unwrap().routes[0]
+        .error
+        .clone()
+        .unwrap();
+    assert_eq!(error.code, "authentication_required");
+    assert!(invalid_store.load_dual().unwrap().is_none());
 
     let server_transport = MockTransport::with_sso_checks([ExpectedRequest::new(
         HttpMethod::Get,
         status,
         response(503, status, Vec::new()),
     )]);
-    let server_store = persisted_store();
-    let mut server_client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        server_transport,
-        server_store.clone(),
-    )
-    .unwrap();
-    let error = server_client.auth_status().await.unwrap_err();
-    assert_eq!(error.code, ErrorCode::UpstreamUnavailable);
-    assert!(server_store.snapshot().unwrap().is_some());
+    let session_dir5 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let server_store = persisted_store(&session_dir5);
+    let server_client = {
+        let http = server_transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            server_store.clone(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
+    let error = server_client.auth_status().await.unwrap().routes[0]
+        .error
+        .clone()
+        .unwrap();
+    assert_eq!(error.code, "upstream_unavailable");
+    assert!(server_store.load_dual().unwrap().is_some());
 }
 
 #[tokio::test]
@@ -191,14 +245,24 @@ async fn 未知验票正文保留会话并报告解析错误() {
             status,
             response(200, status, body),
         )]);
-        let store = persisted_store();
-        let mut client =
-            RouteClient::with_transport(ConnectionMode::Direct, transport, store.clone()).unwrap();
+        let session_dir6 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+        let store = persisted_store(&session_dir6);
+        let client = {
+            let http = transport;
+            let client =
+                ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                    .unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+            client
+        };
 
-        let error = client.auth_status().await.unwrap_err();
+        let error = client.auth_status().await.unwrap().routes[0]
+            .error
+            .clone()
+            .unwrap();
 
-        assert_eq!(error.code, ErrorCode::ParseError);
-        assert!(store.snapshot().unwrap().is_some());
+        assert_eq!(error.code, "parse_error");
+        assert!(store.load_dual().unwrap().is_some());
     }
 }
 
@@ -232,61 +296,60 @@ async fn uc资料失败保留主会话且显式退出始终清理本地状态() 
                 ),
             ),
         ]);
-        let store = persisted_store();
-        let mut client =
-            RouteClient::with_transport(ConnectionMode::Direct, transport, store.clone()).unwrap();
+        let session_dir7 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+        let store = persisted_store(&session_dir7);
+        let client = {
+            let http = transport;
+            let client =
+                ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                    .unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+            client
+        };
         let error = client.get_user_info().await.unwrap_err();
-        assert_eq!(error.code, ErrorCode::ParseError);
-        assert!(store.snapshot().unwrap().is_some());
+        assert_eq!(error.error.code, ErrorCode::ParseError);
+        assert!(store.load_dual().unwrap().is_some());
     }
 
-    let logout_store = persisted_store();
-    let mut logout_client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        MockTransport::with_sso_checks([]),
-        logout_store.clone(),
-    )
-    .unwrap();
+    let session_dir8 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let logout_store = persisted_store(&session_dir8);
+    let logout_client = {
+        let http = MockTransport::with_sso_checks([]);
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            logout_store.clone(),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
     logout_client.logout().await.unwrap();
-    assert!(logout_store.snapshot().unwrap().is_none());
+    assert!(logout_store.load_dual().unwrap().is_none());
 }
 
 #[tokio::test]
 async fn timeout_error_is_preserved_without_clearing_persisted_session() {
-    let store = persisted_store();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, TimeoutTransport, store.clone())
-            .unwrap();
-    let error = client.auth_status().await.unwrap_err();
-    assert_eq!(error.code, ErrorCode::Timeout);
-    assert!(store.snapshot().unwrap().is_some());
+    let session_dir9 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let store = persisted_store(&session_dir9);
+    let client = {
+        let http = TimeoutTransport;
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
+    let error = client.auth_status().await.unwrap().routes[0]
+        .error
+        .clone()
+        .unwrap();
+    assert_eq!(error.code, "timeout");
+    assert!(store.load_dual().unwrap().is_some());
 }
 
+#[derive(Clone)]
 struct TimeoutTransport;
-
-struct FailingMutationStore;
-
-impl SessionStore for FailingMutationStore {
-    fn load_versioned(&self) -> Result<VersionedSession> {
-        Ok(VersionedSession {
-            snapshot: None,
-            revision: 0,
-        })
-    }
-
-    fn compare_exchange(
-        &self,
-        _expected_revision: u64,
-        _replacement: Option<&SessionSnapshot>,
-    ) -> Result<SessionMutation> {
-        Err(UbaaError::new(
-            ErrorCode::InternalError,
-            ErrorKind::Internal,
-            true,
-            "fixture persistence failure",
-        ))
-    }
-}
 
 #[async_trait]
 impl HttpTransport for TimeoutTransport {

@@ -1,4 +1,4 @@
-use super::{ClientRuntime, HttpRequest, HttpResponse, Ordering, Result, Weak, session_conflict};
+use super::{ClientRuntime, HttpRequest, HttpResponse, Ordering, Result, session_conflict};
 
 impl ClientRuntime {
     /// 显式 Bearer API 使用独立 Cookie 边界，不接收或发送浏览器导航 Cookie。
@@ -20,9 +20,6 @@ impl ClientRuntime {
     where
         F: Fn(&Self) -> Result<()> + Sync,
     {
-        if write {
-            self.ensure_primary_client()?;
-        }
         self.ensure_session_revision()?;
         self.check_authentication_scope()?;
         pre_send(self)?;
@@ -42,16 +39,6 @@ impl ClientRuntime {
         let prev_crossed = self.ctx.non_idempotent_boundary_crossed;
         if write {
             self.ctx.non_idempotent_boundary_crossed = true;
-            if let Some(observer) = self
-                .shared
-                .write_observer
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .as_ref()
-                .and_then(Weak::upgrade)
-            {
-                observer.store(true, Ordering::SeqCst);
-            }
         }
         let transport = self.transport();
         let sent = super::AtomicBool::new(false);

@@ -54,6 +54,7 @@ impl Repository {
         }
     }
 
+    #[cfg(any(test, feature = "test-contract"))]
     pub(crate) fn bind_sqlite(&self, repo: OfflineRepository, owner: Option<Arc<str>>) {
         self.attach_shared_sqlite(Arc::new(Mutex::new(Some(repo))), owner);
     }
@@ -270,6 +271,7 @@ impl Repository {
         })
     }
 
+    #[cfg(any(test, feature = "test-contract"))]
     pub(crate) fn current_mutation_seq(&self) -> CacheResult<u64> {
         self.with_sqlite(|repo| repo.mutation_seq())
     }

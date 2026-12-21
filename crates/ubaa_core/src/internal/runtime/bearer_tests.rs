@@ -17,7 +17,7 @@ impl HttpTransport for BearerTransport {
     }
 }
 
-async fn stopped_while_waiting(write: bool, cancel: bool, transfer_cancel: bool) {
+async fn stopped_while_waiting(write: bool, transfer_cancel: bool) {
     let root = crate::test_tmp::test_temp_dir("ubaa_core_internal_runtime_bearer").unwrap();
     for (name, value) in [
         ("materials.lock", ""),
@@ -39,9 +39,6 @@ async fn stopped_while_waiting(write: bool, cancel: bool, transfer_cancel: bool)
     let transfer = crate::domain::bhpan::transfer::BhpanTransfer::new();
     let stop_transfer = transfer.clone();
     let closed = runtime.shared.consumer_closed.read().unwrap().clone();
-    let control =
-        crate::domain::RequiredRecoveryControl::new(std::time::Duration::from_secs(30)).unwrap();
-    runtime.set_required_recovery_scope(Some(control.clone()));
     let (start, started) = std::sync::mpsc::sync_channel(0);
     let (locked, wait_locked) = std::sync::mpsc::sync_channel(0);
     let (release, wait_release) = std::sync::mpsc::sync_channel(1);
@@ -65,8 +62,6 @@ async fn stopped_while_waiting(write: bool, cancel: bool, transfer_cancel: bool)
         if !hook.swap(true, Ordering::SeqCst) {
             if transfer_cancel {
                 stop_transfer.cancel();
-            } else if cancel {
-                control.cancel();
             } else {
                 closed.store(true, Ordering::SeqCst);
             }
@@ -108,19 +103,15 @@ async fn stopped_while_waiting(write: bool, cancel: bool, transfer_cancel: bool)
 
 #[tokio::test]
 async fn bearer读取等待材料锁后关闭保持零发送() {
-    stopped_while_waiting(false, false, false).await;
+    stopped_while_waiting(false, false).await;
 }
 #[tokio::test]
 async fn bearer写入等待材料锁后关闭保持零发送() {
-    stopped_while_waiting(true, false, false).await;
-}
-#[tokio::test]
-async fn bearer写入等待材料锁后取消保持零发送() {
-    stopped_while_waiting(true, true, false).await;
+    stopped_while_waiting(true, false).await;
 }
 
 #[tokio::test]
-async fn bearer请求隔离导航cookie且已到期写入零发送() {
+async fn bearer请求隔离导航cookie() {
     let root = crate::test_tmp::test_temp_dir("ubaa_core_internal_runtime_bearer").unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
     let mut runtime = ClientRuntime::new(
@@ -139,17 +130,6 @@ async fn bearer请求隔离导航cookie且已到期写入零发送() {
             .unwrap()
             .is_none()
     );
-    runtime.set_required_recovery_scope(Some(
-        crate::domain::RequiredRecoveryControl::new(std::time::Duration::ZERO).unwrap(),
-    ));
-    assert_eq!(
-        runtime
-            .request_bearer_only(HttpRequest::get("https://synthetic.invalid/bearer"), true)
-            .await
-            .unwrap_err()
-            .code,
-        ErrorCode::Timeout
-    );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert!(!runtime.take_non_idempotent_boundary_crossed());
     drop(runtime);
@@ -158,5 +138,5 @@ async fn bearer请求隔离导航cookie且已到期写入零发送() {
 
 #[tokio::test]
 async fn bearer等待材料锁时取消文件任务必须在发送前重新核对() {
-    stopped_while_waiting(true, false, true).await;
+    stopped_while_waiting(true, true).await;
 }

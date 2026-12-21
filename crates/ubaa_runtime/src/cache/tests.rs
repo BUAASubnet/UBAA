@@ -5,8 +5,8 @@ use ubaa_core::facade::{
     testing::{sso_fixture_response, sso_fixture_ticket},
 };
 use ubaa_test_support::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
-    from_webvpn_url, test_temp_dir,
+    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url,
+    test_temp_dir,
 };
 use zeroize::Zeroizing;
 
@@ -51,7 +51,7 @@ async fn 合成登录一次性身份激活缓存且退出停用旧库() {
         Fixture,
         Fixture,
         FileSessionStore::new(root.path()).unwrap(),
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         Fixture,
     )
     .unwrap();

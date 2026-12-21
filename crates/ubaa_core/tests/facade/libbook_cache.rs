@@ -89,12 +89,14 @@ impl HttpTransport for CacheTransport {
 fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
     let store = FileSessionStore::new(root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = CacheTransport {
         mode: Arc::new(AtomicUsize::new(0)),
@@ -104,7 +106,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
         transport.clone(),
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
     )
     .unwrap();
@@ -153,12 +155,24 @@ fn 图书馆五范围失败保留错页拒绝且合法空页替换() {
         assert!(online.complete);
         assert!(online.result.save_error.is_none());
         let old = cache
-            .read_libbook(ConnectionMode::Direct, &query)
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: (query).cache_query(),
+                },
+                chrono::Utc::now().timestamp(),
+            )
             .unwrap()
             .unwrap();
         assert!(
             cache
-                .read_libbook(ConnectionMode::WebVpn, &query)
+                .read(
+                    &ubaa_core::facade::CacheScope {
+                        route: ConnectionMode::WebVpn,
+                        query: (query).cache_query()
+                    },
+                    chrono::Utc::now().timestamp()
+                )
                 .unwrap()
                 .is_some()
         );
@@ -170,7 +184,13 @@ fn 图书馆五范围失败保留错页拒绝且合法空页替换() {
         );
         assert_eq!(
             cache
-                .read_libbook(ConnectionMode::Direct, &query)
+                .read(
+                    &ubaa_core::facade::CacheScope {
+                        route: ConnectionMode::Direct,
+                        query: (query).cache_query()
+                    },
+                    chrono::Utc::now().timestamp()
+                )
                 .unwrap()
                 .unwrap()
                 .payload,
@@ -183,7 +203,13 @@ fn 图书馆五范围失败保留错页拒绝且合法空页替换() {
         assert!(!partial.complete);
         assert_eq!(
             cache
-                .read_libbook(ConnectionMode::Direct, &query)
+                .read(
+                    &ubaa_core::facade::CacheScope {
+                        route: ConnectionMode::Direct,
+                        query: (query).cache_query()
+                    },
+                    chrono::Utc::now().timestamp()
+                )
                 .unwrap()
                 .unwrap()
                 .payload,
@@ -211,7 +237,13 @@ fn check_bookings(
     assert!(!wrong.complete);
     assert_eq!(wrong.result.save_error, Some(CacheError::InvalidInput));
     let CachePayload::LibBookBookings(saved) = cache
-        .read_libbook(ConnectionMode::Direct, &query)
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: (query).cache_query(),
+            },
+            chrono::Utc::now().timestamp(),
+        )
         .unwrap()
         .unwrap()
         .payload
@@ -227,7 +259,13 @@ fn check_bookings(
             .complete
     );
     let CachePayload::LibBookBookings(saved) = cache
-        .read_libbook(ConnectionMode::Direct, &query)
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: (query).cache_query(),
+            },
+            chrono::Utc::now().timestamp(),
+        )
         .unwrap()
         .unwrap()
         .payload
@@ -269,7 +307,13 @@ fn 图书馆缓存重读保留逐日时段且旧详情不扩张序列化() {
         .unwrap();
     assert!(fresh.result.save_error.is_none());
     let CachePayload::LibBookAreaDetail(detail) = cache
-        .read_libbook(ConnectionMode::Direct, &query)
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: (query).cache_query(),
+            },
+            chrono::Utc::now().timestamp(),
+        )
         .unwrap()
         .unwrap()
         .payload
@@ -330,7 +374,8 @@ async fn 图书馆楼馆分区座位区分在线离线部分和合法空结果()
             route,
             query: query.cache_query(),
         };
-        let read = || cache.read_libbook(route, &query).unwrap().unwrap();
+        let now = chrono::Utc::now().timestamp();
+        let read = || cache.read(&scope, now).unwrap().unwrap();
         transport.mode.store(0, Ordering::SeqCst);
         let online = client
             .refresh_cached_libbook(&cache, query.clone())

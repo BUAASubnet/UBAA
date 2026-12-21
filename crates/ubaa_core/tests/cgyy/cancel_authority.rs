@@ -1,11 +1,8 @@
 use chrono::NaiveDateTime;
+use ubaa_core::facade::testing::FileSessionStore;
 use ubaa_core::facade::testing::HttpMethod;
-use ubaa_core::facade::testing::{
-    FileSessionStore, SessionMutation, SessionSnapshot, SessionStore, VersionedSession,
-};
 use ubaa_core::facade::{
-    ActionEligibility, CgyyCancelOrderRequest, ConnectionMode, ErrorCode, ErrorKind, Result,
-    RouteClient, UbaaError,
+    ActionEligibility, CgyyCancelOrderRequest, ConnectionMode, ErrorCode, ErrorKind,
 };
 
 use super::cancel_support::{
@@ -18,12 +15,12 @@ use super::cancel_support::{
 fn 场馆取消在任何网络前拒绝非正订单标识() {
     for (case, order_id) in [("zero", 0), ("negative", -1)] {
         let scenario = Scenario::new([]);
-        let (mut client, root) = client_for(&format!("invalid-prepare-{case}"), scenario.clone());
+        let (client, root) = client_for(&format!("invalid-prepare-{case}"), scenario.clone());
         let error = runtime()
             .block_on(client.preflight_cgyy_cancel(&CgyyCancelOrderRequest { order_id }))
             .expect_err("非正订单标识必须在 prepare 网络前拒绝");
         assert_eq!(
-            (error.code, error.kind, error.retryable),
+            (error.error.code, error.error.kind, error.error.retryable),
             (ErrorCode::InvalidInput, ErrorKind::Input, false),
             "prepare {case}"
         );
@@ -31,12 +28,12 @@ fn 场馆取消在任何网络前拒绝非正订单标识() {
         cleanup(root);
 
         let scenario = Scenario::new([]);
-        let (mut client, root) = client_for(&format!("invalid-commit-{case}"), scenario.clone());
+        let (client, root) = client_for(&format!("invalid-commit-{case}"), scenario.clone());
         let error = runtime()
             .block_on(client.cgyy_cancel_order(CgyyCancelOrderRequest { order_id }))
             .expect_err("非正订单标识必须在 commit 网络前拒绝");
         assert_eq!(
-            (error.code, error.kind, error.retryable),
+            (error.error.code, error.error.kind, error.error.retryable),
             (ErrorCode::InvalidInput, ErrorKind::Input, false),
             "commit {case}"
         );
@@ -116,7 +113,7 @@ fn 场馆订单只从_canonical_id_状态和上海时间派生取消_action() {
 
     for (case, row, order_status, check_status, eligibility, has_target) in cases {
         let scenario = Scenario::new([detail_response(&row)]);
-        let (mut client, root) = client_for(case, scenario);
+        let (client, root) = client_for(case, scenario);
         let order = runtime()
             .block_on(client.cgyy_order_detail(ORDER_ID))
             .expect("普通详情仍应按兼容 DTO 解析")
@@ -155,7 +152,7 @@ fn 场馆订单取消核对目标只接受_canonical_id_与_canonical_已取消�
 
     for (case, row, expected_order_id) in cases {
         let scenario = Scenario::new([detail_response(&row)]);
-        let (mut client, root) = client_for(case, scenario);
+        let (client, root) = client_for(case, scenario);
         let order = runtime()
             .block_on(client.cgyy_order_detail(ORDER_ID))
             .expect("兼容详情应可读取")
@@ -213,7 +210,7 @@ fn 场馆取消时间使用可注入上海时钟并保持冻结回退边界() {
     for (case, now, start, end, eligibility) in cases {
         let row = order_row("77", "1", "1", start, end);
         let scenario = Scenario::new([detail_response(&row)]);
-        let (mut client, root) = client_for_at(case, scenario, now);
+        let (client, root) = client_for_at(case, scenario, now);
         let order = runtime()
             .block_on(client.cgyy_order_detail(ORDER_ID))
             .expect("场馆详情应可读取")
@@ -238,7 +235,7 @@ fn 场馆取消可解析开始时间的四小时下溢必须失败关闭且不�
     );
     let row = order_row("77", "1", "1", Some(&start), Some("2099-04-04 20:05:00"));
     let scenario = Scenario::new([detail_response(&row)]);
-    let (mut client, root) = client_for("deadline-underflow", scenario);
+    let (client, root) = client_for("deadline-underflow", scenario);
 
     let order = runtime()
         .block_on(client.cgyy_order_detail(ORDER_ID))
@@ -260,7 +257,7 @@ fn 场馆取消预检只读一次详情并返回安全_typed_摘要() {
         Some("2026-04-04 20:05"),
     );
     let scenario = Scenario::new([detail_response(&row)]);
-    let (mut client, root) = client_for_at("preflight", scenario.clone(), "2026-04-04T06:29:59Z");
+    let (client, root) = client_for_at("preflight", scenario.clone(), "2026-04-04T06:29:59Z");
 
     let preflight = runtime()
         .block_on(client.preflight_cgyy_cancel(&request()))
@@ -356,11 +353,15 @@ fn 显式取消资格查询拒绝非对象非_canonical_非同_id_与状态不�
 
     for (case, detail, code, retryable) in cases {
         let scenario = Scenario::new([detail]);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
         let error = runtime()
             .block_on(client.preflight_cgyy_cancel(&request()))
             .expect_err("资格不足或身份不明的详情不能通过显式查询");
-        assert_eq!((error.code, error.retryable), (code, retryable), "{case}");
+        assert_eq!(
+            (error.error.code, error.error.retryable),
+            (code, retryable),
+            "{case}"
+        );
         assert_eq!(scenario.detail_count(), 1, "{case}");
         assert_eq!(scenario.cancel_count(), 0, "{case}");
         cleanup(root);
@@ -373,7 +374,7 @@ fn 重复查询取消资格时读取当前状态() {
         detail_response(&allowed_order_row()),
         detail_response(&order_row("77", "2", "1", None, None)),
     ]);
-    let (mut client, root) = client_for("fresh-drift", scenario.clone());
+    let (client, root) = client_for("fresh-drift", scenario.clone());
 
     runtime()
         .block_on(client.preflight_cgyy_cancel(&request()))
@@ -383,7 +384,7 @@ fn 重复查询取消资格时读取当前状态() {
         .expect_err("第二次查询应读取最新状态");
 
     assert_eq!(
-        (error.code, error.retryable),
+        (error.error.code, error.error.retryable),
         (ErrorCode::InvalidInput, true)
     );
     assert_eq!(scenario.detail_count(), 2);
@@ -402,7 +403,7 @@ fn 场馆取消提交经非幂等边界只发送一次空表单并返回固定�
             r#"{"code":200,"message":"取消成功 token=secret\n学号=private","data":{"phone":"private"}}"#.into(),
         ),
     );
-    let (mut client, root) = client_for("success", scenario.clone());
+    let (client, root) = client_for("success", scenario.clone());
 
     let result = runtime()
         .block_on(client.cgyy_cancel_order(request()))
@@ -449,31 +450,34 @@ fn 场馆取消最终发送前会话修订检查失败保留原错误且不误�
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).expect("创建场馆取消测试会话存储");
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .expect("写入初始脱敏会话");
-    let scenario = Scenario::new([]);
-    let guarded_store = AfterLoginRevisionCheckFails {
-        inner: store,
-        scenario: scenario.clone(),
-    };
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, scenario.clone(), guarded_store)
+    let mut scenario = Scenario::new([]);
+    scenario.replace_after_login = Some(store.clone());
+    let client = {
+        let http = scenario.clone();
+        let client = ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store)
             .expect("创建场馆取消测试客户端");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let error = runtime()
         .block_on(client.cgyy_cancel_order(request()))
         .expect_err("发送前会话修订检查失败必须保留确定错误");
 
     assert_eq!(
-        (error.code, error.kind, error.retryable),
+        (error.error.code, error.error.kind, error.error.retryable),
         (ErrorCode::InternalError, ErrorKind::Internal, true)
     );
-    assert_ne!(error.code, ErrorCode::OutcomeUnknown);
+    assert_ne!(error.error.code, ErrorCode::OutcomeUnknown);
     assert_eq!(scenario.login_count(), 1);
     assert_eq!(scenario.cancel_count(), 0);
     cleanup(root);
@@ -556,24 +560,24 @@ fn 场馆取消发送后所有歧义统一为不可重试错误或_outcome_unkno
 
     for (case, reply, expected_code, expected_kind) in cases {
         let scenario = Scenario::new([]).with_cancel(reply);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
         let error = runtime()
             .block_on(client.cgyy_cancel_order(request()))
             .expect_err("越过发送边界后的歧义/传输失败必须不可重试");
         assert_eq!(
-            (error.code, error.kind, error.retryable),
+            (error.error.code, error.error.kind, error.error.retryable),
             (expected_code, expected_kind, false),
             "{case}"
         );
         if expected_code == ErrorCode::OutcomeUnknown {
             assert_eq!(
-                error.message, "研讨室取消请求已发送，结果未知，请刷新订单后再决定是否重试",
+                error.error.message, "研讨室取消请求已发送，结果未知，请刷新订单后再决定是否重试",
                 "{case}"
             );
         }
         for fragment in ["secret", "private", "学号", "token", "系统繁忙", "\n"] {
             assert!(
-                !error.message.contains(fragment),
+                !error.error.message.contains(fragment),
                 "{case} 暴露了 {fragment:?}"
             );
         }
@@ -619,19 +623,19 @@ fn 场馆取消详情核对错误使用固定安全文案且不越过写边界()
     ];
 
     for (case, scenario, code, kind, message, detail_count, login_count) in cases {
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
         let error = runtime()
             .block_on(client.preflight_cgyy_cancel(&request()))
             .expect_err("显式资格查询失败必须使用稳定错误且不发送");
         assert_eq!(
-            (error.code, error.kind, error.retryable),
+            (error.error.code, error.error.kind, error.error.retryable),
             (code, kind, false),
             "{case}"
         );
-        assert_eq!(error.message, message, "{case}");
+        assert_eq!(error.error.message, message, "{case}");
         for fragment in ["secret", "private", "学号", "token", "\n"] {
             assert!(
-                !error.message.contains(fragment),
+                !error.error.message.contains(fragment),
                 "{case} 暴露了 {fragment:?}"
             );
         }
@@ -645,7 +649,7 @@ fn 场馆取消详情核对错误使用固定安全文案且不越过写边界()
 #[test]
 fn 场馆取消详情请求只把订单_id_放入路径并保留_get_nocache() {
     let scenario = Scenario::new([detail_response(&allowed_order_row())]);
-    let (mut client, root) = client_for("detail-wire", scenario.clone());
+    let (client, root) = client_for("detail-wire", scenario.clone());
     runtime()
         .block_on(client.preflight_cgyy_cancel(&request()))
         .expect("预检应成功");
@@ -660,37 +664,4 @@ fn 场馆取消详情请求只把订单_id_放入路径并保留_get_nocache() {
     assert_eq!(query[0].0, "nocache");
     assert_ne!(query[0].1.len(), 0);
     cleanup(root);
-}
-
-#[derive(Clone)]
-struct AfterLoginRevisionCheckFails {
-    inner: FileSessionStore,
-    scenario: Scenario,
-}
-
-impl SessionStore for AfterLoginRevisionCheckFails {
-    fn load_versioned(&self) -> Result<VersionedSession> {
-        self.inner.load_versioned()
-    }
-
-    fn compare_exchange(
-        &self,
-        expected_revision: u64,
-        replacement: Option<&SessionSnapshot>,
-    ) -> Result<SessionMutation> {
-        self.inner.compare_exchange(expected_revision, replacement)
-    }
-
-    fn is_revision_current(&self, expected_revision: u64) -> Result<bool> {
-        if self.scenario.login_count() > 0 {
-            Err(UbaaError::new(
-                ErrorCode::InternalError,
-                ErrorKind::Internal,
-                true,
-                "发送前会话修订检查暂时失败",
-            ))
-        } else {
-            self.inner.is_revision_current(expected_revision)
-        }
-    }
 }

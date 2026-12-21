@@ -141,7 +141,6 @@ mod tests {
     use super::sanitize_cancel_error;
     use crate::io::render::render_routed_result;
     use crate::io::schema::CliFeature;
-    use crate::routing::ReadonlyRouteContext;
     use ubaa_core::facade::{ConnectionMode, ErrorCode, ErrorKind, RoutedError, UbaaError};
 
     fn render_error(error: UbaaError) -> Value {
@@ -152,10 +151,16 @@ mod tests {
             CliFeature::Cgyy,
             Err(RoutedError {
                 error,
-                resolution: Some(
-                    ReadonlyRouteContext::explicit(ConnectionMode::Direct)
-                        .resolution(ConnectionMode::Direct),
-                ),
+                resolution: Some(ubaa_core::facade::RouteResolution {
+                    mode: ConnectionMode::Direct,
+                    policy: ubaa_core::facade::RoutePolicy::Direct,
+                    diagnostic: ubaa_core::facade::RouteDiagnostic {
+                        network: ubaa_core::facade::NetworkState::Unknown,
+                        initial_route: ConnectionMode::Direct,
+                        mode: ConnectionMode::Direct,
+                        used_fallback: false,
+                    },
+                }),
             }),
             &mut stdout,
             &mut stderr,

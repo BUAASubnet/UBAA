@@ -1,4 +1,5 @@
-use ubaa_core::facade::{ConnectionMode, RouteClient, SpocSubmissionStatus};
+use ubaa_core::facade::{ConnectionMode, SpocSubmissionStatus};
+use ubaa_core::facade::{UbaaClient, testing::set_route_pin};
 
 use crate::common::{SpocTransport, redirect, response, session_store, session_store_with};
 
@@ -38,12 +39,18 @@ async fn spoc_course_metadata_failure_still_reads_the_global_page() {
         ),
     ]);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("spoc-metadata-failure-fixture"),
-    )
-    .unwrap();
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir1, "spoc-metadata-failure-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client
         .spoc_assignments()
@@ -111,12 +118,18 @@ async fn spoc_course_authentication_exhaustion_still_reads_the_global_page() {
         ),
     ]);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("spoc-course-auth-fixture"),
-    )
-    .unwrap();
+    let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir2, "spoc-course-auth-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client
         .spoc_assignments()
@@ -205,9 +218,10 @@ async fn spoc_detail_reads_submission_without_writing() {
         ("https://spoc.buaa.edu.cn/inco-filesystem/fileManagerSystem/queryFileById?wjid=fixture-attachment".into(),response(200,"https://spoc.buaa.edu.cn/",r#"{"wjysmc":"练习.zip","wjhzm":"zip","fileSize":"1MB"}"#)),
         ("https://spoc.buaa.edu.cn/inco-filesystem/fileManagerSystem/queryFileById?wjid=fixture-answer".into(),response(503,"https://spoc.buaa.edu.cn/","")),
     ]);
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, session_store())
-            .expect("client");
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let store = session_store(&session_dir3);
+    let client = UbaaClient::with_transports(transport.clone(), transport, store).unwrap();
+    set_route_pin(&client, Some(ConnectionMode::Direct));
 
     let result = client.spoc_assignment("a1").await.expect("SPOC detail");
     let detail = serde_json::to_value(&result.data).unwrap();
@@ -295,12 +309,18 @@ async fn spoc_optional_submission_failure_preserves_summary_fallbacks() {
         ),
     ]);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("spoc-optional-submission-fixture"),
-    )
-    .unwrap();
+    let session_dir4 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir4, "spoc-optional-submission-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client
         .spoc_assignment("a1")

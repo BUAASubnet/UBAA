@@ -6,7 +6,7 @@ mod plan;
 mod school;
 pub use attempt::{
     AttemptOutcome, PreparedCommand, ResultHandle, execute_attempt, execute_auth_attempt,
-    preflight_failure, prepare_input,
+    prepare_input,
 };
 pub use control::{CommandControl, StopReason};
 pub use output::{OutputChunk, OutputReader, OutputWriter, bounded_output};

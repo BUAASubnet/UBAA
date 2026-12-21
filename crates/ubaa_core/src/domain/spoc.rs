@@ -126,18 +126,6 @@ pub struct SpocSubmitAction {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SpocSubmitSummary {
-    pub title: String,
-    pub course_name: String,
-    pub file_name: String,
-    pub byte_len: u64,
-    pub due_time: Option<String>,
-    pub past_due: Option<bool>,
-    pub late_submission_deadline: Option<String>,
-    pub submission_count: Option<u32>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SpocSubmitReceipt {
     pub submitted_at: Option<String>,
     pub file_name: String,

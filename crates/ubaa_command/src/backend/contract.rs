@@ -201,14 +201,3 @@ pub trait RoutedCliBackend {
         _keys: &[JudgeAssignmentKey],
     ) -> RoutedResult<Vec<JudgeAssignmentDetail>>;
 }
-
-#[cfg(test)]
-mod contract_tests {
-    #[test]
-    fn backend_trait不保留默认不可用实现() {
-        let source = include_str!("contract.rs");
-        let trait_source = source.split("#[cfg(test)]").next().unwrap_or(source);
-        assert!(!trait_source.contains("Err(unavailable("));
-        assert!(!trait_source.contains("Err(routed_unavailable("));
-    }
-}

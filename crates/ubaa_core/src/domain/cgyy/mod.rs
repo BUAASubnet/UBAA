@@ -299,28 +299,6 @@ pub struct CgyyReservationSubmitRequest {
 impl CgyyReservationSubmitRequest {
     /// 一次北京研讨室预约允许选择的最大时段数。
     pub const MAX_SELECTIONS: usize = 2;
-
-    /// 注入调用方已经完成的验证码三元组；具体字段不会暴露给宿主读取。
-    #[must_use]
-    pub fn with_captcha_material(
-        mut self,
-        verification: impl Into<String>,
-        point_json: impl Into<String>,
-        token: impl Into<String>,
-    ) -> Self {
-        self.captcha_verification = verification.into();
-        self.captcha_point_json = point_json.into();
-        self.captcha_token = token.into();
-        self
-    }
-
-    /// 返回是否提供了完整的外部验证码材料，不返回材料本身。
-    #[must_use]
-    pub fn has_captcha_material(&self) -> bool {
-        !self.captcha_verification.is_empty()
-            && !self.captcha_point_json.is_empty()
-            && !self.captcha_token.is_empty()
-    }
 }
 
 impl fmt::Debug for CgyyReservationSubmitRequest {

@@ -3,11 +3,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use ubaa_core::facade::testing::{
-    HttpMethod, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot, SessionStore,
-    StoredCookie,
+    HttpMethod, HttpRequest, HttpResponse, HttpTransport, StoredCookie,
 };
 use ubaa_core::facade::{ConnectionMode, Result};
-use ubaa_test_support::{ExpectedRequest, MemorySessionStore};
+use ubaa_test_support::{ExpectedRequest, FileSessionStore};
 #[derive(Clone)]
 pub(crate) struct SpocTransport {
     responses: Arc<Mutex<VecDeque<(String, HttpResponse)>>>,
@@ -123,22 +122,35 @@ pub(crate) fn redirect_from(current: &str, location: &str) -> HttpResponse {
     }
 }
 
-pub(crate) fn session_store() -> MemorySessionStore {
-    session_store_with("fixture")
+pub(crate) fn session_store(root: &std::path::Path) -> FileSessionStore {
+    session_store_with(root, "fixture")
 }
 
-pub(crate) fn session_store_with(cookie_value: &str) -> MemorySessionStore {
-    session_store_for(ConnectionMode::Direct, cookie_value)
+pub(crate) fn session_store_with(root: &std::path::Path, cookie_value: &str) -> FileSessionStore {
+    session_store_for(root, ConnectionMode::Direct, cookie_value)
 }
 
-pub(crate) fn session_store_for(mode: ConnectionMode, cookie_value: &str) -> MemorySessionStore {
-    let store = MemorySessionStore::new();
+pub(crate) fn session_store_for(
+    root: &std::path::Path,
+    mode: ConnectionMode,
+    cookie_value: &str,
+) -> FileSessionStore {
+    let store = FileSessionStore::new(root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode,
-            cookies: vec![StoredCookie::fixture("SID", cookie_value)],
-            authenticated_at: 1,
-            last_activity: 2,
+        .save_dual(&{
+            let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![StoredCookie::fixture("SID", cookie_value)],
+                authenticated_at: 1,
+                last_activity: 2,
+            };
+            match mode {
+                ConnectionMode::Direct => {
+                    ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                }
+                ConnectionMode::WebVpn => {
+                    ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                }
+            }
         })
         .expect("seed session");
     store

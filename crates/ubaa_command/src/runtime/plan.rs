@@ -246,10 +246,6 @@ impl CommandPlan {
     pub fn cli(&self) -> &Cli {
         &self.cli
     }
-    #[must_use]
-    pub fn into_cli(self) -> Cli {
-        self.cli
-    }
 }
 impl From<Cli> for CommandPlan {
     fn from(cli: Cli) -> Self {

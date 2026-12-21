@@ -8,7 +8,7 @@ use ubaa_core::facade::{
 use ubaa_runtime::{Error, McpScope, Session};
 use ubaa_test_support::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteConfig, RouteSessionSnapshot, test_temp_dir,
+    RouteSessionSnapshot, test_temp_dir,
 };
 use ubaa_vault::Vault;
 
@@ -73,7 +73,7 @@ impl Fixture {
             self.clone(),
             self.clone(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n")?,
+            Some(ubaa_core::facade::ConnectionMode::Direct),
             self.clone(),
         )?)
     }

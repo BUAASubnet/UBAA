@@ -1,11 +1,9 @@
 use serde_json::json;
-use ubaa_core::facade::testing::{
-    HttpRequest, HttpResponse, SessionSnapshot, StoredCookie, VersionedSession,
-};
+use ubaa_core::facade::testing::{HttpRequest, HttpResponse, StoredCookie};
 use ubaa_core::facade::{
-    AuthStatus, CgyyReservationSubmitRequest, ConnectionMode, DualLoginPreparation, ErrorCode,
-    ErrorKind, LoginInput, LoginOutcome, LoginReadiness, RouteLoginResult, RouteLoginState,
-    SecretValue, UbaaError, UserInfoResponse, UserProfile,
+    AuthStatus, ConnectionMode, DualLoginPreparation, ErrorCode, ErrorKind, LoginInput,
+    LoginOutcome, LoginReadiness, RouteLoginResult, RouteLoginState, SecretValue, UbaaError,
+    UserInfoResponse, UserProfile,
 };
 
 #[test]
@@ -123,13 +121,15 @@ fn debug_formatting_redacts_sensitive_request_response_and_domain_values() {
     };
     let profile = sensitive_profile();
     let cookie = sensitive_cookie();
-    let snapshot = SessionSnapshot {
-        mode: ConnectionMode::Direct,
-        cookies: vec![cookie.clone()],
-        authenticated_at: 111,
-        last_activity: 222,
-    };
-    let versioned = VersionedSession {
+    let snapshot = ubaa_core::facade::testing::DualSessionSnapshot::new(
+        Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+            cookies: vec![cookie.clone()],
+            authenticated_at: 111,
+            last_activity: 222,
+        }),
+        None,
+    );
+    let versioned = ubaa_core::facade::testing::VersionedDualSession {
         snapshot: Some(snapshot.clone()),
         revision: 7,
     };
@@ -174,18 +174,6 @@ fn debug_formatting_redacts_sensitive_request_response_and_domain_values() {
             "ERROR-MESSAGE-SENTINEL",
         ],
     );
-}
-
-#[test]
-fn 场馆预约请求调试输出隐藏验证码材料() {
-    let request = CgyyReservationSubmitRequest::default().with_captcha_material(
-        "VERIFICATION-SENTINEL",
-        "POINT-SENTINEL",
-        "TOKEN-SENTINEL",
-    );
-    let debug = format!("{request:?}");
-    assert!(!debug.contains("SENTINEL"));
-    assert!(debug.contains("<redacted>"));
 }
 
 fn sensitive_profile() -> UserProfile {

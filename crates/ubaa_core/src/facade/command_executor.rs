@@ -130,12 +130,6 @@ impl UbaaClient {
             + Send
             + Sync,
     {
-        if self.is_readonly_fork {
-            return Err(RoutedError {
-                error: crate::error::UbaaError::invalid_input("只读派生实例不能执行写入操作"),
-                resolution: None,
-            });
-        }
         if let Err(err) = self.guard_latest_session_ownership() {
             return Err(RoutedError {
                 error: err.for_facade(),
@@ -330,8 +324,7 @@ mod tests {
     use crate::domain::ReadonlyFeature;
     use crate::error::ErrorCode;
     use crate::facade::testing::{
-        FileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
-        zero_byte_connect_error,
+        FileSessionStore, HttpRequest, HttpResponse, HttpTransport, zero_byte_connect_error,
     };
 
     struct OffCampus;
@@ -354,7 +347,7 @@ mod tests {
             Offline,
             Offline,
             FileSessionStore::new(root).unwrap(),
-            RouteConfig::default(),
+            None,
             OffCampus,
         )
         .unwrap()

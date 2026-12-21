@@ -49,8 +49,15 @@ async fn 校外名单直接选择网关且校园网和显式策略保持原选�
             .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
             .unwrap();
         let calls = Arc::new(AtomicUsize::new(0));
-        let mut config = RouteConfig::default();
-        config.default = policy;
+        let config = match policy {
+            ubaa_core::facade::RoutePolicy::Direct => {
+                Some(ubaa_core::facade::ConnectionMode::Direct)
+            }
+            ubaa_core::facade::RoutePolicy::WebVpn => {
+                Some(ubaa_core::facade::ConnectionMode::WebVpn)
+            }
+            ubaa_core::facade::RoutePolicy::Auto => None,
+        };
         let client = UbaaClient::with_routing(
             CountingTransport(calls.clone()),
             CountingTransport(calls.clone()),
@@ -95,19 +102,21 @@ async fn 名单域名缺少网关会话时直接请求恢复且不发送直连()
     let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_domain_routes").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: vec![],
-            authenticated_at: 1000,
-            last_activity: 1000,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1000,
+            }),
+            None,
+        ))
         .unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
     let client = UbaaClient::with_routing(
         CountingTransport(calls.clone()),
         CountingTransport(calls.clone()),
         store,
-        RouteConfig::default(),
+        None,
         CountingProbe(Arc::default()),
     )
     .unwrap();
@@ -169,61 +178,6 @@ impl HttpTransport for DomainTransport {
 }
 
 #[tokio::test]
-async fn 换网也取消回退前的网关会话核验() {
-    struct WaitingVpn {
-        started: Arc<tokio::sync::Notify>,
-    }
-    #[async_trait]
-    impl HttpTransport for WaitingVpn {
-        async fn execute(&self, _: HttpRequest) -> Result<HttpResponse> {
-            self.started.notify_one();
-            std::future::pending().await
-        }
-    }
-    let root = test_root("fallback-auth-cancel");
-    let store = FileSessionStore::new(&root).unwrap();
-    let slot = RouteSessionSnapshot {
-        cookies: vec![],
-        authenticated_at: 1000,
-        last_activity: 1000,
-    };
-    store
-        .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
-        .unwrap();
-    let started = Arc::new(tokio::sync::Notify::new());
-    let client = UbaaClient::with_routing(
-        DomainTransport {
-            route: ConnectionMode::Direct,
-            visits: Arc::default(),
-            direct_error: ErrorCode::NetworkError,
-            vpn_error: None,
-        },
-        WaitingVpn {
-            started: started.clone(),
-        },
-        store,
-        RouteConfig::default(),
-        CountingProbe(Arc::default()),
-    )
-    .unwrap();
-    let control = client.network_control();
-    let read = client.portal_profile();
-    tokio::pin!(read);
-    tokio::select! {
-        () = started.notified() => {},
-        result = &mut read => panic!("必须等待网关核验：{:?}", result.err()),
-    }
-    let change = control
-        .begin_change(false, Duration::from_secs(30))
-        .unwrap();
-    let result = tokio::time::timeout(crate::test_timeout::TEST_HANG_TIMEOUT, read)
-        .await
-        .expect("核验属于只读回退，不应阻塞换网");
-    assert!(result.unwrap_err().error.is_network_changed());
-    change.finish();
-}
-
-#[tokio::test]
 async fn 校外先直连且只在网络错误后回退并复用同域名记录() {
     for error in [
         ErrorCode::NetworkError,
@@ -253,7 +207,7 @@ async fn 校外先直连且只在网络错误后回退并复用同域名记录()
             transport(ConnectionMode::Direct),
             transport(ConnectionMode::WebVpn),
             store,
-            RouteConfig::default(),
+            None,
             CountingProbe(Arc::default()),
         )
         .unwrap();
@@ -449,17 +403,12 @@ async fn 校内单路线会话移到校外后恢复实际缺失的_webvpn() {
         transport(ConnectionMode::Direct),
         transport(ConnectionMode::WebVpn),
         store,
-        RouteConfig::default(),
+        None,
         CountingProbe(Arc::default()),
     )
     .unwrap();
     // 会话仍有效，但业务直连已不可达，第一次回退缺少 WebVPN 会话。
-    let failed = client
-        .fork_parallel_readonly()
-        .unwrap()
-        .portal_profile()
-        .await
-        .unwrap_err();
+    let failed = client.portal_profile().await.unwrap_err();
     assert_eq!(failed.error.code, ErrorCode::AuthenticationRequired);
     assert_eq!(failed.resolution.unwrap().mode, ConnectionMode::WebVpn);
     assert_eq!(
@@ -520,7 +469,7 @@ async fn 直连失败后重新检测并推翻尚未过期的校内判断() {
         transport(ConnectionMode::Direct),
         transport(ConnectionMode::WebVpn),
         store,
-        RouteConfig::default(),
+        None,
         MovingNetwork(network.clone()),
     )
     .unwrap();
@@ -559,8 +508,15 @@ async fn 网络恢复撤销校内探测缓存并保留显式路线() {
             direct_error: ErrorCode::NetworkError,
             vpn_error: None,
         };
-        let mut config = RouteConfig::default();
-        config.default = policy;
+        let config = match policy {
+            ubaa_core::facade::RoutePolicy::Direct => {
+                Some(ubaa_core::facade::ConnectionMode::Direct)
+            }
+            ubaa_core::facade::RoutePolicy::WebVpn => {
+                Some(ubaa_core::facade::ConnectionMode::WebVpn)
+            }
+            ubaa_core::facade::RoutePolicy::Auto => None,
+        };
         let client = UbaaClient::with_routing(
             transport(ConnectionMode::Direct),
             transport(ConnectionMode::WebVpn),
@@ -626,7 +582,7 @@ async fn unknown网络下直连回退缺失_webvpn后恢复解析到_webvpn() {
         transport(ConnectionMode::Direct),
         transport(ConnectionMode::WebVpn),
         store,
-        RouteConfig::default(),
+        None,
         UnknownNetworkProbe,
     )
     .unwrap();

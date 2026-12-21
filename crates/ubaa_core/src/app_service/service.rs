@@ -173,6 +173,7 @@ impl AppService {
     ///
     /// # Errors
     /// 无法读取存储时返回错误，不交付批次。
+    #[cfg(test)]
     pub fn with_batch_for_send<R>(
         &self,
         id: Uuid,
@@ -210,6 +211,7 @@ impl AppService {
     ///
     /// # Errors
     /// 无法读取存储时返回错误。
+    #[cfg(test)]
     pub fn pending_erase_for_send(&self) -> AppServiceResult<Option<Uuid>> {
         self.store.read(|tx| {
             let state = self.permissions(tx)?;

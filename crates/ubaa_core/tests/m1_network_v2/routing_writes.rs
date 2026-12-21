@@ -7,13 +7,13 @@ use ubaa_core::facade::testing::{
     with_routing_in_config_directory, zero_byte_connect_error,
 };
 use ubaa_core::facade::{
-    CacheKey, CacheLimits, CgyyReservationSelection, CgyyReservationSubmitRequest, ConnectionMode,
-    ErrorCode, ErrorKind, HangzhouCgyyCancelRequest, HangzhouCgyyReservationRequest,
-    HangzhouCgyyUserInput, NetworkState, UbaaClient, UbaaError,
+    CgyyReservationSelection, CgyyReservationSubmitRequest, ConnectionMode, ErrorCode, ErrorKind,
+    HangzhouCgyyCancelRequest, HangzhouCgyyReservationRequest, HangzhouCgyyUserInput, NetworkState,
+    UbaaClient, UbaaError,
 };
 
-use super::helpers::{login_input, test_root};
-use super::support::{CACHE_ACCOUNT, SwitchableProbe, V2MockState, make_client};
+use super::support::{SwitchableProbe, V2MockState, make_client};
+use super::{login_input, test_root};
 
 #[derive(Clone)]
 struct CgyySubmitProbeTransport {
@@ -211,7 +211,13 @@ fn cgyy_req() -> CgyyReservationSubmitRequest {
     req.joiner_num = 1;
     req.activity_content = "学习讨论".into();
     req.joiners = "张三".into();
-    req.with_captcha_material("verif", "point", "ctok")
+    {
+        let mut fixture = serde_json::to_value(req).unwrap();
+        fixture["captchaVerification"] = "verif".into();
+        fixture["captchaPointJson"] = "point".into();
+        fixture["captchaToken"] = "ctok".into();
+        serde_json::from_value(fixture).unwrap()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -419,265 +425,5 @@ async fn probe_3c_direct_only_domains_refuse_webvpn() {
     );
     assert_eq!(hz_sites_err.error.code, ErrorCode::NetworkError);
 
-    drop(root);
-}
-
-struct WriteInvalidationTransport;
-
-impl WriteInvalidationTransport {
-    fn hzsso_response(url: &str, path: &str) -> Option<HttpResponse> {
-        let ok = |body: &str| HttpResponse::new(200, url, body.as_bytes().to_vec());
-        let redirect = |loc: &str| {
-            let mut resp = HttpResponse::new(302, url, Vec::new());
-            resp.headers.insert("Location".into(), vec![loc.into()]);
-            resp
-        };
-        Some(match path {
-            "/enduser/sp/sso/idaasplugin_jwt38" => {
-                redirect("https://hzsm.buaa.edu.cn/venue-server/loginto?id_token=jwt-fixture")
-            }
-            "/api/public/bff/v1.2/frontend/login_data" => {
-                ok(r#"{"success":true,"code":"200","data":{"clientId":"client-fixture"}}"#)
-            }
-            "/api/public/bff/v1.2/authenticate/plugin/generate_trace_id" => ok(
-                r#"{"success":true,"code":"200","data":{"traceId":"trace-fixture","locationURL":"http://hzsso.buaa.edu.cn/public/api/authenticate/plugin_cas/static/index.html"}}"#,
-            ),
-            "/public/api/authenticate/plugin_cas/login" => {
-                ok(r#"{"success":true,"loginUrl":"https://sso.buaa.edu.cn/login?service=hz"}"#)
-            }
-            "/public/api/authenticate/plugin_cas/idaasplugin_cas/receive_ticket" => redirect(
-                "http://hzsso.buaa.edu.cn/public/api/authenticate/plugin_cas/static/callback.html?enterpriseAuthId=idaasplugin_cas&ticket=ST-fixture",
-            ),
-            "/public/api/authenticate/plugin_cas/static/callback.html" => {
-                ok("<html>callback</html>")
-            }
-            "/public/api/authenticate/plugin_cas/valid_ticket" => ok(
-                r#"{"success":true,"frontendAdapterAddress":"http://hzsso.buaa.edu.cn/frontend/login/#/pluginAdapter"}"#,
-            ),
-            "/api/public/bff/v1.2/authenticate/plugin/validate_trace_id" => ok(
-                r#"{"success":true,"code":"200","data":{"accessToken":"idaas-fixture","portalBound":true}}"#,
-            ),
-            "/api/bff/v1.2/commons/session/save" => {
-                ok(r#"{"success":true,"code":"200","data":{"result":true}}"#)
-            }
-            _ => return None,
-        })
-    }
-
-    fn hzsm_response(url: &str, path: &str) -> HttpResponse {
-        let ok = |body: String| HttpResponse::new(200, url, body.into_bytes());
-        match path {
-            "/venue-server/loginto" => {
-                let mut resp = HttpResponse::new(302, url, Vec::new());
-                resp.headers.insert(
-                    "Location".into(),
-                    vec!["https://hzsm.buaa.edu.cn/venue/login".into()],
-                );
-                resp.headers.insert(
-                    "Set-Cookie".into(),
-                    vec!["sso_buaa_h3i_token=h3i-sso-fixture; Path=/".into()],
-                );
-                resp
-            }
-            "/venue/login" => ok("<html>venue</html>".into()),
-            "/venue-server/api/login" => ok(
-                r#"{"code":200,"data":{"roles":[{"id":3,"roleType":1,"name":"合成角色"}],"token":{"access_token":"hz-access-fixture"}}}"#.into(),
-            ),
-            "/venue-server/roleLogin" => {
-                ok(r#"{"code":200,"data":{"token":{"access_token":"hz-role-fixture"}}}"#.into())
-            }
-            "/venue-server/api/reservation/day/info" => ok(serde_json::json!({
-                "code": 200, "message": "OK", "data": {
-                    "advanceReservationDays": 3, "reservationTotalNum": 1, "isTakeUp": 0, "isFee": 0,
-                    "reservationDateList": ["2026-11-26"],
-                    "spaceTimeInfo": [{"id": 331_101, "beginTime": "09:00", "endTime": "10:00", "limitRoles": null}],
-                    "reservationDateSpaceInfo": {"2026-11-26": [{
-                        "331101": {
-                            "adminTake": false, "adminRemark": "", "tradeNo": null, "orderId": null,
-                            "reservationStatus": 1, "orderFee": null,
-                            "startDate": "2026-11-26 09:00", "endDate": "2026-11-26 10:00",
-                            "useNum": 0, "waitNum": 0, "alreadyNum": 0, "takeUp": false,
-                            "takeUpExplain": null, "spaceName": "合成讨论室"
-                        },
-                        "venueSpaceGroupId": null, "spaceName": "合成讨论室", "id": 70, "venueSiteId": 323
-                    }]},
-                    "weekDisplay": false, "token": "day-token-fixture", "orderParamView": {}, "siteParam": {}, "notReserveType": 0
-                }
-            }).to_string()),
-            "/venue-server/api/captcha/check" => ok(
-                r#"{"code":200,"data":{"repCode":"0000","repData":{"result":true},"success":true},"message":"OK"}"#.into(),
-            ),
-            "/venue-server/api/reservation/order/submit" => ok(
-                r#"{"code":200,"data":{"id":71425,"tradeNo":"D000000000001","reservationStartDate":"2026-11-26 09:00:00","reservationEndDate":"2026-11-26 10:00:00"},"message":"OK"}"#.into(),
-            ),
-            "/venue-server/api/venue/finances/order/detail" => ok(
-                r#"{"code":200,"data":{"payFee":0.0,"payStatus":1,"orderStatus":1,"orderId":71425},"message":"OK"}"#.into(),
-            ),
-            "/venue-server/api/venue/finances/order/pay" => ok(
-                r#"{"code":200,"data":{"payFee":0.0},"message":"OK"}"#.into(),
-            ),
-            _ => ok("{}".into()),
-        }
-    }
-}
-
-#[async_trait]
-impl HttpTransport for WriteInvalidationTransport {
-    async fn execute(&self, request: HttpRequest) -> ubaa_core::facade::Result<HttpResponse> {
-        let parsed = url::Url::parse(&request.url).unwrap();
-        let host = parsed.host_str().unwrap_or_default();
-        let path = parsed.path();
-        if path == "/serviceValidate" {
-            return Ok(HttpResponse::new(
-                200,
-                request.url,
-                br#"{"user":"fixture-user","attributes":{"employeeNumber":["TEST-0001"]}}"#
-                    .to_vec(),
-            ));
-        }
-        if host == "sso.buaa.edu.cn" {
-            let location = if request.url.contains("service=hz") {
-                "http://hzsso.buaa.edu.cn/public/api/authenticate/plugin_cas/idaasplugin_cas/receive_ticket?ticket=ST-fixture"
-            } else {
-                "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/index.do?contextPath=/jwapp&ticket=ST-fixture"
-            };
-            let mut resp = HttpResponse::new(302, request.url, Vec::new());
-            resp.headers
-                .insert("Location".into(), vec![location.into()]);
-            return Ok(resp);
-        }
-        if host == "hzsso.buaa.edu.cn"
-            && let Some(resp) = Self::hzsso_response(&request.url, path)
-        {
-            return Ok(resp);
-        }
-        if host == "hzsm.buaa.edu.cn" {
-            return Ok(Self::hzsm_response(&request.url, path));
-        }
-        if path == "/uc/api/oauth/index" {
-            return Ok(HttpResponse::new(
-                200,
-                "https://ygdk.buaa.edu.cn/#/home?code=syn",
-                Vec::new(),
-            ));
-        }
-        let body: &str = match (host, path) {
-            ("ygdk.buaa.edu.cn", "/api/Front/Clockin/User/campusAppLogin") => {
-                r#"{"code":1,"result":{"uid":1,"token":"yg-tok"}}"#
-            }
-            ("ygdk.buaa.edu.cn", "/api/Front/Clockin/Classify/getList") => {
-                r#"{"code":1,"result":{"list":[{"classify_id":7,"name":"体育"}]}}"#
-            }
-            ("ygdk.buaa.edu.cn", "/api/Front/Clockin/Item/getList") => {
-                r#"{"code":1,"result":{"list":[{"item_id":2,"name":"跑步"}]}}"#
-            }
-            ("ygdk.buaa.edu.cn", "/api/Front/Clockin/Clockin/getCount") => {
-                r#"{"code":1,"result":{"term_count":1}}"#
-            }
-            ("ygdk.buaa.edu.cn", "/api/Front/Clockin/Term/get") => {
-                r#"{"code":1,"result":{"term_id":1,"name":"学期"}}"#
-            }
-            ("ygdk.buaa.edu.cn", "/api/Front/Upload/File/post") => {
-                r#"{"code":1,"result":{"file_name":"uploaded.jpg"}}"#
-            }
-            ("ygdk.buaa.edu.cn", "/api/Front/Clockin/Clockin/clockin") => {
-                r#"{"code":1,"result":{"record_id":99}}"#
-            }
-            _ => "{}",
-        };
-        Ok(HttpResponse::new(
-            200,
-            request.url,
-            body.as_bytes().to_vec(),
-        ))
-    }
-
-    async fn execute_with_fast_connect(
-        &self,
-        request: HttpRequest,
-    ) -> ubaa_core::facade::Result<HttpResponse> {
-        self.execute(request).await
-    }
-
-    async fn execute_write(&self, request: HttpRequest) -> ubaa_core::facade::Result<HttpResponse> {
-        self.execute(request).await
-    }
-}
-
-#[tokio::test]
-async fn probe_f4_ygdk_and_hangzhou_cgyy_submit_invalidate_caches() {
-    let root = test_root("f4_write_invalidation");
-    let store = FileSessionStore::new(&root).unwrap();
-    store
-        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
-            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1000,
-            }),
-            None,
-        ))
-        .unwrap();
-    let client = with_routing_in_config_directory(
-        WriteInvalidationTransport,
-        WriteInvalidationTransport,
-        &root,
-        SwitchableProbe::new(NetworkState::Campus),
-    )
-    .unwrap();
-    let cache = ubaa_core::facade::OfflineCache::open(
-        &root,
-        CACHE_ACCOUNT,
-        "fixture-user",
-        CacheKey::new([6; 32]),
-        CacheLimits::default(),
-    )
-    .unwrap();
-    client.bind_offline_cache(&cache).unwrap();
-
-    let seq0 = client.check_mutation_seq().unwrap();
-    let mut ygdk_req = ubaa_core::facade::YgdkClockinSubmitRequest::default();
-    ygdk_req.target.classify_id = 7;
-    ygdk_req.target.item_id = 2;
-    ygdk_req.start_time = "2026-04-01 08:00".into();
-    ygdk_req.end_time = "2026-04-01 09:00".into();
-    ygdk_req.place = Some("操场".into());
-    ygdk_req.photo = ubaa_core::facade::YgdkPhotoUpload {
-        bytes: b"JPEG".to_vec(),
-        file_name: "p.jpg".into(),
-        mime_type: "image/jpeg".into(),
-    };
-    client.ygdk_submit(ygdk_req).await.unwrap();
-    let seq1 = client.check_mutation_seq().unwrap();
-    assert!(
-        seq1 > seq0,
-        "ygdk_submit must advance mutation_seq via Ygdk invalidation"
-    );
-
-    client
-        .hangzhou_cgyy_submit_reservation(HangzhouCgyyReservationRequest {
-            venue_site_id: 323,
-            reservation_date: "2026-11-26".into(),
-            selections: vec![CgyyReservationSelection {
-                space_id: 70,
-                time_id: 331_101,
-                venue_space_group_id: None,
-            }],
-            phone: "10000000000".into(),
-            user_input: HangzhouCgyyUserInput {
-                captcha_token: "captcha-token-fixture".into(),
-                captcha_secret_key: "abcdefghijklmnop".into(),
-                slider_offset_x: 10.0,
-                tap_x: 1,
-                tap_y: 1,
-            },
-        })
-        .await
-        .unwrap();
-    let seq2 = client.check_mutation_seq().unwrap();
-    assert!(
-        seq2 > seq1,
-        "hangzhou_cgyy_submit_reservation must advance mutation_seq via Cgyy invalidation"
-    );
     drop(root);
 }

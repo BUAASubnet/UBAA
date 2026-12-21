@@ -79,21 +79,6 @@ impl Tool for Sum {
 }
 
 impl Assistant {
-    /// 用户主动发起的连接测试。流式协议不兼容时单独验证普通文本，工具失败不会抹掉文本结果。
-    /// # Errors
-    /// 账号已失效，服务拒绝请求，或没有收到任何可见回答。
-    pub async fn probe(&self) -> Result<Capabilities, AiError> {
-        let report = self.probe_detailed().await?;
-        Ok(Capabilities {
-            streaming: report.streaming,
-            tools: report.tools,
-            vision: report.vision,
-            reasoning: report.reasoning,
-            stream_failure: report.stream_failure.map(Into::into),
-            tool_failure: report.tool_failure.map(Into::into),
-        })
-    }
-
     /// 主动验证连接，返回不含服务端原文的分项诊断。只对合成问题尝试协议降级。
     /// # Errors
     /// 账号已失效、连接失败或未收到可见文字。

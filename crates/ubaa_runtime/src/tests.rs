@@ -124,18 +124,9 @@ async fn 授权默认关闭且撤销重授与切号不能复活旧许可() {
     };
     let open = || Session::open(root.to_path_buf(), vault.clone(), || true);
     register("fixture-a");
-    vault
-        .coordinate(|tx| tx.write("mcp-grant.v2", "旧授权"))
-        .unwrap();
     let a = open().await.unwrap();
     assert!(a.mcp_grant().await.unwrap().is_none());
     a.revoke_mcp().await.unwrap();
-    assert!(
-        vault
-            .coordinate(|tx| tx.read("mcp-grant.v2"))
-            .unwrap()
-            .is_none()
-    );
     let scope = McpScope {
         agenda_read: true,
         agenda_write: true,

@@ -39,7 +39,6 @@ pub(crate) async fn prepare_scan_signin(
     runtime: &mut ClientRuntime,
     ibuaa: &IbuaaCoordinator,
 ) -> Result<PreparedScan> {
-    runtime.ensure_primary_client()?;
     crate::features::require_session(runtime)?;
     let code = fetch_oauth_code(runtime, ibuaa).await?;
     let state = runtime.feature_state();
@@ -92,7 +91,6 @@ pub(crate) async fn commit_scan_signin(
     prepared: PreparedScan,
     qr: &ScannedSigninQr,
 ) -> Result<SigninActionResult> {
-    runtime.ensure_primary_client()?;
     crate::features::require_session(runtime)?;
     let request = signed_scan_request(runtime, &prepared, qr)?;
     let response = runtime

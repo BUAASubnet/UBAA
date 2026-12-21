@@ -261,13 +261,6 @@ impl CredentialState<YgdkCredential> {
 }
 
 impl CredentialState<SigninCredential> {
-    pub(super) fn seed_if_empty(&self, value: SigninCredential) {
-        self.credential
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get_or_insert(value);
-    }
-
     #[cfg(test)]
     pub(crate) fn set_store_hook(&self, hook: Arc<StoreCredentialHook>) {
         *self

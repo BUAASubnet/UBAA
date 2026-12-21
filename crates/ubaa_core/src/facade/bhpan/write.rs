@@ -454,10 +454,6 @@ impl UbaaClient {
             route: ConnectionMode::Direct,
         })
     }
-    /// 丢弃尚未发送的确认，无学校请求。
-    pub fn bhpan_discard_write(&self, handle: &str) {
-        self.lock_bhpan().pending.remove(handle);
-    }
 
     /// 消费一次性确认，最终业务请求至多发送一次（`&self`，`reqwest::retry::never()`）。
     /// # Errors

@@ -8,8 +8,7 @@ use super::{
 };
 use crate::{
     domain::{
-        ConnectionMode, SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt,
-        SpocSubmitSummary,
+        SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt,
         bhpan::{BhpanTransferPhase as Phase, transfer::BhpanTransfer},
     },
     error::{ErrorCode, ErrorKind, Result, UbaaError},
@@ -29,17 +28,6 @@ pub(super) fn chunk_len(size: u64, number: u64) -> u64 {
     } else {
         CHUNK
     }
-}
-
-/// 仅能消费一次的本机文件意图，路径和摘要不投影到日志或持久缓存。
-pub struct SpocPreparedSubmission {
-    action: SpocSubmitAction,
-    previous: Option<PreviousSubmission>,
-    source: Source,
-    summary: SpocSubmitSummary,
-    route: ConnectionMode,
-    generation: uuid::Uuid,
-    transfer: BhpanTransfer,
 }
 
 struct PreviousSubmission {
@@ -66,27 +54,13 @@ impl PreviousSubmission {
     }
 }
 
-impl SpocPreparedSubmission {
-    #[must_use]
-    pub fn assignment_id(&self) -> &str {
-        &self.action.assignment_id
-    }
-    #[must_use]
-    pub const fn summary(&self) -> &SpocSubmitSummary {
-        &self.summary
-    }
-    pub(crate) const fn route(&self) -> ConnectionMode {
-        self.route
-    }
-}
-
-pub(crate) async fn prepare(
+pub(crate) async fn submit(
     runtime: &mut ClientRuntime,
     action: &SpocSubmitAction,
     path: &Path,
     name: &str,
     transfer: BhpanTransfer,
-) -> Result<SpocPreparedSubmission> {
+) -> Result<SpocSubmitReceipt> {
     transfer.claim()?;
     let result = async {
         file::validate_name(name)?;
@@ -106,78 +80,35 @@ pub(crate) async fn prepare(
             return Err(UbaaError::invalid_input("作业目标已变化，请重新准备"));
         }
         let source = Source::open(path, name, &current.allowed_extensions, &transfer).await?;
-        let now = chrono::DateTime::<chrono::Utc>::from(runtime.now())
-            .with_timezone(&chrono_tz::Asia::Shanghai)
-            .naive_local();
-        let past_due = detail
-            .due_time
-            .as_deref()
-            .and_then(|value| {
-                chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S").ok()
-            })
-            .map(|deadline| now > deadline);
-        let summary = SpocSubmitSummary {
-            title: detail.title,
-            course_name: detail.course_name,
-            file_name: source.name.clone(),
-            byte_len: source.size,
-            due_time: detail.due_time,
-            past_due,
-            late_submission_deadline: detail.late_submission_deadline,
-            submission_count: detail.submission_count.or_else(|| {
-                (detail.submission_status == SpocSubmissionStatus::Unsubmitted).then_some(0)
-            }),
-        };
-        transfer.set(Phase::AwaitingConfirmation, 0, source.size);
-        Ok(SpocPreparedSubmission {
-            action: current,
-            previous: (detail.submitted_file.is_some()
-                || detail.submission_status == SpocSubmissionStatus::Submitted)
-                .then(|| PreviousSubmission {
-                    file_id: detail.submitted_file.map(|file| file.file_id),
-                    count: detail.submission_count,
-                    submitted_at: detail.submitted_at,
-                }),
-            source,
-            summary,
-            route: runtime.mode(),
-            generation: runtime.authentication_generation(),
-            transfer: transfer.clone(),
-        })
+        let previous = (detail.submitted_file.is_some()
+            || detail.submission_status == SpocSubmissionStatus::Submitted)
+            .then(|| PreviousSubmission {
+                file_id: detail.submitted_file.map(|file| file.file_id),
+                count: detail.submission_count,
+                submitted_at: detail.submitted_at,
+            });
+        Ok((current, source, previous))
     }
     .await;
     if result.is_err() && transfer.ensure_active().is_ok() {
         transfer.set(Phase::Failed, 0, 0);
     }
-    result
-}
-
-pub(crate) async fn confirm(
-    runtime: &mut ClientRuntime,
-    prepared: SpocPreparedSubmission,
-) -> Result<SpocSubmitReceipt> {
-    let progress = &prepared.transfer;
+    let (action, source, previous) = result?;
+    runtime.begin_non_idempotent_operation();
+    let progress = &transfer;
     let result = async {
-        if prepared.generation != runtime.authentication_generation() {
-            return Err(UbaaError::invalid_input("作业会话已变化，请重新准备"));
-        }
-        let mut file = prepared.source.verify(progress).await?;
-        let (id, credential) =
-            upload::upload(runtime, &prepared.source, &mut file, progress).await?;
+        let mut file = source.verify(progress).await?;
+        let (id, credential) = upload::upload(runtime, &source, &mut file, progress).await?;
         progress.ensure_active()?;
-        progress.set(
-            Phase::Submitting,
-            prepared.source.size,
-            prepared.source.size,
-        );
+        progress.set(Phase::Submitting, source.size, source.size);
         submit_and_verify(
             runtime,
-            &prepared.action,
-            &prepared.source,
+            &action,
+            &source,
             &id,
             &credential,
             progress,
-            prepared.previous.as_ref(),
+            previous.as_ref(),
         )
         .await
     }
@@ -187,7 +118,7 @@ pub(crate) async fn confirm(
         Err(error) if error.code == ErrorCode::OutcomeUnknown => Phase::OutcomeUnknown,
         Err(_) => Phase::Failed,
     };
-    progress.set(phase, progress.progress().bytes, prepared.source.size);
+    progress.set(phase, progress.progress().bytes, source.size);
     result
 }
 
@@ -229,15 +160,14 @@ async fn submit_and_verify(
             if let Ok(envelope) =
                 serde_json::from_slice::<super::Envelope<serde_json::Value>>(&response.body)
                 && envelope.code != 200
-                && let Some(message) = envelope.msg.filter(|msg| !msg.trim().is_empty())
+                && envelope.msg.is_some_and(|msg| !msg.trim().is_empty())
             {
                 return Err(UbaaError::new(
                     ErrorCode::BusinessRejected,
                     ErrorKind::Upstream,
                     false,
                     "学校未接受本次作业提交",
-                )
-                .with_private_display_message(message));
+                ));
             }
         }
         _ => {}
@@ -361,7 +291,7 @@ mod tests {
                 .unwrap();
             let calls = Arc::new(AtomicUsize::new(0));
             let mut runtime = ClientRuntime::new(
-                ConnectionMode::Direct,
+                crate::domain::ConnectionMode::Direct,
                 Readback {
                     failure,
                     calls: Arc::clone(&calls),

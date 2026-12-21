@@ -74,6 +74,7 @@ impl HttpTransport for BykcCacheTransport {
 }
 #[test]
 fn 博雅五类在线结果与只读持久结果分离并保护旧数据() {
+    let now = chrono::Utc::now().timestamp();
     let root = test_root("bykc-cache");
     let (mut client, cache, transport) = setup(&root);
     let fail = transport.fail;
@@ -97,10 +98,11 @@ fn 博雅五类在线结果与只读持久结果分离并保护旧数据() {
             .block_on(client.refresh_cached_bykc(&cache, query.clone()))
             .unwrap();
         assert!(online.save_error.is_none());
-        let previous = cache
-            .read_bykc(ConnectionMode::Direct, &query)
-            .unwrap()
-            .unwrap();
+        let scope = ubaa_core::facade::CacheScope {
+            route: ConnectionMode::Direct,
+            query: query.cache_query(),
+        };
+        let previous = cache.read(&scope, now).unwrap().unwrap();
         assert!(
             !serde_json::to_string(&previous.payload)
                 .unwrap()
@@ -119,24 +121,20 @@ fn 博雅五类在线结果与只读持久结果分离并保护旧数据() {
                 panic!("必须为已选课程")
             };
             assert_eq!(saved.semester_start, semester_start);
-            assert!(!serde_json::to_string(saved).unwrap().contains("位置结果"));
+            assert!(!serde_json::to_string(&saved).unwrap().contains("位置结果"));
         }
-        assert!(
-            cache
-                .read_bykc(ConnectionMode::WebVpn, &query)
-                .unwrap()
-                .is_some()
-        );
+        let vpn = ubaa_core::facade::CacheScope {
+            route: ConnectionMode::WebVpn,
+            ..scope.clone()
+        };
+        assert!(cache.read(&vpn, now).unwrap().is_some());
         fail.store(1, Ordering::SeqCst);
         assert!(
             runtime
                 .block_on(client.refresh_cached_bykc(&cache, query.clone()))
                 .is_err()
         );
-        let retained = cache
-            .read_bykc(ConnectionMode::Direct, &query)
-            .unwrap()
-            .unwrap();
+        let retained = cache.read(&scope, now).unwrap().unwrap();
         assert_eq!(retained.payload, previous.payload);
         assert!(!retained.last_attempt_succeeded);
         fail.store(0, Ordering::SeqCst);
@@ -159,7 +157,13 @@ fn 博雅五类在线结果与只读持久结果分离并保护旧数据() {
     cache.deactivate().unwrap();
     assert!(
         cache
-            .read_bykc(ConnectionMode::Direct, &BykcCacheQuery::Profile)
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: (BykcCacheQuery::Profile).cache_query()
+                },
+                now
+            )
             .is_err()
     );
     drop(cache);
@@ -170,12 +174,14 @@ fn 博雅五类在线结果与只读持久结果分离并保护旧数据() {
 fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, BykcCacheTransport) {
     let store = FileSessionStore::new(root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let fail = Arc::new(AtomicUsize::new(0));
     let calls = Arc::new(AtomicUsize::new(0));
@@ -186,7 +192,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, BykcCacheTranspor
         },
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
     )
     .unwrap();
@@ -212,7 +218,13 @@ fn check_replacement(
         .block_on(client.refresh_cached_bykc(cache, BykcCacheQuery::Chosen))
         .unwrap();
     let CachePayload::BykcChosen(empty) = cache
-        .read_bykc(ConnectionMode::Direct, &BykcCacheQuery::Chosen)
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: (BykcCacheQuery::Chosen).cache_query(),
+            },
+            chrono::Utc::now().timestamp(),
+        )
         .unwrap()
         .unwrap()
         .payload
@@ -232,9 +244,12 @@ fn check_replacement(
         Some(ubaa_core::facade::CacheError::InvalidInput)
     );
     let CachePayload::BykcDetail(old) = cache
-        .read_bykc(
-            ConnectionMode::Direct,
-            &BykcCacheQuery::Detail { course_id: 42 },
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: (BykcCacheQuery::Detail { course_id: 42 }).cache_query(),
+            },
+            chrono::Utc::now().timestamp(),
         )
         .unwrap()
         .unwrap()
@@ -267,7 +282,13 @@ fn 完整博雅读取与缓存保留展示字段且不落盘资格() {
         assert!(fresh.save_error.is_none());
         let calls = transport.calls.load(Ordering::SeqCst);
         let saved = cache
-            .read_bykc(ConnectionMode::Direct, &query)
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: (query).cache_query(),
+                },
+                chrono::Utc::now().timestamp(),
+            )
             .unwrap()
             .unwrap();
         assert_eq!(calls, transport.calls.load(Ordering::SeqCst));
@@ -293,15 +314,19 @@ fn 完整博雅读取与缓存保留展示字段且不落盘资格() {
         assert_eq!(course.audience_campuses, Some(vec!["沙河校区".into()]));
     }
     let query = BykcCacheQuery::FullDetail { course_id: 42 };
+    let scope = ubaa_core::facade::CacheScope {
+        route: ConnectionMode::Direct,
+        query: query.cache_query(),
+    };
     let previous = cache
-        .read_bykc(ConnectionMode::Direct, &query)
+        .read(&scope, chrono::Utc::now().timestamp())
         .unwrap()
         .unwrap();
     runtime
         .block_on(client.refresh_cached_bykc(&cache, BykcCacheQuery::Detail { course_id: 42 }))
         .unwrap();
     let retained = cache
-        .read_bykc(ConnectionMode::Direct, &query)
+        .read(&scope, chrono::Utc::now().timestamp())
         .unwrap()
         .unwrap();
     assert_eq!(retained.payload, previous.payload);
@@ -315,7 +340,7 @@ fn 完整博雅读取与缓存保留展示字段且不落盘资格() {
     );
     assert_eq!(
         cache
-            .read_bykc(ConnectionMode::Direct, &query)
+            .read(&scope, chrono::Utc::now().timestamp())
             .unwrap()
             .unwrap()
             .payload,

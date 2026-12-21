@@ -1,6 +1,6 @@
 use super::{
-    Arc, AtomicBool, ClientRuntime, HttpRequest, HttpResponse, Ordering, Result, SessionStore,
-    UbaaError, Weak, session_conflict,
+    Arc, AtomicBool, ClientRuntime, HttpRequest, HttpResponse, Ordering, Result, UbaaError,
+    session_conflict,
 };
 use crate::domain::bhpan::transfer::BhpanTransfer;
 use crate::ports::{HttpFileRange, HttpTransferObserver};
@@ -15,7 +15,7 @@ struct Observer {
     transfer: BhpanTransfer,
     closed: Arc<AtomicBool>,
     shared: Option<crate::facade::SharedAccountGuard>,
-    store: Arc<dyn SessionStore>,
+    store: crate::session::CoordinatedRouteSessionStore,
     revision: u64,
 }
 
@@ -99,7 +99,7 @@ impl ClientRuntime {
             transfer: transfer.clone(),
             closed,
             shared,
-            store: Arc::clone(&self.shared.store),
+            store: self.shared.store.clone(),
             revision: self.current_session_revision(),
         })
     }
@@ -132,7 +132,6 @@ impl ClientRuntime {
         transfer: &BhpanTransfer,
         pre_send: impl FnOnce() -> Result<()>,
     ) -> Result<HttpResponse> {
-        self.ensure_primary_client()?;
         self.ensure_session_revision()?;
         transfer.ensure_active()?;
         let observer = self.object_observer(transfer);
@@ -153,16 +152,6 @@ impl ClientRuntime {
         transfer.ensure_active()?;
         let prev_crossed = self.ctx.non_idempotent_boundary_crossed;
         self.ctx.non_idempotent_boundary_crossed = true;
-        if let Some(observer) = self
-            .shared
-            .write_observer
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .and_then(Weak::upgrade)
-        {
-            observer.store(true, Ordering::SeqCst);
-        }
         let expected = body.as_ref().map(|range| range.length);
         let before = transfer.progress().bytes;
         let transport = self.transport();
@@ -211,7 +200,6 @@ impl ClientRuntime {
         file: std::fs::File,
         transfer: &BhpanTransfer,
     ) -> Result<HttpResponse> {
-        self.ensure_primary_client()?;
         self.ensure_session_revision()?;
         transfer.ensure_active()?;
         let observer = self.object_observer(transfer);

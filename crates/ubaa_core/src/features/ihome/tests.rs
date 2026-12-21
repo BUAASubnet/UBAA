@@ -47,7 +47,7 @@ fn ihome_失效令牌不能回写() {
 }
 
 use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
-use crate::session::{FileSessionStore, SessionSnapshot, SessionStore};
+use crate::session::FileSessionStore;
 use std::sync::{Arc, Mutex};
 #[derive(Default)]
 #[allow(clippy::struct_excessive_bools)]
@@ -190,15 +190,24 @@ fn fixture(
     ));
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
-    let current = store.load_versioned().unwrap();
+    let current = store.load_dual_versioned().unwrap();
     store
-        .compare_exchange(
+        .compare_exchange_dual(
             current.revision,
-            Some(&SessionSnapshot {
-                mode,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
+            Some(&{
+                let slot = crate::session::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                };
+                match mode {
+                    ConnectionMode::Direct => {
+                        crate::session::DualSessionSnapshot::new(Some(slot), None)
+                    }
+                    ConnectionMode::WebVpn => {
+                        crate::session::DualSessionSnapshot::new(None, Some(slot))
+                    }
+                }
             }),
         )
         .unwrap();

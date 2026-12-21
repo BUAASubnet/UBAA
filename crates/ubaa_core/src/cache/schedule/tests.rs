@@ -88,12 +88,7 @@ fn 普通学业读取复用同查询的较新完整导入投影() {
     let stale = scopes
         .each_ref()
         .map(|scope| first.begin_read(scope.clone()).unwrap());
-    let import = importer
-        .begin_read(CacheScope {
-            route: ConnectionMode::Direct,
-            query: CacheQuery::ScheduleImport { term: "a".into() },
-        })
-        .unwrap();
+    let import = importer.begin_fence().unwrap();
     let observed = scopes
         .clone()
         .map(|scope| importer.begin_read(scope).unwrap().request_revision());
@@ -102,7 +97,19 @@ fn 普通学业读取复用同查询的较新完整导入投影() {
         .unwrap()
         .with_terms_observation((100, observed[0]))
         .unwrap();
-    let _ = importer.publish_imported_semester(&import, value).unwrap();
+    let now = value.fetched_at;
+    let _ = importer
+        .commit_with_fence(
+            &import,
+            &scope(),
+            CachePayload::ImportedSchedules(vec![value]),
+            crate::cache::CacheObservation {
+                source_at: now,
+                attempted_at: now,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
 
     for (((ticket, scope), revision), fetched_at) in stale
         .into_iter()
@@ -110,7 +117,10 @@ fn 普通学业读取复用同查询的较新完整导入投影() {
         .zip(observed)
         .zip([100, 101, 102])
     {
-        assert_eq!(first.validate_read(&ticket), Err(CacheError::Superseded));
+        assert_eq!(
+            first.record_failure(&ticket, 200),
+            Err(CacheError::Superseded)
+        );
         let SharedReadRecovery::Reuse(record) = first.recover_shared_read(&ticket, true).unwrap()
         else {
             panic!("已完成的精确投影应优先于补发票据");
@@ -135,12 +145,22 @@ fn 完整导入重开保留各学期与原时间_普通周查询不能成为整�
         CacheLimits::default(),
     )
     .unwrap();
-    for (term, date, time) in [("a", "2026-09-22", 100), ("b", "2026-09-29", 200)] {
-        let ticket = repo.begin_read(scope()).unwrap();
-        let _ = repo
-            .publish_imported_semester(&ticket, semester(term, date, term, time))
-            .unwrap();
-    }
+    let fence = repo.begin_fence().unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &fence,
+            &scope(),
+            CachePayload::ImportedSchedules(vec![
+                semester("a", "2026-09-22", "a", 100),
+                semester("b", "2026-09-29", "b", 200),
+            ]),
+            crate::cache::CacheObservation {
+                source_at: 200,
+                attempted_at: 200,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
     drop(repo);
     let mut repo = OfflineRepository::open(
         &root,
@@ -227,7 +247,7 @@ fn 不覆盖日期和未知星期不能显示无课_真实空周可以() {
     assert_eq!(value.today("2026-09-22").unwrap().unwrap().len(), 0);
 }
 #[test]
-fn 新导入失败和迟到发布不能覆盖旧快照() {
+fn 新导入失败不能覆盖旧快照() {
     let root = root();
     let mut repo = OfflineRepository::open(
         &root,
@@ -236,20 +256,32 @@ fn 新导入失败和迟到发布不能覆盖旧快照() {
         CacheLimits::default(),
     )
     .unwrap();
-    let old = repo.begin_read(scope()).unwrap();
+    let current = repo.begin_fence().unwrap();
     let _ = repo
-        .publish_imported_semester(&old, semester("a", "2026-09-22", "旧课程", 100))
+        .commit_with_fence(
+            &current,
+            &scope(),
+            CachePayload::ImportedSchedules(vec![semester("a", "2026-09-22", "旧课程", 100)]),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
-    let stale = repo.begin_read(scope()).unwrap();
-    let current = repo.begin_read(scope()).unwrap();
-    assert_eq!(
-        repo.publish_imported_semester(&stale, semester("a", "2026-09-22", "迟到", 200)),
-        Err(CacheError::Superseded)
-    );
     let mut invalid = semester("a", "2026-09-22", "不完整", 200);
     invalid.schedules.clear();
     assert_eq!(
-        repo.publish_imported_semester(&current, invalid),
+        repo.commit_with_fence(
+            &current,
+            &scope(),
+            CachePayload::ImportedSchedules(vec![invalid]),
+            crate::cache::CacheObservation {
+                source_at: 200,
+                attempted_at: 200
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
+        ),
         Err(CacheError::InvalidInput)
     );
     let value = repo
@@ -276,11 +308,22 @@ fn 普通缓存容量压力不能淘汰明确导入的学期() {
         hard_bytes: 5000,
     };
     let mut repo = OfflineRepository::open(&root, ACCOUNT, CacheKey::new([7; 32]), limits).unwrap();
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish_imported_semester(
-            &ticket,
-            semester("a", "2026-09-22", &"预留".repeat(400), 100),
+        .commit_with_fence(
+            &fence,
+            &scope(),
+            CachePayload::ImportedSchedules(vec![semester(
+                "a",
+                "2026-09-22",
+                &"预留".repeat(400),
+                100,
+            )]),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     let now = chrono::NaiveDate::from_ymd_opt(2026, 9, 22)
@@ -345,10 +388,19 @@ fn 跨学期重叠选择开学更晚的覆盖_没有覆盖不返回空() {
     earlier.weeks[0].end_date = "2026-09-27".into();
     let mut later = semester("b", "2026-09-22", "新学期", 200);
     later.weeks[0].end_date = "2026-09-28".into();
-    for value in [later, earlier] {
-        let ticket = repo.begin_read(scope()).unwrap();
-        let _ = repo.publish_imported_semester(&ticket, value).unwrap();
-    }
+    let fence = repo.begin_fence().unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &fence,
+            &scope(),
+            CachePayload::ImportedSchedules(vec![later, earlier]),
+            crate::cache::CacheObservation {
+                source_at: 200,
+                attempted_at: 200,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
     let result = repo
         .read_imported_schedule(
             ConnectionMode::Direct,
@@ -407,13 +459,23 @@ fn 退出栅栏优先于不完整导入_失效任务不能继续使用仓库() {
         CacheLimits::default(),
     )
     .unwrap();
-    let ticket = repo.begin_read(scope()).unwrap();
+    let ticket = repo.begin_fence().unwrap();
     repo.deactivate().unwrap();
     let mut value = semester("a", "2026-09-22", "合成", 100);
+    let now = value.fetched_at;
     value.schedules.clear();
     assert_eq!(
-        repo.publish_imported_semester(&ticket, value),
-        Err(CacheError::Inactive)
+        repo.commit_with_fence(
+            &ticket,
+            &scope(),
+            CachePayload::ImportedSchedules(vec![value]),
+            crate::cache::CacheObservation {
+                source_at: now,
+                attempted_at: now
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete
+        ),
+        Err(CacheError::Superseded)
     );
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
@@ -438,9 +500,18 @@ fn 教学周当前标记按覆盖日期计算但不刷新取得时间() {
         CacheLimits::default(),
     )
     .unwrap();
-    let ticket = repo.begin_read(scope()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish_imported_semester(&ticket, semester("a", "2026-09-22", "合成", 100))
+        .commit_with_fence(
+            &fence,
+            &scope(),
+            CachePayload::ImportedSchedules(vec![semester("a", "2026-09-22", "合成", 100)]),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
     let now = chrono::NaiveDate::from_ymd_opt(2026, 9, 22)
         .unwrap()
@@ -477,8 +548,20 @@ fn 导入投影保留单周和周次索引的实际取得时间() {
     let value = semester("a", "2026-09-22", "合成", 200)
         .with_observations((110, 10), [(1, (120, 11))].into())
         .unwrap();
-    let ticket = repo.begin_read(scope()).unwrap();
-    let _ = repo.publish_imported_semester(&ticket, value).unwrap();
+    let ticket = repo.begin_fence().unwrap();
+    let now = value.fetched_at;
+    let _ = repo
+        .commit_with_fence(
+            &ticket,
+            &scope(),
+            CachePayload::ImportedSchedules(vec![value]),
+            crate::cache::CacheObservation {
+                source_at: now,
+                attempted_at: now,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
     for (query, time) in [
         (
             CacheQuery::ScheduleWeek {
@@ -522,8 +605,20 @@ fn 导入学期索引保留原取得时间和修订_不冒充最终周完成时�
         .unwrap()
         .with_terms_observation((100, 9))
         .unwrap();
-    let ticket = repo.begin_read(scope()).unwrap();
-    let _ = repo.publish_imported_semester(&ticket, value).unwrap();
+    let ticket = repo.begin_fence().unwrap();
+    let now = value.fetched_at;
+    let _ = repo
+        .commit_with_fence(
+            &ticket,
+            &scope(),
+            CachePayload::ImportedSchedules(vec![value]),
+            crate::cache::CacheObservation {
+                source_at: now,
+                attempted_at: now,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
     let index = repo
         .read_imported_schedule(ConnectionMode::Direct, CacheQuery::ScheduleTerms, 1000)
         .unwrap()
@@ -569,4 +664,55 @@ fn 本地当前周按校园跨日边界计算_不使用终端时区或旧布尔�
     );
     CachedSemesterSchedule::project_week_dates("term", &mut weeks, before + 8 * 86400).unwrap();
     assert!(weeks.iter().all(|week| !week.cur_week));
+}
+
+#[test]
+fn 教学周跨周重算且未知日期和错学期不沿用旧标记() {
+    let today = chrono::Utc::now()
+        .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
+        .date_naive();
+    let past = today - chrono::Days::new(7);
+    let mut weeks = vec![
+        Week {
+            term: "term".into(),
+            serial_number: 1,
+            start_date: past.to_string(),
+            end_date: past.to_string(),
+            cur_week: true,
+            ..Default::default()
+        },
+        Week {
+            term: "term".into(),
+            serial_number: 2,
+            start_date: format!("{today} 00:00:00"),
+            end_date: today.to_string(),
+            cur_week: false,
+            ..Default::default()
+        },
+        Week {
+            term: "term".into(),
+            serial_number: 3,
+            start_date: "unknown".into(),
+            cur_week: true,
+            ..Default::default()
+        },
+        Week {
+            term: "other".into(),
+            serial_number: 4,
+            start_date: today.to_string(),
+            end_date: today.to_string(),
+            cur_week: true,
+            ..Default::default()
+        },
+    ];
+    CachedSemesterSchedule::project_week_dates("term", &mut weeks, chrono::Utc::now().timestamp())
+        .unwrap();
+    assert_eq!(
+        weeks
+            .iter()
+            .filter(|week| week.cur_week)
+            .map(|week| week.serial_number)
+            .collect::<Vec<_>>(),
+        [2]
+    );
 }

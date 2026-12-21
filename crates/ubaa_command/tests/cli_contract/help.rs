@@ -8,9 +8,12 @@ fn 校园账户三个只读命令要求会话并标明功能() {
         ("portal", "metrics", "portal"),
         ("network", "usage", "network"),
     ] {
-        let cli = Cli::try_parse_from(["ubaa-cli", "--json", group, operation]).unwrap();
-        assert!(cli.requires_session());
-        assert_eq!(cli.feature().as_str(), feature);
+        let plan = ubaa_command::parse(["ubaa-cli", "--json", group, operation]).unwrap();
+        assert_eq!(
+            plan.requirements().class,
+            ubaa_command::runtime::CommandClass::Readonly
+        );
+        assert_eq!(plan.cli().feature().as_str(), feature);
     }
 }
 

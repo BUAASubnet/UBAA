@@ -48,7 +48,7 @@ fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
             transport.clone(),
             transport.clone(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+            Some(ubaa_core::facade::ConnectionMode::Direct),
             NeverProbe,
         )
         .unwrap();
@@ -66,7 +66,13 @@ fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
         rt.block_on(client.scan_evaluation()).unwrap();
         assert!(
             cache
-                .read_evaluation(ConnectionMode::Direct)
+                .read(
+                    &ubaa_core::facade::CacheScope {
+                        route: ConnectionMode::Direct,
+                        query: ubaa_core::facade::CacheQuery::EvaluationCurrent
+                    },
+                    chrono::Utc::now().timestamp()
+                )
                 .unwrap()
                 .is_some()
         );
@@ -79,7 +85,13 @@ fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
         assert_eq!(readbacks, usize::from(should_reconcile), "{label}");
         assert_eq!(
             cache
-                .read_evaluation(ConnectionMode::Direct)
+                .read(
+                    &ubaa_core::facade::CacheScope {
+                        route: ConnectionMode::Direct,
+                        query: ubaa_core::facade::CacheQuery::EvaluationCurrent
+                    },
+                    chrono::Utc::now().timestamp()
+                )
                 .unwrap()
                 .is_none(),
             should_reconcile,
@@ -125,7 +137,7 @@ fn 首门成功后第二门鉴权失败不重放整批并通知核对() {
         transport.clone(),
         CountingTransport(Arc::default()),
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
     )
     .unwrap();
@@ -164,7 +176,7 @@ fn expected_route_mismatch_is_rejected_before_http() {
         CountingTransport(Arc::clone(&direct_calls)),
         CountingTransport(Arc::clone(&webvpn_calls)),
         store,
-        RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::WebVpn),
         NeverProbe,
     )
     .unwrap();
@@ -214,7 +226,7 @@ fn empty_or_duplicate_targets_are_rejected_before_route_or_http() {
             CountingTransport(Arc::clone(&direct_calls)),
             CountingTransport(Arc::clone(&webvpn_calls)),
             store,
-            RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap(),
+            Some(ubaa_core::facade::ConnectionMode::WebVpn),
             NeverProbe,
         )
         .unwrap();

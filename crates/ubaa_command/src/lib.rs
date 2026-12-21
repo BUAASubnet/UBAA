@@ -27,8 +27,6 @@ pub use io::schema::{
     AggregateJsonEnvelope, AggregateJsonMeta, AggregateLogoutData, CLI_JSON_SCHEMA_VERSION,
     CliFeature, ResolvedRoutedJsonMeta, RoutedJsonEnvelope, UnresolvedRoutedJsonMeta,
 };
-mod routing;
-pub use routing::ReadonlyRouteContext;
 
 #[cfg(test)]
 mod tests {
@@ -56,15 +54,3 @@ pub use runtime::{
     PreparedCommand, RecoveryTarget, ResultHandle, StopReason, execute_attempt,
     execute_auth_attempt, parse, prepare_input,
 };
-
-/// 渲染已知路线的执行错误，保持公共 JSON 和退出码。
-pub fn render_operation_error<O: std::io::Write, E: std::io::Write>(
-    json: bool,
-    feature: CliFeature,
-    error: ubaa_core::facade::RoutedError,
-    stdout: &mut O,
-    stderr: &mut E,
-) -> i32 {
-    let code = io::render::render_routed_result(json, feature, Err(error), stdout, stderr);
-    runtime::finish_output(code, stdout, stderr)
-}

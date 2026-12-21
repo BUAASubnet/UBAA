@@ -41,7 +41,7 @@ use ubaa_command::{
 };
 use ubaa_core::facade::testing::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteConfig, RouteSessionSnapshot,
+    RouteSessionSnapshot,
 };
 use ubaa_core::facade::{BhpanTransferPhase, bhpan::BhpanTransfer};
 use ubaa_core::facade::{ErrorCode, ErrorKind, NetworkState, UbaaClient, UbaaError};
@@ -213,7 +213,12 @@ impl Fixture {
             transport.clone(),
             transport.clone(),
             store,
-            RouteConfig::parse(&format!("[route]\ndefault = \"{route}\"\n")).unwrap(),
+            match route {
+                "direct" => Some(ubaa_core::facade::ConnectionMode::Direct),
+                "webvpn" => Some(ubaa_core::facade::ConnectionMode::WebVpn),
+                "auto" => None,
+                _ => unreachable!(),
+            },
             NeverProbe,
         )
         .unwrap();
@@ -519,7 +524,8 @@ async fn 公开聚合执行入口同样拒绝未确认云盘写入() {
     let fixture = Fixture::new(Transport::default(), "direct");
     let cli = ubaa_command::parse(["ubaa-cli", "--json", "bhpan", "delete", "/notes.txt"])
         .unwrap()
-        .into_cli();
+        .cli()
+        .clone();
     let control = CommandControl::default();
     let code = common::run_command(
         cli,

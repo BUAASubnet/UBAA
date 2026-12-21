@@ -5,10 +5,9 @@
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot,
-    SessionStore,
+    FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
 };
-use ubaa_core::facade::{ConnectionMode, ErrorCode, Result, RouteClient};
+use ubaa_core::facade::{ConnectionMode, ErrorCode, Result};
 
 const CAS_LOGIN: &str = "https://sso.buaa.edu.cn/login?service=http%3A%2F%2Fhzsso.buaa.edu.cn%2Fpublic%2Fapi%2Fauthenticate%2Fplugin_cas%2Fstatic%2Fcallback.html%3FenterpriseAuthId%3Didaasplugin_cas";
 
@@ -16,20 +15,35 @@ fn client(
     mode: ConnectionMode,
     transport: HzTransport,
     name: &str,
-) -> (RouteClient, std::path::PathBuf) {
+) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!("ubaa-hz-cgyy-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
+        .save_dual(&{
+            let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            };
+            match mode {
+                ConnectionMode::Direct => {
+                    ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                }
+                ConnectionMode::WebVpn => {
+                    ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                }
+            }
         })
         .unwrap();
     (
-        RouteClient::with_transport(mode, transport, store).unwrap(),
+        {
+            let http = transport;
+            let client =
+                ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store).unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(mode));
+            client
+        },
         root,
     )
 }
@@ -74,7 +88,7 @@ const FIRST_LOGIN_PATHS: [&str; 17] = [
 #[test]
 fn 杭州场馆首次读取先经北航cas登录hzsso再取站点() {
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let (mut client, root) = client(
+    let (client, root) = client(
         ConnectionMode::Direct,
         HzTransport::new(Arc::clone(&requests), false),
         "first",
@@ -171,7 +185,7 @@ fn 杭州场馆首次读取先经北航cas登录hzsso再取站点() {
 #[test]
 fn 杭州统一认证已登录时直接进入场馆且连续读取复用业务令牌() {
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let (mut client, root) = client(
+    let (client, root) = client(
         ConnectionMode::Direct,
         HzTransport::new(Arc::clone(&requests), true),
         "reuse",
@@ -205,7 +219,7 @@ fn 杭州统一认证已登录时直接进入场馆且连续读取复用业务�
 #[test]
 fn 杭州场馆我的预约使用hzsm订单接口() {
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let (mut client, root) = client(
+    let (client, root) = client(
         ConnectionMode::Direct,
         HzTransport::new(Arc::clone(&requests), true),
         "orders",
@@ -237,7 +251,7 @@ fn 杭州场馆我的预约使用hzsm订单接口() {
 #[test]
 fn 杭州场馆在webvpn路线明确不支持且不发请求() {
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let (mut client, root) = client(
+    let (client, root) = client(
         ConnectionMode::WebVpn,
         HzTransport::new(Arc::clone(&requests), true),
         "webvpn",
@@ -247,7 +261,7 @@ fn 杭州场馆在webvpn路线明确不支持且不发请求() {
         .block_on(client.hangzhou_cgyy_sites())
         .unwrap_err();
 
-    assert_eq!(error.code, ErrorCode::Unsupported);
+    assert_eq!(error.error.code, ErrorCode::Unsupported);
     assert!(requests.lock().unwrap().is_empty());
     let _ = std::fs::remove_dir_all(root);
 }
@@ -257,13 +271,13 @@ fn 北航cas未签发票据时报认证失败而非成功() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let mut transport = HzTransport::new(Arc::clone(&requests), false);
     transport.cas_without_ticket = true;
-    let (mut client, root) = client(ConnectionMode::Direct, transport, "noticket");
+    let (client, root) = client(ConnectionMode::Direct, transport, "noticket");
 
     let error = runtime()
         .block_on(client.hangzhou_cgyy_sites())
         .unwrap_err();
 
-    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
     assert!(
         !requests
             .lock()
@@ -274,6 +288,7 @@ fn 北航cas未签发票据时报认证失败而非成功() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[derive(Clone)]
 struct HzTransport {
     requests: Arc<Mutex<Vec<HttpRequest>>>,
     hzsso_logged_in: Arc<Mutex<bool>>,
@@ -516,7 +531,7 @@ impl ubaa_core::facade::testing::GatewayProbe for NeverProbe {
 
 #[test]
 fn 应用路线客户端在直连策略下读取杭州站点与我的预约() {
-    use ubaa_core::facade::testing::{DualSessionSnapshot, RouteConfig, RouteSessionSnapshot};
+    use ubaa_core::facade::testing::{DualSessionSnapshot, RouteSessionSnapshot};
 
     let root = std::env::temp_dir().join(format!("ubaa-hz-cgyy-routed-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -531,10 +546,7 @@ fn 应用路线客户端在直连策略下读取杭州站点与我的预约() {
             None,
         ))
         .unwrap();
-    RouteConfig::parse("[route]\ndefault = \"direct\"\n")
-        .unwrap()
-        .save(&root)
-        .unwrap();
+    let config = Some(ubaa_core::facade::ConnectionMode::Direct);
     let direct = Arc::new(Mutex::new(Vec::new()));
     let webvpn = Arc::new(Mutex::new(Vec::new()));
     let client = ubaa_core::facade::testing::with_routing_in_config_directory(
@@ -544,6 +556,7 @@ fn 应用路线客户端在直连策略下读取杭州站点与我的预约() {
         NeverProbe,
     )
     .unwrap();
+    ubaa_core::facade::testing::set_route_pin(&client, config);
     let runtime = runtime();
 
     let sites = runtime.block_on(client.hangzhou_cgyy_sites()).unwrap();
@@ -571,7 +584,7 @@ fn routed_client(
     Arc<Mutex<Vec<HttpRequest>>>,
     std::path::PathBuf,
 ) {
-    use ubaa_core::facade::testing::{DualSessionSnapshot, RouteConfig, RouteSessionSnapshot};
+    use ubaa_core::facade::testing::{DualSessionSnapshot, RouteSessionSnapshot};
 
     let root = std::env::temp_dir().join(format!("ubaa-hz-cgyy-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -586,10 +599,7 @@ fn routed_client(
             None,
         ))
         .unwrap();
-    RouteConfig::parse("[route]\ndefault = \"direct\"\n")
-        .unwrap()
-        .save(&root)
-        .unwrap();
+    let config = Some(ubaa_core::facade::ConnectionMode::Direct);
     let webvpn = Arc::new(Mutex::new(Vec::new()));
     let client = ubaa_core::facade::testing::with_routing_in_config_directory(
         direct,
@@ -598,6 +608,7 @@ fn routed_client(
         NeverProbe,
     )
     .unwrap();
+    ubaa_core::facade::testing::set_route_pin(&client, config);
     (client, webvpn, root)
 }
 

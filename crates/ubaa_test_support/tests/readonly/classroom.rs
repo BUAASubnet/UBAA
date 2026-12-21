@@ -1,5 +1,5 @@
 use ubaa_core::facade::testing::{HttpMethod, to_webvpn_url};
-use ubaa_core::facade::{ConnectionMode, ErrorCode, LoginInput, RouteClient, SecretValue};
+use ubaa_core::facade::{ConnectionMode, ErrorCode, LoginInput, SecretValue};
 use ubaa_test_support::{ExpectedRequest, MockTransport, readonly_fixture};
 
 use crate::common::{expected_get, redirect_from, response, session_store, session_store_for};
@@ -26,18 +26,30 @@ async fn direct_and_webvpn_classroom_sync_state_is_route_local() {
     ]);
     let direct_observed = direct_transport.clone();
     let webvpn_observed = webvpn_transport.clone();
-    let mut direct = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        direct_transport,
-        session_store_for(ConnectionMode::Direct, "direct-route-state"),
-    )
-    .unwrap();
-    let mut webvpn = RouteClient::with_transport(
-        ConnectionMode::WebVpn,
-        webvpn_transport,
-        session_store_for(ConnectionMode::WebVpn, "webvpn-route-state"),
-    )
-    .unwrap();
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let direct = {
+        let http = direct_transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(&session_dir1, ConnectionMode::Direct, "direct-route-state"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
+    let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let webvpn = {
+        let http = webvpn_transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(&session_dir2, ConnectionMode::WebVpn, "webvpn-route-state"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        client
+    };
 
     direct.classroom_search(1, "2026-04-20").await.unwrap();
     webvpn.classroom_search(1, "2026-04-20").await.unwrap();
@@ -86,16 +98,29 @@ async fn successful_login_replacement_clears_classroom_sync_state() {
         expected_get(&query, readonly_fixture("classroom.json").unwrap()),
     ]);
     let observed = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, session_store()).unwrap();
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http,
+            ubaa_test_support::MockTransport::new([]),
+            session_store(&session_dir3),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     client.classroom_search(1, "2026-04-20").await.unwrap();
-    client.prepare_login().await.unwrap();
+    assert!(client.prepare_login().await.routes[0].error.is_none());
     client
-        .login(LoginInput {
-            username: "fixture-user".into(),
-            password: SecretValue::new("fixture-password"),
-        })
+        .login_required_route(
+            ConnectionMode::Direct,
+            LoginInput {
+                username: "fixture-user".into(),
+                password: SecretValue::new("fixture-password"),
+            },
+        )
         .await
         .unwrap();
     client.classroom_search(1, "2026-04-20").await.unwrap();
@@ -123,8 +148,18 @@ async fn classroom_uses_verified_sync_headers_and_sanitized_fixture() {
         expected_get(&query_url, readonly_fixture("classroom.json").unwrap()),
     ]);
     let observed = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, session_store()).unwrap();
+    let session_dir4 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store(&session_dir4),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client.classroom_search(1, "2026-04-20").await.unwrap();
     let repeated = client.classroom_search(1, "2026-04-20").await.unwrap();
@@ -170,8 +205,18 @@ async fn classroom_sync_failure_is_best_effort_and_retried_later() {
         expected_get(&query_url, readonly_fixture("classroom.json").unwrap()),
     ]);
     let observed = transport.clone();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, session_store()).unwrap();
+    let session_dir5 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store(&session_dir5),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     client.classroom_search(1, "2026-04-20").await.unwrap();
     client.classroom_search(1, "2026-04-20").await.unwrap();
@@ -205,19 +250,35 @@ async fn classroom_query_does_not_follow_sso_redirect_and_clears_the_route_sessi
         ),
     ]);
     let observed = transport.clone();
-    let store = session_store();
-    let mut client =
-        RouteClient::with_transport(ConnectionMode::Direct, transport, store.clone()).unwrap();
+    let session_dir6 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let store = session_store(&session_dir6);
+    let client = {
+        let http = transport;
+        let client =
+            ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let error = client
         .classroom_search(1, "2026-04-20")
         .await
         .expect_err("raw SSO Location must invalidate the selected route");
 
-    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
-    assert_eq!(observed.requests().unwrap().len(), 2, "query is sent once");
+    assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(
+        observed
+            .requests()
+            .unwrap()
+            .iter()
+            .filter(|request| request.url == query_url)
+            .count(),
+        1,
+        "query is sent once"
+    );
     observed.assert_exhausted().unwrap();
-    assert!(store.snapshot().unwrap().is_none());
+    assert!(store.load_dual().unwrap().is_none());
 }
 
 #[tokio::test]
@@ -236,16 +297,23 @@ async fn classroom_unauthorized_and_login_html_clear_the_route_session() {
             expected_get(sync_url, ""),
             ExpectedRequest::new(HttpMethod::Get, &query_url, query_response),
         ]);
-        let store = session_store();
-        let mut client =
-            RouteClient::with_transport(ConnectionMode::Direct, transport, store.clone()).unwrap();
+        let session_dir7 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+        let store = session_store(&session_dir7);
+        let client = {
+            let http = transport;
+            let client =
+                ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store.clone())
+                    .unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+            client
+        };
 
         let error = client
             .classroom_search(1, "2026-04-20")
             .await
             .expect_err("explicit classroom expiry must invalidate the selected route");
 
-        assert_eq!(error.code, ErrorCode::AuthenticationRequired);
-        assert!(store.snapshot().unwrap().is_none());
+        assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
+        assert!(store.load_dual().unwrap().is_none());
     }
 }

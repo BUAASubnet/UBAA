@@ -1,7 +1,7 @@
 //! 图书馆精确查询持久化；展示状态不恢复预约或取消资格。
 use super::{
-    CachePayload, CacheQuery, ConnectionMode, LibBookArea, LibBookAreaDetail, LibBookBookingsPage,
-    LibBookLibrary, LibBookSeat, OfflineCache, OfflineReadError, ReadonlyFeature, UbaaClient,
+    CachePayload, CacheQuery, LibBookArea, LibBookAreaDetail, LibBookBookingsPage, LibBookLibrary,
+    LibBookSeat, OfflineCache, OfflineReadError, ReadonlyFeature, UbaaClient,
 };
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LibBookCacheQuery {
@@ -86,19 +86,6 @@ impl LibBookReadData {
     }
 }
 pub type LibBookRefresh = super::CachedRefresh<LibBookReadData>;
-impl OfflineCache {
-    /// 读取明确查询范围的缓存，不获取网络锁或恢复学校写资格。
-    ///
-    /// # Errors
-    /// 参数、账号栅栏或存储错误按本地缓存分类返回。
-    pub fn read_libbook(
-        &self,
-        route: ConnectionMode,
-        query: &LibBookCacheQuery,
-    ) -> super::CacheResult<Option<super::CacheRecord>> {
-        self.read_query(route, query.cache_query())
-    }
-}
 impl UbaaClient {
     /// 身份核对后沿原协议读取，使用明确查询日期，部分结果不替换旧完整集合。
     ///

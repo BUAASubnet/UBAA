@@ -1,13 +1,11 @@
 use super::*;
-use crate::domain::{ConnectionMode, RequiredRecoveryControl, bhpan::BhpanTransferPhase};
-use std::time::Duration;
+use crate::domain::{ConnectionMode, bhpan::BhpanTransferPhase};
 
 enum Stop {
-    Deadline,
     Cancel,
     Closed,
 }
-async fn stops_after_materials(stop: Stop) {
+fn stops_after_materials(stop: Stop) {
     let root = crate::test_tmp::test_temp_dir("ubaa_core_internal_runtime_object").unwrap();
     for (name, value) in [
         ("materials.lock", ""),
@@ -24,16 +22,9 @@ async fn stops_after_materials(stop: Stop) {
     .unwrap();
     let transfer = BhpanTransfer::new();
     transfer.set(BhpanTransferPhase::Uploading, 0, 5);
-    let control = RequiredRecoveryControl::new(if matches!(stop, Stop::Deadline) {
-        Duration::from_secs(1)
-    } else {
-        Duration::from_secs(30)
-    })
-    .unwrap();
     let (locked, ready) = std::sync::mpsc::sync_channel(0);
     let (release, wait_release) = std::sync::mpsc::sync_channel(1);
     let path = root.join("materials.lock");
-    let wait = control.clone();
     let cancel = transfer.clone();
     let closed = runtime.shared.consumer_closed.read().unwrap().clone();
     let worker = std::thread::spawn(move || {
@@ -46,11 +37,6 @@ async fn stops_after_materials(stop: Stop) {
         locked.send(()).unwrap();
         wait_release.recv().unwrap();
         match stop {
-            Stop::Deadline => {
-                while wait.check().is_ok() {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-            }
             Stop::Cancel => cancel.cancel(),
             Stop::Closed => closed.store(true, Ordering::SeqCst),
         }
@@ -65,12 +51,7 @@ async fn stops_after_materials(stop: Stop) {
         }
     }));
     *runtime.shared.shared_account.write().unwrap() = Some(guard);
-    let check = control.clone();
-    let observer = crate::facade::with_operation_control(move || check.check(), async {
-        runtime.object_observer(&transfer)
-    })
-    .await;
-    control.check().unwrap();
+    let observer = runtime.object_observer(&transfer);
     let result = observer.check();
     if result.is_ok() {
         observer.advance(5);
@@ -82,15 +63,11 @@ async fn stops_after_materials(stop: Stop) {
     drop(runtime);
     std::fs::remove_dir_all(root).unwrap();
 }
-#[tokio::test]
-async fn 流块等待材料锁跨过原期限后拒绝当前块且不推进进度() {
-    stops_after_materials(Stop::Deadline).await;
+#[test]
+fn 流块等待材料锁期间取消文件任务后不推进当前块() {
+    stops_after_materials(Stop::Cancel);
 }
-#[tokio::test]
-async fn 流块等待材料锁期间取消文件任务后不推进当前块() {
-    stops_after_materials(Stop::Cancel).await;
-}
-#[tokio::test]
-async fn 流块等待材料锁期间释放客户端后不推进当前块() {
-    stops_after_materials(Stop::Closed).await;
+#[test]
+fn 流块等待材料锁期间释放客户端后不推进当前块() {
+    stops_after_materials(Stop::Closed);
 }

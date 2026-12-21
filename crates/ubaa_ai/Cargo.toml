@@ -16,7 +16,6 @@ chrono.workspace = true
 chrono-tz.workspace = true
 futures-util.workspace = true
 reqwest.workspace = true
-rig-agent = { version = "=0.47.2", default-features = false }
 rig-core = { version = "=0.47.2", default-features = false }
 rig-reqwest = { version = "=0.47.2", default-features = false, features = ["rustls"] }
 rusqlite = { workspace = true, features = ["functions"] }

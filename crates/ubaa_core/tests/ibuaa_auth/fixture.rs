@@ -2,7 +2,7 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use ubaa_core::facade::testing::{FileSessionStore, GatewayProbe, HttpTransport, RouteConfig};
+use ubaa_core::facade::testing::{FileSessionStore, GatewayProbe, HttpTransport};
 use ubaa_core::facade::{
     CacheKey, DualLoginInput, LoginInput, NetworkState, RoutePolicy, SecretValue, UbaaClient,
 };
@@ -73,8 +73,15 @@ impl Fixture {
         policy: RoutePolicy,
         transport: impl HttpTransport + Clone + 'static,
     ) -> UbaaClient {
-        let mut config = RouteConfig::default();
-        config.default = policy;
+        let config = match policy {
+            ubaa_core::facade::RoutePolicy::Direct => {
+                Some(ubaa_core::facade::ConnectionMode::Direct)
+            }
+            ubaa_core::facade::RoutePolicy::WebVpn => {
+                Some(ubaa_core::facade::ConnectionMode::WebVpn)
+            }
+            ubaa_core::facade::RoutePolicy::Auto => None,
+        };
         UbaaClient::with_routing(
             transport.clone(),
             transport,

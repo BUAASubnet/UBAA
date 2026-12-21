@@ -11,8 +11,6 @@ pub use runtime::{Delivery, Outcome, Request, Streams, run_with};
 #[cfg(test)]
 mod tests;
 
-pub use dispatch::desktop;
-
 pub use app_service::run_desktop;
 #[cfg(feature = "ux-sim")]
 #[doc(hidden)]

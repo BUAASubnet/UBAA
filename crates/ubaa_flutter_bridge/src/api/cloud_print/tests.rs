@@ -11,7 +11,7 @@ use ubaa_core::facade::{
 };
 use ubaa_test_support::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    Result, RouteConfig, RouteSessionSnapshot,
+    Result, RouteSessionSnapshot,
 };
 
 struct Probe;
@@ -215,8 +215,11 @@ fn client(
             .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
             .unwrap();
     }
-    let mut config = RouteConfig::default();
-    config.default = policy;
+    let config = match policy {
+        ubaa_core::facade::RoutePolicy::Direct => Some(ubaa_core::facade::ConnectionMode::Direct),
+        ubaa_core::facade::RoutePolicy::WebVpn => Some(ubaa_core::facade::ConnectionMode::WebVpn),
+        ubaa_core::facade::RoutePolicy::Auto => None,
+    };
     (
         BridgeClient::from_core(
             UbaaClient::with_routing(transport.clone(), transport.clone(), store, config, Probe)

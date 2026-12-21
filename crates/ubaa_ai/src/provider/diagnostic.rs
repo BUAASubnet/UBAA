@@ -1,5 +1,4 @@
 use crate::{AiError, privacy};
-use rig_agent::completion::PromptError;
 use rig_core::{ErrorKind, ProviderError};
 
 /// 连接诊断只包含固定分类，不携带地址、消息、第三方响应和错误链。
@@ -65,17 +64,6 @@ impl ProviderIssue {
             error.provider_response_status().map(|s| s.as_u16()),
             error.kind(),
         )
-    }
-
-    #[must_use]
-    pub fn from_prompt(error: &PromptError) -> Self {
-        match error {
-            PromptError::Provider(error) => Self::from_provider(error),
-            PromptError::Report(_) if privacy::is_blocked(error) => Self::SensitiveInput,
-            PromptError::Report(report) => Self::classify(report.http_status, report.kind),
-            PromptError::Cancelled { .. } => Self::Cancelled,
-            _ => Self::InvalidResponse,
-        }
     }
 }
 

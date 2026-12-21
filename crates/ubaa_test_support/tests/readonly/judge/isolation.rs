@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use ubaa_core::facade::testing::{
     HttpRequest, HttpResponse, HttpTransport, from_webvpn_url, to_webvpn_url,
 };
-use ubaa_core::facade::{ConnectionMode, ErrorCode, ErrorKind, Result, RouteClient, UbaaError};
+use ubaa_core::facade::{ConnectionMode, ErrorCode, ErrorKind, Result, UbaaError};
 
 use super::JUDGE_LOGIN_URL;
 use crate::common::{redirect_from, response, session_store_for, session_store_with};
@@ -158,12 +158,18 @@ impl HttpTransport for IsolatedJudgeSessionTransport {
 async fn judge_workers_activate_isolated_service_sessions_before_course_selection() {
     let transport = IsolatedJudgeSessionTransport::new(ConnectionMode::Direct);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-isolated-worker-fixture"),
-    )
-    .unwrap();
+    let session_dir1 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir1, "judge-isolated-worker-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client
         .judge_assignments(false)
@@ -178,12 +184,18 @@ async fn judge_workers_activate_isolated_service_sessions_before_course_selectio
 async fn judge_single_detail_uses_an_isolated_service_session() {
     let transport = IsolatedJudgeSessionTransport::new(ConnectionMode::Direct);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::Direct,
-        transport,
-        session_store_with("judge-single-isolated-worker-fixture"),
-    )
-    .unwrap();
+    let session_dir2 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_with(&session_dir2, "judge-single-isolated-worker-fixture"),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        client
+    };
 
     let result = client
         .judge_assignment("1", "1")
@@ -198,15 +210,22 @@ async fn judge_single_detail_uses_an_isolated_service_session() {
 async fn judge_webvpn_workers_drop_parent_gateway_service_cookies() {
     let transport = IsolatedJudgeSessionTransport::new(ConnectionMode::WebVpn);
     let observed = transport.clone();
-    let mut client = RouteClient::with_transport(
-        ConnectionMode::WebVpn,
-        transport,
-        session_store_for(
-            ConnectionMode::WebVpn,
-            "judge-webvpn-isolated-worker-fixture",
-        ),
-    )
-    .unwrap();
+    let session_dir3 = ubaa_test_support::test_temp_dir("sessions").unwrap();
+    let client = {
+        let http = transport;
+        let client = ubaa_core::facade::UbaaClient::with_transports(
+            http.clone(),
+            http,
+            session_store_for(
+                &session_dir3,
+                ConnectionMode::WebVpn,
+                "judge-webvpn-isolated-worker-fixture",
+            ),
+        )
+        .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        client
+    };
 
     let result = client
         .judge_assignments(false)

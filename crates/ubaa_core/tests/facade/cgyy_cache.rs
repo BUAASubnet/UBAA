@@ -142,7 +142,17 @@ async fn 同账号研讨室场馆订单和页号独立且失效不删另一场�
         assert_eq!(refreshed.publication, Some(CachePublication::Stored));
     }
 
-    let read = |query| cache.read_cgyy(ConnectionMode::Direct, &query).unwrap();
+    let read = |query: CgyyCacheQuery| {
+        cache
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: (query).cache_query(),
+                },
+                chrono::Utc::now().timestamp(),
+            )
+            .unwrap()
+    };
     let CachePayload::CgyySites(sites) = read(CgyyCacheQuery::Sites).unwrap().payload else {
         panic!("应读取场馆目录");
     };
@@ -211,12 +221,14 @@ async fn 同账号研讨室场馆订单和页号独立且失效不删另一场�
 fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
     let store = FileSessionStore::new(root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = CacheTransport {
         mode: Arc::new(AtomicUsize::new(0)),
@@ -226,7 +238,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
         transport.clone(),
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
     )
     .unwrap();
@@ -265,12 +277,24 @@ fn 研讨室五范围持久化且错日期与失败不覆盖() {
         assert_eq!(online.publication, Some(CachePublication::Stored));
         assert!(online.result.save_error.is_none());
         let old = cache
-            .read_cgyy(ConnectionMode::Direct, &query)
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: (query).cache_query(),
+                },
+                chrono::Utc::now().timestamp(),
+            )
             .unwrap()
             .unwrap();
         assert!(
             cache
-                .read_cgyy(ConnectionMode::WebVpn, &query)
+                .read(
+                    &ubaa_core::facade::CacheScope {
+                        route: ConnectionMode::WebVpn,
+                        query: (query).cache_query()
+                    },
+                    chrono::Utc::now().timestamp()
+                )
                 .unwrap()
                 .is_some()
         );
@@ -283,7 +307,13 @@ fn 研讨室五范围持久化且错日期与失败不覆盖() {
             );
             assert_eq!(
                 cache
-                    .read_cgyy(ConnectionMode::Direct, &query)
+                    .read(
+                        &ubaa_core::facade::CacheScope {
+                            route: ConnectionMode::Direct,
+                            query: (query).cache_query()
+                        },
+                        chrono::Utc::now().timestamp()
+                    )
                     .unwrap()
                     .unwrap()
                     .payload,
@@ -331,7 +361,13 @@ fn 用途静态回退不替代动态完整记录且首次回退标部分() {
         ubaa_core::facade::CgyyPurposeSource::StaticFallback
     );
     let record = cache
-        .read_cgyy(ConnectionMode::Direct, &CgyyCacheQuery::Purposes)
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: (CgyyCacheQuery::Purposes).cache_query(),
+            },
+            chrono::Utc::now().timestamp(),
+        )
         .unwrap()
         .unwrap();
     assert_eq!(record.completeness, CacheCompleteness::Complete);
@@ -346,7 +382,13 @@ fn 用途静态回退不替代动态完整记录且首次回退标部分() {
     assert_eq!(first.publication, Some(CachePublication::Stored));
     assert_eq!(
         cache
-            .read_cgyy(ConnectionMode::Direct, &CgyyCacheQuery::Purposes)
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: (CgyyCacheQuery::Purposes).cache_query()
+                },
+                chrono::Utc::now().timestamp()
+            )
             .unwrap()
             .unwrap()
             .completeness,
@@ -374,15 +416,24 @@ fn check_replacement(
     assert_eq!(result.result.save_error, Some(CacheError::InvalidInput));
     assert!(
         cache
-            .read_cgyy(ConnectionMode::Direct, &wrong)
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: (wrong).cache_query()
+                },
+                chrono::Utc::now().timestamp()
+            )
             .unwrap()
             .is_none()
     );
     assert!(
         cache
-            .read_cgyy(
-                ConnectionMode::Direct,
-                &CgyyCacheQuery::Orders { page: 1, size: 20 }
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: (CgyyCacheQuery::Orders { page: 1, size: 20 }).cache_query()
+                },
+                chrono::Utc::now().timestamp()
             )
             .unwrap()
             .is_none()
@@ -392,9 +443,12 @@ fn check_replacement(
         .block_on(client.refresh_cached_cgyy(cache, CgyyCacheQuery::Orders { page: 0, size: 20 }))
         .unwrap();
     let CachePayload::CgyyOrders(empty) = cache
-        .read_cgyy(
-            ConnectionMode::Direct,
-            &CgyyCacheQuery::Orders { page: 0, size: 20 },
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: (CgyyCacheQuery::Orders { page: 0, size: 20 }).cache_query(),
+            },
+            chrono::Utc::now().timestamp(),
         )
         .unwrap()
         .unwrap()
@@ -413,9 +467,12 @@ fn check_replacement(
             if error.error.code == ErrorCode::UpstreamChanged
     ));
     let CachePayload::CgyyDetail(old) = cache
-        .read_cgyy(
-            ConnectionMode::Direct,
-            &CgyyCacheQuery::Detail { order_id: 9 },
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: (CgyyCacheQuery::Detail { order_id: 9 }).cache_query(),
+            },
+            chrono::Utc::now().timestamp(),
         )
         .unwrap()
         .unwrap()
@@ -439,7 +496,13 @@ fn 订单缓存不接收错页和缺集合且非首页空页沿请求回退() {
         .block_on(client.refresh_cached_cgyy(&cache, query.clone()))
         .unwrap();
     let old = cache
-        .read_cgyy(ConnectionMode::Direct, &query)
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: (query).cache_query(),
+            },
+            chrono::Utc::now().timestamp(),
+        )
         .unwrap()
         .unwrap();
     for mode in [5, 6] {
@@ -450,7 +513,13 @@ fn 订单缓存不接收错页和缺集合且非首页空页沿请求回退() {
         assert!(!result.complete);
         assert_eq!(
             cache
-                .read_cgyy(ConnectionMode::Direct, &query)
+                .read(
+                    &ubaa_core::facade::CacheScope {
+                        route: ConnectionMode::Direct,
+                        query: (query).cache_query()
+                    },
+                    chrono::Utc::now().timestamp()
+                )
                 .unwrap()
                 .unwrap()
                 .payload,
@@ -465,7 +534,13 @@ fn 订单缓存不接收错页和缺集合且非首页空页沿请求回退() {
     assert!(result.complete);
     assert!(result.result.save_error.is_none());
     let CachePayload::CgyyOrders(page) = cache
-        .read_cgyy(ConnectionMode::Direct, &query)
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: (query).cache_query(),
+            },
+            chrono::Utc::now().timestamp(),
+        )
         .unwrap()
         .unwrap()
         .payload
@@ -502,7 +577,13 @@ async fn 普通读取场馆与用途后离线可读且降级用途保留来源()
     let sites = client.cgyy_sites().await.unwrap();
     assert_eq!(
         cache
-            .read_cgyy(ConnectionMode::Direct, &CgyyCacheQuery::Sites)
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: (CgyyCacheQuery::Sites).cache_query()
+                },
+                chrono::Utc::now().timestamp()
+            )
             .unwrap()
             .unwrap()
             .payload,
@@ -511,7 +592,13 @@ async fn 普通读取场馆与用途后离线可读且降级用途保留来源()
     transport.mode.store(1, Ordering::SeqCst);
     let fallback = client.cgyy_purpose_types_diagnostics().await.unwrap();
     let cached = cache
-        .read_cgyy(ConnectionMode::Direct, &CgyyCacheQuery::Purposes)
+        .read(
+            &ubaa_core::facade::CacheScope {
+                route: ConnectionMode::Direct,
+                query: (CgyyCacheQuery::Purposes).cache_query(),
+            },
+            chrono::Utc::now().timestamp(),
+        )
         .unwrap()
         .unwrap();
     assert_eq!(cached.payload, CachePayload::CgyyPurposes(fallback.data));
@@ -520,7 +607,13 @@ async fn 普通读取场馆与用途后离线可读且降级用途保留来源()
     client.cgyy_purpose_types().await.unwrap();
     assert_eq!(
         cache
-            .read_cgyy(ConnectionMode::Direct, &CgyyCacheQuery::Purposes)
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: (CgyyCacheQuery::Purposes).cache_query()
+                },
+                chrono::Utc::now().timestamp()
+            )
             .unwrap()
             .unwrap()
             .completeness,

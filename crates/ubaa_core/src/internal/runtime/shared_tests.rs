@@ -158,15 +158,6 @@ async fn waiting_stop(stop: &'static str) {
     )
     .unwrap();
     *runtime.shared.consumer_closed.write().unwrap() = closed.clone();
-    let control = crate::domain::RequiredRecoveryControl::new(if stop == "写入期限" {
-        std::time::Duration::ZERO
-    } else {
-        std::time::Duration::from_secs(30)
-    })
-    .unwrap();
-    if stop == "写入取消" || stop == "写入期限" {
-        runtime.set_required_recovery_scope(Some(control.clone()));
-    }
     let (start, started) = std::sync::mpsc::sync_channel(0);
     let (locked, wait_locked) = std::sync::mpsc::sync_channel(0);
     let (release, wait_release) = std::sync::mpsc::sync_channel(0);
@@ -188,11 +179,7 @@ async fn waiting_stop(stop: &'static str) {
     let hook_observed = observed.clone();
     scope.wait_hook = Some(Arc::new(move || {
         if !hook_observed.swap(true, Ordering::SeqCst) {
-            if stop == "写入取消" {
-                control.cancel();
-            } else if stop != "写入期限" {
-                closed.store(true, Ordering::SeqCst);
-            }
+            closed.store(true, Ordering::SeqCst);
             release.send(()).unwrap();
         }
     }));
@@ -245,16 +232,6 @@ async fn 材料锁等待后写入关闭不得跨过发送边界() {
 }
 
 #[tokio::test]
-async fn 材料锁等待后写入取消不得跨过发送边界() {
-    waiting_stop("写入取消").await;
-}
-
-#[tokio::test]
-async fn 材料锁等待后写入期限不得跨过发送边界() {
-    waiting_stop("写入期限").await;
-}
-
-#[tokio::test]
 async fn single_http_request_does_not_double_acquire_shared_account_guard() {
     let root = std::env::temp_dir().join(format!(
         "ubaa-shared-acquire-count-{}",
@@ -278,10 +255,9 @@ async fn single_http_request_does_not_double_acquire_shared_account_guard() {
     let guard = crate::facade::SharedAccountGuard::new(&root, 1).unwrap();
     let acquire_calls = guard.acquire_calls.clone();
     *runtime.shared.shared_account.write().unwrap() = Some(guard);
-    let mut readonly = runtime.fork_parallel_readonly();
-    readonly.ensure_session_revision().unwrap();
+    runtime.ensure_session_revision().unwrap();
     assert_eq!(acquire_calls.load(Ordering::SeqCst), 0);
-    let response = readonly
+    let response = runtime
         .request(HttpRequest::get("https://synthetic.invalid/read"))
         .await
         .unwrap();
@@ -292,7 +268,6 @@ async fn single_http_request_does_not_double_acquire_shared_account_guard() {
         "expected at most 1 pre-send + 1 post-send SharedAccountGuard acquire, got {}",
         acquire_calls.load(Ordering::SeqCst)
     );
-    drop(readonly);
     drop(runtime);
     std::fs::remove_dir_all(root).unwrap();
 }

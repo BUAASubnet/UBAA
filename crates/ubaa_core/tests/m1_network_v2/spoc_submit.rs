@@ -193,7 +193,7 @@ fn spoc_notifications(mut events: CoreEventReceiver) -> Vec<(bool, Option<u64>)>
     notifications
 }
 
-async fn check_submit(case: Case, prepared: bool) {
+async fn check_submit(case: Case) {
     let root = test_root("spoc_final_post");
     let state = V2MockState::default();
     let trace = Arc::new(Mutex::new(Trace::default()));
@@ -226,17 +226,9 @@ async fn check_submit(case: Case, prepared: bool) {
     let path = root.join("notes.txt");
     std::fs::write(&path, "fixture").unwrap();
     let transfer = BhpanTransfer::new();
-    let result = if prepared {
-        let intent = client
-            .prepare_spoc_submit_assignment(&assignment(), &path, "notes.txt", transfer)
-            .await
-            .unwrap();
-        client.confirm_spoc_submit_assignment(intent.data).await
-    } else {
-        client
-            .spoc_submit_assignment(assignment(), path, "notes.txt".into(), transfer)
-            .await
-    };
+    let result = client
+        .spoc_submit_assignment(assignment(), path, "notes.txt".into(), transfer)
+        .await;
     let trace = trace.lock().unwrap();
     let route = if matches!(case, Case::NotSent) {
         ConnectionMode::WebVpn
@@ -279,42 +271,38 @@ async fn check_submit(case: Case, prepared: bool) {
 
 #[tokio::test]
 async fn instant_upload_campus_response_never_replays_submit() {
-    check_submit(Case::Blocked, false).await;
+    check_submit(Case::Blocked).await;
 }
 #[tokio::test]
 async fn oversized_submit_response_requires_readback() {
-    check_submit(Case::Oversize, false).await;
+    check_submit(Case::Oversize).await;
 }
 #[tokio::test]
 async fn unchanged_previous_file_is_not_a_new_receipt() {
-    check_submit(Case::SameFile, false).await;
+    check_submit(Case::SameFile).await;
 }
 #[tokio::test]
 async fn filling_in_missing_previous_file_id_is_not_a_new_receipt() {
-    check_submit(Case::MissingPreviousId, false).await;
+    check_submit(Case::MissingPreviousId).await;
 }
 #[tokio::test]
 async fn newer_record_for_the_same_file_confirms_submission() {
-    check_submit(Case::NewCount, false).await;
-    check_submit(Case::NewTime, false).await;
+    check_submit(Case::NewCount).await;
+    check_submit(Case::NewTime).await;
 }
 #[tokio::test]
 async fn matching_file_with_unsubmitted_status_is_not_success() {
-    check_submit(Case::NotSubmitted, false).await;
+    check_submit(Case::NotSubmitted).await;
 }
 #[tokio::test]
 async fn unknown_invalidates_list_and_detail() {
-    check_submit(Case::NoRecord, false).await;
-}
-#[tokio::test]
-async fn prepared_unknown_invalidates_list_and_detail() {
-    check_submit(Case::NoRecord, true).await;
+    check_submit(Case::NoRecord).await;
 }
 #[tokio::test]
 async fn explicit_rejection_preserves_cache() {
-    check_submit(Case::Rejected, false).await;
+    check_submit(Case::Rejected).await;
 }
 #[tokio::test]
 async fn zero_byte_failure_can_rebuild_before_first_send() {
-    check_submit(Case::NotSent, false).await;
+    check_submit(Case::NotSent).await;
 }

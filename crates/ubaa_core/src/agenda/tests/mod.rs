@@ -367,14 +367,7 @@ fn accounts_routes_logout_and_cache_rebuild_are_independent() {
     store.activate().unwrap();
     assert_eq!(reopened.get(id).unwrap(), Some(item));
     cache.activate().unwrap();
-    cache.clear_for_reopen().unwrap();
-    OfflineRepository::clear_or_rebuild(
-        &root,
-        ACCOUNT,
-        CacheKey::new([1; 32]),
-        CacheLimits::default(),
-    )
-    .unwrap();
+    cache.clear().unwrap();
     assert!(reopened.get(id).unwrap().is_some());
     assert_eq!(store.unsynced_count().unwrap(), 1);
     assert_eq!(store.clear_local_data().unwrap(), 1);
