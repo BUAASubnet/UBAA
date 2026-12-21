@@ -1,4 +1,4 @@
-use super::{ToolRegistry, facts, invalid, parse, plan, projection};
+use super::{ToolRegistry, invalid, parse, plan, projection};
 use crate::agent::{
     protocol::{ErrorCode, ToolError, ToolOutput, ToolProjection},
     runtime::{CallPlan, Invocation, ToolFuture, ToolHandler},
@@ -7,7 +7,7 @@ use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-use ubaa_tools::backend::ReadQuery;
+use ubaa_tools::backend::{CampusInfoRequest, CampusInfoScope};
 pub(super) fn register(registry: &mut ToolRegistry) {
     registry.register(Read);
 }
@@ -101,7 +101,7 @@ impl ToolHandler for Read {
             if scope == "exercise_records" {
                 return records(call).await;
             }
-            let data = fetch(call, scope).await?;
+            let data = fetch(call, &args["scope"]).await?;
             let (key, _, fields) = campus_fields(scope)?;
             let value = &data[key];
             let entries = match value {
@@ -109,7 +109,15 @@ impl ToolHandler for Read {
                 Value::Object(_) => std::slice::from_ref(value),
                 _ => return Err(ToolError::unavailable()),
             };
-            let mut result = projection::project(call, &data, entries, fields)?;
+            let mut result = projection::project(
+                call,
+                data["partial"] == true,
+                data["stale"] == true,
+                entries
+                    .iter()
+                    .map(|item| projection::info(scope, item.clone())),
+                fields,
+            )?;
             if scope == "fitness"
                 && let Some(metrics) = data.get("fitness_metrics")
             {
@@ -129,7 +137,6 @@ impl ToolHandler for Read {
     }
 }
 async fn records(call: &Invocation<'_>) -> Result<ToolProjection, ToolError> {
-    use ubaa_tools::backend::{CampusFacts, CampusInfoRequest, CampusInfoScope};
     let args: CampusFilter = parse(&call.arguments)?;
     let number = args.page.map_or(1, NonZeroU32::get);
     let size = args.limit.map_or(20, NonZeroU32::get);
@@ -142,17 +149,15 @@ async fn records(call: &Invocation<'_>) -> Result<ToolProjection, ToolError> {
             i32::try_from(size).map_err(|_| invalid())?,
         )),
     };
-    let CampusFacts::Info(page) = call.context.campus_facts(ReadQuery::Info(request)).await? else {
-        return Err(ToolError::unavailable());
-    };
+    let page = call.context.read_info(request).await?;
     let records = page.exercise_records.ok_or_else(ToolError::unavailable)?;
     let items: Vec<_> = records
         .content
         .iter()
         .map(|row| {
             json!({
-                "item":row.item_name.as_deref().map(super::detail::external),
-                "place":row.place.as_deref().map(super::detail::external),
+                "item":row.item_name,
+                "place":row.place,
                 "start_time":row.start_time,"end_time":row.end_time,
                 "share_to_square":row.is_open,"state":row.state
             })
@@ -168,15 +173,16 @@ async fn records(call: &Invocation<'_>) -> Result<ToolProjection, ToolError> {
     output.coverage = Some(info);
     ToolProjection::new(output)
 }
-async fn fetch(call: &Invocation<'_>, scope: &str) -> Result<Value, ToolError> {
+async fn fetch(call: &Invocation<'_>, scope: &Value) -> Result<Value, ToolError> {
     let args = &call.arguments;
-    let mut data: Value = facts(
-        call.context,
-        ReadQuery::Info(parse(
-            &json!({"scope":scope,"query":args["query"],"term":args["term"]}),
-        )?),
-    )
-    .await?;
+    let request = CampusInfoRequest {
+        scope: parse(scope)?,
+        query: args["query"].as_str().map(str::to_owned),
+        term: args["term"].as_str().map(str::to_owned),
+        pagination: None,
+    };
+    let scope = scope.as_str().ok_or_else(invalid)?;
+    let mut data = json!(call.context.read_info(request).await?);
     if scope == "campus_card" && data[scope].is_object() {
         data[scope] = json!({"balance":data[scope]});
     }
@@ -192,11 +198,11 @@ async fn batch(call: &Invocation<'_>, scopes: &[Value]) -> Result<ToolProjection
     let results = futures_util::future::join_all(
         scopes
             .iter()
-            .filter_map(Value::as_str)
-            .map(|scope| async move { (scope, fetch(call, scope).await) }),
+            .map(|scope| async move { (scope.as_str(), fetch(call, scope).await) }),
     )
     .await;
     for (scope, result) in results {
+        let scope = scope.ok_or_else(invalid)?;
         let data = match result {
             Ok(data) => data,
             Err(error) if matches!(error.code, ErrorCode::AuthRequired | ErrorCode::StaleRef) => {

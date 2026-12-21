@@ -3,8 +3,15 @@ use super::*;
 #[tokio::test]
 async fn cancelled_submit_drains_and_reports_late_success_once() {
     let (session, _) = session([]);
-    backend(&session, |_| CampusFacts::Timeline(Timeline::default()));
-    let signal = delayed_write(&session);
+    let signal = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    session.set_backend(
+        write_stub(
+            |_| CampusFacts::Timeline(Timeline::default()),
+            |_| true,
+            Some(signal.clone()),
+        ),
+        None,
+    );
     let mut tools = ToolRegistry::default();
     crate::agent::tools::register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let turn = automatic(&session, |_| AgentReply::Confirm(true));
@@ -33,11 +40,14 @@ async fn cancelled_submit_drains_and_reports_late_success_once() {
 #[tokio::test]
 async fn selected_draft_needs_one_confirmation_and_no_model() {
     let (session, http) = session([]);
-    backend(&session, |_| CampusFacts::Timeline(Timeline::default()));
-    writes(&session, |value| {
-        assert_eq!(value["title"], "讨论");
-        true
-    });
+    writes(
+        &session,
+        |_| CampusFacts::Timeline(Timeline::default()),
+        |value| {
+            assert_eq!(value["title"], "讨论");
+            true
+        },
+    );
     let mut tools = ToolRegistry::default();
     crate::agent::tools::register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let turn = automatic(&session, |_| panic!());

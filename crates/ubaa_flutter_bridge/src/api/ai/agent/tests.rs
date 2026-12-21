@@ -113,8 +113,7 @@ fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSessio
             &scope,
             crate::hangzhou_challenge::ChallengeStore::new(),
             |binding, _| {
-                binding.backend = Some(Arc::new(reads::Reads));
-                binding.writes = Some(Arc::new(reads::Reads));
+                binding.backend = Some(Arc::new(reads::backend()));
                 Ok(())
             },
             BridgeAgentConfig {

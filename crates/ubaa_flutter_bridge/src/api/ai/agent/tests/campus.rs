@@ -16,7 +16,7 @@ pub(super) fn step(index: usize, items: &Value) -> Option<(&'static str, Value)>
         _ => None,
     }
 }
-pub(super) fn room(id: &str) -> BridgeAgentSpace {
+pub(super) fn room(id: &str) -> ubaa_tools::backend::Space {
     serde_json::from_value(json!({"provider":"beijing","id":id,"title":"研讨室","campus":"沙河","building":"主楼","start":"2026-12-18T09:00:00","end":"2026-12-18T10:00:00","status":"可约","eligible":true,"route":"direct"})).unwrap()
 }
 

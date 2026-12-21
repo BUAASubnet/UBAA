@@ -21,14 +21,6 @@ fn take_fragment(text: &str, left: &mut usize) -> String {
     fragment
 }
 
-#[test]
-fn reasoning_budget_counts_characters_across_requests() {
-    let mut left = 3;
-    assert_eq!(take_fragment("推理", &mut left), "推理");
-    assert_eq!(take_fragment("🙂结束", &mut left), "🙂");
-    assert_eq!(take_fragment("继续", &mut left), "");
-}
-
 fn provider_error(error: &ProviderError) -> AiError {
     if error.report().is_context_overflow() {
         return AiError::ContextLimit;

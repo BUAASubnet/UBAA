@@ -358,7 +358,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 双路线会话协调器或任一路线运行时无法初始化时返回错误。
-    #[cfg(feature = "test-contract")]
+    #[cfg(any(test, feature = "test-contract"))]
     #[doc(hidden)]
     pub fn with_routing<TDirect, TWebVpn, P>(
         direct_transport: TDirect,

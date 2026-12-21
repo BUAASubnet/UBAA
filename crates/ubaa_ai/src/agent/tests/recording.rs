@@ -221,7 +221,6 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
 
 #[tokio::test]
 async fn 课件只返回时间轴和选页结果() {
-    use super::slice5::invoke;
     let session = recording_session();
     let turn = automatic(&session, |_| panic!());
     let mut tools = ToolRegistry::default();

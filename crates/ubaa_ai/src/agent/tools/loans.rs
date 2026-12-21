@@ -1,4 +1,5 @@
-use super::{facts, page, parse, plan};
+use super::{page, parse, plan};
+use crate::agent::runtime::LocalObject;
 use crate::agent::{
     protocol::{ErrorCode, RefId, ToolError, ToolProjection},
     runtime::{
@@ -7,11 +8,11 @@ use crate::agent::{
     },
 };
 use rig_core::completion::ToolDefinition;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
 use ubaa_core::facade::{LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus};
-use ubaa_tools::backend::ReadQuery;
+use ubaa_tools::backend::{CampusWrite, Loan};
 
 pub(super) struct Loans;
 pub(super) struct Renew;
@@ -28,66 +29,40 @@ struct Filter {
 struct Targets {
     target_refs: Vec<RefId>,
 }
-#[derive(Deserialize)]
-struct List {
-    items: Vec<LoanEntry>,
+fn core(loan: &Loan) -> LibraryLoan {
+    LibraryLoan {
+        id: loan.id.clone(),
+        title: loan.title.clone(),
+        loan_date: loan.loan_date.clone(),
+        due_date: loan.due_date.clone(),
+        renew_times: loan.renew_times,
+        can_renew_times: loan.remaining,
+        status: match loan.overdue {
+            Some(true) => LibraryLoanStatus::Overdue,
+            Some(false) | None => LibraryLoanStatus::Other,
+        },
+        author: None,
+        location: None,
+    }
 }
-#[derive(Deserialize, Serialize, PartialEq)]
-struct LoanEntry {
-    id: String,
-    title: String,
-    loan_date: Option<String>,
-    due_date: Option<String>,
-    renew_times: Option<u32>,
-    remaining: Option<u32>,
-    overdue: Option<bool>,
-    route: String,
+fn key(loan: &Loan) -> String {
+    json!(["loan", loan.id, loan.loan_date]).to_string()
 }
-impl LoanEntry {
-    fn core(&self) -> LibraryLoan {
-        LibraryLoan {
-            id: self.id.clone(),
-            title: self.title.clone(),
-            loan_date: self.loan_date.clone(),
-            due_date: self.due_date.clone(),
-            renew_times: self.renew_times,
-            can_renew_times: self.remaining,
-            status: match self.overdue {
-                Some(true) => LibraryLoanStatus::Overdue,
-                Some(false) | None => LibraryLoanStatus::Other,
-            },
-            author: None,
-            location: None,
-        }
-    }
-    fn key(&self) -> String {
-        json!(["loan", self.id, self.loan_date]).to_string()
-    }
-    fn eligible(&self) -> bool {
-        LibraryLoanRenewRequest::normalized_id(&self.id).is_some()
-            && self.remaining.is_some_and(|count| count > 0)
-            && self.core().due_day().is_some()
-            && self.overdue == Some(false)
-    }
-    fn from_record(record: &RefRecord) -> Result<Self, ToolError> {
-        let OpaqueLocal::Object(local) = &record.local_payload else {
-            return Err(ToolError::stale());
-        };
-        if record.kind != RefKind::Object("loan".into()) {
-            return Err(ToolError::stale());
-        }
-        parse(local)
-    }
-    fn listed(self) -> super::Listed {
-        let record = RefRecord::new(
-            RefKind::Object("loan".into()),
-            self.key(),
-            OpaqueLocal::Object(json!(self)),
-        );
-        let due = self.core().due_day().map(|day| day.to_string());
-        let item = json!({"ref":record.ref_id,"title":super::detail::external(&self.title),"due_date":due,"overdue":self.overdue,"remaining_renewals":self.remaining});
-        (item, Some(record))
-    }
+fn eligible(loan: &Loan) -> bool {
+    LibraryLoanRenewRequest::normalized_id(&loan.id).is_some()
+        && loan.remaining.is_some_and(|count| count > 0)
+        && core(loan).due_day().is_some()
+        && loan.overdue == Some(false)
+}
+fn listed(loan: &Loan) -> super::Listed {
+    let record = RefRecord::new(
+        RefKind::Object("loan".into()),
+        key(loan),
+        OpaqueLocal::Object(LocalObject::Loan(loan.clone())),
+    );
+    let due = core(loan).due_day().map(|day| day.to_string());
+    let item = json!({"ref":record.ref_id,"title":loan.title,"due_date":due,"overdue":loan.overdue,"remaining_renewals":loan.remaining});
+    (item, Some(record))
 }
 impl ToolHandler for Loans {
     fn definition(&self) -> ToolDefinition {
@@ -108,28 +83,26 @@ impl ToolHandler for Loans {
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
             let query: Filter = parse(&call.arguments)?;
-            let list: List = facts(call.context, ReadQuery::Loans).await?;
+            let list = call.context.read_loans().await?;
             let term = query.query.unwrap_or_default().to_lowercase();
             let rows = list
-                .items
-                .into_iter()
+                .iter()
                 .filter(|loan| {
                     !loan.id.is_empty()
                         && loan.title.to_lowercase().contains(&term)
-                        && (query.renewable_only != Some(true) || loan.eligible())
+                        && (query.renewable_only != Some(true) || eligible(loan))
                 })
-                .map(LoanEntry::listed)
+                .map(listed)
                 .collect();
             page(rows, query.page, query.limit, vec![])
         })
     }
 }
-async fn current(ctx: &TurnContext, loan: &LoanEntry) -> Result<LoanEntry, ToolError> {
-    let list: List = facts(ctx, ReadQuery::Loans).await?;
-    let mut matches = list
-        .items
-        .into_iter()
-        .filter(|item| item.key() == loan.key() && item.route == loan.route);
+async fn current(ctx: &TurnContext, loan: &Loan) -> Result<Loan, ToolError> {
+    let list = ctx.read_loans().await?;
+    let mut matches = list.into_iter().filter(|item| {
+        item.id == loan.id && item.loan_date == loan.loan_date && item.route == loan.route
+    });
     let item = matches.next().ok_or_else(ToolError::stale)?;
     if matches.next().is_some() {
         return Err(ToolError::stale());
@@ -160,17 +133,17 @@ impl ToolHandler for Renew {
         Box::pin(async move {
             let mut batch = vec![];
             for record in &call.records {
-                let loan = LoanEntry::from_record(record)?;
-                if !loan.eligible() {
+                let OpaqueLocal::Object(LocalObject::Loan(loan)) = &record.local_payload else {
+                    return Err(ToolError::stale());
+                };
+                if !eligible(loan) {
                     return Err(ToolError::new(ErrorCode::Ineligible, "无法确认该书可续借"));
                 }
                 let effect =
                     json!(["renew", loan.due_date, loan.renew_times, loan.remaining]).to_string();
                 let mut action = call
                     .context
-                    .prepare_campus(ubaa_tools::backend::CampusWrite::Renew(parse(&json!(
-                        loan
-                    ))?))
+                    .prepare_campus(CampusWrite::Renew(loan.clone()))
                     .await?;
                 action
                     .canonical_object_key
@@ -187,8 +160,12 @@ impl ToolHandler for Renew {
         action: &'call PreparedAction,
     ) -> ToolFuture<'call, ()> {
         Box::pin(async move {
-            let loan: LoanEntry = parse(&action.local["loan"])?;
-            if current(ctx, &loan).await? != loan {
+            let CampusWrite::Renew(loan) =
+                &action.campus.as_ref().ok_or_else(ToolError::stale)?.command
+            else {
+                return Err(ToolError::stale());
+            };
+            if current(ctx, loan).await? != *loan {
                 return Err(ToolError::stale());
             }
             Ok(())

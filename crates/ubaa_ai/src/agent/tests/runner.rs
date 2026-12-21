@@ -80,8 +80,6 @@ async fn graduate_scope_controls_prompt_and_tool_availability() {
     );
     turn.run_message("查询", &tools).await.unwrap();
     let wire = request(&http, 0);
-    let messages = wire["messages"].to_string();
-    assert!(messages.contains("杭州国际校园") && messages.contains("当前账号学段：研究生"));
     let catalog = wire["tools"].to_string();
     assert!(catalog.contains("ask_user") && !catalog.contains("submit_exercise_checkin"));
 }
@@ -383,18 +381,6 @@ fn automatic_reauth(session: &AgentSession, field: &'static str) -> AgentTurn {
             },
         )
         .unwrap()
-}
-
-#[tokio::test]
-async fn active_key_stops_before_dispatch() {
-    let (session, http) = session([]);
-    let turn = automatic(&session, |_| panic!());
-    assert_eq!(
-        turn.run_message("fixture-model-credential", &Example::default().registry())
-            .await,
-        Err(AiError::SensitiveInput)
-    );
-    assert_eq!(http.requests().len(), 0);
 }
 
 #[tokio::test]

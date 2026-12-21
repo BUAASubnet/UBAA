@@ -375,7 +375,7 @@ async fn fit_free(
         .filter(|(start, end, _)| {
             !busy
                 .iter()
-                .any(|span| crate::campus::overlaps((*start, *end), *span))
+                .any(|span| crate::snapshot::overlaps((*start, *end), *span))
         })
         .map(|(_, _, row)| row)
         .collect())

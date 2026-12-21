@@ -87,7 +87,6 @@ impl Peer {
                 .collect::<Vec<_>>(),
             [
                 "campus_agenda",
-                "find_study_classrooms",
                 "campus_spaces",
                 "campus_academic",
                 "campus_loans",
@@ -156,16 +155,13 @@ impl Peer {
         for request in [self.id, reading] {
             writeln!(self.input,"{}",json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":request}})).unwrap();
         }
-        self.send("tools/call",json!({"name":"campus_agenda","arguments":{"task":{"kind":"personal"},"from":"2026-12-14","to":"2026-12-15"}}));
+        self.send("tools/call",json!({"name":"campus_agenda","arguments":{"sources":["agenda"],"start_date":"2026-12-14","end_date":"2026-12-14"}}));
         loop {
             let mut line = String::new();
             assert!(self.output.read_line(&mut line).unwrap() > 0);
             let reply: Value = serde_json::from_str(&line).unwrap();
             if reply["id"] == self.id {
-                assert_eq!(
-                    reply["result"]["structuredContent"]["answer"]["items"],
-                    json!([])
-                );
+                assert_eq!(reply["result"]["structuredContent"]["items"], json!([]));
                 break;
             }
             assert!(reply["error"].is_object());
@@ -174,7 +170,7 @@ impl Peer {
     fn check_reads(&mut self, mode: &str) {
         let list = self.request("tools/list", json!({}));
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), if mode == "agenda" { 1 } else { 3 });
+        assert_eq!(tools.len(), if mode == "agenda" { 1 } else { 2 });
         assert!(
             tools
                 .iter()
@@ -193,8 +189,9 @@ impl Peer {
             ] {
                 assert!(self.call(name, &json!({}))["error"].is_object());
             }
-            assert!(self.call("campus_agenda", &json!({"task":{"kind":"personal"},"from":"2026-12-12","to":"2026-12-13","include_personal_titles":true}))["error"].is_object());
-            let command = json!({"argv":["mcp", "grant", "find_study_classrooms", "沙河"], "stdin":"确认授权"});
+            assert!(self.call("campus_agenda", &json!({"sources":["agenda"],"start_date":"2026-12-12","end_date":"2026-12-12","include_personal_titles":true}))["error"].is_object());
+            let command =
+                json!({"argv":["mcp", "grant", "campus_spaces", "沙河"], "stdin":"确认授权"});
             for name in ["grant", "mcp grant", "ubaa-cli"] {
                 assert!(self.call(name, &command)["error"].is_object());
             }
@@ -204,37 +201,37 @@ impl Peer {
                 list["result"]["tools"]
             );
         }
-        let mut args = json!({"task":{"kind":"personal"},"from":"2026-12-12","to":"2026-12-13","include_titles":true});
+        let mut args = json!({"sources":["agenda"],"start_date":"2026-12-12","end_date":"2026-12-12","include_titles":true});
         let agenda = self.call("campus_agenda", &args);
         assert_eq!(
             agenda["result"]["structuredContent"],
-            json!({
-                "sources":[{"source":"personal","state":"complete"}],
-                "answer":{"kind":"items","items":[{"id":"e0","source":"personal",
-                    "timing":{"kind":"deadline","due":"2026-12-12T11:00:00+08:00"}}]}
-            })
+            json!({"missing_sources":[],"stale":false,"items":[{"source":"agenda","status":"pending","due":"2026-12-12T11:00:00"}]})
         );
         if mode == "both" {
-            args["task"]["kind"] = json!("schedule");
+            args["sources"] = json!(["courses"]);
             let schedule = self.call("campus_agenda", &args);
             assert_eq!(
                 schedule["result"]["structuredContent"],
-                json!({
-                    "sources":[{"source":"schedule","state":"stale"}], "answer":{"kind":"unknown"}
-                })
+                json!({"missing_sources":["courses"],"stale":true,"items":[]})
             );
-            args["task"]["kind"] = json!("exams");
+            args["sources"] = json!(["exams"]);
             let exams = self.call("campus_agenda", &args);
             assert_eq!(
                 exams["result"]["structuredContent"],
-                json!({
-                    "sources":[{"source":"exam","state":"complete"}],
-                    "answer":{"kind":"items","items":[{"id":"e0","source":"exam","title":"合成考试",
-                        "timing":{"kind":"period","start":"2026-12-12T10:00:00+08:00","end":"2026-12-12T12:00:00+08:00"}}]}
-                })
+                json!({"missing_sources":[],"stale":false,"items":[{"source":"exams","title":"合成考试","status":"scheduled","start":"2026-12-12T10:00:00","end":"2026-12-12T12:00:00"}]})
+            );
+            args["sources"] = json!(["agenda", "assignments"]);
+            let mixed = self.call("campus_agenda", &args);
+            assert_eq!(
+                mixed["result"]["structuredContent"]["missing_sources"],
+                json!(["spoc", "judge"])
+            );
+            assert_eq!(
+                mixed["result"]["structuredContent"]["items"],
+                agenda["result"]["structuredContent"]["items"]
             );
             let mut long = args.clone();
-            long["to"] = json!("2027-02-10");
+            long["end_date"] = json!("2027-02-10");
             assert!(self.call("campus_agenda", &long)["error"].is_object());
             assert!(self.call("term_exams", &args)["error"].is_object());
         }
@@ -243,26 +240,14 @@ impl Peer {
             let reject = self.call(name, &args);
             assert!(reject["error"].is_object());
         }
-        let mut query =
-            json!({"day":{"next_week":3},"start_minute":840,"end_minute":1095,"min_minutes":120});
-        query["campus"] = json!("杭州");
-        assert!(self.call("find_study_classrooms", &query)["error"].is_object());
-        query.as_object_mut().unwrap().remove("campus");
-        query["day"] = json!({"date":"2099-12-23"});
-        let rooms = self.call("find_study_classrooms", &query);
+        let mut query = json!({"scope":"free_classrooms","date":"2099-12-23","campuses":["杭州"]});
+        assert!(self.call("campus_spaces", &query)["error"].is_object());
+        query.as_object_mut().unwrap().remove("campuses");
+        let rooms = self.call("campus_spaces", &query);
         if mode == "both" {
             assert_eq!(
-                rooms["result"]["structuredContent"],
-                json!({
-                    "kind":"rooms", "date":"2099-12-23", "campus":"沙河", "min_minutes":120,
-                    "continuity":"仅供候选：相邻节次列为空闲，课间是否开放未知，无法保证连续时长",
-                    "partial":false, "more":false,
-                    "rooms":[{"building":"合成楼","name":"合成教室","sections":[
-                        {"number":6,"start":"14:00","end":"14:45"},
-                        {"number":7,"start":"14:50","end":"15:35"},
-                        {"number":8,"start":"15:50","end":"16:35"}
-                    ]}]
-                })
+                rooms["result"]["structuredContent"]["rooms"],
+                json!([{"campus":"沙河","building":"合成楼","title":"合成教室","sections":"6,7,8"}])
             );
         } else {
             assert!(rooms["error"].is_object());
@@ -312,12 +297,16 @@ fn check(mode: &str) {
             let id = created["result"]["structuredContent"]["id"]
                 .as_str()
                 .unwrap();
-            let args = json!({"task":{"kind":"personal"},"from":"2026-12-14","to":"2026-12-15","include_personal_titles":true});
-            assert!(
-                peer.call("campus_agenda", &args)
-                    .to_string()
-                    .contains("合成待办")
-            );
+            let mut args = json!({"sources":["agenda"],"start_date":"2026-12-14","end_date":"2026-12-14","include_titles":true});
+            let hidden = peer.call("campus_agenda", &args);
+            let item = &hidden["result"]["structuredContent"]["items"][0];
+            assert_eq!(item["target"]["id"], id);
+            assert!(item.get("title").is_none());
+            args["include_personal_titles"] = json!(true);
+            let read = peer.call("campus_agenda", &args);
+            let item = &read["result"]["structuredContent"]["items"][0];
+            assert_eq!(item["title"], "合成待办");
+            assert_eq!(item["target"]["id"], id);
             for change in [
                 json!({"action":"update","id":id,"title":"修改后的待办"}),
                 json!({"action":"set_completion","id":id,"completed":true}),
@@ -329,14 +318,14 @@ fn check(mode: &str) {
                 );
             }
             assert_eq!(
-                peer.call("campus_agenda", &args)["result"]["structuredContent"]["answer"]["items"],
+                peer.call("campus_agenda", &args)["result"]["structuredContent"]["items"],
                 json!([])
             );
         } else if matches!(mode, "disconnect" | "cancel") {
             peer.send(
                 "tools/call",
-                json!({"name":"find_study_classrooms", "arguments":{
-                    "day":{"next_week":3}, "start_minute":840, "end_minute":1095, "min_minutes":120
+                json!({"name":"campus_spaces", "arguments":{
+                    "scope":"free_classrooms", "date":"2099-12-23"
                 }}),
             );
             let mut signal = String::new();

@@ -29,21 +29,3 @@ pub(super) fn recent(conn: &Connection, id: &str, revision: i64) -> Result<Windo
     window.pairs.reverse();
     Ok(window)
 }
-
-#[test]
-fn saved_context_preserves_old_rows() {
-    let conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch(
-        "CREATE TABLE turns(seq INTEGER PRIMARY KEY,conversation TEXT,prompt TEXT,answer TEXT,local_meta TEXT);",
-    )
-    .unwrap();
-    let prompt = "上次验证码是（731092），继续复习";
-    let answer = "密码设为DemoOnly_345。稍后再查";
-    conn.execute(
-        r#"INSERT INTO turns VALUES (1,'chat',?1,?2,'{"external":false,"cards":[]}')"#,
-        (prompt, answer),
-    )
-    .unwrap();
-    let window = recent(&conn, "chat", 1).unwrap();
-    assert_eq!(window.pairs, [(prompt.to_owned(), answer.to_owned())]);
-}

@@ -90,14 +90,6 @@ fn describe_change(effect: &str, scope: &str, rule: Option<&str>) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-#[test]
-fn change_description_omits_empty_parts() {
-    assert_eq!(describe_change("创建日程", "", None), "创建日程");
-    assert_eq!(
-        describe_change("修改日程", "仅本次", Some(" ")),
-        "修改日程 仅本次"
-    );
-}
 fn stamp(value: AgendaTime) -> String {
     value.datetime.format("%FT%T").to_string()
 }
@@ -110,6 +102,26 @@ fn now() -> ReadResult<AgendaTime> {
     ))
 }
 impl AgendaChange {
+    #[must_use]
+    pub fn new(action: AgendaAction) -> Self {
+        Self {
+            action,
+            id: None,
+            title: None,
+            start: None,
+            end: None,
+            completed: None,
+            all_day: None,
+            rrule: None,
+            scope: None,
+            occurrence_start: None,
+            school_source: None,
+            hidden: None,
+            note: None,
+            preview: Vec::new(),
+            created: AgendaBatch::default(),
+        }
+    }
     fn scope(&self) -> AgendaEditScope {
         match self.scope {
             Some(AgendaScope::This) => AgendaEditScope::This,

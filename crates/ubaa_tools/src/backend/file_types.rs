@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-#[derive(schemars::JsonSchema, Clone, Copy, Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FilesScope {
     Bhpan,
@@ -39,12 +39,9 @@ pub struct FileEntry {
     pub course: Option<String>,
     pub available: bool,
 }
-#[derive(Serialize, Deserialize)]
 pub struct FilesRequest {
     pub scope: FilesScope,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub view: Option<FilesView>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<FileEntry>,
 }
 #[derive(Serialize, Default)]

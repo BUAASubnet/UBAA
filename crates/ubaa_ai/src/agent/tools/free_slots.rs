@@ -1,7 +1,8 @@
 use super::{
     coverage, invalid, parse, plan,
-    schedule::{self, List, occupied},
+    schedule::{self, occupied},
 };
+use crate::agent::runtime::LocalObject;
 use crate::agent::{
     protocol::{
         BeijingDateTime, ClockTime, IsoDate, PositiveMinutes, ToolError, ToolOutput, ToolProjection,
@@ -12,7 +13,8 @@ use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use ubaa_tools::campus::free_intervals;
+use ubaa_tools::backend::{Timeline, TimelineRow};
+use ubaa_tools::snapshot::free_intervals;
 
 pub(super) struct Slots(pub bool);
 #[derive(Deserialize)]
@@ -75,7 +77,7 @@ impl Query {
             return slots
                 .iter()
                 .map(|slot| {
-                    let (start, end) = times(&slot.start, &slot.end)?;
+                    let (start, end) = times(slot.start.as_str(), slot.end.as_str())?;
                     if !windows
                         .iter()
                         .any(|&(left, right)| left <= start && end <= right)
@@ -91,32 +93,32 @@ impl Query {
         Ok(windows)
     }
 }
-pub(super) fn times(start: &BeijingDateTime, end: &BeijingDateTime) -> Result<Span, ToolError> {
-    if start.as_str() >= end.as_str() {
+pub(super) fn times(start: &str, end: &str) -> Result<Span, ToolError> {
+    if start >= end {
         return Err(super::invalid_arg(
             "start 必须早于 end，使用北京时间 YYYY-MM-DDTHH:MM:SS",
         ));
     }
     Ok((
-        start.as_str().parse().map_err(|_| invalid())?,
-        end.as_str().parse().map_err(|_| invalid())?,
+        start.parse().map_err(|_| invalid())?,
+        end.parse().map_err(|_| invalid())?,
     ))
 }
-pub(super) fn conflicts(list: &List, (start, end): Span) -> Vec<String> {
+pub(super) fn conflicts(list: &Timeline, (start, end): Span) -> Vec<String> {
     list.items
         .iter()
         .filter(|row| {
             row.span()
-                .is_some_and(|span| ubaa_tools::campus::overlaps(span, (start, end)))
+                .is_some_and(|span| ubaa_tools::snapshot::overlaps(span, (start, end)))
         })
-        .map(|row| super::detail::external(&row.title))
+        .map(|row| row.title.clone())
         .collect()
 }
 fn stamp(time: NaiveDateTime) -> String {
     time.format("%Y-%m-%dT%H:%M:%S").to_string()
 }
-fn project(query: &Query, list: &List) -> Result<ToolProjection, ToolError> {
-    let mut busy: Vec<_> = list.items.iter().filter_map(schedule::Row::span).collect();
+fn project(query: &Query, list: &Timeline) -> Result<ToolProjection, ToolError> {
+    let mut busy: Vec<_> = list.items.iter().filter_map(TimelineRow::span).collect();
     busy.sort_unstable();
     let minimum = TimeDelta::minutes(
         query
@@ -143,7 +145,7 @@ fn project(query: &Query, list: &List) -> Result<ToolProjection, ToolError> {
             let record = RefRecord::new(
                 RefKind::Object("slot".into()),
                 json!([slot["start"], slot["end"]]).to_string(),
-                OpaqueLocal::Object(slot.clone()),
+                OpaqueLocal::Object(LocalObject::Slot { start: stamp(left) }),
             );
             slot["ref"] = json!(record.ref_id);
             records.push(record);

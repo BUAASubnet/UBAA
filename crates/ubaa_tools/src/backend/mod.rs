@@ -23,7 +23,7 @@ pub use file_types::*;
 pub use info_types::*;
 use serde::Serialize;
 pub use space_types::*;
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::{future::Future, sync::Arc};
 use ubaa_core::facade::{
     AgendaStore, CachePayload, CacheQuery, ConnectionMode, OfflineCache, RoutedError, UbaaClient,
     UbaaError,
@@ -70,11 +70,6 @@ pub struct CampusClient {
     pub route: ConnectionMode,
     pub online: bool,
 }
-pub trait CampusClientSource: Send + Sync {
-    /// # Errors
-    /// 账号、授权代次或客户端生命周期不匹配时返回失效错误。
-    fn borrow(&self, account: &str, generation: u64) -> ReadResult<CampusClient>;
-}
 pub enum ReadQuery {
     Appeals(AppealQuery),
     Recording(RecordingQuery),
@@ -98,21 +93,15 @@ pub enum ReadQuery {
     Booking(Space),
     RefreshSpace(Space),
 }
-#[derive(Serialize)]
-#[serde(untagged)]
 pub enum CampusFacts {
-    #[serde(skip)]
     Appeals(AppealFacts),
-    #[serde(skip)]
     Recording(RecordingFacts),
     Timeline(Timeline),
     Detail(Detail),
     Academic(Box<AcademicPage>),
     Info(Box<CampusInfoPage>),
     Files(FilesPage),
-    Loans {
-        items: Vec<Loan>,
-    },
+    Loans { items: Vec<Loan> },
     Spaces(Spaces),
 }
 #[derive(Serialize)]
@@ -121,32 +110,54 @@ pub struct Detail {
     pub attachments: Vec<String>,
     pub stale: bool,
 }
-pub type ReadFuture<'read> = Pin<Box<dyn Future<Output = ReadResult<CampusFacts>> + Send + 'read>>;
-pub trait CampusReadBackend: Send + Sync {
-    fn read<'read>(
-        &'read self,
-        account: &'read str,
-        generation: u64,
-        query: ReadQuery,
-    ) -> ReadFuture<'read>;
+type ClientSource = dyn Fn(&str, u64) -> ReadResult<CampusClient> + Send + Sync;
+
+pub struct CampusBackend(BackendInner);
+enum BackendInner {
+    Live(Box<ClientSource>),
+    #[cfg(any(test, feature = "test-support"))]
+    Stub(CampusStub),
 }
-pub struct CoreCampusBackend(pub Arc<dyn CampusClientSource>);
-impl CampusReadBackend for CoreCampusBackend {
-    fn read<'read>(
-        &'read self,
-        account: &'read str,
+#[cfg(any(test, feature = "test-support"))]
+use futures_util::future::BoxFuture;
+#[cfg(any(test, feature = "test-support"))]
+type StubCall<Input, Output> = Box<dyn Fn(&str, u64, Input) -> Output + Send + Sync>;
+#[cfg(any(test, feature = "test-support"))]
+pub struct CampusStub {
+    pub read: StubCall<ReadQuery, BoxFuture<'static, ReadResult<CampusFacts>>>,
+    pub prepare: StubCall<CampusWrite, ReadResult<PreparedWrite>>,
+    pub submit: StubCall<PreparedWrite, BoxFuture<'static, CampusOutcome>>,
+}
+impl CampusBackend {
+    pub fn live(
+        source: impl Fn(&str, u64) -> ReadResult<CampusClient> + Send + Sync + 'static,
+    ) -> Self {
+        Self(BackendInner::Live(Box::new(source)))
+    }
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn stub(stub: CampusStub) -> Self {
+        Self(BackendInner::Stub(stub))
+    }
+    #[doc = "# Errors\n账号或授权代次已变化、读取失败时返回错误。"]
+    pub async fn read(
+        &self,
+        account: &str,
         generation: u64,
         query: ReadQuery,
-    ) -> ReadFuture<'read> {
-        Box::pin(async move {
-            let current = self.0.borrow(account, generation)?;
-            let result = Box::pin(current.execute(query)).await;
-            let after = self.0.borrow(account, generation)?;
-            if !Arc::ptr_eq(&current.client, &after.client) {
-                return Err(ReadError::Stale);
-            }
-            result
-        })
+    ) -> ReadResult<CampusFacts> {
+        let source = match &self.0 {
+            BackendInner::Live(source) => source,
+            #[cfg(any(test, feature = "test-support"))]
+            BackendInner::Stub(stub) => return (stub.read)(account, generation, query).await,
+        };
+        let current = source(account, generation)?;
+        let result = current.execute(query).await;
+        let after = source(account, generation)?;
+        if !Arc::ptr_eq(&current.client, &after.client) {
+            return Err(ReadError::Stale);
+        }
+        result
     }
 }
 fn route(mode: ConnectionMode) -> String {

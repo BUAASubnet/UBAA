@@ -50,7 +50,7 @@ pub use crate::domain::{
     IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply, IhomeScope,
 };
 mod routing;
-#[cfg(feature = "test-contract")]
+#[cfg(any(test, feature = "test-contract"))]
 #[doc(hidden)]
 pub mod testing;
 mod types;

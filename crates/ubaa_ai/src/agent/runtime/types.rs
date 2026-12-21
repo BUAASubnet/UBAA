@@ -1,6 +1,5 @@
 use super::Receipt;
 use crate::agent::protocol::UiCard;
-use serde_json::Value;
 use std::sync::atomic::{AtomicU64, Ordering};
 use ubaa_core::facade::SharedAccountGuard;
 
@@ -23,8 +22,7 @@ pub struct AgentBinding {
     pub auth_generation: u64,
     pub recipient_id: String,
     pub session_id: String,
-    pub writes: Option<std::sync::Arc<dyn ubaa_tools::backend::CampusWriteBackend>>,
-    pub backend: Option<std::sync::Arc<dyn ubaa_tools::backend::CampusReadBackend>>,
+    pub backend: Option<std::sync::Arc<ubaa_tools::backend::CampusBackend>>,
     pub memories: Option<crate::PersonalMemories>,
     pub guard: Option<SharedAccountGuard>,
 }
@@ -197,7 +195,6 @@ pub struct PreparedAction {
     pub effect_key: String,
     pub route: String,
     pub confirmation: Confirmation,
-    pub local: Value,
     pub form_approved: Option<bool>,
 }
 

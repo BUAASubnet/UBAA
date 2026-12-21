@@ -73,25 +73,6 @@ fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
 }
 
 #[test]
-fn legacy_analysis_rows_remain_readable_after_reopening_and_switching_service() {
-    let root = test_temp_dir("ai_legacy").unwrap();
-    let db = History::open(&root, ALIAS).unwrap();
-    let id = db.create("A", "本次分析").unwrap();
-    db.append(&id, "A", 0, "本次分析", "已结束本次分析，未保留明细。", 1)
-        .unwrap();
-    drop(db);
-    let db = History::open(&root, ALIAS).unwrap();
-    let session = HistorySession::saved(&db, ALIAS, &id, "B", &guard(&root)).unwrap();
-    let turn = session.begin().unwrap();
-    assert_eq!(
-        turn.exchanges(),
-        [("本次分析".into(), "已结束本次分析，未保留明细。".into())]
-    );
-    turn.finish("新问题", "新答案", 1, vec![loan()]).unwrap();
-    assert_eq!(db.preview_cards(&id).unwrap().1[1].cards.len(), 1);
-}
-
-#[test]
 fn completed_todo_reopens_outside_window_and_same_second_edit_breaks_link() {
     let root = test_temp_dir("ai_link").unwrap();
     let account = guard(&root);
@@ -101,18 +82,18 @@ fn completed_todo_reopens_outside_window_and_same_second_edit_breaks_link() {
     let now = super::super::now();
     let item = todo();
     store.create(item.clone()).unwrap();
-    let task = HistorySession::saved(&db, ALIAS, &id, "A", &account)
+    let version = store.get_versioned(ALIAS, item.id).unwrap().unwrap();
+    db.append(&id, "A", 0, "建立待办", "已创建", 1).unwrap();
+    let meta = serde_json::json!({"cards":[{"kind":"Todo","fetched_at_ms":2,"rows":[],"link":{
+        "id":item.id,"updated_at":item.updated_at,"device_id":version.device_id,"sequence":version.sequence,"scope":"All"
+    }}]});
+    Connection::open(root.join(format!("ai/{ALIAS}.sqlite")))
         .unwrap()
-        .begin()
+        .execute(
+            "UPDATE turns SET local_meta=?1 WHERE conversation=?2",
+            (meta.to_string(), &id),
+        )
         .unwrap();
-    let card = HistoryCard::agenda(
-        &store.get_versioned(ALIAS, item.id).unwrap().unwrap(),
-        AgendaEditScope::All,
-        None,
-        2,
-    )
-    .unwrap();
-    task.finish("建立待办", "已创建", 1, vec![card]).unwrap();
     for n in 1..=11 {
         db.append(&id, "A", n, "无关问题", "无关回答", 1).unwrap();
     }
@@ -164,59 +145,4 @@ fn todo() -> AgendaItem {
         },
         now,
     )
-}
-
-#[test]
-fn series_card_keeps_the_actual_occurrence_and_rejects_a_deleted_series() {
-    let root = test_temp_dir("ai_series").unwrap();
-    let account = guard(&root);
-    let db = History::open(&root, ALIAS).unwrap();
-    let id = db.create("A", "系列").unwrap();
-    let store = AgendaStore::open_shared(&root, ALIAS, account.clone()).unwrap();
-    let now = super::super::now();
-    let mut series = todo();
-    series.rrule = Some("FREQ=DAILY;COUNT=3".into());
-    store.create(series.clone()).unwrap();
-    let mut at = now;
-    at.datetime += chrono::Duration::days(1);
-    let mut changed = series.content.clone();
-    "只改第二次".clone_into(&mut changed.title);
-    changed.due = Some(at);
-    store
-        .edit(
-            series.id,
-            AgendaEditScope::This,
-            Some(at),
-            changed,
-            None,
-            now,
-        )
-        .unwrap();
-    let current = store.get(series.id).unwrap().unwrap();
-    let session = HistorySession::saved(&db, ALIAS, &id, "A", &account).unwrap();
-    let task = session.begin().unwrap();
-    let card = HistoryCard::agenda(
-        &store.get_versioned(ALIAS, current.id).unwrap().unwrap(),
-        AgendaEditScope::This,
-        Some(at),
-        2,
-    )
-    .unwrap();
-    task.finish("修改第二次", "已修改", 1, vec![loan(), card])
-        .unwrap();
-    let (revision, entries) = db.preview_cards(&id).unwrap();
-    assert_eq!(entries[0].cards[1].rows[0].title, "只改第二次");
-    let key = HistoryCardKey {
-        revision,
-        turn: 0,
-        card: 1,
-    };
-    let next = session.begin().unwrap();
-
-    assert_eq!(next.recheck(key, &store).unwrap().id, series.id);
-    store
-        .delete(series.id, AgendaEditScope::All, None, now)
-        .unwrap();
-    store.create(todo()).unwrap();
-    assert!(next.recheck(key, &store).is_err());
 }

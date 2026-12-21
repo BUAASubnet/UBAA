@@ -1,11 +1,9 @@
-use super::{
-    DetailRegistry, DetailResolver, ToolRegistry, coverage, invalid, invalid_arg, page, parse, plan,
-};
+use super::{ToolRegistry, coverage, invalid, invalid_arg, page, parse, plan};
 use crate::agent::{
     protocol::{RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent, safe},
     runtime::{
-        CallPlan, ExecutionMode, Invocation, OpaqueLocal, PreparedAction, RefKind, RefRecord,
-        ToolFuture, ToolHandler,
+        CallPlan, ExecutionMode, Invocation, LocalObject, OpaqueLocal, PreparedAction, RefKind,
+        RefRecord, ToolFuture, ToolHandler,
     },
 };
 use rig_core::completion::ToolDefinition;
@@ -17,11 +15,9 @@ use ubaa_tools::backend::{
     AppealChange, AppealFacts, AppealQuery, CampusFacts, CampusWrite, ReadQuery,
 };
 
-pub(super) fn register(registry: &mut ToolRegistry, details: &mut DetailRegistry) {
+pub(super) fn register(registry: &mut ToolRegistry) {
     registry.register(List);
     registry.register(React);
-    details.register("appeal", Detail);
-    details.register("ihome_notice", Detail);
 }
 fn ugc(text: &str) -> UntrustedContent {
     UntrustedContent::new(text)
@@ -47,7 +43,7 @@ fn listed(tag: &str, id: i64, mine: bool, mut item: Value) -> super::Listed {
     let record = RefRecord::new(
         RefKind::Object(tag.into()),
         format!("{tag}:{id}"),
-        OpaqueLocal::Object(json!([id, mine])),
+        OpaqueLocal::Object(LocalObject::Appeal { id, mine }),
     );
     if !safe(&item) {
         item = json!({"content":ugc("本条内容已屏蔽")});
@@ -185,41 +181,36 @@ impl ToolHandler for List {
     }
 }
 fn target(call: &Invocation<'_>) -> Result<(i64, bool), ToolError> {
-    let OpaqueLocal::Object(local) = &call.records.first().ok_or_else(invalid)?.local_payload
+    let OpaqueLocal::Object(LocalObject::Appeal { id, mine }) =
+        &call.records.first().ok_or_else(invalid)?.local_payload
     else {
         return Err(invalid());
     };
-    parse(local)
+    Ok((*id, *mine))
 }
-struct Detail;
-impl DetailResolver for Detail {
-    fn resolve<'call>(
-        &'call self,
-        call: &'call Invocation<'_>,
-        offset: usize,
-    ) -> ToolFuture<'call, ToolProjection> {
-        Box::pin(async move {
-            if offset != 0 {
-                return Err(invalid_arg("iHome 详情一次返回全文，无需偏移"));
-            }
-            let (id, mine) = target(call)?;
-            let query = if call.records[0].kind == RefKind::Object("appeal".into()) {
-                AppealQuery::Detail(id, mine)
-            } else {
-                AppealQuery::Notice(id)
-            };
-            let data = match fetch(call, query).await? {
-                AppealFacts::Detail(row) => appeal(&row),
-                AppealFacts::Notice(row) => {
-                    json!({"title":ugc(&row.title),"content":ugc(&row.content),"date":ugc(&row.date)})
-                }
-                AppealFacts::List(_) | AppealFacts::Notices(_) => {
-                    return Err(ToolError::unavailable());
-                }
-            };
-            ToolProjection::new(ToolOutput::ok(data))
-        })
+pub(super) async fn detail(
+    call: &Invocation<'_>,
+    offset: usize,
+) -> Result<ToolProjection, ToolError> {
+    if offset != 0 {
+        return Err(invalid_arg("iHome 详情一次返回全文，无需偏移"));
     }
+    let (id, mine) = target(call)?;
+    let query = if call.records[0].kind == RefKind::Object("appeal".into()) {
+        AppealQuery::Detail(id, mine)
+    } else {
+        AppealQuery::Notice(id)
+    };
+    let data = match fetch(call, query).await? {
+        AppealFacts::Detail(row) => appeal(&row),
+        AppealFacts::Notice(row) => {
+            json!({"title":ugc(&row.title),"content":ugc(&row.content),"date":ugc(&row.date)})
+        }
+        AppealFacts::List(_) | AppealFacts::Notices(_) => {
+            return Err(ToolError::unavailable());
+        }
+    };
+    ToolProjection::new(ToolOutput::ok(data))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

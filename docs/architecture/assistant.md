@@ -88,7 +88,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 
 ## 宿主和会话隔离
 
-[AgentTurnRunner](../../packages/ubaa_app/lib/src/services/agent/runner.dart) 在三个边界复核账号代次和接收方配置：启动轮次、资料读取与交付、确认与提交。共享的 `CampusBackend` 分为 `CampusReadBackend` 与 `CampusWriteBackend`，由 `CoreCampusBackend` 实现。`AgentBinding` 绑定账号、接收方、认证代次和共享账号守卫。普通进度、步骤与正文事件只检查轮次归属。`UiHost` 只采集原生表单和执行界面动作。助手已移除寄生子应用，不再另建业务页面或会话。原生表单提交即确认，Rust 按本轮票据接收参数并复核目标。新问题打断等待时，旧票据失效，已经执行的操作不撤销。同账号重认证由 Rust 会话接手续办判断。
+[AgentTurnRunner](../../packages/ubaa_app/lib/src/services/agent/runner.dart) 在三个边界复核账号代次和接收方配置：启动轮次、资料读取与交付、确认与提交。`CampusBackend` 负责读取资料、准备写入和提交操作。`AgentBinding` 绑定账号、接收方、认证代次和共享账号守卫。普通进度、步骤与正文事件只检查轮次归属。`UiHost` 只采集原生表单和执行界面动作。助手已移除寄生子应用，不再另建业务页面或会话。原生表单提交即确认，Rust 按本轮票据接收参数并复核目标。新问题打断等待时，旧票据失效，已经执行的操作不撤销。同账号重认证由 Rust 会话接手续办判断。
 
 获取模型列表、测试连接与单页 PPT 识别独立于聊天授权，向模型发送 PPT 图片须逐页确认。桌面 MCP 使用[独立的分域授权](../design/app-command-mode.md#桌面-mcp-方案-a)。
 

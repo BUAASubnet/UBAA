@@ -4,6 +4,8 @@ use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
 use serde_json::{Value, from_value, json};
 use std::sync::{Arc, Mutex};
 
+mod agenda_tools;
+mod campus_tools;
 mod catalog;
 mod fixture;
 mod input;
@@ -11,12 +13,9 @@ mod memory;
 mod reads;
 mod recording;
 mod runner;
-mod slice1;
-mod slice2;
-mod slice3;
-mod slice4;
-mod slice5;
+mod space_tools;
 mod writes;
+
 use fixture::*;
 use ubaa_tools::backend::{CampusFacts, Detail, ReadQuery, Spaces, Timeline};
 
@@ -59,7 +58,7 @@ async fn terminal_request_preserves_prefix_and_blocks_further_calls() {
 }
 
 #[test]
-fn strict_inputs_and_orthogonal_coverage() {
+fn strict_date_and_duration_inputs() {
     assert_eq!(
         from_value::<IsoDate>(json!("2024-02-29")).unwrap().as_str(),
         "2024-02-29"
@@ -87,11 +86,6 @@ fn strict_inputs_and_orthogonal_coverage() {
         from_value::<Duration>(json!({"duration_minutes":1,"min_duration_minutes":2})).is_err()
     );
     assert!(from_value::<PositiveMinutes>(json!(0)).is_err());
-    let output: ToolOutput =
-        from_value(json!({"status":"ok","coverage":{"state":"partial"}})).unwrap();
-    assert_eq!(output.status, Status::Ok);
-    assert_eq!(output.coverage.unwrap().state, CoverageState::Partial);
-    assert!(from_value::<ToolOutput>(json!({"status":"denied"})).is_err());
 }
 
 #[test]

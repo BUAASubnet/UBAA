@@ -1,4 +1,4 @@
-use super::{DetailResolver, detail, external, parse, plan, search};
+use super::{detail, parse, plan, search};
 use crate::{
     agent::{
         protocol::{ToolError, ToolProjection, UntrustedContent},
@@ -16,7 +16,7 @@ use std::{
 };
 
 pub(super) struct Search;
-pub(super) struct Conversation;
+use crate::agent::runtime::LocalObject;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,7 +46,7 @@ fn project(
     let record = RefRecord::new(
         RefKind::Object("conversation".into()),
         json!(["conversation", chat.id]).to_string(),
-        OpaqueLocal::Object(json!({"conversation_id":chat.id})),
+        OpaqueLocal::Object(LocalObject::Conversation(chat.id.clone())),
     );
     let snippets: Vec<_> = chat
         .turns
@@ -57,7 +57,7 @@ fn project(
         })
         .take(2)
         .collect();
-    let data = json!({"ref":record.ref_id,"title":external(&chat.title),
+    let data = json!({"ref":record.ref_id,"title":chat.title,
         "updated_at":search::beijing(chat.updated_at_ms)?,"turn_count":chat.turn_count,"snippets":snippets});
     Ok((data, record))
 }
@@ -106,30 +106,20 @@ impl ToolHandler for Search {
     }
 }
 
-impl DetailResolver for Conversation {
-    fn resolve<'call>(
-        &'call self,
-        call: &'call Invocation<'_>,
-        offset: usize,
-    ) -> ToolFuture<'call, ToolProjection> {
-        Box::pin(async move {
-            let OpaqueLocal::Object(local) = &call.records[0].local_payload else {
-                return Err(ToolError::stale());
-            };
-            let id = local["conversation_id"]
-                .as_str()
-                .ok_or_else(ToolError::stale)?;
-            let turns = call
-                .context
-                .binding()?
-                .with_memories(|store| store.history().visible_turns(id))
-                .map_err(|_| ToolError::stale())?;
-            let body = turns
-                .into_iter()
-                .map(|(prompt, answer)| format!("用户：{prompt}\n助手：{answer}"))
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            detail::chunk(&body, offset, &[], false)
-        })
-    }
+pub(super) fn detail(
+    call: &Invocation<'_>,
+    id: &str,
+    offset: usize,
+) -> Result<ToolProjection, ToolError> {
+    let turns = call
+        .context
+        .binding()?
+        .with_memories(|store| store.history().visible_turns(id))
+        .map_err(|_| ToolError::stale())?;
+    let body = turns
+        .into_iter()
+        .map(|(prompt, answer)| format!("用户：{prompt}\n助手：{answer}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    detail::chunk(&body, offset, &[], false)
 }

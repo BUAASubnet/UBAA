@@ -1,24 +1,24 @@
-use super::{DetailResolver, facts, free_slots, invalid, page, parse, plan, schedule};
+use super::{free_slots, invalid, page, parse, plan, schedule};
 use crate::agent::runtime::{InteractiveInput, InteractiveRequest};
 use crate::agent::{
-    protocol::{
-        BeijingDateTime, ClockTime, IsoDate, PositiveMinutes, RefId, ToolError, ToolOutput,
-        ToolProjection,
-    },
+    protocol::{ClockTime, IsoDate, PositiveMinutes, RefId, ToolError, ToolOutput, ToolProjection},
     runtime::{
         CallPlan, ExecutionMode, Invocation, OpaqueLocal, PreparedAction, RefKind, RefRecord,
         ToolFuture, ToolHandler, TurnContext,
     },
 };
 use rig_core::completion::ToolDefinition;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-use ubaa_tools::backend::{BookingChange, BookingInput, CampusWrite, ReadQuery};
+use ubaa_tools::backend::{
+    BookingChange, BookingInput, CampusWrite, ReadQuery, RoomAvailability, Space, SpaceQuery,
+    SpaceScope,
+};
 use ubaa_tools::snapshot::campus_matches;
 
 pub(super) struct Spaces(pub super::Campus);
-pub(super) struct Booking;
+use crate::agent::runtime::LocalObject;
 pub(super) struct Book;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,59 +41,33 @@ struct Target {
     action: String,
     target_ref: RefId,
 }
-#[derive(Deserialize)]
-struct List {
-    #[serde(default)]
-    summaries: Vec<ubaa_tools::backend::SeatAreaSummary>,
-    #[serde(default)]
-    venue_summaries: Vec<ubaa_tools::backend::VenueSiteSummary>,
-    #[serde(default)]
-    classroom_summaries: Vec<ubaa_tools::backend::ClassroomBuildingSummary>,
-    items: Vec<Space>,
-    rooms: Option<Vec<Room>>,
-    #[serde(default)]
-    missing_sources: Vec<String>,
-}
-#[derive(Deserialize)]
-struct Room {
-    id: String,
-    title: String,
-    campus: String,
-    building: String,
-    route: String,
-    sections: String,
-}
-#[derive(Deserialize, Serialize)]
-struct Space {
-    provider: String,
-    id: String,
-    title: String,
-    campus: String,
-    building: String,
-    start: BeijingDateTime,
-    end: BeijingDateTime,
-    route: String,
-    eligible: bool,
-    status: String,
-    site: Option<String>,
-    area: Option<String>,
-    segment: Option<String>,
-    page: Option<u32>,
-}
 impl Filter {
-    fn read_filter(&self, args: &Value) -> Value {
-        let mut filter = args.clone();
-        if let Some(name) = self.campus.as_deref() {
-            let mut campuses = vec![name];
+    fn read_filter(&self) -> Result<SpaceQuery, ToolError> {
+        let campuses = self.campus.as_ref().map(|name| {
+            let mut campuses = vec![name.clone()];
             if name == "北京" {
-                campuses.extend(["学院路", "沙河"]);
+                campuses.extend(["学院路".into(), "沙河".into()]);
             }
-            filter["campuses"] = json!(campuses);
-        }
-        filter
+            campuses
+        });
+        Ok(SpaceQuery {
+            scope: match self.scope.as_str() {
+                "free_classrooms" => SpaceScope::FreeClassrooms,
+                "venues" => SpaceScope::Venues,
+                "library_seats" => SpaceScope::LibrarySeats,
+                _ => return Err(invalid()),
+            },
+            campuses,
+            date: self.date.as_ref().map(|date| date.as_str().to_owned()),
+            building: self.building.clone(),
+            start_time: self
+                .start_time
+                .as_ref()
+                .map(|time| time.as_str().to_owned()),
+            end_time: self.end_time.as_ref().map(|time| time.as_str().to_owned()),
+        })
     }
-
-    fn classrooms(&self, rooms: Vec<Room>) -> Result<Vec<Space>, ToolError> {
+    fn classrooms(&self, rooms: Vec<RoomAvailability>) -> Result<Vec<Space>, ToolError> {
         let day = self.date.as_ref().ok_or_else(invalid)?.as_str();
         let minute = |time: &ClockTime| {
             let (hour, minute) = time.as_str().split_once(':').ok_or_else(invalid)?;
@@ -121,7 +95,7 @@ impl Filter {
             } else {
                 room.id.clone()
             };
-            for section in ubaa_tools::classrooms::free_runs(&room.sections, start, end) {
+            for section in ubaa_tools::backend::free_runs(&room.sections, start, end) {
                 items.push(Space {
                     provider: "classroom".into(),
                     id: id.clone(),
@@ -129,12 +103,8 @@ impl Filter {
                     campus: room.campus.clone(),
                     building: room.building.clone(),
                     route: room.route.clone(),
-                    start: format!("{day}T{}:00", section.start)
-                        .try_into()
-                        .map_err(|_| invalid())?,
-                    end: format!("{day}T{}:00", section.end)
-                        .try_into()
-                        .map_err(|_| invalid())?,
+                    start: format!("{day}T{}:00", section.start),
+                    end: format!("{day}T{}:00", section.end),
                     status: "空闲".into(),
                     eligible: false,
                     site: None,
@@ -194,36 +164,35 @@ impl Filter {
                 .is_none_or(|duration| i64::from(duration.0.get()) <= minutes))
     }
 }
-impl Space {
-    fn key(&self, kind: &str) -> String {
-        if kind == "booking" {
-            json!([kind, self.provider, self.id]).to_string()
-        } else {
-            json!([
-                kind,
-                self.provider,
-                self.site,
-                self.area,
-                self.id,
-                self.start,
-                self.end
-            ])
-            .to_string()
-        }
+
+fn key(row: &Space, kind: &str) -> String {
+    if kind == "booking" {
+        json!([kind, row.provider, row.id]).to_string()
+    } else {
+        json!([
+            kind,
+            row.provider,
+            row.site,
+            row.area,
+            row.id,
+            row.start,
+            row.end
+        ])
+        .to_string()
     }
-    fn view(&self) -> Value {
-        json!({"title":super::detail::external(&self.title),"building":self.building,"campus":self.campus,"start":self.start,"end":self.end,"status":self.status,"eligible":self.eligible})
-    }
-    fn listed(&self, kind: &str) -> super::Listed {
-        let record = RefRecord::new(
-            RefKind::Object(kind.into()),
-            self.key(kind),
-            OpaqueLocal::Object(json!(self)),
-        );
-        let mut item = self.view();
-        item["ref"] = json!(record.ref_id);
-        (item, Some(record))
-    }
+}
+fn view(row: &Space) -> Value {
+    json!({"title":row.title,"building":row.building,"campus":row.campus,"start":row.start,"end":row.end,"status":row.status,"eligible":row.eligible})
+}
+fn listed(row: &Space, kind: &str) -> super::Listed {
+    let record = RefRecord::new(
+        RefKind::Object(kind.into()),
+        key(row, kind),
+        OpaqueLocal::Object(LocalObject::Space(Box::new(row.clone()))),
+    );
+    let mut item = view(row);
+    item["ref"] = json!(record.ref_id);
+    (item, Some(record))
 }
 pub(super) struct MyBookings;
 #[derive(Deserialize)]
@@ -247,12 +216,22 @@ impl ToolHandler for MyBookings {
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
             let args: BookingPage = parse(&call.arguments)?;
-            let list: List = facts(
-                call.context,
-                ReadQuery::Spaces(parse(&json!({"scope":"my_bookings"}))?),
-            )
-            .await?;
-            let rows = list.items.iter().map(|row| row.listed("booking")).collect();
+            let list = call
+                .context
+                .read_spaces(ReadQuery::Spaces(SpaceQuery {
+                    scope: SpaceScope::MyBookings,
+                    date: None,
+                    campuses: None,
+                    building: None,
+                    start_time: None,
+                    end_time: None,
+                }))
+                .await?;
+            let rows = list
+                .items
+                .iter()
+                .map(|row| listed(row, "booking"))
+                .collect();
             page(rows, args.page, args.limit, list.missing_sources)
         })
     }
@@ -322,11 +301,10 @@ impl ToolHandler for Spaces {
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
             let query: Filter = parse(&call.arguments)?;
-            let mut list: List = facts(
-                call.context,
-                ReadQuery::Spaces(parse(&query.read_filter(&call.arguments))?),
-            )
-            .await?;
+            let mut list = call
+                .context
+                .read_spaces(ReadQuery::Spaces(query.read_filter()?))
+                .await?;
             let kind = match query.scope.as_str() {
                 "free_classrooms" => "classroom",
                 _ => "space",
@@ -341,7 +319,7 @@ impl ToolHandler for Spaces {
             let mut rows = vec![];
             for row in list.items {
                 if query.matches(&row)? && (kind != "space" || row.eligible) {
-                    rows.push(row.listed(kind));
+                    rows.push(listed(&row, kind));
                 }
             }
             let mut projection = page(rows, query.page, query.limit, list.missing_sources)?;
@@ -374,49 +352,25 @@ impl ToolHandler for Spaces {
         })
     }
 }
-fn local(record: &RefRecord, kind: &str) -> Result<&'static str, ToolError> {
-    if record.kind != RefKind::Object(kind.into()) {
-        return Err(ToolError::stale());
+pub(super) async fn detail(
+    call: &Invocation<'_>,
+    space: &Space,
+    offset: usize,
+) -> Result<ToolProjection, ToolError> {
+    if offset != 0 {
+        return Err(invalid());
     }
-    Ok(if kind == "booking" {
-        "booking_detail"
-    } else {
-        "refresh_space"
-    })
-}
-async fn latest(ctx: &TurnContext, record: &RefRecord, kind: &str) -> Result<Space, ToolError> {
-    let OpaqueLocal::Object(data) = &record.local_payload else {
+    let list = call
+        .context
+        .read_spaces(ReadQuery::Booking(space.clone()))
+        .await?;
+    let [row] = list.items.as_slice() else {
         return Err(ToolError::stale());
     };
-    let list: List = facts(
-        ctx,
-        if local(record, kind)? == "booking_detail" {
-            ReadQuery::Booking(parse(data)?)
-        } else {
-            ReadQuery::RefreshSpace(parse(data)?)
-        },
-    )
-    .await?;
-    let [row]: [_; 1] = list.items.try_into().map_err(|_| ToolError::stale())?;
-    if row.key(kind) != record.canonical_object_key || data["route"] != row.route {
+    if key(row, "booking") != call.records[0].canonical_object_key || space.route != row.route {
         return Err(ToolError::stale());
     }
-    Ok(row)
-}
-impl DetailResolver for Booking {
-    fn resolve<'call>(
-        &'call self,
-        call: &'call Invocation<'_>,
-        offset: usize,
-    ) -> ToolFuture<'call, ToolProjection> {
-        Box::pin(async move {
-            if offset != 0 {
-                return Err(invalid());
-            }
-            let row = latest(call.context, &call.records[0], "booking").await?;
-            ToolProjection::new(ToolOutput::ok(row.view()))
-        })
-    }
+    ToolProjection::new(ToolOutput::ok(view(row)))
 }
 impl Book {
     async fn conflicts(&self, ctx: &TurnContext, row: &Space) -> Result<Vec<String>, ToolError> {
@@ -455,20 +409,21 @@ impl ToolHandler for Book {
         Box::pin(async move {
             let record = &call.records[0];
             let cancel = call.arguments["action"] == "cancel";
-            local(record, if cancel { "booking" } else { "space" })?;
-            let OpaqueLocal::Object(data) = &record.local_payload else {
+            let OpaqueLocal::Object(LocalObject::Space(row)) = &record.local_payload else {
                 return Err(ToolError::stale());
             };
-            let row: Space = parse(data)?;
+            if record.kind != RefKind::Object(if cancel { "booking" } else { "space" }.into()) {
+                return Err(ToolError::stale());
+            }
             if !row.eligible {
                 return Err(ToolError::stale());
             }
             let kind = if cancel { "cancel" } else { "reserve" };
-            let space: ubaa_tools::backend::Space = parse(data)?;
+            let space = row.as_ref().clone();
             let conflicts = if cancel {
                 vec![]
             } else {
-                self.conflicts(call.context, &row).await?
+                self.conflicts(call.context, row).await?
             };
             let form = match (cancel, row.provider.as_str()) {
                 (true, "hangzhou") => {
@@ -511,7 +466,6 @@ impl ToolHandler for Book {
                 .canonical_object_key
                 .clone_from(&record.canonical_object_key);
             action.effect_key = kind.into();
-            action.local["conflicts"] = json!(conflicts);
             action.confirmation.conflicts.extend(conflicts);
             Ok(vec![action])
         })
@@ -522,41 +476,37 @@ impl ToolHandler for Book {
         action: &'call PreparedAction,
     ) -> ToolFuture<'call, ()> {
         Box::pin(async move {
-            let kind = if action.local["kind"] == "cancel" {
-                "booking_detail"
-            } else {
-                "refresh_space"
-            };
-            let list: List = facts(
-                ctx,
-                if kind == "booking_detail" {
-                    ReadQuery::Booking(parse(&action.local["space"])?)
-                } else {
-                    ReadQuery::RefreshSpace(parse(&action.local["space"])?)
-                },
-            )
-            .await?;
-            if list.items.len() != 1 {
+            let prepared = action.campus.as_ref().ok_or_else(ToolError::stale)?;
+            let CampusWrite::Booking(change) = &prepared.command else {
                 return Err(ToolError::stale());
-            }
-            let expected: Space = parse(&action.local["space"])?;
-            let actual = &list.items[0];
-            let same_space = if kind == "refresh_space" && expected.provider == "seat" {
-                let mut normalized = json!(actual);
-                let mut baseline = json!(&expected);
-                normalized["start"] = json!(null);
-                baseline["start"] = json!(null);
-                normalized == baseline
-                    && actual.start.as_str() >= expected.start.as_str()
-                    && actual.start.as_str() < actual.end.as_str()
+            };
+            let expected = &change.space;
+            let cancel = matches!(change.input, BookingInput::Cancel(_));
+            let query = if cancel {
+                ReadQuery::Booking(expected.clone())
             } else {
-                json!(actual) == action.local["space"]
+                ReadQuery::RefreshSpace(expected.clone())
+            };
+            let list = ctx.read_spaces(query).await?;
+            let [actual] = list.items.as_slice() else {
+                return Err(ToolError::stale());
+            };
+            let same_space = if !cancel && expected.provider == "seat" {
+                let mut baseline = expected.clone();
+                baseline.start.clone_from(&actual.start);
+                *actual == baseline && actual.start >= expected.start && actual.start < actual.end
+            } else {
+                actual == expected
             };
             if !same_space {
                 return Err(ToolError::stale());
             }
-            if kind == "refresh_space"
-                && json!(self.conflicts(ctx, &list.items[0]).await?) != action.local["conflicts"]
+            if !cancel
+                && action
+                    .confirmation
+                    .conflicts
+                    .strip_prefix(prepared.conflicts.as_slice())
+                    != Some(self.conflicts(ctx, actual).await?.as_slice())
             {
                 return Err(ToolError::stale());
             }

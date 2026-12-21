@@ -1,4 +1,5 @@
 use super::{draft, invalid, parse, plan};
+use crate::agent::runtime::LocalObject;
 use crate::agent::{
     protocol::{BeijingDateTime, RefId, ToolError, ToolProjection},
     runtime::{
@@ -10,20 +11,21 @@ use chrono::{NaiveDateTime, TimeDelta};
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use ubaa_tools::backend::{AgendaAction, AgendaChange, AgendaScope, CampusWrite};
 
 pub(super) struct Agenda;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    action: String,
+    action: AgendaAction,
     target_ref: Option<RefId>,
     completed: Option<bool>,
     hidden: Option<bool>,
     note: Option<String>,
     all_day: Option<bool>,
     rrule: Option<String>,
-    scope: Option<String>,
+    scope: Option<AgendaScope>,
     title: Option<String>,
     start: Option<BeijingDateTime>,
     end: Option<BeijingDateTime>,
@@ -61,23 +63,21 @@ fn arguments(value: &Value) -> Result<Args, ToolError> {
     let anchor = args.anchor_ref.is_some();
     let offset = args.offset_days.is_some() || args.offset_minutes.is_some();
     let overlay = args.hidden.is_some() || args.note.is_some();
-    if (overlay && args.action != "set_overlay")
+    if (overlay && args.action != AgendaAction::SetOverlay)
         || args
             .rrule
             .as_ref()
             .is_some_and(|rule| rule.trim().is_empty())
-        || args.scope.as_deref().is_some_and(|scope| {
-            !matches!(scope, "this" | "this_and_future" | "all")
-                || !matches!(args.action.as_str(), "update" | "delete")
-        })
-        || (args.scope.as_deref() == Some("this") && args.rrule.is_some())
+        || (args.scope.is_some()
+            && !matches!(args.action, AgendaAction::Update | AgendaAction::Delete))
+        || (args.scope == Some(AgendaScope::This) && args.rrule.is_some())
     {
         return Err(super::invalid_arg(
             "hidden 和 note 仅用于 set_overlay；scope 仅用于 update 或 delete，可选 this、this_and_future、all，this 不可修改 rrule",
         ));
     }
-    let valid = match args.action.as_str() {
-        "create" => {
+    let valid = match args.action {
+        AgendaAction::Create => {
             if !anchor {
                 validate_day(
                     args.all_day == Some(true),
@@ -91,18 +91,17 @@ fn arguments(value: &Value) -> Result<Args, ToolError> {
                 && (anchor || !offset)
                 && args.completed.is_none()
         }
-        "update" => {
+        AgendaAction::Update => {
             args.target_ref.is_some() && !anchor && !offset && !empty && args.completed.is_none()
         }
-        "set_overlay" => {
+        AgendaAction::SetOverlay => {
             args.target_ref.is_some() && empty && (overlay || args.completed.is_some())
         }
-        "delete" | "set_completion" | "clear_overlay" => {
+        AgendaAction::Delete | AgendaAction::SetCompletion | AgendaAction::ClearOverlay => {
             args.target_ref.is_some()
                 && empty
-                && (args.completed.is_some() == (args.action == "set_completion"))
+                && (args.completed.is_some() == (args.action == AgendaAction::SetCompletion))
         }
-        _ => false,
     };
     if !valid
         || args
@@ -132,8 +131,10 @@ fn anchor_time(record: &RefRecord, args: &Args) -> Result<String, ToolError> {
             .as_ref()
             .or(receipt.end.as_ref())
             .map(BeijingDateTime::as_str),
-        OpaqueLocal::Object(local) => local["due"].as_str().or(local["start"].as_str()),
-        OpaqueLocal::Draft { .. } => None,
+        OpaqueLocal::Object(LocalObject::Agenda(row) | LocalObject::Assignment(row)) => row.time(),
+        OpaqueLocal::Object(LocalObject::Slot { start }) => Some(start.as_str()),
+        OpaqueLocal::Object(LocalObject::Space(space)) => Some(space.start.as_str()),
+        OpaqueLocal::Object(_) | OpaqueLocal::Draft { .. } => None,
     }
     .ok_or_else(ToolError::stale)?;
     let minutes = i64::from(args.offset_days.unwrap_or(0)) * 1440
@@ -148,7 +149,7 @@ fn anchor_time(record: &RefRecord, args: &Args) -> Result<String, ToolError> {
     Ok(value)
 }
 
-fn request(args: Args, record: Option<&RefRecord>) -> Result<Value, ToolError> {
+fn request(args: Args, record: Option<&RefRecord>) -> Result<AgendaChange, ToolError> {
     let start = if args.anchor_ref.is_some() {
         Some(anchor_time(record.ok_or_else(ToolError::stale)?, &args)?)
     } else {
@@ -159,33 +160,60 @@ fn request(args: Args, record: Option<&RefRecord>) -> Result<Value, ToolError> {
     {
         return Err(invalid());
     }
-    if args.action == "create" && args.anchor_ref.is_some() {
+    if args.action == AgendaAction::Create && args.anchor_ref.is_some() {
         validate_day(
             args.all_day == Some(true),
             start.as_deref(),
             args.end.as_ref().map(BeijingDateTime::as_str),
         )?;
     }
-    let mut result = json!({"action":args.action,"title":args.title,"start":start,"end":args.end,"completed":args.completed,"all_day":args.all_day,"rrule":args.rrule,"scope":args.scope});
+    let mut change = AgendaChange::new(args.action);
+    change.title = args.title;
+    change.start = start;
+    change.end = args.end.map(|time| time.as_str().to_owned());
+    change.completed = args.completed;
+    change.all_day = args.all_day;
+    change.rrule = args.rrule;
+    change.scope = args.scope;
     if args.target_ref.is_some() {
         let local = match &record.ok_or_else(ToolError::stale)?.local_payload {
-            OpaqueLocal::Receipt(receipt) => &receipt.local,
-            OpaqueLocal::Object(local) => local,
-            OpaqueLocal::Draft { .. } => return Err(ToolError::stale()),
+            OpaqueLocal::Receipt(receipt) => {
+                receipt.agenda.as_deref().ok_or_else(ToolError::stale)?
+            }
+            OpaqueLocal::Object(LocalObject::Agenda(row) | LocalObject::Assignment(row)) => {
+                row.as_ref()
+            }
+            _ => return Err(ToolError::stale()),
         };
-        if matches!(args.action.as_str(), "set_overlay" | "clear_overlay") {
-            return Ok(
-                json!({"action":args.action,"id":local["school_id"].as_str().ok_or_else(ToolError::stale)?,"school_source":local["school_source"].as_str().ok_or_else(ToolError::stale)?,"title":local["title"],"completed":args.completed,"hidden":args.hidden,"note":args.note}),
-            );
+        if matches!(
+            args.action,
+            AgendaAction::SetOverlay | AgendaAction::ClearOverlay
+        ) {
+            let source = local.school_source.as_ref().ok_or_else(ToolError::stale)?;
+            let id = local
+                .school_id
+                .as_ref()
+                .or(local.id.as_ref())
+                .ok_or_else(ToolError::stale)?;
+            change.id = Some(id.clone());
+            change.school_source = Some(source.clone());
+            change.title = Some(local.title.clone());
+            change.hidden = args.hidden;
+            change.note = args.note;
+            return Ok(change);
         }
-        result["id"] = json!(local["agenda_id"].as_str().ok_or_else(ToolError::stale)?);
-        if args.action != "set_completion" && local["series_id"].is_string() != args.scope.is_some()
+        if local.school_source.is_some() || local.source != "agenda" {
+            return Err(ToolError::stale());
+        }
+        change.id = Some(local.id.clone().ok_or_else(ToolError::stale)?);
+        if args.action != AgendaAction::SetCompletion
+            && local.rrule.is_some() != args.scope.is_some()
         {
             return Err(invalid());
         }
-        result["occurrence_start"] = local["occurrence_start"].clone();
+        change.occurrence_start.clone_from(&local.occurrence_start);
     }
-    Ok(result)
+    Ok(change)
 }
 
 fn singles(value: &Value) -> Result<Vec<Args>, ToolError> {
@@ -278,17 +306,28 @@ impl ToolHandler for Agenda {
                     .collect::<Result<Vec<_>, _>>()?
             };
             let mut batch = Vec::with_capacity(requests.len());
-            for request in &requests {
-                batch.push(
-                    call.context
-                        .prepare_campus(ubaa_tools::backend::CampusWrite::Agenda(parse(request)?))
-                        .await?,
-                );
+            for request in requests {
+                let key = json!([
+                    "agenda",
+                    request.school_source,
+                    request.occurrence_start,
+                    request.id.as_ref().map_or_else(
+                        || json!([request.title, request.start, request.end]),
+                        |id| json!(id)
+                    )
+                ])
+                .to_string();
+                let mut action = call
+                    .context
+                    .prepare_campus(CampusWrite::Agenda(request))
+                    .await?;
+                action.canonical_object_key = key;
+                batch.push(action);
             }
             let changes = batch
                 .iter()
                 .map(|item| {
-                    let ubaa_tools::backend::CampusWrite::Agenda(change) =
+                    let CampusWrite::Agenda(change) =
                         &item.campus.as_ref().ok_or_else(invalid)?.command
                     else {
                         return Err(invalid());
@@ -296,7 +335,7 @@ impl ToolHandler for Agenda {
                     Ok(change.clone())
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            for (index, (request, action)) in requests.iter().zip(&mut batch).enumerate() {
+            for (index, action) in batch.iter_mut().enumerate() {
                 for (other, peer) in changes.iter().enumerate() {
                     if index != other {
                         action
@@ -305,28 +344,18 @@ impl ToolHandler for Agenda {
                             .extend(changes[index].batch_conflicts(peer));
                     }
                 }
-                action.canonical_object_key = json!([
-                    "agenda",
-                    request["school_source"],
-                    request["occurrence_start"],
-                    request["id"].as_str().map_or_else(
-                        || json!([request["title"], request["start"], request["end"]]),
-                        |id| json!(id)
-                    )
-                ])
-                .to_string();
-                let local = &action.local;
+                let local = &changes[index];
                 action.effect_key = json!([
-                    local["action"],
-                    local["title"],
-                    local["start"],
-                    local["end"],
-                    local["completed"],
-                    local["all_day"] == true,
-                    local["rrule"],
-                    local["scope"],
-                    local["hidden"],
-                    local["note"]
+                    local.action,
+                    local.title,
+                    local.start,
+                    local.end,
+                    local.completed,
+                    local.all_day.unwrap_or(false),
+                    local.rrule,
+                    local.scope,
+                    local.hidden,
+                    local.note
                 ])
                 .to_string();
             }

@@ -1,4 +1,7 @@
 //! 仅供 workspace 测试支持使用的最小注入合同。
+pub mod bhpan;
+pub use bhpan::{BhpanGate, FakeBhpanTransport, NeverProbe};
+#[cfg(feature = "test-contract")]
 pub mod evaluation;
 mod sso;
 pub use crate::repository::scanners::import_error;
@@ -10,10 +13,13 @@ pub use crate::ports::{
     StreamSink,
 };
 pub use crate::session::{
-    DualSessionMutation, DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot,
-    RouteSessions, StoredCookie, VersionedDualSession,
+    DualSessionMutation, DualSessionSnapshot, FileSessionStore, RouteSessionSnapshot, StoredCookie,
 };
 
+#[cfg(feature = "test-contract")]
+pub use crate::session::{RouteSessions, VersionedDualSession};
+
+#[cfg(feature = "test-contract")]
 /// 为两条独立认证流程注入合成验证码识别结果，不读取真实图像或模型。
 pub fn set_captcha_recognizer(
     client: &mut super::UbaaClient,

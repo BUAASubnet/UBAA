@@ -2,7 +2,7 @@ use super::{
     coverage,
     free_slots::{conflicts, times},
     invalid, parse,
-    schedule::{List, occupied, timeline},
+    schedule::{occupied, timeline},
 };
 use crate::agent::{
     protocol::{BeijingDateTime, RefId, ToolError, ToolOutput, ToolProjection, UiCard},
@@ -11,6 +11,7 @@ use crate::agent::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use ubaa_tools::backend::{AgendaAction, AgendaChange};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plan {
@@ -68,7 +69,7 @@ impl Item {
             Some(self.start.as_str()),
             Some(self.end.as_str()),
         )?;
-        times(&self.start, &self.end)?;
+        times(self.start.as_str(), self.end.as_str())?;
         Ok(())
     }
 }
@@ -107,13 +108,23 @@ fn resolve(call: &Invocation<'_>) -> Result<Vec<Item>, ToolError> {
         .map(Item::from)
         .collect())
 }
-pub(super) fn requests(call: &Invocation<'_>) -> Result<Vec<Value>, ToolError> {
+pub(super) fn requests(call: &Invocation<'_>) -> Result<Vec<AgendaChange>, ToolError> {
     Ok(resolve(call)?
         .into_iter()
-        .map(|item| json!({"action":"create","all_day":item.all_day,"title":item.title,"start":item.start,"end":item.end}))
+        .map(|item| {
+            let mut change = AgendaChange::new(AgendaAction::Create);
+            change.all_day = Some(item.all_day);
+            change.title = Some(item.title);
+            change.start = Some(item.start.as_str().to_owned());
+            change.end = Some(item.end.as_str().to_owned());
+            change
+        })
         .collect())
 }
-async fn check(ctx: &TurnContext, items: &[Item]) -> Result<List, ToolError> {
+async fn check(
+    ctx: &TurnContext,
+    items: &[Item],
+) -> Result<ubaa_tools::backend::Timeline, ToolError> {
     let first = items
         .iter()
         .map(|item| item.start.as_str())
@@ -133,26 +144,24 @@ pub(super) async fn preview(call: &Invocation<'_>) -> Result<ToolProjection, Too
     let mut items = vec![];
     let mut view = vec![];
     for (index, row) in rows.iter().enumerate() {
-        let mut overlap = conflicts(&list, times(&row.start, &row.end)?);
+        let mut overlap = conflicts(&list, times(row.start.as_str(), row.end.as_str())?);
         for (other, peer) in rows.iter().enumerate() {
             if other != index
-                && ubaa_tools::campus::overlaps(
+                && ubaa_tools::snapshot::overlaps(
                     (peer.start.as_str(), peer.end.as_str()),
                     (row.start.as_str(), row.end.as_str()),
                 )
             {
-                overlap.push(super::detail::external(&peer.title));
+                overlap.push(peer.title.clone());
             }
         }
         if list.stale || !list.missing_sources.is_empty() {
             overlap.push("部分占用资料未核实".into());
         }
-        let record = call
-            .context
-            .draft_item(json!({"start":row.start,"end":row.end}))?;
+        let record = call.context.draft_item(row.start.as_str().into())?;
         let item_ref = record.ref_id.clone();
         records.push(record);
-        view.push(json!({"item_ref":item_ref,"all_day":row.all_day,"title":super::detail::external(&row.title),"start":row.start,"end":row.end,"conflicts":overlap}));
+        view.push(json!({"item_ref":item_ref,"all_day":row.all_day,"title":row.title,"start":row.start,"end":row.end,"conflicts":overlap}));
         items.push(DraftItem {
             item_ref,
             all_day: row.all_day,

@@ -5,57 +5,11 @@ use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
-use std::time::Duration;
+use ubaa_core::facade::UbaaClient;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
+    BhpanGate, DualSessionSnapshot, FakeBhpanTransport as Transport, FileSessionStore, NeverProbe,
     RouteSessionSnapshot,
 };
-use ubaa_core::facade::{NetworkState, UbaaClient};
-struct NeverProbe;
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _: Duration) -> NetworkState {
-        panic!("固定路线不得探测");
-    }
-}
-#[derive(Clone)]
-struct Transport(Arc<AtomicUsize>);
-#[async_trait::async_trait]
-impl HttpTransport for Transport {
-    async fn execute(&self, r: HttpRequest) -> c::Result<HttpResponse> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        assert!(!r.url.ends_with("/file/delete"), "合成发送边界异常");
-        let mut response = HttpResponse::new(200, r.url.clone(), Vec::new());
-        if r.url.contains("/anyshare/oauth2/login?") {
-            response.status = 302;
-            response.headers.insert(
-                "Location".into(),
-                vec!["/anyshare/oauth2/login/callback".into()],
-            );
-        } else if r.url.ends_with("/refreshToken") {
-            response.headers.insert(
-                "Set-Cookie".into(),
-                vec!["client.oauth2_token=synthetic; Path=/; Secure".into()],
-            );
-        } else if r.url.ends_with("/owned-doc-lib") {
-            response.body = br#"[{"id":"gns://fixture/root","name":"root"}]"#.to_vec();
-        }
-        Ok(response)
-    }
-}
-
-struct CampusOnlyTransport;
-#[async_trait::async_trait]
-impl HttpTransport for CampusOnlyTransport {
-    async fn execute(&self, request: HttpRequest) -> c::Result<HttpResponse> {
-        Ok(HttpResponse::new(
-            200,
-            request.url,
-            include_bytes!("../../../../../fixtures/readonly/campus-network-required.html")
-                .to_vec(),
-        ))
-    }
-}
-
 #[tokio::test]
 async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
@@ -70,9 +24,13 @@ async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
             None,
         ))
         .unwrap();
+    let mut transport = Transport::default();
+    transport.navigation = Some(include_bytes!(
+        "../../../../../fixtures/readonly/campus-network-required.html"
+    ));
     let core = UbaaClient::with_routing(
-        CampusOnlyTransport,
-        CampusOnlyTransport,
+        transport.clone(),
+        transport,
         store,
         Some(ubaa_core::facade::ConnectionMode::Direct),
         NeverProbe,
@@ -116,16 +74,10 @@ async fn 直接写入内部panic由catch_panic收敛且不透传异常正文() {
             None,
         ))
         .unwrap();
-    let count = Arc::new(AtomicUsize::new(0));
+    let transport = Transport::with_canned_tree().panic_on("/file/delete");
     let config = Some(ubaa_core::facade::ConnectionMode::Direct);
-    let core = UbaaClient::with_routing(
-        Transport(count.clone()),
-        Transport(count.clone()),
-        store,
-        config,
-        NeverProbe,
-    )
-    .unwrap();
+    let core =
+        UbaaClient::with_routing(transport.clone(), transport, store, config, NeverProbe).unwrap();
     let bridge = BridgeClient::from_core(core);
     let page = bridge
         .bhpan_read(BridgeBhpanQuery {
@@ -154,58 +106,6 @@ async fn 直接写入内部panic由catch_panic收敛且不透传异常正文() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-struct UploadGate {
-    entered: tokio::sync::Notify,
-    released: tokio::sync::Notify,
-}
-#[derive(Clone)]
-struct UploadTransport {
-    base: Transport,
-    gate: Arc<UploadGate>,
-}
-#[async_trait::async_trait]
-impl HttpTransport for UploadTransport {
-    async fn execute(&self, r: HttpRequest) -> c::Result<HttpResponse> {
-        if r.url.ends_with("/osbeginupload") {
-            self.gate.entered.notify_one();
-            self.gate.released.notified().await;
-            return Ok(HttpResponse::new(
-                200,
-                r.url,
-                br#"{"docid":"gns://fixture/file","rev":"rev-1","authrequest":["PUT","https://object.bhpan.buaa.edu.cn/upload"]}"#.to_vec(),
-            ));
-        }
-        if r.url.starts_with("https://object.bhpan.buaa.edu.cn/upload") {
-            return Ok(HttpResponse::new(200, r.url, Vec::new()));
-        }
-        if r.url.ends_with("/osendupload") {
-            return Ok(HttpResponse::new(
-                200,
-                r.url,
-                br#"{"id":"gns://fixture/file","name":"notes.txt"}"#.to_vec(),
-            ));
-        }
-        self.base.execute(r).await
-    }
-
-    async fn upload(
-        &self,
-        request: HttpRequest,
-        body: Option<ubaa_core::facade::testing::HttpFileRange>,
-        observer: Arc<dyn ubaa_core::facade::testing::HttpTransferObserver>,
-    ) -> c::Result<HttpResponse> {
-        if let Some(range) = body {
-            observer.advance(range.length);
-        }
-        if request
-            .url
-            .starts_with("https://object.bhpan.buaa.edu.cn/upload")
-        {
-            return Ok(HttpResponse::new(200, request.url, Vec::new()));
-        }
-        self.execute(request).await
-    }
-}
 #[tokio::test]
 async fn dispose在等待读取时取消旧上传() {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
@@ -221,15 +121,8 @@ async fn dispose在等待读取时取消旧上传() {
             None,
         ))
         .unwrap();
-    let count = Arc::new(AtomicUsize::new(0));
-    let gate = Arc::new(UploadGate {
-        entered: tokio::sync::Notify::new(),
-        released: tokio::sync::Notify::new(),
-    });
-    let transport = UploadTransport {
-        base: Transport(count.clone()),
-        gate: gate.clone(),
-    };
+    let gate = Arc::new(BhpanGate::default());
+    let transport = Transport::with_canned_tree().pause_on("/osbeginupload", gate.clone());
     let core = UbaaClient::with_routing(
         transport.clone(),
         transport,
@@ -287,48 +180,9 @@ async fn dispose在等待读取时取消旧上传() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-struct CommitGate {
-    released: tokio::sync::Notify,
-    lose_response: bool,
-}
-
-#[derive(Clone)]
-struct CommitTransport {
-    writes: Arc<AtomicUsize>,
-    gate: Option<Arc<CommitGate>>,
-}
-
-#[async_trait::async_trait]
-impl HttpTransport for CommitTransport {
-    async fn execute(&self, request: HttpRequest) -> c::Result<HttpResponse> {
-        if request.url.ends_with("/file/delete") || request.url.ends_with("/document/anonymous") {
-            self.writes.fetch_add(1, Ordering::SeqCst);
-            if let Some(gate) = &self.gate {
-                gate.released.notified().await;
-                if gate.lose_response {
-                    return Err(c::UbaaError::new(
-                        c::ErrorCode::NetworkError,
-                        c::ErrorKind::Network,
-                        true,
-                        "合成提交响应丢失",
-                    ));
-                }
-            }
-            return Ok(HttpResponse::new(
-                200,
-                request.url,
-                br#"{"id":"fixture-share"}"#.to_vec(),
-            ));
-        }
-        Transport(Arc::new(AtomicUsize::new(0)))
-            .execute(request)
-            .await
-    }
-}
-
 async fn setup_write_fixture(
     kind: BridgeBhpanMutationKind,
-    gate: Option<Arc<CommitGate>>,
+    gate: Option<(Arc<BhpanGate>, bool)>,
 ) -> (
     BridgeClient,
     ubaa_test_support::TestTempDir,
@@ -348,11 +202,14 @@ async fn setup_write_fixture(
             None,
         ))
         .unwrap();
-    let writes = Arc::new(AtomicUsize::new(0));
-    let transport = CommitTransport {
-        writes: writes.clone(),
-        gate,
-    };
+    let mut transport = Transport::with_canned_tree();
+    if let Some((gate, lose)) = gate {
+        transport = transport.pause_on("/file/delete", gate);
+        if lose {
+            transport = transport.fail_on("/file/delete");
+        }
+    }
+    let writes = transport.writes.clone();
     let config = Some(ubaa_core::facade::ConnectionMode::Direct);
     let core = ubaa_core::facade::testing::with_routing_in_config_directory(
         transport.clone(),
@@ -414,13 +271,10 @@ async fn dispose标记生效后直接文件与分享写入均不发送() {
 #[tokio::test]
 async fn dispose不覆盖已经发送的确定或网络错误结果() {
     for lose_response in [false, true] {
-        let gate = Arc::new(CommitGate {
-            released: tokio::sync::Notify::new(),
-            lose_response,
-        });
+        let gate = Arc::new(BhpanGate::default());
         let (bridge, root, write, writes) = Box::pin(setup_write_fixture(
             BridgeBhpanMutationKind::Recycle,
-            Some(gate.clone()),
+            Some((gate.clone(), lose_response)),
         ))
         .await;
         let mut commit = Box::pin(bridge.bhpan_write(write));
@@ -540,15 +394,8 @@ async fn inflight_bhpan_upload_does_not_block_reads_or_getters() {
             None,
         ))
         .unwrap();
-    let count = Arc::new(AtomicUsize::new(0));
-    let gate = Arc::new(UploadGate {
-        entered: tokio::sync::Notify::new(),
-        released: tokio::sync::Notify::new(),
-    });
-    let transport = UploadTransport {
-        base: Transport(count),
-        gate: gate.clone(),
-    };
+    let gate = Arc::new(BhpanGate::default());
+    let transport = Transport::with_canned_tree().pause_on("/osbeginupload", gate.clone());
     let core = UbaaClient::with_routing(
         transport.clone(),
         transport,

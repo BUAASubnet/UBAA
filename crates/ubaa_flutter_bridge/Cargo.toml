@@ -37,6 +37,7 @@ jni.workspace = true
 rustls-platform-verifier.workspace = true
 
 [dev-dependencies]
+ubaa-tools = { path = "../ubaa_tools", features = ["test-support"] }
 async-trait.workspace = true
 log.workspace = true
 ubaa-test-support = { path = "../ubaa_test_support" }

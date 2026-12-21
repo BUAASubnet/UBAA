@@ -93,9 +93,9 @@ Rust `CommandControl` 控制异步尝试和输出队列。Core 的操作作用�
 
 | 选项 | 工具 | 范围 |
 |---|---|---|
-| `--agenda-read` | `campus_agenda` | 个人安排、缓存课表、考试、作业、冲突与空档。仅同时授予 `--include-personal-titles` 且请求指定 `include_personal_titles: true` 时返回个人标题 |
+| `--agenda-read` | `campus_agenda` | 个人安排、缓存课表、考试、作业，日期含首尾，最多 31 天。仅同时授予 `--include-personal-titles` 且请求指定 `include_personal_titles: true` 时返回个人标题 |
 | `--agenda-write` | `manage_local_agenda` | 增删改本机事项、完成状态、全天安排、重复范围及校内条目的本地覆盖。仅写本机日程，若已开启日程云同步则可能随后自动同步至北航云盘 |
-| `--spaces --campus 校区` | `find_study_classrooms`、`campus_spaces` | 学院路、沙河或杭州三选一，查询空教室、场馆、图书馆座位和我的预约，不返回门锁码 |
+| `--spaces --campus 校区` | `campus_spaces` | 学院路、沙河或杭州三选一，查询空教室、场馆、图书馆座位和我的预约，不返回门锁码 |
 | `--academic` | `campus_academic` | 课程、成绩与 GPA、学分、博雅、评教状态、课程资料。按空档筛选还须有日程读取许可 |
 | `--loans` | `campus_loans` | 在借图书、到期时间与续借条件 |
 | `--campus-info` | `campus_info` | 概况、一卡通、校园网、未读邮件数、打卡进度、财务、体测与静态指南 |

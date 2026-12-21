@@ -1,14 +1,8 @@
 use super::*;
 use ubaa_tools::backend::*;
-pub(super) struct Reads;
-impl CampusWriteBackend for Reads {
-    fn prepare<'call>(
-        &'call self,
-        _account: &'call str,
-        _generation: u64,
-        command: CampusWrite,
-    ) -> WriteFuture<'call, ReadResult<PreparedWrite>> {
-        Box::pin(async move {
+pub(super) fn backend() -> CampusBackend {
+    CampusBackend::stub(CampusStub {
+        prepare: Box::new(|_, _, command| {
             let target = match &command {
                 CampusWrite::Agenda(row) => {
                     assert_eq!(row.start.as_deref(), Some("2026-12-16T09:30:00"));
@@ -33,26 +27,115 @@ impl CampusWriteBackend for Reads {
                 conflicts: vec![],
                 baseline: None,
             })
-        })
-    }
-    fn submit<'call>(
-        &'call self,
-        _account: &'call str,
-        _generation: u64,
-        prepared: PreparedWrite,
-    ) -> WriteFuture<'call, CampusOutcome> {
-        Box::pin(async move {
-            if matches!(prepared.command,CampusWrite::Renew(ref loan) if loan.title=="书2") {
-                return CampusOutcome::Uncertain;
-            }
-            CampusOutcome::Applied {
-                id: "本机编号".into(),
-                date: None,
-            }
-        })
+        }),
+        submit: Box::new(|_, _, prepared| {
+            Box::pin(async move {
+                if matches!(prepared.command,CampusWrite::Renew(ref loan) if loan.title=="书2") {
+                    return CampusOutcome::Uncertain;
+                }
+                CampusOutcome::Applied {
+                    id: "本机编号".into(),
+                    date: None,
+                }
+            })
+        }),
+        read: Box::new(|account, generation, query| {
+            assert_eq!((account, generation), ("甲", 1));
+            Box::pin(std::future::ready(Ok(read(query))))
+        }),
+    })
+}
+fn read(query: ReadQuery) -> CampusFacts {
+    match query {
+        ReadQuery::Assignments => CampusFacts::Timeline(Timeline {
+            items: vec![TimelineRow {
+                source: "spoc".into(),
+                course_id: Some("课程编号".into()),
+                assignment_id: Some("本机编号".into()),
+                title: "作业".into(),
+                course: Some("物理".into()),
+                due: Some("2026-12-16T10:00:00".into()),
+                status: "pending".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ReadQuery::AssignmentDetail { assignment_id, .. } => {
+            assert_eq!(assignment_id, "本机编号");
+            CampusFacts::Detail(Detail {
+                body: "完成实验".into(),
+                attachments: vec![],
+                stale: false,
+            })
+        }
+        ReadQuery::Timeline(_) => CampusFacts::Timeline(Timeline::default()),
+        ReadQuery::Spaces(_) => CampusFacts::Spaces(Spaces {
+            items: ["本机编号甲", "本机编号乙"].map(campus::room).into(),
+            ..Default::default()
+        }),
+        ReadQuery::RefreshSpace(row) => CampusFacts::Spaces(Spaces {
+            items: vec![row],
+            ..Default::default()
+        }),
+        ReadQuery::Loans => CampusFacts::Loans {
+            items: (1..=3)
+                .map(|index| Loan {
+                    id: format!("本机编号{index}"),
+                    title: format!("书{index}"),
+                    loan_date: None,
+                    due_date: Some("2026-12-20 23:59:00".into()),
+                    renew_times: Some(0),
+                    remaining: Some(1),
+                    overdue: Some(false),
+                    route: "direct".into(),
+                })
+                .collect(),
+        },
+        ReadQuery::Academic(_) => CampusFacts::Academic(Box::new(AcademicPage {
+            graduate: None,
+            courses: None,
+            grades: None,
+            statistics: None,
+            term_summaries: None,
+            progress: None,
+            evaluations: None,
+            materials: None,
+            boya: Some(vec![BoyaFact {
+                selectable: None,
+                already_selected: None,
+                target: AcademicTarget {
+                    key: "本机编号".into(),
+                    route: "direct".into(),
+                    title: "音乐".into(),
+                    course_id: "12".into(),
+                    record_id: Some(34),
+                    selection: None,
+                },
+                title: "音乐".into(),
+                category: None,
+                start: None,
+                end: None,
+                campus: vec![],
+                location: None,
+                status: None,
+                capacity: None,
+                selected: None,
+                state: "enrolled".into(),
+                checkin: None,
+            }]),
+            partial: false,
+            stale: false,
+        })),
+        ReadQuery::Info(_)
+        | ReadQuery::JudgeDetail { .. }
+        | ReadQuery::BoyaDetail(_)
+        | ReadQuery::Recording(_)
+        | ReadQuery::Appeals(_)
+        | ReadQuery::Files(_)
+        | ReadQuery::FileDetail(_)
+        | ReadQuery::Booking(_) => panic!(),
     }
 }
-
 #[tokio::test]
 async fn live_handles_reject_disposed_client() {
     check_handles(false).await;
@@ -61,7 +144,7 @@ async fn live_handles_reject_disposed_client() {
 async fn live_handles_reject_revoked_scope() {
     check_handles(true).await;
 }
-async fn check_writes(writes: &dyn CampusWriteBackend, account: &str) {
+async fn check_writes(writes: &CampusBackend, account: &str) {
     let create = |title: &str| {
         CampusWrite::Agenda(serde_json::from_value(json!({"action":"create","title":title,"start":"2026-12-15T00:00:00","end":"2026-12-16T00:00:00","all_day":true})).unwrap())
     };
@@ -101,7 +184,6 @@ async fn check_handles(revoke: bool) {
         session_id: "对话".into(),
         guard: Some(scope.guard.clone()),
         backend: None,
-        writes: None,
         memories: None,
     };
     let attach = |store| super::super::backend::Handles {
@@ -131,7 +213,7 @@ async fn check_handles(revoke: bool) {
         panic!()
     };
     assert_eq!(rows.missing_sources, ["bookings"]);
-    check_writes(binding.writes.as_deref().unwrap(), account).await;
+    Box::pin(check_writes(&backend, account)).await;
     let CampusFacts::Timeline(after) = backend.read(account, 1, query()).await.unwrap() else {
         panic!()
     };
@@ -165,107 +247,4 @@ async fn check_handles(revoke: bool) {
         backend.read(account, 1, query()).await,
         Err(ReadError::Stale)
     ));
-}
-impl CampusReadBackend for Reads {
-    fn read<'read>(
-        &'read self,
-        account: &'read str,
-        generation: u64,
-        query: ReadQuery,
-    ) -> ReadFuture<'read> {
-        assert_eq!((account, generation), ("甲", 1));
-        Box::pin(async move {
-            Ok(match query {
-                ReadQuery::Assignments => CampusFacts::Timeline(Timeline {
-                    items: vec![TimelineRow {
-                        source: "spoc".into(),
-                        course_id: Some("课程编号".into()),
-                        assignment_id: Some("本机编号".into()),
-                        title: "作业".into(),
-                        course: Some("物理".into()),
-                        due: Some("2026-12-16T10:00:00".into()),
-                        status: "pending".into(),
-                        ..Default::default()
-                    }],
-                    ..Default::default()
-                }),
-                ReadQuery::AssignmentDetail { assignment_id, .. } => {
-                    assert_eq!(assignment_id, "本机编号");
-                    CampusFacts::Detail(Detail {
-                        body: "完成实验".into(),
-                        attachments: vec![],
-                        stale: false,
-                    })
-                }
-                ReadQuery::Timeline(_) => CampusFacts::Timeline(Timeline::default()),
-                ReadQuery::Spaces(_) => CampusFacts::Spaces(Spaces {
-                    items: ["本机编号甲", "本机编号乙"]
-                        .map(|id| serde_json::from_value(json!(campus::room(id))).unwrap())
-                        .into(),
-                    ..Default::default()
-                }),
-                ReadQuery::RefreshSpace(row) => CampusFacts::Spaces(Spaces {
-                    items: vec![row],
-                    ..Default::default()
-                }),
-                ReadQuery::Loans => CampusFacts::Loans {
-                    items: (1..=3)
-                        .map(|index| Loan {
-                            id: format!("本机编号{index}"),
-                            title: format!("书{index}"),
-                            loan_date: None,
-                            due_date: Some("2026-12-20 23:59:00".into()),
-                            renew_times: Some(0),
-                            remaining: Some(1),
-                            overdue: Some(false),
-                            route: "direct".into(),
-                        })
-                        .collect(),
-                },
-                ReadQuery::Academic(_) => CampusFacts::Academic(Box::new(AcademicPage {
-                    graduate: None,
-                    courses: None,
-                    grades: None,
-                    statistics: None,
-                    term_summaries: None,
-                    progress: None,
-                    evaluations: None,
-                    materials: None,
-                    boya: Some(vec![BoyaFact {
-                        selectable: None,
-                        already_selected: None,
-                        target: AcademicTarget {
-                            key: "本机编号".into(),
-                            route: "direct".into(),
-                            title: "音乐".into(),
-                            course_id: "12".into(),
-                            record_id: Some(34),
-                            selection: None,
-                        },
-                        title: "音乐".into(),
-                        category: None,
-                        start: None,
-                        end: None,
-                        campus: vec![],
-                        location: None,
-                        status: None,
-                        capacity: None,
-                        selected: None,
-                        state: "enrolled".into(),
-                        checkin: None,
-                    }]),
-                    partial: false,
-                    stale: false,
-                })),
-                ReadQuery::Info(_)
-                | ReadQuery::JudgeDetail { .. }
-                | ReadQuery::BoyaDetail(_)
-                | ReadQuery::Recording(_)
-                | ReadQuery::Appeals(_)
-                | ReadQuery::Files(_)
-                | ReadQuery::FileDetail(_)
-                | ReadQuery::Booking(_) => panic!(),
-            })
-        })
-    }
 }

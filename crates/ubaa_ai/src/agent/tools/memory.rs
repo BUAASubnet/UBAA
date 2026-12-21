@@ -1,4 +1,5 @@
 use super::{invalid, parse, plan, search};
+use crate::agent::runtime::LocalObject;
 use crate::{
     PersonalMemories,
     agent::{
@@ -61,9 +62,10 @@ impl ToolHandler for Recall {
                 let record = RefRecord::new(
                     RefKind::Object("memory".into()),
                     json!(["memory", item.id]).to_string(),
-                    OpaqueLocal::Object(
-                        json!({"memory_id":item.id,"version":item.updated_at_ms.to_string()}),
-                    ),
+                    OpaqueLocal::Object(LocalObject::Memory {
+                        id: item.id.clone(),
+                        version: item.updated_at_ms,
+                    }),
                 );
                 let data = json!({"ref":record.ref_id, "content":UntrustedContent::new(&item.content),
                     "updated_at":search::beijing(item.updated_at_ms)?});
@@ -110,16 +112,13 @@ impl ToolHandler for Manage {
             let binding = call.context.binding()?;
             let content = call.arguments["content"].as_str();
             let changed = if let Some(record) = call.records.first() {
-                let OpaqueLocal::Object(data) = &record.local_payload else {
+                let OpaqueLocal::Object(LocalObject::Memory { id, version }) =
+                    &record.local_payload
+                else {
                     return Err(ToolError::stale());
                 };
-                let id = data["memory_id"].as_str().ok_or_else(ToolError::stale)?;
-                let version = data["version"]
-                    .as_str()
-                    .and_then(|value| value.parse().ok())
-                    .ok_or_else(ToolError::stale)?;
                 let changed = binding
-                    .with_memories(|store| store.change_memory(id, Some(version), content))
+                    .with_memories(|store| store.change_memory(id, Some(*version), content))
                     .map_err(|_| ToolError::unavailable())?;
                 if !changed {
                     return Err(ToolError::stale());

@@ -139,7 +139,7 @@ impl RoutingEngine {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    #[cfg(feature = "test-contract")]
+    #[cfg(any(test, feature = "test-contract"))]
     pub(crate) fn set_route_pin(&self, pin: Option<ConnectionMode>) {
         *self
             .route_pin

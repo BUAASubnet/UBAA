@@ -163,22 +163,14 @@ async fn ordinary_text_fallback_is_confirmed_without_assuming_streaming() {
 
 #[tokio::test]
 async fn auth_and_quota_failures_stop_before_the_tool_request() {
-    for (code, expected) in [
-        (
-            401,
-            AiError::Provider {
-                issue: crate::ProviderIssue::Authentication,
-                status: None,
-            },
-        ),
-        (
-            429,
-            AiError::Provider {
-                issue: crate::ProviderIssue::RateLimited,
-                status: None,
-            },
-        ),
+    for (code, issue) in [
+        (401, crate::ProviderIssue::Authentication),
+        (429, crate::ProviderIssue::RateLimited),
     ] {
+        let expected = AiError::Provider {
+            issue,
+            status: None,
+        };
         let (ai, client) = model([rejected(code)]);
         assert_eq!(
             ai.probe_detailed()

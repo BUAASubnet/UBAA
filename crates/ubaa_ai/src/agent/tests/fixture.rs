@@ -3,35 +3,30 @@ use rig_core::completion::ToolDefinition;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tokio::sync::Notify;
-use ubaa_tools::backend::{
-    CampusOutcome, CampusWrite, CampusWriteBackend, PreparedWrite, ReadResult, WriteFuture,
-};
-struct Writes<Handler>(Handler, Option<Arc<(Notify, Notify)>>);
-
-pub fn delayed_write(session: &AgentSession) -> Arc<(Notify, Notify)> {
-    let signal = Arc::new((Notify::new(), Notify::new()));
-    session.set_writes(Arc::new(Writes(|_: Value| true, Some(signal.clone()))));
-    signal
+use ubaa_tools::backend::{CampusBackend, CampusOutcome, CampusStub, CampusWrite, PreparedWrite};
+pub fn writes(
+    session: &AgentSession,
+    read: impl Fn(ReadQuery) -> CampusFacts + Send + Sync + 'static,
+    handler: impl Fn(Value) -> bool + Send + Sync + 'static,
+) {
+    session.set_backend(write_stub(read, handler, None), None);
 }
-impl<Handler: Fn(Value) -> bool + Send + Sync> CampusWriteBackend for Writes<Handler> {
-    fn prepare<'call>(
-        &'call self,
-        account: &'call str,
-        generation: u64,
-        command: CampusWrite,
-    ) -> WriteFuture<'call, ReadResult<PreparedWrite>> {
-        assert_eq!((account, generation), ("甲", 1));
-        Box::pin(async move {
+pub fn write_stub(
+    read: impl Fn(ReadQuery) -> CampusFacts + Send + Sync + 'static,
+    handler: impl Fn(Value) -> bool + Send + Sync + 'static,
+    signal: Option<Arc<(Notify, Notify)>>,
+) -> CampusBackend {
+    let handler = Arc::new(handler);
+    let stub = CampusStub {
+        read: Box::new(move |account, generation, query| {
+            assert_eq!((account, generation), ("甲", 1));
+            Box::pin(std::future::ready(Ok(read(query))))
+        }),
+        prepare: Box::new(|account, generation, command| {
+            assert_eq!((account, generation), ("甲", 1));
             let mut command = command;
-            let mut consequence = "提交后不可撤回".to_owned();
             if let CampusWrite::ExerciseAuto(options) = &command {
                 let share = options.share_to_square.unwrap_or(false);
-                consequence = if share {
-                    "公开分享到广场"
-                } else {
-                    "不分享到广场"
-                }
-                .into();
                 command = CampusWrite::Exercise(Arc::new(ubaa_tools::backend::ExerciseInput {
                     route: ubaa_core::facade::ConnectionMode::Direct,
                     request: ubaa_core::facade::YgdkClockinSubmitRequest {
@@ -46,60 +41,54 @@ impl<Handler: Fn(Value) -> bool + Send + Sync> CampusWriteBackend for Writes<Han
             Ok(PreparedWrite {
                 command,
                 target: "本机".into(),
-                consequence,
-                conflicts: vec!["冲突".into()],
+                consequence: "提交".into(),
+                conflicts: vec![],
                 baseline: None,
             })
-        })
-    }
-    fn submit<'call>(
-        &'call self,
-        account: &'call str,
-        generation: u64,
-        prepared: PreparedWrite,
-    ) -> WriteFuture<'call, CampusOutcome> {
-        assert_eq!((account, generation), ("甲", 1));
-        Box::pin(async move {
-            if let Some(signal) = &self.1 {
-                signal.0.notify_one();
-                signal.1.notified().await;
-            }
-            let (value, date) = match prepared.command {
-                CampusWrite::Academic(action, target) => {
-                    (json!({"action":action,"target":target}), None)
+        }),
+        submit: Box::new(move |account, generation, prepared| {
+            assert_eq!((account, generation), ("甲", 1));
+            let signal = signal.clone();
+            let handler = handler.clone();
+            Box::pin(async move {
+                if let Some(signal) = signal {
+                    signal.0.notify_one();
+                    signal.1.notified().await;
                 }
-                CampusWrite::Booking(change) => (json!(change.space), None),
-                CampusWrite::Scan(_) => (json!("scan"), None),
-                CampusWrite::Appeal(change) => (json!([change.reaction, change.enabled]), None),
-                CampusWrite::ExerciseAuto(_) => panic!(),
-                CampusWrite::Exercise(_) => (json!("exercise"), None),
-                CampusWrite::Files(change) => {
-                    let mut value = json!(change);
-                    if let Some(settings) = change.settings {
-                        value["settings"] = json!({"title":settings.title,"limited_times":settings.limited_times,"permissions":settings.permissions,"expires_at":settings.expires_at});
+                let (value, date) = match prepared.command {
+                    CampusWrite::Academic(action, target) => {
+                        (json!({"action":action,"target":target}), None)
                     }
-                    (value, None)
+                    CampusWrite::Booking(change) => (json!(change.space), None),
+                    CampusWrite::Scan(_) => (json!("scan"), None),
+                    CampusWrite::Appeal(change) => (json!([change.reaction, change.enabled]), None),
+                    CampusWrite::ExerciseAuto(_) => panic!(),
+                    CampusWrite::Exercise(_) => (json!("exercise"), None),
+                    CampusWrite::Files(change) => {
+                        let mut value = json!(change);
+                        if let Some(settings) = change.settings {
+                            value["settings"] = json!({"title":settings.title,"limited_times":settings.limited_times,"permissions":settings.permissions,"expires_at":settings.expires_at});
+                        }
+                        (value, None)
+                    }
+                    CampusWrite::Agenda(row) => (json!(row), None),
+                    CampusWrite::Renew(loan) => {
+                        (json!({"loan":loan}), Some("2027-01-20".parse().unwrap()))
+                    }
+                };
+                if handler(value) {
+                    CampusOutcome::Applied {
+                        id: "本机事项".into(),
+                        date,
+                    }
+                } else {
+                    CampusOutcome::Uncertain
                 }
-                CampusWrite::Agenda(row) => (json!(row), None),
-                CampusWrite::Renew(loan) => {
-                    (json!({"loan":loan}), Some("2027-01-20".parse().unwrap()))
-                }
-            };
-            if (self.0)(value) {
-                CampusOutcome::Applied {
-                    id: "本机事项".into(),
-                    date,
-                }
-            } else {
-                CampusOutcome::Uncertain
-            }
-        })
-    }
+            })
+        }),
+    };
+    CampusBackend::stub(stub)
 }
-pub fn writes(session: &AgentSession, handler: impl Fn(Value) -> bool + Send + Sync + 'static) {
-    session.set_writes(Arc::new(Writes(handler, None)));
-}
-
 pub fn binding(generation: u64) -> AgentBinding {
     AgentBinding {
         campus: crate::agent::tools::Campus::Unknown,
@@ -109,7 +98,6 @@ pub fn binding(generation: u64) -> AgentBinding {
         recipient_id: "模型甲".into(),
         session_id: "对话甲".into(),
         backend: None,
-        writes: None,
         memories: None,
         guard: None,
     }
@@ -175,7 +163,7 @@ pub fn receipt() -> Receipt {
         start: None,
         end: None,
         date: Some(from_value(json!("2026-12-14")).unwrap()),
-        local: json!({"id":"本机回执"}),
+        agenda: None,
     }
 }
 
@@ -191,7 +179,6 @@ pub fn action(key: &str, effect: &str) -> PreparedAction {
             consequence: "修改".into(),
         },
         form_approved: None,
-        local: json!({"key":key}),
     }
 }
 
@@ -274,7 +261,7 @@ impl ToolHandler for Example {
             let record = RefRecord::new(
                 RefKind::Object("示例".into()),
                 "真实对象".into(),
-                OpaqueLocal::Object(json!("本机明细")),
+                OpaqueLocal::Object(LocalObject::Info),
             );
             let mut projection = ToolProjection::new(ToolOutput::ok(json!({"ref":record.ref_id})))?;
             projection.local_refs.push(record);
@@ -348,25 +335,55 @@ pub fn automatic(
         .unwrap()
 }
 
-pub struct FakeCampusReadBackend<Handler>(pub Handler);
-impl<Handler> ubaa_tools::backend::CampusReadBackend for FakeCampusReadBackend<Handler>
-where
-    Handler: Fn(ReadQuery) -> CampusFacts + Send + Sync,
-{
-    fn read<'read>(
-        &'read self,
-        account: &'read str,
-        generation: u64,
-        query: ReadQuery,
-    ) -> ubaa_tools::backend::ReadFuture<'read> {
-        assert_eq!(account, "甲");
-        assert_eq!(generation, 1);
-        Box::pin(async move { Ok((self.0)(query)) })
-    }
+pub fn read_stub(
+    read: impl Fn(
+        &str,
+        u64,
+        ReadQuery,
+    ) -> futures_util::future::BoxFuture<
+        'static,
+        ubaa_tools::backend::ReadResult<CampusFacts>,
+    > + Send
+    + Sync
+    + 'static,
+) -> CampusBackend {
+    CampusBackend::stub(CampusStub {
+        read: Box::new(read),
+        prepare: Box::new(|_, _, _| panic!()),
+        submit: Box::new(|_, _, _| panic!()),
+    })
+}
+pub fn fake_reads(
+    handler: impl Fn(ReadQuery) -> CampusFacts + Send + Sync + 'static,
+) -> CampusBackend {
+    read_stub(move |account, generation, query| {
+        assert_eq!((account, generation), ("甲", 1));
+        Box::pin(std::future::ready(Ok(handler(query))))
+    })
 }
 pub fn backend(
     session: &AgentSession,
     handler: impl Fn(ReadQuery) -> CampusFacts + Send + Sync + 'static,
 ) {
-    session.set_reads(Arc::new(FakeCampusReadBackend(handler)), None);
+    session.set_backend(fake_reads(handler), None);
+}
+
+pub(super) fn registry(campus: crate::agent::tools::Campus) -> ToolRegistry {
+    let mut tools = ToolRegistry::default();
+    crate::agent::tools::register_tools(&mut tools, campus);
+    tools
+}
+pub(super) fn tool(name: &str, arguments: Value) -> ToolCall {
+    ToolCall {
+        name: name.into(),
+        arguments,
+    }
+}
+pub(super) async fn invoke(
+    registry: &ToolRegistry,
+    turn: &AgentTurn,
+    name: &str,
+    arguments: Value,
+) -> Value {
+    json!(registry.batch(&turn.ctx, vec![tool(name, arguments)]).await[0])
 }

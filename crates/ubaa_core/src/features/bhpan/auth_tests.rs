@@ -1,72 +1,38 @@
 use super::{auth, wire};
 use crate::domain::{ConnectionMode, SecretValue};
-use crate::error::Result;
-use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
+use crate::facade::testing::{FakeBhpanTransport, HttpMethod, HttpResponse, bhpan::Step};
 use crate::runtime::ClientRuntime;
 use crate::session::FileSessionStore;
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-
-#[derive(Clone, Default)]
-struct Navigation(Arc<Mutex<VecDeque<Step>>>);
-struct Step {
-    url: String,
-    status: u16,
-    location: Option<&'static str>,
-    cookie: Option<&'static str>,
-    challenge: bool,
-}
-#[async_trait::async_trait]
-impl HttpTransport for Navigation {
-    async fn execute(&self, r: HttpRequest) -> Result<HttpResponse> {
-        let step = self
-            .0
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("云盘认证不得访问未声明地址");
-        assert_eq!(r.url, step.url);
-        assert_eq!(r.method, crate::ports::HttpMethod::Get);
-        if step.challenge {
-            assert!(
-                r.headers
-                    .get("Cookie")
-                    .is_some_and(|c| c.contains("login_challenge=fixture-challenge"))
-            );
-        }
-        let mut response = HttpResponse::new(step.status, r.url, Vec::new());
-        if let Some(location) = step.location {
+impl FakeBhpanTransport {
+    fn redirect(
+        &self,
+        url: &'static str,
+        status: u16,
+        location: Option<&str>,
+        cookie: Option<&str>,
+    ) {
+        let mut response = HttpResponse::new(status, url, Vec::new());
+        if let Some(location) = location {
             response
                 .headers
                 .insert("Location".into(), vec![location.into()]);
         }
-        if let Some(cookie) = step.cookie {
+        if let Some(cookie) = cookie {
             response
                 .headers
                 .insert("Set-Cookie".into(), vec![cookie.into()]);
         }
-        Ok(response)
-    }
-}
-impl Navigation {
-    fn push(
-        &self,
-        url: &str,
-        status: u16,
-        location: Option<&'static str>,
-        cookie: Option<&'static str>,
-        challenge: bool,
-    ) {
-        self.0.lock().unwrap().push_back(Step {
-            url: url.into(),
-            status,
-            location,
-            cookie,
-            challenge,
+        self.push_step(Step {
+            method: HttpMethod::Get,
+            path: url,
+            body: None,
+            token: None,
+            secondary: None,
+            response: Ok(response),
         });
     }
 }
-fn runtime(n: Navigation) -> (ClientRuntime, crate::test_tmp::TestTempDir) {
+fn runtime(n: FakeBhpanTransport) -> (ClientRuntime, crate::test_tmp::TestTempDir) {
     let root = crate::test_tmp::test_temp_dir("ubaa_core_features_bhpan_auth").unwrap();
     let runtime = ClientRuntime::new(
         ConnectionMode::Direct,
@@ -86,25 +52,33 @@ fn run(f: impl std::future::Future<Output = ()>) {
 #[test]
 fn 云盘认证使用编码service并在回调后清理临时challenge() {
     run(async {
-        let n = Navigation::default();
-        n.push(
+        let n = FakeBhpanTransport::default();
+        n.redirect(
             "https://bhpan.buaa.edu.cn/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal",
             303,
             Some("/oauth2/signin?login_challenge=fixture-challenge&ignored=fixture"),
             None,
-            false,
         );
-        n.push("https://bhpan.buaa.edu.cn/oauth2/signin?login_challenge=fixture-challenge&ignored=fixture",200,None,None,false);
-        n.push("https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbhpan.buaa.edu.cn%2Foauth2%2Fsignin",302,Some("https://bhpan.buaa.edu.cn/anyshare/oauth2/login/callback"),None,false);
-        n.push(
+        n.redirect("https://bhpan.buaa.edu.cn/oauth2/signin?login_challenge=fixture-challenge&ignored=fixture",200,None,None);
+        n.redirect("https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbhpan.buaa.edu.cn%2Foauth2%2Fsignin",302,Some("https://bhpan.buaa.edu.cn/anyshare/oauth2/login/callback"),None);
+        n.redirect(
             "https://bhpan.buaa.edu.cn/anyshare/oauth2/login/callback",
             200,
             None,
             Some("client.oauth2_token=fixture-token; Path=/; Secure"),
-            true,
         );
         let (mut runtime, root) = runtime(n.clone());
         let token: SecretValue = auth::login(&mut runtime).await.unwrap();
+        assert!(
+            n.calls
+                .lock()
+                .unwrap()
+                .last()
+                .unwrap()
+                .headers
+                .get("Cookie")
+                .is_some_and(|value| value.contains("login_challenge=fixture-challenge"))
+        );
         assert_eq!(token.expose_secret(), "fixture-token");
         assert!(!format!("{token:?}").contains("fixture-token"));
         assert!(
@@ -113,7 +87,7 @@ fn 云盘认证使用编码service并在回调后清理临时challenge() {
                 .unwrap()
                 .is_none()
         );
-        assert_eq!(n.0.lock().unwrap().len(), 0);
+        assert_eq!(n.steps.lock().unwrap().len(), 0);
         drop(runtime);
         std::fs::remove_dir_all(root).unwrap();
     });
@@ -122,27 +96,25 @@ fn 云盘认证使用编码service并在回调后清理临时challenge() {
 fn 跨域回调和缺token立即失败且不重试() {
     run(async {
         for external in [true, false] {
-            let n = Navigation::default();
-            n.push("https://bhpan.buaa.edu.cn/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal",302,Some(if external {"https://example.test/anyshare/oauth2/login/callback"}else{"/anyshare/oauth2/login/callback"}),None,false);
+            let n = FakeBhpanTransport::default();
+            n.redirect("https://bhpan.buaa.edu.cn/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal",302,Some(if external {"https://example.test/anyshare/oauth2/login/callback"}else{"/anyshare/oauth2/login/callback"}),None);
             if !external {
-                n.push(
+                n.redirect(
                     "https://bhpan.buaa.edu.cn/anyshare/oauth2/login/callback",
                     200,
                     None,
                     None,
-                    false,
                 );
-                n.push(
+                n.redirect(
                     "https://bhpan.buaa.edu.cn/anyshare/oauth2/login/refreshToken",
                     200,
                     None,
                     None,
-                    false,
                 );
             }
             let (mut runtime, root) = runtime(n.clone());
             assert!(auth::login(&mut runtime).await.is_err());
-            assert_eq!(n.0.lock().unwrap().len(), 0);
+            assert_eq!(n.steps.lock().unwrap().len(), 0);
             assert!(
                 runtime
                     .cookie_value("login_challenge", wire::ORIGIN)

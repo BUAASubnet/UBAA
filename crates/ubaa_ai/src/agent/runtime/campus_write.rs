@@ -18,7 +18,6 @@ impl PreparedAction {
                 conflicts: vec![],
                 consequence: "未提交".into(),
             },
-            local: serde_json::Value::Null,
         }
     }
 }
@@ -35,7 +34,6 @@ impl TurnContext {
             }
         })?;
         action.form_approved = Some(true);
-        action.canonical_object_key = action.local.to_string();
         action.effect_key = "submit".into();
         Ok(action)
     }
@@ -44,7 +42,7 @@ impl TurnContext {
         command: CampusWrite,
     ) -> Result<PreparedAction, ToolError> {
         let binding = self.binding()?;
-        let backend = binding.writes.ok_or_else(ToolError::unavailable)?;
+        let backend = binding.backend.ok_or_else(ToolError::unavailable)?;
         let prepared = backend
             .prepare(&binding.account_id, binding.auth_generation, command)
             .await
@@ -57,41 +55,34 @@ impl TurnContext {
         if self.binding()?.auth_generation != binding.auth_generation {
             return Err(ToolError::stale());
         }
-        let (local, route) = match &prepared.command {
-            CampusWrite::Appeal(change) => (
-                json!({"appeal":change.id}),
-                format!("{:?}", change.route.ok_or_else(ToolError::stale)?).to_lowercase(),
-            ),
+        let mut canonical_object_key = String::new();
+        let route = match &prepared.command {
+            CampusWrite::Appeal(change) => {
+                format!("{:?}", change.route.ok_or_else(ToolError::stale)?).to_lowercase()
+            }
             CampusWrite::ExerciseAuto(_) => return Err(ToolError::stale()),
-            CampusWrite::Booking(change) => (
-                json!({"space":change.space,"kind":if matches!(change.input,ubaa_tools::backend::BookingInput::Cancel(_)){"cancel"}else{"reserve"}}),
-                change.space.route.clone(),
-            ),
-            CampusWrite::Scan(input) => (
-                json!({"course":input.course_id}),
-                format!("{:?}", input.route).to_lowercase(),
-            ),
-            CampusWrite::Exercise(input) => (
-                json!({"item":input.request.target.item_id}),
-                format!("{:?}", input.route).to_lowercase(),
-            ),
-            CampusWrite::Files(change) => (
-                json!(change),
-                change
-                    .target
-                    .as_ref()
-                    .and_then(|row| row.route.clone())
-                    .unwrap_or_else(|| "school".into()),
-            ),
-            CampusWrite::Agenda(change) => (json!(change), "local".into()),
-            CampusWrite::Academic(_, target) => (json!(target), target.route.clone()),
-            CampusWrite::Renew(loan) => (json!({"loan":loan}), loan.route.clone()),
+            CampusWrite::Booking(change) => change.space.route.clone(),
+            CampusWrite::Scan(input) => {
+                canonical_object_key = json!({"course":input.course_id}).to_string();
+                format!("{:?}", input.route).to_lowercase()
+            }
+            CampusWrite::Exercise(input) => {
+                canonical_object_key = json!({"item":input.request.target.item_id}).to_string();
+                format!("{:?}", input.route).to_lowercase()
+            }
+            CampusWrite::Files(change) => change
+                .target
+                .as_ref()
+                .and_then(|row| row.route.clone())
+                .unwrap_or_else(|| "school".into()),
+            CampusWrite::Agenda(_) => "local".into(),
+            CampusWrite::Academic(_, target) => target.route.clone(),
+            CampusWrite::Renew(loan) => loan.route.clone(),
         };
         Ok(PreparedAction {
-            canonical_object_key: String::new(),
+            canonical_object_key,
             effect_key: String::new(),
             route,
-            local,
             form_approved: None,
             confirmation: Confirmation {
                 target: prepared.target.clone(),
@@ -114,7 +105,7 @@ impl TurnContext {
         let Ok(binding) = self.binding() else {
             return WriteOutcome::Rejected("账号已变更".into());
         };
-        let Some(backend) = binding.writes else {
+        let Some(backend) = binding.backend else {
             return WriteOutcome::Rejected("写入服务不可用".into());
         };
         let command = prepared.command.clone();
@@ -153,18 +144,22 @@ impl TurnContext {
                     start: None,
                     end: None,
                     date: date.and_then(|day| day.to_string().try_into().ok()),
-                    local: json!({"id":id}),
+                    agenda: None,
                 };
                 match command {
                     CampusWrite::Agenda(change) => {
                         created.remember(&change, &id);
                         receipt.start = change.start.and_then(|text| text.try_into().ok());
                         receipt.end = change.end.and_then(|text| text.try_into().ok());
-                        receipt.local = if let Some(source) = change.school_source {
-                            json!({"school_source":source,"school_id":id,"title":change.title})
-                        } else {
-                            json!({"agenda_id":id,"series_id":change.rrule.map(|_|id),"occurrence_start":change.occurrence_start})
-                        };
+                        receipt.agenda = Some(Box::new(ubaa_tools::backend::TimelineRow {
+                            id: Some(id),
+                            source: "agenda".into(),
+                            school_source: change.school_source,
+                            title: change.title.unwrap_or_default(),
+                            rrule: change.rrule,
+                            occurrence_start: change.occurrence_start,
+                            ..Default::default()
+                        }));
                     }
                     CampusWrite::Booking(change) => {
                         receipt.start = change.space.start.try_into().ok();

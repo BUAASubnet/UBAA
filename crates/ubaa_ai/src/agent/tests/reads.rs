@@ -2,16 +2,10 @@ use super::*;
 
 #[tokio::test]
 async fn parallel_reads_retry_once_on_rebound_backend() {
-    use ubaa_tools::backend::{CampusReadBackend, ReadError, ReadFuture};
-    struct Bound(u64);
-    impl CampusReadBackend for Bound {
-        fn read<'read>(
-            &'read self,
-            account: &'read str,
-            generation: u64,
-            query: ReadQuery,
-        ) -> ReadFuture<'read> {
-            assert_eq!((account, generation), ("甲", self.0));
+    use ubaa_tools::backend::ReadError;
+    let bound = |expected| {
+        read_stub(move |account, generation, query| {
+            assert_eq!((account, generation), ("甲", expected));
             assert!(matches!(query, ReadQuery::Loans));
             Box::pin(async move {
                 if generation == 1 {
@@ -20,10 +14,10 @@ async fn parallel_reads_retry_once_on_rebound_backend() {
                     Ok(CampusFacts::Loans { items: vec![] })
                 }
             })
-        }
-    }
+        })
+    };
     let (session, _) = session([]);
-    session.set_reads(Arc::new(Bound(1)), None);
+    session.set_backend(bound(1), None);
     let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
     let turn = session
         .start_turn(
@@ -50,7 +44,7 @@ async fn parallel_reads_retry_once_on_rebound_backend() {
     let (results, ()) = tokio::join!(tools.batch(&turn.ctx, calls), async {
         let ticket = receive.recv().await.unwrap();
         let mut next = binding(2);
-        next.backend = Some(Arc::new(Bound(2)));
+        next.backend = Some(Arc::new(bound(2)));
         assert!(session.handoff(ticket, next));
     });
     assert!(receive.try_recv().is_err());
@@ -116,7 +110,7 @@ async fn foreign_account_reference_is_rejected_before_publish() {
     let mut record = RefRecord::new(
         RefKind::Object("示例".into()),
         "对象".into(),
-        OpaqueLocal::Object(json!({})),
+        OpaqueLocal::Object(LocalObject::Info),
     );
     record.account_id = "其他账号".into();
     let outputs = Example {
@@ -250,7 +244,7 @@ async fn session_reference_remains_stable_across_turns() {
     let record = RefRecord::new(
         RefKind::Object("样本".into()),
         "私有对象".into(),
-        OpaqueLocal::Object(json!({})),
+        OpaqueLocal::Object(LocalObject::Info),
     );
     let id = record.ref_id.clone();
     let detail = || response(&[json!({"action":"detail","target_ref":id})]);
@@ -288,29 +282,23 @@ async fn session_reference_remains_stable_across_turns() {
 
 #[tokio::test]
 async fn campus_snapshots_overlap_and_isolate_source_failures() {
-    use ubaa_tools::backend::{CampusInfoScope, CampusReadBackend, ReadError, ReadFuture};
-    struct Snapshots(tokio::sync::Barrier);
-    impl CampusReadBackend for Snapshots {
-        fn read<'read>(
-            &'read self,
-            _account: &'read str,
-            _generation: u64,
-            query: ReadQuery,
-        ) -> ReadFuture<'read> {
-            Box::pin(async move {
-                let ReadQuery::Info(request) = &query else {
-                    panic!()
-                };
-                self.0.wait().await;
-                if matches!(request.scope, CampusInfoScope::Network) {
-                    return Err(ReadError::Unavailable);
-                }
-                Ok(super::catalog::catalog(query))
-            })
-        }
-    }
+    use ubaa_tools::backend::{CampusInfoScope, ReadError};
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let snapshots = read_stub(move |_, _, query| {
+        let barrier = barrier.clone();
+        Box::pin(async move {
+            let ReadQuery::Info(request) = &query else {
+                panic!()
+            };
+            barrier.wait().await;
+            if matches!(request.scope, CampusInfoScope::Network) {
+                return Err(ReadError::Unavailable);
+            }
+            Ok(super::catalog::catalog(query))
+        })
+    });
     let (session, _) = session([]);
-    session.set_reads(Arc::new(Snapshots(tokio::sync::Barrier::new(2))), None);
+    session.set_backend(snapshots, None);
     let turn = automatic(&session, |_| panic!());
     let mut tools = ToolRegistry::default();
     crate::agent::tools::register_tools(&mut tools, crate::agent::tools::Campus::Unknown);

@@ -1,4 +1,3 @@
-use crate::campus::overlaps;
 use chrono::{NaiveDateTime, TimeDelta};
 use ubaa_core::facade::CgyyOrderState;
 
@@ -208,4 +207,48 @@ impl OrderEvidence {
             _ => Unknown,
         }
     }
+}
+
+pub fn overlaps<Point: Ord>((start, end): (Point, Point), (left, right): (Point, Point)) -> bool {
+    start.max(left) < end.min(right)
+}
+
+pub fn free_intervals<TimePoint: Copy + Ord + std::ops::Sub<Output = TimeDelta>>(
+    start: TimePoint,
+    end: TimePoint,
+    busy: impl IntoIterator<Item = (TimePoint, TimePoint)>,
+    minimum: TimeDelta,
+) -> Vec<(TimePoint, TimePoint)> {
+    let mut cursor = start;
+    let mut out = vec![];
+    for (left, right) in busy {
+        if left >= end {
+            break;
+        }
+        if left - cursor >= minimum {
+            out.push((cursor, left));
+        }
+        cursor = cursor.max(right);
+    }
+    if end - cursor >= minimum {
+        out.push((cursor, end));
+    }
+    out
+}
+
+#[test]
+fn 空档裁剪重叠区间并允许端点相接() {
+    let minute = TimeDelta::minutes;
+    assert!(!overlaps((0, 10), (10, 20)));
+    assert!(overlaps((0, 11), (10, 20)));
+    assert_eq!(
+        free_intervals(
+            minute(0),
+            minute(60),
+            [(-5, 10), (7, 15), (25, 35), (40, 42), (65, 70)]
+                .map(|(left, right)| (minute(left), minute(right))),
+            minute(10)
+        ),
+        [(minute(15), minute(25)), (minute(42), minute(60))]
+    );
 }

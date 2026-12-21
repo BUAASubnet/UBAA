@@ -9,6 +9,7 @@ use futures_util::future::{BoxFuture, join_all};
 use rig_core::completion::ToolDefinition;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use ubaa_tools::backend;
 
 pub struct CallPlan {
     pub mode: ExecutionMode,
@@ -31,7 +32,7 @@ pub struct Invocation<'turn> {
 
 pub type ToolFuture<'call, Output> = BoxFuture<'call, Result<Output, ToolError>>;
 
-pub trait ToolHandler: Send + Sync {
+pub(crate) trait ToolHandler: Send + Sync {
     fn definition(&self) -> ToolDefinition;
     /// # Errors
     /// 参数非法时返回可供模型修正的错误。
@@ -70,7 +71,7 @@ fn unsupported<'call, Output>() -> ToolFuture<'call, Output> {
 pub struct ToolRegistry(BTreeMap<String, Box<dyn ToolHandler>>);
 
 impl ToolRegistry {
-    pub fn register(&mut self, handler: impl ToolHandler + 'static) {
+    pub(crate) fn register(&mut self, handler: impl ToolHandler + 'static) {
         self.0
             .insert(handler.definition().name.to_string(), Box::new(handler));
     }
@@ -242,13 +243,86 @@ impl TurnContext {
         Ok(self.state()?.binding.clone())
     }
 
-    pub(crate) async fn campus(
+    pub(crate) async fn read_timeline(
         &self,
-        query: ubaa_tools::backend::ReadQuery,
-    ) -> Result<Value, ToolError> {
-        serde_json::to_value(self.campus_facts(query).await?).map_err(|_| ToolError::unavailable())
+        input: backend::TimelineQuery,
+    ) -> Result<backend::Timeline, ToolError> {
+        let backend::CampusFacts::Timeline(data) = self
+            .campus_facts(backend::ReadQuery::Timeline(input))
+            .await?
+        else {
+            return Err(ToolError::unavailable());
+        };
+        Ok(data)
     }
-
+    pub(crate) async fn read_assignments(&self) -> Result<backend::Timeline, ToolError> {
+        let backend::CampusFacts::Timeline(data) =
+            self.campus_facts(backend::ReadQuery::Assignments).await?
+        else {
+            return Err(ToolError::unavailable());
+        };
+        Ok(data)
+    }
+    pub(crate) async fn read_academic(
+        &self,
+        input: backend::AcademicRequest,
+    ) -> Result<backend::AcademicPage, ToolError> {
+        let backend::CampusFacts::Academic(data) = self
+            .campus_facts(backend::ReadQuery::Academic(input))
+            .await?
+        else {
+            return Err(ToolError::unavailable());
+        };
+        Ok(*data)
+    }
+    pub(crate) async fn read_info(
+        &self,
+        input: backend::CampusInfoRequest,
+    ) -> Result<backend::CampusInfoPage, ToolError> {
+        let backend::CampusFacts::Info(data) =
+            self.campus_facts(backend::ReadQuery::Info(input)).await?
+        else {
+            return Err(ToolError::unavailable());
+        };
+        Ok(*data)
+    }
+    pub(crate) async fn read_files(
+        &self,
+        input: backend::FilesRequest,
+    ) -> Result<backend::FilesPage, ToolError> {
+        let backend::CampusFacts::Files(data) =
+            self.campus_facts(backend::ReadQuery::Files(input)).await?
+        else {
+            return Err(ToolError::unavailable());
+        };
+        Ok(data)
+    }
+    pub(crate) async fn read_detail(
+        &self,
+        input: backend::ReadQuery,
+    ) -> Result<backend::Detail, ToolError> {
+        let backend::CampusFacts::Detail(data) = self.campus_facts(input).await? else {
+            return Err(ToolError::unavailable());
+        };
+        Ok(data)
+    }
+    pub(crate) async fn read_loans(&self) -> Result<Vec<backend::Loan>, ToolError> {
+        let backend::CampusFacts::Loans { items: data } =
+            self.campus_facts(backend::ReadQuery::Loans).await?
+        else {
+            return Err(ToolError::unavailable());
+        };
+        Ok(data)
+    }
+    pub(crate) async fn read_spaces(
+        &self,
+        input: backend::ReadQuery,
+    ) -> Result<backend::Spaces, ToolError> {
+        let backend::CampusFacts::Spaces(data) = self.campus_facts(input).await? else {
+            return Err(ToolError::unavailable());
+        };
+        Ok(data)
+    }
     pub(crate) async fn campus_facts(
         &self,
         query: ubaa_tools::backend::ReadQuery,

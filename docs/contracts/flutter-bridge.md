@@ -69,7 +69,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 `cancelTurn(turnId)` 取消指定轮次，`supersedeTurn()` 用新问题打断等待。两者都使旧票据失效。两者都会调用 `drainWrites()` 等待在途写入结束。如果写入在取消后成功，返回尚未通知的变更范围，宿主在原账号仍有效时刷新。退出或切换账号前，宿主先取消交互，再等待在途写入。只有准备阶段可在同账号重登后重试一次。
 
-`CampusReadBackend` 和 `CampusWriteBackend` 通过 Core facade 读写校园数据和本机日程。所有对话统一注册 `recall_memory`、`manage_memory`（静默维护）与 `search_conversations` 工具。批量办理逐项记账，结果未知时停止后续提交。`summarizeGrades` 仅汇总传入的成绩事实。
+`CampusBackend` 通过 Core facade 读写校园数据和本机日程。所有对话统一注册 `recall_memory`、`manage_memory`（静默维护）与 `search_conversations` 工具。批量办理逐项记账，结果未知时停止后续提交。`summarizeGrades` 仅汇总传入的成绩事实。
 
 ### 正式聊天与权限
 

@@ -59,7 +59,6 @@ impl ToolHandler for Write {
                     .context
                     .prepare_campus(CampusWrite::ExerciseAuto(input))
                     .await?;
-                action.canonical_object_key = action.local.to_string();
                 action.effect_key =
                     json!([action.confirmation.target, action.confirmation.consequence])
                         .to_string();

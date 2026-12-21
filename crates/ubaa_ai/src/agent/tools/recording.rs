@@ -1,5 +1,6 @@
 use self::index::{Recording, TranscriptIndex, TranscriptScope};
 use super::{coverage, invalid, page, parse, plan};
+use crate::agent::runtime::LocalObject;
 use crate::agent::{
     protocol::{RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent},
     runtime::{CallPlan, Invocation, OpaqueLocal, RefKind, RefRecord, ToolFuture, ToolHandler},
@@ -51,25 +52,24 @@ impl ToolHandler for List {
         Box::pin(async move {
             let input: ListInput = parse(&call.arguments)?;
             let course = if let Some(record) = call.records.first() {
-                let OpaqueLocal::Object(value) = &record.local_payload else {
+                let OpaqueLocal::Object(LocalObject::RecordingCourse(value)) =
+                    &record.local_payload
+                else {
                     return Err(invalid());
                 };
                 if record.kind != RefKind::Object("recording_course".into()) {
                     return Err(super::invalid_arg("请使用 list_recordings 返回的课程引用"));
                 }
-                parse::<String>(value)?
+                value.clone()
             } else {
-                let CampusFacts::Files(files) = call
+                let files = call
                     .context
-                    .campus_facts(ReadQuery::Files(FilesRequest {
+                    .read_files(FilesRequest {
                         scope: FilesScope::SpocFiles,
                         view: Some(FilesView::Courses),
                         target: None,
-                    }))
-                    .await?
-                else {
-                    return Err(ToolError::unavailable());
-                };
+                    })
+                    .await?;
                 let keyword = input
                     .course_query
                     .as_deref()
@@ -90,10 +90,11 @@ impl ToolHandler for List {
                             let record = RefRecord::new(
                                 RefKind::Object("recording_course".into()),
                                 course.id.clone(),
-                                OpaqueLocal::Object(json!(course.id)),
+                                OpaqueLocal::Object(LocalObject::RecordingCourse(
+                                    course.id.clone(),
+                                )),
                             );
-                            let title =
-                                UntrustedContent::new(super::detail::external(&course.name));
+                            let title = UntrustedContent::new(course.name);
                             let item = json!({"kind":"course","ref":record.ref_id,"title":title});
                             (item, Some(record))
                         })
@@ -204,15 +205,20 @@ impl ToolHandler for Read {
         Box::pin(async move {
             let input: Input = parse(&call.arguments)?;
             let record = call.records.first().ok_or_else(invalid)?;
-            let OpaqueLocal::Object(local) = &record.local_payload else {
+            let OpaqueLocal::Object(LocalObject::RecordingSession {
+                kcid,
+                course_id,
+                sub_id,
+                status,
+            }) = record.local_payload.clone()
+            else {
                 return Err(invalid());
             };
             if record.kind != RefKind::Object("recording".into()) {
                 return Err(invalid());
             }
-            let (kcid, course_id, sub_id, status): (String, String, String, String) = parse(local)?;
             if status != "Replay" {
-                let reason = match status.as_str() {
+                let reason = match status {
                     "Live" => "正在直播",
                     "Upcoming" => "尚未开始",
                     "NoReplay" => "没有回放",
@@ -312,19 +318,21 @@ fn list(
             ClassroomStatus::NoReplay => "NoReplay",
             ClassroomStatus::Other { .. } => "Other",
         };
-        let local = json!([kcid, catalog.course_id, session.sub_id, status]);
+        let local = LocalObject::RecordingSession {
+            kcid: kcid.into(),
+            course_id: catalog.course_id.clone(),
+            sub_id: session.sub_id.clone(),
+            status,
+        };
         let record = RefRecord::new(
             RefKind::Object("recording".into()),
             json!([kcid, catalog.course_id, session.sub_id]).to_string(),
             OpaqueLocal::Object(local),
         );
-        let title: String = super::detail::external(&session.title)
-            .chars()
-            .take(96)
-            .collect();
+        let title: String = session.title.chars().take(96).collect();
         let item = json!({
             "ref":record.ref_id, "title":UntrustedContent::new(title),
-            "kind":"session","status":status,"room":UntrustedContent::new(super::detail::external(&session.room)),"lecturer":UntrustedContent::new(super::detail::external(&session.lecturer)),
+            "kind":"session","status":status,"room":UntrustedContent::new(session.room),"lecturer":UntrustedContent::new(session.lecturer),
             "week":session.week, "start_secs":session.start_secs,"end_secs":session.end_secs
         });
         rows.push((item, Some(record)));
@@ -338,7 +346,9 @@ fn list(
         .flatten()
         .zip(&result.local_refs)
         .filter_map(|(item, record)| {
-            let OpaqueLocal::Object(local) = &record.local_payload else {
+            let OpaqueLocal::Object(LocalObject::RecordingSession { sub_id, .. }) =
+                &record.local_payload
+            else {
                 return None;
             };
             Some(HistoryRow {
@@ -347,7 +357,7 @@ fn list(
                 recording: (item["status"] == "Replay").then_some(RecordingPoint {
                     kcid: kcid.into(),
                     course_id: catalog.course_id.clone(),
-                    sub_id: local[2].as_str()?.into(),
+                    sub_id: sub_id.clone(),
                     seconds: 0,
                 }),
                 ..HistoryRow::default()

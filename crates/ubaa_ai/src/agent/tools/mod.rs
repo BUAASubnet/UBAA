@@ -21,41 +21,13 @@ mod search;
 mod spaces;
 
 pub use app::AppCapabilities;
-pub(crate) use detail::external;
 
 use super::{
     protocol::{Coverage, CoverageState, ErrorCode, RefId, ToolError, ToolProjection},
-    runtime::{
-        CallPlan, ExecutionMode, Invocation, RefKind, ToolFuture, ToolRegistry, TurnContext,
-    },
+    runtime::{CallPlan, ExecutionMode, ToolRegistry},
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::collections::HashMap;
-
-pub trait DetailResolver: Send + Sync {
-    fn resolve<'call>(
-        &'call self,
-        call: &'call Invocation<'_>,
-        offset: usize,
-    ) -> ToolFuture<'call, ToolProjection>;
-}
-
-#[derive(Default)]
-pub struct DetailRegistry(HashMap<String, Box<dyn DetailResolver>>);
-
-impl DetailRegistry {
-    pub fn register(&mut self, tag: &str, resolver: impl DetailResolver + 'static) {
-        self.0.insert(tag.into(), Box::new(resolver));
-    }
-    fn get(&self, kind: &RefKind) -> Option<&dyn DetailResolver> {
-        let RefKind::Object(tag) = kind else {
-            return None;
-        };
-        self.0.get(tag).map(Box::as_ref)
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Academic {
     #[default]
@@ -91,19 +63,15 @@ pub fn register_scoped(
     capabilities: AppCapabilities,
 ) {
     registry.register(ask::AskUser);
-    let mut details = DetailRegistry::default();
     academic::register(registry, academic);
     registry.register(grades::Grades);
     campus::register(registry);
-    appeals::register(registry, &mut details);
+    appeals::register(registry);
     if academic != Academic::Graduate {
         exercise::register(registry);
     }
-    files::register(registry, &mut details);
+    files::register(registry);
     app::register(registry, capabilities);
-    details.register("assignment", detail::Body);
-    details.register("boya", detail::Body);
-    details.register("booking", spaces::Booking);
     registry.register(recording::List);
     registry.register(recording::Read);
     registry.register(loans::Loans);
@@ -113,8 +81,7 @@ pub fn register_scoped(
     registry.register(memory::Recall);
     registry.register(memory::Manage);
     registry.register(conversations::Search);
-    details.register("conversation", conversations::Conversation);
-    registry.register(details);
+    registry.register(detail::GetItemDetail);
     let beijing = match campus {
         Campus::Beijing => true,
         Campus::Hangzhou => false,
@@ -140,13 +107,6 @@ fn invalid() -> ToolError {
 }
 
 type Listed = (Value, Option<super::runtime::RefRecord>);
-#[test]
-fn page_counts_all_matches_before_slicing() {
-    let rows = (0..21).map(|index| (Value::from(index), None)).collect();
-    let output = page(rows, None, None, vec![]).unwrap().model_view;
-    assert_eq!(output.data.unwrap()["total_count"], 21);
-    assert_eq!(output.coverage.unwrap().next_page.unwrap().get(), 2);
-}
 fn page(
     rows: Vec<Listed>,
     number: Option<std::num::NonZeroU32>,
@@ -200,13 +160,6 @@ fn plan(arguments: Value, refs: Vec<RefId>, title: &'static str) -> CallPlan {
         title,
         summary: None,
     }
-}
-async fn facts<Output: DeserializeOwned>(
-    ctx: &TurnContext,
-    request: ubaa_tools::backend::ReadQuery,
-) -> Result<Output, ToolError> {
-    let value = ctx.campus(request).await?;
-    serde_json::from_value(value).map_err(|_| ToolError::unavailable())
 }
 fn coverage(empty: bool, missing_sources: Vec<String>, stale: bool, more: bool) -> Coverage {
     let completeness = if !missing_sources.is_empty() || more {

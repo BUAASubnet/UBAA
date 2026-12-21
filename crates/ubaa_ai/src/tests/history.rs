@@ -1,5 +1,4 @@
 use crate::tests::dialogue::*;
-mod context;
 mod memory;
 mod task_history;
 
@@ -100,22 +99,6 @@ async fn provider_errors_and_answers_without_visible_text_do_not_add_history() {
         assert_eq!(history.messages(&id).unwrap(), []);
     }
     assert_eq!(client.requests().len(), 2);
-}
-
-#[tokio::test]
-async fn temporary_context_keeps_only_rounds_in_the_same_page() {
-    let (ai, client) = mock(3);
-    let page = page(&ai);
-    ask(&page, "本页问题").await.unwrap();
-    ask(&page, "请继续").await.unwrap();
-    let new_page = super::dialogue::page(&ai);
-    ask(&new_page, "新问题").await.unwrap();
-    let requests = client.requests();
-    let body = |i: usize| {
-        serde_json::from_slice::<Value>(&requests[i].body).unwrap()["messages"].to_string()
-    };
-    assert!(body(1).contains("本页问题"));
-    assert!(!body(2).contains("本页问题"));
 }
 
 #[tokio::test]
@@ -504,12 +487,15 @@ async fn authorized_service_receives_only_ten_recent_turns_but_ui_keeps_every_tu
 
 #[tokio::test]
 async fn temporary_page_sends_only_ten_recent_turns() {
-    let (ai, client) = numbered_mock(12);
+    let (ai, client) = numbered_mock(13);
     let page = page(&ai);
     for n in 1..=12 {
         ask(&page, &format!("问题-{n:02}")).await.unwrap();
     }
     assert_recent(&client.requests()[11].body, 12);
+    ask(&super::dialogue::page(&ai), "新问题").await.unwrap();
+    let request: Value = serde_json::from_slice(&client.requests()[12].body).unwrap();
+    assert!(!request["messages"].to_string().contains("问题-12"));
 }
 
 #[test]
@@ -541,4 +527,36 @@ fn search_returns_only_current_account_matching_conversation_ids() {
     assert_eq!(second.search_messages("进度").unwrap(), empty);
     history.delete(&id).unwrap();
     assert_eq!(history.search_messages("进度").unwrap(), empty);
+}
+
+#[test]
+fn reopening_reads_only_committed_turns() {
+    let root = test_temp_dir("ubaa_rig_window").unwrap();
+    let db = History::open(&root, ALIAS).unwrap();
+    let id = db.create("A", "学习").unwrap();
+    let sql = Connection::open(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
+    for n in 0..25 {
+        db.append(&id, "A", n, &format!("问题{n}"), &format!("回答{n}"), 1)
+            .unwrap();
+    }
+    sql.execute_batch("CREATE TRIGGER fail_turn BEFORE INSERT ON turns BEGIN SELECT RAISE(ABORT,'不能保存本轮'); END;").unwrap();
+    assert!(
+        db.append(&id, "A", 25, "未提交问题", "未提交回答", 1)
+            .is_err()
+    );
+    assert_eq!(db.preview(&id).unwrap().0, 25);
+    sql.execute_batch("DROP TRIGGER fail_turn;").unwrap();
+    drop(db);
+    let db = History::open(&root, ALIAS).unwrap();
+    let window = db.snapshot(&id, "A").unwrap();
+    let revision = window.revision;
+    assert_eq!(revision, 25);
+    assert_eq!(window.pairs.len(), 10);
+    assert_eq!(window.pairs[0].0, "问题15");
+    assert_eq!(db.snapshot(&id, "B").unwrap().revision, revision);
+    db.append(&id, "A", revision, "新问题", "新回答", 1)
+        .unwrap();
+    assert_eq!(db.messages(&id).unwrap().len(), 52);
+    db.delete(&id).unwrap();
+    assert!(db.snapshot(&id, "A").is_err());
 }

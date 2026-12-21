@@ -141,7 +141,6 @@ impl BridgeAgentSession {
             campus,
             academic,
             backend: None,
-            writes: None,
             memories: None,
             account_id: config.account_id,
             auth_generation: config.auth_generation,
@@ -252,7 +251,6 @@ impl BridgeAgentSession {
             session_id: self.session_id.clone(),
             guard: Some(scope.guard.clone()),
             backend: None,
-            writes: None,
             memories: None,
         };
         let handles = Handles {

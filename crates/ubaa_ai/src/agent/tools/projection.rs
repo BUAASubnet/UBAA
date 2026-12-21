@@ -1,18 +1,10 @@
 use super::{invalid, page};
 use crate::agent::{
     protocol::{ToolError, ToolProjection},
-    runtime::{Invocation, OpaqueLocal, RefKind, RefRecord},
+    runtime::{Invocation, LocalObject, OpaqueLocal, RefKind, RefRecord},
 };
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-pub(super) fn local(record: &RefRecord) -> Result<&Value, ToolError> {
-    if let OpaqueLocal::Object(value) = &record.local_payload
-        && matches!(value["domain"].as_str(), Some("files" | "academic"))
-    {
-        return Ok(value);
-    }
-    Err(ToolError::stale())
-}
 pub(super) type Fields = (&'static str, &'static str, &'static [&'static str]);
 
 pub(super) fn fields_for(item: &Value, fields: &[&str]) -> Value {
@@ -29,16 +21,17 @@ pub(super) fn fields_for(item: &Value, fields: &[&str]) -> Value {
 
 pub(super) fn project(
     call: &Invocation<'_>,
-    data: &Value,
-    entries: &[Value],
+    partial: bool,
+    stale: bool,
+    entries: impl IntoIterator<Item = super::Listed>,
     fields: &[&str],
 ) -> Result<ToolProjection, ToolError> {
     let args = &call.arguments;
     let scope = args["scope"].as_str().ok_or_else(invalid)?;
     let filter = args["query"].as_str().unwrap_or_default().to_lowercase();
     let mut rows = vec![];
-    for item in entries {
-        let mut model = fields_for(item, fields);
+    for (item, record) in entries {
+        let mut model = fields_for(&item, fields);
         if !filter.is_empty()
             && !matches!(scope, "grades" | "campus_guide")
             && !model.as_object().is_some_and(|values| {
@@ -54,7 +47,6 @@ pub(super) fn project(
         {
             continue;
         }
-        let record = reference(scope, item, &args["view"]);
         if let Some(reference) = &record {
             model["ref"] = json!(reference.ref_id);
         }
@@ -66,63 +58,26 @@ pub(super) fn project(
             .and_then(|n| u32::try_from(n).ok())
             .and_then(NonZeroU32::new)
     };
-    let missing = if data["partial"] == true {
-        vec![scope.into()]
-    } else {
-        vec![]
-    };
+    let missing = if partial { vec![scope.into()] } else { vec![] };
     let mut result = page(rows, number("page"), number("limit"), missing)?;
     if let Some(info) = &mut result.model_view.coverage {
-        info.stale = data["stale"] == true;
+        info.stale = stale;
     }
     Ok(result)
 }
-fn reference(scope: &str, item: &Value, view: &Value) -> Option<RefRecord> {
-    let (domain, tag, key, target) = match scope {
-        "courses" => (
-            "info",
-            scope,
-            json!([scope, item["term"], item["name"], item["teacher"]]).to_string(),
-            item,
-        ),
-        "grades" => (
-            "info",
-            scope,
-            json!([scope, item["term"], item["course"]]).to_string(),
-            item,
-        ),
-        "campus_guide" => (
-            "info",
-            scope,
-            json!([scope, item["topic"]]).to_string(),
-            item,
-        ),
-        "evaluations" | "boya_available" | "boya_enrolled" => {
-            let target = &item["target"];
-            (
-                "academic",
-                if scope == "evaluations" {
-                    scope
-                } else {
-                    "boya"
-                },
-                target["key"].as_str()?.to_owned(),
-                target,
-            )
-        }
-        "bhpan" | "cloud_print" | "spoc_files" => {
-            let key = json!([item["view"], item["parent"], item["id"]]).to_string();
-            ("files", "file", key, item)
-        }
-        _ => return None,
+pub(super) fn info(scope: &str, item: Value) -> super::Listed {
+    let key = match scope {
+        "courses" => json!([scope, item["term"], item["name"], item["teacher"]]),
+        "grades" => json!([scope, item["term"], item["course"]]),
+        "campus_guide" => json!([scope, item["topic"]]),
+        _ => return (item, None),
     };
-    let payload = json!({
-        "domain":domain, "scope":scope, "target":target,
-        "folder":item["folder"], "view":item.get("view").unwrap_or(view)
-    });
-    Some(RefRecord::new(
-        RefKind::Object(tag.into()),
-        key,
-        OpaqueLocal::Object(payload),
-    ))
+    (
+        item,
+        Some(RefRecord::new(
+            RefKind::Object(scope.into()),
+            key.to_string(),
+            OpaqueLocal::Object(LocalObject::Info),
+        )),
+    )
 }

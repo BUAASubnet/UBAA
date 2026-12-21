@@ -10,7 +10,6 @@ use std::{
     io::{self, IsTerminal, Write},
 };
 use ubaa_runtime::{McpScope, Session};
-use ubaa_tools::classrooms::Campus;
 
 pub const HELP: &str = "桌面 MCP：ubaa-cli mcp serve（标准流）\n授权与撤销：ubaa-cli mcp --help";
 const USAGE: &str = "ubaa-cli mcp serve
@@ -21,8 +20,8 @@ ubaa-cli mcp status
 ubaa-cli mcp revoke
 空间及全部只读授权必须指定校区。全部只读不含个人标题。本机终端确认后替换原范围。";
 
-fn campus(name: &str) -> Option<Campus> {
-    serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()
+fn campus(name: &str) -> bool {
+    matches!(name, "学院路" | "沙河" | "杭州")
 }
 
 fn scope(args: &[&str]) -> Option<McpScope> {
@@ -190,7 +189,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 "campus_agenda",
-                "find_study_classrooms",
                 "campus_spaces",
                 "campus_academic",
                 "campus_loans",

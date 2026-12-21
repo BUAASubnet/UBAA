@@ -1,6 +1,7 @@
-use super::{coverage, facts, invalid, parse, plan};
+use super::{coverage, invalid, parse, plan};
+use crate::agent::runtime::LocalObject;
 use crate::agent::{
-    protocol::{BeijingDateTime, IsoDate, ToolError, ToolOutput, ToolProjection},
+    protocol::{IsoDate, ToolError, ToolOutput, ToolProjection},
     runtime::{
         CallPlan, Invocation, OpaqueLocal, RefKind, RefRecord, ToolFuture, ToolHandler, TurnContext,
     },
@@ -8,10 +9,8 @@ use crate::agent::{
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use ubaa_tools::backend::ReadQuery;
+use ubaa_tools::backend::{Timeline, TimelineQuery, TimelineRow};
 
-use super::detail::external;
-use chrono::NaiveDateTime;
 pub(super) struct Schedule;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,103 +66,45 @@ impl Schedule {
         Ok(query)
     }
 }
-#[derive(Deserialize, Default)]
-pub(super) struct List {
-    pub items: Vec<Row>,
-    pub missing_sources: Vec<String>,
-    pub stale: bool,
-}
-#[derive(Deserialize)]
-pub(super) struct Row {
-    pub source: String,
-    id: Option<String>,
-    school_source: Option<String>,
-    school_id: Option<String>,
-    occurrence_start: Option<BeijingDateTime>,
-    rrule: Option<String>,
-    all_day: Option<bool>,
-    course_id: Option<String>,
-    assignment_id: Option<String>,
-    pub title: String,
-    course: Option<String>,
-    location: Option<String>,
-    start: Option<BeijingDateTime>,
-    end: Option<BeijingDateTime>,
-    due: Option<BeijingDateTime>,
-    status: String,
-}
-impl Row {
-    pub fn span(&self) -> Option<(NaiveDateTime, NaiveDateTime)> {
-        if self.status == "completed" {
-            return None;
-        }
-        let start = self.start.as_ref()?.as_str().parse().ok()?;
-        let end = self.end.as_ref()?.as_str().parse().ok()?;
-        (start < end).then_some((start, end))
-    }
-    fn time(&self) -> Option<&str> {
-        self.due
+fn record(row: &TimelineRow) -> Result<RefRecord, ToolError> {
+    let (tag, key, local) = if matches!(row.source.as_str(), "spoc" | "judge") {
+        let course = row.course_id.as_ref().ok_or_else(ToolError::unavailable)?;
+        let id = row
+            .assignment_id
             .as_ref()
-            .or(self.start.as_ref())
-            .map(BeijingDateTime::as_str)
-    }
-    fn record(&self) -> Result<RefRecord, ToolError> {
-        let (tag, key, mut local) = if matches!(self.source.as_str(), "spoc" | "judge") {
-            let course = self.course_id.as_ref().ok_or_else(ToolError::unavailable)?;
-            let id = self
-                .assignment_id
-                .as_ref()
-                .ok_or_else(ToolError::unavailable)?;
-            (
-                "assignment",
-                json!([self.source, course, id]),
-                json!({"source":self.source,"course_id":course,"assignment_id":id,"due":self.due}),
-            )
-        } else {
-            let id = self.id.as_ref().ok_or_else(ToolError::unavailable)?;
-            let mut local = json!({"source":self.source,"id":id,"start":self.start,"end":self.end,"due":self.due});
-            if self.source == "agenda" {
-                local["agenda_id"] = json!(id);
-                if self.rrule.is_some() {
-                    local["series_id"] = json!(id);
-                    local["occurrence_start"] = json!(
-                        self.occurrence_start
-                            .as_ref()
-                            .ok_or_else(ToolError::unavailable)?
-                    );
-                }
-            }
-            (
-                self.source.as_str(),
-                json!([
-                    self.source,
-                    id,
-                    self.occurrence_start
-                        .as_ref()
-                        .map(BeijingDateTime::as_str)
-                        .or(self.time())
-                ]),
-                local,
-            )
-        };
-        if let Some(source) = &self.school_source {
-            local["school_source"] = json!(source);
-            local["school_id"] = json!(self.school_id.as_ref().or(self.id.as_ref()));
-            local["title"] = json!(self.title);
+            .ok_or_else(ToolError::unavailable)?;
+        (
+            "assignment",
+            json!([row.source, course, id]),
+            LocalObject::Assignment(Box::new(row.clone())),
+        )
+    } else {
+        let id = row.id.as_ref().ok_or_else(ToolError::unavailable)?;
+        if row.source == "agenda" && row.rrule.is_some() && row.occurrence_start.is_none() {
+            return Err(ToolError::unavailable());
         }
-        Ok(RefRecord::new(
-            RefKind::Object(tag.into()),
-            key.to_string(),
-            OpaqueLocal::Object(local),
-        ))
-    }
+        (
+            row.source.as_str(),
+            json!([
+                row.source,
+                id,
+                row.occurrence_start.as_deref().or(row.time())
+            ]),
+            LocalObject::Agenda(Box::new(row.clone())),
+        )
+    };
+    Ok(RefRecord::new(
+        RefKind::Object(tag.into()),
+        key.to_string(),
+        OpaqueLocal::Object(local),
+    ))
 }
 pub(super) async fn timeline(
     ctx: &TurnContext,
     sources: &[String],
     start: &str,
     end: &str,
-) -> Result<List, ToolError> {
+) -> Result<Timeline, ToolError> {
     timeline_rows(ctx, sources, start, end, false).await
 }
 async fn timeline_rows(
@@ -172,23 +113,21 @@ async fn timeline_rows(
     start: &str,
     end: &str,
     hidden: bool,
-) -> Result<List, ToolError> {
-    let mut list: List = facts(
-        ctx,
-        ReadQuery::Timeline(ubaa_tools::backend::TimelineQuery {
+) -> Result<Timeline, ToolError> {
+    let mut list = ctx
+        .read_timeline(TimelineQuery {
             start_date: start.parse().map_err(|_| invalid())?,
             end_date: end.parse().map_err(|_| invalid())?,
             sources: sources.to_vec(),
             hidden_only: Some(hidden),
-        }),
-    )
-    .await?;
+        })
+        .await?;
     let midnight = format!("{start}T00:00:00");
     list.items.retain(|row| {
         sources.contains(&row.source)
-            && row.time().is_some_and(|at| {
-                &at[..10] <= end
-                    && (&at[..10] >= start
+            && row.time().and_then(|at| at.get(..10)).is_some_and(|date| {
+                date <= end
+                    && (date >= start
                         || row
                             .end
                             .as_ref()
@@ -227,7 +166,7 @@ impl ToolHandler for Schedule {
             let start = query.start_date.as_str();
             let end = query.end_date.as_str();
             let mut list = if sources.is_empty() {
-                List::default()
+                Timeline::default()
             } else {
                 match timeline_rows(
                     call.context,
@@ -242,26 +181,16 @@ impl ToolHandler for Schedule {
                     Err(error) if error.code != crate::agent::protocol::ErrorCode::Unavailable => {
                         return Err(error);
                     }
-                    Err(_) if assignments => List {
+                    Err(_) if assignments => Timeline {
                         missing_sources: sources.clone(),
-                        ..List::default()
+                        ..Timeline::default()
                     },
                     Err(error) => return Err(error),
                 }
             };
             if assignments && query.status.as_deref() != Some("hidden") {
-                match facts::<List>(call.context, ReadQuery::Assignments).await {
-                    Ok(data) => {
-                        list.items.extend(data.items.into_iter().filter(|item| {
-                            matches!(item.source.as_str(), "spoc" | "judge")
-                                && item
-                                    .due
-                                    .as_ref()
-                                    .is_some_and(|due| (start..=end).contains(&&due.as_str()[..10]))
-                        }));
-                        list.stale |= data.stale;
-                        list.missing_sources.extend(data.missing_sources);
-                    }
+                match call.context.read_assignments().await {
+                    Ok(data) => list.merge_assignments(data, start, end),
                     Err(error) if error.code != crate::agent::protocol::ErrorCode::Unavailable => {
                         return Err(error);
                     }
@@ -283,8 +212,8 @@ impl ToolHandler for Schedule {
                 {
                     continue;
                 }
-                let record = row.record()?;
-                items.push(json!({"ref":record.ref_id,"all_day":row.all_day,"rrule":row.rrule,"source":row.source,"title":external(&row.title),"course":row.course.as_deref().map(external),"location":row.location.as_deref().map(external),"start":row.start,"end":row.end,"due":row.due,"status":row.status}));
+                let record = record(&row)?;
+                items.push(json!({"ref":record.ref_id,"all_day":row.all_day,"rrule":row.rrule,"source":row.source,"title":row.title,"course":row.course,"location":row.location,"start":row.start,"end":row.end,"due":row.due,"status":row.status}));
                 records.push(record);
             }
             let mut output = ToolOutput::ok(json!({"items":items}));

@@ -1,4 +1,4 @@
-use super::{slice5::invoke, *};
+use super::*;
 use crate::{
     History, PersonalMemories,
     agent::tools::{Campus, register_tools},
@@ -19,10 +19,7 @@ async fn maintenance_is_silent_idempotent_and_versioned() {
     let root = test_temp_dir("agent_manage").unwrap();
     let store = PersonalMemories::open(&History::open(&root, ALIAS).unwrap()).unwrap();
     let (session, _) = session([]);
-    session.set_reads(
-        Arc::new(FakeCampusReadBackend(|_| panic!())),
-        Some(store.clone()),
-    );
+    session.set_backend(fake_reads(|_| panic!()), Some(store.clone()));
     let events = Arc::new(Mutex::new(Vec::new()));
     let log = events.clone();
     let turn = session
@@ -105,10 +102,7 @@ async fn memory_preamble_is_bounded_and_refreshes_only_between_turns() {
         response(&[]),
         response(&[]),
     ]);
-    session.set_reads(
-        Arc::new(FakeCampusReadBackend(|_| panic!())),
-        Some(store.clone()),
-    );
+    session.set_backend(fake_reads(|_| panic!()), Some(store.clone()));
     let tools = tools();
     for prompt in ["记下来", "继续", "清空后继续"] {
         if prompt == "清空后继续" {
@@ -159,7 +153,7 @@ async fn recall_ranks_full_terms_and_chinese_pairs_before_paging() {
         store.add_memory(&format!("其他偏好{index}")).unwrap();
     }
     let (session, _) = session([]);
-    session.set_reads(Arc::new(FakeCampusReadBackend(|_| panic!())), Some(store));
+    session.set_backend(fake_reads(|_| panic!()), Some(store));
     let turn = automatic(&session, |_| panic!());
     let tools = tools();
     let recall = |args| invoke(&tools, &turn, "recall_memory", args);

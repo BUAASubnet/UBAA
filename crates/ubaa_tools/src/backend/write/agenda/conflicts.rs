@@ -41,7 +41,7 @@ impl AgendaChange {
                 own.iter()
                     .any(|row| {
                         row.end.as_ref().is_some_and(|to| {
-                            crate::campus::overlaps((&row.start, to), (&peer.start, &end))
+                            crate::snapshot::overlaps((&row.start, to), (&peer.start, &end))
                         })
                     })
                     .then(|| {

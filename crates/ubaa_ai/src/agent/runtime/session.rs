@@ -49,7 +49,6 @@ impl State {
             || next.session_id != self.binding.session_id
             || next.auth_generation <= self.binding.auth_generation
             || (self.binding.guard.is_some() && next.guard.is_none())
-            || (self.binding.writes.is_some() && next.writes.is_none())
             || (self.binding.backend.is_some() && next.backend.is_none())
             || (self.binding.memories.is_some() && next.memories.is_none())
             || !next.valid()
@@ -73,13 +72,13 @@ pub struct AgentSession {
 
 impl AgentSession {
     #[cfg(test)]
-    pub(crate) fn set_reads(
+    pub(crate) fn set_backend(
         &self,
-        backend: Arc<dyn ubaa_tools::backend::CampusReadBackend>,
+        backend: ubaa_tools::backend::CampusBackend,
         memories: Option<crate::PersonalMemories>,
     ) {
         let mut state = self.lock();
-        state.binding.backend = Some(backend);
+        state.binding.backend = Some(Arc::new(backend));
         state.binding.memories = memories;
     }
     #[must_use]
@@ -173,11 +172,6 @@ impl AgentSession {
 
     pub async fn drain_writes(&self) -> Option<super::DataScope> {
         self.writes.lock().await.take()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_writes(&self, backend: Arc<dyn ubaa_tools::backend::CampusWriteBackend>) {
-        self.lock().binding.writes = Some(backend);
     }
 
     pub fn supersede(&self) {

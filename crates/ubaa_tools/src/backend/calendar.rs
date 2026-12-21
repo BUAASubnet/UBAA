@@ -6,7 +6,6 @@ use ubaa_core::facade::{
     CacheQuery, ReadonlyFeature as Feature,
 };
 
-#[derive(Deserialize, Serialize)]
 pub struct TimelineQuery {
     pub start_date: NaiveDate,
     pub end_date: NaiveDate,
@@ -19,7 +18,7 @@ pub struct Timeline {
     pub missing_sources: Vec<String>,
     pub stale: bool,
 }
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TimelineRow {
     pub source: String,
     pub id: Option<String>,
@@ -53,16 +52,91 @@ const SOURCES: [(&str, Feature); 4] = [
     ("exams", Feature::Exam),
     ("bookings", Feature::Cgyy),
 ];
+impl TimelineQuery {
+    fn agenda_query(
+        &self,
+        route: ubaa_core::facade::ConnectionMode,
+        term: String,
+    ) -> ReadResult<AgendaQuery> {
+        let now = Utc::now()
+            .with_nanosecond(0)
+            .ok_or(ReadError::Unavailable)?;
+        let mut query = AgendaQuery::new(
+            route,
+            term,
+            self.start_date,
+            self.end_date.succ_opt().ok_or(ReadError::Unavailable)?,
+            AgendaTime::new(now.fixed_offset()),
+        );
+        query.include_hidden = self.hidden_only.unwrap_or(false);
+        Ok(query)
+    }
+    #[doc = "# Errors\n日期无效或本机日程不可用时返回读取错误。"]
+    pub fn local(&self, agenda: &ubaa_core::facade::AgendaStore) -> ReadResult<Timeline> {
+        let query = self.agenda_query(ubaa_core::facade::ConnectionMode::Direct, String::new())?;
+        let data = agenda
+            .query_local_agenda(&query)
+            .map_err(|_| ReadError::Unavailable)?;
+        Ok(project(
+            data,
+            Timeline::default(),
+            query.include_hidden,
+            |source| source == "agenda",
+        ))
+    }
+}
+impl TimelineRow {
+    #[must_use]
+    pub fn time(&self) -> Option<&str> {
+        self.due.as_deref().or(self.start.as_deref())
+    }
+    #[must_use]
+    pub fn span(&self) -> Option<(chrono::NaiveDateTime, chrono::NaiveDateTime)> {
+        if self.status == "completed" {
+            return None;
+        }
+        let start = self.start.as_ref()?.parse().ok()?;
+        let end = self.end.as_ref()?.parse().ok()?;
+        (start < end).then_some((start, end))
+    }
+}
+impl Timeline {
+    pub fn merge_assignments(&mut self, data: Self, start: &str, end: &str) {
+        self.items.extend(data.items.into_iter().filter(|item| {
+            matches!(item.source.as_str(), "spoc" | "judge")
+                && item
+                    .due
+                    .as_deref()
+                    .and_then(|due| due.get(..10))
+                    .is_some_and(|day| (start..=end).contains(&day))
+        }));
+        self.stale |= data.stale;
+        self.missing_sources.extend(data.missing_sources);
+    }
+}
 impl CampusClient {
     pub(super) async fn term(&self) -> ReadResult<String> {
-        let (CachePayload::Terms(terms), _) = self
+        let result = self
             .cached(CacheQuery::ScheduleTerms, 1800, async {
                 Ok(CachePayload::Terms(
                     self.client.schedule_terms().await?.data,
                 ))
             })
-            .await?
-        else {
+            .await;
+        let payload = match result {
+            Ok((payload, _)) => payload,
+            Err(ReadError::Unavailable) if !self.online => {
+                self.cache
+                    .as_ref()
+                    .ok_or(ReadError::Unavailable)?
+                    .read_imported_schedule(self.route, CacheQuery::ScheduleTerms)
+                    .map_err(|_| ReadError::Unavailable)?
+                    .ok_or(ReadError::Unavailable)?
+                    .payload
+            }
+            Err(error) => return Err(error),
+        };
+        let CachePayload::Terms(terms) = payload else {
             return Err(ReadError::Unavailable);
         };
         terms
@@ -218,17 +292,8 @@ impl CampusClient {
         } else {
             String::new()
         };
-        let now = Utc::now()
-            .with_nanosecond(0)
-            .ok_or(ReadError::Unavailable)?;
-        let mut query = AgendaQuery::new(
-            self.route,
-            term,
-            input.start_date,
-            input.end_date.succ_opt().ok_or(ReadError::Unavailable)?,
-            AgendaTime::new(now.fixed_offset()),
-        );
-        query.include_hidden = input.hidden_only.unwrap_or(false);
+        let mut query = input.agenda_query(self.route, term)?;
+        let now = query.now.datetime;
         let load = |query: &AgendaQuery| {
             self.cache
                 .as_ref()

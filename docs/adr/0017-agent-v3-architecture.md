@@ -8,7 +8,7 @@
 
 ## 决定
 
-1. [共享后端](../../crates/ubaa_tools/src/backend/)按强类型请求调用 Core facade。App 通过 `CoreCampusBackend` 借用原账号客户端，读写分别使用 `CampusReadBackend` 和 `CampusWriteBackend`。桌面 MCP 只分派允许的 `ReadQuery` 和本机 `AgendaChange`。`ubaa-tools` 和 `ubaa-cli` 都不依赖 `ubaa-ai` 或 Rig。
+1. [共享后端](../../crates/ubaa_tools/src/backend/)按强类型请求调用 Core facade。App 通过 `CampusBackend` 借用当前账号的客户端执行读写。桌面 MCP 只分派允许的 `ReadQuery` 和本机 `AgendaChange`。`ubaa-tools` 和 `ubaa-cli` 都不依赖 `ubaa-ai` 或 Rig。
 2. [Agent v3](../architecture/assistant.md) 在 Rust 管理模型请求、预算、引用、写入和回执。`RefStore` 保存本机对象，`WriteLog` 区分拒绝、成功、失败和结果未知。宿主只采集交互输入并执行界面动作。表单提交即确认，未知结果只读核对。事件、图片和历史卡片经 [Bridge v158](../contracts/flutter-bridge.md#校园助手) 传递。
 3. 桌面采用[方案 A](../design/app-command-mode.md#桌面-mcp-方案-a)：本机终端按域批准，`mcp-grant.v3` 绑定数据标识、登录代次和本次授权标识。不继承未发布的旧授权。个人标题另选，空间限定校区。仅 `agenda_write` 允许直接写本机日程，已开启云同步时变更可能随后同步至北航云盘。不给 MCP 校内写入、个人记忆或模型访问权限。
 

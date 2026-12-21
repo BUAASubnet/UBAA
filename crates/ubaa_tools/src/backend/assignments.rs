@@ -2,7 +2,8 @@ use super::{CampusClient, Detail, ReadError, ReadResult, Timeline, TimelineRow};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use std::fmt::Write;
 use ubaa_core::facade::{
-    CacheCompleteness, CachePayload, CacheQuery, JudgeSubmissionStatus, SpocSubmissionStatus,
+    AgendaStore, CacheCompleteness, CachePayload, CacheQuery, JudgeSubmissionStatus,
+    SchoolAgendaKey, SpocSubmissionStatus,
 };
 pub(super) fn date(raw: &str) -> Option<String> {
     let value = DateTime::parse_from_rfc3339(raw)
@@ -67,7 +68,7 @@ impl CampusClient {
             } else if !fresh {
                 output.stale |= payload.is_some();
             }
-            append(&mut output, source, complete, payload);
+            append(&mut output, self.agenda.as_ref(), source, complete, payload);
         }
         Ok(output)
     }
@@ -149,7 +150,13 @@ fn deadlines_are_beijing_local() {
     assert!(date("").is_none());
 }
 
-fn append(output: &mut Timeline, source: &str, mut complete: bool, payload: Option<CachePayload>) {
+fn append(
+    output: &mut Timeline,
+    agenda: Option<&AgendaStore>,
+    source: &str,
+    mut complete: bool,
+    payload: Option<CachePayload>,
+) {
     let spoc = source == "spoc";
     let mut add = |course_id: String,
                    assignment_id: String,
@@ -169,6 +176,26 @@ fn append(output: &mut Timeline, source: &str, mut complete: bool, payload: Opti
             Some(assignment_id.clone())
         } else {
             serde_json::to_string(&(&course_id, &assignment_id)).ok()
+        };
+        let overlay = agenda
+            .and_then(|store| {
+                let upstream_id = school_id.as_ref()?;
+                store
+                    .overlay(&SchoolAgendaKey {
+                        source: source.to_owned(),
+                        upstream_id: upstream_id.clone(),
+                    })
+                    .ok()
+                    .flatten()
+            })
+            .filter(|row| row.deleted_at.is_none());
+        if overlay.as_ref().is_some_and(|row| row.hidden) {
+            return;
+        }
+        let status = match overlay.as_ref().filter(|row| row.completion_override) {
+            Some(row) if row.completed_at.is_some() => "completed",
+            Some(_) => "pending",
+            None => status,
         };
         output.items.push(TimelineRow {
             source: source.into(),

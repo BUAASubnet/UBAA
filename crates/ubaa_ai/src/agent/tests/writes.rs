@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn follow_fixture() -> (
     ubaa_test_support::TestTempDir,
-    ubaa_tools::backend::CoreCampusBackend,
+    ubaa_tools::backend::CampusBackend,
     ubaa_test_support::MockTransport,
 ) {
     use ubaa_core::facade::{ConnectionMode, NetworkState, UbaaClient};
@@ -11,30 +11,12 @@ fn follow_fixture() -> (
         DualSessionSnapshot, ExpectedRequest, FileSessionStore, GatewayProbe, HttpMethod,
         HttpResponse, MockTransport, RouteSessionSnapshot, test_temp_dir,
     };
-    use ubaa_tools::backend::{
-        CampusClient, CampusClientSource, CoreCampusBackend, ReadError, ReadResult,
-    };
+    use ubaa_tools::backend::{CampusBackend, CampusClient, ReadError};
 
     struct NoProbe;
     impl GatewayProbe for NoProbe {
         fn probe(&self, _: std::time::Duration) -> NetworkState {
             panic!("固定路线不探测")
-        }
-    }
-    struct Source(Arc<UbaaClient>);
-    impl CampusClientSource for Source {
-        fn borrow(&self, account: &str, generation: u64) -> ReadResult<CampusClient> {
-            if (account, generation) != ("甲", 1) {
-                return Err(ReadError::Stale);
-            }
-            Ok(CampusClient {
-                client: self.0.clone(),
-                cache: None,
-                agenda: None,
-                campus: "北京".into(),
-                route: ConnectionMode::Direct,
-                online: true,
-            })
         }
     }
     let root = test_temp_dir("confirmed_follow").unwrap();
@@ -92,14 +74,27 @@ fn follow_fixture() -> (
         NoProbe,
     )
     .unwrap();
-    let backend = CoreCampusBackend(Arc::new(Source(Arc::new(client))));
+    let client = Arc::new(client);
+    let backend = CampusBackend::live(move |account, generation| {
+        if (account, generation) != ("甲", 1) {
+            return Err(ReadError::Stale);
+        }
+        Ok(CampusClient {
+            client: client.clone(),
+            cache: None,
+            agenda: None,
+            campus: "北京".into(),
+            route: ConnectionMode::Direct,
+            online: true,
+        })
+    });
     (root, backend, transport)
 }
 
 #[tokio::test]
 async fn confirmed_follow_submits_once_without_an_extra_detail_preflight() {
     use ubaa_core::facade::IhomeReaction;
-    use ubaa_tools::backend::{AppealChange, CampusOutcome, CampusWrite, CampusWriteBackend};
+    use ubaa_tools::backend::{AppealChange, CampusOutcome, CampusWrite};
     let (_root, backend, transport) = follow_fixture();
     let change = CampusWrite::Appeal(AppealChange {
         id: 42,

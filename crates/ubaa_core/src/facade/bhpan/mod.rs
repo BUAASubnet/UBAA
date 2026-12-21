@@ -8,9 +8,9 @@ mod versions;
 pub use crate::domain::bhpan::transfer::BhpanTransfer;
 pub use crate::features::bhpan::upload::BhpanUploadSource;
 pub(in crate::facade) mod state;
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(test)]
 mod tests;
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(test)]
 mod transfer_tests;
 mod write;
 use crate::auth::tree::SubsystemKind;

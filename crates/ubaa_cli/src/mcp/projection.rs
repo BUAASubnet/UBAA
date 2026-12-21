@@ -2,7 +2,7 @@ use super::queries::{invalid, unavailable};
 use rmcp::ErrorData;
 use serde_json::{Value, json};
 use ubaa_runtime::McpScope;
-use ubaa_tools::backend::{CampusFacts, RecordingFacts};
+use ubaa_tools::backend::{CampusFacts, RecordingFacts, Timeline};
 
 pub(super) fn output(
     facts: CampusFacts,
@@ -60,9 +60,8 @@ pub(super) fn output(
             }
             serde_json::to_value(page).map_err(|_| unavailable())
         }
-        CampusFacts::Files(_) | CampusFacts::Detail(_) => {
-            serde_json::to_value(facts).map_err(|_| unavailable())
-        }
+        CampusFacts::Files(page) => serde_json::to_value(page).map_err(|_| unavailable()),
+        CampusFacts::Detail(detail) => serde_json::to_value(detail).map_err(|_| unavailable()),
         CampusFacts::Timeline(_) | CampusFacts::Appeals(_) => Err(unavailable()),
     }
 }
@@ -136,10 +135,80 @@ fn private(text: &str, owner: &str) -> bool {
         || ubaa_core::facade::contains_credentials_or_local_path(text)
 }
 
+pub(super) fn agenda(
+    timeline: Timeline,
+    request: &super::queries::AgendaRequest,
+    scope: &McpScope,
+) -> Value {
+    let mut items = Vec::with_capacity(timeline.items.len());
+    for row in timeline.items {
+        let personal = row.source == "agenda";
+        let mut item = json!({"source":row.source, "status":row.status});
+        for (key, value) in [("start", row.start), ("end", row.end), ("due", row.due)] {
+            if let Some(value) = value {
+                item[key] = Value::String(value);
+            }
+        }
+        let show_title = if personal {
+            request.include_personal_titles
+        } else {
+            request.include_titles
+        };
+        if show_title {
+            item["title"] = Value::String(row.title);
+        }
+        if request.include_locations
+            && matches!(row.source.as_str(), "courses" | "exams")
+            && let Some(location) = row.location
+        {
+            item["location"] = Value::String(location);
+        }
+        if scope.agenda_write {
+            if personal {
+                item["target"] = json!({"id":row.id, "occurrence_start":row.occurrence_start, "rrule":row.rrule});
+            } else if let (Some(source), Some(id)) = (row.school_source, row.school_id.or(row.id)) {
+                item["target"] = json!({"id":id, "school_source":source});
+            }
+        }
+        items.push(item);
+    }
+    json!({"items":items,"missing_sources":timeline.missing_sources,"stale":timeline.stale})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use ubaa_core::facade::{Transcript, TranscriptSegment};
+    #[test]
+    fn 日程写权限只公开本地覆盖所需的学校键() {
+        let request = serde_json::from_value(json!({
+            "sources":["assignments"], "start_date":"2026-12-12", "end_date":"2026-12-12"
+        }))
+        .unwrap();
+        let timeline = || Timeline {
+            items: vec![ubaa_tools::backend::TimelineRow {
+                source: "judge".into(),
+                school_source: Some("judge".into()),
+                school_id: Some("本地覆盖键".into()),
+                course_id: Some("内部课程".into()),
+                assignment_id: Some("内部作业".into()),
+                title: "未请求的标题".into(),
+                status: "pending".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut scope = McpScope {
+            agenda_read: true,
+            ..Default::default()
+        };
+        let mut expected = json!({"source":"judge", "status":"pending"});
+        assert_eq!(agenda(timeline(), &request, &scope)["items"][0], expected);
+        scope.agenda_write = true;
+        expected["target"] = json!({"school_source":"judge", "id":"本地覆盖键"});
+        assert_eq!(agenda(timeline(), &request, &scope)["items"][0], expected);
+    }
+
     #[test]
     fn 助手专用数据不进入只读合同() {
         use ubaa_tools::backend::{AppealFacts, CampusInfoPage, CampusInfoRequest};

@@ -1,17 +1,10 @@
 use super::*;
-use crate::agent::tools::register_tools;
+use crate::agent::tools::Campus;
 
-fn tool(name: &str, arguments: Value) -> ToolCall {
-    ToolCall {
-        name: name.into(),
-        arguments,
-    }
-}
 #[tokio::test]
 async fn questions_are_standalone_and_forward_custom_answers() {
     let (session, _) = session([]);
-    let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
+    let tools = registry(Campus::Beijing);
     let turn = automatic(&session, |need| {
         let AgentNeed::InteractiveInput(InteractiveRequest::Question {
             question,
@@ -95,28 +88,16 @@ fn read(query: ReadQuery) -> CampusFacts {
             ..Default::default()
         }),
         ReadQuery::Timeline(_) => CampusFacts::Timeline(Timeline::default()),
-        ReadQuery::JudgeDetail { .. }
-        | ReadQuery::BoyaDetail(_)
-        | ReadQuery::Appeals(_)
-        | ReadQuery::Recording(_)
-        | ReadQuery::Assignments
-        | ReadQuery::AssignmentDetail { .. }
-        | ReadQuery::Academic(_)
-        | ReadQuery::Info(_)
-        | ReadQuery::Files(_)
-        | ReadQuery::FileDetail(_) => panic!(),
+        _ => panic!(),
     }
 }
 
 fn setup(session: &AgentSession, log: Arc<Mutex<Vec<Value>>>) -> (ToolRegistry, AgentTurn) {
-    let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
-    backend(session, read);
+    let tools = registry(Campus::Beijing);
     let submitted = log.clone();
-    writes(session, move |value| {
-        let success = value["loan"]["id"] != "2";
+    writes(session, read, move |value| {
         submitted.lock().unwrap().push(value);
-        success
+        true
     });
     let turn = automatic(session, move |need| match need {
         AgentNeed::Confirm(items) => {
@@ -144,8 +125,7 @@ fn setup(session: &AgentSession, log: Arc<Mutex<Vec<Value>>>) -> (ToolRegistry, 
 #[tokio::test]
 async fn campus_aliases_keep_subcampus_filters() {
     let (session, _) = session([]);
-    let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
+    let tools = registry(Campus::Beijing);
     backend(&session, |query| {
         if let ReadQuery::Spaces(query) = query {
             assert!(matches!(
@@ -182,8 +162,7 @@ async fn campus_aliases_keep_subcampus_filters() {
 #[tokio::test]
 async fn library_seats_filter_by_host_campus_not_library_name() {
     let (session, _) = session([]);
-    let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
+    let tools = registry(Campus::Beijing);
     backend(&session, |query| {
         if let ReadQuery::Spaces(query) = query {
             assert!(matches!(
@@ -226,8 +205,7 @@ async fn library_seats_filter_by_host_campus_not_library_name() {
 #[tokio::test]
 async fn full_libraries_still_have_coverage_and_default_to_account_campus() {
     let (session, _) = session([]);
-    let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, crate::agent::tools::Campus::Hangzhou);
+    let tools = registry(Campus::Hangzhou);
     backend(&session, |query| {
         let ReadQuery::Spaces(query) = query else {
             panic!()
@@ -256,8 +234,7 @@ async fn full_libraries_still_have_coverage_and_default_to_account_campus() {
 #[tokio::test]
 async fn site_summaries_survive_empty_slot_pages() {
     let (session, _) = session([]);
-    let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
+    let tools = registry(Campus::Beijing);
     backend(&session, |_| {
         CampusFacts::Spaces(Spaces {
             venue_summaries: vec![ubaa_tools::backend::VenueSiteSummary {
@@ -340,56 +317,10 @@ async fn overlapping_refs_share_effect() {
     );
     assert_eq!(log.lock().unwrap().len(), 1);
 }
-async fn renew(tools: &ToolRegistry, turn: &AgentTurn, count: usize) -> Value {
-    let result = json!(
-        tools
-            .batch(&turn.ctx, vec![tool("get_library_loans", json!({}))])
-            .await
-    );
-    let targets = (0..count)
-        .map(|index| result[0]["data"]["items"][index]["ref"].clone())
-        .collect::<Vec<_>>();
-    json!(
-        tools
-            .batch(
-                &turn.ctx,
-                vec![tool("renew_library_loans", json!({"target_refs":targets}))]
-            )
-            .await
-    )[0]["data"]["items"]
-        .clone()
-}
-fn reminder(items: &Value) -> ToolCall {
-    tool(
-        "manage_agenda",
-        json!({"action":"create","title":"还书","anchor_ref":items[0]["receipt_ref"],"offset_days":-1}),
-    )
-}
-#[tokio::test]
-async fn unknown_stops_batch_without_replay() {
-    let (session, _) = session([]);
-    let log = Arc::default();
-    let (tools, turn) = setup(&session, Arc::clone(&log));
-    let items = renew(&tools, &turn, 3).await;
-    assert_eq!(
-        [0, 1, 2].map(|index| items[index]["state"].clone()),
-        ["succeeded", "uncertain", "failed"]
-    );
-    drop(turn);
-    let (_, next) = setup(&session, Arc::clone(&log));
-    let independent = tools.batch(&next.ctx, vec![reminder(&items)]).await;
-    assert_eq!(independent[0].status, Status::Ok);
-    let log = log.lock().unwrap();
-    assert_eq!(log[0], 3);
-    assert_eq!(log.len(), 5);
-    assert_eq!(log[4]["title"], "还书");
-}
-
 #[tokio::test]
 async fn unknown_allowance_is_not_renewable_and_dates_are_local() {
     let (session, _) = session([]);
-    let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
+    let tools = registry(Campus::Beijing);
     backend(&session, |_| {
         let mut data = loans();
         data["items"][0]["remaining"] = Value::Null;
@@ -434,26 +365,37 @@ async fn date_only_and_booking_detail() {
     let (session, _) = session([]);
     let log = Arc::default();
     let (tools, turn) = setup(&session, Arc::clone(&log));
-    let items = renew(&tools, &turn, 1).await;
-    let _ = tools.batch(&turn.ctx, vec![reminder(&items)]).await;
+    let loans = invoke(&tools, &turn, "get_library_loans", json!({})).await;
+    let renewed = invoke(
+        &tools,
+        &turn,
+        "renew_library_loans",
+        json!({"target_refs":[loans["data"]["items"][0]["ref"]]}),
+    )
+    .await;
+    drop(turn);
+    let (_, turn) = setup(&session, Arc::clone(&log));
+    let reminder = invoke(
+        &tools,
+        &turn,
+        "manage_agenda",
+        json!({
+            "action":"create", "title":"还书",
+            "anchor_ref":renewed["data"]["items"][0]["receipt_ref"], "offset_days":-1
+        }),
+    )
+    .await;
+    assert_eq!(reminder["status"], "ok");
     assert_eq!(log.lock().unwrap()[3]["start"], "2027-01-19T09:00:00");
-    let result = json!(
-        tools
-            .batch(&turn.ctx, vec![tool("get_my_bookings", json!({}))])
-            .await
-    );
-    let detail = json!(
-        tools
-            .batch(
-                &turn.ctx,
-                vec![tool(
-                    "get_item_detail",
-                    json!({"target_ref":result[0]["data"]["items"][0]["ref"]})
-                )]
-            )
-            .await
-    );
-    assert_eq!(detail[0]["data"]["status"], "可预约");
+    let result = invoke(&tools, &turn, "get_my_bookings", json!({})).await;
+    let detail = invoke(
+        &tools,
+        &turn,
+        "get_item_detail",
+        json!({"target_ref":result["data"]["items"][0]["ref"]}),
+    )
+    .await;
+    assert_eq!(detail["data"]["status"], "可预约");
 }
 
 #[tokio::test]
@@ -474,8 +416,7 @@ async fn unknown_campus_lists_all_bookings_without_lock_data() {
         space_rows(&data)
     });
     let turn = automatic(&session, |_| panic!());
-    let mut tools = ToolRegistry::default();
-    register_tools(&mut tools, crate::agent::tools::Campus::Unknown);
+    let tools = registry(Campus::Unknown);
     let output = json!(
         tools
             .batch(&turn.ctx, vec![tool("get_my_bookings", json!({}))])

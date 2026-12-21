@@ -2,8 +2,6 @@
 use super::{AiError, History};
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
-#[cfg(test)]
-use ubaa_core::facade::{AgendaEditScope, AgendaKind};
 use ubaa_core::facade::{AgendaSyncItem, AgendaTime};
 use uuid::Uuid;
 
@@ -106,8 +104,6 @@ pub(super) struct StoredCard {
     fetched_at_ms: i64,
     rows: Vec<HistoryRow>,
     coverage: Option<HistoryCoverage>,
-    date: Option<NaiveDate>,
-    campus: Option<String>,
     pub link: Option<Link>,
 }
 
@@ -117,14 +113,6 @@ pub(super) struct Link {
     updated_at: AgendaTime,
     device_id: Uuid,
     sequence: u64,
-    scope: Scope,
-    at: Option<AgendaTime>,
-}
-#[derive(Serialize, Deserialize)]
-enum Scope {
-    This,
-    ThisAndFuture,
-    All,
 }
 impl Link {
     pub fn matches(&self, actual: &AgendaSyncItem) -> bool {
@@ -169,8 +157,6 @@ impl HistoryCard {
             fetched_at_ms: view.fetched_at_ms,
             rows,
             coverage: view.coverage,
-            date: None,
-            campus: None,
             link: None,
         })
     }
@@ -182,81 +168,8 @@ impl HistoryCard {
             fetched_at_ms,
             rows: vec![row],
             coverage: None,
-            date: None,
-            campus: None,
             link: None,
         })
-    }
-    #[cfg(test)]
-    pub(crate) fn agenda(
-        actual: &AgendaSyncItem,
-        scope: AgendaEditScope,
-        at: Option<AgendaTime>,
-        fetched_at_ms: i64,
-    ) -> Result<Self, AiError> {
-        let item = &actual.item;
-        if item.deleted_at.is_some()
-            || (scope != AgendaEditScope::All && (at.is_none() || item.rrule.is_none()))
-        {
-            return Err(AiError::History);
-        }
-        let scope = match scope {
-            AgendaEditScope::All => Scope::All,
-            AgendaEditScope::This => Scope::This,
-            AgendaEditScope::ThisAndFuture => Scope::ThisAndFuture,
-        };
-        let link = Link {
-            id: item.id,
-            updated_at: item.updated_at,
-            device_id: actual.device_id,
-            sequence: actual.sequence,
-            scope,
-            at,
-        };
-        // 仅此次可能已改名或移到另一天。以原发生键定位，按实际时间展开。
-        let occurrence;
-        let content = if matches!(link.scope, Scope::This) {
-            let at = at.ok_or(AiError::History)?;
-            let key = at.recurrence_id();
-            let day = item
-                .overrides
-                .get(&key)
-                .and_then(ubaa_core::facade::AgendaContent::anchor)
-                .unwrap_or(at)
-                .datetime
-                .date_naive();
-            occurrence = ubaa_core::facade::expand_agenda(
-                item,
-                day,
-                day.succ_opt().ok_or(AiError::History)?,
-            )
-            .map_err(|_| AiError::History)?
-            .into_iter()
-            .find(|row| row.recurrence_id == key)
-            .ok_or(AiError::History)?;
-            &occurrence.content
-        } else {
-            &item.content
-        };
-        let kind = match content.kind {
-            AgendaKind::Event => HistoryCardKind::Event,
-            AgendaKind::Task => HistoryCardKind::Todo,
-        };
-        let row = HistoryRow {
-            title: label(&content.title),
-            start: content.anchor().map(|t| t.datetime.naive_local()),
-            end: content.end.map(|t| t.datetime.naive_local()),
-            ..HistoryRow::default()
-        };
-        Ok(Self(StoredCard {
-            kind,
-            fetched_at_ms,
-            rows: vec![row],
-            coverage: None,
-            date: None,
-            campus: None,
-            link: Some(link),
-        }))
     }
 }
 impl StoredCard {

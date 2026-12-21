@@ -85,29 +85,6 @@ async fn local_model_list_keeps_placeholder_names() {
     assert_eq!(ai.provider.list_models().await.unwrap(), ["ollama-demo"]);
 }
 
-#[tokio::test]
-async fn guard_distinguishes_local_refusal_from_provider_errors() {
-    let client = SequencedHttpClient::new([MockHttpResponse::error(
-        503_u16.try_into().unwrap(),
-        super::Blocked.to_string(),
-    )]);
-    let ai = Assistant::with_http(
-        "https://example.org",
-        "demo",
-        "fixture-credential".into(),
-        client.clone(),
-    )
-    .unwrap();
-    assert_eq!(
-        ask(&page(&ai), "正常提问").await,
-        Err(AiError::Provider {
-            issue: crate::ProviderIssue::Unavailable,
-            status: Some(503),
-        })
-    );
-    assert_eq!(client.requests().len(), 1);
-}
-
 #[test]
 fn configuration_only_blocks_the_active_key() {
     let key = "fixture-provider-key";

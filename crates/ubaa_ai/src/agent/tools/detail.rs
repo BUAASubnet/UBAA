@@ -1,7 +1,7 @@
-use super::{DetailRegistry, DetailResolver, coverage, facts, invalid, parse, plan};
+use super::{coverage, invalid, parse, plan};
 use crate::agent::{
     protocol::{ErrorCode, RefId, ToolError, ToolOutput, ToolProjection, UntrustedContent},
-    runtime::{CallPlan, Invocation, OpaqueLocal, ToolFuture, ToolHandler},
+    runtime::{CallPlan, Invocation, LocalObject, OpaqueLocal, RefKind, ToolFuture, ToolHandler},
 };
 use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
@@ -20,7 +20,8 @@ fn unsupported() -> ToolError {
     ToolError::new(ErrorCode::Unsupported, "该对象暂不支持读取详情")
 }
 
-impl ToolHandler for DetailRegistry {
+pub(super) struct GetItemDetail;
+impl ToolHandler for GetItemDetail {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "get_item_detail".try_into().unwrap(),
@@ -35,64 +36,45 @@ impl ToolHandler for DetailRegistry {
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
             let query: Query = parse(&call.arguments)?;
-            self.get(&call.records[0].kind)
-                .ok_or_else(unsupported)?
-                .resolve(call, query.offset)
-                .await
-        })
-    }
-}
-
-pub(super) struct Body;
-#[derive(Deserialize)]
-struct Detail {
-    body: String,
-    attachments: Vec<String>,
-    stale: bool,
-}
-
-pub(crate) fn external(text: &str) -> String {
-    text.to_owned()
-}
-
-impl DetailResolver for Body {
-    fn resolve<'call>(
-        &'call self,
-        call: &'call Invocation<'_>,
-        offset: usize,
-    ) -> ToolFuture<'call, ToolProjection> {
-        Box::pin(async move {
-            let OpaqueLocal::Object(local) = &call.records[0].local_payload else {
+            let record = &call.records[0];
+            let OpaqueLocal::Object(local) = &record.local_payload else {
                 return Err(unsupported());
             };
-            let request = if local["domain"] == "files" && local["folder"] == false {
-                ReadQuery::FileDetail(parse(&local["target"])?)
-            } else if local["domain"] == "academic"
-                && matches!(
-                    local["scope"].as_str(),
-                    Some("boya_available" | "boya_enrolled")
-                )
-            {
-                ReadQuery::BoyaDetail(
-                    local["target"]["course_id"]
-                        .as_str()
-                        .and_then(|id| id.parse().ok())
-                        .ok_or_else(ToolError::stale)?,
-                )
-            } else if local["source"] == "judge" {
-                ReadQuery::JudgeDetail {
-                    assignment_id: parse(&local["assignment_id"])?,
-                    course_id: parse(&local["course_id"])?,
+            let offset = query.offset;
+            let request = match local {
+                LocalObject::Conversation(id) => {
+                    return super::conversations::detail(call, id, offset);
                 }
-            } else if local["source"] == "spoc" {
-                ReadQuery::AssignmentDetail {
-                    assignment_id: parse(&local["assignment_id"])?,
-                    course_id: parse(&local["course_id"])?,
+                LocalObject::Appeal { .. } => return super::appeals::detail(call, offset).await,
+                LocalObject::Space(space) if record.kind == RefKind::Object("booking".into()) => {
+                    return super::spaces::detail(call, space, offset).await;
                 }
-            } else {
-                return Err(unsupported());
+                LocalObject::File { entry, .. } if !entry.folder => {
+                    ReadQuery::FileDetail(entry.as_ref().clone())
+                }
+                LocalObject::Academic { scope, target }
+                    if matches!(scope.as_str(), "boya_available" | "boya_enrolled") =>
+                {
+                    ReadQuery::BoyaDetail(target.course_id.parse().map_err(|_| ToolError::stale())?)
+                }
+                LocalObject::Assignment(row) => {
+                    let course_id = row.course_id.clone().ok_or_else(ToolError::stale)?;
+                    let assignment_id = row.assignment_id.clone().ok_or_else(ToolError::stale)?;
+                    match row.source.as_str() {
+                        "spoc" => ReadQuery::AssignmentDetail {
+                            course_id,
+                            assignment_id,
+                        },
+                        "judge" => ReadQuery::JudgeDetail {
+                            course_id,
+                            assignment_id,
+                        },
+                        _ => return Err(unsupported()),
+                    }
+                }
+                _ => return Err(unsupported()),
             };
-            let detail: Detail = facts(call.context, request).await?;
+            let detail = call.context.read_detail(request).await?;
             chunk(&detail.body, offset, &detail.attachments, detail.stale)
         })
     }
@@ -110,10 +92,7 @@ pub(super) fn chunk(
         return Err(invalid());
     }
     let more = chars.next().is_some();
-    let names: Vec<_> = attachments
-        .iter()
-        .map(|name| UntrustedContent::new(external(name)))
-        .collect();
+    let names: Vec<_> = attachments.iter().map(UntrustedContent::new).collect();
     let mut data = json!({"body":UntrustedContent::new(&chunk),"attachments":names});
     if more {
         data["next_offset"] = json!(offset + 2048);
@@ -126,21 +105,4 @@ pub(super) fn chunk(
         more,
     ));
     ToolProjection::new(output)
-}
-
-#[test]
-fn external_preserves_text() {
-    for text in [
-        "2026/05/01 3/4 A/B测试 学院路/沙河",
-        "https://example.invalid/doc",
-        "mailto:demo@example.invalid",
-        "~/Documents/notes.md",
-        "/tmp/demo",
-        "提取码：abcd",
-        "password=private",
-        "验证码：731092",
-        "Cookie: session=abc",
-    ] {
-        assert_eq!(external(text), text, "{text}");
-    }
 }

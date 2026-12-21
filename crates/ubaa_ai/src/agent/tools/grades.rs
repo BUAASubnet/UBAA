@@ -1,4 +1,4 @@
-use super::{facts, parse, plan, projection};
+use super::{parse, plan, projection};
 use crate::agent::{
     protocol::{ToolError, ToolProjection},
     runtime::{CallPlan, Invocation, ToolFuture, ToolHandler},
@@ -7,7 +7,7 @@ use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-use ubaa_tools::backend::ReadQuery;
+use ubaa_tools::backend::{AcademicPage, AcademicRequest, AcademicScope, GradeTotals};
 
 pub(super) struct Grades;
 #[derive(Deserialize, Default)]
@@ -45,22 +45,26 @@ impl ToolHandler for Grades {
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
             let args = &call.arguments;
-            let mut data: Value = facts(
-                call.context,
-                ReadQuery::Academic(parse(
-                    &json!({"scope":"grades","term":args["term"],"all_terms":args["all_terms"]}),
-                )?),
-            )
-            .await?;
+            let mut data = call
+                .context
+                .read_academic(AcademicRequest {
+                    scope: AcademicScope::Grades,
+                    term: args["term"].as_str().map(str::to_owned),
+                    all_terms: args["all_terms"].as_bool(),
+                    fit_free: None,
+                    folder: None,
+                })
+                .await?;
             select_grades(&mut data, args["query"].as_str().unwrap_or_default())?;
-            let grades = data["grades"]
-                .as_array()
-                .ok_or_else(ToolError::unavailable)?;
+            let grades = data.grades.as_deref().ok_or_else(ToolError::unavailable)?;
             let summary = args["summary_only"] == true;
             let mut result = projection::project(
                 call,
-                &data,
-                if summary { &[] } else { grades },
+                data.partial,
+                data.stale,
+                (if summary { &[] } else { grades })
+                    .iter()
+                    .map(|row| projection::info("grades", json!(row))),
                 &["term", "course", "course_type", "credit", "score", "gpa"],
             )?;
             let output = result
@@ -69,8 +73,8 @@ impl ToolHandler for Grades {
                 .as_mut()
                 .ok_or_else(ToolError::unavailable)?;
             output["total_count"] = json!(grades.len());
-            output["statistics"] = data["statistics"].take();
-            output["term_summaries"] = data["term_summaries"].take();
+            output["statistics"] = json!(data.statistics);
+            output["term_summaries"] = json!(data.term_summaries);
             if !crate::agent::protocol::safe(output) {
                 return Err(ToolError::unavailable());
             }
@@ -84,34 +88,29 @@ impl ToolHandler for Grades {
         })
     }
 }
-fn select_grades(data: &mut Value, query: &str) -> Result<(), ToolError> {
+fn select_grades(data: &mut AcademicPage, query: &str) -> Result<(), ToolError> {
     let query = query.trim().to_lowercase();
-    let graduate = data["graduate"] == true;
-    let rows = data["grades"]
-        .as_array_mut()
-        .ok_or_else(ToolError::unavailable)?;
+    let rows = data.grades.as_mut().ok_or_else(ToolError::unavailable)?;
     if !query.is_empty() {
         rows.retain(|row| {
-            ["course", "course_type"].iter().any(|key| {
-                row[key]
-                    .as_str()
-                    .is_some_and(|value| value.to_lowercase().contains(&query))
-            })
+            [row.course.as_deref(), row.course_type.as_deref()]
+                .into_iter()
+                .flatten()
+                .any(|value| value.to_lowercase().contains(&query))
         });
-    }
-    if query.is_empty() && data["statistics"].is_object() {
+    } else if data.statistics.is_some() {
         return Ok(());
     }
-    let selected: Vec<ubaa_tools::backend::GradeFact> =
-        serde_json::from_value(data["grades"].clone()).map_err(|_| ToolError::unavailable())?;
-    let term = data["statistics"]["term"].as_str().map(str::to_owned);
-    let (mut totals, terms) =
-        ubaa_tools::backend::GradeTotals::summarize(&selected, term, graduate);
-    if selected.iter().any(|row| row.credit.is_none()) {
+    let term = data
+        .statistics
+        .as_ref()
+        .and_then(|stats| stats.term.clone());
+    let (mut totals, terms) = GradeTotals::summarize(rows, term, data.graduate == Some(true));
+    if rows.iter().any(|row| row.credit.is_none()) {
         totals.total_credits = None;
     }
-    data["statistics"] = json!(totals);
-    data["term_summaries"] = json!(terms);
+    data.statistics = Some(totals);
+    data.term_summaries = Some(terms);
     Ok(())
 }
 
@@ -121,24 +120,41 @@ mod tests {
 
     #[test]
     fn grade_scope_is_filtered_before_aggregation_and_pagination() {
-        let mut page = json!({"grades":[{"course":"代数","term":"02","course_type":"Math","credit":1,"score":"100"},{"credit":2,"score":"通过"},{"credit":3,"score":"60"}]});
+        let mut page = AcademicPage {
+            grades: Some(
+                serde_json::from_value(json!([
+                    {"course":"代数","term":"02","course_type":"Math","credit":1,"score":"100"},
+                    {"credit":2,"score":"通过"},
+                    {"credit":3,"score":"60"}
+                ]))
+                .unwrap(),
+            ),
+            ..Default::default()
+        };
         select_grades(&mut page, "").unwrap();
-        assert_eq!(page["statistics"]["gpa"], 1.75);
-        assert_eq!(page["statistics"]["total_credits"], 6.0);
+        let totals = page.statistics.as_ref().unwrap();
+        assert_eq!(totals.gpa, Some(1.75));
+        assert_eq!(totals.total_credits, Some(6.0));
         select_grades(&mut page, " math ").unwrap();
-        assert_eq!(page["grades"].as_array().unwrap().len(), 1);
-        assert_eq!(page["statistics"]["gpa"], 4.0);
-        assert_eq!(page["term_summaries"][0]["gpa"], 4.0);
-        assert_eq!(page["statistics"]["arithmetic_average"], 100.0);
-        page["graduate"] = json!(true);
-        page["statistics"] = json!({"gpa":3.2,"gpa_credits":1.0,"weighted_average":85.0});
+        assert_eq!(page.grades.as_ref().unwrap().len(), 1);
+        let totals = page.statistics.as_ref().unwrap();
+        assert_eq!(totals.gpa, Some(4.0));
+        assert_eq!(page.term_summaries.as_ref().unwrap()[0].gpa, Some(4.0));
+        assert_eq!(totals.arithmetic_average, Some(100.0));
+        page.graduate = Some(true);
+        page.statistics = Some(GradeTotals {
+            gpa: Some(3.2),
+            gpa_credits: Some(1.0),
+            weighted_average: Some(85.0),
+            ..Default::default()
+        });
         select_grades(&mut page, "").unwrap();
-        assert_eq!(page["statistics"]["gpa"], 3.2);
+        assert_eq!(page.statistics.as_ref().unwrap().gpa, Some(3.2));
         select_grades(&mut page, "代数").unwrap();
-        assert!(page["statistics"]["gpa"].is_null());
-        assert!(page["statistics"]["weighted_average"].is_null());
+        let totals = page.statistics.as_ref().unwrap();
+        assert_eq!((totals.gpa, totals.weighted_average), (None, None));
         select_grades(&mut page, "无匹配").unwrap();
-        assert_eq!(page["statistics"]["course_count"], 0);
-        assert_eq!(page["term_summaries"], json!([]));
+        assert_eq!(page.statistics.unwrap().course_count, 0);
+        assert_eq!(page.term_summaries.unwrap().len(), 0);
     }
 }

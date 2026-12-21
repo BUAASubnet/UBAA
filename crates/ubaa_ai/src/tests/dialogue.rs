@@ -10,7 +10,6 @@ fn binding(ai: &Assistant) -> AgentBinding {
         session_id: "page".into(),
         auth_generation: 1,
         backend: None,
-        writes: None,
         memories: None,
         guard: ai.account.clone(),
     }

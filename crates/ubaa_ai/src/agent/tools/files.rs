@@ -1,5 +1,5 @@
-use super::{DetailRegistry, detail::Body};
-use super::{ToolRegistry, facts, invalid, parse, plan, projection};
+use super::{ToolRegistry, invalid, parse, plan, projection};
+use crate::agent::runtime::{LocalObject, OpaqueLocal, RefKind, RefRecord};
 use crate::agent::{
     protocol::{ErrorCode, RefId, ToolError, ToolProjection},
     runtime::{CallPlan, ExecutionMode, Invocation, PreparedAction, ToolFuture, ToolHandler},
@@ -8,11 +8,10 @@ use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-use ubaa_tools::backend::ReadQuery;
-pub(super) fn register(registry: &mut ToolRegistry, details: &mut DetailRegistry) {
+use ubaa_tools::backend::{FileChange, FileEntry, FilesRequest, FilesScope, FilesView};
+pub(super) fn register(registry: &mut ToolRegistry) {
     registry.register(Read);
     registry.register(Write);
-    details.register("file", Body);
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -65,44 +64,57 @@ impl ToolHandler for Read {
     fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
         Box::pin(async move {
             let args = &call.arguments;
-            let scope = args["scope"].as_str().ok_or_else(invalid)?;
-            let parent = call.records.first().map(projection::local).transpose()?;
-            if parent.is_some_and(|item| {
-                item["scope"] != scope
-                    || item["folder"] != true
-                    || !args["view"].is_null() && item["view"] != args["view"]
+            let scope: FilesScope = parse(&args["scope"])?;
+            let view: Option<FilesView> = parse(&args["view"])?;
+            let parent = call.records.first().map(file).transpose()?;
+            if parent.is_some_and(|(domain, entry)| {
+                domain != scope || !entry.folder || view.is_some_and(|view| view != entry.view)
             }) {
                 return Err(invalid());
             }
-            let data: Value = facts(
-                call.context,
-                ReadQuery::Files(parse(&json!({
-                    "scope":scope,
-                    "view":args["view"],
-                    "target":parent.map(|value| &value["target"])
-                }))?),
-            )
-            .await?;
+            let data = call
+                .context
+                .read_files(FilesRequest {
+                    scope,
+                    view,
+                    target: parent.map(|(_, entry)| entry.clone()),
+                })
+                .await?;
             let fields = &["name", "folder", "size", "updated_at", "kind", "view"];
-            let value = &data["items"];
-            let entries = match value {
-                Value::Array(rows) => rows.as_slice(),
-                Value::Object(_) => std::slice::from_ref(value),
-                _ => return Err(ToolError::unavailable()),
-            };
-            let result = projection::project(call, &data, entries, fields)?;
-            Ok(result)
+            let entries = data.items.into_iter().map(|entry| {
+                let key = json!([entry.view, entry.parent, entry.id]).to_string();
+                let model = json!(entry);
+                let record = RefRecord::new(
+                    RefKind::Object("file".into()),
+                    key,
+                    OpaqueLocal::Object(LocalObject::File {
+                        scope,
+                        entry: Box::new(entry),
+                    }),
+                );
+                (model, Some(record))
+            });
+            projection::project(call, data.partial, data.stale, entries, fields)
         })
     }
 }
-fn accepts(action: &str, target: &Value) -> bool {
-    let scope = target["scope"].as_str().unwrap_or_default();
+fn file(record: &RefRecord) -> Result<(FilesScope, &FileEntry), ToolError> {
+    let OpaqueLocal::Object(LocalObject::File { scope, entry }) = &record.local_payload else {
+        return Err(ToolError::stale());
+    };
+    Ok((*scope, entry))
+}
+fn accepts(action: &str, (scope, target): (FilesScope, &FileEntry)) -> bool {
     match action {
-        "print_cancel" | "delete_scan" => scope == "cloud_print",
-        "delete_forever" | "restore" => scope == "bhpan" && target["view"] == "trash",
-        "update_share" | "cancel_share" => scope == "bhpan" && target["view"] == "shares",
-        "create_folder" => scope == "bhpan" && target["folder"] == true,
-        _ => scope == "bhpan" && matches!(target["view"].as_str(), None | Some("directory")),
+        "print_cancel" | "delete_scan" => scope == FilesScope::CloudPrint,
+        "delete_forever" | "restore" => {
+            scope == FilesScope::Bhpan && target.view == FilesView::Trash
+        }
+        "update_share" | "cancel_share" => {
+            scope == FilesScope::Bhpan && target.view == FilesView::Shares
+        }
+        "create_folder" => scope == FilesScope::Bhpan && target.folder,
+        _ => scope == FilesScope::Bhpan && target.view == FilesView::Directory,
     }
 }
 fn warning(action: &str) -> &'static str {
@@ -254,22 +266,21 @@ impl ToolHandler for Write {
     ) -> ToolFuture<'call, Vec<PreparedAction>> {
         Box::pin(async move {
             let input: FilesCommand = parse(&call.arguments)?;
-            let target = call
-                .records
-                .first()
-                .map(projection::local)
-                .transpose()?
-                .unwrap_or(&Value::Null);
-            let destination = call.records.get(1).map(projection::local).transpose()?;
-            if destination.is_some_and(|folder| {
-                folder["scope"] != "bhpan" || folder["folder"] != true || folder["view"] == "trash"
-            }) || !target.is_null() && !accepts(&input.action, target)
+            let target = call.records.first().map(file).transpose()?;
+            let destination = call.records.get(1).map(file).transpose()?;
+            if destination.is_some_and(|(scope, folder)| {
+                scope != FilesScope::Bhpan || !folder.folder || folder.view == FilesView::Trash
+            }) || target.is_some_and(|target| !accepts(&input.action, target))
             {
                 return Err(invalid());
             }
-            let scope = &target["scope"];
-            let request = json!({"domain":"files","scope":scope,"action":input.action,"target":target["target"],"destination":destination.map(|item|&item["target"]),"name":input.name});
-            let mut change: Box<ubaa_tools::backend::FileChange> = parse(&request)?;
+            let mut change = Box::new(FileChange {
+                action: parse(&call.arguments["action"])?,
+                target: target.map(|(_, entry)| entry.clone()),
+                destination: destination.map(|(_, entry)| entry.clone()),
+                name: input.name.clone(),
+                settings: None,
+            });
             if matches!(input.action.as_str(), "create_share" | "update_share") {
                 change.settings = Some(input.share.unwrap_or_default().settings(
                     change.target.as_ref().map(|file| file.name.as_str()),
@@ -296,7 +307,7 @@ impl ToolHandler for Write {
             prepared.effect_key = json!([
                 input.action,
                 input.name,
-                request["destination"]["id"],
+                destination.map(|(_, entry)| &entry.id),
                 settings
             ])
             .to_string();

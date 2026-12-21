@@ -1,8 +1,8 @@
 use super::unique;
 use crate::agent::protocol::{BeijingDateTime, IsoDate, RefId, ToolError};
 use serde::Serialize;
-use serde_json::Value;
 use std::collections::HashMap;
+use ubaa_tools::backend::{AcademicTarget, FileEntry, FilesScope, Loan, Space, TimelineRow};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum RefKind {
@@ -17,7 +17,7 @@ pub struct Receipt {
     pub start: Option<BeijingDateTime>,
     pub end: Option<BeijingDateTime>,
     pub date: Option<IsoDate>,
-    pub local: Value,
+    pub agenda: Option<Box<TimelineRow>>,
 }
 
 #[derive(Clone, Debug)]
@@ -30,9 +30,44 @@ pub struct DraftItem {
     pub end: BeijingDateTime,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
+pub enum LocalObject {
+    Academic {
+        scope: String,
+        target: AcademicTarget,
+    },
+    File {
+        scope: FilesScope,
+        entry: Box<FileEntry>,
+    },
+    Loan(Loan),
+    Space(Box<Space>),
+    Appeal {
+        id: i64,
+        mine: bool,
+    },
+    Assignment(Box<TimelineRow>),
+    Agenda(Box<TimelineRow>),
+    Slot {
+        start: String,
+    },
+    RecordingCourse(String),
+    RecordingSession {
+        kcid: String,
+        course_id: String,
+        sub_id: String,
+        status: &'static str,
+    },
+    Conversation(String),
+    Memory {
+        id: String,
+        version: i64,
+    },
+    Info,
+}
+#[derive(Clone)]
 pub enum OpaqueLocal {
-    Object(Value),
+    Object(LocalObject),
     Receipt(Receipt),
     Draft {
         draft_ref: RefId,
@@ -40,7 +75,7 @@ pub enum OpaqueLocal {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct RefRecord {
     pub ref_id: RefId,
     pub kind: RefKind,
@@ -103,13 +138,13 @@ impl super::TurnContext {
             OpaqueLocal::Draft { draft_ref, items },
         ))
     }
-    pub(crate) fn draft_item(&self, local: Value) -> Result<RefRecord, ToolError> {
+    pub(crate) fn draft_item(&self, start: String) -> Result<RefRecord, ToolError> {
         let id = self.state()?.refs.allocate(&RefKind::Item);
         Ok(RefRecord::with_id(
             id.clone(),
             RefKind::Item,
             id.as_str().into(),
-            OpaqueLocal::Object(local),
+            OpaqueLocal::Object(LocalObject::Slot { start }),
         ))
     }
 }

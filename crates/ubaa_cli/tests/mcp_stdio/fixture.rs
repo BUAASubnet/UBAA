@@ -61,6 +61,7 @@ impl HttpTransport for Fixture {
 }
 impl Fixture {
     fn open(&self, root: &Path) -> Result<UbaaClient, Error> {
+        assert!(!matches!(self.mode.as_str(), "agenda" | "write"));
         let store = FileSessionStore::new(root)?;
         let now = chrono::Utc::now().timestamp();
         let route = RouteSessionSnapshot {

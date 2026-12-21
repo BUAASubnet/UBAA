@@ -251,7 +251,6 @@ impl ToolHandler for AppAction {
                 canonical_object_key: request["setting"].as_str().unwrap_or("export_ics").into(),
                 effect_key: json!([request, impact]).to_string(),
                 route: "local".into(),
-                local: request,
                 confirmation: crate::agent::runtime::Confirmation {
                     target: target.into(),
                     consequence: impact,
@@ -272,7 +271,7 @@ impl ToolHandler for AppAction {
                     start: None,
                     end: None,
                     date: None,
-                    local: Value::Null,
+                    agenda: None,
                 }),
                 Ok(AppActionResult::Rejected) => WriteOutcome::Rejected("操作未执行".into()),
                 Ok(AppActionResult::Unknown | AppActionResult::Prepared(_)) | Err(_) => {

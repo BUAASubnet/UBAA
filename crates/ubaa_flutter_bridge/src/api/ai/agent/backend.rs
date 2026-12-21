@@ -6,9 +6,7 @@ use ubaa_ai::{
     agent::{runtime::AgentBinding, tools::Campus},
 };
 use ubaa_core::facade::{AgendaStore, ConnectionMode, SharedAccountGuard};
-use ubaa_tools::backend::{
-    CampusClient, CampusClientSource, CoreCampusBackend, ReadError, ReadResult,
-};
+use ubaa_tools::backend::{CampusBackend, CampusClient, ReadError, ReadResult};
 
 struct Source {
     client: BridgeClient,
@@ -19,7 +17,7 @@ struct Source {
     route: Option<ConnectionMode>,
     online: bool,
 }
-impl CampusClientSource for Source {
+impl Source {
     fn borrow(&self, account: &str, generation: u64) -> ReadResult<CampusClient> {
         if account != self.account
             || !self.guard.matches_generation(generation)
@@ -116,9 +114,9 @@ impl Handles<'_> {
         source
             .borrow(&binding.account_id, binding.auth_generation)
             .map_err(|_| AiError::Cancelled)?;
-        let backend = Arc::new(CoreCampusBackend(Arc::new(source)));
-        binding.backend = Some(backend.clone());
-        binding.writes = Some(backend);
+        binding.backend = Some(Arc::new(CampusBackend::live(move |account, generation| {
+            source.borrow(account, generation)
+        })));
         Ok(())
     }
 }

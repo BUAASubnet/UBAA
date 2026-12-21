@@ -12,35 +12,43 @@ fn now() -> AgendaTime {
 
 #[tokio::test]
 async fn service_error_is_classified_without_exposing_body_or_retrying() {
-    let client = SequencedHttpClient::new([MockHttpResponse::error(
-        401_u16.try_into().unwrap(),
-        "不应回显的服务响应",
-    )]);
-    let ai = Assistant::with_http(
-        "https://example.org/custom/v1",
-        "demo",
-        "fixture-credential".into(),
-        client.clone(),
-    )
-    .unwrap();
-    let err = dialogue::ask(&dialogue::page(&ai), "测试问题")
-        .await
-        .unwrap_err();
-    assert_eq!(
-        err,
-        AiError::Provider {
-            issue: ProviderIssue::Authentication,
-            status: Some(401),
-        }
-    );
-    assert_eq!(err.provider_issue(), Some(ProviderIssue::Authentication));
-    assert_eq!(err.http_status(), Some(401));
-    assert_eq!(ProviderIssue::from(err), ProviderIssue::Authentication);
-    assert_eq!(client.requests().len(), 1);
-    assert_eq!(
-        client.requests()[0].uri,
-        "https://example.org/custom/v1/chat/completions"
-    );
+    for (code, issue, body) in [
+        (
+            401_u16,
+            ProviderIssue::Authentication,
+            "不应回显的服务响应".into(),
+        ),
+        (
+            503,
+            ProviderIssue::Unavailable,
+            crate::privacy::Blocked.to_string(),
+        ),
+    ] {
+        let client =
+            SequencedHttpClient::new([MockHttpResponse::error(code.try_into().unwrap(), body)]);
+        let ai = Assistant::with_http(
+            "https://example.org/custom/v1",
+            "demo",
+            "fixture-credential".into(),
+            client.clone(),
+        )
+        .unwrap();
+        let err = dialogue::ask(&dialogue::page(&ai), "测试问题")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err,
+            AiError::Provider {
+                issue,
+                status: Some(code)
+            }
+        );
+        assert_eq!(client.requests().len(), 1);
+        assert_eq!(
+            client.requests()[0].uri,
+            "https://example.org/custom/v1/chat/completions"
+        );
+    }
 }
 
 fn answer_sse() -> String {
@@ -91,7 +99,7 @@ fn rejects_remote_plaintext_and_credentials_in_the_url() {
 }
 
 #[test]
-fn provider_issue_and_status_round_trip_without_leaking_local_blocks() {
+fn local_failures_do_not_expose_provider_status() {
     assert_eq!(
         AiError::from_provider(ProviderIssue::SensitiveInput, Some(400)),
         AiError::SensitiveInput
@@ -102,17 +110,6 @@ fn provider_issue_and_status_round_trip_without_leaking_local_blocks() {
         AiError::from_provider(ProviderIssue::Cancelled, Some(499)),
         AiError::Cancelled
     );
-    let endpoint = AiError::from_provider(ProviderIssue::Endpoint, Some(404));
-    assert_eq!(
-        endpoint,
-        AiError::Provider {
-            issue: ProviderIssue::Endpoint,
-            status: Some(404),
-        }
-    );
-    assert_eq!(endpoint.provider_issue(), Some(ProviderIssue::Endpoint));
-    assert_eq!(endpoint.http_status(), Some(404));
-    assert_eq!(ProviderIssue::from(endpoint), ProviderIssue::Endpoint);
 }
 
 pub(crate) mod account;

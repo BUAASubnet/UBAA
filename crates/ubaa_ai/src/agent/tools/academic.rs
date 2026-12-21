@@ -1,4 +1,5 @@
-use super::{ToolRegistry, facts, invalid, parse, plan, projection};
+use super::{ToolRegistry, invalid, parse, plan, projection};
+use crate::agent::runtime::{LocalObject, OpaqueLocal, RefKind, RefRecord};
 use crate::agent::{
     protocol::{RefId, ToolError, ToolProjection},
     runtime::{CallPlan, ExecutionMode, Invocation, PreparedAction, ToolFuture, ToolHandler},
@@ -7,7 +8,7 @@ use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-use ubaa_tools::backend::ReadQuery;
+use ubaa_tools::backend::{AcademicRequest, AcademicTarget};
 pub(super) fn register(registry: &mut ToolRegistry, academic: super::Academic) {
     registry.register(Read(academic));
     registry.register(Write);
@@ -61,7 +62,7 @@ impl ToolHandler for Read {
         if query.fit_free.is_some() && scope != "boya_available" {
             return Err(super::invalid_arg("fit_free 仅用于 boya_available"));
         }
-        let mut result = plan(args, vec![], academic_fields(scope)?.1);
+        let mut result = plan(args, vec![], academic_fields(scope)?.0);
         result.summary = (query.fit_free == Some(true)).then(|| "仅空闲时段".into());
         Ok(result)
     }
@@ -69,19 +70,60 @@ impl ToolHandler for Read {
         Box::pin(async move {
             let args = &call.arguments;
             let scope = args["scope"].as_str().ok_or_else(invalid)?;
-            let data: Value = facts(
-                call.context,
-                ReadQuery::Academic(parse(&json!({"scope":scope,"fit_free":args["fit_free"]}))?),
-            )
-            .await?;
-            let (key, _, fields) = academic_fields(scope)?;
-            let value = &data[key];
-            let entries = match value {
-                Value::Array(rows) => rows.as_slice(),
-                Value::Object(_) => std::slice::from_ref(value),
-                _ => return Err(ToolError::unavailable()),
+            let data = call
+                .context
+                .read_academic(AcademicRequest {
+                    scope: parse(&args["scope"])?,
+                    fit_free: args["fit_free"].as_bool(),
+                    term: None,
+                    all_terms: None,
+                    folder: None,
+                })
+                .await?;
+            let (_, fields) = academic_fields(scope)?;
+            let target_record = |target: AcademicTarget| {
+                let tag = if scope == "evaluations" {
+                    scope
+                } else {
+                    "boya"
+                };
+                Some(RefRecord::new(
+                    RefKind::Object(tag.into()),
+                    target.key.clone(),
+                    OpaqueLocal::Object(LocalObject::Academic {
+                        scope: scope.into(),
+                        target,
+                    }),
+                ))
             };
-            projection::project(call, &data, entries, fields)
+            let entries: Vec<_> = match scope {
+                "courses" => data
+                    .courses
+                    .ok_or_else(ToolError::unavailable)?
+                    .into_iter()
+                    .map(|row| projection::info(scope, json!(row)))
+                    .collect(),
+                "evaluations" => data
+                    .evaluations
+                    .ok_or_else(ToolError::unavailable)?
+                    .into_iter()
+                    .map(|row| (json!(row), target_record(row.target)))
+                    .collect(),
+                "boya_available" | "boya_enrolled" => data
+                    .boya
+                    .ok_or_else(ToolError::unavailable)?
+                    .into_iter()
+                    .map(|row| (json!(row), target_record(row.target)))
+                    .collect(),
+                "boya_progress" => data
+                    .progress
+                    .ok_or_else(ToolError::unavailable)?
+                    .into_iter()
+                    .map(|row| (json!(row), None))
+                    .collect(),
+                _ => return Err(invalid()),
+            };
+            projection::project(call, data.partial, data.stale, entries, fields)
         })
     }
 }
@@ -155,22 +197,25 @@ impl ToolHandler for Write {
             let action = call.arguments["action"].as_str().ok_or_else(invalid)?;
             let mut result = vec![];
             for record in &call.records {
-                let target = projection::local(record)?;
+                let OpaqueLocal::Object(LocalObject::Academic { scope, target }) =
+                    &record.local_payload
+                else {
+                    return Err(ToolError::stale());
+                };
                 let expected = match action {
                     "boya_select" => "boya_available",
                     "submit_evaluation" => "evaluations",
                     _ => "boya_enrolled",
                 };
-                if target["scope"].as_str().unwrap_or_default() != expected {
+                if scope != expected {
                     return Err(invalid());
                 }
-                let target: ubaa_tools::backend::AcademicTarget = parse(&target["target"])?;
                 let key = target.key.clone();
                 let mut item = call
                     .context
                     .prepare_campus(ubaa_tools::backend::CampusWrite::Academic(
                         parse(&call.arguments["action"])?,
-                        target,
+                        target.clone(),
                     ))
                     .await?;
                 item.canonical_object_key = key;
@@ -182,15 +227,13 @@ impl ToolHandler for Write {
     }
 }
 
-fn academic_fields(scope: &str) -> Result<projection::Fields, ToolError> {
+fn academic_fields(scope: &str) -> Result<(&'static str, &'static [&'static str]), ToolError> {
     Ok(match scope {
         "courses" => (
-            "courses",
             "查询课程",
             ["name", "term", "teacher", "credits"].as_slice(),
         ),
         "boya_available" | "boya_enrolled" => (
-            "boya",
             "查询博雅课程",
             [
                 "title", "category", "start", "end", "campus", "location", "status", "capacity",
@@ -199,15 +242,10 @@ fn academic_fields(scope: &str) -> Result<projection::Fields, ToolError> {
             .as_slice(),
         ),
         "boya_progress" => (
-            "progress",
             "查询博雅进度",
             ["category", "completed", "required"].as_slice(),
         ),
-        "evaluations" => (
-            "evaluations",
-            "查询评教",
-            ["course", "teacher", "evaluated"].as_slice(),
-        ),
+        "evaluations" => ("查询评教", ["course", "teacher", "evaluated"].as_slice()),
         _ => return Err(invalid()),
     })
 }

@@ -61,9 +61,7 @@ impl Spaces {
         let end = query.end_time.as_deref().and_then(clock).unwrap_or(1440);
         let room_count = rows
             .iter()
-            .filter(|row| {
-                !crate::classrooms::free_runs(&row.available_sections, start, end).is_empty()
-            })
+            .filter(|row| !super::free_runs(&row.available_sections, start, end).is_empty())
             .count();
         if room_count > 0 {
             self.classroom_summaries
