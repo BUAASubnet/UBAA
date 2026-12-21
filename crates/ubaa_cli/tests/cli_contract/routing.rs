@@ -2,77 +2,20 @@ use crate::common::run_command;
 use clap::Parser;
 use ubaa_cli::command::{CLI_JSON_SCHEMA_VERSION, Cli, CliFeature};
 
-use crate::common::FakeRoutedBackend;
-
 #[tokio::test]
-async fn readonly_route_errors_use_current_schema_diagnostics() {
-    let cli = Cli::try_parse_from(["ubaa-cli", "--json", "schedule", "terms"]).unwrap();
-    let mut backend = FakeRoutedBackend {
-        fail_schedule: true,
-        ..Default::default()
-    };
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-
-    let code = run_command(cli, &mut backend, &mut stdout, &mut stderr).await;
-
-    assert_eq!(code, 3);
-    let value: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
-    assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
-    assert_eq!(value["ok"], false);
-    assert_eq!(value["meta"]["feature"], "schedule");
-    assert!(value["meta"].get("routePolicy").is_none());
-    assert_eq!(value["meta"]["networkState"], "unknown");
-    assert_eq!(value["meta"]["initialRoute"], "direct");
-    assert_eq!(value["meta"]["resolvedRoute"], "direct");
-    assert_eq!(value["meta"]["usedFallback"], false);
-    assert_eq!(value["error"]["code"], "authentication_required");
-    assert_eq!(stderr.len(), 0);
-}
-
-#[tokio::test]
-async fn readonly_route_success_uses_explicit_policy_and_diagnostics() {
-    let cli = Cli::try_parse_from(["ubaa-cli", "--json", "schedule", "terms"]).unwrap();
-    let mut backend = FakeRoutedBackend {
-        fail_schedule: false,
-        ..FakeRoutedBackend::default()
-    };
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-
-    let code = run_command(cli, &mut backend, &mut stdout, &mut stderr).await;
-
-    assert_eq!(code, 0);
-    let value: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
-    assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
-    assert_eq!(value["ok"], true);
-    assert_eq!(value["meta"]["feature"], "schedule");
-    assert!(value["meta"].get("routePolicy").is_none());
-    assert_eq!(value["meta"]["networkState"], "unknown");
-    assert_eq!(value["meta"]["initialRoute"], "direct");
-    assert_eq!(value["meta"]["resolvedRoute"], "direct");
-    assert_eq!(value["meta"]["usedFallback"], false);
-    assert_eq!(stderr.len(), 0);
-}
-
-#[tokio::test]
-async fn routed_user_success_preserves_core_default_route_diagnostics() {
+async fn routed_user_success_preserves_route_and_masks_private_fields() {
+    let (_root, client, _transport) = crate::common::客户端().await;
     let cli = Cli::try_parse_from(["ubaa-cli", "--json", "user", "show"]).unwrap();
-    let mut backend = FakeRoutedBackend::default();
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-
-    let code = run_command(cli, &mut backend, &mut stdout, &mut stderr).await;
-
-    assert_eq!(code, 0);
+    let (mut stdout, mut stderr) = (vec![], vec![]);
+    assert_eq!(run_command(cli, &client, &mut stdout, &mut stderr).await, 0);
     let value: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
     assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
-    assert_eq!(value["ok"], true);
-    assert_eq!(value["meta"]["feature"], "user");
-    assert!(value["meta"].get("routePolicy").is_none());
-    assert_eq!(value["meta"]["initialRoute"], "webvpn");
-    assert_eq!(value["meta"]["resolvedRoute"], "webvpn");
-    assert_ne!(value["data"]["phone"], "PHONE-FIXTURE-VALUE");
+    assert_eq!(value["meta"]["initialRoute"], "direct");
+    assert_eq!(value["meta"]["resolvedRoute"], "direct");
+    assert_eq!(value["meta"]["usedFallback"], false);
+    let output = String::from_utf8(stdout).unwrap();
+    assert!(!output.contains("PHONE-FIXTURE-VALUE"));
+    assert!(!output.contains("TEST-ID-0001"));
     assert_eq!(stderr.len(), 0);
 }
 
@@ -174,32 +117,6 @@ fn 扩展只读命令全部要求已有会话并映射正确功能() {
         );
         assert_eq!(plan.cli().feature(), feature, "{arguments:?}");
     }
-}
-
-#[tokio::test]
-async fn routed_feature_error_preserves_post_resolution_core_diagnostics() {
-    let cli = Cli::try_parse_from(["ubaa-cli", "--json", "schedule", "terms"]).unwrap();
-    let mut backend = FakeRoutedBackend {
-        fail_schedule: true,
-        ..FakeRoutedBackend::default()
-    };
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-
-    let code = run_command(cli, &mut backend, &mut stdout, &mut stderr).await;
-
-    assert_eq!(code, 3);
-    let value: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
-    assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
-    assert_eq!(value["ok"], false);
-    assert_eq!(value["meta"]["feature"], "schedule");
-    assert!(value["meta"].get("routePolicy").is_none());
-    assert_eq!(value["meta"]["networkState"], "unknown");
-    assert_eq!(value["meta"]["initialRoute"], "direct");
-    assert_eq!(value["meta"]["resolvedRoute"], "direct");
-    assert_eq!(value["meta"]["usedFallback"], false);
-    assert_eq!(value["error"]["code"], "authentication_required");
-    assert_eq!(stderr.len(), 0);
 }
 
 #[test]

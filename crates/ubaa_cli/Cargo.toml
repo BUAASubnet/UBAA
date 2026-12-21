@@ -27,7 +27,7 @@ ubaa-tools = { path = "../ubaa_tools" }
 ubaa-runtime = { path = "../ubaa_runtime" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 tracing.workspace = true
-ubaa-core = { path = "../ubaa_core" }
+ubaa-core = { path = "../ubaa_core", features = ["json-schema"] }
 uuid.workspace = true
 zeroize.workspace = true
 

@@ -104,6 +104,29 @@ pub(crate) fn read_dual_credentials<R: BufRead, E: Write>(
     Ok((username, password))
 }
 
+#[derive(serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AggregateAuthOutput {
+    #[serde(flatten)]
+    envelope: AggregateJsonEnvelope<ubaa_core::facade::LoginOutcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agenda_registration: Option<AgendaRegistrationStatus>,
+}
+
+#[derive(serde::Serialize, schemars::JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+enum AgendaRegistrationStatus {
+    Ready,
+    Failed { error: RegistrationError },
+}
+
+#[derive(serde::Serialize, schemars::JsonSchema)]
+struct RegistrationError {
+    code: crate::command::agenda::LocalError,
+    message: &'static str,
+    retryable: bool,
+}
+
 fn render_dual_outcome<O: Write, E: Write>(
     json_mode: bool,
     outcome: ubaa_core::facade::LoginOutcome,
@@ -130,17 +153,20 @@ fn render_dual_outcome<O: Write, E: Write>(
                 return render_startup_error(true, CliFeature::Auth, error, stdout, stderr);
             }
         };
-        let Ok(mut value) = serde_json::to_value(&envelope) else {
-            return 7;
+        let agenda_registration = registration.map(|result| match result {
+            Ok(()) => AgendaRegistrationStatus::Ready,
+            Err(code) => AgendaRegistrationStatus::Failed {
+                error: RegistrationError {
+                    code,
+                    message: code.message(),
+                    retryable: false,
+                },
+            },
+        });
+        let value = AggregateAuthOutput {
+            envelope,
+            agenda_registration,
         };
-        if let Some(result) = registration {
-            value["agendaRegistration"] = match result {
-                Ok(()) => serde_json::json!({"state":"ready"}),
-                Err(error) => {
-                    serde_json::json!({"state":"failed","error":{"code":error,"message":error.message(),"retryable":false}})
-                }
-            };
-        }
         if write_json(stdout, &value).is_err() {
             return 7;
         }

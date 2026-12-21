@@ -1,10 +1,8 @@
-use std::{sync::Mutex, time::Duration};
-use ubaa_cli::command;
+use std::time::Duration;
 use ubaa_core::facade::{self as core, CacheKey, CacheLimits, ErrorCode, OfflineCache};
 
 #[tokio::test]
 async fn 带缓存的图书馆命令列表区分异常形状与显式空数组() {
-    use ubaa_cli::command::RoutedCliBackend;
     use ubaa_test_support::{FileSessionStore, GatewayProbe, MockTransport};
 
     struct NoProbe;
@@ -46,20 +44,17 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
     cache.activate().unwrap();
     client.bind_offline_cache(&cache).unwrap();
     client.remember_account_username("fixture-user");
-    let control = command::CommandControl::default();
-    let transfer = Mutex::new(None);
-    let mut backend = command::CommandBackend::new(&client, &control, &transfer);
     for complete in [false, true] {
         let results = [
-            backend
+            client
                 .libbook_libraries("2026-09-22")
                 .await
                 .map(|v| v.data.len()),
-            backend
+            client
                 .libbook_areas("p1", Some("f1"), "2026-09-22")
                 .await
                 .map(|v| v.data.len()),
-            backend
+            client
                 .libbook_seats("a1", "2026-09-22", "08:00", "09:00")
                 .await
                 .map(|v| v.data.len()),

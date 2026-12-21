@@ -6,7 +6,7 @@ use ubaa_core::facade::{
 use ubaa_core::facade::{Result, UbaaClient};
 
 /// 可跨进程查询的定位值，不包含 Core 操作句柄。
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 pub struct BhpanEntry {
     pub locator: String,
     pub name: String,
@@ -30,7 +30,7 @@ impl BhpanEntry {
     }
 }
 /// 仅在用户显式分享命令中交付链接，密码始终留在 Core。
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 pub struct BhpanShareEntry {
     pub link: String,
     pub title: String,
@@ -53,7 +53,7 @@ impl BhpanShareEntry {
         })
     }
 }
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum BhpanOutput {
     Downloaded {

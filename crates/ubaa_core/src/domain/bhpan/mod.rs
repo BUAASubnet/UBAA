@@ -16,6 +16,7 @@ pub enum BhpanRootKind {
 }
 
 /// 对象类型来自上游 size=-1 约定或文档库类型。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BhpanItemKind {
@@ -24,6 +25,7 @@ pub enum BhpanItemKind {
 }
 
 /// 授权来源，临时授权值不跨出 Core。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BhpanScope {
@@ -45,6 +47,7 @@ pub struct BhpanItem {
 }
 
 /// 来源没有分页结束证明时保留未知范围。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BhpanListRange {
@@ -62,6 +65,7 @@ pub struct BhpanPage {
 }
 
 /// 目标统计。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanSize {
     pub folders: u64,
@@ -70,6 +74,7 @@ pub struct BhpanSize {
 }
 
 /// 分享允许的五项上游权限。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BhpanPermission {
@@ -176,6 +181,7 @@ pub struct BhpanCapabilities {
 }
 
 /// 下载授权的脱敏准备摘要，仅描述学校返回的目标，不发送对象请求。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanDownloadPreparation {
     pub host: String,

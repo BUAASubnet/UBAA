@@ -1,4 +1,5 @@
 //! 公共云盘命令执行与安全输出，所有上游协议调用仍由 Core 完成。
+pub(crate) mod controlled;
 mod execute;
 mod navigation;
 pub(crate) use navigation::components as validate_path;

@@ -34,6 +34,7 @@ pub(crate) mod control;
 const DEFAULT_GATEWAY_CACHE_TTL: Duration = Duration::from_secs(3);
 
 /// 探测北航校园网关得到的三态结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NetworkState {

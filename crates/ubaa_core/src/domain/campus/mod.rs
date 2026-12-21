@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::UbaaError;
 
 /// 门户的身份与学院；Core 使用明确身份选择学业系统。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PortalProfile {
@@ -18,6 +19,7 @@ pub struct PortalProfile {
 }
 
 /// 十进制数值与单位；派生流量合计按校园账户规则换算。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CampusAmount {
@@ -26,6 +28,7 @@ pub struct CampusAmount {
 }
 
 /// 单项读取结果。有效零值与失败分别表示。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
     tag = "status",
@@ -38,6 +41,7 @@ pub enum CampusMetric<T> {
 }
 
 /// 门户五项账户指标，任一业务失败不覆盖其他成功项。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CampusMetrics {
@@ -51,6 +55,7 @@ pub struct CampusMetrics {
 /// 一个网络产品的流量；在线免费剩余包含套餐可用流量，计费剩余保持上游值。
 ///
 /// 杭州认证网关只提供已用流量，两个剩余项为 `None`，不补造数值。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkProductUsage {
@@ -63,6 +68,7 @@ pub struct NetworkProductUsage {
 }
 
 /// 网费首页提供的完整产品流量表。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkUsage {

@@ -6,14 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use futures_util::stream::{self, StreamExt as _};
-use image::codecs::jpeg::JpegEncoder;
-use image::metadata::Orientation;
-use image::{
-    ColorType, DynamicImage, GrayImage, ImageDecoder as _, ImageFormat, ImageReader, Limits,
+use crate::features::pdf_image::{
+    PdfImageLimits, add_placed_image_page, encode_pdf_image_xobject, set_pdf_pages_root,
 };
-use lopdf::content::{Content, Operation};
-use lopdf::{Document, Object, Stream, dictionary};
+use futures_util::stream::{self, StreamExt as _};
+use image::{DynamicImage, GrayImage, ImageDecoder as _, ImageFormat, ImageReader, Limits};
+use lopdf::Document;
 use url::Url;
 
 use crate::domain::spoc_classroom::{
@@ -656,12 +654,7 @@ fn build_and_write_pdf_inner(
     let total_pages_i64 =
         i64::try_from(kids.len()).map_err(|_| UbaaError::invalid_input("页数无效"))?;
     let page_count = u32::try_from(kids.len()).map_err(|_| UbaaError::invalid_input("页数无效"))?;
-    doc.set_object(
-        root_pages_id,
-        dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => total_pages_i64 },
-    );
-    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => root_pages_id });
-    doc.trailer.set("Root", catalog);
+    set_pdf_pages_root(&mut doc, root_pages_id, kids, total_pages_i64);
 
     check_export_cancelled(progress)?;
     if let Some(ctrl) = progress {
@@ -686,7 +679,14 @@ fn append_image_page(
     pages_id: lopdf::ObjectId,
     bytes: &[u8],
 ) -> Result<lopdf::ObjectId> {
-    let (width, height, stream) = encode_pdf_image_stream(bytes)?;
+    let (width, height, stream) = encode_pdf_image_xobject(
+        bytes,
+        PdfImageLimits {
+            dimension: MAX_IMAGE_DIMENSION,
+            pixels: 64_000_000,
+            allocation_bytes: MAX_IMAGE_ALLOC,
+        },
+    )?;
 
     let page_w = 720.0_f64;
     let page_h = page_w * f64::from(height) / f64::from(width);
@@ -696,170 +696,7 @@ fn append_image_page(
     )]
     let (w_pt, h_pt) = (page_w as f32, page_h as f32);
 
-    let content = Content {
-        operations: vec![
-            Operation::new("q", vec![]),
-            Operation::new(
-                "cm",
-                vec![
-                    w_pt.into(),
-                    0.into(),
-                    0.into(),
-                    h_pt.into(),
-                    0.into(),
-                    0.into(),
-                ],
-            ),
-            Operation::new("Do", vec![Object::Name(b"Image".to_vec())]),
-            Operation::new("Q", vec![]),
-        ],
-    };
-    let encoded = content
-        .encode()
-        .map_err(|_| UbaaError::invalid_input("无法编码 PDF 页面内容"))?;
-    let image_id = doc.add_object(stream);
-    let content_id = doc.add_object(Stream::new(dictionary! {}, encoded));
-    Ok(doc.add_object(dictionary! {
-        "Type" => "Page", "Parent" => pages_id, "Contents" => content_id,
-        "MediaBox" => vec![0.into(), 0.into(), w_pt.into(), h_pt.into()],
-        "Resources" => dictionary! { "XObject" => dictionary! { "Image" => image_id } },
-    }))
-}
-
-fn encode_pdf_image_stream(bytes: &[u8]) -> Result<(u32, u32, Stream)> {
-    let mut reader = ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(|_| UbaaError::invalid_input("无法识别 PPT 图片格式"))?;
-    let format = reader
-        .format()
-        .ok_or_else(|| UbaaError::invalid_input("无法识别 PPT 图片格式"))?;
-    if !matches!(format, ImageFormat::Jpeg | ImageFormat::Png) {
-        return Err(UbaaError::invalid_input("仅支持将 JPEG 或 PNG 导出为 PDF"));
-    }
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
-    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
-    limits.max_alloc = Some(MAX_IMAGE_ALLOC);
-    reader.limits(limits);
-    let mut decoder = reader
-        .into_decoder()
-        .map_err(|_| UbaaError::invalid_input("无法解析 PPT 图片"))?;
-    let (raw_w, raw_h) = decoder.dimensions();
-    if raw_w == 0 || raw_h == 0 || u64::from(raw_w) * u64::from(raw_h) > 64_000_000 {
-        return Err(UbaaError::invalid_input("PPT 图片尺寸无效"));
-    }
-    let color_type = decoder.color_type();
-    let orientation = decoder
-        .orientation()
-        .map_err(|_| UbaaError::invalid_input("无法读取图片方向"))?;
-
-    if format == ImageFormat::Jpeg
-        && orientation == Orientation::NoTransforms
-        && matches!(color_type, ColorType::Rgb8 | ColorType::L8)
-        && is_baseline_jpeg(bytes)
-    {
-        let space = if color_type == ColorType::L8 {
-            "DeviceGray"
-        } else {
-            "DeviceRGB"
-        };
-        let mut attributes = dictionary! {
-            "Type" => "XObject", "Subtype" => "Image", "ColorSpace" => space,
-            "Width" => raw_w, "Height" => raw_h, "BitsPerComponent" => 8,
-        };
-        attributes.set("Filter", Object::Name(b"DCTDecode".to_vec()));
-        return Ok((raw_w, raw_h, Stream::new(attributes, bytes.to_vec())));
-    }
-
-    let mut photo = DynamicImage::from_decoder(decoder)
-        .map_err(|_| UbaaError::invalid_input("无法解码 PPT 图片"))?;
-    photo.apply_orientation(orientation);
-    let (w, h) = (photo.width(), photo.height());
-    if w == 0 || h == 0 {
-        return Err(UbaaError::invalid_input("PPT 图片尺寸无效"));
-    }
-    let mut attributes = dictionary! {
-        "Type" => "XObject", "Subtype" => "Image", "ColorSpace" => "DeviceRGB",
-        "Width" => w, "Height" => h, "BitsPerComponent" => 8,
-    };
-    let stream = if format == ImageFormat::Jpeg {
-        let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(&mut jpeg, 94)
-            .encode_image(&photo.into_rgb8())
-            .map_err(|_| UbaaError::invalid_input("无法重编码 PPT 图片"))?;
-        attributes.set("Filter", Object::Name(b"DCTDecode".to_vec()));
-        Stream::new(attributes, jpeg)
-    } else {
-        let rgb = if photo.color().has_alpha() {
-            photo
-                .into_rgba8()
-                .pixels()
-                .flat_map(|pixel| {
-                    let alpha = u16::from(pixel[3]);
-                    [pixel[0], pixel[1], pixel[2]].map(|c| {
-                        u8::try_from((u16::from(c) * alpha + 255 * (255 - alpha) + 127) / 255)
-                            .unwrap_or(255)
-                    })
-                })
-                .collect()
-        } else {
-            photo.into_rgb8().into_raw()
-        };
-        let mut s = Stream::new(attributes, rgb);
-        s.compress()
-            .map_err(|_| UbaaError::invalid_input("无法压缩 PNG 图像"))?;
-        s
-    };
-    Ok((w, h, stream))
-}
-
-fn is_baseline_jpeg(bytes: &[u8]) -> bool {
-    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
-        return false;
-    }
-    let mut i = 2_usize;
-    let mut saw_sof0 = false;
-    while i < bytes.len() {
-        while i < bytes.len() && bytes[i] != 0xFF {
-            i += 1;
-        }
-        while i < bytes.len() && bytes[i] == 0xFF {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            break;
-        }
-        let marker = bytes[i];
-        i += 1;
-        match marker {
-            0x00 | 0x01 | 0xD0..=0xD8 => {}
-            // SOS 或 EOI 之后为压缩扫描流/结尾，停止头部扫描。
-            0xDA | 0xD9 => break,
-            0xC0 => {
-                saw_sof0 = true;
-                if i + 1 >= bytes.len() {
-                    return false;
-                }
-                let len = usize::from(u16::from_be_bytes([bytes[i], bytes[i + 1]]));
-                if len < 2 || i + len > bytes.len() {
-                    return false;
-                }
-                i += len;
-            }
-            0xC1..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => return false,
-            _ => {
-                if i + 1 >= bytes.len() {
-                    return false;
-                }
-                let len = usize::from(u16::from_be_bytes([bytes[i], bytes[i + 1]]));
-                if len < 2 || i + len > bytes.len() {
-                    return false;
-                }
-                i += len;
-            }
-        }
-    }
-    saw_sof0
+    add_placed_image_page(doc, pages_id, stream, [w_pt, h_pt], [0.0, 0.0, w_pt, h_pt])
 }
 
 fn create_temp_pdf_file(parent: &Path, file_name: &str) -> Result<(PathBuf, File)> {

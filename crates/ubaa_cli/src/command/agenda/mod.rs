@@ -8,7 +8,7 @@ mod tests;
 use serde::Serialize;
 pub(crate) type LocalResult<T> = Result<T, LocalError>;
 /// 只暴露稳定错误类别，不携带路径、身份和原生安全存储诊断。
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LocalError {
     RegistrationRequired,

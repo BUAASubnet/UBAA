@@ -176,6 +176,12 @@ impl UbaaClient {
     /// # Errors
     /// 路线、会话、目标已变化或借阅响应无效时返回带路线信息的错误。
     pub async fn preflight_library_loan_renew(&self, loan_id: &str) -> RoutedResult<LibraryLoan> {
+        let loan_id =
+            crate::domain::LibraryLoanRenewRequest::normalized_id(loan_id).ok_or_else(|| {
+                crate::facade::RoutedError::unresolved(crate::error::UbaaError::invalid_input(
+                    "借阅记录标识无效",
+                ))
+            })?;
         self.guard_latest_routed()?;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Library))

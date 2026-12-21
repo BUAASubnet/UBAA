@@ -382,7 +382,7 @@ async fn submit_order(
     })
 }
 
-pub(super) fn validate_submit_request(request: &CgyyReservationSubmitRequest) -> Result<()> {
+pub(crate) fn validate_submit_request(request: &CgyyReservationSubmitRequest) -> Result<()> {
     if request.venue_site_id <= 0 || request.reservation_date.trim().is_empty() {
         return Err(invalid_input("研讨室站点和预约日期不能为空"));
     }
@@ -461,7 +461,7 @@ pub(super) fn validate_submit_request(request: &CgyyReservationSubmitRequest) ->
     Ok(())
 }
 
-fn normalize_submit_request(
+pub fn normalize_submit_request(
     request: &CgyyReservationSubmitRequest,
 ) -> Result<CgyyReservationSubmitRequest> {
     validate_submit_request(request)?;

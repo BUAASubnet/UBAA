@@ -7,4 +7,5 @@ mod finance;
 pub(crate) mod human;
 pub(crate) mod input;
 pub(crate) mod render;
+pub(crate) mod routed_data;
 pub(crate) mod schema;

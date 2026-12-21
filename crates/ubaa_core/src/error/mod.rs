@@ -10,6 +10,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 /// 认证合同定义的机器稳定错误码。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
@@ -48,6 +49,7 @@ pub enum ErrorCode {
 }
 
 /// 适合宿主展示的宽泛错误类别。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorKind {
@@ -66,6 +68,7 @@ pub enum ErrorKind {
 }
 
 /// Core 返回的安全错误载荷。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Deserialize, Eq, Serialize)]
 pub struct UbaaError {
     /// 稳定机器码。

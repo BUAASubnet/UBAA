@@ -1,5 +1,5 @@
 use crate::command::{
-    AgendaCommand, AuthCommand, Command, CommandBackend, CommandClass,
+    AgendaCommand, AuthCommand, Command, CommandClass,
     agenda::{self, LocalError, sync::AgendaSyncCommandResult},
     execute_auth_attempt,
     runtime::execute_school_command,
@@ -134,13 +134,13 @@ async fn local_agenda(request: &Request, session: &Session, open: Open) -> Resul
     } else {
         None
     };
-    Ok(Outcome::Agenda(agenda::execute_shared_agenda(
+    Ok(Outcome::Agenda(Box::new(agenda::execute_shared_agenda(
         &request.prepared,
         &store,
         cache.as_ref(),
         session.guard().ok_or(Error::Conflict)?,
         &request.control,
-    )))
+    ))))
 }
 async fn online(
     request: &Request,
@@ -177,8 +177,12 @@ async fn online(
         Binding::Read
     };
     session.bind_online(&client, mode).await?;
-    let mut backend = CommandBackend::new(&client, &request.control, &request.transfer);
-    let run = execute_school_command(&request.prepared, &mut backend, &client, &request.control);
+    let run = execute_school_command(
+        &request.prepared,
+        &client,
+        &request.control,
+        &request.transfer,
+    );
     Ok(Outcome::Command(
         core::with_command_route_owner(username.to_owned(), Box::pin(run)).await,
     ))

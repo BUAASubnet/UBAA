@@ -1,15 +1,11 @@
 //! CLI 输出层的安全投影与脱敏辅助。
 
 use std::io::{self, Write};
+use ubaa_core::facade::{EvaluationBatchResult, EvaluationCourseOutcome};
 
-use serde_json::{Value, json};
-use ubaa_core::facade::{CgyyLockCode, UserProfile};
+use ubaa_core::facade::UserProfile;
 
-use super::schema::{CliEvaluationBatchResult, CliEvaluationCourseOutcome, CommandOutput};
-
-pub(crate) fn safe_lock_code_value(data: &CgyyLockCode) -> Value {
-    json!({"available": data.available})
-}
+use super::schema::CommandOutput;
 
 pub(crate) fn write_profile<W: Write>(stdout: &mut W, profile: &UserProfile) -> io::Result<()> {
     write_optional(stdout, "姓名", profile.name.as_deref())?;
@@ -30,16 +26,16 @@ pub(crate) fn render_human<O: Write>(output: CommandOutput, stdout: &mut O) -> i
 
 fn write_evaluation_batch<W: Write>(
     stdout: &mut W,
-    batch: &CliEvaluationBatchResult,
+    batch: &EvaluationBatchResult,
 ) -> io::Result<()> {
     let has = |outcome| batch.items.iter().any(|item| item.outcome == outcome);
-    let summary = if has(CliEvaluationCourseOutcome::OutcomeUnknown) {
+    let summary = if has(EvaluationCourseOutcome::OutcomeUnknown) {
         "结果待核对，勿重复提交"
     } else if batch.success {
         "全部成功"
-    } else if has(CliEvaluationCourseOutcome::Unattempted) {
+    } else if has(EvaluationCourseOutcome::Unattempted) {
         "提交中断"
-    } else if has(CliEvaluationCourseOutcome::Success) {
+    } else if has(EvaluationCourseOutcome::Success) {
         "部分失败"
     } else {
         "全部失败"
@@ -47,10 +43,10 @@ fn write_evaluation_batch<W: Write>(
     writeln!(stdout, "评教批量提交：{summary}")?;
     for item in &batch.items {
         let outcome = match item.outcome {
-            CliEvaluationCourseOutcome::Success => "成功",
-            CliEvaluationCourseOutcome::Failure => "失败",
-            CliEvaluationCourseOutcome::OutcomeUnknown => "结果未知",
-            CliEvaluationCourseOutcome::Unattempted => "未尝试",
+            EvaluationCourseOutcome::Success => "成功",
+            EvaluationCourseOutcome::Failure => "失败",
+            EvaluationCourseOutcome::OutcomeUnknown => "结果未知",
+            EvaluationCourseOutcome::Unattempted => "未尝试",
         };
         writeln!(
             stdout,

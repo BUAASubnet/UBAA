@@ -1,36 +1,35 @@
 //! 图书馆 handler。
 
 use crate::command::io::schema::CliFeature;
-use ubaa_core::facade::{ErrorCode, ErrorKind, Result, UbaaError};
 use ubaa_core::facade::{LibBookCancelRequest, LibBookReserveRequest};
 use ubaa_core::facade::{RoutedError, RoutedResult};
 
 use crate::command::args::{LibBookArgs, LibBookCommand};
-use crate::command::backend::RoutedCliBackend;
 use crate::command::execute::routed_readonly;
 use crate::command::io::input::invalid_input;
 use crate::command::io::schema::CommandOutput;
+use ubaa_core::facade::UbaaClient;
 
-pub(in crate::command::execute) async fn run_routed_libbook<B: RoutedCliBackend + Send>(
+pub(in crate::command::execute) async fn run_routed_libbook(
     arguments: LibBookArgs,
-    backend: &mut B,
+    client: &UbaaClient,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
         LibBookCommand::Libraries { day } => {
-            routed_readonly(backend.libbook_libraries(&day).await, CliFeature::LibBook)
+            routed_readonly(client.libbook_libraries(&day).await, CliFeature::LibBook)
         }
         LibBookCommand::Areas {
             premises_id,
             storey_id,
             day,
         } => routed_readonly(
-            backend
+            client
                 .libbook_areas(&premises_id, storey_id.as_deref(), &day)
                 .await,
             CliFeature::LibBook,
         ),
         LibBookCommand::AreaDetail { area_id } => routed_readonly(
-            backend.libbook_area_detail(&area_id).await,
+            client.libbook_area_detail(&area_id).await,
             CliFeature::LibBook,
         ),
         LibBookCommand::Seats {
@@ -39,13 +38,13 @@ pub(in crate::command::execute) async fn run_routed_libbook<B: RoutedCliBackend 
             start_time,
             end_time,
         } => routed_readonly(
-            backend
+            client
                 .libbook_seats(&area_id, &day, &start_time, &end_time)
                 .await,
             CliFeature::LibBook,
         ),
         LibBookCommand::Bookings { page, limit } => routed_readonly(
-            backend.libbook_bookings(page, limit).await,
+            client.libbook_bookings(page, limit).await,
             CliFeature::LibBook,
         ),
         LibBookCommand::Reserve {
@@ -63,19 +62,15 @@ pub(in crate::command::execute) async fn run_routed_libbook<B: RoutedCliBackend 
                     resolution: None,
                 });
             }
-            let request = normalize_reserve_request(&LibBookReserveRequest {
+            let request = LibBookReserveRequest {
                 area_id,
                 seat_id,
                 day,
                 segment,
                 start_time,
                 end_time,
-            })
-            .map_err(|error| RoutedError {
-                error,
-                resolution: None,
-            })?;
-            routed_readonly(backend.libbook_reserve(request).await, CliFeature::LibBook)
+            };
+            routed_readonly(client.libbook_reserve(request).await, CliFeature::LibBook)
         }
         LibBookCommand::Cancel {
             booking_id,
@@ -89,81 +84,14 @@ pub(in crate::command::execute) async fn run_routed_libbook<B: RoutedCliBackend 
                     resolution: None,
                 });
             }
-            let request = normalize_cancel_request(&booking_id, page, limit).map_err(|error| {
-                RoutedError {
-                    error,
-                    resolution: None,
-                }
-            })?;
-            let result = backend
-                .libbook_cancel_booking(request)
-                .await
-                .map_err(sanitize_routed_cancel_authority_error);
+            let result = client
+                .libbook_cancel_booking(LibBookCancelRequest {
+                    booking_id,
+                    page,
+                    limit,
+                })
+                .await;
             routed_readonly(result, CliFeature::LibBook)
         }
-    }
-}
-
-fn sanitize_cancel_authority_error(error: UbaaError) -> UbaaError {
-    if error.code != ErrorCode::UpstreamChanged {
-        return error;
-    }
-    UbaaError::new(
-        ErrorCode::UpstreamChanged,
-        ErrorKind::Upstream,
-        false,
-        "图书馆预约取消资格核对响应无效",
-    )
-}
-
-fn sanitize_routed_cancel_authority_error(mut error: RoutedError) -> RoutedError {
-    error.error = sanitize_cancel_authority_error(error.error);
-    error
-}
-
-fn normalize_cancel_request(
-    booking_id: &str,
-    page: i32,
-    limit: i32,
-) -> Result<LibBookCancelRequest> {
-    let booking_id = booking_id.trim().to_owned();
-    if booking_id.is_empty() {
-        return Err(invalid_input("图书馆预约编号不能为空"));
-    }
-    if page <= 0 || limit <= 0 {
-        return Err(invalid_input("图书馆预约分页参数必须为正整数"));
-    }
-    Ok(LibBookCancelRequest {
-        booking_id,
-        page,
-        limit,
-    })
-}
-
-fn normalize_reserve_request(request: &LibBookReserveRequest) -> Result<LibBookReserveRequest> {
-    let normalized = LibBookReserveRequest {
-        area_id: request.area_id.trim().to_owned(),
-        seat_id: request.seat_id.trim().to_owned(),
-        day: request.day.trim().to_owned(),
-        segment: request.segment.trim().to_owned(),
-        start_time: request.start_time.trim().to_owned(),
-        end_time: request.end_time.trim().to_owned(),
-    };
-    if [
-        &normalized.area_id,
-        &normalized.seat_id,
-        &normalized.day,
-        &normalized.segment,
-        &normalized.start_time,
-        &normalized.end_time,
-    ]
-    .into_iter()
-    .any(String::is_empty)
-    {
-        Err(invalid_input(
-            "图书馆预约分区、座位、日期、时段和起止时间均不能为空",
-        ))
-    } else {
-        Ok(normalized)
     }
 }

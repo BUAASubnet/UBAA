@@ -7,6 +7,7 @@ pub(crate) mod campus_scope;
 pub(crate) mod cloud_print;
 pub(crate) mod finance;
 mod http;
+pub(crate) mod pdf_image;
 
 pub mod bykc;
 pub mod cgyy;

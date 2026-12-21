@@ -228,3 +228,87 @@ mod profile_cache;
 
 #[path = "facade/cache/schedule_import.rs"]
 mod schedule_import;
+
+#[tokio::test]
+async fn 无效写入在预检和两种提交入口均不解析路线() {
+    use ubaa_core::facade::{
+        BykcSignRequest, CgyyReservationSubmitRequest, HangzhouCgyyCancelRequest,
+        HangzhouCgyyReservationRequest, LibBookCancelRequest, LibBookReserveRequest,
+        LibraryLoanRenewRequest,
+    };
+    let root = test_tmp::test_temp_dir("invalid-before-route").unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let client = UbaaClient::with_routing(
+        CountingTransport(calls.clone()),
+        CountingTransport(calls.clone()),
+        FileSessionStore::new(root.path()).unwrap(),
+        None,
+        NeverProbe,
+    )
+    .unwrap();
+    let route = ConnectionMode::Direct;
+    macro_rules! invalid {
+        ($attempt:expr) => {{
+            let error = $attempt.await.expect_err(stringify!($attempt));
+            assert_eq!(error.error.code, ErrorCode::InvalidInput);
+            assert!(error.resolution.is_none());
+        }};
+    }
+    invalid!(client.bykc_select_course(0));
+    invalid!(client.bykc_select_course_if_route_matches(-1, route));
+    invalid!(client.bykc_deselect_course(-1));
+    invalid!(client.bykc_deselect_course_if_route_matches(0, route));
+    let sign = BykcSignRequest {
+        course_id: 1,
+        sign_type: 1,
+        lat: Some(1.0),
+        lng: None,
+    };
+    invalid!(client.preflight_bykc_sign_course(&sign));
+    invalid!(client.bykc_sign_course(sign.clone()));
+    invalid!(client.bykc_sign_course_if_route_matches(sign, route));
+    invalid!(client.signin_perform(" \t"));
+    let reserve = LibBookReserveRequest {
+        area_id: " ".into(),
+        seat_id: "seat".into(),
+        day: "2026-09-02".into(),
+        segment: "1".into(),
+        start_time: "08:00".into(),
+        end_time: "09:00".into(),
+    };
+    invalid!(client.preflight_libbook_reserve(&reserve));
+    invalid!(client.libbook_reserve(reserve.clone()));
+    invalid!(client.libbook_reserve_if_route_matches(reserve, route));
+    let cancel = LibBookCancelRequest {
+        booking_id: " ".into(),
+        page: 1,
+        limit: 20,
+    };
+    invalid!(client.preflight_libbook_cancel(&cancel));
+    invalid!(client.libbook_cancel_booking(cancel.clone()));
+    invalid!(client.libbook_cancel_booking_if_route_matches(cancel, route));
+    let loan = LibraryLoanRenewRequest {
+        loan_id: " ".into(),
+        due_date: None,
+        renew_times: None,
+        can_renew_times: None,
+    };
+    invalid!(client.preflight_library_loan_renew(&loan.loan_id));
+    invalid!(client.library_loan_renew(loan.clone()));
+    invalid!(client.library_loan_renew_if_route_matches(loan, route));
+    let beijing = CgyyReservationSubmitRequest::default();
+    invalid!(client.preflight_cgyy_reservation(&beijing));
+    invalid!(client.cgyy_submit_reservation(beijing.clone()));
+    invalid!(client.cgyy_submit_reservation_if_route_matches(beijing, route));
+    let hangzhou = HangzhouCgyyReservationRequest::default();
+    invalid!(client.hangzhou_cgyy_submit_reservation(hangzhou.clone()));
+    invalid!(client.hangzhou_cgyy_submit_reservation_if_route_matches(hangzhou, route));
+    let cancel = HangzhouCgyyCancelRequest {
+        order_id: 1,
+        reason: " ".into(),
+    };
+    invalid!(client.preflight_hangzhou_cgyy_cancel(&cancel));
+    invalid!(client.hangzhou_cgyy_cancel_order(cancel.clone()));
+    invalid!(client.hangzhou_cgyy_cancel_order_if_route_matches(cancel, route));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}

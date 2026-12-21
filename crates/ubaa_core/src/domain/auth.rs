@@ -78,6 +78,7 @@ impl fmt::Debug for LoginInput {
 }
 
 /// 两条独立路线会话的登录就绪状态。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LoginReadiness {
@@ -90,6 +91,7 @@ pub enum LoginReadiness {
 }
 
 /// 聚合登录期间单条路线的安全状态。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RouteLoginState {
@@ -100,6 +102,7 @@ pub enum RouteLoginState {
 }
 
 /// 聚合认证公开且不含敏感信息的错误投影。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SafeError {
@@ -109,8 +112,10 @@ pub struct SafeError {
     #[serde(skip)]
     pub diagnostic: Option<crate::error::AuthDiagnostic>,
     /// 稳定的机器错误代码。
+    #[cfg_attr(feature = "json-schema", schemars(with = "crate::error::ErrorCode"))]
     pub code: String,
     /// 稳定的错误类别。
+    #[cfg_attr(feature = "json-schema", schemars(with = "crate::error::ErrorKind"))]
     pub kind: String,
     /// 重试是否可能成功。
     pub retryable: bool,
@@ -119,6 +124,7 @@ pub struct SafeError {
 }
 
 /// 聚合登录操作中单条路线的结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteLoginResult {
@@ -132,6 +138,7 @@ pub struct RouteLoginResult {
 }
 
 /// 按固定 Direct、`WebVPN` 顺序排列的聚合登录结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginOutcome {
@@ -165,6 +172,7 @@ impl fmt::Debug for DualLoginInput {
 }
 
 /// 从旧版 `UserInfo` DTO 映射的用户中心资料。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserProfile {

@@ -5,29 +5,28 @@ use ubaa_core::facade::BykcSignRequest;
 use ubaa_core::facade::{RoutedError, RoutedResult};
 
 use crate::command::args::{BykcArgs, BykcCommand};
-use crate::command::backend::RoutedCliBackend;
 use crate::command::execute::routed_readonly;
 use crate::command::io::input::invalid_input;
 use crate::command::io::schema::CommandOutput;
+use ubaa_core::facade::UbaaClient;
 
-pub(in crate::command::execute) async fn run_routed_bykc<B: RoutedCliBackend + Send>(
+pub(in crate::command::execute) async fn run_routed_bykc(
     arguments: BykcArgs,
-    backend: &mut B,
+    client: &UbaaClient,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
-        BykcCommand::Profile => routed_readonly(backend.bykc_profile().await, CliFeature::Bykc),
-        BykcCommand::Courses { page, size, all } => routed_readonly(
-            backend.bykc_courses(page, size, all).await,
-            CliFeature::Bykc,
-        ),
+        BykcCommand::Profile => routed_readonly(client.bykc_profile().await, CliFeature::Bykc),
+        BykcCommand::Courses { page, size, all } => {
+            routed_readonly(client.bykc_courses(page, size, all).await, CliFeature::Bykc)
+        }
         BykcCommand::Course { id } => {
-            routed_readonly(backend.bykc_course_detail(id).await, CliFeature::Bykc)
+            routed_readonly(client.bykc_course_detail(id).await, CliFeature::Bykc)
         }
         BykcCommand::Chosen => {
-            routed_readonly(backend.bykc_chosen_courses().await, CliFeature::Bykc)
+            routed_readonly(client.bykc_chosen_courses().await, CliFeature::Bykc)
         }
         BykcCommand::Statistics => {
-            routed_readonly(backend.bykc_statistics().await, CliFeature::Bykc)
+            routed_readonly(client.bykc_statistics().await, CliFeature::Bykc)
         }
         BykcCommand::Select {
             course_id,
@@ -39,10 +38,7 @@ pub(in crate::command::execute) async fn run_routed_bykc<B: RoutedCliBackend + S
                     resolution: None,
                 });
             }
-            routed_readonly(
-                backend.bykc_select_course(course_id).await,
-                CliFeature::Bykc,
-            )
+            routed_readonly(client.bykc_select_course(course_id).await, CliFeature::Bykc)
         }
         BykcCommand::Deselect {
             course_id,
@@ -55,7 +51,7 @@ pub(in crate::command::execute) async fn run_routed_bykc<B: RoutedCliBackend + S
                 });
             }
             routed_readonly(
-                backend.bykc_deselect_course(course_id).await,
+                client.bykc_deselect_course(course_id).await,
                 CliFeature::Bykc,
             )
         }
@@ -73,7 +69,7 @@ pub(in crate::command::execute) async fn run_routed_bykc<B: RoutedCliBackend + S
                 });
             }
             routed_readonly(
-                backend
+                client
                     .bykc_sign_course(BykcSignRequest {
                         course_id,
                         sign_type,

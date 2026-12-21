@@ -1,36 +1,23 @@
 //! 阳光打卡 handler。
 
-use std::collections::HashMap;
-
-use crate::command::io::schema::CliFeature;
-use serde::Serialize;
-use ubaa_core::facade::{
-    ActionEligibility, ErrorCode, ErrorKind, Result, Routed, RoutedError, RoutedResult, UbaaError,
-    YgdkClockinSubmitResult, YgdkOverview, YgdkRecord, YgdkRecordsPage,
-};
-
 use crate::command::args::{YgdkArgs, YgdkCommand};
-use crate::command::backend::RoutedCliBackend;
 use crate::command::execute::routed_readonly;
-use crate::command::io::input::{build_ygdk_request, invalid_input};
+use crate::command::io::input::{internal_error, invalid_input};
 use crate::command::io::schema::CommandOutput;
+use crate::command::io::schema::{CliFeature, RecordSummary};
+use ubaa_core::facade::UbaaClient;
+use ubaa_core::facade::{Routed, RoutedError, RoutedResult, YgdkRecord, YgdkRecordsPage};
 
-pub(in crate::command::execute) async fn run_routed_ygdk<B: RoutedCliBackend + Send>(
+pub(in crate::command::execute) async fn run_routed_ygdk(
     arguments: YgdkArgs,
-    backend: &mut B,
+    client: &UbaaClient,
     prepared: Option<ubaa_core::facade::YgdkClockinSubmitRequest>,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
-        YgdkCommand::Overview => routed_readonly(
-            backend.ygdk_overview().await.map(|mut result| {
-                result.data = safe_overview(result.data);
-                result
-            }),
-            CliFeature::Ygdk,
-        ),
+        YgdkCommand::Overview => routed_readonly(client.ygdk_overview().await, CliFeature::Ygdk),
         YgdkCommand::Records { page, size } => routed_readonly(
-            backend
-                .ygdk_records(page, size)
+            client
+                .ygdk_records(page, size, None)
                 .await
                 .map(|Routed { data, resolution }| Routed {
                     data: safe_records(data),
@@ -38,48 +25,13 @@ pub(in crate::command::execute) async fn run_routed_ygdk<B: RoutedCliBackend + S
                 }),
             CliFeature::Ygdk,
         ),
-        YgdkCommand::Submit {
-            classify_id,
-            item_id,
-            start_time,
-            end_time,
-            place,
-            photo,
-            share_to_square,
-            confirm_write,
-        } => {
+        YgdkCommand::Submit { confirm_write, .. } => {
             let result = if confirm_write {
-                match prepared.map_or_else(
-                    || {
-                        build_ygdk_request(
-                            classify_id,
-                            item_id,
-                            start_time,
-                            end_time,
-                            place,
-                            &photo,
-                            share_to_square,
-                        )
-                    },
-                    Ok,
-                ) {
-                    Ok(request) => backend
-                        .ygdk_submit(request)
-                        .await
-                        .map_err(sanitize_routed_submit_error)
-                        .and_then(|Routed { data, resolution }| {
-                            safe_submit_receipt(&data)
-                                .map(|data| Routed { data, resolution })
-                                .map_err(|error| RoutedError {
-                                    error,
-                                    resolution: Some(resolution),
-                                })
-                        }),
-                    Err(error) => Err(RoutedError {
-                        error,
-                        resolution: None,
-                    }),
-                }
+                let request = prepared.ok_or_else(|| RoutedError {
+                    error: internal_error("缺少打卡照片快照"),
+                    resolution: None,
+                })?;
+                client.ygdk_submit(request).await
             } else {
                 Err(RoutedError {
                     error: invalid_input("打卡是写操作，必须显式指定 --confirm-write"),
@@ -91,42 +43,8 @@ pub(in crate::command::execute) async fn run_routed_ygdk<B: RoutedCliBackend + S
     }
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct YgdkSubmitReceipt {
-    success: bool,
-    message: &'static str,
-    record_id: Option<i32>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CliYgdkRecord {
-    record_id: i32,
-    item_id: Option<i32>,
-    item_name: Option<String>,
-    start_time: Option<String>,
-    end_time: Option<String>,
-    place: Option<String>,
-    image_count: i32,
-    is_open: bool,
-    state: Option<i32>,
-    created_at: Option<String>,
-    created_at_label: Option<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CliYgdkRecordsPage {
-    content: Vec<CliYgdkRecord>,
-    total: i32,
-    page: i32,
-    size: i32,
-    has_more: bool,
-}
-
-fn safe_records(page: YgdkRecordsPage) -> CliYgdkRecordsPage {
-    CliYgdkRecordsPage {
+fn safe_records(page: YgdkRecordsPage) -> YgdkRecordsPage<RecordSummary> {
+    YgdkRecordsPage {
         content: page.content.into_iter().map(safe_record).collect(),
         total: page.total,
         page: page.page,
@@ -135,8 +53,8 @@ fn safe_records(page: YgdkRecordsPage) -> CliYgdkRecordsPage {
     }
 }
 
-fn safe_record(record: YgdkRecord) -> CliYgdkRecord {
-    CliYgdkRecord {
+fn safe_record(record: YgdkRecord) -> RecordSummary {
+    RecordSummary {
         record_id: record.record_id,
         item_id: record.item_id,
         item_name: record.item_name,
@@ -151,61 +69,33 @@ fn safe_record(record: YgdkRecord) -> CliYgdkRecord {
     }
 }
 
-fn safe_submit_receipt(result: &YgdkClockinSubmitResult) -> Result<YgdkSubmitReceipt> {
-    if !result.success {
-        return Err(submit_authority_error());
-    }
-    Ok(YgdkSubmitReceipt {
-        success: true,
-        message: "阳光打卡已提交",
-        record_id: result.record_id.filter(|record_id| *record_id > 0),
-    })
-}
-
-fn safe_overview(mut overview: YgdkOverview) -> YgdkOverview {
-    let mut item_id_counts = HashMap::new();
-    for item in &overview.items {
-        *item_id_counts.entry(item.item_id).or_insert(0_usize) += 1;
-    }
-    for item in &mut overview.items {
-        let target_is_valid = item.submit_eligibility == ActionEligibility::Allowed
-            && overview.classify_id > 0
-            && !overview.classify_name.trim().is_empty()
-            && item.item_id > 0
-            && !item.name.trim().is_empty()
-            && item_id_counts.get(&item.item_id) == Some(&1)
-            && item.submit_target.is_some_and(|target| {
-                target.classify_id == overview.classify_id && target.item_id == item.item_id
-            });
-        let target_is_contradictory = (item.submit_eligibility == ActionEligibility::Allowed
-            && !target_is_valid)
-            || (item.submit_eligibility != ActionEligibility::Allowed
-                && item.submit_target.is_some());
-        if target_is_contradictory {
-            item.submit_eligibility = ActionEligibility::Unknown;
-            item.submit_target = None;
-        }
-    }
-    overview
-}
-
-fn sanitize_submit_error(error: UbaaError) -> UbaaError {
-    match error.code {
-        ErrorCode::UpstreamChanged => submit_authority_error(),
-        _ => error,
-    }
-}
-
-fn sanitize_routed_submit_error(mut error: RoutedError) -> RoutedError {
-    error.error = sanitize_submit_error(error.error);
-    error
-}
-
-fn submit_authority_error() -> UbaaError {
-    UbaaError::new(
-        ErrorCode::UpstreamChanged,
-        ErrorKind::Upstream,
-        false,
-        "阳光打卡提交资格核对响应无效",
-    )
+#[test]
+fn 阳光打卡记录仅公开图片数量且不泄露图片地址() {
+    const RECORD_IMAGE_SENTINEL: &str = "https://ygdk.invalid/private.jpg?token=SENTINEL";
+    let page = safe_records(YgdkRecordsPage {
+        content: vec![YgdkRecord {
+            record_id: 77,
+            item_id: Some(22),
+            item_name: Some("脱敏项目".into()),
+            start_time: Some("2026-04-01 08:00".into()),
+            end_time: Some("2026-04-01 09:00".into()),
+            place: Some("脱敏地点".into()),
+            images: vec![
+                RECORD_IMAGE_SENTINEL.into(),
+                "https://ygdk.invalid/second.jpg".into(),
+            ],
+            is_open: true,
+            state: Some(1),
+            created_at: Some("2026-04-01 09:01".into()),
+            created_at_label: Some("刚刚".into()),
+        }],
+        total: 1,
+        page: 1,
+        size: 20,
+        has_more: false,
+    });
+    let value = serde_json::to_value(page).unwrap();
+    assert_eq!(value["content"][0]["imageCount"], 2);
+    assert!(value["content"][0].get("images").is_none());
+    assert!(!value.to_string().contains("SENTINEL"));
 }

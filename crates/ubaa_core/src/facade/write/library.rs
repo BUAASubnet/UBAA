@@ -40,7 +40,12 @@ impl UbaaClient {
         request: LibraryLoanRenewRequest,
         expected_route: Option<ConnectionMode>,
     ) -> RoutedResult<LibraryLoanRenewResult> {
-        let req = request.clone();
+        LibraryLoanRenewRequest::normalized_id(&request.loan_id).ok_or_else(|| {
+            crate::facade::RoutedError::unresolved(crate::error::UbaaError::invalid_input(
+                "借阅记录标识无效",
+            ))
+        })?;
+        let req = request;
         self.execute_command_write_opt_route(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Library),

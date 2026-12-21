@@ -1,7 +1,6 @@
 use crate::api::client::BridgeErrorCode;
 use crate::api::write::{
-    BridgeCgyyReservationSelection, BridgeHangzhouCgyyReservationRequest,
-    validation::map_hangzhou_cgyy_request,
+    BridgeCgyyReservationSelection, BridgeHangzhouCgyyReservationRequest, map_hangzhou_cgyy_request,
 };
 use crate::hangzhou_challenge::ChallengeStore;
 use ubaa_core::facade::HangzhouCgyyCaptchaChallenge;
@@ -44,6 +43,24 @@ fn hangzhou_bridge_accepts_the_full_core_selection_range() {
             tap_x: 200,
             tap_y: 400,
         };
+        if count == 2 {
+            let mut invalid = request.clone();
+            invalid.phone.pop();
+            assert_eq!(
+                map_hangzhou_cgyy_request(&invalid, &store)
+                    .unwrap_err()
+                    .code,
+                BridgeErrorCode::InvalidInput
+            );
+            invalid.phone.clone_from(&request.phone);
+            invalid.selections[1].space_id += 1;
+            assert_eq!(
+                map_hangzhou_cgyy_request(&invalid, &store)
+                    .unwrap_err()
+                    .code,
+                BridgeErrorCode::InvalidInput
+            );
+        }
         let result = map_hangzhou_cgyy_request(&request, &store);
         if allowed {
             let mapped = result.unwrap();

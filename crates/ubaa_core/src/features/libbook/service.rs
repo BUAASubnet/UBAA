@@ -142,7 +142,7 @@ pub(crate) async fn reserve(
     runtime: &mut crate::runtime::ClientRuntime,
     request: LibBookReserveRequest,
 ) -> Result<LibBookReserveResult> {
-    let preflight = preflight_reserve(runtime, &request).await?;
+    let preflight = preflight_reserve(runtime, request).await?;
     let request = request_from_preflight(&preflight);
     crate::features::require_session(runtime)?;
     let credential = current_credential(runtime).await?;
@@ -182,9 +182,8 @@ pub(crate) async fn reserve(
 /// 重新读取分区、时段与座位，形成不含凭证或原始响应的预约权威摘要。
 pub(crate) async fn preflight_reserve(
     runtime: &mut crate::runtime::ClientRuntime,
-    request: &LibBookReserveRequest,
+    request: LibBookReserveRequest,
 ) -> Result<LibBookReservePreflight> {
-    let request = normalize_reserve_request(request)?;
     let detail_body =
         request_json(runtime, "Space/map", json!({"id": request.area_id}), true).await?;
     let detail = parse_area_detail_for_day(&request.area_id, &request.day, &detail_body)?
@@ -260,7 +259,9 @@ pub(crate) async fn preflight_reserve(
     })
 }
 
-fn normalize_reserve_request(request: &LibBookReserveRequest) -> Result<LibBookReserveRequest> {
+pub(crate) fn normalize_reserve_request(
+    request: &LibBookReserveRequest,
+) -> Result<LibBookReserveRequest> {
     let normalized = LibBookReserveRequest {
         area_id: request.area_id.trim().to_owned(),
         seat_id: request.seat_id.trim().to_owned(),
@@ -423,7 +424,6 @@ pub(crate) async fn preflight_cancel(
     runtime: &mut crate::runtime::ClientRuntime,
     request: &LibBookCancelRequest,
 ) -> Result<LibBookCancelPreflight> {
-    let request = normalize_cancel_request(request)?;
     let page = get_cancel_bookings(runtime, request.page, request.limit).await?;
     if page.page != request.page || page.limit != request.limit {
         return Err(error("图书馆预约响应分页与取消目标上下文不一致"));
@@ -462,7 +462,9 @@ pub(crate) async fn preflight_cancel(
     })
 }
 
-fn normalize_cancel_request(request: &LibBookCancelRequest) -> Result<LibBookCancelRequest> {
+pub(crate) fn normalize_cancel_request(
+    request: &LibBookCancelRequest,
+) -> Result<LibBookCancelRequest> {
     let request = LibBookCancelRequest {
         booking_id: request.booking_id.trim().to_owned(),
         page: request.page,

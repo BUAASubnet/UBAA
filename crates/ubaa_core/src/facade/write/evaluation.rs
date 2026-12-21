@@ -2,8 +2,9 @@
 
 use crate::cache::{CacheInvalidation, CacheQuery};
 use crate::domain::{
-    ConnectionMode, EvaluationBatchResult, EvaluationCourseOutcome, EvaluationSubmitCoursesRequest,
-    EvaluationSubmitPreflight, ReadonlyFeature,
+    ActionEligibility, ConnectionMode, EvaluationBatchResult, EvaluationCourseOutcome,
+    EvaluationCoursesResponse, EvaluationSubmitCoursesRequest, EvaluationSubmitPreflight,
+    EvaluationSubmitTarget, ReadonlyFeature,
 };
 use crate::facade::routing::read_with_fallback;
 use crate::routing::domains::RouteTarget;
@@ -21,13 +22,13 @@ impl UbaaClient {
         &self,
         request: &EvaluationSubmitCoursesRequest,
     ) -> RoutedResult<EvaluationSubmitPreflight> {
-        validate_request(request)?;
+        let request = normalized_request(request)?;
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))
             .await?;
         let (resolution, result) = read_with_fallback!(self, resolution, {
             let mut rt = self.runtime_for(resolution.mode);
-            crate::features::evaluation::preflight_submit_courses(&mut rt, request).await
+            crate::features::evaluation::preflight_submit_courses(&mut rt, &request).await
         });
         self.finish_routed(resolution, result)
     }
@@ -61,8 +62,7 @@ impl UbaaClient {
         request: EvaluationSubmitCoursesRequest,
         expected_route: Option<ConnectionMode>,
     ) -> RoutedResult<EvaluationBatchResult> {
-        validate_request(&request)?;
-        let req = request.clone();
+        let req = normalized_request(&request)?;
         self.execute_command_write_classified(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Evaluation),
@@ -106,13 +106,55 @@ fn evaluation_cache_effect(
     }
 }
 
-fn validate_request(
+fn normalized_request(
     request: &EvaluationSubmitCoursesRequest,
-) -> std::result::Result<(), RoutedError> {
-    crate::features::evaluation::validate_submit_courses_request(request).map_err(|error| {
-        RoutedError {
-            error,
-            resolution: None,
+) -> std::result::Result<EvaluationSubmitCoursesRequest, RoutedError> {
+    let request = EvaluationSubmitCoursesRequest {
+        targets: request
+            .targets
+            .iter()
+            .map(EvaluationSubmitTarget::normalized)
+            .collect(),
+    };
+    crate::features::evaluation::validate_submit_courses_request(&request)
+        .map_err(RoutedError::unresolved)?;
+    Ok(request)
+}
+
+/// 从完整扫描中提取全部待评目标。
+/// # Errors
+/// 扫描不完整、资格不明、目标无效或没有待评课程时返回错误。
+pub fn pending_targets_from_response(
+    response: &EvaluationCoursesResponse,
+) -> crate::error::Result<EvaluationSubmitCoursesRequest> {
+    use crate::error::UbaaError;
+    let unsafe_target =
+        || UbaaError::upstream_changed("待评课程资格或提交目标无法安全确认，请刷新后重试");
+    if !response.failed_scopes.is_empty() {
+        return Err(unsafe_target());
+    }
+    let mut targets = Vec::new();
+    for course in response
+        .courses
+        .iter()
+        .filter(|course| !course.is_evaluated)
+    {
+        if course.submit_eligibility != ActionEligibility::Allowed {
+            return Err(unsafe_target());
         }
-    })
+        targets.push(
+            course
+                .submit_target
+                .as_ref()
+                .ok_or_else(unsafe_target)?
+                .normalized(),
+        );
+    }
+    if targets.is_empty() {
+        return Err(UbaaError::invalid_input("没有可提交的待评课程"));
+    }
+    let request = EvaluationSubmitCoursesRequest { targets };
+    crate::features::evaluation::validate_submit_courses_request(&request)
+        .map_err(|_| unsafe_target())?;
+    Ok(request)
 }

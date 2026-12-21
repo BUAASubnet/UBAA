@@ -38,6 +38,13 @@ pub struct RoutedError {
 }
 
 impl RoutedError {
+    pub(crate) fn unresolved(error: UbaaError) -> Self {
+        Self {
+            error,
+            resolution: None,
+        }
+    }
+
     /// Core 作出路线决策后返回路由元数据。
     #[must_use]
     pub const fn resolution(&self) -> Option<&RouteResolution> {

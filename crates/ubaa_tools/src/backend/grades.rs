@@ -164,7 +164,7 @@ impl GradeTotals {
         self.weighted_average = info.average_score;
     }
     fn count<'row>(rows: impl Iterator<Item = &'row GradeFact>, graduate: bool) -> Self {
-        let stats = crate::grades::statistics(rows.map(|row| {
+        let stats = ubaa_core::facade::summarize_undergraduate_grades(rows.map(|row| {
             (
                 row.credit,
                 if graduate { None } else { row.score.as_deref() },

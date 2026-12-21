@@ -9,12 +9,14 @@ version.workspace = true
 
 [features]
 default = ["ocr"]
+json-schema = ["dep:schemars"]
 ocr = ["dep:tract-onnx"]
 test-contract = []
 local-maintainer-diagnostics = []
 ux-sim = []
 
 [dependencies]
+schemars = { workspace = true, optional = true, features = ["chrono04", "uuid1"] }
 async-trait.workspace = true
 futures-util.workspace = true
 aes.workspace = true

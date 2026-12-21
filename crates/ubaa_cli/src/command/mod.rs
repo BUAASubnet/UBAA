@@ -6,8 +6,6 @@ pub use args::{
     BhpanArgs, BhpanCommand, BhpanLibraryKind, BhpanRecycleCommand, BhpanShareCommand,
     BhpanShareOptions, bhpan_password,
 };
-mod backend;
-pub use backend::{CommandBackend, RoutedCliBackend};
 mod args;
 pub use args::{
     AgendaArgs, AgendaCommand, AgendaCompletion, AgendaCompletionOverride, AgendaOverlayCommand,
@@ -33,7 +31,7 @@ mod tests {
     use serde_json::json;
     use ubaa_core::facade::CgyyLockCode;
 
-    use crate::command::io::human::{mask_sensitive, safe_lock_code_value};
+    use crate::command::io::human::mask_sensitive;
 
     #[test]
     fn sensitive_mask_handles_unicode_without_byte_slicing() {
@@ -43,7 +41,7 @@ mod tests {
 
     #[test]
     fn lock_code_cli_projection_does_not_expose_opaque_payload() {
-        let value = safe_lock_code_value(&CgyyLockCode { available: true });
+        let value = serde_json::to_value(CgyyLockCode { available: true }).unwrap();
         assert_eq!(value, json!({"available": true}));
     }
 }
@@ -51,6 +49,6 @@ mod tests {
 pub mod runtime;
 pub use runtime::{
     AttemptOutcome, CommandClass, CommandControl, CommandPlan, CommandRequirements,
-    PreparedCommand, RecoveryTarget, ResultHandle, StopReason, execute_attempt,
-    execute_auth_attempt, parse, prepare_input,
+    PreparedCommand, ResultHandle, StopReason, execute_attempt, execute_auth_attempt, parse,
+    prepare_input,
 };

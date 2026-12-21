@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// 空闲教室查询响应。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClassroomQuery {
@@ -9,6 +10,7 @@ pub struct ClassroomQuery {
     pub floors: std::collections::BTreeMap<String, Vec<ClassroomInfo>>,
 }
 /// 一间可用教室。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClassroomInfo {

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 pub const CACHE_SCHEMA_VERSION: u32 = 9;
 
 /// 精确业务查询；日期使用既有校园日期，不在读取时替换成今天。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum CacheQuery {
     ImportedSchedules,
@@ -92,6 +93,7 @@ pub enum CacheQuery {
 }
 
 /// 一个账号库内的精确查询及最近成功来源；路线不参与业务缓存键。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CacheScope {
     pub route: ConnectionMode,
@@ -140,6 +142,7 @@ pub enum CachePayload {
 }
 
 /// 部分结果不能宣称本次完整，也不能清空旧的完整集合。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum CacheCompleteness {
     Complete,

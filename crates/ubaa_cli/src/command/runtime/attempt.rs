@@ -1,10 +1,12 @@
 use super::{CommandClass, CommandControl, CommandPlan, RecoveryTarget, StopReason};
+use crate::command::CliFeature;
 use crate::command::io::{render::render_routed_result, schema::CommandOutput};
-use crate::command::{CliFeature, RoutedCliBackend};
 use std::io::{BufRead, Cursor, Write};
+use std::sync::Mutex;
 use ubaa_core::facade::{
     ConnectionMode, ErrorCode, ErrorKind, RoutedError, RoutedResult, UbaaError,
 };
+use ubaa_core::facade::{UbaaClient, bhpan::BhpanTransfer};
 
 /// 输入快照在尝试之间保持不变，不包含可重放的写资格。
 #[derive(Clone)]
@@ -314,21 +316,31 @@ fn validate_prepared_input(
     Ok(None)
 }
 /// 执行一次完整聚合路由尝试；本函数不接触任何输出通道。
-pub async fn execute_attempt<B: RoutedCliBackend + Send>(
+pub async fn execute_attempt(
     prepared: &PreparedCommand,
-    backend: &mut B,
+    client: &UbaaClient,
     control: &CommandControl,
+    transfer: &Mutex<Option<BhpanTransfer>>,
 ) -> AttemptOutcome {
-    outcome(prepared, control.run(run_prepared(prepared, backend)).await)
+    outcome(
+        prepared,
+        control
+            .run(Box::pin(run_prepared(prepared, client, control, transfer)))
+            .await,
+    )
 }
 
-pub(super) async fn run_prepared<B: RoutedCliBackend + Send>(
+pub(super) async fn run_prepared(
     prepared: &PreparedCommand,
-    backend: &mut B,
+    client: &UbaaClient,
+    control: &CommandControl,
+    transfer: &Mutex<Option<BhpanTransfer>>,
 ) -> RoutedResult<CommandOutput> {
     crate::command::execute::routed::execute_routed(
         prepared.plan.cli.clone(),
-        backend,
+        client,
+        control,
+        transfer,
         &mut Cursor::new(&prepared.input),
         prepared.ygdk_request.clone(),
         prepared.bhpan_input.clone(),
@@ -501,4 +513,37 @@ mod delivery_tests {
             "timeout",
         );
     }
+}
+
+#[test]
+fn 阳光执行使用准备时照片快照且不重新读取文件() {
+    let temp = ubaa_test_support::test_temp_dir("ubaa_cli_command_ygdk_photo").unwrap();
+    let directory = temp.path();
+    let photo = directory.join("合成照片.JPG");
+    std::fs::write(&photo, b"synthetic-photo").unwrap();
+    let plan = crate::command::parse([
+        "ubaa-cli",
+        "--json",
+        "ygdk",
+        "submit",
+        "--classify-id",
+        "1",
+        "--item-id",
+        "2",
+        "--start-time",
+        "2026-11-05 08:00",
+        "--end-time",
+        "2026-11-05 09:00",
+        "--photo",
+        photo.to_str().unwrap(),
+        "--confirm-write",
+    ])
+    .unwrap();
+    let control = crate::command::CommandControl::default();
+    let prepared = crate::command::prepare_input(plan, &mut Cursor::new([]), &control).unwrap();
+    std::fs::remove_file(&photo).unwrap();
+    let snapshot = prepared.ygdk_request.unwrap().photo;
+    assert_eq!(snapshot.bytes, b"synthetic-photo");
+    assert_eq!(snapshot.mime_type, "image/jpeg");
+    assert!(!format!("{snapshot:?}").contains("合成照片.JPG"));
 }

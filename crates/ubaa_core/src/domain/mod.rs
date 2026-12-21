@@ -1,5 +1,7 @@
 //! Core facade 与宿主绑定共享的稳定领域值。
 
+mod gpa;
+pub use gpa::*;
 mod finance;
 pub use finance::*;
 mod campus;

@@ -7,12 +7,12 @@ use ubaa_core::facade::SafeError;
 use ubaa_core::facade::{ErrorCode, ErrorKind, Result, UbaaError};
 
 /// 安全的 CLI 错误载荷。
-#[derive(Clone, Eq, PartialEq, Serialize)]
+#[derive(Clone, Eq, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CliJsonError {
-    code: String,
-    kind: String,
-    message: String,
+    code: ErrorCode,
+    kind: ErrorKind,
+    pub(crate) message: String,
     retryable: bool,
 }
 
@@ -21,8 +21,8 @@ impl CliJsonError {
     #[must_use]
     pub fn from_core(error: UbaaError) -> Self {
         Self {
-            code: error_code_name(error.code).to_owned(),
-            kind: error_kind_name(error.kind).to_owned(),
+            code: error.code,
+            kind: error.kind,
             message: error.message,
             retryable: error.retryable,
         }
@@ -34,14 +34,11 @@ impl CliJsonError {
     ///
     /// 投影包含未知代码或类别时返回内部错误。
     pub fn try_from_safe(error: SafeError) -> Result<Self> {
-        if !is_error_code(&error.code) || !is_error_kind(&error.kind) {
-            return Err(output_invariant_error(
-                "aggregate error projection has an unsupported code or kind",
-            ));
-        }
+        use serde::{Deserialize as _, de::IntoDeserializer as _};
+        let invalid = |_: serde::de::value::Error| output_invariant_error("聚合错误代码或类别无效");
         Ok(Self {
-            code: error.code,
-            kind: error.kind,
+            code: ErrorCode::deserialize(error.code.into_deserializer()).map_err(invalid)?,
+            kind: ErrorKind::deserialize(error.kind.into_deserializer()).map_err(invalid)?,
             message: error.message,
             retryable: error.retryable,
         })
@@ -71,65 +68,5 @@ pub(super) fn output_invariant_error(message: &'static str) -> UbaaError {
         ErrorKind::Internal,
         false,
         message,
-    )
-}
-
-const fn error_code_name(code: ErrorCode) -> &'static str {
-    match code {
-        ErrorCode::InvalidInput => "invalid_input",
-        ErrorCode::AuthenticationRequired => "authentication_required",
-        ErrorCode::InvalidCredentials => "invalid_credentials",
-        ErrorCode::PasswordRiskConfirmationFailed => "password_risk_confirmation_failed",
-        ErrorCode::PermissionDenied => "permission_denied",
-        ErrorCode::NetworkError => "network_error",
-        ErrorCode::Timeout => "timeout",
-        ErrorCode::UpstreamUnavailable => "upstream_unavailable",
-        ErrorCode::OutcomeUnknown => "outcome_unknown",
-        ErrorCode::BusinessUnavailable => "business_unavailable",
-        ErrorCode::BusinessRejected => "business_rejected",
-        ErrorCode::Unsupported => "unsupported",
-        ErrorCode::UpdateRequired => "update_required",
-        ErrorCode::UpstreamChanged => "upstream_changed",
-        ErrorCode::ParseError => "parse_error",
-        ErrorCode::InternalError => "internal_error",
-    }
-}
-
-const fn error_kind_name(kind: ErrorKind) -> &'static str {
-    match kind {
-        ErrorKind::Input => "input",
-        ErrorKind::Authentication => "authentication",
-        ErrorKind::Network => "network",
-        ErrorKind::Upstream => "upstream",
-        ErrorKind::Parse => "parse",
-        ErrorKind::Internal => "internal",
-    }
-}
-
-fn is_error_code(code: &str) -> bool {
-    matches!(
-        code,
-        "invalid_input"
-            | "authentication_required"
-            | "invalid_credentials"
-            | "password_risk_confirmation_failed"
-            | "permission_denied"
-            | "network_error"
-            | "timeout"
-            | "upstream_unavailable"
-            | "outcome_unknown"
-            | "business_unavailable"
-            | "business_rejected"
-            | "update_required"
-            | "upstream_changed"
-            | "parse_error"
-            | "internal_error"
-    )
-}
-
-fn is_error_kind(kind: &str) -> bool {
-    matches!(
-        kind,
-        "input" | "authentication" | "network" | "upstream" | "parse" | "internal"
     )
 }

@@ -4,8 +4,8 @@
 
 pub mod signin;
 pub mod spoc;
-#[flutter_rust_bridge::frb(ignore)]
-pub(crate) mod validation;
+use crate::hangzhou_challenge::ChallengeStore;
+use ubaa_core::facade as core;
 
 use std::fmt;
 
@@ -59,7 +59,7 @@ pub struct BridgePhotoUpload {
 
 impl fmt::Debug for BridgePhotoUpload {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mime_type = if validation::is_valid_photo_mime_type(&self.mime_type) {
+        let mime_type = if core::YgdkPhotoUpload::is_valid_mime_type(&self.mime_type) {
             self.mime_type.as_str()
         } else {
             "[INVALID]"
@@ -234,12 +234,156 @@ impl BridgeActionResult {
     }
 }
 
+impl From<BridgeYgdkSubmitRequest> for core::YgdkClockinSubmitRequest {
+    fn from(request: BridgeYgdkSubmitRequest) -> Self {
+        let place = request
+            .place
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned);
+        Self {
+            target: core::YgdkSubmitTarget {
+                classify_id: request.target.classify_id,
+                item_id: request.target.item_id,
+            },
+            start_time: request.start_time.trim().to_owned(),
+            end_time: request.end_time.trim().to_owned(),
+            place,
+            share_to_square: request.share_to_square,
+            photo: core::YgdkPhotoUpload {
+                bytes: request.photo.bytes,
+                file_name: request.photo.file_name,
+                mime_type: request.photo.mime_type.trim().to_ascii_lowercase(),
+            },
+        }
+    }
+}
+
+impl From<&BridgeCgyyReservationSelection> for core::CgyyReservationSelection {
+    fn from(selection: &BridgeCgyyReservationSelection) -> Self {
+        Self {
+            space_id: selection.space_id,
+            time_id: selection.time_id,
+            venue_space_group_id: selection.venue_space_group_id,
+        }
+    }
+}
+
+impl From<BridgeCgyySubmitReservationRequest> for core::CgyyReservationSubmitRequest {
+    fn from(request: BridgeCgyySubmitReservationRequest) -> Self {
+        let mut out = Self::default();
+        out.venue_site_id = request.venue_site_id;
+        out.reservation_date = request.reservation_date;
+        out.selections = request.selections.iter().map(Into::into).collect();
+        out.phone = request.phone;
+        out.theme = request.theme;
+        out.purpose_type = request.purpose_type;
+        out.joiner_num = request.joiner_num;
+        out.activity_content = request.activity_content;
+        out.joiners = request.joiners;
+        out.is_philosophy_social_sciences = request.is_philosophy_social_sciences;
+        out.is_off_school_joiner = request.is_off_school_joiner;
+        out
+    }
+}
+
+fn map_ygdk_receipt(record_id: Option<i32>) -> Option<BridgeYgdkSubmitReceipt> {
+    record_id
+        .filter(|id| *id > 0)
+        .map(|record_id| BridgeYgdkSubmitReceipt { record_id })
+}
+
+fn map_cgyy_receipt(
+    receipt: Option<core::CgyyReservationReceipt>,
+) -> Option<BridgeCgyyReservationReceipt> {
+    receipt.map(|r| BridgeCgyyReservationReceipt {
+        order_id: r.order_id,
+        venue_site_id: r.venue_site_id,
+        reservation_date: r.reservation_date,
+        order_status: r.order_status,
+    })
+}
+
+fn map_evaluation_batch(batch: core::EvaluationBatchResult) -> BridgeEvaluationBatchResult {
+    let items = batch
+        .items
+        .into_iter()
+        .map(|item| {
+            let outcome = match item.outcome {
+                core::EvaluationCourseOutcome::Success => BridgeEvaluationCourseOutcome::Success,
+                core::EvaluationCourseOutcome::Failure => BridgeEvaluationCourseOutcome::Failure,
+                core::EvaluationCourseOutcome::OutcomeUnknown => {
+                    BridgeEvaluationCourseOutcome::OutcomeUnknown
+                }
+                core::EvaluationCourseOutcome::Unattempted => {
+                    BridgeEvaluationCourseOutcome::Unattempted
+                }
+            };
+            BridgeEvaluationCourseResult {
+                target: BridgeEvaluationSubmitTarget {
+                    rwid: item.target.rwid,
+                    wjid: item.target.wjid,
+                    kcdm: item.target.kcdm,
+                    bpdm: item.target.bpdm,
+                },
+                course_name: item.course_name,
+                outcome,
+                message: item.message,
+            }
+        })
+        .collect();
+    BridgeEvaluationBatchResult {
+        items,
+        success: batch.success,
+        outcome_unknown: batch.outcome_unknown,
+        stopped_for_update: batch
+            .interruption
+            .is_some_and(|error| error.code == core::ErrorCode::UpdateRequired),
+    }
+}
+
+pub(crate) fn map_hangzhou_cgyy_request(
+    request: &BridgeHangzhouCgyyReservationRequest,
+    store: &ChallengeStore,
+) -> Result<core::HangzhouCgyyReservationRequest, BridgeError> {
+    let selections: Vec<_> = request.selections.iter().map(Into::into).collect();
+    core::validate_hangzhou_cgyy_form(
+        request.venue_site_id,
+        &request.reservation_date,
+        &selections,
+        &request.phone,
+        request.slider_offset_x,
+    )
+    .map_err(|error| BridgeError::from_core(error, None))?;
+    if request.challenge_id.trim().is_empty() {
+        return Err(BridgeError::from_core(
+            core::UbaaError::invalid_input("请先完成滑块验证码"),
+            None,
+        ));
+    }
+    let (captcha_token, captcha_secret_key) = store.take(request.challenge_id.trim())?;
+    Ok(core::HangzhouCgyyReservationRequest {
+        venue_site_id: request.venue_site_id,
+        reservation_date: request.reservation_date.trim().to_owned(),
+        selections,
+        phone: request.phone.trim().to_owned(),
+        user_input: core::HangzhouCgyyUserInput {
+            captcha_token,
+            captcha_secret_key,
+            slider_offset_x: request.slider_offset_x,
+            tap_x: request.tap_x,
+            tap_y: request.tap_y,
+        },
+    })
+}
+
 impl BridgeClient {
     pub async fn bykc_select_course(
         &self,
         request: BridgeBykcCourseRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let course_id = validation::validate_bykc_course(&request)?;
+        let course_id = request.course_id;
         let client = self.current_client()?;
         catch_panic(async move {
             let res = client
@@ -256,7 +400,7 @@ impl BridgeClient {
         &self,
         request: BridgeBykcCourseRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let course_id = validation::validate_bykc_course(&request)?;
+        let course_id = request.course_id;
         let client = self.current_client()?;
         catch_panic(async move {
             let res = client
@@ -273,7 +417,12 @@ impl BridgeClient {
         &self,
         request: BridgeBykcSignCourseRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let req = validation::validate_bykc_sign_request(&request)?;
+        let req = core::BykcSignRequest {
+            course_id: request.course_id,
+            lat: request.lat,
+            lng: request.lng,
+            sign_type: request.sign_type,
+        };
         let client = self.current_client()?;
         catch_panic(async move {
             let res = client
@@ -290,7 +439,14 @@ impl BridgeClient {
         &self,
         request: BridgeLibbookReserveRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let req = validation::validate_libbook_reserve(&request)?;
+        let req = core::LibBookReserveRequest {
+            area_id: request.area_id,
+            seat_id: request.seat_id,
+            day: request.day,
+            segment: request.segment,
+            start_time: request.start_time,
+            end_time: request.end_time,
+        };
         let client = self.current_client()?;
         catch_panic(async move {
             let res = client
@@ -311,7 +467,11 @@ impl BridgeClient {
         &self,
         request: BridgeLibbookCancelBookingRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let req = validation::validate_libbook_cancel(&request)?;
+        let req = core::LibBookCancelRequest {
+            booking_id: request.id,
+            page: request.page,
+            limit: request.limit,
+        };
         let client = self.current_client()?;
         catch_panic(async move {
             let res = client
@@ -348,7 +508,12 @@ impl BridgeClient {
         request: BridgeLibraryLoanRenewRequest,
         expected_route: Option<BridgeConnectionMode>,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let req = validation::validate_library_loan_renew(&request)?;
+        let req = core::LibraryLoanRenewRequest {
+            loan_id: request.loan_id,
+            due_date: request.due_date,
+            renew_times: request.renew_times,
+            can_renew_times: request.can_renew_times,
+        };
         let client = self.current_client()?;
         catch_panic(async move {
             let res = match expected_route {
@@ -375,7 +540,7 @@ impl BridgeClient {
         &self,
         request: BridgeYgdkSubmitRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let req = validation::validate_ygdk_request(&request)?;
+        let req = request.into();
         let client = self.current_client()?;
         catch_panic(async move {
             let res = client
@@ -384,7 +549,7 @@ impl BridgeClient {
                 .map_err(BridgeError::from_routed)?;
             let route = map_route(res.resolution).resolved_route;
             let mut action = BridgeActionResult::simple(res.data.success, res.data.message, route);
-            action.ygdk_receipt = validation::map_ygdk_receipt(res.data.record_id);
+            action.ygdk_receipt = map_ygdk_receipt(res.data.record_id);
             Ok(action)
         })
         .await
@@ -410,7 +575,7 @@ impl BridgeClient {
         request: BridgeCgyySubmitReservationRequest,
         expected_route: Option<BridgeConnectionMode>,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let req = validation::validate_cgyy_submit(&request)?;
+        let req = request.into();
         let client = self.current_client()?;
         catch_panic(async move {
             let res = match expected_route {
@@ -424,7 +589,7 @@ impl BridgeClient {
             .map_err(BridgeError::from_routed)?;
             let route = map_route(res.resolution).resolved_route;
             let mut action = BridgeActionResult::simple(res.data.success, res.data.message, route);
-            action.cgyy_receipt = validation::map_cgyy_receipt(res.data.receipt);
+            action.cgyy_receipt = map_cgyy_receipt(res.data.receipt);
             Ok(action)
         })
         .await
@@ -434,7 +599,9 @@ impl BridgeClient {
         &self,
         request: BridgeCgyyCancelOrderRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let req = validation::validate_cgyy_cancel(&request)?;
+        let req = core::CgyyCancelOrderRequest {
+            order_id: request.order_id,
+        };
         let client = self.current_client()?;
         catch_panic(async move {
             let res = client
@@ -455,7 +622,7 @@ impl BridgeClient {
         &self,
         request: BridgeHangzhouCgyyReservationRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let req = validation::map_hangzhou_cgyy_request(&request, &self.hangzhou_challenges)?;
+        let req = map_hangzhou_cgyy_request(&request, &self.hangzhou_challenges)?;
         let client = self.current_client()?;
         catch_panic(async move {
             let res = client
@@ -479,7 +646,10 @@ impl BridgeClient {
         &self,
         request: BridgeHangzhouCgyyCancelRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let req = validation::validate_hangzhou_cgyy_cancel(&request)?;
+        let req = core::HangzhouCgyyCancelRequest {
+            order_id: request.order_id,
+            reason: request.reason,
+        };
         let client = self.current_client()?;
         catch_panic(async move {
             let res = client
@@ -500,7 +670,18 @@ impl BridgeClient {
         &self,
         request: BridgeEvaluationSubmitCoursesRequest,
     ) -> Result<BridgeActionResult, BridgeError> {
-        let req = validation::validate_evaluation_request(&request)?;
+        let req = core::EvaluationSubmitCoursesRequest {
+            targets: request
+                .targets
+                .into_iter()
+                .map(|target| core::EvaluationSubmitTarget {
+                    rwid: target.rwid,
+                    wjid: target.wjid,
+                    kcdm: target.kcdm,
+                    bpdm: target.bpdm,
+                })
+                .collect(),
+        };
         let client = self.current_client()?;
         catch_panic(async move {
             let res = client
@@ -508,10 +689,7 @@ impl BridgeClient {
                 .await
                 .map_err(BridgeError::from_routed)?;
             let route = map_route(res.resolution).resolved_route;
-            Ok(evaluation_action(
-                validation::map_evaluation_batch(res.data),
-                route,
-            ))
+            Ok(evaluation_action(map_evaluation_batch(res.data), route))
         })
         .await
     }

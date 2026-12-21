@@ -16,7 +16,7 @@ use ubaa_core::facade::{
     ErrorCode, ErrorKind, SharedAccountGuard, UbaaError, bhpan::BhpanTransfer,
 };
 
-/// 一次命令的全部执行资源。宿主用同一客户端、控制柄和传输槽构造 `CommandBackend`。
+/// 一次命令的全部执行资源。命令共用同一客户端、控制柄和传输槽。
 pub struct Request {
     pub plan: CommandPlan,
     pub prepared: PreparedCommand,
@@ -27,7 +27,7 @@ pub struct Request {
 /// 账号层只返回类型化结果，不直接操作标准流。
 pub enum Outcome {
     Command(ResultHandle),
-    Agenda(SharedAgendaResult),
+    Agenda(Box<SharedAgendaResult>),
     AgendaSync(AgendaSyncCommandResult),
     LocalError(LocalError),
     Error(UbaaError),

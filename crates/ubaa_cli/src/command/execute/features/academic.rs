@@ -7,64 +7,64 @@ use crate::command::args::{
     ClassroomArgs, ClassroomCommand, ExamArgs, ExamCommand, GradesArgs, GradesCommand,
     ScheduleArgs, ScheduleCommand,
 };
-use crate::command::backend::RoutedCliBackend;
 use crate::command::execute::routed_readonly;
 use crate::command::io::schema::CommandOutput;
+use ubaa_core::facade::UbaaClient;
 
-pub(in crate::command::execute) async fn run_routed_schedule<B: RoutedCliBackend + Send>(
+pub(in crate::command::execute) async fn run_routed_schedule(
     arguments: ScheduleArgs,
-    backend: &mut B,
+    client: &UbaaClient,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
         ScheduleCommand::Terms => {
-            routed_readonly(backend.schedule_terms().await, CliFeature::Schedule)
+            routed_readonly(client.schedule_terms().await, CliFeature::Schedule)
         }
         ScheduleCommand::Weeks { term } => {
-            routed_readonly(backend.schedule_weeks(&term).await, CliFeature::Schedule)
+            routed_readonly(client.schedule_weeks(&term).await, CliFeature::Schedule)
         }
         ScheduleCommand::Current { term, week } => routed_readonly(
-            backend.schedule_week(&term, week).await,
+            client.schedule_week(&term, week).await,
             CliFeature::Schedule,
         ),
         ScheduleCommand::Today => {
-            routed_readonly(backend.schedule_today().await, CliFeature::Schedule)
+            routed_readonly(client.schedule_today().await, CliFeature::Schedule)
         }
     }
 }
 
-pub(in crate::command::execute) async fn run_routed_exam<B: RoutedCliBackend + Send>(
+pub(in crate::command::execute) async fn run_routed_exam(
     arguments: ExamArgs,
-    backend: &mut B,
+    client: &UbaaClient,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
-        ExamCommand::Terms => routed_readonly(backend.exam_terms().await, CliFeature::Exam),
+        ExamCommand::Terms => routed_readonly(client.exam_terms().await, CliFeature::Exam),
         ExamCommand::List { term } => {
-            routed_readonly(backend.exam_arrangement(&term).await, CliFeature::Exam)
+            routed_readonly(client.exam_arrangement(&term).await, CliFeature::Exam)
         }
     }
 }
 
-pub(in crate::command::execute) async fn run_routed_grades<B: RoutedCliBackend + Send>(
+pub(in crate::command::execute) async fn run_routed_grades(
     arguments: GradesArgs,
-    backend: &mut B,
+    client: &UbaaClient,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
         GradesCommand::Overview => {
-            routed_readonly(backend.grades_overview().await, CliFeature::Grades)
+            routed_readonly(client.grades_overview().await, CliFeature::Grades)
         }
         GradesCommand::List { term } => {
-            routed_readonly(backend.grades(&term).await, CliFeature::Grades)
+            routed_readonly(client.grades(&term).await, CliFeature::Grades)
         }
     }
 }
 
-pub(in crate::command::execute) async fn run_routed_classroom<B: RoutedCliBackend + Send>(
+pub(in crate::command::execute) async fn run_routed_classroom(
     arguments: ClassroomArgs,
-    backend: &mut B,
+    client: &UbaaClient,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
         ClassroomCommand::Search { campus, date } => routed_readonly(
-            backend.classroom_search(campus, &date).await,
+            client.classroom_search(campus, &date).await,
             CliFeature::Classroom,
         ),
     }

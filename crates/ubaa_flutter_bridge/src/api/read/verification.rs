@@ -6,7 +6,7 @@ use crate::api::{
         BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic,
         map_route,
     },
-    write::{BridgeCgyySubmitReservationRequest, validation},
+    write::BridgeCgyySubmitReservationRequest,
 };
 
 #[derive(Debug)]
@@ -72,7 +72,7 @@ impl BridgeClient {
         &self,
         request: BridgeCgyySubmitReservationRequest,
     ) -> Result<BridgeCgyyReservationPreflight, BridgeError> {
-        let request = validation::validate_cgyy_submit(&request)?;
+        let request = request.into();
         let client = self.current_client()?;
         catch_panic(async move {
             let result = client

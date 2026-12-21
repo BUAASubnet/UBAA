@@ -1,4 +1,4 @@
-use super::super::{BridgeEvaluationCourseOutcome, evaluation_action, validation};
+use super::super::{BridgeEvaluationCourseOutcome, evaluation_action, map_evaluation_batch};
 use super::BridgeConnectionMode;
 use ubaa_core::facade::{
     ErrorCode, ErrorKind, EvaluationBatchResult, EvaluationCourseOutcome, EvaluationCourseResult,
@@ -8,7 +8,7 @@ use ubaa_core::facade::{
 #[test]
 fn 评教超时保留逐门状态和安全核对提示() {
     let message = "评教提交超时，结果未知，请刷新课程后核对，勿重复提交";
-    let batch = validation::map_evaluation_batch(EvaluationBatchResult {
+    let batch = map_evaluation_batch(EvaluationBatchResult {
         success: false,
         outcome_unknown: true,
         interruption: Some(UbaaError::new(

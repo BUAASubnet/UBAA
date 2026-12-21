@@ -83,3 +83,106 @@ fn amount(value: &Value) -> String {
         value["unit"].as_str().unwrap_or_default()
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ubaa_core::facade::{
+        CampusAmount, CampusMetric, CampusMetrics, NetworkProductUsage, NetworkUsage, PortalProfile,
+    };
+
+    fn campus_profile() -> PortalProfile {
+        PortalProfile {
+            identity: "本科生".into(),
+            department: "示例学院".into(),
+            fetched_at: 123,
+        }
+    }
+
+    fn campus_metrics() -> CampusMetrics {
+        CampusMetrics {
+            network_balance: CampusMetric::Success {
+                value: amount("12.34", ""),
+                fetched_at: 123,
+            },
+            card_balance: CampusMetric::Success {
+                value: amount("20.50", "元"),
+                fetched_at: 124,
+            },
+            unread_mail: CampusMetric::Failure {
+                error: ubaa_core::facade::UbaaError::upstream_unavailable("该校园指标暂时不可用"),
+                fetched_at: 125,
+            },
+            borrowed_books: CampusMetric::Success {
+                value: 0,
+                fetched_at: 126,
+            },
+            cloud_storage_remaining: CampusMetric::Success {
+                value: amount("80.125", "G"),
+                fetched_at: 127,
+            },
+        }
+    }
+
+    fn amount(value: &str, unit: &str) -> CampusAmount {
+        CampusAmount {
+            value: value.into(),
+            unit: unit.into(),
+        }
+    }
+
+    fn campus_network() -> NetworkUsage {
+        NetworkUsage {
+            products: vec![NetworkProductUsage {
+                product_name: "合成学生产品".into(),
+                used: amount("90.001", "G"),
+                free_remaining: Some(amount("0", "byte")),
+                billable_remaining: Some(amount("40.125", "G")),
+            }],
+            remaining_excludes_packages: false,
+            fetched_at: 128,
+        }
+    }
+
+    #[test]
+    fn 校园人类输出保留中文含义和单项错误() {
+        for (group, operation, labels) in [
+            ("portal", "profile", vec!["身份：本科生", "学院：示例学院"]),
+            (
+                "portal",
+                "metrics",
+                vec!["云盘剩余空间：80.125G", "未读邮件：暂不可用", "待还图书：0"],
+            ),
+            (
+                "network",
+                "usage",
+                vec![
+                    "已用流量：90.001G",
+                    "免费流量剩余（含套餐）：0byte",
+                    "计费流量剩余（不含套餐）：40.125G",
+                ],
+            ),
+        ] {
+            let (feature, data) = match (group, operation) {
+                ("portal", "profile") => (
+                    CliFeature::Portal,
+                    serde_json::to_value(campus_profile()).unwrap(),
+                ),
+                ("portal", "metrics") => (
+                    CliFeature::Portal,
+                    serde_json::to_value(campus_metrics()).unwrap(),
+                ),
+                _ => (
+                    CliFeature::Network,
+                    serde_json::to_value(campus_network()).unwrap(),
+                ),
+            };
+            let mut output = Vec::new();
+            assert!(write(&mut output, feature, ConnectionMode::Direct, &data).unwrap());
+            let output = String::from_utf8(output).unwrap();
+            for label in labels {
+                assert!(output.contains(label), "缺少语义结果：{label}");
+            }
+        }
+    }
+}

@@ -24,6 +24,9 @@ pub use crate::domain::bhpan::{
     BhpanSize, BhpanTransferPhase, BhpanTransferProgress, BhpanVersionDownloadReceipt,
     BhpanVersionUploadOutcome, BhpanWriteIntent, BhpanWriteReceipt,
 };
+pub use crate::domain::{
+    UndergraduateGradeStatistics, buaa_numeric_gpa, summarize_undergraduate_grades,
+};
 pub use operation_control::{with_command_route_owner, with_operation_control};
 mod read_recovery;
 mod shared_account;
@@ -52,6 +55,8 @@ mod routing;
 pub mod testing;
 mod types;
 mod write;
+pub use crate::features::cgyy::{normalize_cgyy_submit_request, validate_hangzhou_cgyy_form};
+pub use write::pending_targets_from_response;
 
 pub use crate::domain::{AccountScope, CampusArea, CampusPreference, StudentKind, detect_campus};
 pub use crate::domain::{

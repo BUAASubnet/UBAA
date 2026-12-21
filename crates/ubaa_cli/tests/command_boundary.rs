@@ -1,5 +1,5 @@
 #[allow(dead_code)]
-#[path = "cli_contract/common/mod.rs"]
+#[path = "cli_contract/support.rs"]
 mod common;
 use clap::Parser;
 use std::io::{self, Cursor, Write};
@@ -102,13 +102,9 @@ impl Write for FlushFailure {
 #[tokio::test]
 async fn success_requires_output_flush() {
     let cli = Cli::try_parse_from(["ubaa-cli", "--json", "user", "show"]).unwrap();
-    let code = common::run_command(
-        cli,
-        &mut common::FakeRoutedBackend::default(),
-        &mut FlushFailure::default(),
-        &mut Vec::new(),
-    )
-    .await;
+    let (_root, client, _transport) = common::客户端().await;
+    let code =
+        common::run_command(cli, &client, &mut FlushFailure::default(), &mut Vec::new()).await;
     assert_eq!(code, 7, "输出未交付时必须失败");
 }
 #[tokio::test]
@@ -123,9 +119,10 @@ async fn cgyy_request_uses_injected_stdin() {
     ])
     .unwrap();
     let mut stdout = Vec::new();
+    let (_root, client, _transport) = common::客户端().await;
     let code = common::run_command_with_input(
         cli,
-        &mut common::FakeRoutedBackend::default(),
+        &client,
         &mut Cursor::new(br#"{"captchaVerification":"synthetic"}"#),
         &mut stdout,
         &mut Vec::new(),
@@ -161,16 +158,17 @@ fn prepared(argv: &[&str]) -> (ubaa_cli::command::PreparedCommand, CommandContro
 }
 #[tokio::test]
 async fn expired_attempt_is_discarded_before_only_success_is_rendered() {
-    let (input, control) = prepared(&["ubaa-cli", "--json", "schedule", "terms"]);
-    let mut backend = common::FakeRoutedBackend {
-        fail_schedule: true,
-        ..Default::default()
-    };
-    let first = execute_attempt(&input, &mut backend, &control).await;
+    let (input, control) = prepared(&["ubaa-cli", "--json", "user", "show"]);
+    let (_root, client, transport) = common::客户端().await;
+    transport.faults.lock().unwrap().extend(std::iter::repeat_n(
+        ubaa_core::facade::UbaaError::authentication_required("合成会话过期"),
+        2,
+    ));
+    let transfer = std::sync::Mutex::new(None);
+    let first = execute_attempt(&input, &client, &control, &transfer).await;
     assert!(matches!(first, AttemptOutcome::AuthExpired { .. }));
     drop(first);
-    backend.fail_schedule = false;
-    let second = execute_attempt(&input, &mut backend, &control).await;
+    let second = execute_attempt(&input, &client, &control, &transfer).await;
     let mut stdout = Vec::new();
     assert_eq!(
         second
@@ -242,6 +240,7 @@ fn every_existing_write_operation_is_classified_before_execution() {
 #[tokio::test]
 async fn online_stop_codes_preserve_v13() {
     for deadline in [false, true] {
+        let fixture = common::login::LoginFixture::new("synthetic");
         let (input, _) = prepared(&["ubaa-cli", "--json", "user", "show"]);
         let control = CommandControl::new(
             Instant::now(),
@@ -254,8 +253,13 @@ async fn online_stop_codes_preserve_v13() {
         if !deadline {
             control.cancel();
         }
-        let result =
-            execute_attempt(&input, &mut common::FakeRoutedBackend::default(), &control).await;
+        let result = execute_attempt(
+            &input,
+            &fixture.client,
+            &control,
+            &std::sync::Mutex::new(None),
+        )
+        .await;
         let mut out = Vec::new();
         assert_eq!(
             result
@@ -348,11 +352,17 @@ fn full_output_queue_wakes_on_cancellation_and_reader_failure() {
 #[tokio::test]
 async fn stopped_result_can_deliver_one_bounded_timeout_envelope() {
     use ubaa_cli::command::runtime::bounded_output;
+    let fixture = common::login::LoginFixture::new("synthetic");
     let (input, _) = prepared(&["ubaa-cli", "--json", "user", "show"]);
     let control = CommandControl::new(Instant::now(), Duration::ZERO);
-    let result = execute_attempt(&input, &mut common::FakeRoutedBackend::default(), &control)
-        .await
-        .into_result();
+    let result = execute_attempt(
+        &input,
+        &fixture.client,
+        &control,
+        &std::sync::Mutex::new(None),
+    )
+    .await
+    .into_result();
     let (mut out, mut out_reader) = bounded_output(control.clone());
     let (mut err, mut err_reader) = bounded_output(control.clone());
     let collect_out = std::thread::spawn(move || {

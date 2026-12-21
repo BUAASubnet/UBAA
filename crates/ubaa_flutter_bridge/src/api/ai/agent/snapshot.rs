@@ -1,8 +1,9 @@
 use super::academic::{BridgeGradeFact, BridgeGradeTotals};
 #[flutter_rust_bridge::frb(sync)]
 pub fn summarize_grades(rows: Vec<BridgeGradeFact>) -> BridgeGradeTotals {
-    let stats =
-        ubaa_tools::grades::statistics(rows.iter().map(|row| (row.credit, row.score.as_deref())));
+    let stats = ubaa_core::facade::summarize_undergraduate_grades(
+        rows.iter().map(|row| (row.credit, row.score.as_deref())),
+    );
     BridgeGradeTotals {
         term: None,
         course_count: stats.course_count,

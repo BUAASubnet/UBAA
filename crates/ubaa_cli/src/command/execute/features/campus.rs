@@ -2,43 +2,41 @@
 use crate::command::args::{
     FinanceArgs, FinanceCommand, NetworkArgs, NetworkCommand, PortalArgs, PortalCommand,
 };
-use crate::command::backend::RoutedCliBackend;
 use crate::command::execute::routed_readonly;
 use crate::command::io::schema::{CliFeature, CommandOutput};
 use ubaa_core::facade::RoutedResult;
+use ubaa_core::facade::UbaaClient;
 
-pub(in crate::command::execute) async fn routed_portal<B: RoutedCliBackend + Send>(
+pub(in crate::command::execute) async fn routed_portal(
     arguments: PortalArgs,
-    backend: &mut B,
+    client: &UbaaClient,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
         PortalCommand::Profile => {
-            routed_readonly(backend.portal_profile().await, CliFeature::Portal)
+            routed_readonly(client.portal_profile().await, CliFeature::Portal)
         }
         PortalCommand::Metrics => {
-            routed_readonly(backend.campus_metrics().await, CliFeature::Portal)
+            routed_readonly(client.campus_metrics().await, CliFeature::Portal)
         }
     }
 }
 
-pub(in crate::command::execute) async fn routed_network<B: RoutedCliBackend + Send>(
+pub(in crate::command::execute) async fn routed_network(
     arguments: NetworkArgs,
-    backend: &mut B,
+    client: &UbaaClient,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
-        NetworkCommand::Usage => {
-            routed_readonly(backend.network_usage().await, CliFeature::Network)
-        }
+        NetworkCommand::Usage => routed_readonly(client.network_usage().await, CliFeature::Network),
     }
 }
 
-pub(in crate::command::execute) async fn routed_finance<B: RoutedCliBackend + Send>(
+pub(in crate::command::execute) async fn routed_finance(
     arguments: FinanceArgs,
-    backend: &mut B,
+    client: &UbaaClient,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
         FinanceCommand::Incomes => {
-            routed_readonly(backend.finance_incomes().await, CliFeature::Finance)
+            routed_readonly(client.finance_incomes().await, CliFeature::Finance)
         }
     }
 }

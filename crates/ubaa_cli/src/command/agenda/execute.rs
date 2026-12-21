@@ -1,6 +1,6 @@
 use super::{
     LocalError, LocalResult,
-    format::{cache_sources, entry_value, render, source_values},
+    format::{AgendaCommandData, entry_value, render, source_values},
 };
 use crate::command::{
     AgendaCommand, AgendaCompletionOverride, AgendaOverlayCommand, AgendaScope, Command,
@@ -8,7 +8,7 @@ use crate::command::{
 };
 use chrono::{DateTime, Timelike, Utc};
 use serde::Deserialize;
-use serde_json::{Value, json};
+
 use std::{
     collections::BTreeSet,
     fs::{self, OpenOptions},
@@ -22,7 +22,7 @@ use ubaa_core::facade::{
 
 pub struct SharedAgendaResult {
     operation: String,
-    result: LocalResult<Value>,
+    result: LocalResult<AgendaCommandData>,
     ics: Option<String>,
     scope: SharedAccountGuard,
     diagnostic: Option<String>,
@@ -251,18 +251,23 @@ fn execute(
     now: AgendaTime,
     ics: &mut Option<String>,
     diagnostic: &mut Option<String>,
-) -> LocalResult<Value> {
+) -> LocalResult<AgendaCommandData> {
     if !confirmed(command) && !matches!(command, AgendaCommand::Clear { .. }) {
         return Err(LocalError::InvalidInput);
     }
     match command {
         AgendaCommand::Sync { .. } => Err(LocalError::InvalidInput),
-        AgendaCommand::Unsynced => {
-            Ok(json!({"count":store.unsynced_count().map_err(LocalError::from)?}))
-        }
-        AgendaCommand::Show { id } => Ok(
-            json!({"item":store.get(*id).map_err(LocalError::from)?.ok_or(LocalError::NotFound)?}),
-        ),
+        AgendaCommand::Unsynced => Ok(AgendaCommandData::Unsynced {
+            count: store.unsynced_count().map_err(LocalError::from)?,
+        }),
+        AgendaCommand::Show { id } => Ok(AgendaCommandData::Item {
+            item: Some(
+                store
+                    .get(*id)
+                    .map_err(LocalError::from)?
+                    .ok_or(LocalError::NotFound)?,
+            ),
+        }),
         AgendaCommand::List {
             from,
             to,
@@ -285,9 +290,13 @@ fn execute(
                 store.query_local_agenda(&query)
             }
             .map_err(LocalError::from)?;
-            Ok(
-                json!({"from":from,"to":to,"entries":result.entries.iter().map(entry_value).collect::<Vec<_>>(),"sources":cache_sources(&result,now),"schoolCacheIncluded":school_cache}),
-            )
+            Ok(AgendaCommandData::List {
+                from: *from,
+                to: *to,
+                entries: result.entries.into_iter().map(entry_value).collect(),
+                sources: source_values(result.sources, now),
+                school_cache_included: *school_cache,
+            })
         }
         AgendaCommand::Create { .. } => {
             let draft = draft(input)?;
@@ -300,7 +309,7 @@ fn execute(
                 .map(|v| time(v))
                 .collect::<LocalResult<BTreeSet<_>>>()?;
             store.create(item.clone()).map_err(LocalError::from)?;
-            Ok(json!({"item":item}))
+            Ok(AgendaCommandData::Item { item: Some(item) })
         }
         AgendaCommand::Edit { id, scope, at, .. } => {
             let draft = draft(input)?;
@@ -327,7 +336,10 @@ fn execute(
                     now,
                 )
                 .map_err(LocalError::from)?;
-            Ok(json!({"item":store.get(*id).map_err(LocalError::from)?,"successorId":successor}))
+            Ok(AgendaCommandData::Edit {
+                item: store.get(*id).map_err(LocalError::from)?,
+                successor_id: successor,
+            })
         }
         AgendaCommand::Delete { id, scope, at, .. } => {
             store
@@ -338,7 +350,10 @@ fn execute(
                     now,
                 )
                 .map_err(LocalError::from)?;
-            Ok(json!({"id":id,"deleted":true}))
+            Ok(AgendaCommandData::Delete {
+                id: *id,
+                deleted: true,
+            })
         }
         AgendaCommand::Complete(args) | AgendaCommand::Reopen(args) => {
             let at = args.at.as_deref().map(time).transpose()?;
@@ -350,7 +365,9 @@ fn execute(
                     now,
                 )
                 .map_err(LocalError::from)?;
-            Ok(json!({"item":store.get(args.id).map_err(LocalError::from)?}))
+            Ok(AgendaCommandData::Item {
+                item: store.get(args.id).map_err(LocalError::from)?,
+            })
         }
         AgendaCommand::Overlay { command: overlay } => {
             let (source, upstream_id) = match overlay {
@@ -410,7 +427,9 @@ fn execute(
                     store.set_overlay(value, now).map_err(LocalError::from)?;
                 }
             }
-            Ok(json!({"overlay":store.overlay(&key).map_err(LocalError::from)?}))
+            Ok(AgendaCommandData::Overlay {
+                overlay: store.overlay(&key).map_err(LocalError::from)?,
+            })
         }
         AgendaCommand::Clear {
             expected_unsynced,
@@ -424,9 +443,11 @@ fn execute(
                 return Err(LocalError::InvalidInput);
             }
             let expected = expected_unsynced.ok_or(LocalError::InvalidInput)?;
-            Ok(
-                json!({"clearedUnsynced":store.clear_local_data_if_unsynced(expected).map_err(LocalError::from)?}),
-            )
+            Ok(AgendaCommandData::Clear {
+                cleared_unsynced: store
+                    .clear_local_data_if_unsynced(expected)
+                    .map_err(LocalError::from)?,
+            })
         }
         AgendaCommand::Export {
             from,
@@ -477,9 +498,15 @@ fn execute(
                 let path = output.as_ref().ok_or(LocalError::InvalidInput)?;
                 deliver_file(path, snapshot.ics.as_bytes(), *overwrite, scope, control)?;
             }
-            Ok(
-                json!({"from":from,"to":to,"exportedCount":snapshot.exported_count,"skippedUnknownTimeCount":snapshot.skipped_unknown_time_count,"delivery":if *stdout{"stdout"}else{"file"},"schoolCacheIncluded":school_cache,"sources":sources.map(|sources|source_values(&sources,now))}),
-            )
+            Ok(AgendaCommandData::Export {
+                from: *from,
+                to: *to,
+                exported_count: snapshot.exported_count,
+                skipped_unknown_time_count: snapshot.skipped_unknown_time_count,
+                delivery: if *stdout { "stdout" } else { "file" },
+                school_cache_included: *school_cache,
+                sources: sources.map(|sources| source_values(sources, now)),
+            })
         }
     }
 }
@@ -575,7 +602,7 @@ fn 日程命令按本机故障原因输出稳定错误码和处置() {
             &mut stdout,
             &mut Vec::new(),
         );
-        let value: Value = serde_json::from_slice(&stdout).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
         assert_eq!(exit, 7);
         assert_eq!(
             value["schemaVersion"],

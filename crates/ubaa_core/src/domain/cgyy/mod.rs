@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ActionEligibility;
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyVenueSite {
@@ -17,6 +18,7 @@ pub struct CgyyVenueSite {
     pub open_start_date: Option<String>,
     pub open_end_date: Option<String>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyPurposeType {
@@ -42,6 +44,7 @@ pub struct CgyyPurposeTypes {
     pub items: Vec<CgyyPurposeType>,
     pub source: CgyyPurposeSource,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyTimeSlot {
@@ -50,6 +53,7 @@ pub struct CgyyTimeSlot {
     pub end_time: String,
     pub label: String,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyySlotStatus {
@@ -72,6 +76,7 @@ pub struct CgyySlotStatus {
     #[serde(default)]
     pub admin_remark: Option<String>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyySpaceAvailability {
@@ -81,6 +86,7 @@ pub struct CgyySpaceAvailability {
     pub venue_space_group_id: Option<i32>,
     pub slots: Vec<CgyySlotStatus>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyDayInfo {
@@ -91,6 +97,7 @@ pub struct CgyyDayInfo {
     pub spaces: Vec<CgyySpaceAvailability>,
     pub reservation_total_num: Option<i32>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyOrder {
@@ -162,6 +169,7 @@ impl CgyyOrder {
 }
 
 /// 研讨室订单列表分页。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyOrdersPage {
@@ -175,6 +183,7 @@ pub struct CgyyOrdersPage {
 }
 
 /// 研讨室预约提交结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyReservationResult {
@@ -184,6 +193,7 @@ pub struct CgyyReservationResult {
 }
 
 /// 研讨室门锁码的安全摘要。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyLockCode {
@@ -204,6 +214,7 @@ pub struct CgyyReservationSelection {
 ///
 /// `time_ordinal` 是该时段在上游完整 `spaceTimeInfo` 列表中的零基位置，
 /// 只用于本地 fresh authority 与相邻性判断，不进入最终上游表单。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyReservationTarget {
@@ -225,6 +236,7 @@ pub struct CgyyReservationPreflight {
 }
 
 /// 研讨室预约成功后的安全收据。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyReservationReceipt {
@@ -242,6 +254,7 @@ pub struct CgyyCancelOrderRequest {
 }
 
 /// 由 Core 从具有明确订单编号的研讨室订单派生的取消目标。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyCancelOrderTarget {
@@ -260,6 +273,7 @@ pub struct CgyyCancelOrderPreflight {
 }
 
 /// 研讨室订单取消的固定安全结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyCancelOrderResult {

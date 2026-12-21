@@ -2,7 +2,7 @@ use super::types::{
     BridgeAgentReply, BridgeAgentReplyKind, BridgeAppResult, BridgeInteractiveKind,
     BridgeInteractiveRequest,
 };
-use crate::api::{client::BridgeConnectionMode, write::validation};
+use crate::api::{client::BridgeConnectionMode, write::map_hangzhou_cgyy_request};
 use ubaa_ai::agent::runtime::{AgentReply, InteractiveInput, InteractiveRequest};
 use ubaa_core::facade::ConnectionMode;
 use ubaa_tools::backend::{BookingInput, ExerciseInput, ScanInput};
@@ -70,25 +70,31 @@ pub(super) fn reply(
                 (None, None, None, None, None, None) => data.answer.map(InteractiveInput::Answer),
                 _ if data.answer.is_some() => return None,
                 (Some(form), None, None, None, None, None) => {
+                    let request =
+                        ubaa_core::facade::normalize_cgyy_submit_request(&form.into()).ok()?;
                     Some(InteractiveInput::Booking(Box::new(BookingInput::Beijing(
-                        validation::validate_cgyy_submit(&form).ok()?,
+                        request,
                     ))))
                 }
                 (None, Some(form), None, None, None, None) => {
                     Some(InteractiveInput::Booking(Box::new(BookingInput::Hangzhou(
-                        validation::map_hangzhou_cgyy_request(&form, challenges).ok()?,
+                        map_hangzhou_cgyy_request(&form, challenges).ok()?,
                     ))))
                 }
                 (None, None, Some(reason), None, None, None) => Some(InteractiveInput::Booking(
                     Box::new(BookingInput::Cancel(Some(reason))),
                 )),
-                (None, None, None, Some(form), None, None) => Some(InteractiveInput::Exercise(
-                    ExerciseInput {
-                        request: validation::validate_ygdk_request(&form).ok()?,
-                        route: route?,
-                    }
-                    .into(),
-                )),
+                (None, None, None, Some(form), None, None) => {
+                    let request = form.into();
+                    ubaa_core::facade::UbaaClient::validate_ygdk_submit_request(&request).ok()?;
+                    Some(InteractiveInput::Exercise(
+                        ExerciseInput {
+                            request,
+                            route: route?,
+                        }
+                        .into(),
+                    ))
+                }
                 (None, None, None, None, Some(qr), Some(course_id)) => {
                     Some(InteractiveInput::Scan(
                         ScanInput {

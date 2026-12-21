@@ -1,9 +1,5 @@
 use ubaa_cli::command::{CommandClass, parse};
 
-#[allow(dead_code)]
-#[path = "cli_contract/common/mod.rs"]
-mod common;
-
 #[test]
 fn 云盘命令由唯一命令树分派且写操作不进入只读重跑器() {
     for arguments in [
@@ -37,7 +33,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use ubaa_cli::command::{
-    CommandBackend, CommandControl, execute_attempt, prepare_input, runtime::execute_school_command,
+    CommandControl, execute_attempt, prepare_input, runtime::execute_school_command,
 };
 use ubaa_core::facade::testing::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
@@ -229,21 +225,14 @@ impl Fixture {
             transport,
         }
     }
-    fn backend<'a>(&'a self, control: &'a CommandControl) -> CommandBackend<'a> {
-        CommandBackend::new(&self.client, control, &self.transport.transfer)
-    }
     async fn run(&self, arguments: &[&str]) -> (i32, Value) {
         let mut argv = vec!["ubaa-cli", "--json", "bhpan"];
         argv.extend(arguments);
         let control = CommandControl::default();
         let prepared = prepare_input(parse(argv).unwrap(), &mut Cursor::new([]), &control).unwrap();
-        let result = execute_school_command(
-            &prepared,
-            &mut self.backend(&control),
-            &self.client,
-            &control,
-        )
-        .await;
+        let result =
+            execute_school_command(&prepared, &self.client, &control, &self.transport.transfer)
+                .await;
         let (mut out, mut err) = (vec![], vec![]);
         let code = result.render(&control, &mut out, &mut err);
         let value: Value = serde_json::from_slice(&out).unwrap();
@@ -384,9 +373,14 @@ async fn 秒传文件自输入准备后变化时不发起业务网络() {
     )
     .unwrap();
     std::fs::write(&file, b"changed file").unwrap();
-    let result = execute_attempt(&prepared, &mut fixture.backend(&control), &control)
-        .await
-        .into_result();
+    let result = execute_attempt(
+        &prepared,
+        &fixture.client,
+        &control,
+        &fixture.transport.transfer,
+    )
+    .await
+    .into_result();
     assert_eq!(result.render(&control, &mut vec![], &mut vec![]), 2);
     assert_eq!(fixture.transport.calls.lock().unwrap().len(), 0);
     fixture.finish();
@@ -527,13 +521,23 @@ async fn 公开聚合执行入口同样拒绝未确认云盘写入() {
         .cli()
         .clone();
     let control = CommandControl::default();
-    let code = common::run_command(
-        cli,
-        &mut fixture.backend(&control),
-        &mut vec![],
-        &mut vec![],
-    )
-    .await;
+    let code = match prepare_input(cli.into(), &mut Cursor::new([]), &control) {
+        Err(error) => ubaa_cli::command::render_startup_error(
+            true,
+            ubaa_cli::command::CliFeature::Bhpan,
+            error,
+            &mut vec![],
+            &mut vec![],
+        ),
+        Ok(prepared) => execute_school_command(
+            &prepared,
+            &fixture.client,
+            &control,
+            &fixture.transport.transfer,
+        )
+        .await
+        .render(&control, &mut vec![], &mut vec![]),
+    };
     assert_eq!(code, 2);
     assert_eq!(fixture.transport.calls.lock().unwrap().len(), 0);
     fixture.finish();

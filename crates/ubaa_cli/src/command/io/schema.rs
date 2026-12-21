@@ -2,24 +2,86 @@
 
 use std::fmt;
 
+use schemars::JsonSchema;
 use serde::Serialize;
 
-use serde_json::Value;
+use ubaa_core::facade::UbaaError;
 use ubaa_core::facade::{
-    ConnectionMode, EvaluationBatchResult, EvaluationCourseOutcome, EvaluationCourseResult,
-    EvaluationSubmitTarget, LoginOutcome, LoginReadiness, RouteLoginState, SafeError, UserProfile,
+    ConnectionMode, EvaluationBatchResult, LoginOutcome, LoginReadiness, RouteLoginState,
+    SafeError, UserProfile,
 };
 use ubaa_core::facade::{NetworkState, RouteResolution};
-use ubaa_core::facade::{Result as CoreResult, UbaaError};
 
+use super::routed_data::CliRoutedData;
 use crate::command::io::error::{CliJsonError, output_invariant_error};
-use crate::command::io::input::internal_error;
 
 /// CLI 唯一支持的 JSON 架构版本。
-pub const CLI_JSON_SCHEMA_VERSION: u32 = 25;
+pub const CLI_JSON_SCHEMA_VERSION: u32 = 26;
+
+#[cfg(test)]
+mod contract {
+    use super::*;
+    use crate::command::agenda::{format::AgendaJsonEnvelope, sync::AgendaSyncJsonEnvelope};
+    use crate::command::execute::aggregate::AggregateAuthOutput;
+    use schemars::{
+        Schema,
+        generate::SchemaSettings,
+        transform::{Transform, transform_subschemas},
+    };
+
+    #[allow(dead_code)]
+    #[derive(JsonSchema)]
+    #[serde(untagged)]
+    pub enum CliJsonContractEnvelope {
+        Resolved(ResolvedRoutedEnvelope<CliRoutedData>),
+        Unresolved(UnresolvedRoutedFailureEnvelope),
+        Auth(AggregateAuthOutput),
+        Logout(AggregateJsonEnvelope<AggregateLogoutData>),
+        Agenda(AgendaJsonEnvelope<'static>),
+        Sync(AgendaSyncJsonEnvelope),
+    }
+
+    struct ContractVersion;
+    impl Transform for ContractVersion {
+        fn transform(&mut self, schema: &mut Schema) {
+            if schema.get("$schema").is_some() {
+                schema.insert(
+                    "$id".into(),
+                    format!("urn:ubaa:cli:json:schema:{CLI_JSON_SCHEMA_VERSION}").into(),
+                );
+            }
+            if let Some(version) = schema
+                .get_mut("properties")
+                .and_then(|properties| properties.get_mut("schemaVersion"))
+            {
+                *version = serde_json::json!({"const": CLI_JSON_SCHEMA_VERSION});
+            }
+            transform_subschemas(self, schema);
+        }
+    }
+
+    #[test]
+    fn cli_json_schema_matches_contract() {
+        let mut schema = SchemaSettings::draft2020_12()
+            .for_serialize()
+            .into_generator()
+            .into_root_schema_for::<CliJsonContractEnvelope>();
+        ContractVersion.transform(&mut schema);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/contracts/cli-json.schema.json");
+        let generated = format!("{}\n", serde_json::to_string_pretty(&schema).unwrap());
+        if std::env::var_os("UBAA_WRITE_SCHEMA").as_deref() == Some(std::ffi::OsStr::new("1")) {
+            std::fs::write(&path, &generated).unwrap();
+        }
+        assert!(
+            std::fs::read(path).unwrap() == generated.as_bytes(),
+            "请设置 UBAA_WRITE_SCHEMA=1 重新运行本测试以更新 CLI Schema"
+        );
+    }
+}
 
 /// CLI JSON 元数据使用的封闭功能名称集合。
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum CliFeature {
     /// 云盘。
@@ -96,8 +158,8 @@ impl CliFeature {
 }
 
 /// Core 解析路线后输出的完整路线元数据。
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ResolvedRoutedJsonMeta {
     network_state: NetworkState,
     initial_route: ConnectionMode,
@@ -133,8 +195,8 @@ impl ResolvedRoutedJsonMeta {
 }
 
 /// 路线解析前发生失败时使用的最小元数据。
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UnresolvedRoutedJsonMeta {
     feature: CliFeature,
 }
@@ -147,37 +209,45 @@ impl UnresolvedRoutedJsonMeta {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(untagged)]
-enum RoutedJsonMeta {
-    Resolved(ResolvedRoutedJsonMeta),
-    Unresolved(UnresolvedRoutedJsonMeta),
-}
-
-/// 一项路线命令的 JSON 信封。
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RoutedJsonEnvelope<T> {
+#[derive(Clone, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResolvedRoutedEnvelope<T> {
     schema_version: u32,
     ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     data: Option<T>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<CliJsonError>,
-    meta: RoutedJsonMeta,
+    meta: ResolvedRoutedJsonMeta,
+}
+
+#[derive(Clone, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UnresolvedRoutedFailureEnvelope {
+    schema_version: u32,
+    ok: bool,
+    error: CliJsonError,
+    meta: UnresolvedRoutedJsonMeta,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(untagged)]
+pub enum RoutedJsonEnvelope<T> {
+    Resolved(ResolvedRoutedEnvelope<T>),
+    Unresolved(UnresolvedRoutedFailureEnvelope),
 }
 
 impl<T> RoutedJsonEnvelope<T> {
     /// 路线解析后构造成功响应。
     #[must_use]
     pub const fn success(data: T, meta: ResolvedRoutedJsonMeta) -> Self {
-        Self {
+        Self::Resolved(ResolvedRoutedEnvelope {
             schema_version: CLI_JSON_SCHEMA_VERSION,
             ok: true,
             data: Some(data),
             error: None,
-            meta: RoutedJsonMeta::Resolved(meta),
-        }
+            meta,
+        })
     }
 }
 
@@ -185,13 +255,13 @@ impl RoutedJsonEnvelope<serde_json::Value> {
     /// 路线解析后构造失败响应。
     #[must_use]
     pub fn resolved_failure(error: impl Into<CliJsonError>, meta: ResolvedRoutedJsonMeta) -> Self {
-        Self {
+        Self::Resolved(ResolvedRoutedEnvelope {
             schema_version: CLI_JSON_SCHEMA_VERSION,
             ok: false,
             data: None,
             error: Some(error.into()),
-            meta: RoutedJsonMeta::Resolved(meta),
-        }
+            meta,
+        })
     }
 
     /// 在不虚构路线元数据的情况下构造失败响应。
@@ -200,48 +270,41 @@ impl RoutedJsonEnvelope<serde_json::Value> {
         error: impl Into<CliJsonError>,
         meta: UnresolvedRoutedJsonMeta,
     ) -> Self {
-        Self {
+        Self::Unresolved(UnresolvedRoutedFailureEnvelope {
             schema_version: CLI_JSON_SCHEMA_VERSION,
             ok: false,
-            data: None,
-            error: Some(error.into()),
-            meta: RoutedJsonMeta::Unresolved(meta),
-        }
+            error: error.into(),
+            meta,
+        })
     }
-
+}
+impl RoutedJsonEnvelope<EvaluationBatchResult> {
     /// 评教批次中止时保留每门课程的安全结果和中止原因。
     #[must_use]
     pub(crate) fn evaluation_incomplete_batch(
-        data: serde_json::Value,
+        data: EvaluationBatchResult,
         error: impl Into<CliJsonError>,
         meta: ResolvedRoutedJsonMeta,
     ) -> Self {
-        Self {
+        Self::Resolved(ResolvedRoutedEnvelope {
             schema_version: CLI_JSON_SCHEMA_VERSION,
             ok: false,
             data: Some(data),
             error: Some(error.into()),
-            meta: RoutedJsonMeta::Resolved(meta),
-        }
+            meta,
+        })
     }
 }
 
 impl<T> fmt::Debug for RoutedJsonEnvelope<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("RoutedJsonEnvelope")
-            .field("schema_version", &self.schema_version)
-            .field("ok", &self.ok)
-            .field("data_present", &self.data.is_some())
-            .field("error_present", &self.error.is_some())
-            .field("meta", &self.meta)
-            .finish()
+        formatter.write_str("RoutedJsonEnvelope([已隐藏])")
     }
 }
 
 /// 使用固定 Direct、`WebVPN` 路线对的聚合认证元数据。
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AggregateJsonMeta {
     resolved_routes: [ConnectionMode; 2],
     feature: CliFeature,
@@ -259,7 +322,7 @@ impl AggregateJsonMeta {
 }
 
 /// 只能通过合同构造函数创建状态的聚合 JSON 信封。
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AggregateJsonEnvelope<T> {
     schema_version: u32,
@@ -319,13 +382,13 @@ impl<T> fmt::Debug for AggregateJsonEnvelope<T> {
 }
 
 /// 聚合退出时输出的固定路线状态。
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum AggregateLogoutRouteState {
     LoggedOut,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct AggregateLogoutRoute {
     route: ConnectionMode,
@@ -333,7 +396,7 @@ struct AggregateLogoutRoute {
 }
 
 /// 成功聚合退出的数据，明确命名两条路线槽位。
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AggregateLogoutData {
     logged_out: bool,
@@ -428,86 +491,42 @@ fn validate_auth_outcome(outcome: &LoginOutcome, success: bool) -> Result<(), Ub
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum CliEvaluationCourseOutcome {
-    Success,
-    Failure,
-    #[serde(rename = "outcome_unknown")]
-    OutcomeUnknown,
-    #[default]
-    Unattempted,
-}
-
-impl From<EvaluationCourseOutcome> for CliEvaluationCourseOutcome {
-    fn from(value: EvaluationCourseOutcome) -> Self {
-        match value {
-            EvaluationCourseOutcome::Success => Self::Success,
-            EvaluationCourseOutcome::Failure => Self::Failure,
-            EvaluationCourseOutcome::OutcomeUnknown => Self::OutcomeUnknown,
-            EvaluationCourseOutcome::Unattempted => Self::Unattempted,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct CliEvaluationCourseResult {
-    pub(crate) target: EvaluationSubmitTarget,
-    pub(crate) course_name: String,
-    pub(crate) outcome: CliEvaluationCourseOutcome,
-    pub(crate) message: String,
-}
-
-impl From<EvaluationCourseResult> for CliEvaluationCourseResult {
-    fn from(value: EvaluationCourseResult) -> Self {
-        Self {
-            target: value.target,
-            course_name: value.course_name,
-            outcome: value.outcome.into(),
-            message: value.message,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct CliEvaluationBatchResult {
-    #[serde(skip)]
-    pub(crate) interruption: Option<UbaaError>,
-    pub(crate) items: Vec<CliEvaluationCourseResult>,
-    pub(crate) success: bool,
-}
-
-impl From<EvaluationBatchResult> for CliEvaluationBatchResult {
-    fn from(value: EvaluationBatchResult) -> Self {
-        Self {
-            interruption: value.interruption,
-            items: value.items.into_iter().map(Into::into).collect(),
-            success: value.success,
-        }
-    }
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RecordSummary {
+    pub(crate) record_id: i32,
+    pub(crate) item_id: Option<i32>,
+    pub(crate) item_name: Option<String>,
+    pub(crate) start_time: Option<String>,
+    pub(crate) end_time: Option<String>,
+    pub(crate) place: Option<String>,
+    pub(crate) image_count: i32,
+    pub(crate) is_open: bool,
+    pub(crate) state: Option<i32>,
+    pub(crate) created_at: Option<String>,
+    pub(crate) created_at_label: Option<String>,
 }
 
 pub(crate) enum CommandOutput {
     Profile(UserProfile),
     Readonly {
-        data: Value,
+        data: Box<CliRoutedData>,
         route: ConnectionMode,
         feature: CliFeature,
         incomplete: Option<Vec<String>>,
     },
     EvaluationBatch {
-        data: CliEvaluationBatchResult,
+        data: EvaluationBatchResult,
         route: ConnectionMode,
     },
 }
 
-pub(crate) fn command_output_value(output: CommandOutput) -> CoreResult<Value> {
-    match output {
-        CommandOutput::Profile(profile) => serde_json::to_value(profile),
-        CommandOutput::Readonly { data: value, .. } => Ok(value),
-        CommandOutput::EvaluationBatch { data, .. } => serde_json::to_value(data),
+impl From<CommandOutput> for CliRoutedData {
+    fn from(output: CommandOutput) -> Self {
+        match output {
+            CommandOutput::Profile(profile) => profile.into(),
+            CommandOutput::Readonly { data, .. } => *data,
+            CommandOutput::EvaluationBatch { data, .. } => data.into(),
+        }
     }
-    .map_err(|_| internal_error("无法序列化命令输出"))
 }

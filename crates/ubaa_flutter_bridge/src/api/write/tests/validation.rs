@@ -1,25 +1,29 @@
 use super::*;
 
-#[test]
-fn bridge签到坐标成对且两端包含在允许范围() {
-    use crate::api::write::validation::validate_bykc_sign_request;
-    for (lat, lng, kind, allowed) in [
-        (None, None, 1, true),
-        (Some(-90.0), Some(-180.0), 1, true),
-        (Some(90.0), Some(180.0), 2, true),
-        (Some(90.001), Some(180.0), 2, false),
-        (Some(-90.0), Some(-180.001), 1, false),
-        (Some(0.0), None, 1, false),
-        (None, None, 3, false),
+#[tokio::test]
+async fn bridge签到坐标非法时不解析路线() {
+    let root = test_root("bykc-coordinates");
+    let client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
+    for (lat, lng, sign_type) in [
+        (Some(90.001), Some(180.0), 2),
+        (Some(-90.0), Some(-180.001), 1),
+        (Some(0.0), None, 1),
+        (None, None, 3),
     ] {
-        let request = BridgeBykcSignCourseRequest {
-            course_id: 1,
-            lat,
-            lng,
-            sign_type: kind,
-        };
-        assert_eq!(validate_bykc_sign_request(&request).is_ok(), allowed);
+        let error = client
+            .bykc_sign_course(BridgeBykcSignCourseRequest {
+                course_id: 1,
+                lat,
+                lng,
+                sign_type,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, BridgeErrorCode::InvalidInput);
+        assert!(error.resolved_route.is_none());
     }
+    client.dispose().await.unwrap();
+    let _ = std::fs::remove_dir_all(root);
 }
 
 async fn assert_ygdk_invalid(
@@ -172,7 +176,7 @@ async fn cgyy_submit_rejects_incomplete_request_before_route_resolution() {
 
 #[test]
 fn 阳光打卡照片与请求debug不泄露字节文件名地点和时间() {
-    use crate::api::write::validation::map_ygdk_receipt;
+    use crate::api::write::map_ygdk_receipt;
     let request = BridgeYgdkSubmitRequest {
         target: BridgeYgdkSubmitTarget {
             classify_id: 3,

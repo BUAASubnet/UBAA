@@ -56,7 +56,7 @@ impl HttpTransport for LoginTransport {
 }
 
 pub(crate) struct LoginFixture {
-    client: UbaaClient,
+    pub(crate) client: UbaaClient,
     posts: Arc<AtomicUsize>,
     _temp: ubaa_test_support::TestTempDir,
 }

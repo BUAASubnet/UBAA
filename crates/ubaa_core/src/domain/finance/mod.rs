@@ -1,5 +1,6 @@
 //! 财务收入的最小展示投影，不包含银行卡、证件或认证材料。
 use serde::{Deserialize, Serialize};
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FinanceIncome {
@@ -27,6 +28,7 @@ impl std::fmt::Debug for FinanceIncome {
     }
 }
 /// 完整读取本次接口返回范围，不声明银行到账或全部历史覆盖。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FinanceIncomes {

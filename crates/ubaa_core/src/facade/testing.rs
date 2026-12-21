@@ -1,4 +1,5 @@
 //! 仅供 workspace 测试支持使用的最小注入合同。
+pub mod evaluation;
 mod sso;
 pub use crate::repository::scanners::import_error;
 pub use sso::{sso_fixture_response, sso_fixture_ticket};
