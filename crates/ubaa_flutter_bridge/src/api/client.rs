@@ -226,24 +226,11 @@ impl BridgeClient {
         account_id: String,
         expected_identity: String,
         cache_key: Vec<u8>,
-    ) -> Result<(BridgeClient, BridgeBootstrapSnapshot), BridgeError> {
-        Self::open_account_impl(&config_dir, &account_id, &expected_identity, cache_key).map_err(
-            |error| {
-                BridgeError::local(
-                    error.code,
-                    match error.code {
-                        BridgeErrorCode::InvalidInput | BridgeErrorCode::OperationConflict => {
-                            BridgeErrorKind::Input
-                        }
-                        BridgeErrorCode::AuthenticationRequired
-                        | BridgeErrorCode::CacheIdentityMismatch => BridgeErrorKind::Authentication,
-                        _ => BridgeErrorKind::Internal,
-                    },
-                    false,
-                    error.to_string(),
-                )
-            },
-        )
+    ) -> Result<
+        (BridgeClient, BridgeBootstrapSnapshot),
+        super::initialization::BridgeInitializationError,
+    > {
+        Self::open_account_impl(&config_dir, &account_id, &expected_identity, cache_key)
     }
 
     /// 绑定应用服务门控与事件回调。

@@ -9333,15 +9333,17 @@ fn wire__crate__api__client__BridgeClient_open_account_impl(
             let api_expected_identity = <String>::sse_decode(&mut deserializer);
             let api_cache_key = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
-            transform_result_sse::<_, crate::api::client::BridgeError>((move || {
-                let output_ok = crate::api::client::BridgeClient::open_account(
-                    api_config_dir,
-                    api_account_id,
-                    api_expected_identity,
-                    api_cache_key,
-                )?;
-                std::result::Result::Ok(output_ok)
-            })())
+            transform_result_sse::<_, crate::api::initialization::BridgeInitializationError>(
+                (move || {
+                    let output_ok = crate::api::client::BridgeClient::open_account(
+                        api_config_dir,
+                        api_account_id,
+                        api_expected_identity,
+                        api_cache_key,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })(),
+            )
         },
     )
 }

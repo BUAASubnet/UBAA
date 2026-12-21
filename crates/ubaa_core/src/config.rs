@@ -19,10 +19,9 @@ pub(crate) fn validate_config_target(path: &Path) -> Result<bool> {
 pub(crate) fn restrict_config_directory(dir: &Path) -> Result<()> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
         let mut options = OpenOptions::new();
-        options.read(true);
-        prevent_symlink_following(&mut options);
+        options.read(true).custom_flags(libc::O_NOFOLLOW);
         let directory = options.open(dir).map_err(|_| invalid_config())?;
         if !directory
             .metadata()
@@ -56,21 +55,6 @@ pub(crate) fn restrict_file_creation(options: &mut OpenOptions) {
     let _ = options;
 }
 
-fn prevent_symlink_following(options: &mut OpenOptions) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt as _;
-        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-    #[cfg(not(any(unix, windows)))]
-    let _ = options;
-}
 fn invalid_config() -> UbaaError {
     UbaaError::new(
         ErrorCode::InvalidInput,

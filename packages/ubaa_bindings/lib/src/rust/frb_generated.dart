@@ -7675,7 +7675,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         codec: SseCodec(
           decodeSuccessData:
               sse_decode_record_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_bridge_client_bridge_bootstrap_snapshot,
-          decodeErrorData: sse_decode_bridge_error,
+          decodeErrorData: sse_decode_bridge_initialization_error,
         ),
         constMeta: kCrateApiClientBridgeClientOpenAccountConstMeta,
         argValues: [configDir, accountId, expectedIdentity, cacheKey],
