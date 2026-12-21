@@ -209,7 +209,9 @@ fn 临时图片在退出时删除且签到黑屏优先跳过() {
 impl WorkDir {
     fn new() -> ReadResult<Self> {
         let path = std::env::temp_dir().join(format!("ubaa-slides-{}", uuid::Uuid::new_v4()));
-        let mut builder = fs::DirBuilder::new();
+        let builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        let mut builder = builder;
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         builder.create(&path).map_err(|_| ReadError::Unavailable)?;

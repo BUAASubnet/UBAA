@@ -321,7 +321,9 @@ impl Download {
                 .timestamp_nanos_opt()
                 .ok_or(ReadError::Unavailable)?
         ));
-        let mut builder = std::fs::DirBuilder::new();
+        let builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        let mut builder = builder;
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
