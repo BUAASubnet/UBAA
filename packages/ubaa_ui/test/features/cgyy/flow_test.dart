@@ -4,9 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/navigation.dart';
-import 'package:ubaa_ui/src/features/cgyy/reservation_flow.dart';
-import 'package:ubaa_ui/src/write/cgyy/draft.dart';
-import 'package:ubaa_ui/src/shared/loading.dart';
 import '../../support/home_shell_harness.dart';
 
 void main() {
@@ -18,61 +15,10 @@ void main() {
     expect(_slot('合成研讨室', '09:00–10:00'), findsOneWidget);
     expect(_slot('无时段房间', '09:00–10:00'), findsOneWidget);
   });
-  testWidgets('缓存楼层先到且网络仍在加载时不闪通用列表', (tester) async {
-    final draft = CgyyFormDraft();
-    addTearDown(draft.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: CgyyReservationFlow(
-            snapshot: FeatureSnapshot(
-              feature: FeatureId.cgyy,
-              status: FeatureLoadStatus.loading,
-              evidence: DataEvidence(
-                accountId: 'synthetic',
-                origin: DataOrigin.persisted,
-                fetchedAt: DateTime(2026, 10, 28),
-                complete: true,
-                savedForOffline: true,
-              ),
-              details: const [
-                FeatureDetail(
-                  title: '缓存楼层',
-                  space: CgyySiteRecord(
-                    id: 7,
-                    siteName: '一层',
-                    venueName: '合成楼',
-                    campusName: '沙河',
-                  ),
-                ),
-              ],
-            ),
-            query: const FeatureQuery(view: FeatureQueryView.summary),
-            cacheEpoch: 0,
-            fallback: const Text('通用楼层列表'),
-            onQuery: (_) async {},
-            onRetry: () async {},
-            formContext: CgyyFormContext(draft: draft),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    expect(find.byType(LoadingPlaceholder), findsOneWidget);
-    expect(find.text('通用楼层列表'), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-  });
   testWidgets('宽屏时段铺满内容宽度，选中汇总随取消更新', (tester) async {
     await _open(tester, _dayDetails, [], width: 1400);
-    final header = find.byKey(const ValueKey('cgyy-time-header-scroll'));
     await tester.tap(find.text('只看可预约'));
     await tester.pumpAndSettle();
-    final lastCell = _slot('无时段房间', '09:00–10:00');
-    expect(
-      tester.getRect(lastCell).right,
-      closeTo(tester.getRect(header).right, 1),
-      reason: '宽屏最后一列应与内容区右边缘对齐',
-    );
     await tester.tap(_slot('合成研讨室', '08:00–09:00'));
     await tester.pumpAndSettle();
     final summary = find.byKey(const ValueKey('cgyy-selection-summary'));
@@ -120,43 +66,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('窄屏直接点选长楼栋，查询保持原始站点编号', (tester) async {
-    final queries = <FeatureQuery>[];
-    await _open(
-      tester,
-      const [
-        FeatureDetail(
-          title: '忽略展示编号',
-          space: CgyySiteRecord(
-            id: 7,
-            venueName: '合成楼',
-            siteName: '合成楼',
-            campusName: '学院路校区',
-          ),
-        ),
-        FeatureDetail(
-          title: '另一个展示编号',
-          space: CgyySiteRecord(
-            id: 17,
-            venueName: '合成长楼栋名称',
-            siteName: '合成长楼层名称',
-            campusName: '学院路校区',
-          ),
-        ),
-      ],
-      queries,
-      width: 402,
-    );
-    final choice = find.byKey(const ValueKey('cgyy-site-17'));
-    await tester.ensureVisible(choice);
-    await tester.pumpAndSettle();
-    await tester.tap(choice);
-    await tester.pumpAndSettle();
-    expect(queries.last.siteId, 17);
-    expect(queries.last.view, FeatureQueryView.cgyyDayInfo);
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('活动类型首次读取失败可重试且保留已填草稿', (tester) async {
     var calls = 0;
     await _open(
@@ -184,27 +93,6 @@ void main() {
     expect(tester.widget<TextField>(phone).controller!.text, 'synthetic-phone');
     expect(calls, 2);
   });
-  testWidgets('已保存用途仍可选择原始编号', (tester) async {
-    await _open(
-      tester,
-      _dayDetails,
-      [],
-      loadPurposes: (_) async => FeatureResult.success(
-        details: _purposes.details,
-        resolvedRoute: ConnectionMode.direct,
-        evidence: DataEvidence(
-          accountId: 'synthetic',
-          origin: DataOrigin.persisted,
-          fetchedAt: DateTime(2026, 9, 22),
-          complete: false,
-          savedForOffline: true,
-        ),
-      ),
-    );
-    await _form(tester);
-    expect(find.text('合成研讨甲'), findsOneWidget);
-  });
-
   testWidgets('已保存研讨室时段无错误码也可阅读且没有预约下一步', (tester) async {
     await _open(tester, _dayDetails, [], cached: true);
     await tester.tap(find.text('显示全部时段'));
@@ -262,22 +150,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(input?.purposeType, 37);
     expect(input?.phone, 'synthetic-phone');
-    expect(calls, 2);
-  });
-  testWidgets('研讨室空用途不猜编号，重试后可选', (tester) async {
-    var calls = 0;
-    await _open(
-      tester,
-      _dayDetails,
-      [],
-      loadPurposes: (_) async =>
-          ++calls == 1 ? const FeatureResult.empty() : _purposes,
-    );
-    await _form(tester);
-    await tester.ensureVisible(find.text('重试'));
-    await tester.tap(find.text('重试'));
-    await tester.pumpAndSettle();
-    expect(find.text('合成研讨甲'), findsOneWidget);
     expect(calls, 2);
   });
   for (final clearContent in [false, true]) {

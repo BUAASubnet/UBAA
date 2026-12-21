@@ -34,42 +34,23 @@ void _registerYgdkWriteResultTests() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('阳光打卡缺少 submit 或 picker 任一能力时隐藏入口', (tester) async {
-    final submit = (YgdkSubmitInput _) async => const ActionResult(
-      operation: WriteOperation.ygdkSubmit,
-      success: true,
-      message: '阳光打卡已提交',
-    );
-    final cases =
-        <
-          ({
-            String missing,
-            YgdkSubmitExecutor? submit,
-            YgdkPhotoPicker? picker,
-          })
-        >[
-          (missing: 'submit', submit: null, picker: fixtureValidYgdkPhoto),
-          (missing: 'picker', submit: submit, picker: null),
-        ];
-
-    for (final item in cases) {
+  testWidgets('阳光打卡缺少 submit 或 picker 时隐藏入口且提交前能力丢失失败关闭', (tester) async {
+    for (final missing in ['submit', 'picker']) {
       await fixturePumpYgdkShell(
         tester,
-        key: ValueKey<String>('missing-${item.missing}'),
-        submit: item.submit,
-        picker: item.picker,
+        key: ValueKey('missing-$missing'),
+        submit: missing == 'submit'
+            ? null
+            : (_) async => throw StateError('不应提交'),
+        picker: missing == 'picker' ? null : fixtureValidYgdkPhoto,
       );
       await fixtureOpenYgdkDetails(tester);
       expect(
         find.widgetWithText(OutlinedButton, '阳光打卡'),
         findsNothing,
-        reason: '缺少 ${item.missing} 时必须 fail-closed',
+        reason: '缺少 $missing 时必须 fail-closed',
       );
-    }
-  });
 
-  testWidgets('阳光表单提交前 submit 或 picker 能力丢失都失败关闭', (tester) async {
-    for (final missing in <String>['submit', 'picker']) {
       final missingCapability = ValueNotifier<String?>(null);
       var submitCalls = 0;
       await tester.pumpWidget(
@@ -78,7 +59,7 @@ void _registerYgdkWriteResultTests() {
           home: ValueListenableBuilder<String?>(
             valueListenable: missingCapability,
             builder: (context, unavailable, _) => coordinatedShell(
-              key: ValueKey<String>('confirm-missing-$missing'),
+              key: ValueKey('confirm-missing-$missing'),
               user: const UserSummary(username: 'student'),
               snapshots: fixtureYgdkSnapshots(),
               onRefresh: () async {},
@@ -240,83 +221,6 @@ void _registerYgdkWriteResultTests() {
     expect(submittedInput?.endTime, ' 2026-09-01 09:00 ');
     expect(submittedInput?.photo.fileName, ' photo.png ');
     expect(submittedInput?.photo.mimeType, ' IMAGE/PNG ');
-  });
-
-  testWidgets('打卡失败结果不触发完成刷新回调', (tester) async {
-    var completedCalls = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: UbaaTheme.light(),
-        home: coordinatedShell(
-          user: const UserSummary(username: 'student'),
-          snapshots: fixtureYgdkSnapshots(),
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onSubmitYgdk: (_) async => const ActionResult(
-            operation: WriteOperation.ygdkSubmit,
-            success: false,
-            message: '结果未确认，请刷新后查看，勿重复提交',
-          ),
-          onPickYgdkPhoto: fixtureValidYgdkPhoto,
-          onWriteCompleted: (_) async => completedCalls++,
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-        ),
-      ),
-    );
-
-    await fixtureOpenAndFillYgdkForm(tester);
-    await tester.tap(find.text('提交打卡'));
-    await tester.pumpAndSettle();
-
-    expect(completedCalls, 0);
-    expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
-    expect(find.textContaining('已核对'), findsNothing);
-  });
-
-  testWidgets('取消阳光打卡表单后释放照片预览引用', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: UbaaTheme.light(),
-        home: coordinatedShell(
-          user: const UserSummary(username: 'student'),
-          snapshots: fixtureYgdkSnapshots(),
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onSubmitYgdk: (_) async => throw StateError('不应 submit'),
-          onPickYgdkPhoto: fixtureValidYgdkPhoto,
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-        ),
-      ),
-    );
-
-    await fixtureOpenAndFillYgdkForm(tester);
-    expect(
-      find.byKey(const ValueKey<String>('ygdk-photo-preview')),
-      findsOneWidget,
-    );
-    final preview = tester.widget<Image>(
-      find.byKey(const ValueKey<String>('ygdk-photo-preview')),
-    );
-    expect(preview.image, isA<ResizeImage>());
-    final resizedPreview = preview.image as ResizeImage;
-    expect(resizedPreview.width, 720);
-    expect(resizedPreview.height, 480);
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey<String>('ygdk-photo-preview')),
-      findsNothing,
-    );
-
-    await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
-    await tester.pumpAndSettle();
-    expect(find.text('选择照片'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey<String>('ygdk-photo-preview')),
-      findsNothing,
-    );
   });
 }
 

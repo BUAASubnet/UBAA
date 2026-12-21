@@ -5,7 +5,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import 'home_shell_harness.dart';
-import 'home_todos.dart';
+import 'package:ubaa_test_support/home_todos.dart';
 
 Future<void> openGrade(WidgetTester tester) async {
   final card = find.widgetWithText(Card, FeatureId.grades.title);

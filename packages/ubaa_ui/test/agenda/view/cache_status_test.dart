@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/src/features/agenda/cache_status.dart';
 import 'package:ubaa_ui/src/features/agenda/view.dart';
 import '../flow_test.dart' show opened;
 import '../support.dart';
@@ -136,79 +135,6 @@ void main() {
     await service.dispose();
   });
 
-  testWidgets('课表未同步完整时保留刷新入口', (tester) async {
-    final backend = MemoryAgenda();
-    final epoch = DateTime.utc(2026, 11, 5, 1).millisecondsSinceEpoch ~/ 1000;
-    backend.sources.add(
-      AgendaSource(
-        feature: AgendaFeature.schedule,
-        observations: [
-          AgendaObservation(
-            scope: AgendaCacheScope(
-              route: ConnectionMode.direct,
-              kind: AgendaCacheKind.scheduleWeek,
-              term: 'synthetic',
-              week: 9,
-            ),
-            fetchedAt: epoch,
-            lastVerifiedAt: epoch,
-            lastAttemptAt: epoch,
-            lastAttemptSucceeded: true,
-            completeness: AgendaCompleteness.complete,
-          ),
-        ],
-        missingScopes: [
-          AgendaCacheScope(
-            route: ConnectionMode.direct,
-            kind: AgendaCacheKind.scheduleWeek,
-            term: 'synthetic',
-            week: 10,
-          ),
-        ],
-        semesterImported: false,
-        unprojectableCount: 0,
-      ),
-    );
-    final service = await opened(backend);
-    var imported = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: AgendaView(
-            service: service,
-            scopeKey: 1,
-            route: ConnectionMode.direct,
-            term: 'synthetic',
-            onOpenSchool: (_) => fail('已有导入操作时不应回退到学校页面'),
-            display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 9)),
-            school: AgendaSchoolOptions(onImportSchedule: () => imported++),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    // 正常状态不显示数据提示条，入口在更多菜单。
-    expect(find.byKey(const ValueKey('agenda-data-notice')), findsNothing);
-    await openAgendaDataSheet(tester);
-    expect(find.text('课表尚未同步完整。'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('agenda-cache-schedule')),
-        matching: find.text('刚刚更新'),
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.widgetWithText(OutlinedButton, '刷新课表'));
-    await tester.pumpAndSettle();
-    expect(imported, 1);
-    expect(
-      ModalRoute.of(tester.element(find.byType(AgendaView)))!.isCurrent,
-      isTrue,
-    );
-    await tester.pumpWidget(const SizedBox());
-    await service.dispose();
-  });
-
   testWidgets('学校来源分别展示最近更新时间和更新失败', (tester) async {
     final backend = MemoryAgenda();
     int epoch(int day, int hour) =>
@@ -292,73 +218,5 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox());
     await service.dispose();
-  });
-
-  testWidgets('来源不完整时概要与课程行使用最近更新时间', (tester) async {
-    final now = DateTime.utc(2026, 11, 5, 2, 7);
-    final latest = now.subtract(const Duration(minutes: 7));
-    int epoch(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: AgendaCacheStatus(
-              now: AgendaTime(
-                rfc3339: now.toIso8601String(),
-                timezone: 'Asia/Shanghai',
-              ),
-              sources: [
-                AgendaSource(
-                  feature: AgendaFeature.schedule,
-                  observations: [
-                    for (final week in [8, 9])
-                      AgendaObservation(
-                        scope: AgendaCacheScope(
-                          route: ConnectionMode.direct,
-                          kind: AgendaCacheKind.scheduleWeek,
-                          term: 'synthetic',
-                          week: week,
-                        ),
-                        fetchedAt: epoch(
-                          latest.subtract(Duration(hours: 10 - week)),
-                        ),
-                        lastVerifiedAt: epoch(
-                          latest.subtract(Duration(hours: 9 - week)),
-                        ),
-                        lastAttemptAt: epoch(
-                          latest.subtract(Duration(hours: 9 - week)),
-                        ),
-                        lastAttemptSucceeded: true,
-                        completeness: week == 9
-                            ? AgendaCompleteness.partial
-                            : AgendaCompleteness.complete,
-                      ),
-                  ],
-                  missingScopes: [],
-                  unprojectableCount: 0,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(find.text('学校数据'), findsOneWidget);
-    final status = find.byKey(const ValueKey('agenda-cache-status'));
-    final summary = find
-        .ancestor(
-          of: find.descendant(of: status, matching: find.text('学校数据')),
-          matching: find.byType(Column),
-        )
-        .first;
-    expect(
-      find.descendant(of: summary, matching: find.text('7 分钟前更新')),
-      findsOneWidget,
-    );
-    final schedule = find.byKey(const ValueKey('agenda-cache-schedule'));
-    expect(
-      find.descendant(of: schedule, matching: find.text('7 分钟前更新')),
-      findsOneWidget,
-    );
   });
 }

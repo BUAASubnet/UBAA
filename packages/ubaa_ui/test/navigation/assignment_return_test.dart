@@ -1,5 +1,5 @@
 import '../support/home_shell_harness.dart';
-import '../support/home_todos.dart';
+import 'package:ubaa_test_support/home_todos.dart';
 import 'package:ubaa_ui/src/features/coursework/assignment_content.dart'
     show AssignmentCard;
 import 'package:flutter/material.dart';

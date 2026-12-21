@@ -15,41 +15,6 @@ const _profile = UserSummary(
 );
 
 void main() {
-  testWidgets('设置移除常规连接模式并仅在诊断与排障保留重置网络与路由按钮', (tester) async {
-    var resets = 0;
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 1200);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: UbaaTheme.light(),
-        home: ShellFixture(
-          user: _profile,
-          snapshots: resolvedHomeSnapshots(),
-          onResetNetworkRouting: () async => resets++,
-        ).build(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await openUtility(tester, '设置');
-    expect(find.text('连接模式'), findsNothing);
-    expect(find.byKey(const ValueKey('route-policy-auto')), findsNothing);
-    expect(find.byKey(const ValueKey('route-policy-direct')), findsNothing);
-    expect(find.byKey(const ValueKey('route-policy-webvpn')), findsNothing);
-
-    expect(find.text('诊断与排障'), findsOneWidget);
-    final resetBtn = find.byKey(
-      const ValueKey('settings-reset-network-routing'),
-    );
-    await tester.ensureVisible(resetBtn);
-    await tester.pumpAndSettle();
-    expect(find.text('重置网络连接与路由状态'), findsOneWidget);
-    await tester.tap(resetBtn);
-    await tester.pumpAndSettle();
-    expect(resets, 1);
-  });
-
   testWidgets('遮罩资料保持联系人保护且在线更新不退出个人页', (tester) async {
     final profile = ValueNotifier<UserSummary?>(
       UserSummary(

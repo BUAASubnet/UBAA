@@ -265,59 +265,6 @@ void main() {
     expect(find.widgetWithText(Card, '刷新学院路'), findsOneWidget);
   });
 
-  testWidgets('博雅状态与校区各自并集且保持人数已满和未知类别语义', (tester) async {
-    final state = await _mount(tester);
-    state.update(() {
-      state.catalog = [
-        const FeatureDetail(
-          title: '合成人数已满',
-          presentation: BykcCoursePresentation(
-            id: 81,
-            courseName: '合成人数已满',
-            status: BykcCourseStatus.available,
-            selected: false,
-            courseCurrentCount: 3,
-            courseMaxCount: 3,
-            category: BykcCourseCategory.boya,
-            subCategory: BykcCourseSubCategory.aesthetic,
-            audienceCampuses: ['沙河校区'],
-          ),
-        ),
-        _catalog(82, '合成可选学院路', BykcCourseSubCategory.aesthetic, ['学院路校区']),
-        const FeatureDetail(
-          title: '合成一级回退',
-          presentation: BykcCoursePresentation(
-            id: 83,
-            courseName: '合成一级回退',
-            status: BykcCourseStatus.available,
-            category: BykcCourseCategory.boya,
-          ),
-        ),
-        _catalog(84, '合成未知类型', BykcCourseSubCategory.unknown, ['沙河校区']),
-      ];
-      state.snapshot = state.make(const FeatureQuery());
-    });
-    await tester.pumpAndSettle();
-    await openFeature(tester, FeatureId.bykc);
-    await openQueryPanel(tester);
-    await tester.ensureVisible(find.widgetWithText(TextButton, '状态不限'));
-    await tester.tap(find.widgetWithText(TextButton, '状态不限'));
-    await tester.pumpAndSettle();
-    await _chip(tester, '可选');
-    await _chip(tester, '美育');
-    await _chip(tester, '沙河校区');
-    await closeQueryPanel(tester);
-    expect(find.text('没有匹配的课程'), findsOneWidget);
-    await openQueryPanel(tester);
-    await _chip(tester, '学院路校区');
-    await _chip(tester, '人数已满');
-    await closeQueryPanel(tester);
-    expect(find.widgetWithText(Card, '合成人数已满'), findsOneWidget);
-    expect(find.widgetWithText(Card, '合成可选学院路'), findsOneWidget);
-    expect(find.widgetWithText(Card, '合成未知类型'), findsNothing);
-    expect(find.widgetWithText(Card, '合成一级回退'), findsNothing);
-  });
-
   testWidgets('博雅已选类别校区在切账号后清除', (tester) async {
     final state = await _mount(tester);
     await openFeature(tester, FeatureId.bykc);

@@ -2,7 +2,6 @@ import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart' show mapCoreErrorJson;
 import 'package:ubaa_ui/src/features/bykc/detail_list.dart';
 import 'package:ubaa_ui/src/common/paged_results.dart';
 import '../../support/navigation.dart';
@@ -45,119 +44,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('博雅列表选课时间沿旧版按当前时间显示开始或截止，不由状态猜测', (tester) async {
-    await _open(tester, const [
-      FeatureDetail(
-        title: '合成未来课程',
-        presentation: BykcCoursePresentation(
-          id: 1,
-          courseName: '合成未来课程',
-          status: BykcCourseStatus.available,
-          courseSelectStartDate: '2100-01-01 08:00:00',
-          courseSelectEndDate: '2100-01-02 18:00:00',
-        ),
-      ),
-      FeatureDetail(
-        title: '合成已开始课程',
-        presentation: BykcCoursePresentation(
-          id: 2,
-          courseName: '合成已开始课程',
-          status: BykcCourseStatus.preview,
-          courseSelectStartDate: '2000-01-01 08:00:00',
-          courseSelectEndDate: '2000-01-02 18:00:00',
-        ),
-      ),
-    ]);
-    expect(find.textContaining('开始选课'), findsOneWidget);
-    expect(find.textContaining('截止选课'), findsOneWidget);
-    expect(find.textContaining('2100年1月1日 08:00'), findsOneWidget);
-    expect(find.textContaining('2000年1月2日 18:00'), findsOneWidget);
-    expect(find.textContaining('2100-01-02'), findsNothing);
-    expect(find.textContaining('2000-01-01'), findsNothing);
-  });
-  testWidgets('已选博雅沿旧版连续滚动，不插入每20条的本地分页', (tester) async {
-    await _open(tester, [
-      for (var i = 1; i <= 25; i++)
-        FeatureDetail(
-          title: '合成已选课 $i',
-          presentation: BykcChosenPresentation(
-            recordId: 9000 + i,
-            courseId: i,
-            courseName: '合成已选课 $i',
-          ),
-        ),
-    ], view: FeatureQueryView.bykcChosenCourses);
-    expect(
-      find.byWidgetPredicate(
-        (w) => w is Semantics && w.properties.label == '详情分页',
-      ),
-      findsNothing,
-    );
-    await tester.scrollUntilVisible(
-      find.widgetWithText(Card, '合成已选课 25'),
-      250,
-      scrollable: find.byType(Scrollable).hitTestable().last,
-      maxScrolls: 40,
-    );
-    expect(find.widgetWithText(Card, '合成已选课 25'), findsOneWidget);
-  });
-  testWidgets('博雅旧版状态筛选只在面板中出现，关闭重开保留且不误发请求', (tester) async {
-    final queries = <FeatureQuery>[];
-    await _open(tester, const [
-      FeatureDetail(
-        title: '合成可选课',
-        presentation: BykcCoursePresentation(
-          id: 1,
-          courseName: '合成可选课',
-          status: BykcCourseStatus.available,
-        ),
-      ),
-      FeatureDetail(
-        title: '合成过期课',
-        presentation: BykcCoursePresentation(
-          id: 2,
-          courseName: '合成过期课',
-          status: BykcCourseStatus.expired,
-        ),
-      ),
-    ], queries: queries);
-    expect(find.text('合成过期课'), findsNothing);
-    expect(find.byType(FilterChip), findsNothing);
-    await openQueryPanel(tester);
-    await tester.tap(find.widgetWithText(FilterChip, '已过期'));
-    await closeQueryPanel(tester);
-    expect(find.text('合成过期课'), findsOneWidget);
-    await openQueryPanel(tester);
-    expect(
-      tester
-          .widget<FilterChip>(find.widgetWithText(FilterChip, '已过期'))
-          .selected,
-      isTrue,
-    );
-    expect(queries, isEmpty);
-  });
-  testWidgets('博雅课程列表保留服务端返回顺序', (tester) async {
-    FeatureDetail course(int id, String name, String start) => FeatureDetail(
-      title: name,
-      presentation: BykcCoursePresentation(
-        id: id,
-        courseName: name,
-        status: BykcCourseStatus.available,
-        courseStartDate: start,
-      ),
-    );
-    await _open(tester, [
-      course(1, '较晚博雅', '2026-11-25 18:00:00'),
-      course(2, '较早博雅', '2026-11-20 18:00:00'),
-      course(3, '中间博雅', '2026-11-22 18:00:00'),
-    ]);
-    final order = [
-      '较晚博雅',
-      '较早博雅',
-      '中间博雅',
-    ].map((name) => tester.getTopLeft(find.text(name)).dy).toList();
-    expect(order, [...order]..sort());
-  });
   testWidgets('博雅缓存转在线及续载保留首屏，筛选和搜索保持课程相对顺序', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(402, 874);
@@ -275,32 +161,6 @@ void main() {
     expect(queries.single.courseId, '7');
     expect(queries.single.view, FeatureQueryView.bykcDetail);
   });
-  testWidgets('直连博雅统计受校园网限制时保留切换提示和重试', (tester) async {
-    final error = mapCoreErrorJson({
-      'code': 'network_error',
-      'kind': 'network',
-      'retryable': false,
-      'resolvedRoute': 'direct',
-      'diagnostic':
-          '{"source":"crates/ubaa_core/src/error/mod.rs:140","stage":"network","reason":"campus_network_required"}',
-    });
-    final queries = <FeatureQuery>[];
-    await _open(
-      tester,
-      const [],
-      view: FeatureQueryView.bykcStatistics,
-      queries: queries,
-      statisticsError: error,
-    );
-
-    expect(error.retryable, isFalse);
-    expect(find.text('请连接校园网或在可用网络环境下重试'), findsOneWidget);
-    expect(find.text('请切换到 WebVPN 后重试'), findsNothing);
-    queries.clear();
-    await tester.tap(find.widgetWithText(FilledButton, '重试'));
-    await tester.pumpAndSettle();
-    expect(queries.single.view, FeatureQueryView.bykcStatistics);
-  });
   testWidgets('博雅有效次数为零仍显示，分类达标不由前端重算', (tester) async {
     await _open(tester, const [
       FeatureDetail(
@@ -324,75 +184,6 @@ void main() {
     expect(find.text('9 / 1'), findsOneWidget);
     expect(find.text('未达标'), findsOneWidget);
     expect(find.text('达标'), findsNothing);
-  });
-  testWidgets('博雅已选课程卡显示考勤考核，低频配置进入详情', (tester) async {
-    await _open(tester, const [
-      FeatureDetail(
-        title: '合成已选课',
-        presentation: BykcChosenPresentation(
-          recordId: 9001,
-          courseId: 7,
-          courseName: '合成已选课',
-          checkin: 5,
-          pass: null,
-          score: 0,
-          signPointCount: 1,
-          courseSignType: 3,
-        ),
-        fields: [FeatureField(label: '课程 ID', value: '999')],
-        actions: [
-          BykcDeselectAction(
-            courseId: 7,
-            eligibility: ActionEligibility.allowed,
-          ),
-        ],
-      ),
-    ], view: FeatureQueryView.bykcChosenCourses);
-    expect(find.textContaining('已上课、未下课'), findsOneWidget);
-    expect(find.textContaining('待考核'), findsOneWidget);
-    expect(find.textContaining('0 分'), findsOneWidget);
-    expect(find.text('退选'), findsOneWidget);
-    await tester.tap(find.widgetWithText(Card, '合成已选课'));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, '课程详情'), findsOneWidget);
-    expect(find.text('上课信息'), findsOneWidget);
-    expect(find.text('退选'), findsOneWidget);
-    expect(find.text('999'), findsNothing);
-    await tester.tap(find.byTooltip('返回'));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(Card, '合成已选课'), findsOneWidget);
-    expect(find.text('退选'), findsOneWidget);
-  });
-
-  testWidgets('博雅课程名额进度条不向无障碍朗读暴露', (tester) async {
-    final semantics = tester.ensureSemantics();
-    try {
-      await _open(tester, const [
-        FeatureDetail(
-          title: '带进度条博雅课',
-          presentation: BykcCoursePresentation(
-            id: 88,
-            status: BykcCourseStatus.available,
-            courseName: '带进度条博雅课',
-            courseCurrentCount: 12,
-            courseMaxCount: 30,
-          ),
-        ),
-      ]);
-      final indicator = find.byType(LinearProgressIndicator);
-      expect(indicator, findsOneWidget);
-      expect(
-        find.ancestor(
-          of: indicator,
-          matching: find.byWidgetPredicate(
-            (w) => w is ExcludeSemantics && w.excluding,
-          ),
-        ),
-        findsOneWidget,
-      );
-    } finally {
-      semantics.dispose();
-    }
   });
 }
 

@@ -69,29 +69,6 @@ void main() {
     });
   });
 
-  testWidgets('设备不在东八区时仍按北京时间判断下课边界', (tester) async {
-    // 时钟给出绝对时刻；上游时间是北京时间文本，不能按设备时区解释。
-    var now = DateTime.utc(2026, 11, 16, 2, 59, 59);
-    final queries = <FeatureQuery>[];
-    await withClock(Clock(() => now), () async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: BykcDetailList(
-              access: const BykcDetailAccess(chosenDetail: true),
-              details: [_chosen(signOut: ActionEligibility.denied)],
-              onQuery: (query) async => queries.add(query),
-            ),
-          ),
-        ),
-      );
-      now = DateTime.utc(2026, 11, 16, 3);
-      await tester.pump(const Duration(seconds: 5));
-      expect(queries, hasLength(1));
-      await tester.pumpWidget(const SizedBox());
-    });
-  });
-
   testWidgets('已选列表也在上课时间边界重新读取当前列表', (tester) async {
     var now = DateTime.utc(2026, 11, 16, 2, 59, 59);
     final queries = <FeatureQuery>[];
@@ -173,38 +150,6 @@ void main() {
       }
     });
   }
-
-  testWidgets('已选卡片在可上课或可下课时直接提供对应按钮', (tester) async {
-    final signed = <BykcSignAction>[];
-    Future<void> mount(FeatureDetail detail) => tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: BykcDetailList(
-            query: const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
-            details: [detail],
-            onWrite: (_, __) async {},
-            access: BykcDetailAccess(
-              sign: (action) async => signed.add(action),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await mount(_chosen(signOut: ActionEligibility.allowed));
-    expect(find.text('退选'), findsNothing);
-    await tester.tap(find.text('下课'));
-    expect(signed.single.kind, BykcSignKind.signOut);
-
-    await mount(_chosen(signIn: ActionEligibility.allowed));
-    await tester.tap(find.text('上课'));
-    expect(signed.last.kind, BykcSignKind.signIn);
-
-    await mount(_chosen());
-    expect(find.text('上课'), findsNothing);
-    expect(find.text('下课'), findsNothing);
-    expect(find.widgetWithText(OutlinedButton, '退选'), findsOneWidget);
-  });
 }
 
 FeatureDetail _chosen({

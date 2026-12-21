@@ -65,50 +65,63 @@ void main() {
     expect(find.byType(HealthCloudSwitch), findsNothing);
   });
 
-  testWidgets('功能页无缓存首次加载时顶栏 UiSyncStatus 不再与正文进度条重复转圈', (tester) async {
-    const snapshot = FeatureSnapshot(
-      feature: FeatureId.exam,
-      status: FeatureLoadStatus.loading,
-    );
-    final listenable = ValueNotifier<FeatureSnapshot>(snapshot);
-    final visiblePage = ValueNotifier<(FeatureSnapshot, String)?>(null);
-    addTearDown(listenable.dispose);
-    addTearDown(visiblePage.dispose);
+  for (final (name, userRefreshing, readContext) in [
+    ('首次加载时', false, null),
+    (
+      'userRefreshing 或 fullRefresh 为真时',
+      true,
+      FeatureReadContext(
+        query: const FeatureQuery(fullRefresh: true),
+        requestRevision: 1,
+      ),
+    ),
+  ]) {
+    testWidgets('功能页无缓存$name顶栏 UiSyncStatus 不再与正文进度条重复转圈', (tester) async {
+      final snapshot = FeatureSnapshot(
+        feature: FeatureId.exam,
+        status: FeatureLoadStatus.loading,
+        readContext: readContext,
+      );
+      final listenable = ValueNotifier<FeatureSnapshot>(snapshot);
+      final visiblePage = ValueNotifier<(FeatureSnapshot, String)?>(null);
+      addTearDown(listenable.dispose);
+      addTearDown(visiblePage.dispose);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => shellSyncStatus(
-              context,
-              state: (
-                pulling: false,
-                userRefreshing: false,
-                home: null,
-                homeListenable: null,
-                homeActivity: null,
-                featureId: FeatureId.exam,
-                canSaveSemester: false,
-                visiblePage: visiblePage,
-                snapshots: {FeatureId.exam: snapshot},
-                snapshotListenables: {FeatureId.exam: listenable},
-                showHome: false,
-                showCampus: false,
-                campus: null,
-                campusListenable: null,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => shellSyncStatus(
+                context,
+                state: (
+                  pulling: false,
+                  userRefreshing: userRefreshing,
+                  home: null,
+                  homeListenable: null,
+                  homeActivity: null,
+                  featureId: FeatureId.exam,
+                  canSaveSemester: false,
+                  visiblePage: visiblePage,
+                  snapshots: {FeatureId.exam: snapshot},
+                  snapshotListenables: {FeatureId.exam: listenable},
+                  showHome: false,
+                  showCampus: false,
+                  campus: null,
+                  campusListenable: null,
+                ),
+                refresh: null,
               ),
-              refresh: null,
             ),
           ),
         ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 500));
+      );
+      await tester.pump(const Duration(milliseconds: 500));
 
-    final syncWidget = tester.widget<UiSyncStatus>(find.byType(UiSyncStatus));
-    expect(syncWidget.activity, SyncActivity.idle);
-    expect(find.text('更新中'), findsNothing);
-  });
+      final syncWidget = tester.widget<UiSyncStatus>(find.byType(UiSyncStatus));
+      expect(syncWidget.activity, SyncActivity.idle);
+      expect(find.text('更新中'), findsNothing);
+    });
+  }
 
   testWidgets('LoadingPlaceholder 无论是否 compact 在 Expanded 紧约束下都保持 4px 顶对齐', (
     tester,
@@ -142,57 +155,6 @@ void main() {
       expect(rect.height, closeTo(4.0, 0.5));
       expect(rect.top, lessThan(140));
     }
-  });
-
-  testWidgets('功能页无缓存且 userRefreshing 或 fullRefresh 为真时顶栏仍不重复转圈', (
-    tester,
-  ) async {
-    final snapshot = FeatureSnapshot(
-      feature: FeatureId.exam,
-      status: FeatureLoadStatus.loading,
-      readContext: FeatureReadContext(
-        query: FeatureQuery(fullRefresh: true),
-        requestRevision: 1,
-      ),
-    );
-    final listenable = ValueNotifier<FeatureSnapshot>(snapshot);
-    final visiblePage = ValueNotifier<(FeatureSnapshot, String)?>(null);
-    addTearDown(listenable.dispose);
-    addTearDown(visiblePage.dispose);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => shellSyncStatus(
-              context,
-              state: (
-                pulling: false,
-                userRefreshing: true,
-                home: null,
-                homeListenable: null,
-                homeActivity: null,
-                featureId: FeatureId.exam,
-                canSaveSemester: false,
-                visiblePage: visiblePage,
-                snapshots: {FeatureId.exam: snapshot},
-                snapshotListenables: {FeatureId.exam: listenable},
-                showHome: false,
-                showCampus: false,
-                campus: null,
-                campusListenable: null,
-              ),
-              refresh: null,
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 500));
-
-    final syncWidget = tester.widget<UiSyncStatus>(find.byType(UiSyncStatus));
-    expect(syncWidget.activity, SyncActivity.idle);
-    expect(find.text('更新中'), findsNothing);
   });
 
   testWidgets('同一面板内正文存在 LoadingPlaceholder 时自动抑制顶栏 UiSyncStatus 转圈', (

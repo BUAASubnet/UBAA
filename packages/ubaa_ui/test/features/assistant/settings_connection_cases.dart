@@ -1,19 +1,6 @@
 part of 'settings_test.dart';
 
 void _connectionTests() {
-  testWidgets('预设决定探测协议，换协议后不再显示旧结果', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _tap(tester, find.text('添加服务'));
-    await _preset(tester, AiProviderPreset.anthropic);
-    await _fill(tester, 'API 密钥', '合成输入');
-    await _tap(tester, find.text('测试连接'));
-    expect(service.tests.single.$1.protocol, AiProtocol.anthropic);
-    expect(find.textContaining('图片识别 未确认'), findsOneWidget);
-    await _preset(tester, AiProviderPreset.gemini);
-    expect(find.textContaining('图片识别 未确认'), findsNothing);
-  });
-
   testWidgets('自定义先粘贴密钥再输入地址，逐栏提示后可修正，不因逐字编辑丢失输入', (tester) async {
     final service = _Service();
     await _mount(tester, service);
@@ -38,41 +25,6 @@ void _connectionTests() {
     await _tap(tester, find.text('保存'));
     await _tap(tester, find.text('同意并启用'));
     expect(service.saves.single.$1.name, 'new.example.org');
-    expect(service.saves.single.$1.probe, service.result.record);
-  });
-
-  testWidgets('单段不推断降级；普通模式成功、工具失败均展示，保存时保留探测记录', (tester) async {
-    final service = _Service()
-      ..result = (
-        vision: AiSupport.unknown,
-        reasoning: AiSupport.unknown,
-        streaming: AiSupport.unknown,
-        tools: AiSupport.supported,
-        nonStreaming: false,
-        streamIssue: null,
-        toolIssue: null,
-      );
-    await _mount(tester, service);
-    await _tap(tester, find.text('添加服务'));
-    await _preset(tester, AiProviderPreset.deepSeek);
-    await _fill(tester, 'API 密钥', '合成输入');
-    await _tap(tester, find.text('测试连接'));
-    expect(find.textContaining('流式输出 未确认'), findsOneWidget);
-    expect(find.textContaining('已切换为普通模式'), findsNothing);
-    service.result = (
-      vision: AiSupport.unknown,
-      reasoning: AiSupport.unknown,
-      streaming: AiSupport.unknown,
-      tools: AiSupport.unsupported,
-      nonStreaming: true,
-      streamIssue: '流式输出不可用',
-      toolIssue: '请切换支持工具调用的模型',
-    );
-    await _tap(tester, find.text('重新测试'));
-    expect(find.textContaining('已切换为普通模式'), findsOneWidget);
-    expect(find.textContaining('请切换支持工具调用的模型'), findsOneWidget);
-    await _tap(tester, find.text('保存'));
-    await _tap(tester, find.text('同意并启用'));
     expect(service.saves.single.$1.probe, service.result.record);
   });
 

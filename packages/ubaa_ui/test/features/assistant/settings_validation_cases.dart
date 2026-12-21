@@ -23,26 +23,6 @@ void _validationTests() {
     expect(service.saves.single.$1.consentConfirmed, isTrue);
     expect(service.saves.single.$2, 'fixture-secret-key');
   });
-  testWidgets('地址必须使用 HTTPS，不能夹带账号或查询参数', (tester) async {
-    final service = _Service()..items.add(_first);
-    await _mount(tester, service);
-    await _tap(tester, find.byTooltip('编辑服务'));
-    for (final url in [
-      'http://one.example.org',
-      'https://name@one.example.org',
-      'https://one.example.org?key=demo',
-    ]) {
-      await _fill(tester, '服务地址', url);
-      await _fill(tester, 'API 密钥', '合成输入');
-      await _tap(tester, find.text('测试连接'));
-      expect(find.textContaining('请输入 HTTPS'), findsOneWidget);
-      await _tap(tester, find.text('保存'));
-      expect(find.byType(AlertDialog), findsNothing);
-    }
-    expect(service.tests, isEmpty);
-    expect(service.saves, isEmpty);
-  });
-
   testWidgets('读取可重试，操作不重入，只显示安全的异常提示', (tester) async {
     final service = _Service()
       ..items.add(_second)

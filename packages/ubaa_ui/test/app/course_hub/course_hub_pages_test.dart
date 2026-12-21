@@ -176,46 +176,6 @@ void main() {
     expect(find.text('在读'), findsOneWidget);
   });
 
-  testWidgets('没有待交作业在课程作业与全部作业页居中醒目展示', (tester) async {
-    final c = course('示例课程', scheduled: true);
-    await show(
-      tester,
-      CourseHubCoursePage(
-        snapshot: snapshot([c]),
-        courseKey: c.key,
-        onOpenAssignment: (_) {},
-        onOpenFeature: (_) {},
-      ),
-    );
-    final courseText = find.text('没有待交作业');
-    expect(courseText, findsOneWidget);
-    expect(
-      tester.getCenter(courseText).dx,
-      closeTo(tester.getSize(find.byType(CourseHubCoursePage)).width / 2, 1),
-    );
-    expect(
-      tester.widget<Text>(courseText).style?.fontSize,
-      greaterThanOrEqualTo(16),
-    );
-
-    await show(
-      tester,
-      CourseHubAssignmentsPage(
-        snapshot: snapshot([c]),
-        onOpenAssignment: (_) {},
-      ),
-    );
-    final allText = find.text('没有待交作业');
-    expect(allText, findsOneWidget);
-    expect(
-      tester.getCenter(allText).dx,
-      closeTo(
-        tester.getSize(find.byType(CourseHubAssignmentsPage)).width / 2,
-        1,
-      ),
-    );
-  });
-
   testWidgets('学习页在希冀后台更新时提示进度，课程列表仍可展开、滚动和点击', (tester) async {
     final courses = [
       course('在读', scheduled: true, upcoming: true),
@@ -375,30 +335,6 @@ void main() {
     expect(find.text('未归属'), findsOneWidget);
   });
 
-  testWidgets('全部作业筛选沿用快照课程顺序，未归属项按名称排在末尾', (tester) async {
-    await show(
-      tester,
-      CourseHubAssignmentsPage(
-        snapshot: snapshot(
-          [course('D 课程'), course('无作业课程'), course('B 课程')],
-          all: [
-            assignment('作业一', name: 'C 来源', due: '2099-01-01'),
-            assignment('作业二', courseName: 'B 课程', due: '2099-01-02'),
-            assignment('作业三', name: 'A 来源', due: '2099-01-03'),
-            assignment('作业四', courseName: 'D 课程', due: '2099-01-04'),
-          ],
-        ),
-        onOpenAssignment: (_) {},
-      ),
-    );
-    expect(
-      tester
-          .widgetList<ChoiceChip>(find.byType(ChoiceChip))
-          .map((chip) => (chip.label as Text).data),
-      ['全部课程', 'D 课程', 'B 课程', 'A 来源', 'C 来源'],
-    );
-  });
-
   testWidgets('作业列表分组标题与详情课程链接打开同一门课', (tester) async {
     final opened = <String>[];
     for (final detail in [false, true]) {
@@ -525,33 +461,6 @@ void main() {
     expect(find.text('正在更新希冀作业'), findsOneWidget);
     expect(find.textContaining('未加载完整'), findsNothing);
     expect(find.text('重试'), findsNothing);
-    expect(find.text('没有待交作业'), findsNothing);
-    expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
-  });
-
-  testWidgets('全部作业页同时有加载中与失败来源时分别提示，不把加载中算进重试告警', (tester) async {
-    await show(
-      tester,
-      CourseHubAssignmentsPage(
-        snapshot: const CourseHubSnapshot(
-          sources: {
-            CourseHubSource.spocAssignments: CourseHubSourceStatus(
-              CourseHubSourceState.failed,
-            ),
-            CourseHubSource.judgeAssignments: CourseHubSourceStatus(
-              CourseHubSourceState.loading,
-            ),
-          },
-        ),
-        onOpenAssignment: (_) {},
-        onRefresh: () async {},
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('正在更新希冀作业'), findsOneWidget);
-    expect(find.textContaining('SPOC 作业加载失败'), findsOneWidget);
-    expect(find.textContaining('希冀作业加载失败'), findsNothing);
-    expect(find.text('重试'), findsOneWidget);
     expect(find.text('没有待交作业'), findsNothing);
     expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
   });

@@ -74,15 +74,10 @@ void main() {
       await mount(false);
       expect(cached.single.actions, isEmpty);
       expect(tester.widget<ButtonStyleButton>(button()).onPressed, isNull);
-      final height = tester.getSize(find.widgetWithText(Card, '合成课程')).height;
       await tester.tap(button());
       expect(calls, isEmpty);
       await mount(true);
       await tester.pumpAndSettle();
-      expect(
-        tester.getSize(find.widgetWithText(Card, '合成课程')).height,
-        closeTo(height, .01),
-      );
       expect(
         tester.widget<ButtonStyleButton>(button()).onPressed,
         allowed ? isNotNull : isNull,

@@ -1,104 +1,60 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/src/common/paged_results.dart';
 import 'package:ubaa_ui/src/shared/feature_catalog.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
 import '../support/home_shell_harness.dart';
 
 const _featureExpectations =
-    <FeatureId, (IconData, UiDestination, String?, bool, FeatureQueryView?)>{
+    <FeatureId, (IconData, UiDestination, String?, bool)>{
       FeatureId.schedule: (
         Icons.calendar_today,
         UiDestination.study,
         null,
         false,
-        null,
       ),
       FeatureId.exam: (
         Icons.assignment_outlined,
         UiDestination.study,
         '搜索课程或考场',
         true,
-        null,
       ),
-      FeatureId.grades: (
-        Icons.grade,
-        UiDestination.study,
-        '搜索课程名称',
-        true,
-        null,
-      ),
-      FeatureId.bykc: (
-        Icons.school,
-        UiDestination.study,
-        '搜索课程、教师或地点',
-        true,
-        FeatureQueryView.summary,
-      ),
+      FeatureId.grades: (Icons.grade, UiDestination.study, '搜索课程名称', true),
+      FeatureId.bykc: (Icons.school, UiDestination.study, '搜索课程、教师或地点', true),
       FeatureId.classroom: (
         Icons.meeting_room,
         UiDestination.campus,
         '搜索教学楼或教室',
         false,
-        null,
       ),
       FeatureId.spoc: (
         Icons.assignment_turned_in,
         UiDestination.study,
         '搜索课程名称或作业标题',
         true,
-        null,
       ),
-      FeatureId.judge: (
-        Icons.code,
-        UiDestination.study,
-        '搜索课程名称或作业标题',
-        true,
-        null,
-      ),
-      FeatureId.libbook: (
-        Icons.event_seat,
-        UiDestination.campus,
-        null,
-        false,
-        FeatureQueryView.libbookBookings,
-      ),
-      FeatureId.signin: (
-        Icons.how_to_reg,
-        UiDestination.study,
-        '搜索课程',
-        true,
-        null,
-      ),
+      FeatureId.judge: (Icons.code, UiDestination.study, '搜索课程名称或作业标题', true),
+      FeatureId.libbook: (Icons.event_seat, UiDestination.campus, null, false),
+      FeatureId.signin: (Icons.how_to_reg, UiDestination.study, '搜索课程', true),
       FeatureId.cgyy: (
         Icons.groups_outlined,
         UiDestination.campus,
         null,
         false,
-        FeatureQueryView.cgyyOrders,
       ),
       FeatureId.hangzhouCgyy: (
         Icons.stadium_outlined,
         UiDestination.campus,
         null,
         false,
-        FeatureQueryView.cgyyOrders,
       ),
-      FeatureId.ygdk: (
-        Icons.wb_sunny,
-        UiDestination.campus,
-        null,
-        false,
-        FeatureQueryView.ygdkRecords,
-      ),
+      FeatureId.ygdk: (Icons.wb_sunny, UiDestination.campus, null, false),
       FeatureId.evaluation: (
         Icons.rate_review_outlined,
         UiDestination.study,
         '搜索课程或教师',
         true,
-        null,
       ),
     };
 
@@ -113,16 +69,14 @@ void main() {
     }
   });
 
-  testWidgets('十二个领域沿展示分组进入且不新增查询', (tester) async {
+  testWidgets('十三个领域沿展示分组进入且不新增查询', (tester) async {
     var currentScope = AccountScope.initial;
     await _mount(tester, accountScope: currentScope);
     expect(find.widgetWithText(AppBar, '首页'), findsOneWidget);
     for (final feature in FeatureId.values) {
-      final (icon, group, hint, filter, pagedView) =
-          _featureExpectations[feature]!;
+      final (icon, group, hint, filter) = _featureExpectations[feature]!;
       expect(uiFeatureIcon(feature), icon, reason: feature.name);
       expect(UiDestination.forFeature(feature), group, reason: feature.name);
-      _expectPagination(feature, pagedView);
       if (!featureAudience(feature).matches(currentScope)) {
         currentScope = feature == FeatureId.hangzhouCgyy
             ? const AccountScope(campusPreference: CampusPreference.hangzhou)
@@ -234,25 +188,6 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
-}
-
-void _expectPagination(FeatureId feature, FeatureQueryView? pagedView) {
-  expect(
-    FeatureQueryView.values.where(
-      (view) => PagedResults.supports(feature, FeatureQuery(view: view)),
-    ),
-    pagedView == null ? isEmpty : [pagedView],
-    reason: feature.name,
-  );
-  expect(
-    PagedResults.supports(feature, null),
-    pagedView == FeatureQueryView.summary,
-    reason: feature.name,
-  );
-  expect(
-    PagedResults.firstPage(feature),
-    feature == FeatureId.cgyy || feature == FeatureId.hangzhouCgyy ? 0 : 1,
-  );
 }
 
 void _expectToolbar(FeatureId feature, String? hint, bool filter) {

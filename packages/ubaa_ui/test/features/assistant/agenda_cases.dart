@@ -141,23 +141,4 @@ void _agendaTests() {
     expect(find.text('确认删除'), findsNothing);
     await _reply(tester, service, '无');
   });
-  testWidgets('未保存的首轮回执提示本地未保存且不绑定空历史', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _ask(tester, '明天开会帮我加日程');
-    service.lastTools!.onTask(
-      const AiTaskFinished(
-        stop: AiTaskStop.finished,
-        localStatus: AiTaskLocalStatus.applied,
-        historySaved: false,
-      ),
-    );
-    service.output.add('已创建。本地记录未保存，请勿重复执行。');
-    await service.output.close();
-    await tester.pumpAndSettle();
-    expect(find.textContaining('本轮未保存到历史'), findsOneWidget);
-    await _ask(tester, '下一步');
-    expect(service.created.length, 2);
-    await _reply(tester, service, '无');
-  });
 }

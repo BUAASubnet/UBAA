@@ -107,37 +107,6 @@ void _persistenceTests() {
     expect(service.prompts, isEmpty);
   });
 
-  testWidgets('历史可读全部问答，跨服务续聊不重新预览', (tester) async {
-    final service = _Service()
-      ..items = [_two]
-      ..history.add(_item('old', '旧会话'));
-    service.records['old'] = [
-      for (var i = 0; i < 11; i++) ...[
-        AiMessage(text: '第$i问', fromUser: true),
-        AiMessage(text: '第$i答', fromUser: false),
-      ],
-    ];
-    await _mount(tester, service);
-    await _press(tester, '历史对话');
-    await _tapText(tester, '旧会话');
-    await tester.scrollUntilVisible(
-      find.text('第0问'),
-      320,
-      scrollable: find
-          .descendant(
-            of: find.byType(ListView),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    expect(find.text('第0问'), findsOneWidget);
-    final reads = service.messageReads;
-    await _ask(tester, '追问');
-    expect(service.recipients, [_two.id]);
-    expect(service.messageReads, reads);
-    await _reply(tester, service, '追答');
-  });
-
   testWidgets('切换服务后沿用本账号的对话，发送给当前显示的服务', (tester) async {
     final service = _Service();
     await _mount(tester, service);

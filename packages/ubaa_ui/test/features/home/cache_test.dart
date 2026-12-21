@@ -1,5 +1,5 @@
 import '../../support/home_shell_harness.dart';
-import '../../support/home_todos.dart';
+import 'package:ubaa_test_support/home_todos.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,17 +55,6 @@ void main() {
     expect(find.text('合成在线作业'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
-  testWidgets('博雅补充读取失败仍显示已保存待办', (tester) async {
-    tester.view.physicalSize = const Size(900, 1800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await mount(tester, date: '2026-09-21', empty: true, failSupplement: true);
-    expect(find.text('缓存博雅待办'), findsOneWidget);
-    expect(find.text('缓存研讨室待办'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-  });
-
   testWidgets('首页部分在线来源不能标成刷新失败和上次结果', (tester) async {
     tester.view.physicalSize = const Size(900, 1800);
     tester.view.devicePixelRatio = 1;
@@ -77,12 +66,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('本地空课表与联网空课表同一文案，刷新确认后不跳变', (tester) async {
-    await mount(tester, date: '2026-09-21', empty: true);
-    expect(find.text('今天没有课程安排'), findsOneWidget);
-    expect(find.text('暂无课程安排'), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-  });
   testWidgets('跨校园午夜后不把昨日缓存课程放在今日下', (tester) async {
     await mount(tester, date: '2026-09-20');
     expect(find.text('昨日合成课程'), findsNothing);

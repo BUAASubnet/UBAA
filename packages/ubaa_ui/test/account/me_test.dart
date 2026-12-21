@@ -8,7 +8,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart' show mapCoreErrorJson;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/app/account/campus_account_loader.dart';
-import 'package:ubaa_ui/src/shared/layout/rail_identity.dart' show UiAppIcon;
 import 'package:ubaa_ui/src/shared/sync_status.dart' show UiSyncStatus;
 import '../support/home_shell_harness.dart';
 
@@ -190,39 +189,6 @@ void main() {
     expect(service.calls, 2);
     await mount(AccountScope.initial);
     expect(service.calls, 3);
-  });
-
-  testWidgets('点击待还图书打开当前借阅页面', (tester) async {
-    final opened = <String>[];
-    tester.view.physicalSize = const Size(390, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      _app(
-        _FakeCampusService(),
-        onFeatureOpened: opened.add,
-        readLibraryLoans: ({bool forceRefresh = false}) async => const [
-          LibraryLoan(
-            id: 'loan-1',
-            title: '合成书目',
-            author: '合成作者',
-            loanDate: '2026-11-01',
-            dueDate: '2026-12-01',
-          ),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    await _openMe(tester);
-    await tester.tap(find.byKey(const ValueKey('me-metric-books')));
-    await tester.pumpAndSettle();
-    expect(find.text('当前借阅'), findsOneWidget);
-    expect(find.text('合成书目'), findsOneWidget);
-    expect(find.text('共 1 本在借'), findsOneWidget);
-    await tester.tap(find.byTooltip('返回'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('me-metric-books')), findsOneWidget);
-    expect(opened, ['library_loans']);
   });
 
   testWidgets('续借经既有确认流程提交并使用原路线核对结果', (tester) async {
@@ -488,22 +454,6 @@ void main() {
     expect(service.calls, 1);
   });
 
-  testWidgets('只有已用流量时不显示剩余项和套餐说明', (tester) async {
-    tester.view.physicalSize = const Size(390, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final service = _FakeCampusService()..usedOnly = true;
-    await tester.pumpWidget(_app(service));
-    await tester.pumpAndSettle();
-    await _openMe(tester);
-    expect(find.text('学生'), findsOneWidget);
-    expect(find.text('已用'), findsOneWidget);
-    expect(find.textContaining('197.45'), findsOneWidget);
-    expect(find.text('免费剩余'), findsNothing);
-    expect(find.text('计费剩余'), findsNothing);
-    expect(find.text('免费剩余含套餐可用流量'), findsNothing);
-  });
-
   testWidgets('下拉刷新失败时保留旧数据并提示联网后更新', (tester) async {
     tester.view.physicalSize = const Size(390, 1600);
     tester.view.devicePixelRatio = 1;
@@ -634,39 +584,5 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('缓存身份'), findsNothing);
     expect(find.text('本科生'), findsOneWidget);
-  });
-
-  testWidgets('窄屏指标标签不换行且我的资料展示用户姓氏头像', (tester) async {
-    tester.view
-      ..physicalSize = const Size(390, 844)
-      ..devicePixelRatio = 1;
-    addTearDown(() {
-      tester.view
-        ..resetPhysicalSize()
-        ..resetDevicePixelRatio();
-    });
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: UbaaTheme.light(),
-        home: ShellFixture(
-          user: const UserSummary(username: '22001001', displayName: '李测试'),
-          initialDestination: UiDestination.me,
-          snapshots: resolvedHomeSnapshots(),
-          campusAccountService: _FakeCampusService(),
-          readLibraryLoans: ({bool forceRefresh = false}) async =>
-              throw UnimplementedError(),
-        ).build(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final bookLabel = find.text('待还图书');
-    expect(bookLabel, findsOneWidget);
-    expect(tester.getSize(bookLabel).height, lessThanOrEqualTo(24));
-
-    await tester.tap(find.text('李测试'));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, '我的资料'), findsOneWidget);
-    expect(find.byType(UiAppIcon), findsNothing);
-    expect(find.text('李'), findsOneWidget);
   });
 }

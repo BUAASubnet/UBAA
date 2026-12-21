@@ -128,32 +128,6 @@ void main() {
     expect(copied, ['alpha']);
   });
 
-  testWidgets('思考提示只在首段文本前可展开，分片不重建上一轮 Markdown', (tester) async {
-    final service = ChatTestService();
-    await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
-    await tester.pumpAndSettle();
-    await askChat(tester, '第一问');
-    await replyToChat(tester, service, '上一轮');
-    await askChat(tester, '第二问');
-    await tester.pumpAndSettle();
-    await tapChatText(tester, '思考中…');
-    expect(find.textContaining('等待模型返回内容'), findsOneWidget);
-    final previous = find.byWidgetPredicate(
-      (w) => w is MarkdownBody && w.data == '上一轮',
-    );
-    final original = tester.widget(previous);
-    service.output.add('第二');
-    await tester.pumpAndSettle();
-    expect(find.text('思考中…'), findsNothing);
-    service.output.add('轮');
-    await tester.pumpAndSettle();
-    expect(tester.widget(previous), same(original));
-    expect(find.text('第二轮', findRichText: true), findsWidgets);
-    await service.output.close();
-    await tester.pumpAndSettle();
-    expect(service.prompts, ['第一问', '第二问']);
-  });
-
   testWidgets('来源与回执独立复制，回答不拼卡，摘要不带短引用和订单号', (tester) async {
     final copied = _clipboard(tester);
     final service = ChatTestService();

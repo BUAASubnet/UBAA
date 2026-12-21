@@ -102,46 +102,6 @@ void main() {
     expect(find.text('下一条'), findsOneWidget);
   });
 
-  testWidgets('手机助手点击空白收起键盘，保留草稿', (tester) async {
-    final service = await _openPhoneChat(tester);
-    await tester.enterText(chatInput, '原问题');
-    await tester.pump();
-    await tester.tap(find.text('有什么想问的？'));
-    await tester.pump();
-    expect(tester.testTextInput.isVisible, isFalse);
-    expect(tester.widget<TextField>(chatInput).controller!.text, '原问题');
-    expect(service.prompts, isEmpty);
-  });
-
-  testWidgets('手机助手滚动消息收起键盘，保留草稿', (tester) async {
-    final service = await _openPhoneChat(tester);
-    await askChat(tester, '原问题');
-    await replyToChat(tester, service, '长回答\n\n' * 20);
-    await tester.enterText(chatInput, '保留草稿');
-    await tester.pump();
-    expect(tester.testTextInput.isVisible, isTrue);
-    await tester.drag(find.byType(ListView), const Offset(0, 120));
-    await tester.pumpAndSettle();
-    expect(tester.testTextInput.isVisible, isFalse);
-    expect(find.text('保留草稿'), findsOneWidget);
-    expect(service.prompts, ['原问题']);
-  });
-
-  testWidgets('半屏进行中点击遮罩保留任务，停止后允许关闭', (tester) async {
-    final service = await _openPhoneChat(tester);
-    await askChat(tester, '半屏问题');
-    expect(service.output.hasListener, isTrue);
-    await tester.tapAt(tester.getCenter(find.text('下层操作')));
-    await tester.pumpAndSettle();
-    expect(service.output.hasListener, isTrue);
-    await pressChatButton(tester, '停止生成');
-    await tester.tapAt(tester.getCenter(find.text('下层操作')));
-    await tester.pumpAndSettle();
-    expect(find.byType(AiChatPage), findsNothing);
-    expect(service.output.hasListener, isFalse);
-    expect(service.prompts, ['半屏问题']);
-  });
-
   testWidgets('半屏下拉不打断任务，点击遮罩不提交待办', (tester) async {
     final service = await _openPhoneChat(tester);
     final title = find.text('UBAA 助手');

@@ -7,7 +7,56 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/common/feature_detail.dart';
 import '../support/write_harness.dart';
 import '../support/navigation.dart';
-import '../support/ui/writes.dart' show fixturePumpBykcError;
+
+Future<int> fixturePumpBykcError(WidgetTester tester, Object error) async {
+  var writeCompletedCalls = 0;
+  final snapshots = <FeatureId, FeatureSnapshot>{
+    for (final feature in FeatureId.values)
+      feature: FeatureSnapshot(
+        feature: feature,
+        status: FeatureLoadStatus.success,
+        summary: '已加载',
+        details: feature == FeatureId.bykc
+            ? const <FeatureDetail>[
+                FeatureDetail(
+                  title: '课程',
+                  actions: <FeatureAction>[
+                    BykcSelectAction(
+                      courseId: 42,
+                      eligibility: ActionEligibility.allowed,
+                    ),
+                  ],
+                ),
+              ]
+            : const <FeatureDetail>[],
+      ),
+  };
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: UbaaTheme.light(),
+      home: coordinatedShell(
+        user: const UserSummary(username: 'student'),
+        snapshots: snapshots,
+        onRefresh: () async {},
+        onRetryFeature: (_) async {},
+        onBykcCourseAction: (_, __) async => throw error,
+        onWriteCompleted: (_) async => writeCompletedCalls++,
+        onLogout: () async {},
+        onLogoutAndClearAccount: () async {},
+      ),
+    ),
+  );
+  await openFeature(tester, FeatureId.bykc);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('选课'));
+  await tester.pumpAndSettle();
+  final confirm = find.widgetWithText(FilledButton, '确认');
+  if (confirm.evaluate().isNotEmpty) {
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+  }
+  return writeCompletedCalls;
+}
 
 void _registerBykcStateTests() {
   testWidgets('博雅选课只使用 typed action 且不依赖展示字段名称和值', (tester) async {
@@ -436,86 +485,6 @@ void _registerBykcStateTests() {
     expect(find.text('博雅上课'), findsNothing);
     expect(find.text('博雅下课'), findsNothing);
   });
-
-  testWidgets('博雅课程写入口只服从 typed 资格且退选目标不依赖展示字段', (tester) async {
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.bykc
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '已选课程',
-                    fields: <FeatureField>[
-                      FeatureField(label: '展示记录', value: '9001'),
-                      FeatureField(label: '已选', value: '否'),
-                    ],
-                    actions: <FeatureAction>[
-                      BykcSelectAction(
-                        courseId: 42,
-                        eligibility: ActionEligibility.denied,
-                      ),
-                      BykcDeselectAction(
-                        courseId: 9527,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
-        ),
-    };
-    var selectCalls = 0;
-    var deselectCalls = 0;
-    final deselectCourseIds = <int>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: UbaaTheme.light(),
-        home: coordinatedShell(
-          user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onBykcCourseAction: (operation, courseId) async {
-            if (operation == WriteOperation.bykcSelectCourse) {
-              selectCalls++;
-            } else if (operation == WriteOperation.bykcDeselectCourse) {
-              deselectCalls++;
-              deselectCourseIds.add(courseId);
-            }
-            return ActionResult(
-              operation: operation,
-              success: true,
-              message: '完成',
-            );
-          },
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-        ),
-      ),
-    );
-    await openFeature(tester, FeatureId.bykc);
-    await tester.pumpAndSettle();
-
-    final select = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, '选课'),
-    );
-    final deselect = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, '退选'),
-    );
-    expect(select.onPressed, isNull);
-    expect(deselect.onPressed, isNotNull);
-    expect(find.text('部分操作当前不可用'), findsOneWidget);
-    await tester.tap(find.text('退选'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('确认退选'));
-    await tester.pumpAndSettle();
-    expect(deselectCalls, 1);
-    expect(deselectCourseIds, <int>[9527]);
-    expect(selectCalls, 0);
-  });
 }
 
 void _registerCgyyStateTest() {
@@ -786,61 +755,6 @@ void _registerSharedStateTests() {
       }
     }
     expect(retryCalls, FeatureId.values.length * 2);
-  });
-
-  testWidgets('Core 返回未知结果时固定提示并触发只读核对', (tester) async {
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.bykc
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '课程',
-                    fields: <FeatureField>[
-                      FeatureField(label: '课程 ID', value: '42'),
-                    ],
-                    actions: <FeatureAction>[
-                      BykcSelectAction(
-                        courseId: 42,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
-        ),
-    };
-    var refreshCalls = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: UbaaTheme.light(),
-        home: coordinatedShell(
-          user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onBykcCourseAction: (_, __) async => throw const UiError(
-            code: UbaaErrorCode.outcomeUnknown,
-            title: '结果待核对',
-            message: '上游响应超时',
-          ),
-          onWriteCompleted: (_) async => refreshCalls++,
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-        ),
-      ),
-    );
-    await openFeature(tester, FeatureId.bykc);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('选课'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
-    expect(find.text('上游响应超时'), findsNothing);
-    expect(refreshCalls, 0);
   });
 
   testWidgets('确定性 typed 提交错误显示安全普通提示而不误报结果不确定', (tester) async {

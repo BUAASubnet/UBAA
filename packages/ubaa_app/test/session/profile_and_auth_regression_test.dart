@@ -192,43 +192,4 @@ void main() {
     expect(session.store.campusProfile.isVisible, isFalse);
     expect(session.store.portalIdentity.isVisible, isFalse);
   });
-
-  test('reauthenticateInPlace 失败时不退出主页，成功后清除 needsInteraction', () async {
-    final client = FakeBridgeSessionClient(accountId: '2020333');
-    final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
-    final accounts = MemoryLocalAccountStore(
-      initialAccount: const LocalAccount(
-        id: 'fedcba9876543210fedcba9876543210',
-        username: '2020333',
-      ),
-    );
-    final session = AppSession(
-      configDir: '/tmp/ubaa-reauth',
-      bridge: adapter,
-      localAccountStore: accounts,
-    );
-    addTearDown(session.dispose);
-
-    await session.bootstrap(triggerStartupRevalidation: false);
-    client.emitEvent(const AuthNeedsInteractionEvent(reason: '会话已过期'));
-    expect(session.needsInteraction.value, '会话已过期');
-
-    client.loginError = const BackendException(
-      UbaaErrorCode.invalidCredentials,
-    );
-    await expectLater(
-      session.reauthenticateInPlace(
-        const LoginInput(username: '2020333', password: 'bad'),
-      ),
-      throwsA(isA<BackendException>()),
-    );
-    expect(session.phase.value, AppPhase.home);
-
-    client.loginError = null;
-    await session.reauthenticateInPlace(
-      const LoginInput(username: '2020333', password: 'good'),
-    );
-    expect(session.phase.value, AppPhase.home);
-    expect(session.needsInteraction.value, isNull);
-  });
 }

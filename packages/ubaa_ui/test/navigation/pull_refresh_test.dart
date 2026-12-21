@@ -142,10 +142,11 @@ void main() {
     });
   }
   for (final (feature, status) in [
-    for (final feature in FeatureId.values)
-      (feature, FeatureLoadStatus.success),
+    (FeatureId.exam, FeatureLoadStatus.success),
     (FeatureId.exam, FeatureLoadStatus.empty),
     (FeatureId.exam, FeatureLoadStatus.failure),
+    (FeatureId.schedule, FeatureLoadStatus.success),
+    (FeatureId.ygdk, FeatureLoadStatus.success),
   ]) {
     testWidgets('${feature.title} ${status.name} 移动端下拉沿原刷新入口', (tester) async {
       var calls = 0;

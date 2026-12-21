@@ -114,25 +114,6 @@ void main() {
     expect(requests, 0);
   });
 
-  test('本机记忆库不可用时清空失败，不请求模型', () async {
-    openFails = true;
-    await expectLater(service.memories.clear(), throwsA(isA<AiException>()));
-    expect(requests, 0);
-  });
-
-  test('个人记忆保留正文和更新时间，按 ID 修改和删除', () async {
-    await service.memories.save(content: '高数复习\n先看例题');
-    final item = (await service.memories.read()).single;
-    expect(item.content, '高数复习\n先看例题');
-    expect(item.updatedAt.millisecondsSinceEpoch, 1000);
-    await service.memories.save(id: item.id, content: '先看定义');
-    final edited = (await service.memories.read()).single;
-    expect((edited.id, edited.content), (item.id, '先看定义'));
-    await service.memories.delete(item.id);
-    expect(await service.memories.read(), isEmpty);
-    expect(requests, 0);
-  });
-
   test('清除本机 AI 数据停止请求并清空内容，不动账号与其他密钥', () async {
     final account = (await accounts.read())!.account!;
     final key = await accounts.cacheKey(account);
@@ -167,14 +148,6 @@ void main() {
     expect(history.clears, 0);
     expect(memories.localClears, 0);
     expect(memories.clears, 0);
-    expect(requests, 0);
-  });
-
-  test('清除本机助手数据只调用一次本机清除接口', () async {
-    await service.clearLocalData();
-    expect(history.clears, 0);
-    expect(memories.localClears, 1);
-    expect(await service.profiles(), isEmpty);
     expect(requests, 0);
   });
 
@@ -295,18 +268,7 @@ void main() {
     );
     expect(requests, 0);
   });
-  test('无模型时可管理记忆，清除对话不打开记忆库', () async {
-    await service.delete(selected.id);
-    await service.clearConversations();
-    expect(memoryOpens, 0);
-    await service.memories.save(content: '尽量简短');
-    expect((await service.memories.read()).single.content, '尽量简短');
-    await service.memories.clear();
-    expect(await service.memories.read(), isEmpty);
-    expect(memories.released, isTrue);
-    expect(requests, 0);
-  });
-  test('个人记忆开库失败只显示安全提示', () async {
+  test('个人记忆开库失败只显示安全提示，且清空失败不请求模型', () async {
     openFails = true;
     await expectLater(
       service.memories.read(),
@@ -314,6 +276,7 @@ void main() {
         isA<AiException>().having((e) => e.message, '提示', contains('个人记忆')),
       ),
     );
+    await expectLater(service.memories.clear(), throwsA(isA<AiException>()));
     expect(requests, 0);
   });
   test('读取个人记忆中切换账号，不交付旧结果，释放句柄', () async {
@@ -518,21 +481,6 @@ void main() {
     );
     expect(history.receivers, isEmpty);
     expect(requests, 0);
-  });
-  test('续聊直接绑定当前服务并保留原会话 ID', () async {
-    final answer = service
-        .chat(
-          '问题',
-          expectedProfile: selected,
-          tools: testChatTools(),
-          conversationId: '对话',
-        )
-        .toList();
-    await turn.started.future;
-    expect(history.receivers, [('对话', selected.id)]);
-    turn.finish();
-    await turn.replies.close();
-    await answer;
   });
   test('修改模型配置后释放已结束对话的上下文', () async {
     final answer = service

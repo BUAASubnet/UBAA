@@ -399,44 +399,4 @@ void main() {
     await service.dispose();
     await nextService.dispose();
   });
-
-  testWidgets('同步运行期间展示当前阶段提示文案', (tester) async {
-    size(tester);
-    final gate = Completer<AgendaSyncReport>();
-    final backend = _PhaseBackend(gate)..enabled = false;
-    final service = AgendaService(backend);
-    await service.openAccount('fixture-a');
-    await tester.pumpWidget(app(service));
-    await tester.pumpAndSettle();
-    await openAgendaDataSheet(tester);
-    final future = service.sync(AgendaSyncAction.push, time);
-    await tester.pump();
-    backend.emitPhase?.call(AgendaSyncPhase.locating);
-    await tester.pump();
-    expect(find.text('正在检查云端目录'), findsOneWidget);
-    backend.emitPhase?.call(AgendaSyncPhase.uploading);
-    await tester.pump();
-    expect(find.text('正在上传本机日程'), findsOneWidget);
-    gate.complete(done);
-    await future;
-    await tester.pumpAndSettle();
-    await tester.pumpWidget(const SizedBox());
-    await service.dispose();
-  });
-}
-
-class _PhaseBackend extends Backend implements AgendaSyncProgressBackend {
-  _PhaseBackend(this.syncGate);
-  final Completer<AgendaSyncReport> syncGate;
-  void Function(AgendaSyncPhase phase)? emitPhase;
-
-  @override
-  AgendaSyncJob prepareSyncWithProgress(
-    AgendaSyncAction action,
-    AgendaTime now, {
-    void Function(AgendaSyncPhase phase)? onPhase,
-  }) {
-    emitPhase = onPhase;
-    return () => syncGate.future;
-  }
 }

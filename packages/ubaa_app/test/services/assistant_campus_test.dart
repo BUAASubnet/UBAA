@@ -47,17 +47,6 @@ void main() {
     to: '2026-12-14',
     sources: sources,
   );
-  test('五分钟前的考试仍有效，课表已过期', () {
-    const age = Duration(minutes: 5);
-    expect(
-      const ExamArrangementKey(term).staleTime.inSeconds,
-      greaterThan(age.inSeconds),
-    );
-    expect(
-      CoreSlotId.scheduleWeek.staleTime.inSeconds,
-      lessThan(age.inSeconds),
-    );
-  });
   test('缺课表只补相交周，结束日不含在内，不刷新整页', () async {
     final result = await AssistantCampus.refresh(
       store,

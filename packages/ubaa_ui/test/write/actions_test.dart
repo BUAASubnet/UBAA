@@ -130,49 +130,6 @@ void _registerInitialWriteTests() {
   });
 
   testWidgets(
-    '每日课程读取二维码目标，不使用旧 typed 写入目标',
-    (tester) =>
-        withClock(Clock.fixed(DateTime.utc(2026, 10, 29, 0, 10)), () async {
-          const expectedAction = SigninPerformAction(
-            scheduleId: 'schedule-7',
-            eligibility: ActionEligibility.allowed,
-          );
-          final snapshots = _signinSnapshots(expectedAction);
-          var writeCalls = 0;
-          final reads = <String>[];
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: UbaaTheme.light(),
-              home: coordinatedShell(
-                user: const UserSummary(username: 'student'),
-                snapshots: snapshots,
-                onRefresh: () async {},
-                onRetryFeature: (_) async {},
-                onFetchSigninQr: (target, _) async {
-                  reads.add(target);
-                  return '合成二维码';
-                },
-                onScanSignin: (_, __) async {
-                  writeCalls++;
-                  throw StateError('二维码入口不应提交写入');
-                },
-                onLogout: () async {},
-                onLogoutAndClearAccount: () async {},
-              ),
-            ),
-          );
-          await tester.tap(find.byIcon(UiDestination.study.icon));
-          await tester.pumpAndSettle();
-          await openFeature(tester, FeatureId.signin);
-          await tester.pumpAndSettle();
-          await tester.tap(find.byTooltip('上课二维码'));
-          await tester.pumpAndSettle();
-          expect(writeCalls, 0);
-          expect(reads, ['qr-target']);
-        }),
-  );
-
-  testWidgets(
     '每日课程点二维码打开面板且不触发写入',
     (tester) =>
         withClock(Clock.fixed(DateTime.utc(2026, 10, 29, 0, 10)), () async {

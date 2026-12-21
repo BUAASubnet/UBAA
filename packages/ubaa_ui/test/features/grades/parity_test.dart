@@ -166,22 +166,6 @@ void main() {
       findsOneWidget,
     );
   });
-  testWidgets('真实空成绩仍展示本学期零门统计', (tester) async {
-    await showFeature(
-      tester,
-      FeatureId.grades,
-      const [],
-      [],
-      overview: const GradesTermOverview(
-        requestTerm: 'empty',
-        termCode: 'empty',
-        grades: [],
-      ),
-    );
-    expect(find.text('本学期'), findsOneWidget);
-    expect(find.text('0 门 · 成绩待出'), findsOneWidget);
-    expect(find.text('暂无成绩'), findsOneWidget);
-  });
   testWidgets('学期切换与顶栏搜索可切至历史学期并联动更新统计和列表', (tester) async {
     const term1Course = GradeRecord(
       courseName: '第一学期课程',

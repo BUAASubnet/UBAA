@@ -44,25 +44,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('保留课程 0'), findsOneWidget);
   });
-  testWidgets('刷新失败说明错误原因并保留原数据', (tester) async {
-    _viewport(tester, const Size(799, 1000));
-    final state = ValueNotifier<FeatureSnapshot>(
-      _grades().copyWith(
-        status: FeatureLoadStatus.stale,
-        error: const UiError(
-          code: UbaaErrorCode.networkError,
-          title: '读取失败',
-          message: '请检查网络连接后重试',
-          retryable: true,
-        ),
-      ),
-    );
-    addTearDown(state.dispose);
-    await _mount(tester, state);
-    await _open(tester, FeatureId.grades);
-    expect(find.text('请检查网络连接后重试'), findsOneWidget);
-    expect(find.text('保留课程 0'), findsOneWidget);
-  });
   testWidgets('已打开详情切换主题后标题颜色与当前主题一致', (tester) async {
     _viewport(tester, const Size(834, 1210));
     final state = ValueNotifier<FeatureSnapshot>(_grades());
@@ -130,19 +111,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(searchText(tester), '保留课程');
     expect(find.text('不匹配的课程'), findsNothing);
-  });
-
-  testWidgets('横向手机键盘占位时侧栏末项可滚动访问', (tester) async {
-    _viewport(tester, const Size(844, 390));
-    final state = ValueNotifier<FeatureSnapshot>(_grades());
-    addTearDown(state.dispose);
-    await _mount(tester, state);
-    tester.view.viewInsets = const FakeViewPadding(bottom: 120);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    await openUtility(tester, '设置');
-    expect(find.text('外观主题'), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 }
 

@@ -13,25 +13,35 @@ void main() {
     expect(find.text('本学期认定次数 --'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
   });
-  testWidgets('记录部分空页不冒称没有记录并保留重试', (tester) async {
-    await _open(
+  for (final isEmpty in [true, false]) {
+    testWidgets(isEmpty ? '记录部分空页不冒称没有记录且不显示零次统计' : '部分统计不显示默认零且不冒称记录加载失败', (
       tester,
-      records: YgdkHomeRecords(
-        page: 1,
-        size: 20,
-        classifyId: 31,
-        evidence: DataEvidence(
-          accountId: 'synthetic',
-          origin: DataOrigin.persisted,
-          fetchedAt: DateTime(2026, 9, 20, 9, 30),
-          complete: false,
-          savedForOffline: true,
+    ) async {
+      await _open(
+        tester,
+        partial: !isEmpty,
+        records: YgdkHomeRecords(
+          page: 1,
+          size: 20,
+          classifyId: 31,
+          content: isEmpty ? const [] : _records.content,
+          evidence: DataEvidence(
+            accountId: 'synthetic',
+            origin: DataOrigin.persisted,
+            fetchedAt: DateTime(2026, 9, 20, 9, 30),
+            complete: false,
+            savedForOffline: true,
+          ),
         ),
-      ),
-    );
-    expect(find.text('暂无打卡记录'), findsNothing);
-    expect(find.text('打卡记录尚未核对完整'), findsNothing);
-  });
+      );
+      expect(find.text('暂无打卡记录'), findsNothing);
+      expect(find.text('打卡记录读取失败'), findsNothing);
+      if (!isEmpty) {
+        expect(find.text('本学期认定次数 0 次'), findsNothing);
+        expect(find.text('合成历史运动'), findsOneWidget);
+      }
+    });
+  }
   testWidgets('分类变化且新记录失败时清除旧分类记录', (tester) async {
     await _open(tester);
     expect(find.text('合成历史运动'), findsOneWidget);
@@ -71,24 +81,36 @@ void main() {
     expect(find.text('打卡记录读取失败'), findsOneWidget);
   });
 
-  testWidgets('部分统计不显示默认零且不冒称记录加载失败', (tester) async {
-    await _open(tester, partial: true);
-    expect(find.text('统计尚未确认'), findsNothing);
-    expect(find.text('本学期认定次数 0 次'), findsNothing);
-    expect(find.text('打卡记录读取失败'), findsNothing);
-    expect(find.text('合成历史运动'), findsOneWidget);
-  });
-
-  testWidgets('阳光首页搜索保留原记录编号和图片数量等低频字段能力', (tester) async {
-    await _open(tester);
+  testWidgets('阳光首页搜索按记录编号过滤低频字段并排除不匹配记录', (tester) async {
+    await _open(
+      tester,
+      records: YgdkHomeRecords(
+        page: 1,
+        size: 20,
+        total: 2,
+        hasMore: false,
+        content: [
+          ..._records.content,
+          const YgdkRecordPresentation(
+            recordId: 102,
+            itemId: 7,
+            itemName: '不匹配的运动',
+            startTime: '2026-09-09 20:00',
+            endTime: '2026-09-09 21:00',
+            place: '合成操场',
+            imageCount: 1,
+            isOpen: false,
+            state: 999,
+            createdAtLabel: '合成提交时间',
+          ),
+        ],
+      ),
+    );
     await tester.enterText(searchField, '101');
     await tester.pumpAndSettle();
     await closeQueryPanel(tester);
     expect(find.text('合成历史运动'), findsOneWidget);
-    await tester.enterText(searchField, '图片数量');
-    await tester.pumpAndSettle();
-    await closeQueryPanel(tester);
-    expect(find.text('合成历史运动'), findsOneWidget);
+    expect(find.text('不匹配的运动'), findsNothing);
   });
   testWidgets('阳光旧首页先概要再记录，项目只在新增入口打开后出现', (tester) async {
     await _open(tester);

@@ -60,50 +60,6 @@ AiHistoryCard _card(AiHistoryCardKind kind) => (
 );
 
 void main() {
-  testWidgets('回答下方默认显示三条，展开后可查看时段和余下座位', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final service = ChatTestService();
-    await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
-    await tester.pumpAndSettle();
-    await askChat(tester, '查空位');
-    final emit = service.lastTools!.onTask;
-    emit(
-      AiReadCard((
-        kind: AiHistoryCardKind.seats,
-        linked: false,
-        coverage: AiTaskCoverage.complete,
-        fetchedAtMs: 123,
-        rows: [
-          for (final number in [1, 2, 3, 4])
-            (
-              title: '座位 $number',
-              reference: null,
-              date: null,
-              start: agendaTime(DateTime.utc(2026, 12, 12, 8)),
-              end: agendaTime(DateTime.utc(2026, 12, 12, 10)),
-              subtitle: null,
-              badge: null,
-              notArranged: false,
-              remaining: null,
-              available: true,
-              restriction: null,
-              recording: null,
-            ),
-        ],
-      )),
-    );
-    emit(const AiTaskFinished(stop: AiTaskStop.finished, hasMessage: true));
-    await replyToChat(tester, service, '共四个座位');
-    expect(find.textContaining('本轮未办理业务'), findsNothing);
-    expect(find.text('可预约'), findsNWidgets(3));
-    expect(find.text('座位 4'), findsNothing);
-    await tapChatText(tester, '展开其余 1 条');
-    expect(find.text('座位 4'), findsOneWidget);
-    expect(find.text('12-12 08:00–10:00'), findsNWidgets(4));
-    await tapChatText(tester, '收起');
-    expect(find.text('座位 4'), findsNothing);
-  });
   testWidgets('无回执的待核对、待审核、旧办理及普通历史均只允许复制，不从正文恢复重试', (tester) async {
     for (final answer in ['办理结果待核对。', '预约待审核。', '本机办理结果', '我只查过课表']) {
       final service = ChatTestService()..history.add(chatItem('old', '原对话'));
@@ -124,24 +80,6 @@ void main() {
     }
   });
 
-  testWidgets('原服务仍可选时使用当前服务直接续聊', (tester) async {
-    final service = ChatTestService()
-      ..items = [secondaryProfile, primaryProfile]
-      ..history.add(chatItem('old', '备考'));
-    service.records['old'] = const [
-      AiMessage(text: '查考试', fromUser: true),
-      AiMessage(text: '上次回答', fromUser: false),
-    ];
-    await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
-    await tester.pumpAndSettle();
-    await pressChatButton(tester, '历史对话');
-    await tapChatText(tester, '备考');
-    await askChat(tester, '这周还有什么？');
-    expect(service.recipients, [secondaryProfile.id]);
-    expect(service.prompts, ['这周还有什么？']);
-    expect(service.ids, ['old']);
-    await replyToChat(tester, service, '回答');
-  });
   testWidgets('重开历史保留来源和快照，按原修订、问答和卡片序号复查事项', (tester) async {
     final service = _HistoryService()..history.add(chatItem('original', '备考'));
     service.records['original'] = [

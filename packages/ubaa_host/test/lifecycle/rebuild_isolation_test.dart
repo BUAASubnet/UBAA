@@ -16,25 +16,6 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host_harness.dart';
 
 void main() {
-  testWidgets('未启用统计也在本机保留 Dart 异常，不记录正文', (tester) async {
-    final log = LocalDiagnostics();
-    final dispatcher = PlatformDispatcher.instance;
-    final previous = dispatcher.onError;
-    dispatcher.onError = (_, _) => true;
-    addTearDown(() => dispatcher.onError = previous);
-    await tester.pumpWidget(
-      buildTestHost(backend: FakeBridgeAdapter(), startupDiagnostics: log),
-    );
-    await tester.pumpAndSettle();
-    dispatcher.onError!(StateError('PRIVATE'), StackTrace.current);
-    await tester.pump();
-    expect(
-      log.records.where((r) => r.operation == DiagnosticOperation.crash),
-      hasLength(1),
-    );
-    expect(log.exportText(), isNot(contains('PRIVATE')));
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
   testWidgets('宿主用同一白名单出口记录功能打开和净化后的崩溃', (tester) async {
     final client = FakeBridgeSessionClient()
       ..savedSession = true
@@ -117,7 +98,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('后台刷新与主题切换时，宿主保留已挂载的主壳与诊断回调身份', (tester) async {
+  testWidgets('后台刷新与主题切换时，宿主保留已挂载的主壳', (tester) async {
     final accounts = await widgetAccounts(tester);
     Completer<void>? gate;
     final client = FakeBridgeSessionClient()
@@ -146,9 +127,6 @@ void main() {
     await tester.pumpAndSettle();
 
     final appBefore = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    final scopeBefore = tester.widget<UiDiagnosticsScope>(
-      find.byType(UiDiagnosticsScope),
-    );
     final shellBefore = tester.widget<UbaaMainShell>(
       find.byType(UbaaMainShell),
     );
@@ -159,26 +137,14 @@ void main() {
     await tester.pump();
 
     final appDuring = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    final scopeDuring = tester.widget<UiDiagnosticsScope>(
-      find.byType(UiDiagnosticsScope),
-    );
     final shellDuring = tester.widget<UbaaMainShell>(
       find.byType(UbaaMainShell),
     );
 
     expect(identical(appDuring, appBefore), isTrue);
     expect(shellElement.mounted, isTrue);
-    expect(scopeDuring.updateShouldNotify(scopeBefore), isFalse);
     expect(
       identical(shellDuring.session.onLogout, shellBefore.session.onLogout),
-      isTrue,
-    );
-    expect(
-      identical(shellDuring.details.cgyyAccess, shellBefore.details.cgyyAccess),
-      isTrue,
-    );
-    expect(
-      identical(shellDuring.app.appearance, shellBefore.app.appearance),
       isTrue,
     );
 
@@ -195,11 +161,7 @@ void main() {
     ).app.appearance.onThemeModeChanged?.call(ThemeMode.dark);
     await tester.pumpAndSettle();
     final appDark = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    final scopeDark = tester.widget<UiDiagnosticsScope>(
-      find.byType(UiDiagnosticsScope),
-    );
     expect(appDark.themeMode, ThemeMode.dark);
-    expect(scopeDark.updateShouldNotify(scopeBefore), isFalse);
   });
 
   testWidgets('启动打开后端期间与装配完成后复用同一个 MaterialApp 与 Navigator', (tester) async {

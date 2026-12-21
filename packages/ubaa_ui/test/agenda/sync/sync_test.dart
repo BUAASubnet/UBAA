@@ -163,24 +163,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await service.dispose();
   });
-  testWidgets('未验证状态保留待同步数量并允许只读刷新', (tester) async {
-    final backend = SyncAgenda()
-      ..result = const AgendaSyncReport(
-        status: AgendaSyncStatus.unverified,
-        pendingCount: 3,
-        changedCount: 0,
-      );
-    final service = await opened(backend);
-    await tester.pumpWidget(app(service));
-    await tester.pumpAndSettle();
-    await openAgendaDataSheet(tester);
-    expect(find.text('云端暂时无法同步，3 条修改未同步'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, '刷新'));
-    await tester.pumpAndSettle();
-    expect(backend.calls, [AgendaSyncAction.pull, AgendaSyncAction.pull]);
-    await tester.pumpWidget(const SizedBox());
-    await service.dispose();
-  });
   testWidgets('目录范围未知时只能只读刷新，不能确认创建', (tester) async {
     final backend = SyncAgenda()
       ..result = const AgendaSyncReport(

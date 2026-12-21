@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/finance/view.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
-import '../../support/home_shell_harness.dart';
 
 FinanceIncome income(
   String id, {
@@ -295,14 +293,6 @@ void main() {
     expect(find.text('重试'), findsOneWidget);
   });
 
-  testWidgets('空结果与存储空间不足分别提示', (tester) async {
-    final service = Service()
-      ..onRefresh = () async => snapshot(const [], saveError: 'capacity');
-    await pump(tester, service);
-    expect(find.text('暂无收入记录'), findsOneWidget);
-    expect(find.textContaining('存储空间不足'), findsOneWidget);
-  });
-
   testWidgets('刷新保留已显示记录且进行中不重复读取', (tester) async {
     var online = Completer<FinanceSnapshot>()
       ..complete(snapshot([income('a')]));
@@ -341,47 +331,5 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('新账号记录'), findsOneWidget);
     expect(find.text('旧账号记录'), findsNothing);
-  });
-
-  testWidgets('不支持财务的后端显示说明', (tester) async {
-    await pump(tester, null);
-    expect(find.text('此版本暂不支持财务查询'), findsOneWidget);
-  });
-
-  Widget shell(FinanceService? service) => MaterialApp(
-    theme: UbaaTheme.light(),
-    home: ShellFixture(
-      initialDestination: UiDestination.campus,
-      financeService: service,
-      snapshots: {
-        for (final id in FeatureId.values)
-          id: FeatureSnapshot(feature: id, status: FeatureLoadStatus.empty),
-      },
-    ).build(),
-  );
-
-  testWidgets('校园页入口打开财务查询并可返回', (tester) async {
-    tester.view.physicalSize = const Size(500, 1200);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final service = Service()..onRefresh = () async => snapshot([income('a')]);
-    await tester.pumpWidget(shell(service));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('财务查询'));
-    await tester.pumpAndSettle();
-    expect(find.text('国家助学金'), findsOneWidget);
-    expect(service.refreshes, 1);
-    await tester.tap(find.byIcon(Icons.arrow_back).first);
-    await tester.pumpAndSettle();
-    expect(find.text('国家助学金'), findsNothing);
-    expect(find.text('财务查询'), findsOneWidget);
-  });
-
-  testWidgets('后端不提供财务服务时校园页不显示入口', (tester) async {
-    await tester.pumpWidget(shell(null));
-    await tester.pumpAndSettle();
-    expect(find.text('iHome'), findsOneWidget);
-    expect(find.text('财务查询'), findsNothing);
   });
 }

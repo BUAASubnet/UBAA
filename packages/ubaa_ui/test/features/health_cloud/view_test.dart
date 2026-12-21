@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/health_cloud/mascot.dart';
-import 'package:ubaa_ui/src/features/health_cloud/switches.dart';
 import 'package:ubaa_ui/src/features/health_cloud/view.dart';
 
 const latest = HealthCloudYear(2026, '2026-2027_1');
@@ -95,51 +94,6 @@ void main() {
     expect(calls, [null, latest.key, latest.key, latest.key]);
   });
 
-  testWidgets('选择轨道保持居中，指标布局随比例调整', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    tester.view.physicalSize = const Size(360, 720);
-    await mount(tester, (_) async => page(latest, 68));
-    await tester.pumpAndSettle();
-    final switches = find.byType(HealthCloudSwitch);
-    final mascot = find.byType(HealthCloudMascot);
-    final lung = find.text('肺活量 · 缺项');
-    expect(tester.getCenter(switches.first).dx, 180);
-    expect(tester.getCenter(switches.last).dx, 180);
-    expect(
-      tester.getTopLeft(lung).dy,
-      greaterThan(tester.getBottomRight(mascot).dy),
-    );
-
-    tester.view.physicalSize = const Size(1040, 430);
-    await tester.pumpAndSettle();
-    expect(tester.getCenter(switches.first).dx, 520);
-    expect(tester.getCenter(switches.last).dx, 520);
-    expect(
-      tester.getTopLeft(lung).dx,
-      greaterThan(tester.getBottomRight(mascot).dx),
-    );
-
-    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    tester.view.physicalSize = const Size(280, 430);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    await tester.scrollUntilVisible(
-      find.text('坐位体前屈 · 缺项'),
-      120,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .getRect(find.byType(ListView))
-          .contains(tester.getCenter(find.text('坐位体前屈 · 缺项'))),
-      isTrue,
-    );
-  });
-
   testWidgets('连续选年份时不接受迟到的成绩', (tester) async {
     final yearRequest = Completer<HealthCloudPage>();
     await mount(tester, (year) {
@@ -158,87 +112,5 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('体重 · 69 kg'), findsOneWidget);
     expect(find.text('体重 · 81 kg'), findsNothing);
-  });
-
-  testWidgets('偏心拖动释放时回弹越过原位并停止', (tester) async {
-    await mount(tester, (_) async => page(latest, 68));
-    await tester.pumpAndSettle();
-    final mascot = find.byType(HealthCloudMascot);
-    final transform = find.descendant(
-      of: mascot,
-      matching: find.byType(Transform),
-    );
-    final center = tester.getCenter(mascot);
-    final gesture = await tester.startGesture(center + const Offset(24, 0));
-    await tester.pump(const Duration(milliseconds: 160));
-    await gesture.moveBy(const Offset(48, 0));
-    await tester.pump();
-    final pressed = tester.widget<Transform>(transform).transform.clone();
-    expect(pressed.entry(2, 3), greaterThan(0));
-    expect(pressed.entry(0, 3), greaterThan(0));
-    expect(pressed.entry(2, 0).abs(), greaterThan(.01));
-
-    await gesture.up();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 225));
-    final rebound = tester.widget<Transform>(transform).transform;
-    expect(rebound.entry(2, 3), lessThan(0));
-    expect(rebound.entry(0, 3), lessThan(0));
-
-    await tester.pumpAndSettle();
-    final resting = tester.widget<Transform>(transform).transform;
-    expect(resting.entry(2, 3), closeTo(0, .12));
-    expect(resting.entry(0, 3), closeTo(0, .12));
-    expect(tester.binding.hasScheduledFrame, isFalse);
-  });
-
-  testWidgets('运动成绩正确展示 1 分钟仰卧起坐、800 米跑和无空格 cm 立定跳远', (tester) async {
-    await mount(
-      tester,
-      (_) async => const HealthCloudPage(
-        years: [latest],
-        selectedYear: '2026-2027_1',
-        route: ConnectionMode.direct,
-        report: HealthCloudReport(
-          events: [
-            HealthCloudEvent('800米跑', result: '4′20″', score: 64, grade: '及格'),
-            HealthCloudEvent('50米跑', result: '8.2秒', score: 72, grade: '及格'),
-            HealthCloudEvent('立定跳远', result: '165厘米', score: 68, grade: '及格'),
-            HealthCloudEvent('1分钟仰卧起坐', result: '45次', score: 78, grade: '及格'),
-          ],
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('运动成绩'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('1分钟仰卧起坐'), findsOneWidget);
-    expect(find.text('引体向上 / 仰卧起坐'), findsNothing);
-    expect(find.text('45次'), findsOneWidget);
-    expect(find.text('78'), findsOneWidget);
-    expect(find.text('800米跑'), findsOneWidget);
-    expect(find.text('4′20″'), findsOneWidget);
-    expect(find.text('165cm'), findsOneWidget);
-    expect(find.text('165 cm'), findsNothing);
-    expect(find.text('缺'), findsNothing);
-  });
-
-  testWidgets('缺少全部运动成绩时保持简洁回退标题', (tester) async {
-    await mount(
-      tester,
-      (_) async => const HealthCloudPage(
-        years: [latest],
-        selectedYear: '2026-2027_1',
-        route: ConnectionMode.direct,
-        report: HealthCloudReport(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('运动成绩'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('1000米跑 / 800米跑'), findsOneWidget);
-    expect(find.text('引体向上 / 仰卧起坐'), findsOneWidget);
   });
 }

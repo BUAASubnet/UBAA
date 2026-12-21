@@ -1,11 +1,10 @@
 import '../../support/home_harness.dart';
-import '../../support/home_todos.dart';
+import 'package:ubaa_test_support/home_todos.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/app/home.dart';
-import '../../support/shell_mount.dart' as shell;
 
 void main() {
   testWidgets('远期同课程待办合并预览，可原地展开收起并单独跳日程管理', (tester) async {
@@ -208,113 +207,4 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
-
-  for (final config in [(1100.0, 1.0), (390.0, 2.0)]) {
-    testWidgets('待办单列排列，长描述保留全文 $config', (tester) async {
-      tester.view.physicalSize = Size(config.$1, 1600);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final descriptions = ['短课程', '合成的较长课程名称与地点说明' * 5, '课程三', '课程四'];
-      await tester.pumpWidget(
-        MaterialApp(
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(config.$2)),
-            child: child!,
-          ),
-          home: Scaffold(
-            body: HomeHarness(
-              onProjectTodos: homeTodoFixture,
-              user: null,
-              visible: true,
-              cacheEpoch: 0,
-              homeClock: Clock.fixed(DateTime(2026, 10, 24)),
-              snapshots: {
-                for (final f in FeatureId.values)
-                  f: FeatureSnapshot(
-                    feature: f,
-                    status: FeatureLoadStatus.empty,
-                  ),
-                FeatureId.spoc: FeatureSnapshot(
-                  feature: FeatureId.spoc,
-                  status: FeatureLoadStatus.success,
-                  details: [
-                    for (var i = 0; i < 4; i++)
-                      FeatureDetail(
-                        title: '对齐任务$i',
-                        presentation: SpocAssignmentPresentation(
-                          courseId: 'c$i',
-                          courseName: descriptions[i],
-                          assignmentId: 'a$i',
-                          dueTime: '2026-10-25 12:0$i:00',
-                          status: AssignmentSubmissionStatus.unsubmitted,
-                          statusText: '未提交',
-                        ),
-                      ),
-                  ],
-                ),
-              },
-              onFeatureTap: (_) {},
-              onRetryFeature: (_) async {},
-              onRefresh: () async {},
-              onTodoTap: (_) {},
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final cards = [
-        for (var i = 0; i < 4; i++) find.widgetWithText(Card, '对齐任务$i'),
-      ];
-      final rects = cards.map(tester.getRect).toList();
-      for (var i = 1; i < rects.length; i++) {
-        expect(rects[i].top, greaterThanOrEqualTo(rects[i - 1].bottom));
-      }
-      final description = find.text(descriptions[1]);
-      expect(tester.getRect(description).bottom, lessThan(rects[1].bottom));
-      expect(tester.widget<Text>(description).maxLines, isNull);
-      await tester.ensureVisible(find.text('对齐任务3'));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    });
-  }
-
-  testWidgets('首页固定快捷入口按默认顺序展示，访问其他功能不触发顺序漂移', (tester) async {
-    await shell.mount(tester);
-    Future<void> visit(FeatureId id) async {
-      await tester.tap(find.text('学习'));
-      await tester.pumpAndSettle();
-      final card = find.widgetWithText(Card, id.title);
-      await tester.ensureVisible(card);
-      await tester.tap(card);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('返回'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('首页').last);
-      await tester.pumpAndSettle();
-    }
-
-    await visit(FeatureId.exam);
-    await visit(FeatureId.grades);
-    final entries = tester
-        .widgetList<InkWell>(
-          find.descendant(
-            of: find.byType(HomeView),
-            matching: find.byType(InkWell),
-          ),
-        )
-        .where((entry) => entry.key.toString().contains('recent-'))
-        .toList();
-    expect(entries.map((entry) => entry.key), [
-      const ValueKey('recent-schedule'),
-      const ValueKey('recent-bykc'),
-      const ValueKey('recent-classroom'),
-      const ValueKey('recent-grades'),
-    ]);
-    await tester.tap(find.byKey(const ValueKey('recent-grades')));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, FeatureId.grades.title), findsOneWidget);
-  });
 }

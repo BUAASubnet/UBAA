@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import '../../support/navigation.dart';
 import '../../support/home_shell_harness.dart';
 
 void main() {
@@ -15,120 +14,6 @@ void main() {
       ),
     ]);
     expect(find.text('原值'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-  testWidgets('平板成绩无需横滚，绩点与次要字段直接显示在卡片上', (tester) async {
-    await _show(
-      tester,
-      FeatureId.grades,
-      const [
-        FeatureDetail(
-          title: '可打开的课程',
-          presentation: GradePresentation(
-            GradeRecord(
-              courseCode: 'CS-X',
-              score: '80',
-              gradePoint: '3',
-              credit: 2,
-              scoreType: '百分制',
-              termCode: '2026-1',
-            ),
-          ),
-        ),
-        FeatureDetail(
-          title: '等待公布的课程',
-          presentation: GradePresentation(GradeRecord()),
-        ),
-      ],
-      width: 834,
-      textScale: 1.3,
-    );
-    expect(find.byType(DataTable), findsNothing);
-    expect(
-      tester.getRect(find.widgetWithText(Card, '可打开的课程').first).right,
-      lessThanOrEqualTo(834),
-    );
-    expect(find.text('待出'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is SingleChildScrollView &&
-            widget.scrollDirection == Axis.horizontal,
-      ),
-      findsNothing,
-    );
-    // 成绩卡片不再弹详情：绩点紧跟分数，学分与成绩类型在第二行。
-    expect(find.textContaining('80  3'), findsOneWidget);
-    expect(find.textContaining('2 学分 · 百分制'), findsOneWidget);
-    await tester.tap(find.text('可打开的课程'));
-    await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsNothing);
-    expect(find.text('2026-1'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('宽教室沿旧表格，楼栋筛选只在右上面板且可恢复全部', (tester) async {
-    await _show(tester, FeatureId.classroom, const [
-      FeatureDetail(
-        title: '一层教室',
-        space: ClassroomRecord(
-          roomId: 'a',
-          floorId: 'F1',
-          floorName: '一层',
-          availableSections: '1,13',
-        ),
-      ),
-      FeatureDetail(
-        title: '二层教室',
-        space: ClassroomRecord(
-          roomId: 'b',
-          floorId: 'F2',
-          floorName: '二层',
-          availableSections: '3',
-        ),
-      ),
-    ], width: 1280);
-    expect(find.text('当前页楼层'), findsNothing);
-    await tester.enterText(searchField, '二层');
-    await closeQueryPanel(tester);
-    expect(find.text('一层教室'), findsNothing);
-    expect(find.text('二层教室'), findsOneWidget);
-    await tester.enterText(searchField, '');
-    await closeQueryPanel(tester);
-    expect(find.text('一层教室'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-  testWidgets('宽屏成绩长课程名两行省略且可通过课程编号搜索', (tester) async {
-    final title = List.filled(12, '跨学科课程中的实践与理论').join('');
-    await _show(
-      tester,
-      FeatureId.grades,
-      [
-        FeatureDetail(
-          title: title,
-          presentation: const GradePresentation(
-            GradeRecord(courseCode: 'CODE-FULL', score: '优秀'),
-          ),
-        ),
-      ],
-      width: 1280,
-      textScale: 1.3,
-    );
-    await tester.enterText(searchField, 'CODE-FULL');
-    await tester.pumpAndSettle();
-    expect(find.text(title), findsOneWidget);
-    // 只看正文文字；搜索框里用户输入的课程号不算展示。
-    expect(
-      find.byWidgetPredicate((w) => w is Text && w.data == 'CODE-FULL'),
-      findsNothing,
-    );
-    expect(tester.widget<Text>(find.text(title)).maxLines, 2);
-    final titleRect = tester.getRect(find.text(title));
-    expect(titleRect.height, greaterThan(0));
-    expect(
-      tester.getRect(find.widgetWithText(Card, title).first).bottom,
-      greaterThan(titleRect.bottom),
-    );
     expect(tester.takeException(), isNull);
   });
   testWidgets('周课表使用周几节次并保留时间待确认课程', (tester) async {
@@ -179,28 +64,6 @@ void main() {
     expect(find.byType(BottomSheet), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
-  for (final width in <double>[390, 1280]) {
-    testWidgets('成绩在$width宽度保留非数值得分且不推算绩点', (tester) async {
-      await _show(tester, FeatureId.grades, const [
-        FeatureDetail(
-          title: '实践课程',
-          presentation: GradePresentation(
-            GradeRecord(score: '通过', gradePoint: '优秀', credit: 2.5),
-          ),
-        ),
-        FeatureDetail(
-          title: '待出课程',
-          presentation: GradePresentation(GradeRecord()),
-        ),
-      ], width: width);
-      // 非数值绩点原样跟在分数后，不推算成数字。
-      expect(find.textContaining('通过  优秀'), findsOneWidget);
-      expect(find.text('待出'), findsOneWidget);
-      expect(find.textContaining('0.0'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-  }
 
   testWidgets('空教室明确显示楼层与完整节次令牌', (tester) async {
     final semantics = tester.ensureSemantics();

@@ -5,7 +5,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/features/agenda/view.dart';
 import 'package:clock/clock.dart';
-import '../../support/home_todos.dart';
+import 'package:ubaa_test_support/home_todos.dart';
 import '../flow_test.dart' show opened;
 import '../support.dart';
 

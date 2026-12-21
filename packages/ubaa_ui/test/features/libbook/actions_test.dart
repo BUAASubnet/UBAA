@@ -6,7 +6,7 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/navigation.dart';
 import '../../support/write_harness.dart';
 
-const _libbookResultAction = LibbookReserveAction(
+const _reserveAction = LibbookReserveAction(
   areaId: 'area-result-safe',
   seatId: 'seat-result-safe',
   day: '2026-09-04',
@@ -16,71 +16,74 @@ const _libbookResultAction = LibbookReserveAction(
   eligibility: ActionEligibility.allowed,
 );
 
-void _registerLibbookWriteResultTests() {
+const _cancelAction = LibbookCancelAction(
+  bookingId: 'booking-authority',
+  page: 2,
+  limit: 10,
+  eligibility: ActionEligibility.allowed,
+);
+
+void main() {
   testWidgets('图书馆预约 denied unknown 或 action 缺失时默认拒绝', (tester) async {
     var reserveCalls = 0;
-    final snapshots = _libbookSnapshots(<FeatureDetail>[
-      const FeatureDetail(
-        title: '缺失 action 的座位',
-        fields: <FeatureField>[
-          FeatureField(label: '分区 ID', value: 'display-area-only'),
-          FeatureField(label: '座位 ID', value: 'display-seat-only'),
-          FeatureField(label: '日期', value: '2026-09-04'),
-          FeatureField(label: '时段', value: '3'),
-          FeatureField(label: '开始时间', value: '08:00'),
-          FeatureField(label: '结束时间', value: '10:00'),
-          FeatureField(label: '可预约', value: '是'),
-        ],
-      ),
-      const FeatureDetail(
-        title: 'denied 座位',
-        fields: <FeatureField>[FeatureField(label: '可预约', value: '是')],
-        actions: <FeatureAction>[
-          LibbookReserveAction(
-            areaId: 'area-denied',
-            seatId: 'seat-denied',
-            day: '2026-09-04',
-            segment: '3',
-            startTime: '08:00',
-            endTime: '10:00',
-            eligibility: ActionEligibility.denied,
-          ),
-        ],
-      ),
-      const FeatureDetail(
-        title: 'unknown 座位',
-        fields: <FeatureField>[FeatureField(label: '可预约', value: '是')],
-        actions: <FeatureAction>[
-          LibbookReserveAction(
-            areaId: 'area-unknown',
-            seatId: 'seat-unknown',
-            day: '2026-09-04',
-            segment: '3',
-            startTime: '08:00',
-            endTime: '10:00',
-            eligibility: ActionEligibility.unknown,
-          ),
-        ],
-      ),
-    ]);
-
     await _pumpLibbookShell(
       tester,
-      snapshots: snapshots,
+      details: const [
+        FeatureDetail(
+          title: '缺失 action 的座位',
+          fields: [
+            FeatureField(label: '分区 ID', value: 'display-area-only'),
+            FeatureField(label: '座位 ID', value: 'display-seat-only'),
+            FeatureField(label: '日期', value: '2026-09-04'),
+            FeatureField(label: '时段', value: '3'),
+            FeatureField(label: '开始时间', value: '08:00'),
+            FeatureField(label: '结束时间', value: '10:00'),
+            FeatureField(label: '可预约', value: '是'),
+          ],
+        ),
+        FeatureDetail(
+          title: 'denied 座位',
+          fields: [FeatureField(label: '可预约', value: '是')],
+          actions: [
+            LibbookReserveAction(
+              areaId: 'area-denied',
+              seatId: 'seat-denied',
+              day: '2026-09-04',
+              segment: '3',
+              startTime: '08:00',
+              endTime: '10:00',
+              eligibility: ActionEligibility.denied,
+            ),
+          ],
+        ),
+        FeatureDetail(
+          title: 'unknown 座位',
+          fields: [FeatureField(label: '可预约', value: '是')],
+          actions: [
+            LibbookReserveAction(
+              areaId: 'area-unknown',
+              seatId: 'seat-unknown',
+              day: '2026-09-04',
+              segment: '3',
+              startTime: '08:00',
+              endTime: '10:00',
+              eligibility: ActionEligibility.unknown,
+            ),
+          ],
+        ),
+      ],
       onReserve: (_) async {
         reserveCalls++;
         throw StateError('不应调用图书馆预约');
       },
     );
 
-    final missingButton = _libbookButtonFor('缺失 action 的座位');
-    final deniedButton = _libbookButtonFor('denied 座位');
-    final unknownButton = _libbookButtonFor('unknown 座位');
-    expect(missingButton, findsNothing);
-    expect(deniedButton, findsOneWidget);
-    expect(unknownButton, findsOneWidget);
-    expect(tester.widget<OutlinedButton>(deniedButton).onPressed, isNull);
-    expect(tester.widget<OutlinedButton>(unknownButton).onPressed, isNull);
+    expect(_actionButtonFor('缺失 action 的座位', '预约此座位'), findsNothing);
+    for (final title in ['denied 座位', 'unknown 座位']) {
+      final button = _actionButtonFor(title, '预约此座位');
+      expect(button, findsOneWidget);
+      expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
+    }
     expect(reserveCalls, 0);
   });
 
@@ -88,17 +91,25 @@ void _registerLibbookWriteResultTests() {
     var reserveCalls = 0;
     var refreshCalls = 0;
     final submit = Completer<ActionResult>();
-    await _pumpLibbookResult(
+    await _pumpLibbookShell(
       tester,
+      details: const [
+        FeatureDetail(
+          title: '图书馆预约结果座位',
+          fields: [FeatureField(label: '可预约', value: '否')],
+          actions: [_reserveAction],
+        ),
+      ],
       onReserve: (action) {
         reserveCalls++;
-        expect(identical(action, _libbookResultAction), isTrue);
+        expect(identical(action, _reserveAction), isTrue);
         return submit.future;
       },
-      onRefresh: () => refreshCalls++,
+      onRefresh: (_) async => refreshCalls++,
     );
 
-    expect(reserveCalls, 1);
+    await tester.tap(find.text('预约此座位'));
+    await tester.pump();
     await tester.tap(find.text('预约此座位'));
     await tester.pump();
     expect(reserveCalls, 1);
@@ -117,58 +128,26 @@ void _registerLibbookWriteResultTests() {
     expect(find.text('图书馆预约已提交'), findsNothing);
   });
 
-  testWidgets('图书馆预约结果未知提示刷新查看且不自动重试或泄露消息', (tester) async {
-    var reserveCalls = 0;
-    var refreshCalls = 0;
-    await _pumpLibbookResult(
-      tester,
-      onReserve: (_) async {
-        reserveCalls++;
-        return const ActionResult(
-          operation: WriteOperation.libbookReserve,
-          success: false,
-          message: '结果未确认，请刷新后查看，勿重复提交',
-        );
-      },
-      onRefresh: () => refreshCalls++,
-    );
-
-    await tester.pumpAndSettle();
-
-    expect(reserveCalls, 1);
-    expect(refreshCalls, 0);
-    expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
-  });
-}
-
-const _libbookCancelAction = LibbookCancelAction(
-  bookingId: 'booking-authority',
-  page: 2,
-  limit: 10,
-  eligibility: ActionEligibility.allowed,
-);
-
-void _registerLibbookCancellationWriteTest() {
   testWidgets('图书馆取消只消费 typed action 且经前端确认防重入提交一次', (tester) async {
     var cancelCalls = 0;
     var refreshCalls = 0;
     final submit = Completer<ActionResult>();
-    await _pumpLibbookCancelShell(
+    await _pumpLibbookShell(
       tester,
-      details: const <FeatureDetail>[
+      details: const [
         FeatureDetail(
           title: '图书馆预约',
-          fields: <FeatureField>[
+          fields: [
             FeatureField(label: '预约 ID', value: 'display-id-wrong'),
             FeatureField(label: '状态码', value: '8'),
             FeatureField(label: '状态', value: '展示文案声称已结束'),
           ],
-          actions: <FeatureAction>[_libbookCancelAction],
+          actions: [_cancelAction],
         ),
       ],
       onCancel: (action) {
         cancelCalls++;
-        expect(identical(action, _libbookCancelAction), isTrue);
+        expect(identical(action, _cancelAction), isTrue);
         return submit.future;
       },
       onRefresh: (operation) async {
@@ -206,12 +185,12 @@ void _registerLibbookCancellationWriteTest() {
 
   testWidgets('图书馆取消 denied unknown 或 action 缺失时默认拒绝', (tester) async {
     var cancelCalls = 0;
-    await _pumpLibbookCancelShell(
+    await _pumpLibbookShell(
       tester,
-      details: const <FeatureDetail>[
+      details: const [
         FeatureDetail(
           title: '缺失 action 的预约',
-          fields: <FeatureField>[
+          fields: [
             FeatureField(label: '预约 ID', value: 'display-only'),
             FeatureField(label: '状态码', value: '1'),
             FeatureField(label: '状态', value: '有效'),
@@ -219,11 +198,11 @@ void _registerLibbookCancellationWriteTest() {
         ),
         FeatureDetail(
           title: 'denied 预约',
-          fields: <FeatureField>[
+          fields: [
             FeatureField(label: '状态码', value: '1'),
             FeatureField(label: '状态', value: '有效'),
           ],
-          actions: <FeatureAction>[
+          actions: [
             LibbookCancelAction(
               bookingId: 'booking-denied',
               page: 1,
@@ -234,11 +213,11 @@ void _registerLibbookCancellationWriteTest() {
         ),
         FeatureDetail(
           title: 'unknown 预约',
-          fields: <FeatureField>[
+          fields: [
             FeatureField(label: '状态码', value: '1'),
             FeatureField(label: '状态', value: '有效'),
           ],
-          actions: <FeatureAction>[
+          actions: [
             LibbookCancelAction(
               bookingId: 'booking-unknown',
               page: 1,
@@ -254,9 +233,9 @@ void _registerLibbookCancellationWriteTest() {
       },
     );
 
-    expect(_libbookCancelButtonFor('缺失 action 的预约'), findsNothing);
-    expect(_libbookCancelButtonFor('denied 预约'), findsNothing);
-    final unknown = _libbookCancelButtonFor('unknown 预约');
+    expect(_actionButtonFor('缺失 action 的预约', '取消预约'), findsNothing);
+    expect(_actionButtonFor('denied 预约', '取消预约'), findsNothing);
+    final unknown = _actionButtonFor('unknown 预约', '取消预约');
     expect(unknown, findsOneWidget);
     expect(tester.widget<OutlinedButton>(unknown).onPressed, isNull);
     expect(cancelCalls, 0);
@@ -264,13 +243,10 @@ void _registerLibbookCancellationWriteTest() {
 
   testWidgets('图书馆取消确定业务 false 不刷新也不显示成功', (tester) async {
     var refreshCalls = 0;
-    await _pumpLibbookCancelShell(
+    await _pumpLibbookShell(
       tester,
-      details: const <FeatureDetail>[
-        FeatureDetail(
-          title: '可取消预约',
-          actions: <FeatureAction>[_libbookCancelAction],
-        ),
+      details: const [
+        FeatureDetail(title: '可取消预约', actions: [_cancelAction]),
       ],
       onCancel: (_) async => const ActionResult(
         operation: WriteOperation.libbookCancelBooking,
@@ -289,10 +265,11 @@ void _registerLibbookCancellationWriteTest() {
   });
 }
 
-Future<void> _pumpLibbookCancelShell(
+Future<void> _pumpLibbookShell(
   WidgetTester tester, {
   required List<FeatureDetail> details,
-  required LibbookCancelExecutor onCancel,
+  LibbookReserveExecutor? onReserve,
+  LibbookCancelExecutor? onCancel,
   Future<void> Function(WriteOperation)? onRefresh,
 }) async {
   await tester.binding.setSurfaceSize(const Size(800, 1200));
@@ -301,9 +278,18 @@ Future<void> _pumpLibbookCancelShell(
       theme: UbaaTheme.light(),
       home: coordinatedShell(
         user: const UserSummary(username: 'student'),
-        snapshots: _libbookSnapshots(details),
+        snapshots: {
+          for (final feature in FeatureId.values)
+            feature: FeatureSnapshot(
+              feature: feature,
+              status: FeatureLoadStatus.success,
+              summary: '已加载',
+              details: feature == FeatureId.libbook ? details : const [],
+            ),
+        },
         onRefresh: () async {},
         onRetryFeature: (_) async {},
+        onReserveLibbook: onReserve,
         onCancelLibbook: onCancel,
         onWriteCompleted: onRefresh,
         onLogout: () async {},
@@ -311,96 +297,14 @@ Future<void> _pumpLibbookCancelShell(
       ),
     ),
   );
-  await tester.tap(find.byIcon(UiDestination.campus.icon));
-  await tester.pumpAndSettle();
   await openFeature(tester, FeatureId.libbook);
   await tester.pumpAndSettle();
 }
 
-Future<void> _pumpLibbookResult(
-  WidgetTester tester, {
-  required LibbookReserveExecutor onReserve,
-  required void Function() onRefresh,
-}) async {
-  await _pumpLibbookShell(
-    tester,
-    snapshots: _libbookSnapshots(const <FeatureDetail>[
-      FeatureDetail(
-        title: '图书馆预约结果座位',
-        fields: <FeatureField>[
-          FeatureField(label: '分区 ID', value: 'display-area-wrong'),
-          FeatureField(label: '座位 ID', value: 'display-seat-wrong'),
-          FeatureField(label: '日期', value: '1900-01-01'),
-          FeatureField(label: '时段', value: 'display-segment-wrong'),
-          FeatureField(label: '可预约', value: '否'),
-        ],
-        actions: <FeatureAction>[_libbookResultAction],
-      ),
-    ]),
-    onReserve: onReserve,
-    onRefresh: (_) async => onRefresh(),
-  );
-  await tester.tap(find.text('预约此座位'));
-  await tester.pump();
-}
-
-Future<void> _pumpLibbookShell(
-  WidgetTester tester, {
-  required Map<FeatureId, FeatureSnapshot> snapshots,
-  required LibbookReserveExecutor onReserve,
-  Future<void> Function(WriteOperation)? onRefresh,
-}) async {
-  await tester.binding.setSurfaceSize(const Size(800, 1200));
-  await tester.pumpWidget(
-    MaterialApp(
-      theme: UbaaTheme.light(),
-      home: coordinatedShell(
-        user: const UserSummary(username: 'student'),
-        snapshots: snapshots,
-        onRefresh: () async {},
-        onRetryFeature: (_) async {},
-        onReserveLibbook: onReserve,
-        onWriteCompleted: onRefresh,
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-      ),
-    ),
-  );
-  await tester.tap(find.byIcon(UiDestination.campus.icon));
-  await tester.pumpAndSettle();
-  await openFeature(tester, FeatureId.libbook);
-  await tester.pumpAndSettle();
-}
-
-Map<FeatureId, FeatureSnapshot> _libbookSnapshots(
-  List<FeatureDetail> details,
-) => <FeatureId, FeatureSnapshot>{
-  for (final feature in FeatureId.values)
-    feature: FeatureSnapshot(
-      feature: feature,
-      status: FeatureLoadStatus.success,
-      summary: '已加载',
-      details: feature == FeatureId.libbook ? details : const <FeatureDetail>[],
-    ),
-};
-
-Finder _libbookButtonFor(String title) {
+Finder _actionButtonFor(String title, String label) {
   final card = find.ancestor(of: find.text(title), matching: find.byType(Card));
   return find.descendant(
     of: card,
-    matching: find.widgetWithText(OutlinedButton, '预约此座位'),
+    matching: find.widgetWithText(OutlinedButton, label),
   );
-}
-
-Finder _libbookCancelButtonFor(String title) {
-  final card = find.ancestor(of: find.text(title), matching: find.byType(Card));
-  return find.descendant(
-    of: card,
-    matching: find.widgetWithText(OutlinedButton, '取消预约'),
-  );
-}
-
-void main() {
-  _registerLibbookWriteResultTests();
-  _registerLibbookCancellationWriteTest();
 }

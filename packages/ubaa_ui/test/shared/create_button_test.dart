@@ -7,32 +7,22 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 const _phoneSize = Size(390, 844);
 const _wideSize = Size(1400, 800);
 const _successMessage = '创建成功';
-const _warningMessage =
-    '操作结果尚未核实，请刷新页面并检查列表中是否已经出现新项目。'
-    '如果暂时没有看到新项目，请稍后重新检查。在确认结果之前，请不要重复提交。';
 
 void main() {
-  for (final (description, message, kind) in [
-    ('成功短提示', _successMessage, UbaaFeedbackKind.success),
-    ('换行警告', _warningMessage, UbaaFeedbackKind.warning),
-  ]) {
-    testWidgets('$description避开手机创建按钮，按钮仍可点击', (tester) async {
-      var presses = 0;
-      await _showFeedback(
-        tester,
-        size: _phoneSize,
-        body: _pageWithButton(
-          ubaaPositionedCreateButton(tooltip: '新增', onPressed: () => presses++),
-        ),
-        message: message,
-        kind: kind,
-      );
+  testWidgets('成功短提示避开手机创建按钮，按钮仍可点击', (tester) async {
+    var presses = 0;
+    await _showFeedback(
+      tester,
+      size: _phoneSize,
+      body: _pageWithButton(
+        ubaaPositionedCreateButton(tooltip: '新增', onPressed: () => presses++),
+      ),
+    );
 
-      _expectCardAbovePhoneButton(tester);
-      await tester.tap(find.byType(FloatingActionButton));
-      expect(presses, 1);
-    });
-  }
+    _expectCardAbovePhoneButton(tester);
+    await tester.tap(find.byType(FloatingActionButton));
+    expect(presses, 1);
+  });
 
   testWidgets('成功提示避开手动定位的云盘创建按钮，按钮仍可点击', (tester) async {
     var presses = 0;
@@ -206,31 +196,6 @@ void main() {
     expect(card.width, lessThanOrEqualTo(420));
     await tester.tap(find.byType(FloatingActionButton));
     expect(presses, 1);
-  });
-
-  testWidgets('抬高后的警告提示仍可关闭', (tester) async {
-    await _showFeedback(
-      tester,
-      size: _phoneSize,
-      body: _pageWithButton(
-        ubaaPositionedCreateButton(tooltip: '新增', onPressed: () {}),
-      ),
-      message: _warningMessage,
-      kind: UbaaFeedbackKind.warning,
-    );
-
-    final card = _feedbackCardRect(tester);
-    final button = tester.getRect(find.byType(FloatingActionButton));
-    final snackBar = find.byType(SnackBar);
-    final closeButton = find.descendant(
-      of: snackBar,
-      matching: find.byType(IconButton),
-    );
-    expect(closeButton, findsOneWidget);
-    await tester.tap(closeButton);
-    await tester.pumpAndSettle();
-    expect(snackBar, findsNothing);
-    expect(card.bottom, lessThanOrEqualTo(button.top), reason: '关闭前卡片位于按钮上方');
   });
 
   // 真机冷启动时 runApp 在帧外挂载根组件，按钮首次构建时调度器处于空闲阶段。

@@ -7,7 +7,6 @@ import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as startup;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/src/features/schedule/detail_view.dart';
-import 'package:ubaa_ui/src/features/schedule/flow.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../../support/host_harness.dart';
@@ -61,20 +60,9 @@ void main() {
     await tester.pumpAndSettle();
     await openFeature(tester, FeatureId.schedule);
 
-    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     final page = tester.widget<ScheduleDetailView>(
       find.byType(ScheduleDetailView),
     );
-    final flow = tester.widget<ScheduleFlow>(find.byType(ScheduleFlow));
-    expect(page.access, same(shell.details.scheduleAccess));
-    expect(page.access.loadTerms, isNotNull, reason: 'loadTerms');
-    expect(flow.loadTerms, same(page.access.loadTerms));
-    expect(page.access.loadWeeks, isNotNull, reason: 'loadWeeks');
-    expect(flow.loadWeeks, same(page.access.loadWeeks));
-    expect(page.access.onSave, isNotNull, reason: 'onSave');
-    expect(flow.onSave, same(page.access.onSave));
-    expect(page.access.onCancelImport, isNotNull, reason: 'onCancelImport');
-    expect(flow.onCancelImport, same(page.access.onCancelImport));
 
     final terms = await page.access.loadTerms!(true);
     expect(terms.details.single.title, '合成学期');

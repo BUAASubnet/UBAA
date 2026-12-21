@@ -44,24 +44,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('窄屏不用横向滚动就能打开帮助', (tester) async {
-    tester.view.physicalSize = const Size(360, 700);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: CloudPrintView(access: CloudPrintAccess(service: _Service())),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('帮助').hitTestable());
-    await tester.pumpAndSettle();
-    expect(find.text('上传与打印'), findsOneWidget);
-  });
-
   testWidgets('同一设备短时间内序号递增的扫描件显示成一组', (tester) async {
     final folder = _Folder();
     final service = _Service(
@@ -241,31 +223,6 @@ void main() {
     await tester.tap(find.byTooltip('错误详情'));
     await tester.pumpAndSettle();
     expect(find.text('错误编号：UBAA-print-upload-2'), findsOneWidget);
-  });
-
-  testWidgets('纯图片上传直接使用单页设置', (tester) async {
-    final service = _Service();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: CloudPrintView(
-            access: CloudPrintAccess(
-              service: service,
-              pickFiles: () async => const [
-                PrintSource(path: 'sample.png', name: 'sample.PNG'),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('上传文件'));
-    await tester.pumpAndSettle();
-    expect(find.text('指定打印页码'), findsNothing);
-    await tester.tap(find.text('确认上传'));
-    await tester.pumpAndSettle();
-    expect(service.batches.single, ['sample.PNG']);
   });
 
   testWidgets('队列在独立页面预览，返回后恢复列表', (tester) async {

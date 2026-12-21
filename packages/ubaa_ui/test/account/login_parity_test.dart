@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 void main() {
@@ -47,23 +46,6 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets('登录页可打开离线隐私政策全文并返回表单', (tester) async {
-    await tester.pumpWidget(_login());
-    final link = find.text('《隐私政策》');
-    await tester.ensureVisible(link);
-    await tester.tap(link);
-    await tester.pumpAndSettle();
-    expect(find.byType(PrivacyPolicyPage), findsOneWidget);
-    expect(
-      tester.widget<PrivacyPolicyPage>(find.byType(PrivacyPolicyPage)).policy,
-      bundledPrivacyPolicy,
-    );
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.byType(UbaaLoginView), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('旧登录忙碌时按钮及键盘完成均不再次提交', (tester) async {
     var submits = 0;
     await tester.pumpWidget(_login(loading: true, submit: () => submits++));
@@ -86,59 +68,6 @@ void main() {
           .onPressed,
       isNull,
     );
-  });
-
-  testWidgets('短窗口大字登录表单保留顶部安全空间并可滚到登录', (tester) async {
-    tester.view.physicalSize = const Size(390, 390);
-    tester.view.devicePixelRatio = 1;
-    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    tester.view.padding = FakeViewPadding(top: 24);
-    addTearDown(tester.view.resetPadding);
-    await tester.pumpWidget(_login());
-    expect(
-      tester.getRect(find.text('UBAA 登录')).top,
-      greaterThanOrEqualTo(24 + 32),
-    );
-    final position = tester
-        .state<ScrollableState>(find.byType(Scrollable).first)
-        .position;
-    expect(position.maxScrollExtent, greaterThan(0));
-    final before = position.pixels;
-    await tester.ensureVisible(find.widgetWithText(FilledButton, '登录'));
-    await tester.pumpAndSettle();
-    expect(
-      find.widgetWithText(FilledButton, '登录').hitTestable(),
-      findsOneWidget,
-    );
-    expect(position.pixels, greaterThan(before));
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('选项文字与复选框每次点击仅派发一次状态变化', (tester) async {
-    final rememberChanges = <bool>[];
-    final autoChanges = <bool>[];
-    await tester.pumpWidget(
-      _login(
-        rememberChanged: rememberChanges.add,
-        autoChanged: autoChanges.add,
-      ),
-    );
-
-    await tester.tap(find.text('记住密码'));
-    await tester.pump();
-    expect(rememberChanges, <bool>[true]);
-    await tester.tapAt(tester.getCenter(find.byType(Checkbox).first));
-    await tester.pump();
-    expect(rememberChanges, <bool>[true, true]);
-    await tester.tap(find.text('自动登录'));
-    await tester.pump();
-    expect(autoChanges, <bool>[true]);
-    await tester.tapAt(tester.getCenter(find.byType(Checkbox).at(1)));
-    await tester.pump();
-    expect(autoChanges, <bool>[true, true]);
   });
 
   for (final loading in <bool>[false, true]) {

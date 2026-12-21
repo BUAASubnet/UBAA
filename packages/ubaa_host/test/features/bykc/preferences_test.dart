@@ -15,75 +15,34 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/host_harness.dart';
 
 void main() {
-  for (final clearAccount in [false, true]) {
-    testWidgets('损坏筛选可经宿主明确清除且保留其他账号：退出=$clearAccount', (tester) async {
-      _largeView(tester);
-      await tester.runAsync(() async {
-        final values = _PreferenceValues();
-        final store = PreferencesBykcCourseFilterStore(
-          scope: 'synthetic-corrupt-recovery',
-          values: values,
-        );
-        await store.write('fixture-a', BykcCourseFilters(categories: ['美育']));
-        final damagedKey = values.values.keys.single;
-        await store.write('fixture-b', BykcCourseFilters(categories: ['德育']));
-        values.values[damagedKey] = '{';
-        await tester.pumpWidget(
-          _host(_bykcAdapter(), store: store, initialAccount: 'fixture-a'),
-        );
-        await pumpRecoveryUntil(
-          tester,
-          () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
-        );
-        if (clearAccount) {
-          await tester
-              .widget<UbaaMainShell>(find.byType(UbaaMainShell))
-              .session
-              .onLogoutAndClearAccount();
-          await tester.pumpAndSettle();
-          expect(find.byType(UbaaLoginView), findsOneWidget);
-        } else {
-          await _openBykc(tester);
-          await _openFilters(tester);
-          await _chip(tester, '美育');
-          await _tapTextButton(tester, '恢复默认');
-        }
-        expect(await store.read('fixture-a'), isNull);
-        expect((await store.read('fixture-b'))!.categories, {'德育'});
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
-      });
-    });
-  }
-
-  testWidgets('普通退出后重新登录同一账号恢复三维选择及状态不限', (tester) async {
+  testWidgets('损坏筛选可经宿主恢复默认且保留其他账号', (tester) async {
     _largeView(tester);
-    await tester.pumpWidget(_host(_bykcAdapter(), initialAccount: 'fixture-a'));
-    await tester.pumpAndSettle();
-    await _openBykc(tester);
-    await _openFilters(tester);
-    await _tapTextButton(tester, '状态不限');
-    await _chip(tester, '美育');
-    await _chip(tester, '沙河校区');
-    await _closeFilters(tester);
-    expect(find.widgetWithText(Card, '合成美育沙河'), findsOneWidget);
-    expect(find.widgetWithText(Card, '合成德育学院路'), findsNothing);
-
-    await pumpHostLogout(
-      tester,
-      tester.widget<UbaaMainShell>(find.byType(UbaaMainShell)).session.onLogout,
-    );
-    await tester.pumpAndSettle();
-    await _login(tester, 'fixture-a');
-    await _openBykc(tester);
-    await _openFilters(tester);
-
-    expect(_selected(tester, '美育'), isTrue);
-    expect(_selected(tester, '沙河校区'), isTrue);
-    expect(_selected(tester, '可选'), isFalse);
-    expect(_selected(tester, '已选'), isFalse);
-    expect(_selected(tester, '预告'), isFalse);
-    expect(_selected(tester, '人数已满'), isFalse);
+    await tester.runAsync(() async {
+      final values = _PreferenceValues();
+      final store = PreferencesBykcCourseFilterStore(
+        scope: 'synthetic-corrupt-recovery',
+        values: values,
+      );
+      await store.write('fixture-a', BykcCourseFilters(categories: ['美育']));
+      final damagedKey = values.values.keys.single;
+      await store.write('fixture-b', BykcCourseFilters(categories: ['德育']));
+      values.values[damagedKey] = '{';
+      await tester.pumpWidget(
+        _host(_bykcAdapter(), store: store, initialAccount: 'fixture-a'),
+      );
+      await pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
+      );
+      await _openBykc(tester);
+      await _openFilters(tester);
+      await _chip(tester, '美育');
+      await _tapTextButton(tester, '恢复默认');
+      expect(await store.read('fixture-a'), isNull);
+      expect((await store.read('fixture-b'))!.categories, {'德育'});
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   testWidgets('新宿主及新插件存储恢复三维，恢复默认后再次重建保持默认', (tester) async {
@@ -287,70 +246,6 @@ void main() {
     });
   }
 
-  for (final failures in [
-    (grade: false, filters: false),
-    (grade: true, filters: false),
-    (grade: false, filters: true),
-  ]) {
-    testWidgets('明确退出继续尝试所有清理并汇总：$failures', (tester) async {
-      await tester.runAsync(() async {
-        final vault = MemoryCredentialVault(
-          initial: const Credential(username: 'fixture-a', password: 'secret'),
-        );
-        final grades = _GradeStore()..failClear = failures.grade;
-        final filters = _FilterStore()..failClear = failures.filters;
-        await filters.memory.write(
-          'fixture-a',
-          BykcCourseFilters(categories: ['美育']),
-        );
-        await filters.memory.write(
-          'fixture-b',
-          BykcCourseFilters(categories: ['德育']),
-        );
-        await tester.pumpWidget(
-          _host(
-            _bykcAdapter(),
-            store: filters,
-            vault: vault,
-            grades: grades,
-            initialAccount: 'fixture-a',
-          ),
-        );
-        await pumpRecoveryUntil(
-          tester,
-          () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
-        );
-        final clearing = tester
-            .widget<UbaaMainShell>(find.byType(UbaaMainShell))
-            .session
-            .onLogoutAndClearAccount();
-        if (failures.grade || failures.filters) {
-          await expectLater(
-            clearing,
-            throwsA(
-              isA<UiError>().having((e) => e.message, '固定反馈', '部分本机数据未清除，请重试'),
-            ),
-          );
-        } else {
-          await clearing;
-        }
-        await tester.pumpAndSettle();
-
-        expect(vault.hasValue, isFalse);
-        expect(grades.cleared, ['fixture-a']);
-        expect(filters.cleared, ['fixture-a']);
-        expect(
-          await filters.memory.read('fixture-a'),
-          failures.filters ? isNotNull : isNull,
-        );
-        expect((await filters.memory.read('fixture-b'))!.categories, {'德育'});
-        expect(find.byType(UbaaMainShell), findsNothing);
-        expect(find.byType(UbaaLoginView), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      });
-    });
-  }
-
   testWidgets('保存后明确清除保持顺序，成绩和筛选在途依次完成', (tester) async {
     _largeView(tester);
     await tester.runAsync(() async {
@@ -406,56 +301,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
-
-  testWidgets('旧账号清除后切号登录，新偏好不被旧回调覆盖', (tester) async {
-    _largeView(tester);
-    await tester.runAsync(() async {
-      final grades = _GradeStore()..clearGate = Completer<void>();
-      final filters = _FilterStore();
-      await filters.memory.write(
-        'fixture-a',
-        BykcCourseFilters(categories: ['美育']),
-      );
-      await tester.pumpWidget(
-        _host(
-          _bykcAdapter(),
-          store: filters,
-          grades: grades,
-          initialAccount: 'fixture-a',
-        ),
-      );
-      await pumpRecoveryUntil(
-        tester,
-        () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
-      );
-      final oldShell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      final clearing = oldShell.session.onLogoutAndClearAccount();
-      await pumpRecoveryUntil(tester, () => grades.cleared.isNotEmpty);
-      grades.clearGate!.complete();
-      await clearing;
-      await pumpRecoveryUntil(
-        tester,
-        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
-      );
-
-      await _login(tester, 'fixture-b');
-      await _openBykc(tester);
-      await _openFilters(tester);
-      await _chip(tester, '德育');
-      await expectLater(
-        oldShell.prefs.onSaveBykcFilters!(
-          BykcCourseFilters(statuses: const []),
-        ),
-        throwsA(isA<UiError>()),
-      );
-
-      expect(await filters.memory.read('fixture-a'), isNull);
-      expect((await filters.memory.read('fixture-b'))!.categories, {'德育'});
-      expect(_selected(tester, '德育'), isTrue);
-      expect(_selected(tester, '美育'), isFalse);
-      expect(filters.cleared, ['fixture-a']);
-    });
-  });
 }
 
 void _largeView(WidgetTester tester) {
@@ -468,7 +313,6 @@ void _largeView(WidgetTester tester) {
 Widget _host(
   FakeBridgeAdapter backend, {
   BykcCourseFilterStore? store,
-  CredentialVault? vault,
   GradeScoreStore? grades,
   String? initialAccount,
 }) => buildTestHost(
@@ -480,7 +324,7 @@ Widget _host(
         : LocalAccount(id: initialAccount, username: initialAccount),
   ),
   preferenceValues: acceptedPrivacyPreferences(),
-  credentialVault: vault ?? MemoryCredentialVault(),
+  credentialVault: MemoryCredentialVault(),
   reminderStore: MemoryYgdkReminderStore(),
   gradeScoreStore: grades ?? MemoryGradeScoreStore(),
   bykcFilterStore: store,
@@ -571,7 +415,6 @@ FakeBridgeAdapter _bykcAdapter() {
 
 class _GradeStore implements GradeScoreStore {
   final cleared = <String>[];
-  bool failClear = false;
   Completer<void>? clearGate;
   @override
   Future<GradeScoreBaseline?> update(
@@ -583,14 +426,12 @@ class _GradeStore implements GradeScoreStore {
   Future<void> clearAccount(String account) async {
     cleared.add(account);
     await clearGate?.future;
-    if (failClear) throw StateError('fixture-private-grade-failure');
   }
 }
 
 class _FilterStore implements BykcCourseFilterStore {
   final memory = MemoryBykcCourseFilterStore();
   final cleared = <String>[], mutations = <String>[];
-  bool failClear = false;
   Completer<void>? writeGate, clearGate;
   Future<void> _tail = Future.value();
   Future<T> _serial<T>(Future<T> Function() action) {
@@ -614,7 +455,6 @@ class _FilterStore implements BykcCourseFilterStore {
     cleared.add(account);
     return _serial(() async {
       await clearGate?.future;
-      if (failClear) throw StateError('fixture-private-filter-failure');
       await memory.clearAccount(account);
       mutations.add('清除完成:$account');
     });

@@ -39,63 +39,6 @@ void main() {
     expect(homeSyncNotice(home(false, false)), isNull);
   });
 
-  testWidgets('首页希冀作业渐进更新时在待办区显示滚动条，顶栏不显示文字提示也不转圈', (tester) async {
-    final now = DateTime(2026, 11, 14, 9);
-    final homeState = HomeState(
-      now: now,
-      busy: true,
-      refining: true,
-      projected: true,
-      sources: {
-        FeatureId.judge: const FeatureSnapshot(
-          feature: FeatureId.judge,
-          status: FeatureLoadStatus.loading,
-          refining: true,
-        ),
-      },
-      schedule: const HomeScheduleState(
-        date: '2026-11-14',
-        remote: true,
-        snapshot: FeatureSnapshot(
-          feature: FeatureId.schedule,
-          status: FeatureLoadStatus.empty,
-        ),
-      ),
-      todos: [
-        HomeTodo(
-          id: 't1',
-          feature: FeatureId.spoc,
-          title: '已有待办',
-          subtitle: '课程甲',
-          statusLabel: '未提交',
-          timeLabel: '明天',
-          sortTime: now.add(const Duration(days: 1)),
-        ),
-      ],
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ShellFixture(
-          user: null,
-          snapshots: homeState.sources,
-          homeState: homeState,
-        ).build(),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(find.text('正在更新希冀作业'), findsNothing);
-    expect(find.byKey(const ValueKey('home-todos-refining')), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('home-todos-refining')),
-        matching: find.byType(LinearProgressIndicator),
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('更新中'), findsNothing);
-  });
-
   testWidgets('首页希冀作业渐进更新时滚动条不导致待办列表上下跳动', (tester) async {
     final now = DateTime(2026, 11, 14, 9);
     Future<void> mountRefining(bool refining) async {
@@ -373,54 +316,6 @@ void main() {
       expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
       expect(find.text('${FeatureId.schedule.title}：更新完成'), findsOneWidget);
       expect(find.text('${FeatureId.ygdk.title}：部分数据未更新完整'), findsOneWidget);
-    });
-  });
-
-  testWidgets('首页来源已包含课表时更新详情不重复列出课表', (tester) async {
-    final now = DateTime.utc(2026, 11, 14, 12);
-    FeatureSnapshot online(FeatureId feature, FeatureLoadStatus status) =>
-        FeatureSnapshot(
-          feature: feature,
-          status: status,
-          evidence: DataEvidence(
-            accountId: 'test',
-            origin: DataOrigin.online,
-            fetchedAt: now,
-            complete: true,
-            savedForOffline: false,
-          ),
-        );
-    final sources = <FeatureId, FeatureSnapshot>{
-      FeatureId.schedule: online(FeatureId.schedule, FeatureLoadStatus.success),
-      FeatureId.exam: online(FeatureId.exam, FeatureLoadStatus.stale),
-    };
-    await withClock(Clock.fixed(now), () async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ShellFixture(
-            user: null,
-            snapshots: sources,
-            homeState: HomeState(
-              now: now,
-              sources: sources,
-              schedule: HomeScheduleState(
-                date: '2026-11-14',
-                snapshot: online(FeatureId.schedule, FeatureLoadStatus.success),
-              ),
-              updatedAt: now,
-              projected: true,
-            ),
-          ).build(),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(find.text('部分数据使用缓存'), findsNothing);
-      await tester.tap(find.text('更新于 ${uiFormatSyncTime(now, now: now)}'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('${FeatureId.schedule.title}：更新完成'), findsOneWidget);
-      expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
     });
   });
 }

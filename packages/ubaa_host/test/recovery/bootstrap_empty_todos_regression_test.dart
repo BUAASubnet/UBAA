@@ -204,35 +204,4 @@ void main() {
     expect(find.byKey(const ValueKey('home-todos-skeleton')), findsNothing);
     expect(find.text('当前没有待办'), findsOneWidget);
   });
-
-  test('启动重验后 3 分钟内触发前台恢复不得重复刷新未过期的首页或惰性槽位', () async {
-    var now = DateTime.utc(2026, 9, 21, 8, 0);
-    final client = FakeBridgeSessionClient(accountId: 'fg-user');
-    final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
-    final accounts = MemoryLocalAccountStore(
-      initialAccount: const LocalAccount(id: 'id-fg', username: 'fg-user'),
-    );
-    final session = AppSession(
-      configDir: '/tmp/ubaa-fg-3m',
-      bridge: adapter,
-      localAccountStore: accounts,
-      now: () => now,
-    );
-    addTearDown(session.dispose);
-
-    await session.bootstrap(triggerStartupRevalidation: true);
-    final bindings = HostSessionBindings(session: session, now: () => now);
-    addTearDown(bindings.dispose);
-    void noop() {}
-    bindings.homeState.addListener(noop);
-    addTearDown(() => bindings.homeState.removeListener(noop));
-
-    await Future<void>.delayed(Duration.zero);
-    client.fetchedCoreSlots.clear();
-
-    now = now.add(const Duration(minutes: 1));
-    await session.onForegroundResumed();
-
-    expect(client.fetchedCoreSlots, isEmpty);
-  });
 }

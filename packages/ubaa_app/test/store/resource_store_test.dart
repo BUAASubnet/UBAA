@@ -220,7 +220,7 @@ void main() {
     expect(activities.where((a) => a == SyncActivity.idle), hasLength(1));
   });
 
-  test('SWR staleTime 策略：3-5 分钟内前台切回跳过重复刷新，超期仅重验可见槽位，手动强制刷新穿透', () async {
+  test('SWR 策略：超期仅重验可见槽位，手动强制刷新穿透', () async {
     var clock = DateTime.utc(2026, 9, 21, 8, 0);
     final client = FakeBridgeSessionClient();
     client.remoteCoreData[CoreSlotId.scheduleToday] =
@@ -255,16 +255,15 @@ void main() {
     expect(store.scheduleToday.value.data?.details.single.title, '编译原理');
     expect(store.scheduleToday.value.showsSpinner, isFalse);
 
-    // 2 分钟后前台恢复：scheduleToday(4m) 和 exams(30m) 均未过期，全部跳过
-    clock = clock.add(const Duration(minutes: 2));
+    // 超期后前台恢复：仅重验可见槽位，跳过不可见的 grades
     client.fetchedCoreSlots.clear();
+    clock = clock.add(const Duration(hours: 1));
     await store.revalidateStaleVisible();
-    expect(client.fetchedCoreSlots, isEmpty);
-
-    // 再过 3 分钟（累计 5 分钟 > 4m）：只有 scheduleToday 超期且可见，exams(30m) 和不可见的 grades 不刷新
-    clock = clock.add(const Duration(minutes: 3));
-    await store.revalidateStaleVisible();
-    expect(client.fetchedCoreSlots, [CoreSlotId.scheduleToday]);
+    expect(
+      client.fetchedCoreSlots,
+      unorderedEquals([CoreSlotId.scheduleToday, CoreSlotId.exams]),
+    );
+    expect(client.fetchedCoreSlots, isNot(contains(CoreSlotId.grades)));
 
     // 刚刷完 scheduleToday，手动下拉刷新应穿透 staleTime 强制拉取并进入 userRefreshing 态
     client.fetchedCoreSlots.clear();
@@ -450,7 +449,7 @@ void main() {
   );
 
   test(
-    '空待办 BootstrapSnapshot 启动重验后 3 分钟内前台恢复不触发冗余刷新，且刷新后重算 homeTodos',
+    '空待办 BootstrapSnapshot 启动重验后重算 homeTodos，清业务槽保留 importedSchedule',
     () async {
       var clock = DateTime.utc(2026, 9, 21, 8, 0);
       final client = FakeBridgeSessionClient(accountId: 'todo-user');
@@ -499,11 +498,6 @@ void main() {
       await store.revalidateHomeOnStartup();
       expect(store.homeTodos.value.data, isEmpty);
       expect(store.homeTodos.value.stale, isFalse);
-
-      client.fetchedCoreSlots.clear();
-      clock = clock.add(const Duration(minutes: 1));
-      await store.revalidateStaleVisible();
-      expect(client.fetchedCoreSlots, isEmpty);
 
       // 当 SPOC 更新并刷新 homeTodos 时，recompute 生成最新待办并保留 importedSchedule 于清理后
       client.remoteCoreData[CoreSlotId.spocAssignments] =

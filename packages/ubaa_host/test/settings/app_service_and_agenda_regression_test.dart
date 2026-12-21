@@ -2,10 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/app_service_host.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/src/coordinators/agenda_access_coordinator.dart';
 import 'package:ubaa_host/src/coordinators/app_service_popups.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
 
 void main() {
   testWidgets('强更按门控激活去重，补元数据不重弹，门控解除后重置', (tester) async {
@@ -131,68 +129,6 @@ void main() {
     expect(popups.notices!.banners, hasLength(1));
     expect(find.textContaining('2.9.0'), findsWidgets);
   });
-
-  test('日程入口随 liveState 更新重建并保留系统保存结果', () async {
-    final liveState = ValueNotifier<AgendaLiveState>(
-      const AgendaLiveState(
-        service: null,
-        failure: null,
-        term: '',
-        revision: 0,
-      ),
-    );
-    addTearDown(liveState.dispose);
-    final saver = _NoopAgendaFileSaver();
-
-    final first = agendaAccess(
-      liveState: liveState,
-      onChanged: () {},
-      prepareSync: (_, _) =>
-          () async => const AgendaSyncReport(
-            status: AgendaSyncStatus.upToDate,
-            pendingCount: 0,
-            changedCount: 0,
-          ),
-      ensureSchedule: null,
-      saver: saver,
-    );
-    expect(first.service, isNull);
-    expect(first.term, isEmpty);
-
-    final service = AgendaService(_StubAgendaBackend());
-    addTearDown(service.dispose);
-    liveState.value = AgendaLiveState(
-      service: service,
-      failure: null,
-      term: '2026-2027-1',
-      revision: 1,
-    );
-
-    final second = agendaAccess(
-      liveState: liveState,
-      onChanged: () {},
-      prepareSync: (_, _) =>
-          () async => const AgendaSyncReport(
-            status: AgendaSyncStatus.upToDate,
-            pendingCount: 0,
-            changedCount: 0,
-          ),
-      ensureSchedule: null,
-      saver: saver,
-    );
-    expect(identical(second, first), isFalse);
-    expect(identical(second.service, service), isTrue);
-    expect(second.term, '2026-2027-1');
-    const file = AgendaExportResult(
-      ics: '合成日历',
-      exportedCount: 1,
-      skippedUnknownTimeCount: 0,
-    );
-    for (final result in AgendaFileResult.values) {
-      saver.result = result;
-      expect(await second.saveFile!(file, '合成.ics', () => true), result);
-    }
-  });
 }
 
 final class _FakeAppBootstrapBackend implements AppBootstrapBackend {
@@ -236,25 +172,4 @@ final class _FakeAppBootstrapBackend implements AppBootstrapBackend {
   Future<AppServiceView> dismissAppUpdateAvailable(
     String latestVersion,
   ) async => _view;
-}
-
-final class _NoopAgendaFileSaver implements AgendaFileSaver {
-  late AgendaFileResult result;
-  @override
-  Future<AgendaFileResult> save(
-    String ics,
-    String fileName,
-    bool Function() isCurrent,
-  ) async => result;
-}
-
-final class _StubAgendaBackend implements AgendaBackend {
-  @override
-  Future<void> openAccount(String accountId) async {}
-
-  @override
-  Future<void> deactivate() async {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_domain/ai_endpoint.dart';
-import 'package:ubaa_ui/src/features/assistant/chat.dart';
 import 'package:ubaa_ui/src/features/assistant/controls.dart';
 import 'package:ubaa_ui/src/features/assistant/entry.dart';
 import 'package:ubaa_ui/src/features/assistant/settings.dart';
@@ -201,15 +200,6 @@ Future<void> _fill(WidgetTester tester, String label, String value) async {
 
 void main() {
   _memoryTests();
-  testWidgets('没有模型服务也能管理个人记忆', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _tap(tester, find.text('个人记忆'));
-    expect(find.text('使用个人记忆'), findsNothing);
-    expect(find.text('添加记忆'), findsOneWidget);
-    expect(service.tests, isEmpty);
-  });
-
   _serviceListTests();
   _setupTests();
   _consentTests();

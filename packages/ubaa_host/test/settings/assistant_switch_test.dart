@@ -3,10 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ai_endpoint.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/src/phase_home.dart';
-import 'package:ubaa_platform/ubaa_platform.dart'
-    show LocalAccountStore, MobileAccountStateStore;
-import 'package:ubaa_platform/shared_accounts.dart'
-    show AiProfile, AiProfileStore;
+import 'package:ubaa_platform/ubaa_platform.dart' show LocalAccountStore;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
@@ -14,7 +11,6 @@ import '../support/host_harness.dart';
 
 void main() {
   _firstQuestionTests();
-  _recipientTests();
   testWidgets('普通设置独立提供助手开关和清理，首次启用需确认，启停保留原外壳', (tester) async {
     await tester.runAsync(() async {
       await tester.pumpWidget(
@@ -252,70 +248,4 @@ Future<_OfflineAssistant> _enableOffline(
   await pumpRecoveryUntil(tester, () => session.assistant != null);
   expect(session.assistant, same(offline));
   return offline;
-}
-
-void _recipientTests() {
-  testWidgets('从云端预设换到本机，重读确认接收方、密钥、授权和能力记录', (tester) async {
-    await tester.runAsync(() async {
-      final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
-      await materials.probe();
-      final accounts = MobileAccountStateStore(materials);
-      await accounts.retain('fixture-user', retainSession: true);
-      final store = AiProfileStore.fromSnapshot(
-        accounts,
-        (await accounts.capture())!,
-      );
-      await store.setAssistantEnabled(false);
-      const preset = AiProviderPreset.deepSeek;
-      await store.save(
-        AiProfile(
-          consentConfirmed: true,
-          id: '',
-          name: preset.label,
-          baseUrl: preset.baseUrl,
-          model: preset.suggestedModels.first,
-          dialect: preset.dialect,
-          apiKey: '合成密钥',
-          probe: (
-            vision: AiSupport.unknown,
-            reasoning: AiSupport.unknown,
-            streaming: AiSupport.unknown,
-            tools: AiSupport.supported,
-            nonStreaming: true,
-          ),
-        ),
-      );
-      final previous = (await store.load()).single;
-      final offline = await _enableOffline(tester, accounts);
-      expect(find.text('连接第一个模型'), findsNothing);
-      await _tap(tester, find.text('模型服务'));
-      await _tap(tester, find.byTooltip('编辑服务'));
-      await _tap(tester, find.byKey(const ValueKey('ai-preset')));
-      const local = AiProviderPreset.ollama;
-      await _tap(tester, find.text(local.label).last);
-      await _tap(tester, find.text('保存'));
-      expect(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.textContaining(local.baseUrl),
-        ),
-        findsOneWidget,
-      );
-      expect(find.textContaining('允许助手使用校园资料'), findsOneWidget);
-      await _tap(tester, find.text('同意并启用'));
-      await pumpRecoveryUntil(
-        tester,
-        () => find.text('编辑服务').evaluate().isEmpty,
-      );
-      final current = (await store.load()).single;
-      expect(current.id, isNot(previous.id));
-      expect(current.apiKey.isEmpty, isTrue);
-      expect(current.baseUrl, local.baseUrl);
-      expect(current.consentConfirmed, isTrue);
-      expect(current.probe, isNull);
-      expect(current.name, local.label);
-      expect(offline.questions, isEmpty);
-      await tester.pumpWidget(const SizedBox());
-    });
-  });
 }

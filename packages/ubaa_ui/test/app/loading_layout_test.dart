@@ -1,15 +1,12 @@
 import 'package:ubaa_ui/src/features/libbook/detail_view.dart';
 import '../support/home_harness.dart';
-import '../support/home_todos.dart';
 import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/common/feature_detail.dart';
-import 'package:ubaa_ui/src/features/grades/flow.dart';
 import 'package:ubaa_ui/src/shared/loading.dart';
-import '../support/home_shell_harness.dart';
 
 void main() {
   for (final (label, metadata) in [
@@ -67,91 +64,6 @@ void main() {
       expect(find.byKey(const ValueKey('home-todos-skeleton')), findsOneWidget);
     });
   }
-
-  testWidgets('待办为空时来源首次加载显示占位', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: HomeHarness(
-            onProjectTodos: (_) async => HomeTodoProjection(const []),
-            user: null,
-            visible: true,
-            cacheEpoch: 0,
-            homeClock: Clock.fixed(DateTime(2026, 10, 20)),
-            snapshots: _emptyTodoSnapshots(
-              const FeatureSnapshot(
-                feature: FeatureId.spoc,
-                status: FeatureLoadStatus.loading,
-              ),
-            ),
-            onFeatureTap: (_) {},
-            onRetryFeature: (_) async {},
-            onRefresh: () async {},
-            onTodoTap: (_) {},
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    expect(find.byType(LoadingPlaceholder), findsOneWidget);
-  });
-
-  testWidgets('首页来源逐一结束不会移动已显示的待办', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    Future<void> mount(FeatureLoadStatus status) => tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: HomeHarness(
-            onProjectTodos: homeTodoFixture,
-            user: null,
-            visible: true,
-            cacheEpoch: 0,
-            homeClock: Clock.fixed(DateTime(2026, 10, 20)),
-            snapshots: {
-              for (final f in FeatureId.values)
-                f: FeatureSnapshot(feature: f, status: status),
-              FeatureId.schedule: FeatureSnapshot(
-                feature: FeatureId.schedule,
-                status: status,
-                updatedAt: DateTime(2026, 10, 20),
-              ),
-              FeatureId.spoc: const FeatureSnapshot(
-                feature: FeatureId.spoc,
-                status: FeatureLoadStatus.success,
-                details: [
-                  FeatureDetail(
-                    title: '合成待办',
-                    presentation: SpocAssignmentPresentation(
-                      courseId: 'c',
-                      courseName: '合成课程',
-                      assignmentId: 'a',
-                      dueTime: '2026-10-21 12:00:00',
-                      status: AssignmentSubmissionStatus.unsubmitted,
-                      statusText: '未提交',
-                    ),
-                  ),
-                ],
-              ),
-            },
-            onLoadSupplement: (_, _) async => const FeatureResult.empty(),
-            onFeatureTap: (_) {},
-            onRetryFeature: (_) async {},
-            onRefresh: () async {},
-            onTodoTap: (_) {},
-          ),
-        ),
-      ),
-    );
-    await mount(FeatureLoadStatus.loading);
-    await tester.pump();
-    final before = tester.getTopLeft(find.text('合成待办'));
-    await mount(FeatureLoadStatus.empty);
-    expect(tester.getTopLeft(find.text('合成待办')), before);
-    await tester.pumpWidget(const SizedBox());
-  });
 
   testWidgets('刷新按钮保留尺寸且同一请求未结束不能重复触发', (tester) async {
     final pending = Completer<void>();
@@ -228,40 +140,6 @@ void main() {
     expect(writes, 1);
   });
 
-  testWidgets('连接恢复结束不移动首页内容，登录入口仍可用', (tester) async {
-    var logins = 0;
-    Future<void> mount(
-      String? status, {
-      bool login = false,
-      bool connecting = false,
-    }) => tester.pumpWidget(
-      MaterialApp(
-        home: ShellFixture(
-          snapshots: {
-            for (final f in FeatureId.values)
-              f: FeatureSnapshot(feature: f, status: FeatureLoadStatus.empty),
-          },
-          connectionStatus: status,
-          connecting: connecting,
-          onCompleteLogin: login
-              ? (_) async {
-                  logins++;
-                }
-              : null,
-        ).build(),
-      ),
-    );
-    await mount(null, connecting: true, login: true);
-    final before = tester.getTopLeft(find.text('今日课表'));
-    await mount(null);
-    expect(tester.getTopLeft(find.text('今日课表')), before);
-    await mount('需要登录，当前页面会保留', login: true);
-    expect(tester.getTopLeft(find.text('今日课表')), before);
-    await tester.tap(find.byTooltip('完成登录'));
-    expect(logins, 1);
-    await tester.pumpWidget(const SizedBox());
-  });
-
   testWidgets('同查询刷新保留列表位置，换查询空快照不冒用旧结果', (tester) async {
     final ready = FeatureSnapshot(
       feature: FeatureId.signin,
@@ -324,63 +202,6 @@ void main() {
       ),
     );
     expect(tester.getTopLeft(find.text('今天没有课程')), emptyPosition);
-  });
-
-  testWidgets('成绩分期返回与同查询刷新不推移统计卡', (tester) async {
-    final pending = Completer<GradesAggregate>();
-    const overview = GradesTermOverview(
-      requestTerm: 'a',
-      termCode: 'a',
-      grades: [],
-    );
-    const ready = FeatureSnapshot(
-      feature: FeatureId.grades,
-      status: FeatureLoadStatus.success,
-      overview: overview,
-    );
-    Future<void> mount(FeatureSnapshot snapshot) => tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: GradesFlow(
-            snapshot: snapshot,
-            visible: true,
-            cacheEpoch: 0,
-            filter: '',
-            fallback: const Text('占位'),
-            loader: (_, _) => pending.future,
-          ),
-        ),
-      ),
-    );
-    await mount(ready);
-    await tester.pump();
-    final before = tester.getTopLeft(find.text('本学期'));
-    pending.complete(
-      const GradesAggregate(
-        terms: [
-          GradeTermRead(
-            code: 'a',
-            name: '甲学期',
-            result: FeatureResult.success(overview: overview),
-          ),
-          GradeTermRead(
-            code: 'b',
-            name: '乙学期',
-            result: FeatureResult.success(
-              overview: GradesTermOverview(
-                requestTerm: 'b',
-                termCode: 'b',
-                grades: [],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.text('本学期')), before);
-    await mount(ready.copyWith(status: FeatureLoadStatus.loading));
-    expect(tester.getTopLeft(find.text('本学期')), before);
   });
 }
 

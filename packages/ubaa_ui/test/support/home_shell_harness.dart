@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import 'home_todos.dart';
+import 'package:ubaa_test_support/home_todos.dart';
 
 Future<void> _ignore() async {}
 Future<void> _ignoreFeature(FeatureId _) async {}
@@ -287,6 +287,207 @@ class ShellFixture {
   );
 }
 
+/// 共享首页投影与分钟刷新控制器，供 [HomeShellHarness] 与 `HomeHarness` 复用。
+class HomeProjectionController {
+  HomeProjectionController({
+    required this.homeClock,
+    required this.snapshots,
+    required this.accountId,
+    required this.reader,
+    required this.loadSupplement,
+    required this.reminder,
+    required this.isActive,
+    required this.applyState,
+    this.shouldSkip,
+    this.checkScheduleScopeDate = false,
+    this.deferSupplements = false,
+    this.retrySuperseded = false,
+    this.onSyncStatus,
+  });
+
+  final Clock? Function() homeClock;
+  final Map<FeatureId, FeatureSnapshot> Function() snapshots;
+  final String? Function() accountId;
+  final HomeTodoReader? Function() reader;
+  final Future<FeatureResult> Function(HomeSupplement, bool)? Function()
+  loadSupplement;
+  final YgdkReminderSettings Function() reminder;
+  final bool Function() isActive;
+  final void Function(VoidCallback) applyState;
+  final bool Function()? shouldSkip;
+  final bool checkScheduleScopeDate;
+  final bool deferSupplements;
+  final bool retrySuperseded;
+  final void Function(bool busy, DateTime? updatedAt)? onSyncStatus;
+
+  HomeState? state;
+  int _generation = 0;
+  Timer? _minuteTimer;
+
+  void start() {
+    _minuteTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (isActive()) applyState(recompute);
+    });
+    recompute();
+  }
+
+  void dispose() {
+    _generation++;
+    _minuteTimer?.cancel();
+  }
+
+  String _formatDate(DateTime dt) {
+    final c = homeCampusTime(dt);
+    return '${c.year.toString().padLeft(4, '0')}-'
+        '${c.month.toString().padLeft(2, '0')}-'
+        '${c.day.toString().padLeft(2, '0')}';
+  }
+
+  DateTime? _latestUpdatedAt(Iterable<FeatureSnapshot> items) {
+    DateTime? latest;
+    for (final s in items) {
+      final t = s.updatedAt;
+      if (t != null && (latest == null || t.isAfter(latest))) {
+        latest = t;
+      }
+    }
+    return latest;
+  }
+
+  void recompute() {
+    if (shouldSkip?.call() ?? false) return;
+    final currentSnapshots = snapshots();
+    final now = (homeClock() ?? clock).now();
+    final date = _formatDate(now);
+    final rawSchedule =
+        currentSnapshots[FeatureId.schedule] ??
+        const FeatureSnapshot(
+          feature: FeatureId.schedule,
+          status: FeatureLoadStatus.loading,
+        );
+    final scopeDate = rawSchedule.evidence?.scopeDate;
+    final scheduleSnapshot =
+        checkScheduleScopeDate && scopeDate != null && scopeDate != date
+        ? const FeatureSnapshot(
+            feature: FeatureId.schedule,
+            status: FeatureLoadStatus.idle,
+          )
+        : rawSchedule;
+    final busy = currentSnapshots.values.any(
+      (s) => s.status == FeatureLoadStatus.loading,
+    );
+    final activeReader = reader();
+    final activeSupplement = deferSupplements ? null : loadSupplement();
+    final previousProjected = _generation > 0 && (state?.projected ?? false);
+    final next = HomeState(
+      now: now,
+      sources: currentSnapshots,
+      schedule: HomeScheduleState(date: date, snapshot: scheduleSnapshot),
+      week: _generation > 0 ? state?.week : null,
+      todos: _generation > 0 ? (state?.todos ?? const []) : const [],
+      projected: previousProjected || activeReader == null,
+      busy: busy,
+      updatedAt: _latestUpdatedAt(currentSnapshots.values),
+    );
+    state = next;
+    onSyncStatus?.call(next.busy, next.updatedAt);
+    final token = ++_generation;
+    if (activeReader != null || activeSupplement != null) {
+      unawaited(
+        _resolveAsync(
+          token,
+          now,
+          date,
+          currentSnapshots,
+          scheduleSnapshot,
+          busy,
+          activeReader,
+          activeSupplement,
+        ),
+      );
+    }
+  }
+
+  Future<void> _resolveAsync(
+    int token,
+    DateTime now,
+    String date,
+    Map<FeatureId, FeatureSnapshot> currentSnapshots,
+    FeatureSnapshot scheduleSnapshot,
+    bool busy,
+    HomeTodoReader? activeReader,
+    Future<FeatureResult> Function(HomeSupplement, bool)? activeSupplement,
+  ) async {
+    FeatureResult? week = state?.week;
+    if (activeSupplement != null) {
+      try {
+        week = await activeSupplement(HomeSupplement.currentWeek, false);
+      } catch (_) {}
+    }
+    HomeTodoProjection? projection;
+    Object? failure;
+    var superseded = false;
+    if (activeReader != null) {
+      try {
+        projection = await activeReader(
+          HomeTodoRequest(
+            snapshots: currentSnapshots,
+            now: now,
+            accountId: accountId(),
+            currentWeek: week?.details
+                .map((d) => d.presentation)
+                .whereType<WeekPresentation>()
+                .firstOrNull,
+            reminder: reminder(),
+          ),
+        );
+      } on AgendaException catch (e) {
+        if (retrySuperseded && e.failure == AgendaFailure.superseded) {
+          superseded = true;
+        } else {
+          failure = e;
+        }
+      } catch (e) {
+        failure = e;
+      }
+    }
+    if (!isActive() || token != _generation) return;
+    if (superseded) {
+      Future<void>.delayed(const Duration(milliseconds: 250), () {
+        if (!isActive() || token != _generation) return;
+        unawaited(
+          _resolveAsync(
+            token,
+            now,
+            date,
+            currentSnapshots,
+            scheduleSnapshot,
+            busy,
+            activeReader,
+            activeSupplement,
+          ),
+        );
+      });
+      return;
+    }
+    applyState(() {
+      final next = HomeState(
+        now: now,
+        sources: currentSnapshots,
+        schedule: HomeScheduleState(date: date, snapshot: scheduleSnapshot),
+        week: week,
+        todos: projection?.todos ?? state?.todos ?? const [],
+        projected: activeReader == null || projection != null,
+        projectionFailure: failure,
+        busy: busy,
+        updatedAt: _latestUpdatedAt(currentSnapshots.values),
+      );
+      state = next;
+      onSyncStatus?.call(next.busy, next.updatedAt);
+    });
+  }
+}
+
 /// 界面夹具直接使用领域态投影构造首页状态，不再依赖已移除的协调器。
 class HomeShellHarness extends StatefulWidget {
   const HomeShellHarness({
@@ -305,141 +506,46 @@ class HomeShellHarness extends StatefulWidget {
 }
 
 class _HomeShellHarnessState extends State<HomeShellHarness> {
-  HomeState? _computed;
-  int _generation = 0;
-  Timer? _minuteTimer;
+  late final _controller = HomeProjectionController(
+    homeClock: () => widget.fixture.homeClock,
+    snapshots: () => widget.fixture.snapshots,
+    accountId: () =>
+        widget.fixture.cacheAccountId ?? widget.fixture.user?.username,
+    reader: () => widget.project ?? homeTodoFixture,
+    loadSupplement: () => widget.loadSupplement,
+    reminder: () => const YgdkReminderSettings(),
+    checkScheduleScopeDate: true,
+    shouldSkip: () =>
+        widget.fixture.homeState != null ||
+        widget.fixture.homeStateListenable != null,
+    isActive: () => mounted,
+    applyState: setState,
+  );
 
   @override
   void initState() {
     super.initState();
-    _minuteTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(_recompute);
-    });
-    _recompute();
+    _controller.start();
   }
 
   @override
   void dispose() {
-    _minuteTimer?.cancel();
+    _controller.dispose();
     super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant HomeShellHarness oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _recompute();
-  }
-
-  void _recompute() {
-    if (widget.fixture.homeState != null ||
-        widget.fixture.homeStateListenable != null) {
-      return;
-    }
-    final shell = widget.fixture;
-    final now = (shell.homeClock ?? clock).now();
-    final campus = homeCampusTime(now);
-    final date =
-        '${campus.year.toString().padLeft(4, '0')}-'
-        '${campus.month.toString().padLeft(2, '0')}-'
-        '${campus.day.toString().padLeft(2, '0')}';
-    final rawSchedule =
-        shell.snapshots[FeatureId.schedule] ??
-        FeatureSnapshot(
-          feature: FeatureId.schedule,
-          status: FeatureLoadStatus.loading,
-        );
-    final scopeDate = rawSchedule.evidence?.scopeDate;
-    final scheduleSnapshot = scopeDate != null && scopeDate != date
-        ? const FeatureSnapshot(
-            feature: FeatureId.schedule,
-            status: FeatureLoadStatus.idle,
-          )
-        : rawSchedule;
-    final hadTodos = _computed?.projected ?? false;
-    final previousTodos = _computed?.todos ?? const <HomeTodo>[];
-    final previousWeek = _computed?.week;
-    _computed = HomeState(
-      now: now,
-      sources: shell.snapshots,
-      schedule: HomeScheduleState(date: date, snapshot: scheduleSnapshot),
-      week: previousWeek,
-      todos: previousTodos,
-      projected: hadTodos || widget.project == null,
-      busy: shell.snapshots.values.any(
-        (s) => s.status == FeatureLoadStatus.loading,
-      ),
-      updatedAt: _latestUpdatedAt(shell.snapshots.values),
-    );
-    final token = ++_generation;
-    unawaited(_resolveAsync(token, now, date, scheduleSnapshot));
-  }
-
-  Future<void> _resolveAsync(
-    int token,
-    DateTime now,
-    String date,
-    FeatureSnapshot scheduleSnapshot,
-  ) async {
-    final shell = widget.fixture;
-    FeatureResult? week = _computed?.week;
-    if (widget.loadSupplement != null) {
-      try {
-        week = await widget.loadSupplement!(HomeSupplement.currentWeek, false);
-      } catch (_) {}
-    }
-    HomeTodoProjection? projection;
-    Object? failure;
-    final reader = widget.project ?? homeTodoFixture;
-    try {
-      projection = await reader(
-        HomeTodoRequest(
-          snapshots: shell.snapshots,
-          now: now,
-          accountId: shell.cacheAccountId ?? shell.user?.username,
-          currentWeek: week?.details
-              .map((d) => d.presentation)
-              .whereType<WeekPresentation>()
-              .firstOrNull,
-        ),
-      );
-    } catch (e) {
-      failure = e;
-    }
-    if (!mounted || token != _generation) return;
-    setState(() {
-      _computed = HomeState(
-        now: now,
-        sources: shell.snapshots,
-        schedule: HomeScheduleState(date: date, snapshot: scheduleSnapshot),
-        week: week,
-        todos: projection?.todos ?? _computed?.todos ?? const [],
-        projected: projection != null,
-        projectionFailure: failure,
-        busy: shell.snapshots.values.any(
-          (s) => s.status == FeatureLoadStatus.loading,
-        ),
-        updatedAt: _latestUpdatedAt(shell.snapshots.values),
-      );
-    });
-  }
-
-  DateTime? _latestUpdatedAt(Iterable<FeatureSnapshot> snapshots) {
-    DateTime? latest;
-    for (final s in snapshots) {
-      final t = s.updatedAt;
-      if (t != null && (latest == null || t.isAfter(latest))) {
-        latest = t;
-      }
-    }
-    return latest;
+    _controller.recompute();
   }
 
   @override
   Widget build(BuildContext context) => widget.fixture.build(
-    resolvedHomeState: _computed,
+    resolvedHomeState: _controller.state,
     onRefreshHomeOverride: () async {
       await widget.fixture.onRefresh();
-      _recompute();
+      _controller.recompute();
     },
     onRetryHomeSourceOverride: widget.fixture.onRetryFeature,
   );

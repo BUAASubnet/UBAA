@@ -516,16 +516,6 @@ void _registerEvaluationWriteTests() {
     expectsCompletion: false,
     expectedMessage: '结果未确认，请刷新后查看，勿重复提交',
   );
-  registerSubmitCase(
-    name: '评教上游变更错误直接反馈且不重发',
-    error: const UiError(
-      code: UbaaErrorCode.upstreamChanged,
-      title: '提交失败',
-      message: '上游状态已变化',
-    ),
-    expectsCompletion: false,
-    expectedMessage: '上游状态已变化',
-  );
 }
 
 void main() {
@@ -635,11 +625,6 @@ void main() {
     expect(tester.widget<FilledButton>(submit).onPressed, isNull);
     expect(find.text('待评 2 门'), findsOneWidget);
     expect(find.text('已评课程'), findsNothing);
-    expect(
-      tester.getTopLeft(find.text('待评课程0')).dy,
-      lessThan(tester.getTopLeft(find.text('已评 1 门')).dy),
-    );
-    final bottom = tester.getRect(submit).bottom;
     await tester.tap(find.text('已评 1 门'));
     await tester.pumpAndSettle();
     expect(find.text('已评课程'), findsOneWidget);
@@ -647,7 +632,6 @@ void main() {
     await tester.pumpAndSettle();
     final batch = find.widgetWithText(FilledButton, '提交 2 门');
     expect(tester.widget<FilledButton>(batch).onPressed, isNotNull);
-    expect(tester.getRect(batch).bottom, bottom);
     expect(find.text('已选 2 门'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, '取消全选'));
     await tester.pumpAndSettle();

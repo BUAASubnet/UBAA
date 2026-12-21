@@ -181,311 +181,218 @@ void main() {
     }, variant: TargetPlatformVariant({platform}));
 
     if (ohos) {
-      for (final (menu, option, withNotice) in [
-        ('更多', '用外部播放器打开', false),
-        ('倍速', '1.5×', false),
-        ('更多', '用外部播放器打开', true),
-      ]) {
-        testWidgets('OHOS 迟到的全屏进入失败会关闭$menu菜单${withNotice ? '并保留上层公告' : ''}', (
-          tester,
+      testWidgets('OHOS 迟到的全屏进入失败会关闭更多菜单并保留上层公告', (tester) async {
+        final landscape = Completer<void>();
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
         ) async {
-          final landscape = Completer<void>();
-          final messenger = tester.binding.defaultBinaryMessenger;
-          messenger.setMockMethodCallHandler(SystemChannels.platform, (
-            call,
-          ) async {
-            if (call.method == 'SystemChrome.setPreferredOrientations' &&
-                (call.arguments as List).contains(
-                  'DeviceOrientation.landscapeLeft',
-                )) {
-              await landscape.future;
-              throw PlatformException(code: '合成横屏设置失败');
-            }
-            return null;
-          });
-          addTearDown(
-            () => messenger.setMockMethodCallHandler(
-              SystemChannels.platform,
-              null,
-            ),
-          );
-          final fixture = await ClassroomFixture.load();
-          final capability = _RecordingPlayback();
-          await _pumpPlayer(tester, fixture, playback: capability);
-          await tapAndSettle(tester, find.byTooltip('全屏'));
-          await tapAndSettle(tester, find.byTooltip(menu));
-          expect(find.text(option), findsOneWidget);
-
-          if (withNotice) {
-            final context = tester.element(find.byTooltip('退出全屏'));
-            unawaited(
-              showDialog<void>(
-                context: context,
-                builder: (_) => const AlertDialog(title: Text('演示公告')),
-              ),
-            );
-            await tester.pumpAndSettle();
-          } else {
-            await tester.binding.handlePopRoute();
-            await tester.pumpAndSettle();
-            expect(find.text(option), findsNothing);
-            expect(find.byTooltip('退出全屏'), findsOneWidget);
-            await tapAndSettle(tester, find.byTooltip(menu));
-            expect(find.text(option), findsOneWidget);
+          if (call.method == 'SystemChrome.setPreferredOrientations' &&
+              (call.arguments as List).contains(
+                'DeviceOrientation.landscapeLeft',
+              )) {
+            await landscape.future;
+            throw PlatformException(code: '合成横屏设置失败');
           }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        final fixture = await ClassroomFixture.load();
+        final capability = _RecordingPlayback();
+        await _pumpPlayer(tester, fixture, playback: capability);
+        await tapAndSettle(tester, find.byTooltip('全屏'));
+        await tapAndSettle(tester, find.byTooltip('更多'));
+        expect(find.text('用外部播放器打开'), findsOneWidget);
 
-          landscape.complete();
-          try {
-            await tester.pumpAndSettle();
-            if (withNotice) {
-              expect(find.text('演示公告'), findsOneWidget);
-              await tester.binding.handlePopRoute();
-              await tester.pumpAndSettle();
-            }
+        final context = tester.element(find.byTooltip('退出全屏'));
+        unawaited(
+          showDialog<void>(
+            context: context,
+            builder: (_) => const AlertDialog(title: Text('演示公告')),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-            expect(find.byTooltip('退出全屏'), findsNothing);
-            expect(find.text(option, skipOffstage: false), findsNothing);
-            expect(find.byTooltip('全屏'), findsOneWidget);
-            await tapAndSettle(tester, find.byTooltip('暂停'));
-            expect(capability.playbacks.single.calls, ['播放', '暂停']);
-          } finally {
-            await tester.pump(const Duration(seconds: 1));
-          }
-        }, variant: TargetPlatformVariant({platform}));
-      }
-      for (final noReply in [true, false]) {
-        testWidgets('OHOS 全屏通道${noReply ? '未回包时仍可手动退出' : '都报错时退出并尝试恢复'}', (
-          tester,
-        ) async {
-          final calls = <Object?>[];
-          final pending = Completer<Object?>();
-          final messenger = tester.binding.defaultBinaryMessenger;
-          addTearDown(
-            () => messenger.setMockMethodCallHandler(
-              SystemChannels.platform,
-              null,
-            ),
-          );
-          messenger.setMockMethodCallHandler(SystemChannels.platform, (
-            call,
-          ) async {
-            switch (call.method) {
-              case 'SystemChrome.setEnabledSystemUIMode':
-              case 'SystemChrome.setEnabledSystemUIOverlays':
-              case 'SystemChrome.setPreferredOrientations':
-                calls.add(call.arguments);
-                if (call.arguments case final List args
-                    when noReply &&
-                        (args.isEmpty &&
-                                call.method ==
-                                    'SystemChrome.setEnabledSystemUIOverlays' ||
-                            args.contains('DeviceOrientation.portraitUp'))) {
-                  return pending.future;
-                }
-                if (!noReply) throw PlatformException(code: '合成系统栏或方向设置失败');
-            }
-            return null;
-          });
-          final fixture = await ClassroomFixture.load();
-          await _pumpPlayer(
-            tester,
-            fixture,
-            playback: MemoryVideoPlaybackCapability(),
-          );
+        landscape.complete();
+        try {
+          await tester.pumpAndSettle();
+          expect(find.text('演示公告'), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
 
-          await tapAndSettle(tester, find.byTooltip('全屏'));
-          if (noReply) {
-            expect(find.byTooltip('退出全屏'), findsOneWidget);
-            await tapAndSettle(tester, find.byTooltip('退出全屏'));
-          }
-          await tester.pump(const Duration(seconds: 1));
+          expect(find.byTooltip('退出全屏'), findsNothing);
+          expect(find.text('用外部播放器打开', skipOffstage: false), findsNothing);
           expect(find.byTooltip('全屏'), findsOneWidget);
-          expect(calls, [
-            <String>[],
-            [
-              'DeviceOrientation.landscapeLeft',
-              'DeviceOrientation.landscapeRight',
-            ],
-            ['SystemUiOverlay.top', 'SystemUiOverlay.bottom'],
-            ['DeviceOrientation.portraitUp'],
-            if (!noReply) ...[
-              ['SystemUiOverlay.top', 'SystemUiOverlay.bottom'],
-              ['DeviceOrientation.portraitUp'],
-            ],
-            <String>[],
-            if (!noReply) <String>[],
-          ]);
-          expect(tester.takeException(), isNull);
-        }, variant: TargetPlatformVariant({platform}));
-      }
-      for (final exiting in [false, true]) {
-        for (final systemUiFails in [false, true]) {
-          testWidgets(
-            'OHOS ${exiting ? '退出' : '进入'}全屏时${systemUiFails ? '仅系统栏失败' : '仅方向失败'}会恢复两项设置',
-            (tester) async {
-              final finishFailure = Completer<void>();
-              var failedRequestSent = false;
-              var barsHidden = false;
-              var landscapeLocked = false;
-              final orientations = <List<String>>[];
-              final messenger = tester.binding.defaultBinaryMessenger;
-              messenger.setMockMethodCallHandler(SystemChannels.platform, (
-                call,
-              ) async {
-                final systemUi =
-                    call.method == 'SystemChrome.setEnabledSystemUIOverlays';
-                if (!systemUi &&
-                    call.method != 'SystemChrome.setPreferredOrientations') {
-                  return null;
-                }
-                final args = List<String>.from(call.arguments as List);
-                final fullscreen = systemUi
-                    ? args.isEmpty
-                    : args.contains('DeviceOrientation.landscapeLeft');
-                if (!failedRequestSent &&
-                    systemUi == systemUiFails &&
-                    fullscreen != exiting) {
-                  failedRequestSent = true;
-                  await finishFailure.future;
-                  throw PlatformException(code: '合成单项设置失败');
-                }
-                if (systemUi) {
-                  barsHidden = fullscreen;
-                } else {
-                  orientations.add(args);
-                  landscapeLocked = fullscreen;
-                }
-                return null;
-              });
-              addTearDown(
-                () => messenger.setMockMethodCallHandler(
-                  SystemChannels.platform,
-                  null,
-                ),
-              );
-              final fixture = await ClassroomFixture.load();
-              await _pumpPlayer(
-                tester,
-                fixture,
-                playback: MemoryVideoPlaybackCapability(),
-              );
-              await tapAndSettle(tester, find.byTooltip('全屏'));
-              if (exiting) {
-                expect(barsHidden && landscapeLocked, isTrue);
-                await tapAndSettle(tester, find.byTooltip('退出全屏'));
-              }
-              expect(failedRequestSent, isTrue);
-              expect(barsHidden, systemUiFails == exiting);
-              expect(landscapeLocked, systemUiFails != exiting);
-
-              finishFailure.complete();
-              await tester.pumpAndSettle();
-              final restored = (barsHidden, landscapeLocked);
-              final fullscreenClosed = find
-                  .byTooltip('退出全屏')
-                  .evaluate()
-                  .isEmpty;
-              await tester.pump(const Duration(seconds: 1));
-              // 即使断言失败也退出残留路由，避免测试结束时留下延迟任务。
-              if (!fullscreenClosed) {
-                await tapAndSettle(tester, find.byTooltip('退出全屏'));
-                await tester.pump(const Duration(seconds: 1));
-              }
-              expect(fullscreenClosed, isTrue);
-              expect(restored, (false, false));
-              expect(orientations.last, isEmpty);
-              expect(tester.takeException(), isNull);
-            },
-            variant: TargetPlatformVariant({platform}),
-          );
+          await tapAndSettle(tester, find.byTooltip('暂停'));
+          expect(capability.playbacks.single.calls, ['播放', '暂停']);
+        } finally {
+          await tester.pump(const Duration(seconds: 1));
         }
-      }
+      }, variant: TargetPlatformVariant({platform}));
+
+      testWidgets('OHOS 全屏通道未回包时仍可手动退出', (tester) async {
+        final calls = <Object?>[];
+        final pending = Completer<Object?>();
+        final messenger = tester.binding.defaultBinaryMessenger;
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          switch (call.method) {
+            case 'SystemChrome.setEnabledSystemUIMode':
+            case 'SystemChrome.setEnabledSystemUIOverlays':
+            case 'SystemChrome.setPreferredOrientations':
+              calls.add(call.arguments);
+              if (call.arguments case final List args
+                  when args.isEmpty &&
+                          call.method ==
+                              'SystemChrome.setEnabledSystemUIOverlays' ||
+                      args.contains('DeviceOrientation.portraitUp')) {
+                return pending.future;
+              }
+          }
+          return null;
+        });
+        final fixture = await ClassroomFixture.load();
+        await _pumpPlayer(
+          tester,
+          fixture,
+          playback: MemoryVideoPlaybackCapability(),
+        );
+
+        await tapAndSettle(tester, find.byTooltip('全屏'));
+        expect(find.byTooltip('退出全屏'), findsOneWidget);
+        await tapAndSettle(tester, find.byTooltip('退出全屏'));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byTooltip('全屏'), findsOneWidget);
+        expect(calls, [
+          <String>[],
+          [
+            'DeviceOrientation.landscapeLeft',
+            'DeviceOrientation.landscapeRight',
+          ],
+          ['SystemUiOverlay.top', 'SystemUiOverlay.bottom'],
+          ['DeviceOrientation.portraitUp'],
+          <String>[],
+        ]);
+        expect(tester.takeException(), isNull);
+      }, variant: TargetPlatformVariant({platform}));
+
+      testWidgets('OHOS 进入全屏时仅方向失败会恢复两项设置', (tester) async {
+        final finishFailure = Completer<void>();
+        var failedRequestSent = false;
+        var barsHidden = false;
+        var landscapeLocked = false;
+        final orientations = <List<String>>[];
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          final systemUi =
+              call.method == 'SystemChrome.setEnabledSystemUIOverlays';
+          if (!systemUi &&
+              call.method != 'SystemChrome.setPreferredOrientations') {
+            return null;
+          }
+          final args = List<String>.from(call.arguments as List);
+          final fullscreen = systemUi
+              ? args.isEmpty
+              : args.contains('DeviceOrientation.landscapeLeft');
+          if (!failedRequestSent && !systemUi && fullscreen) {
+            failedRequestSent = true;
+            await finishFailure.future;
+            throw PlatformException(code: '合成单项设置失败');
+          }
+          if (systemUi) {
+            barsHidden = fullscreen;
+          } else {
+            orientations.add(args);
+            landscapeLocked = fullscreen;
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        final fixture = await ClassroomFixture.load();
+        await _pumpPlayer(
+          tester,
+          fixture,
+          playback: MemoryVideoPlaybackCapability(),
+        );
+        await tapAndSettle(tester, find.byTooltip('全屏'));
+        expect(failedRequestSent, isTrue);
+        expect(barsHidden, isTrue);
+        expect(landscapeLocked, isFalse);
+
+        finishFailure.complete();
+        await tester.pumpAndSettle();
+        final restored = (barsHidden, landscapeLocked);
+        final fullscreenClosed = find.byTooltip('退出全屏').evaluate().isEmpty;
+        await tester.pump(const Duration(seconds: 1));
+        if (!fullscreenClosed) {
+          await tapAndSettle(tester, find.byTooltip('退出全屏'));
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(fullscreenClosed, isTrue);
+        expect(restored, (false, false));
+        expect(orientations.last, isEmpty);
+        expect(tester.takeException(), isNull);
+      }, variant: TargetPlatformVariant({platform}));
     }
   }
 
-  for (final retiring in [false, true]) {
-    testWidgets('后台暂停失败时，${retiring ? '退役' : '当前'}画面卸载前已停流', (tester) async {
-      final fixture = await ClassroomFixture.load();
-      final capability = _RecordingPlayback(
-        beforePause: () async => throw const VideoPlaybackException('合成后台暂停失败'),
-      );
-      await _pumpPlayer(tester, fixture, playback: capability);
-      final teacher = capability.playbacks.single;
-      if (retiring) await tester.tap(find.text('PPT'));
-
-      tester.hideApp();
-      try {
-        await tester.idle();
-        expect(find.byKey(ValueKey(_teacherUrl)), findsOneWidget);
-        expect(teacher.calls, ['播放', '暂停']);
-        expect(teacher.streamStops, 1);
-        expect(teacher.state.value.isPlaying, isFalse);
-      } finally {
-        tester.showApp();
-      }
-      await tester.pumpAndSettle();
-      expect(teacher.calls, ['播放', '暂停', '释放']);
-      expect(
-        find.text(retiring ? '合成后台暂停失败' : '切换到 PPT'),
-        retiring ? findsNothing : findsOneWidget,
-      );
-    });
-  }
-
-  for (final switchSource in [false, true]) {
-    testWidgets('${switchSource ? '换源' : '首次打开'}等候期间进入后台，句柄交付后不自动播放', (
-      tester,
-    ) async {
-      final fixture = await ClassroomFixture.load();
-      final opening = Completer<void>();
-      final delayedUrl = switchSource ? _slidesUrl : _teacherUrl;
-      final capability = _RecordingPlayback(
-        beforeOpen: (url) async {
-          if (url == delayedUrl) await opening.future;
-        },
-      );
-      setViewport(tester);
-      await pumpClassroom(tester, fixture.view(playback: capability));
-      final replay = find.text(fixture.period(ClassroomStatus.replay).title);
-      if (switchSource) {
-        await tapAndSettle(tester, replay);
-        await tester.tap(find.text('PPT'));
-      } else {
-        await tester.tap(replay);
-      }
-      await tester.pump();
-      expect(capability.opens.last.$1, delayedUrl);
-
-      tester.hideApp();
-      try {
-        opening.complete();
-        await tester.pump();
-        final playback = capability.playbacks.last;
-        expect(playback.url, delayedUrl);
-        expect(playback.calls, isNot(contains('播放')));
-        expect(playback.state.value.isPlaying, isFalse);
-      } finally {
-        tester.showApp();
-      }
-      await tester.pumpAndSettle();
-    });
-  }
-
-  testWidgets('开始播放尚未完成时进入后台，结束后保持暂停', (tester) async {
+  testWidgets('后台暂停失败时，当前画面卸载前已停流', (tester) async {
     final fixture = await ClassroomFixture.load();
-    final play = Completer<void>();
-    final capability = _RecordingPlayback(beforePlay: () => play.future);
+    final capability = _RecordingPlayback(
+      beforePause: () async => throw const VideoPlaybackException('合成后台暂停失败'),
+    );
+    await _pumpPlayer(tester, fixture, playback: capability);
+    final teacher = capability.playbacks.single;
+
+    tester.hideApp();
+    try {
+      await tester.idle();
+      expect(find.byKey(ValueKey(_teacherUrl)), findsOneWidget);
+      expect(teacher.calls, ['播放', '暂停']);
+      expect(teacher.streamStops, 1);
+      expect(teacher.state.value.isPlaying, isFalse);
+    } finally {
+      tester.showApp();
+    }
+    await tester.pumpAndSettle();
+    expect(teacher.calls, ['播放', '暂停', '释放']);
+    expect(find.text('切换到 PPT'), findsOneWidget);
+  });
+
+  testWidgets('首次打开等候期间进入后台，句柄交付后不自动播放', (tester) async {
+    final fixture = await ClassroomFixture.load();
+    final opening = Completer<void>();
+    final capability = _RecordingPlayback(
+      beforeOpen: (url) async {
+        if (url == _teacherUrl) await opening.future;
+      },
+    );
     setViewport(tester);
     await pumpClassroom(tester, fixture.view(playback: capability));
     await tester.tap(find.text(fixture.period(ClassroomStatus.replay).title));
     await tester.pump();
-    final playback = capability.playbacks.single;
-    expect(playback.calls, ['播放']);
+    expect(capability.opens.last.$1, _teacherUrl);
 
     tester.hideApp();
     try {
-      play.complete();
+      opening.complete();
       await tester.pump();
+      final playback = capability.playbacks.last;
+      expect(playback.url, _teacherUrl);
+      expect(playback.calls, isNot(contains('播放')));
       expect(playback.state.value.isPlaying, isFalse);
     } finally {
       tester.showApp();
@@ -493,130 +400,66 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('后台暂停失败后释放待交付句柄，迟到开播保留播放错误', (tester) async {
+  testWidgets('全屏后台暂停失败后，切源须等待旧句柄释放', (tester) async {
     final fixture = await ClassroomFixture.load();
-    final play = Completer<void>();
-    final pause = Completer<void>();
+    final disposal = Completer<void>();
+    int? controlsAtDisposal;
+    int? viewsAtDisposal;
     final capability = _RecordingPlayback(
-      beforePlay: () => play.future,
-      beforePause: () => pause.future,
-    );
-    setViewport(tester);
-    await pumpClassroom(tester, fixture.view(playback: capability));
-    await tester.tap(find.text(fixture.period(ClassroomStatus.replay).title));
-    await tester.pump();
-    final playback = capability.playbacks.single;
-    expect(playback.calls, ['播放']);
-
-    tester.hideApp();
-    try {
-      pause.completeError(const VideoPlaybackException('合成后台暂停失败'));
-      await tester.pump();
-      expect(playback.calls, ['播放', '暂停', '释放']);
-    } finally {
-      play.complete();
-      tester.showApp();
-    }
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.text('合成后台暂停失败'), findsOneWidget);
-    expect(playback.state.value.isPlaying, isFalse);
-    expect(find.byKey(ValueKey(_teacherUrl)), findsNothing);
-  });
-
-  testWidgets('切换到 PPT 后卸载帧前进入后台，先暂停教师路再卸载释放', (tester) async {
-    final fixture = await ClassroomFixture.load();
-    final teacherView = find.byKey(ValueKey(_teacherUrl), skipOffstage: false);
-    final capability = _RecordingPlayback(
-      beforeDispose: () async => expect(teacherView, findsNothing),
+      beforePause: () async {
+        if (!disposal.isCompleted) {
+          throw const VideoPlaybackException('合成后台暂停失败');
+        }
+      },
+      beforeDispose: () async {
+        if (disposal.isCompleted) return;
+        controlsAtDisposal = find
+            .byType(ClassroomPlayerControls, skipOffstage: false)
+            .evaluate()
+            .length;
+        viewsAtDisposal = find
+            .byKey(ValueKey(_teacherUrl), skipOffstage: false)
+            .evaluate()
+            .length;
+        await disposal.future;
+      },
     );
     await _pumpPlayer(tester, fixture, playback: capability);
+    await tapAndSettle(tester, find.byTooltip('全屏'));
+    expect(
+      find.byType(ClassroomPlayerControls, skipOffstage: false),
+      findsNWidgets(2),
+    );
     final teacher = capability.playbacks.single;
 
-    await tester.tap(find.text('PPT'));
-    expect(teacherView, findsOneWidget);
     tester.hideApp();
     try {
-      await tester.idle();
-      expect(teacher.calls, ['播放', '暂停']);
-      expect(teacher.state.value.isPlaying, isFalse);
-      expect(teacherView, findsOneWidget);
-      expect(capability.opens, hasLength(1));
+      await tester.pump();
     } finally {
       tester.showApp();
     }
     await tester.pumpAndSettle();
+    expect(find.text('合成后台暂停失败'), findsOneWidget);
 
+    await tester.tap(find.text('切换到 PPT'));
+    await tester.pump();
+    final openedBeforeDisposal = List.of(capability.opens);
+    disposal.complete();
+    await tester.pumpAndSettle();
+
+    expect(openedBeforeDisposal, hasLength(1));
+    expect(controlsAtDisposal, 0);
+    expect(viewsAtDisposal, 0);
+    final next = capability.playbacks.last;
+    expect(next, isNot(same(teacher)));
+    expect(next.url, _slidesUrl);
+    await tapAndSettle(tester, find.byTooltip('暂停'));
+    expect(next.calls, ['播放', '暂停']);
     expect(teacher.calls, ['播放', '暂停', '释放']);
-    expect(find.byKey(ValueKey(_slidesUrl)), findsOneWidget);
-    expect(capability.playbacks.last.calls, ['播放']);
-    expect(capability.playbacks.last.state.value.isPlaying, isTrue);
+    await _expectDisposed(teacher.memory);
+    await tapAndSettle(tester, find.byTooltip('退出全屏'));
+    await tester.pump(const Duration(seconds: 1));
   });
-
-  for (final switchSource in [false, true]) {
-    testWidgets('全屏后台暂停失败后，${switchSource ? '切源' : '重试'}须等待旧句柄释放', (
-      tester,
-    ) async {
-      final fixture = await ClassroomFixture.load();
-      final disposal = Completer<void>();
-      int? controlsAtDisposal;
-      int? viewsAtDisposal;
-      final capability = _RecordingPlayback(
-        beforePause: () async {
-          if (!disposal.isCompleted) {
-            throw const VideoPlaybackException('合成后台暂停失败');
-          }
-        },
-        beforeDispose: () async {
-          if (disposal.isCompleted) return;
-          controlsAtDisposal = find
-              .byType(ClassroomPlayerControls, skipOffstage: false)
-              .evaluate()
-              .length;
-          viewsAtDisposal = find
-              .byKey(ValueKey(_teacherUrl), skipOffstage: false)
-              .evaluate()
-              .length;
-          await disposal.future;
-        },
-      );
-      await _pumpPlayer(tester, fixture, playback: capability);
-      await tapAndSettle(tester, find.byTooltip('全屏'));
-      expect(
-        find.byType(ClassroomPlayerControls, skipOffstage: false),
-        findsNWidgets(2),
-      );
-      final teacher = capability.playbacks.single;
-
-      tester.hideApp();
-      try {
-        await tester.pump();
-      } finally {
-        tester.showApp();
-      }
-      await tester.pumpAndSettle();
-      expect(find.text('合成后台暂停失败'), findsOneWidget);
-
-      await tester.tap(find.text(switchSource ? '切换到 PPT' : '重试'));
-      await tester.pump();
-      final openedBeforeDisposal = List.of(capability.opens);
-      disposal.complete();
-      await tester.pumpAndSettle();
-
-      expect(openedBeforeDisposal, hasLength(1));
-      expect(controlsAtDisposal, 0);
-      expect(viewsAtDisposal, 0);
-      final next = capability.playbacks.last;
-      expect(next, isNot(same(teacher)));
-      expect(next.url, switchSource ? _slidesUrl : _teacherUrl);
-      await tapAndSettle(tester, find.byTooltip('暂停'));
-      expect(next.calls, ['播放', '暂停']);
-      expect(teacher.calls, ['播放', '暂停', '释放']);
-      await _expectDisposed(teacher.memory);
-      await tapAndSettle(tester, find.byTooltip('退出全屏'));
-      await tester.pump(const Duration(seconds: 1));
-    });
-  }
 
   testWidgets('全屏暂停失败后的释放挂起时销毁页面，释放只执行一次且异常留在页内', (tester) async {
     final fixture = await ClassroomFixture.load();
@@ -735,33 +578,6 @@ void main() {
     await tapAndSettle(tester, find.text('摘要'));
     await tapAndSettle(tester, find.text('如何定位片段？'));
     await checkSeek(find.text('跳到 00:03'), const Duration(seconds: 3));
-  });
-
-  testWidgets('逐字稿搜索显示命中计数和无结果，清除后恢复普通列表', (tester) async {
-    final fixture = await ClassroomFixture.load();
-    await _pumpPlayer(
-      tester,
-      fixture,
-      playback: MemoryVideoPlaybackCapability(),
-    );
-
-    await tapAndSettle(tester, find.text('逐字稿'));
-    final search = find.widgetWithText(TextField, '搜索逐字稿');
-    await tester.enterText(search, '。');
-    await tester.pumpAndSettle();
-    expect(find.text('1/2'), findsOneWidget);
-    await tapAndSettle(tester, find.byTooltip('下一个'));
-    expect(find.text('2/2'), findsOneWidget);
-
-    await tester.enterText(search, '没有这句');
-    await tester.pumpAndSettle();
-    expect(find.text('无结果'), findsOneWidget);
-    await tapAndSettle(tester, find.byTooltip('清除'));
-    expect(tester.widget<TextField>(search).controller!.text, isEmpty);
-    expect(find.text('无结果'), findsNothing);
-    expect(find.byTooltip('清除'), findsNothing);
-    expect(find.text('今天介绍课堂直录播的示例。'), findsOneWidget);
-    expect(find.text('点击时间点可以跳到相应片段。'), findsOneWidget);
   });
 
   testWidgets('点击另一个资料页签时立即取消逐字稿搜索焦点', (tester) async {

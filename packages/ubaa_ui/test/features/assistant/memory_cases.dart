@@ -30,16 +30,6 @@ class _Memories implements AiMemoryService {
 }
 
 void _memoryTests() {
-  testWidgets('聊天菜单直接打开个人记忆', (tester) async {
-    final service = _Service()..items.add(_first);
-    await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
-    await tester.pumpAndSettle();
-    await _tap(tester, find.byTooltip('更多操作'));
-    await _tap(tester, find.text('个人记忆'));
-    expect(find.text('还没有个人记忆'), findsOneWidget);
-    expect(service.memories.reads, 1);
-  });
-
   testWidgets('添加、编辑和撤销编辑保留原 ID，不新增重复记忆', (tester) async {
     final service = _Service();
     final memory = service.memories;

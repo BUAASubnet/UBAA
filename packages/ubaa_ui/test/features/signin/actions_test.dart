@@ -11,39 +11,30 @@ final _clock = Clock.fixed(DateTime.utc(2026, 11, 26, 7));
 final _sheet = find.byType(SigninQrSheet);
 
 void main() {
-  testWidgets('已签到课程的二维码持续刷新，不查询状态或自动关闭', (tester) async {
+  testWidgets('已签到课程使用 typed actionTarget 打开二维码且不轮询状态', (tester) async {
     await withClock(_clock, () async {
-      final offsets = <Duration>[];
+      final targets = <String>[];
       var checks = 0;
       await _mount(
         tester,
         signed: true,
-        fetch: (target, offset) async {
-          expect(target, 'synthetic-target');
-          offsets.add(offset);
+        fetch: (target, _) async {
+          targets.add(target);
           return '合成二维码';
         },
         check: (_) async {
           checks++;
           return true;
         },
-        save: (_, _) async => true,
       );
       expect(find.text('已签到'), findsOneWidget);
       expect(find.text('上课'), findsNothing);
       await tester.tap(find.byTooltip('上课二维码'));
       await tester.pumpAndSettle();
       expect(_sheet, findsOneWidget);
-      expect(offsets, [Duration.zero]);
-      await tester.pump(const Duration(seconds: 2));
-      expect(offsets, [Duration.zero, Duration.zero]);
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
-      expect(_sheet, findsOneWidget);
+      expect(targets, ['synthetic-target']);
+      await tester.pump(const Duration(seconds: 3));
       expect(checks, 0);
-      await tester.tap(find.textContaining(RegExp(r'^保存(?:图片|到相册)$')));
-      await tester.pump();
-      expect(offsets.last, const Duration(seconds: 2));
     });
   });
 
@@ -61,96 +52,81 @@ void main() {
     });
   }
 
-  testWidgets('每日课程二维码获取失败只显示固定提示，可手动重取', (tester) async {
+  testWidgets('每日课程二维码获取失败只显示固定提示且不泄露内部错误', (tester) async {
     await withClock(_clock, () async {
       var fetches = 0;
-      await _open(
+      await _mount(
         tester,
         fetch: (_, _) async {
           if (++fetches == 1) throw StateError('合成内部错误');
           return '合成二维码';
         },
       );
+      await tester.tap(find.byTooltip('上课二维码'));
+      await tester.pumpAndSettle();
       expect(find.text('二维码获取失败'), findsOneWidget);
       expect(find.textContaining('合成内部错误'), findsNothing);
       await tester.pump(const Duration(seconds: 2));
       expect(fetches, 1);
-      await tester.tap(find.text('重新获取'));
-      await tester.pumpAndSettle();
-      expect(fetches, 2);
-      expect(find.text('二维码获取失败'), findsNothing);
     });
   });
 
-  testWidgets('每日课程签到状态读取失败时面板保留，直到读到已签到', (tester) async {
-    await withClock(_clock, () async {
-      var checks = 0;
-      await _open(
-        tester,
-        fetch: (_, _) async => '合成二维码',
-        check: (_) async {
-          if (++checks == 1) throw StateError('合成内部错误');
-          return true;
-        },
-      );
-      await tester.pump(const Duration(seconds: 3));
-      expect(_sheet, findsOneWidget);
-      expect(find.textContaining('合成内部错误'), findsNothing);
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
-      expect(checks, 2);
-      expect(_sheet, findsNothing);
-    });
-  });
-
-  testWidgets('每日课程的两个按钮分别打开二维码和扫码', (tester) async {
-    await withClock(_clock, () async {
-      final reads = <String>[], scans = <String>[];
+  testWidgets(
+    '每日课程目标缺失或状态未知时不开二维码',
+    (tester) => withClock(Clock.fixed(DateTime.utc(2026, 11, 26)), () async {
+      var reads = 0;
       await _mount(
         tester,
-        fetch: (target, _) async {
-          reads.add(target);
-          return '合成二维码';
-        },
-        scan: (target, _) async {
-          scans.add(target);
-          return null;
+        details: const [
+          FeatureDetail(
+            title: '缺失签到目标',
+            presentation: SigninPresentation(
+              courseId: 'public-course',
+              classBeginTime: '08:00',
+              classEndTime: '09:00',
+              signStatus: 0,
+            ),
+            fields: [
+              FeatureField(label: '课程 ID', value: 'legacy-target'),
+              FeatureField(label: '上课状态', value: '未上课'),
+            ],
+          ),
+          FeatureDetail(
+            title: '未知签到状态',
+            presentation: SigninPresentation(
+              courseId: 'unknown-course',
+              actionTarget: 'unknown-target',
+              classBeginTime: '08:00',
+              classEndTime: '09:00',
+            ),
+            actions: [
+              SigninPerformAction(
+                scheduleId: 'unknown-target',
+                eligibility: ActionEligibility.unknown,
+              ),
+            ],
+          ),
+        ],
+        fetch: (_, _) async {
+          reads++;
+          throw StateError('无可用签到目标');
         },
       );
-      final qr = find.byTooltip('上课二维码');
-      final scan = find.widgetWithText(FilledButton, '上课');
-      expect(tester.getCenter(qr).dx, lessThan(tester.getCenter(scan).dx));
-      await tester.tap(scan);
-      await tester.pumpAndSettle();
-      expect(scans, ['synthetic-target']);
-      expect(reads, isEmpty);
-      expect(_sheet, findsNothing);
-      await tester.tap(qr);
-      await tester.pumpAndSettle();
-      expect(_sheet, findsOneWidget);
-      expect(reads, ['synthetic-target']);
-      expect(scans, hasLength(1));
-    });
-  });
-}
-
-Future<void> _open(
-  WidgetTester tester, {
-  required SigninCourseQrFetcher fetch,
-  SigninStatusChecker? check,
-}) async {
-  await _mount(tester, fetch: fetch, check: check);
-  await tester.tap(find.byTooltip('上课二维码'));
-  await tester.pumpAndSettle();
+      final button = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '上课'),
+      );
+      expect(button.onPressed, isNull);
+      expect(reads, 0);
+    }),
+  );
 }
 
 Future<void> _mount(
   WidgetTester tester, {
   required SigninCourseQrFetcher fetch,
   SigninStatusChecker? check,
-  SigninQrImageSaver? save,
-  SigninScanRunner? scan,
   bool signed = false,
+  List<FeatureDetail>? details,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -161,38 +137,37 @@ Future<void> _mount(
           FeatureId.signin: FeatureSnapshot(
             feature: FeatureId.signin,
             status: FeatureLoadStatus.success,
-            details: [
-              FeatureDetail(
-                title: '合成课程',
-                presentation: SigninPresentation(
-                  courseId: 'synthetic-course',
-                  actionTarget: 'synthetic-target',
-                  classBeginTime: '15:00',
-                  classEndTime: '17:00',
-                  signStatus: signed ? 1 : 0,
-                ),
-                actions: const [
-                  SigninPerformAction(
-                    scheduleId: 'legacy-target',
-                    eligibility: ActionEligibility.allowed,
+            details:
+                details ??
+                [
+                  FeatureDetail(
+                    title: '合成课程',
+                    presentation: SigninPresentation(
+                      courseId: 'synthetic-course',
+                      actionTarget: 'synthetic-target',
+                      classBeginTime: '15:00',
+                      classEndTime: '17:00',
+                      signStatus: signed ? 1 : 0,
+                    ),
+                    actions: const [
+                      SigninPerformAction(
+                        scheduleId: 'legacy-target',
+                        eligibility: ActionEligibility.allowed,
+                      ),
+                    ],
                   ),
                 ],
-              ),
-            ],
           ),
         },
         onRefresh: () async {},
         onRetryFeature: (_) async {},
         onFetchSigninQr: fetch,
-        onSaveSigninQr: save,
-        onScanSignin: scan,
         onCheckSigninStatus: check,
         onLogout: () async {},
         onLogoutAndClearAccount: () async {},
       ),
     ),
   );
-  await tester.tap(find.byIcon(UiDestination.study.icon));
-  await tester.pumpAndSettle();
   await openFeature(tester, FeatureId.signin);
+  await tester.pumpAndSettle();
 }

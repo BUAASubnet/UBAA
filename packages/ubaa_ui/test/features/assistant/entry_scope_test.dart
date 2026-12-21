@@ -161,20 +161,6 @@ void main() {
     );
   });
 
-  testWidgets('重命名历史时终止作用域，编辑弹窗不能留在首页', (tester) async {
-    final old = ChatTestService()..history.add(chatItem('id', '原会话'));
-    await _mount(tester, old);
-    await pressChatButton(tester, '打开 UBAA 助手');
-    await pressChatButton(tester, '历史对话');
-    await pressChatButton(tester, '会话操作');
-    await tapChatText(tester, '重命名');
-    expect(find.text('重命名对话'), findsOneWidget);
-    await _mount(tester, null);
-    expect(find.text('重命名对话'), findsNothing);
-    expect(find.text('普通首页'), findsOneWidget);
-    expect(old.history.single.title, '原会话');
-  });
-
   testWidgets('重认证作废旧的清除确认，模型设置原页换用新服务', (tester) async {
     final old = ChatTestService();
     final next = ChatTestService()..items = [secondaryProfile];

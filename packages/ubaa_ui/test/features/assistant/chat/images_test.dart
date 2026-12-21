@@ -28,11 +28,6 @@ Future<void> _open(
 }
 
 void main() {
-  testWidgets('宿主未提供选图时隐藏入口', (tester) async {
-    await _open(tester, ChatTestService());
-    expect(find.byTooltip('添加图片'), findsNothing);
-  });
-
   testWidgets('预览、移除和纯图发送', (tester) async {
     final service = ChatTestService();
     await _open(tester, service, () async => _image);

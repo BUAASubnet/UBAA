@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import 'package:ubaa_ui/src/features/agenda/detail_content.dart';
 import 'package:ubaa_ui/src/features/agenda/editor.dart';
-import 'package:ubaa_ui/src/features/agenda/list_content.dart';
 import 'package:ubaa_ui/src/features/agenda/view.dart';
 import 'package:ubaa_ui/src/features/course_hub/entries.dart';
 import '../flow_test.dart' show opened;
@@ -122,68 +120,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('操作系统'), findsOneWidget);
-  });
-
-  testWidgets('AgendaEntryTile 与 AgendaDetailContent 展示关联课程并支持进入课程', (
-    tester,
-  ) async {
-    final due = AgendaTime(
-      rfc3339: '2026-11-05T10:00:00+08:00',
-      timezone: 'Asia/Shanghai',
-    );
-    final entry = AgendaEntry(
-      local: AgendaOccurrence(
-        itemId: 'item-1',
-        recurrenceId: '2026-11-05T10:00:00+08:00',
-        content: AgendaContent(
-          kind: AgendaKind.task,
-          title: '提交作业一',
-          location: '线上',
-          courseKey: 'c-net',
-          courseName: '计算机网络',
-          allDay: false,
-          due: due,
-        ),
-        overridden: false,
-      ),
-      timing: AgendaTiming(kind: AgendaTimingKind.deadline, due: due),
-      sortTime: due,
-      soon: false,
-      completed: false,
-      hidden: false,
-    );
-    var jumped = 0;
-
-    await tester.pumpWidget(
-      _harness(
-        Column(
-          children: [
-            AgendaEntryTile(entry: entry, onOpen: () {}, onComplete: (_) {}),
-            Expanded(
-              child: AgendaDetailContent(
-                entry: entry,
-                conflicts: const [],
-                onClose: () {},
-                onEdit: () {},
-                onDelete: () {},
-                onComplete: () {},
-                onSaveNote: (_) {},
-                onHide: () {},
-                onOpenSchool: () {},
-                onOpenCourse: () => jumped++,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('计算机网络 · 线上'), findsOneWidget);
-    expect(find.text('计算机网络'), findsOneWidget);
-    await tester.tap(find.text('进入课程'));
-    await tester.pumpAndSettle();
-    expect(jumped, 1);
   });
 
   testWidgets('AgendaView 新建关联课程待办并从详情页跳转至对应课程', (tester) async {

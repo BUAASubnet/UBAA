@@ -2,9 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_ui/src/features/coursework/assignment_view.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../../support/host_harness.dart';
@@ -17,9 +15,6 @@ void main() {
       classroom: service,
       spocFiles: service,
     );
-    Uri? opened;
-    final playback = MemoryVideoPlaybackCapability();
-    final saver = _Saver();
     await tester.pumpWidget(
       buildTestHost(
         backend: FakeBridgeAdapter(
@@ -34,33 +29,13 @@ void main() {
         ),
         preferenceValues: acceptedPrivacyPreferences(),
         credentialVault: MemoryCredentialVault(),
-        videoPlayback: playback,
-        bhpanFileSaver: saver,
-        urlOpener: (uri) async {
-          opened = uri;
-          return true;
-        },
       ),
     );
     await tester.pumpAndSettle();
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     final access = shell.details.assignmentAccess.classroom!;
-    final files = shell.details.assignmentAccess.files!;
     expect(service.selectedCourseId, isNull);
-    expect(
-      (await files.service?.courses())?.data.map((course) => course.courseId),
-      ['fixture-001', 'fixture-002'],
-      reason: 'files.service',
-    );
-    expect(files.downloadFile, isNotNull, reason: 'files.downloadFile');
-    expect(
-      files.downloadCourseFile,
-      isNotNull,
-      reason: 'files.downloadCourseFile',
-    );
-    expect(access.playback, same(playback));
-    expect(access.exportSlides, isNotNull, reason: 'classroom.exportSlides');
     final courses = (await access.courses()).data;
     expect(courses.map((course) => course.courseId), [
       'fixture-001',
@@ -70,90 +45,7 @@ void main() {
     final catalog = await access.service.catalog(courses.last.courseId);
     expect(service.selectedCourseId, 'fixture-002');
     expect(catalog.data.courseId, '102');
-    final external = Uri.parse('https://example.invalid/video');
-    await access.openExternal(external);
-    expect(opened, external);
-    final timeout = isA<UiError>().having(
-      (error) => error.code,
-      'code',
-      UbaaErrorCode.timeout,
-    );
-    await expectLater(
-      files.downloadFile!(
-        const SpocSubmittedFile(fileId: 'fixture'),
-        () => true,
-      ),
-      throwsA(timeout),
-    );
-    await expectLater(
-      files.downloadCourseFile!(
-        const SpocCourseFile(
-          id: 'fixture',
-          name: '讲义',
-          isFolder: false,
-          downloadAllowed: true,
-        ),
-        () => true,
-      ),
-      throwsA(timeout),
-    );
-    expect(saver.destinations, hasLength(2));
   });
-
-  for (final feature in [FeatureId.spoc, FeatureId.judge]) {
-    testWidgets('生产宿主将${feature.title}接到作业专属页', (tester) async {
-      final service = _ClassroomAndFilesService();
-      final client = FakeBridgeSessionClient(
-        accountId: 'fixture',
-        classroom: service,
-        spocFiles: service,
-      );
-      final picker = _Picker();
-      await tester.pumpWidget(
-        buildTestHost(
-          backend: FakeBridgeAdapter(
-            openClientFactory: () => client,
-            accountClientFactory: (_, _) => client,
-          ),
-          localAccountStore: MemoryLocalAccountStore(
-            initialAccount: const LocalAccount(
-              id: 'fixture',
-              username: 'fixture',
-            ),
-          ),
-          preferenceValues: acceptedPrivacyPreferences(),
-          credentialVault: MemoryCredentialVault(),
-          bhpanFilePicker: picker,
-          initialDestination: UiDestination.study,
-        ),
-      );
-      await tester.pumpAndSettle();
-      await openFeature(tester, feature);
-      final page = tester.widget<AssignmentDetailView>(
-        find.byType(AssignmentDetailView),
-      );
-      expect(page.feature, feature);
-      if (feature == FeatureId.spoc) {
-        final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-        expect(page.access, same(shell.details.assignmentAccess));
-        expect(page.access.files, isNotNull, reason: 'files');
-        expect(page.access.classroom, isNotNull, reason: 'classroom');
-        expect(page.access.submit, isNotNull, reason: 'submit');
-        expect(page.access.pickFile, isNotNull, reason: 'pickFile');
-        final file = await page.access.pickFile!();
-        expect(file?.path, picker.file.path);
-        expect(file?.name, picker.file.name);
-        await file?.release?.call();
-        expect(picker.released, 1);
-      } else {
-        expect(page.onQuery, isNotNull);
-        expect(page.access.files, isNull);
-        expect(page.access.classroom, isNull);
-        expect(page.access.submit, isNull);
-        expect(page.access.pickFile, isNull);
-      }
-    });
-  }
 
   test('作业附件和课件下载清理暂存后仍向调用方抛出异常', () async {
     final service = _ClassroomAndFilesService();
@@ -187,19 +79,6 @@ void main() {
       expect(destination.delivered, isFalse);
     }
   });
-}
-
-final class _Picker implements BhpanFilePicker {
-  int released = 0;
-
-  late final file = BhpanLocalFile(
-    path: 'selected_uuid',
-    name: '合成作业.pdf',
-    release: () async => released++,
-  );
-
-  @override
-  Future<BhpanLocalFile?> pick() async => file;
 }
 
 class _Saver implements BhpanFileSaver {

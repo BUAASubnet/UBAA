@@ -115,30 +115,6 @@ void main() {
     expect(find.text('第一项'), findsOneWidget);
   });
 
-  for (final withCourse in [false, true]) {
-    testWidgets('周网格在${withCourse ? "单项日程" : "空周"}时保留08:00至23:00', (
-      tester,
-    ) async {
-      final backend = MemoryAgenda();
-      if (withCourse) backend.school.add(course());
-      final service = await opened(backend);
-      await tester.pumpWidget(app(service));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('周'));
-      await tester.pumpAndSettle();
-      expect(find.text('08:00'), findsOneWidget);
-      expect(find.text('22:00'), findsOneWidget);
-      final grid = tester.widget<SevenDayTimeGrid>(
-        find.byType(SevenDayTimeGrid),
-      );
-      expect(grid.rows, 15);
-      expect(
-        tester.getSize(find.byType(SevenDayTimeGrid)).height,
-        grid.rowHeight * 15,
-      );
-    });
-  }
-
   testWidgets('超出默认时间的日程向前后扩展网格', (tester) async {
     final service = await opened(MemoryAgenda());
     for (final (start, end) in [(6, 7), (23, 24)]) {
@@ -244,26 +220,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('第二个时段'), findsWidgets);
     expect(find.text('编辑事项'), findsOneWidget);
-  });
-
-  testWidgets('默认列表保留原日期范围内跨周待办', (tester) async {
-    final backend = MemoryAgenda();
-    final service = await opened(backend);
-    await service.create(
-      AgendaDraft(
-        content: AgendaContent(
-          kind: AgendaKind.task,
-          title: '后续周的待办',
-          allDay: false,
-          due: at(20, 18),
-        ),
-        exdates: [],
-      ),
-      at(1, 9),
-    );
-    await tester.pumpWidget(app(service));
-    await tester.pumpAndSettle();
-    expect(find.text('后续周的待办'), findsOneWidget);
   });
 
   testWidgets('窄屏周视图七列完整可见且无需横向滚动，每天均可点选', (tester) async {

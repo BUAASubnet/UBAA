@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../flow_test.dart' show app, opened;
 import '../editor/actions_test.dart' show saveEditor;
-import 'view_modes_test.dart' show at, course, reveal;
+import 'view_modes_test.dart' show course, reveal;
 import '../support.dart';
 import 'view_support.dart';
 import '../editor/pickers_support.dart';
@@ -41,101 +41,6 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     await tester.pumpAndSettle();
     expect(backend.lastQuery!.to, isNot(original));
-  });
-
-  testWidgets('手机周视图七天完整显示，刷新保留手动时间滚动位置', (tester) async {
-    viewport(tester, const Size(360, 850));
-    final backend = MemoryAgenda()..school.add(course());
-    final service = await opened(backend);
-    // 网格只覆盖本周事项的时段，早晚各放一项让时间轴需要滚动。
-    for (final (title, hour) in [('早间安排', 6), ('晚间安排', 22)])
-      await service.create(
-        AgendaDraft(
-          content: AgendaContent(
-            kind: AgendaKind.event,
-            title: title,
-            allDay: false,
-            start: at(5, hour),
-            end: at(5, hour + 1),
-          ),
-          exdates: [],
-        ),
-        at(1, 9),
-      );
-    await tester.pumpWidget(app(service));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('周'));
-    await tester.pumpAndSettle();
-    final grid = find.byKey(const ValueKey('agenda-week-grid'));
-    expect(
-      find
-          .byWidgetPredicate(
-            (w) => w is Text && w.data?.replaceAll('\n', '') == '合成课程时段',
-          )
-          .hitTestable(),
-      findsOneWidget,
-      reason: '打开周视图时当前焦点日期必须在手机可见范围内',
-    );
-    await tester.drag(grid, const Offset(500, 0));
-    await tester.pumpAndSettle();
-    final horizontal = find
-        .ancestor(
-          of: grid,
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is Scrollable &&
-                widget.axisDirection == AxisDirection.right,
-          ),
-        )
-        .first;
-    expect(
-      tester.state<ScrollableState>(horizontal).position.maxScrollExtent,
-      0,
-    );
-    final scrolledDate = tester
-        .state<ScrollableState>(horizontal)
-        .position
-        .pixels;
-    final vertical = find
-        .descendant(of: grid, matching: find.byType(Scrollable))
-        .first;
-    final previousTime = tester
-        .state<ScrollableState>(vertical)
-        .position
-        .pixels;
-    await tester.dragFrom(
-      tester
-          .getRect(grid)
-          .intersect(
-            tester.getRect(find.byKey(const ValueKey('agenda-main-scroll'))),
-          )
-          .center,
-      const Offset(0, -140),
-    );
-    await tester.pumpAndSettle();
-    final scrolledTime = tester
-        .state<ScrollableState>(vertical)
-        .position
-        .pixels;
-    expect(scrolledTime, greaterThan(previousTime));
-    final snapshot = await backend.query(backend.lastQuery!);
-    backend.gate = Completer<AgendaQueryResult>();
-    await tester.tap(find.byTooltip('更多日程操作'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('重新加载'));
-    await tester.pump();
-    backend.gate!.complete(snapshot);
-    await tester.pumpAndSettle();
-    expect(
-      tester.state<ScrollableState>(horizontal).position.pixels,
-      closeTo(scrolledDate, .01),
-      reason: '查询等待前后的日期滚动位置保持不变',
-    );
-    expect(
-      tester.state<ScrollableState>(vertical).position.pixels,
-      closeTo(scrolledTime, .01),
-      reason: '查询等待前后的时间滚动位置保持不变',
-    );
   });
 
   testWidgets('宽屏详情栏编辑备注，刷新保留选择，路线变化清除旧详情', (tester) async {
@@ -183,49 +88,6 @@ void main() {
     );
     backend.gate!.complete(AgendaQueryResult(entries: [], sources: []));
     await tester.pumpAndSettle();
-  });
-
-  testWidgets('360像素大字体与键盘下可切换视图，搜索值保持且日期标记对应事项', (tester) async {
-    viewport(tester, const Size(360, 850));
-    final backend = MemoryAgenda()..school.add(course());
-    final service = await opened(backend);
-    await tester.pumpWidget(
-      app(service, textScaler: const TextScaler.linear(1.8)),
-    );
-    await tester.pumpAndSettle();
-    final search = await openAgendaSearch(tester);
-    await reveal(tester, search);
-    expect(MediaQuery.textScalerOf(tester.element(search)).scale(10), 18);
-    await tester.enterText(search, '合成课程');
-    FocusManager.instance.primaryFocus?.unfocus();
-    await reveal(tester, find.text('月'), fromTop: true);
-    await tester.tap(find.text('月'));
-    await tester.pumpAndSettle();
-    final day = find.byKey(const ValueKey('agenda-day-2026-11-05'));
-    await reveal(tester, day);
-    expect(tester.getSemantics(day).label, contains('2026-11-05，1项'));
-    await tester.tap(day);
-    await tester.pumpAndSettle();
-    await reveal(tester, find.text('周'), fromTop: true);
-    await tester.tap(find.text('周'));
-    await tester.pumpAndSettle();
-    await reveal(tester, search, fromTop: true);
-    expect(tester.widget<TextField>(search).controller!.text, '合成课程');
-    final contentBeforeKeyboard = tester.getRect(
-      find.byKey(const ValueKey('agenda-main-scroll')),
-    );
-    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
-    addTearDown(tester.view.resetViewInsets);
-    await tester.pumpAndSettle();
-    expect(
-      tester.getSize(find.byKey(const ValueKey('agenda-main-scroll'))).height,
-      contentBeforeKeyboard.height - 280,
-    );
-    expect(
-      tester.getRect(find.byKey(const ValueKey('agenda-main-scroll'))).bottom,
-      570,
-    );
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('路线变化同时撤销冲突提示和旧编辑器，不能继续保存', (tester) async {

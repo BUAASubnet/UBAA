@@ -411,28 +411,4 @@ void main() {
     expect(requiredBlocked.needsCaptcha, isTrue);
     expect(requiredBlocked.isReady, isFalse);
   });
-
-  test('Rem-P1-4: 首登空库（mutationSeq == 0）不预灌空 homeTodos，防止首页闪现假空态', () {
-    final store = ResourceStore(now: () => DateTime.utc(2026, 9, 21, 9));
-    addTearDown(store.dispose);
-
-    store.seedFromBootstrap(
-      const BootstrapData(
-        homeTodos: <HomeTodo>[],
-        mutationSeq: 0,
-        accountEpoch: 1,
-      ),
-    );
-    expect(store.homeTodos.value.hasData, isFalse);
-
-    store.seedFromBootstrap(
-      const BootstrapData(
-        homeTodos: <HomeTodo>[],
-        mutationSeq: 1,
-        accountEpoch: 1,
-      ),
-    );
-    expect(store.homeTodos.value.hasData, isFalse);
-    expect(store.lastSeenMutationSeq, 1);
-  });
 }

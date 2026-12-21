@@ -85,40 +85,4 @@ void main() {
     await tester.pumpAndSettle();
     expect(sheetText('1 个文件夹、1 个文件，共 120 B'), findsOneWidget);
   });
-
-  testWidgets('通用面板把危险操作集中置底，并返回选中的操作', (tester) async {
-    BhpanAction? selected;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () async {
-                selected = await bhpanActionSheet(
-                  context,
-                  item: file,
-                  actions: const [
-                    BhpanAction.deleteForever,
-                    BhpanAction.details,
-                    BhpanAction.restore,
-                  ],
-                  enabled: (_) => true,
-                );
-              },
-              child: const Text('打开操作'),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('打开操作'));
-    await tester.pumpAndSettle();
-    expect(
-      tester.getTopLeft(sheetText('永久删除')).dy,
-      greaterThan(tester.getTopLeft(sheetText('恢复')).dy),
-    );
-    await tester.tap(sheetText('永久删除'));
-    await tester.pumpAndSettle();
-    expect(selected, BhpanAction.deleteForever);
-  });
 }

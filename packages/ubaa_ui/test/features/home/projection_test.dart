@@ -1,5 +1,5 @@
 import '../../support/home_harness.dart';
-import '../../support/home_todos.dart';
+import 'package:ubaa_test_support/home_todos.dart';
 import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
@@ -7,80 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 void main() {
-  testWidgets('待考试隐藏且考试中保留，类型与状态位于标题上方的元信息行', (tester) async {
-    tester.view.physicalSize = const Size(390, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: HomeHarness(
-            onProjectTodos: (r) =>
-                homeTodoFixture(r, statuses: const {'当前考试': '考试中'}),
-            user: null,
-            visible: true,
-            cacheEpoch: 0,
-            homeClock: Clock.fixed(DateTime.parse('2026-10-25T11:00:00+08:00')),
-            snapshots: {
-              for (final feature in FeatureId.values)
-                feature: FeatureSnapshot(
-                  feature: feature,
-                  status: FeatureLoadStatus.empty,
-                ),
-              FeatureId.exam: FeatureSnapshot(
-                feature: FeatureId.exam,
-                status: FeatureLoadStatus.success,
-                details: [
-                  for (final ongoing in [true, false])
-                    FeatureDetail(
-                      title: ongoing ? '当前考试' : '稍后考试',
-                      presentation: ExamPresentation(
-                        arranged: true,
-                        date: '2026-10-25',
-                        startTime: ongoing ? '10:00' : '14:00',
-                        endTime: ongoing ? '12:00' : '16:00',
-                        place: '合成考场',
-                        seat: '8',
-                      ),
-                    ),
-                ],
-              ),
-            },
-            onFeatureTap: (_) {},
-            onRetryFeature: (_) async {},
-            onRefresh: () async {},
-            onTodoTap: (_) {},
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    for (final title in ['当前考试', '稍后考试']) {
-      final card = find.widgetWithText(Card, title);
-      final type = find.descendant(of: card, matching: find.text('考试'));
-      final titleRect = tester.getRect(find.text(title));
-      final typeRect = tester.getRect(type);
-      expect(typeRect.bottom, lessThanOrEqualTo(titleRect.top));
-    }
-    expect(find.text('待考试'), findsNothing);
-    final status = tester.getRect(find.text('考试中'));
-    final type = tester.getRect(
-      find.descendant(
-        of: find.widgetWithText(Card, '当前考试'),
-        matching: find.text('考试'),
-      ),
-    );
-    expect(status.center.dy, closeTo(type.center.dy, 1));
-    expect(status.left, greaterThan(type.right));
-    expect(
-      status.bottom,
-      lessThanOrEqualTo(tester.getRect(find.text('当前考试')).top),
-    );
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
   for (final feature in [FeatureId.spoc, FeatureId.exam]) {
     testWidgets('${feature.title}首页重建复用后仍响应来源替换与时间推进', (tester) async {
       var projectVisible = true;

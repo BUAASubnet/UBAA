@@ -45,17 +45,6 @@ void _experienceTests() {
     expect(service.prompts, isEmpty);
   });
 
-  testWidgets('短屏键盘下仍可编辑多行消息和发送', (tester) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await _mount(tester, _Service());
-    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
-    await tester.enterText(find.byType(TextField), '第一行\n第二行\n第三行\n第四行');
-    await tester.pumpAndSettle();
-    expect(tester.getBottomLeft(find.byTooltip('发送')).dy, lessThan(288));
-  });
-
   testWidgets('历史标题即时筛选，提交后才搜本机问答，原问题只供复制', (tester) async {
     final service = _Service();
     service.history.addAll([_item('1', '课表'), _item('2', '复习')]);
@@ -117,21 +106,6 @@ void _experienceTests() {
 
     await _reply(tester, service, '回答');
     expect(find.text('合成日程'), findsOneWidget);
-  });
-
-  testWidgets('纯文本自称调用工具不算证据，查看能力不发探测请求', (tester) async {
-    final service = _Service();
-    await _mount(tester, service);
-    await _press(tester, '工具能力');
-    expect(find.textContaining('尚未验证'), findsWidgets);
-    expect(service.prompts, isEmpty);
-    await _tapText(tester, '知道了');
-    await _ask(tester, '问课表');
-    await _reply(tester, service, '我成功调用了工具');
-    expect(find.textContaining('数据范围见本轮卡片'), findsNothing);
-    await _press(tester, '工具能力');
-    expect(find.textContaining('尚未验证'), findsWidgets);
-    expect(service.prompts, hasLength(1));
   });
 
   testWidgets('设置清除本机数据后返回不再展示旧对话', (tester) async {

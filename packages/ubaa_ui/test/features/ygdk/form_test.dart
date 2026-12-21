@@ -33,6 +33,12 @@ void _registerYgdkFormTests() {
       find.descendant(of: find.byType(Dialog), matching: find.text('填写阳光打卡信息')),
       findsOneWidget,
     );
+    final preview = tester.widget<Image>(
+      find.byKey(const ValueKey('ygdk-photo-preview')),
+    );
+    expect(preview.image, isA<ResizeImage>());
+    final resized = preview.image as ResizeImage;
+    expect((resized.width, resized.height), (720, 480));
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
@@ -113,39 +119,60 @@ void _registerYgdkFormTests() {
     expect(tester.widget<OutlinedButton>(camera).onPressed, isNotNull);
   });
 
-  testWidgets('阳光拍照成功替换预览且退出后迟到拍照不恢复', (tester) async {
-    final pending = Completer<YgdkPhotoInput?>();
-    var calls = 0;
-    await mount(
-      tester,
-      fixtureValidYgdkPhoto,
-      camera: () async {
-        if (++calls > 1) return pending.future;
-        final photo = await fixtureValidYgdkPhoto();
-        return YgdkPhotoInput(
-          bytes: photo.bytes,
-          fileName: 'camera.png',
-          mimeType: photo.mimeType,
+  for (final isCamera in [true, false]) {
+    testWidgets('阳光退出表单后迟到${isCamera ? '拍照' : '选图'}不能恢复到新表单', (tester) async {
+      final pending = Completer<YgdkPhotoInput?>();
+      var calls = 0;
+      await mount(
+        tester,
+        isCamera ? fixtureValidYgdkPhoto : () => pending.future,
+        camera: isCamera
+            ? () async {
+                if (++calls > 1) return pending.future;
+                final photo = await fixtureValidYgdkPhoto();
+                return YgdkPhotoInput(
+                  bytes: photo.bytes,
+                  fileName: 'camera.png',
+                  mimeType: photo.mimeType,
+                );
+              }
+            : null,
+      );
+      if (isCamera) {
+        await fixtureOpenAndFillYgdkForm(tester);
+        final camera = find.text('拍摄照片');
+        await tester.ensureVisible(camera);
+        await tester.tap(camera);
+        await tester.pumpAndSettle();
+        expect(find.text('已选择照片：camera.png'), findsOneWidget);
+        await tester.tap(camera);
+        await tester.pump();
+        await tester.tap(find.byTooltip('关闭'));
+      } else {
+        await fixtureOpenYgdkDetails(tester);
+        await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('选择照片'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('选择照片'));
+        await tester.pump();
+        expect(
+          tester
+              .widget<FilledButton>(find.widgetWithText(FilledButton, '提交打卡'))
+              .onPressed,
+          isNull,
         );
-      },
-    );
-    await fixtureOpenAndFillYgdkForm(tester);
-    final camera = find.text('拍摄照片');
-    await tester.ensureVisible(camera);
-    await tester.tap(camera);
-    await tester.pumpAndSettle();
-    expect(find.text('已选择照片：camera.png'), findsOneWidget);
-    await tester.tap(camera);
-    await tester.pump();
-    await tester.tap(find.byTooltip('关闭'));
-    await tester.pumpAndSettle();
-    pending.complete(await fixtureValidYgdkPhoto());
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('ygdk-photo-preview')), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+        await tester.tap(find.text('取消'));
+      }
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
+      await tester.pumpAndSettle();
+      pending.complete(await fixtureValidYgdkPhoto());
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ygdk-photo-preview')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('阳光时间选择双确认后回填且取消不覆盖草稿', (tester) async {
     await mount(tester, fixtureValidYgdkPhoto);
@@ -177,32 +204,6 @@ void _registerYgdkFormTests() {
       tester.widget<TextField>(field).controller!.text,
       '2026-09-02 08:00',
     );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('阳光退出表单后迟到照片不能恢复到新表单', (tester) async {
-    final pending = Completer<YgdkPhotoInput?>();
-    await mount(tester, () => pending.future);
-    await fixtureOpenYgdkDetails(tester);
-    await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('选择照片'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('选择照片'));
-    await tester.pump();
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '提交打卡'))
-          .onPressed,
-      isNull,
-    );
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
-    await tester.pumpAndSettle();
-    pending.complete(await fixtureValidYgdkPhoto());
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('ygdk-photo-preview')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

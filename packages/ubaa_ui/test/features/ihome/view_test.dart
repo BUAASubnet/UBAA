@@ -230,18 +230,8 @@ void main() {
         ),
         ConnectionMode.direct,
       );
-    String? copied;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-          if (call.method == 'Clipboard.setData')
-            copied = (call.arguments as Map)['text'] as String;
-          return null;
-        });
-    addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null),
-    );
     await mount(tester, service);
+    final copied = _mockClipboard();
     for (final value in [content, '服务中心：$reply', '另一部门：第二条完整回复']) {
       final text = find.text(value);
       await tester.ensureVisible(text);
@@ -260,11 +250,11 @@ void main() {
       state.selectAll(SelectionChangedCause.keyboard);
       state.copySelection(SelectionChangedCause.keyboard);
       await tester.pump();
-      expect(copied, value);
+      expect(copied(), value);
       expect(service.detailCalls, 0);
     }
   });
-  testWidgets('查看详情只追加进度且保持原回复的布局和内容', (tester) async {
+  testWidgets('查看详情只追加进度，保持原回复布局与搜索并支持刷新及原位收起', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1000, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = Service()
@@ -277,41 +267,27 @@ void main() {
         history: const [IhomeHistory(content: '已分办', createdAt: '2026-10-25')],
       );
     await mount(tester, service);
+    await tester.enterText(find.byType(TextField), '校园');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    final reads = service.queries.length;
     final reply = find.text('服务中心：官方回复内容');
     final position = tester.getTopLeft(reply);
     final size = tester.getSize(reply);
     await tester.tap(find.text('查看详情'));
     await tester.pumpAndSettle();
     expect(service.detailCalls, 1);
+    expect(find.text('校园'), findsOneWidget);
     expect(find.text('已分办'), findsOneWidget);
     expect(tester.getTopLeft(reply), position);
     expect(tester.getSize(reply), size);
-    await tester.tap(find.text('收起详情'));
-    await tester.pumpAndSettle();
-    expect(tester.getTopLeft(reply), position);
-    expect(service.detailCalls, 1);
-  });
-  testWidgets('展开详情保留搜索与列表位置并可原位收起', (tester) async {
-    final service = Service();
-    await mount(tester, service);
-    await tester.enterText(find.byType(TextField), '校园');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-    final reads = service.queries.length;
-    await tester.tap(find.text('查看详情'));
-    await tester.pumpAndSettle();
-    expect(find.text('校园'), findsOneWidget);
-    expect(find.text('服务中心：官方回复内容'), findsOneWidget);
-    expect(service.detailCalls, 1);
     await tester.tap(find.byTooltip('刷新'));
     await tester.pumpAndSettle();
     expect(service.detailCalls, 2);
-    expect(find.text('服务中心：官方回复内容'), findsOneWidget);
-    await tester.ensureVisible(find.text('收起详情'));
+    expect(service.queries.length, reads + 1);
     await tester.tap(find.text('收起详情'));
     await tester.pumpAndSettle();
-    expect(find.text('测试诉求'), findsOneWidget);
-    expect(service.queries.length, reads + 1);
+    expect(tester.getTopLeft(reply), position);
     await tester.tap(find.text('查看详情'));
     await tester.pumpAndSettle();
     expect(service.detailCalls, 2);
@@ -319,11 +295,13 @@ void main() {
   testWidgets('列表支持无需打开详情并更新按钮状态', (tester) async {
     final service = Service();
     await mount(tester, service);
-    await tester.tap(find.byTooltip('支持'));
-    await tester.pumpAndSettle();
-    expect(service.detailCalls, 0);
-    await tester.tap(find.text('确认'));
-    await tester.pumpAndSettle();
+    await _confirmReaction(
+      tester,
+      '支持',
+      expectNoDetail: () {
+        expect(service.detailCalls, 0);
+      },
+    );
     expect(service.writes, [
       (42, IhomeReaction.support, true, ConnectionMode.webvpn),
     ]);
@@ -416,7 +394,6 @@ void main() {
         return page(display, current: display, content: '诉求样本 $display');
       };
     await mount(tester, service);
-    await tester.pumpAndSettle();
     expect(find.text('诉求样本 1'), findsOneWidget);
     await tester.ensureVisible(find.text('加载更多'));
     await tester.tap(find.text('加载更多'));
@@ -442,72 +419,45 @@ void main() {
   testWidgets('跨路线回执不能改变关注状态，只读核对一次且不重发', (tester) async {
     final service = Service()..responseRoute = ConnectionMode.direct;
     await mount(tester, service);
-    await tester.tap(find.byTooltip('关注'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('确认'));
-    await tester.pumpAndSettle();
+    await _confirmReaction(tester, '关注');
     expect(service.writes, [
       (42, IhomeReaction.follow, true, ConnectionMode.webvpn),
     ]);
     expect(service.detailCalls, 1);
     expect(find.byTooltip('取消关注'), findsNothing);
-    expect(
-      tester
-          .widget<IconButton>(
-            find.byWidgetPredicate((w) => w is IconButton && w.tooltip == '关注'),
-          )
-          .onPressed,
-      isNull,
-    );
+    expect(_reactionButton(tester, '关注').onPressed, isNull);
   });
-  testWidgets('关注结果未知只读核对一次，确认目标状态后显示取消关注', (tester) async {
-    final service = Service()
-      ..failWrite = true
-      ..detailValue = appeal(42, followed: true);
-    await mount(tester, service);
-    await tester.tap(find.byTooltip('关注'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('确认'));
-    await tester.pumpAndSettle();
-    expect(service.detailCalls, 1);
-    expect(service.writes, hasLength(1));
-    expect(find.byTooltip('取消关注'), findsOneWidget);
-  });
-  testWidgets('列表关注确认固定读取路线且未知结果禁止重复提交', (tester) async {
-    final service = Service()..failWrite = true;
-    await mount(tester, service);
-    expect(service.detailCalls, 0);
-    await tester.tap(find.byTooltip('关注'));
-    await tester.pumpAndSettle();
-    expect(service.writes, isEmpty);
-    await tester.tap(find.text('确认'));
-    await tester.pumpAndSettle();
-    expect(service.writes, [
-      (42, IhomeReaction.follow, true, ConnectionMode.webvpn),
-    ]);
-    expect(
-      tester
-          .widget<IconButton>(
-            find.byWidgetPredicate(
-              (widget) => widget is IconButton && widget.tooltip == '关注',
-            ),
-          )
-          .onPressed,
-      isNull,
+  for (final confirmedFollowed in [true, false]) {
+    testWidgets(
+      '关注结果未知只读核对一次，${confirmedFollowed ? '确认后显示取消关注' : '未确认时锁定直到刷新'}',
+      (tester) async {
+        final service = Service()
+          ..failWrite = true
+          ..detailValue = confirmedFollowed ? appeal(42, followed: true) : null;
+        await mount(tester, service);
+        await _confirmReaction(
+          tester,
+          '关注',
+          expectNoDetail: () {
+            expect(service.detailCalls, 0);
+            expect(service.writes, isEmpty);
+          },
+        );
+        expect(service.writes, [
+          (42, IhomeReaction.follow, true, ConnectionMode.webvpn),
+        ]);
+        expect(service.detailCalls, 1);
+        if (confirmedFollowed) {
+          expect(find.byTooltip('取消关注'), findsOneWidget);
+        } else {
+          expect(_reactionButton(tester, '关注').onPressed, isNull);
+          await tester.tap(find.text('刷新'));
+          await tester.pumpAndSettle();
+          expect(_reactionButton(tester, '关注').onPressed, isNotNull);
+        }
+      },
     );
-    await tester.tap(find.text('刷新'));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<IconButton>(
-            find.byWidgetPredicate(
-              (widget) => widget is IconButton && widget.tooltip == '关注',
-            ),
-          )
-          .onPressed,
-      isNotNull,
-    );
-  });
+  }
   testWidgets('公告在窄屏列表内展开收起并保留页签', (tester) async {
     final service = Service();
     tester.view.physicalSize = const Size(390, 844);
@@ -533,3 +483,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+String? Function() _mockClipboard() {
+  String? copied;
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    if (call.method == 'Clipboard.setData') {
+      copied = (call.arguments as Map)['text'] as String;
+    }
+    return null;
+  });
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+  );
+  return () => copied;
+}
+
+Future<void> _confirmReaction(
+  WidgetTester tester,
+  String tooltip, {
+  VoidCallback? expectNoDetail,
+}) async {
+  await tester.tap(find.byTooltip(tooltip));
+  await tester.pumpAndSettle();
+  expectNoDetail?.call();
+  await tester.tap(find.text('确认'));
+  await tester.pumpAndSettle();
+}
+
+IconButton _reactionButton(WidgetTester tester, String tooltip) =>
+    tester.widget<IconButton>(
+      find.byWidgetPredicate((w) => w is IconButton && w.tooltip == tooltip),
+    );

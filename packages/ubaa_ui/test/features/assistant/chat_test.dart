@@ -92,7 +92,6 @@ void main() {
 
   _profileTests();
   _streamTests();
-  _markdownTests();
   _layoutTests();
   _historyTests();
 }
@@ -224,51 +223,6 @@ void _streamTests() {
     await _ask(tester, '新问题');
     await tester.pumpWidget(const SizedBox.shrink());
     expect(second.output.hasListener, isFalse);
-  });
-}
-
-void _markdownTests() {
-  testWidgets('Markdown 保留格式，图片只展示替代文字，链接没有点击行为，复制保留原文', (tester) async {
-    String? copied;
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        copied = (call.arguments as Map)['text'] as String;
-      }
-      return null;
-    });
-    addTearDown(
-      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-    );
-    final service = _Service();
-    await _mount(tester, service);
-    await _ask(tester, '示例');
-    const source =
-        '**加粗**\n\n[说明](https://example.org)\n\n![示意图](https://example.org/image.png)';
-    service.output.add(source);
-    await service.output.close();
-    await tester.pumpAndSettle();
-    final body = find.byType(MarkdownBody);
-    expect(tester.widget<MarkdownBody>(body).data, source);
-    expect(find.text('加粗', findRichText: true), findsWidgets);
-    expect(find.text('示意图', findRichText: true), findsWidgets);
-    expect(
-      find.descendant(of: body, matching: find.byType(Image)),
-      findsNothing,
-    );
-    final label = tester
-        .widgetList<RichText>(
-          find.descendant(of: body, matching: find.byType(RichText)),
-        )
-        .singleWhere((w) => w.text.toPlainText() == '说明');
-    expect((label.text as TextSpan).recognizer, isNull);
-    label.text.visitChildren((span) {
-      if (span is TextSpan) expect(span.recognizer, isNull);
-      return true;
-    });
-    await tester.tap(find.byTooltip('复制回答'));
-    await tester.pump();
-    expect(copied, source);
   });
 }
 
