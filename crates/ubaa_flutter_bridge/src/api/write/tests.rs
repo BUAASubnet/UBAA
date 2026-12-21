@@ -2,12 +2,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use ubaa_core::facade::testing::TestProbe;
 
-use super::{
-    BridgeBykcCourseRequest, BridgeBykcSignCourseRequest, BridgeCgyyCancelOrderRequest,
-    BridgeCgyyReservationSelection, BridgeCgyySubmitReservationRequest, BridgePhotoUpload,
-    BridgeYgdkSubmitRequest, BridgeYgdkSubmitTarget,
+use super::{BridgeBykcCourseRequest, BridgeCgyySubmitReservationRequest};
+use crate::api::client::{BridgeClient, BridgeErrorCode};
+use crate::api::mirrors::{
+    BykcSignRequest, CgyyCancelOrderRequest, YgdkClockinSubmitRequest, YgdkPhotoUpload,
 };
-use crate::api::client::{BridgeClient, BridgeConnectionMode, BridgeErrorCode};
 use ubaa_core::facade::testing::{
     DualSessionSnapshot, ExpectedRequest, FileSessionStore, HttpMethod, HttpResponse,
     HttpTransport, MockTransport, RouteSessionSnapshot,

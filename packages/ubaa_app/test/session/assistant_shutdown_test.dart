@@ -4,8 +4,8 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../services/assistant_agenda_fakes.dart';

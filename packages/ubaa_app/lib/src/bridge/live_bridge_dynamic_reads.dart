@@ -1,17 +1,17 @@
 import 'dart:collection';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
 import 'assignments/projection.dart';
-import 'features/academic/projection.dart';
 import 'features/academic/graduate_projection.dart';
+import 'features/academic/projection.dart';
 import 'features/bykc/projection.dart';
 import 'features/cgyy/projection.dart';
 import 'features/libbook/projection.dart';
-import 'features/spoc/projection.dart';
 import 'features/spoc/judge_scan_projection.dart';
+import 'features/spoc/projection.dart';
 import 'features/ygdk/projection.dart';
 import 'support/mapping.dart';
 
@@ -29,84 +29,91 @@ Future<Object?> fetchLiveDynamicSlot(
     case BykcKey():
       return _fetchBykc(client, key, accountId);
     case LibraryLoansKey():
-      return OnlineLibraryLoans(await client.currentLibraryLoans(), accountId);
+      final read = bridgeRequireOnlineRead(
+        await client.libraryLoans(mode: BridgeReadMode.auto),
+      );
+      return OnlineLibraryLoans(read, accountId);
     case ClassroomsKey():
       return _fetchDynamicClassrooms(client, key);
     case ScheduleWeekKey():
-      final r = await client.scheduleWeek(term: key.term, week: key.week);
+      final (data, meta) = bridgeRequireOnlineRead(
+        await client.scheduleWeek(
+          term: key.term,
+          week: key.week,
+          mode: BridgeReadMode.auto,
+        ),
+      );
       return bridgeWeekResult(
-        r.data,
+        data,
         DataEvidence(
           origin: DataOrigin.online,
           fetchedAt: DateTime.now(),
-          complete: true,
+          complete: meta.complete,
           savedForOffline: true,
           accountId: accountId,
         ),
-        route: bridgeToConnectionMode(r.route.resolvedRoute),
+        route: meta.route,
       );
     case ScheduleWeeksKey():
-      final r = await client.scheduleWeeks(term: key.term);
-      return bridgeWeeksResult(
-        r.data,
-        route: bridgeToConnectionMode(r.route.resolvedRoute),
+      final (data, meta) = bridgeRequireOnlineRead(
+        await client.scheduleWeeks(term: key.term, mode: BridgeReadMode.auto),
       );
+      return bridgeWeeksResult(data, route: meta.route);
     case ExamArrangementKey():
-      final r = await client.examArrangement(term: key.term);
-      return bridgeExamsResult(
-        r.data,
-        key.term,
-        bridgeToConnectionMode(r.route.resolvedRoute),
+      final (data, meta) = bridgeRequireOnlineRead(
+        await client.examArrangement(term: key.term, mode: BridgeReadMode.auto),
       );
+      return bridgeExamsResult(data, key.term, meta.route);
     case GradesTermKey():
-      final r = await client.grades(term: key.term);
+      final (data, meta) = bridgeRequireOnlineRead(
+        await client.grades(term: key.term, mode: BridgeReadMode.auto),
+      );
       return bridgeOnlineRead(
-        bridgeGradesResult(
-          r.data,
-          key.term,
-          bridgeToConnectionMode(r.route.resolvedRoute),
-        ),
-        complete: r.data.complete,
+        bridgeGradesResult(data, key.term, meta.route),
+        complete: meta.complete,
         accountId: accountId,
       );
     case GradesOverviewKey():
       return bridgeReadGraduateGrades(client, accountId);
     case SpocDetailKey():
-      final r = await client.spocAssignment(assignmentId: key.assignmentId);
-      return bridgeOnlineRead(
-        bridgeMapSpocHomeDetail(
-          r.data,
-          bridgeToConnectionMode(r.route.resolvedRoute),
+      final (data, meta) = bridgeRequireOnlineRead(
+        await client.spocAssignment(
+          assignmentId: key.assignmentId,
+          mode: BridgeReadMode.auto,
         ),
-        complete: r.complete,
+      );
+      return bridgeOnlineRead(
+        bridgeMapSpocHomeDetail(data, meta.route),
+        complete: meta.complete,
         accountId: accountId,
       );
-
     case JudgeSummariesKey():
-      final r = await client.scanJudge(
-        includeExpired: key.includeExpired,
-        forceRefresh: forceRefresh,
+      final (data, meta) = bridgeRequireOnlineRead(
+        await client.judgeAssignments(
+          includeExpired: key.includeExpired,
+          forceRefresh: forceRefresh,
+          mode: BridgeReadMode.auto,
+        ),
       );
-      return projectJudgeScan(r, includeExpired: key.includeExpired);
+      return projectJudgeScan(data, meta, includeExpired: key.includeExpired);
     case JudgeDetailKey():
-      final r = await client.judgeAssignment(
-        courseId: key.courseId,
-        assignmentId: key.assignmentId,
+      final (data, meta) = bridgeRequireOnlineRead(
+        await client.judgeAssignment(
+          key: JudgeAssignmentKey(
+            courseId: key.courseId,
+            assignmentId: key.assignmentId,
+          ),
+          mode: BridgeReadMode.auto,
+        ),
       );
-      return bridgeJudgeDetailResult(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-      );
+      return bridgeJudgeDetailResult(data, meta.route);
     case YgdkRecordsKey():
-      final r = await client.ygdkRecords(
+      final (data, meta) = await client.ygdkRecords(
         page: key.page,
         size: key.size,
         classifyId: key.classifyId,
       );
-      return bridgeMapYgdkRecordsResult(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-      );
+      return bridgeMapYgdkRecordsResult(data, meta.route);
   }
 }
 
@@ -117,49 +124,34 @@ Future<FeatureResult> _fetchLibbook(
 ) async {
   switch (key) {
     case LibbookLibrariesKey():
-      final r = await client.libbookLibraries(day: key.day);
-      return bridgeProjectLibbookLibraries(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-        key,
-      );
+      final (data, meta) = await client.libbookLibraries(day: key.day);
+      return bridgeProjectLibbookLibraries(data, meta.route, key);
     case LibbookAreasKey():
-      final r = await client.libbookAreas(
+      final (data, meta) = await client.libbookAreas(
         premisesId: key.premisesId,
         storeyId: key.storeyId,
         day: key.day,
       );
-      return bridgeProjectLibbookAreas(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-        key,
-      );
+      return bridgeProjectLibbookAreas(data, meta.route, key);
     case LibbookAreaDetailKey():
-      final r = await client.libbookAreaSchedule(areaId: key.areaId);
-      return bridgeProjectLibbookSchedule(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-      );
+      final (data, meta) = await client.libbookAreaSchedule(areaId: key.areaId);
+      return bridgeProjectLibbookSchedule(data, meta.route);
     case LibbookSeatsKey():
-      final r = await client.libbookSeats(
+      final (data, meta) = await client.libbookSeats(
         areaId: key.areaId,
         day: key.day,
         startTime: key.startTime,
         endTime: key.endTime,
       );
-      return bridgeProjectLibbookSeats(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-        key,
-      );
+      return bridgeProjectLibbookSeats(data, meta.route, key);
     case LibbookBookingsKey():
-      final r = await client.libbookBookings(page: key.page, limit: key.limit);
+      final (data, meta) = await client.libbookBookings(
+        page: key.page,
+        limit: key.limit,
+      );
       return bridgeOnlineRead(
-        bridgeProjectLibbookBookings(
-          r.data,
-          bridgeToConnectionMode(r.route.resolvedRoute),
-        ),
-        complete: r.data.complete,
+        bridgeProjectLibbookBookings(data, meta.route),
+        complete: meta.complete,
         accountId: accountId,
       );
   }
@@ -170,57 +162,49 @@ Future<FeatureResult> _fetchCgyy(
   CgyyKey key,
   String accountId,
 ) async {
+  final campus = key.hangzhou ? CampusArea.hangzhou : CampusArea.beijing;
   switch (key) {
     case CgyySitesKey():
       final today = homeDateKey(homeCampusTime(DateTime.now()));
-      final result = key.hangzhou
-          ? await client.hangzhouCgyySites()
-          : await client.cgyySites();
-      final sites = bridgeProjectCgyySites(
-        result.data,
-        bridgeToConnectionMode(result.route.resolvedRoute),
-        today,
-        key,
-      );
+      final (data, meta) = await client.cgyySites(campus: campus);
+      final sites = bridgeProjectCgyySites(data, meta.route, today, key);
       return key.hangzhou
           ? sites
           : bridgeOnlineRead(
               sites,
-              complete: result.complete,
+              complete: meta.complete,
               accountId: accountId,
             );
     case CgyyDayKey():
-      final r = key.hangzhou
-          ? await client.hangzhouCgyyDayInfo(siteId: key.siteId, date: key.date)
-          : await client.cgyyDayInfo(siteId: key.siteId, date: key.date);
-      return bridgeMapCgyyDayInfo(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
+      final (data, meta) = await client.cgyyDayInfo(
+        campus: campus,
+        siteId: key.siteId,
+        date: key.date,
       );
+      return bridgeMapCgyyDayInfo(data, meta.route);
     case CgyyOrderDetailKey():
-      final r = await client.cgyyOrderDetail(id: key.orderId);
-      return bridgeMapCgyyOrderDetailResult(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
+      final (data, meta) = bridgeRequireOnlineRead(
+        await client.cgyyOrderDetail(
+          orderId: key.orderId,
+          mode: BridgeReadMode.auto,
+        ),
       );
+      return bridgeMapCgyyOrderDetailResult(data, meta.route);
     case CgyyOrdersKey():
-      if (key.hangzhou) {
-        final r = await client.hangzhouCgyyOrders(
+      final (data, meta) = bridgeRequireOnlineRead(
+        await client.cgyyOrders(
+          campus: campus,
           page: key.page,
           size: key.size,
-        );
-        return bridgeMapHangzhouCgyyOrdersResult(
-          r.data,
-          bridgeToConnectionMode(r.route.resolvedRoute),
-        );
-      }
-      final r = await client.cgyyOrders(page: key.page, size: key.size);
-      return bridgeOnlineRead(
-        bridgeMapCgyyOrdersResult(
-          r.data,
-          bridgeToConnectionMode(r.route.resolvedRoute),
+          mode: BridgeReadMode.auto,
         ),
-        complete: r.data.complete,
+      );
+      if (key.hangzhou) {
+        return bridgeMapHangzhouCgyyOrdersResult(data, meta.route);
+      }
+      return bridgeOnlineRead(
+        bridgeMapCgyyOrdersResult(data, meta.route),
+        complete: meta.complete,
         accountId: accountId,
       );
   }
@@ -233,45 +217,31 @@ Future<FeatureResult> _fetchBykc(
 ) async {
   switch (key) {
     case BykcCoursesKey():
-      final r = await client.bykcCourseCatalog(
+      final (data, meta) = await client.bykcCourseCatalog(
         page: key.page,
         size: key.size,
         all: key.all,
       );
       return bridgeOnlineRead(
-        bridgeProjectBykcCatalog(
-          r.data,
-          bridgeToConnectionMode(r.route.resolvedRoute),
-          key,
-        ),
-        complete: r.data.complete,
+        bridgeProjectBykcCatalog(data, meta.route, key),
+        complete: meta.complete && data.complete,
         accountId: accountId,
       );
     case BykcCourseDetailKey():
       if (key.full) {
-        final r = await client.bykcCourseFullDetail(id: key.courseId);
-        return bridgeProjectBykcFullDetail(
-          r.data,
-          bridgeToConnectionMode(r.route.resolvedRoute),
+        final (data, meta) = await client.bykcCourseFullDetail(
+          id: key.courseId,
         );
+        return bridgeProjectBykcFullDetail(data, meta.route);
       }
-      final r = await client.bykcCourseDetail(id: key.courseId);
-      return bridgeProjectBykcDetail(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-      );
+      final (data, meta) = await client.bykcCourseDetail(id: key.courseId);
+      return bridgeProjectBykcDetail(data, meta.route);
     case BykcStatisticsKey():
-      final r = await client.bykcStatistics();
-      return bridgeProjectBykcStatistics(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-      );
+      final (data, meta) = await client.bykcStatistics();
+      return bridgeProjectBykcStatistics(data, meta.route);
     case BykcProfileKey():
-      final r = await client.bykcProfile();
-      return bridgeProjectBykcProfile(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-      );
+      final (data, meta) = await client.bykcProfile();
+      return bridgeProjectBykcProfile(data, meta.route);
     case BykcChosenDetailKey():
       return _fetchDynamicBykcChosenDetail(client, key);
   }
@@ -281,70 +251,66 @@ Future<FeatureResult> _fetchDynamicBykcChosenDetail(
   BridgeClient client,
   BykcChosenDetailKey key,
 ) async {
-  final chosen = await client.bykcChosenCourses();
-  final route = bridgeToConnectionMode(chosen.route.resolvedRoute);
-  final full = await client.bykcCourseFullDetail(id: key.courseId);
+  final (chosenData, chosenMeta) = bridgeRequireOnlineRead(
+    await client.bykcChosenCourses(mode: BridgeReadMode.auto),
+  );
+  final (fullData, _) = await client.bykcCourseFullDetail(id: key.courseId);
   final fullPresentation = bridgeBykcCoursePresentation(
-    full.data.course.course,
+    fullData.course.course,
     isDetail: true,
-    catalog: full.data.course,
-    supplement: bridgeBykcSupplement(full.data),
+    catalog: fullData.course,
+    supplement: bridgeBykcSupplement(fullData),
   );
   return bridgeProjectBykcChosen(
-    chosen.data,
-    route,
+    chosenData,
+    chosenMeta.route,
     fullDetail: fullPresentation,
   );
 }
 
 /// 空列表也保留本次读取的总数、原路线和证据；现有页面继续按列表展示。
 final class OnlineLibraryLoans extends UnmodifiableListView<LibraryLoan> {
-  OnlineLibraryLoans(BridgeLibraryLoansResult source, String accountId)
-    : route = bridgeToConnectionMode(source.route.resolvedRoute),
+  OnlineLibraryLoans((LibraryLoans, BridgeReadMeta) source, String accountId)
+    : route = source.$2.route,
       evidence = DataEvidence(
         accountId: accountId,
         origin: DataOrigin.online,
         fetchedAt: DateTime.now(),
-        complete: source.data.total == source.data.entries.length,
+        complete:
+            source.$2.complete && source.$1.total == source.$1.entries.length,
         savedForOffline: false,
       ),
-      super(source.data.entries.map(bridgeLibraryLoan).toList(growable: false));
+      super(source.$1.entries);
   final ConnectionMode route;
   final DataEvidence evidence;
 }
 
-LibraryLoan bridgeLibraryLoan(BridgeLibraryLoan loan) => LibraryLoan(
-  id: loan.id,
-  title: loan.title,
-  author: loan.author,
-  loanDate: loan.loanDate,
-  dueDate: loan.dueDate,
-  renewTimes: loan.renewTimes,
-  canRenewTimes: loan.canRenewTimes,
-  status: LibraryLoanStatus.values[loan.status.index],
-  location: loan.location,
-);
-
 /// 固定路线列表只用于查看，不能用来确认本次订单或证明无冲突。
-Future<BridgeCallerPinnedCgyyOrders> readPinnedOrders(
+Future<(CgyyOrdersPage, BridgeReadMeta)> readPinnedOrders(
   BridgeClient client,
   CgyyOrdersKey key,
-  BridgeConnectionMode route,
-) => key.hangzhou
-    ? client.hangzhouCgyyOrdersOnRoute(
-        route: route,
-        page: key.page,
-        size: key.size,
-      )
-    : client.cgyyOrdersOnRoute(route: route, page: key.page, size: key.size);
+  ConnectionMode route,
+) async => bridgeRequireOnlineRead(
+  await client.cgyyOrders(
+    campus: key.hangzhou ? CampusArea.hangzhou : CampusArea.beijing,
+    page: key.page,
+    size: key.size,
+    mode: route == ConnectionMode.direct
+        ? BridgeReadMode.direct
+        : BridgeReadMode.webVpn,
+  ),
+);
 
 Future<FeatureResult> _fetchDynamicClassrooms(
   BridgeClient client,
   ClassroomsKey key,
 ) async {
-  final r = await client.classroomSearch(campus: key.campus, date: key.date);
+  final (data, meta) = await client.classroomSearch(
+    campus: key.campus,
+    date: key.date,
+  );
   final details = <FeatureDetail>[
-    for (final floor in r.data.floors)
+    for (final floor in data.floors)
       for (final room in floor.rooms)
         FeatureDetail(
           title: room.name,
@@ -368,6 +334,6 @@ Future<FeatureResult> _fetchDynamicClassrooms(
     details.length,
     '间空教室',
     details: details,
-    resolvedRoute: bridgeToConnectionMode(r.route.resolvedRoute),
+    resolvedRoute: meta.route,
   );
 }

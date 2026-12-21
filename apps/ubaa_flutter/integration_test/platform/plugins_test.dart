@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/domain.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();

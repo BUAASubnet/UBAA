@@ -1,23 +1,14 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BridgeClient, BridgeReadMode, GradeData, GradeOverview;
+import 'package:ubaa_app/domain.dart';
 
 import '../../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../../../presentation/grades.dart';
-import '../../support/mapping.dart' show bridgeToConnectionMode;
+import '../../support/mapping.dart' show bridgeRequireOnlineRead;
 import 'projection.dart';
 
-GraduateGradeStatistics? bridgeGradeStatistics(BridgeGradeStatistics? s) =>
-    s == null
-    ? null
-    : GraduateGradeStatistics(
-        gpa: s.gpa,
-        averageScore: s.averageScore,
-        gpaCredits: s.gpaCredits,
-        averageCredits: s.averageCredits,
-      );
-
 FeatureResult bridgeProjectGradeOverview(
-  BridgeGradeOverview value,
+  GradeOverview value,
   ConnectionMode route, {
   DataEvidence? evidence,
 }) {
@@ -27,11 +18,11 @@ FeatureResult bridgeProjectGradeOverview(
         (t) => GraduateGradeTerm(
           code: t.termCode,
           name: t.termName,
-          statistics: bridgeGradeStatistics(t.statistics)!,
+          statistics: t.statistics,
         ),
       )
       .toList(growable: false);
-  final statistics = bridgeGradeStatistics(value.statistics);
+  final statistics = value.statistics;
   if (!value.graduate) {
     return FeatureResult.empty(resolvedRoute: route, evidence: evidence);
   }
@@ -52,26 +43,8 @@ FeatureResult bridgeProjectGradeOverview(
   );
 }
 
-GradeStatistics undergraduateStatistics(Iterable<GradeRecord> courses) {
-  if (courses.isEmpty)
-    return const GradeStatistics(courseCount: 0, totalCredits: 0);
-  final result = summarizeGrades(
-    rows: [
-      for (final row in courses)
-        BridgeGradeFact(credit: row.credit, score: row.score),
-    ],
-  );
-  return GradeStatistics(
-    courseCount: result.courseCount,
-    totalCredits: result.totalCredits,
-    gpa: result.gpa,
-    weightedAverage: result.weightedAverage,
-    arithmeticAverage: result.arithmeticAverage,
-  );
-}
-
 FeatureResult bridgeGradesResult(
-  BridgeGradeData data,
+  GradeData data,
   String term,
   ConnectionMode route,
 ) {
@@ -83,10 +56,11 @@ FeatureResult bridgeGradesResult(
     requestTerm: term,
     termCode: resolvedTerm,
     grades: grades,
-    statistics: bridgeGradeStatistics(data.statistics),
-    calculated: data.statistics == null
-        ? undergraduateStatistics(grades)
-        : null,
+    statistics: data.statistics,
+    calculated: switch (data.undergraduateStatistics) {
+      final stats? => GradeStatistics.fromUndergraduate(stats),
+      null => null,
+    },
   );
   return projectGrades(overview, FeatureQueryView.summary, route);
 }
@@ -95,16 +69,18 @@ Future<FeatureResult> bridgeReadGraduateGrades(
   BridgeClient client,
   String accountId,
 ) async {
-  final read = await client.gradesOverview();
+  final (data, meta) = bridgeRequireOnlineRead(
+    await client.gradesOverview(mode: BridgeReadMode.auto),
+  );
   return bridgeProjectGradeOverview(
-    read.data,
-    bridgeToConnectionMode(read.route.resolvedRoute),
+    data,
+    meta.route,
     // Core 成功返回前核实全部成绩页，分页不完整会返回错误。
     evidence: DataEvidence(
       accountId: accountId,
       origin: DataOrigin.online,
       fetchedAt: DateTime.now(),
-      complete: read.data.graduate,
+      complete: data.graduate && meta.complete,
       savedForOffline: false,
     ),
   );

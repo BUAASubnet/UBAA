@@ -1,628 +1,46 @@
-//! `BridgeClient` 读取 API 的路线执行与公开方法。
-
-use std::future::Future;
-use std::pin::Pin;
-
-use domain::RecoveryTarget;
-use ubaa_core::facade as domain;
-use ubaa_core::facade::{RoutedResult, UbaaClient};
-
-use super::mappers::{
-    map_bykc_catalog, map_bykc_chosen_courses, map_bykc_course, map_bykc_full_detail,
-    map_bykc_profile, map_bykc_statistics, map_cgyy_day_info, map_cgyy_order, map_cgyy_orders,
-    map_cgyy_purpose_types, map_cgyy_sites, map_classroom_query, map_exam_arrangement,
-    map_grade_data, map_hangzhou_orders, map_judge_detail, map_libbook_area_schedule,
-    map_libbook_areas, map_libbook_bookings, map_libbook_libraries, map_libbook_seats,
-    map_signin_classes, map_spoc_detail, map_terms, map_today_classes, map_weekly_schedule,
-    map_weeks, map_ygdk_overview, map_ygdk_records,
+use super::{BridgeReadMeta, BridgeReadMode};
+use crate::api::client::{BridgeClient, BridgeError};
+use crate::api::mirrors::{
+    BykcChosenCourse, BykcCourse, BykcCourseCatalogPage, BykcCourseFullDetail, BykcStatistics,
+    BykcUserProfile, CampusArea, CgyyDayInfo, CgyyOrder, CgyyOrdersPage, CgyyPurposeTypes,
+    CgyyVenueSite, ConnectionMode, ExamArrangement, GradeData, GradeOverview,
+    JudgeAssignmentDetail, JudgeAssignmentKey, LibBookArea, LibBookAreaSchedule,
+    LibBookBookingsPage, LibBookLibrary, LibBookSeat, LibraryLoans, SigninClass, SigninQr,
+    SpocAssignmentDetail, Term, UserProfile, Week, WeeklySchedule, YgdkOverview, YgdkRecordsPage,
 };
+use ubaa_core::facade::{self as core, CachePayload, CacheQuery, RecoveryTarget};
+
+use super::mappers::{sanitize_cgyy_order, sanitize_ygdk_overview};
 use super::{
-    BridgeCallerPinnedCgyyOrder, BridgeCallerPinnedCgyyOrders, BridgeRoutedBykcChosenCourses,
-    BridgeRoutedBykcCourse, BridgeRoutedBykcCourseCatalog, BridgeRoutedBykcCourseFullDetail,
-    BridgeRoutedBykcProfile, BridgeRoutedBykcStatistics, BridgeRoutedCgyyDayInfo,
-    BridgeRoutedCgyyOrder, BridgeRoutedCgyyOrders, BridgeRoutedCgyyPurposeTypes,
-    BridgeRoutedCgyySites, BridgeRoutedClassroomQuery, BridgeRoutedExamArrangement,
-    BridgeRoutedGrades, BridgeRoutedHangzhouCgyyCaptcha, BridgeRoutedJudgeAssignmentDetail,
-    BridgeRoutedLibBookAreaSchedule, BridgeRoutedLibBookAreas, BridgeRoutedLibBookBookings,
-    BridgeRoutedLibBookLibraries, BridgeRoutedLibBookSeats, BridgeRoutedSigninClasses,
-    BridgeRoutedSigninQr, BridgeRoutedSpocAssignmentDetail, BridgeRoutedTerms,
-    BridgeRoutedTodayClasses, BridgeRoutedWeeklySchedule, BridgeRoutedWeeks,
-    BridgeRoutedYgdkOverview, BridgeRoutedYgdkRecords, BridgeSigninQr,
-};
-use crate::api::client::{
-    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic, map_route,
+    BridgeClassroomFloor, BridgeClassroomQuery, BridgeHangzhouCgyyCaptcha, BridgeTermDomain,
+    BridgeTodaySchedule,
 };
 
-pub(super) fn map_signin_qr(value: domain::SigninQr) -> BridgeSigninQr {
-    BridgeSigninQr {
-        content: value.content,
-        timestamp: value.timestamp,
-    }
+pub(super) fn shanghai_date(format: &str) -> String {
+    chrono::Utc::now()
+        .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).expect("UTC+8"))
+        .format(format)
+        .to_string()
 }
 
-impl BridgeClient {
-    pub(super) async fn execute_read<T, O, F>(
-        &self,
-        target: Option<RecoveryTarget>,
-        call: F,
-        mapper: fn(T) -> O,
-    ) -> Result<(O, BridgeRouteDecision), BridgeError>
-    where
-        F: Clone
-            + Sync
-            + Send
-            + for<'a> FnOnce(
-                &'a UbaaClient,
-            )
-                -> Pin<Box<dyn Future<Output = RoutedResult<T>> + Send + 'a>>,
-    {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let routed = domain::read_with_recovery(&client, target, || call.clone()(&client))
-                .await
-                .map_err(BridgeError::from_routed)?;
-            Ok((mapper(routed.data), map_route(routed.resolution)))
-        })
+async fn pinned<T>(
+    client: &core::UbaaClient,
+    route: ConnectionMode,
+    read: impl Future<Output = core::Result<core::CallerPinned<T>>>,
+) -> Result<(T, BridgeReadMeta), BridgeError> {
+    let scope = client.account_fence();
+    let result = read
         .await
-    }
-
-    pub(super) async fn execute_caller_pinned_read<T, O, F>(
-        &self,
-        call: F,
-        mapper: fn(T) -> O,
-    ) -> Result<(O, BridgeConnectionMode), BridgeError>
-    where
-        F: for<'a> FnOnce(
-            &'a UbaaClient,
-        ) -> Pin<
-            Box<dyn Future<Output = domain::Result<domain::CallerPinned<T>>> + Send + 'a>,
-        >,
-    {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let scope = client.account_fence();
-            let pinned = call(&client)
-                .await
-                .map_err(|error| BridgeError::from_core(error, None))?;
-            domain::AccountFence::check_delivery(scope.as_ref())
-                .map_err(|error| BridgeError::from_core(error, Some(pinned.pinned_route.into())))?;
-            Ok((mapper(pinned.data), pinned.pinned_route.into()))
-        })
-        .await
-    }
-
-    pub async fn exam_terms(&self) -> Result<BridgeRoutedTerms, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Exam),
-                |client| Box::pin(async move { client.exam_terms().await }),
-                map_terms,
-            )
-            .await?;
-        Ok(BridgeRoutedTerms { data, route })
-    }
-    pub async fn grades_overview(&self) -> Result<super::BridgeRoutedGradeOverview, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Grades),
-                |client| Box::pin(async move { client.grades_overview().await }),
-                super::graduate::map_overview,
-            )
-            .await?;
-        Ok(super::BridgeRoutedGradeOverview { data, route })
-    }
-    pub async fn schedule_terms(&self) -> Result<BridgeRoutedTerms, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Schedule),
-                |client| Box::pin(async move { client.schedule_terms().await }),
-                map_terms,
-            )
-            .await?;
-        Ok(BridgeRoutedTerms { data, route })
-    }
-    pub async fn schedule_weeks(&self, term: String) -> Result<BridgeRoutedWeeks, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Schedule),
-                move |client| Box::pin(async move { client.schedule_weeks(&term).await }),
-                map_weeks,
-            )
-            .await?;
-        Ok(BridgeRoutedWeeks { data, route })
-    }
-    pub async fn schedule_week(
-        &self,
-        term: String,
-        week: i32,
-    ) -> Result<BridgeRoutedWeeklySchedule, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Schedule),
-                move |client| Box::pin(async move { client.schedule_week(&term, week).await }),
-                map_weekly_schedule,
-            )
-            .await?;
-        Ok(BridgeRoutedWeeklySchedule { data, route })
-    }
-    pub async fn schedule_today(&self) -> Result<BridgeRoutedTodayClasses, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Schedule),
-                |client| Box::pin(async move { client.schedule_today().await }),
-                map_today_classes,
-            )
-            .await?;
-        Ok(BridgeRoutedTodayClasses { data, route })
-    }
-    pub async fn exam_arrangement(
-        &self,
-        term: String,
-    ) -> Result<BridgeRoutedExamArrangement, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Exam),
-                move |client| Box::pin(async move { client.exam_arrangement(&term).await }),
-                map_exam_arrangement,
-            )
-            .await?;
-        Ok(BridgeRoutedExamArrangement { data, route })
-    }
-    pub async fn grades(&self, term: String) -> Result<BridgeRoutedGrades, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Grades),
-                move |client| Box::pin(async move { client.grades(&term).await }),
-                map_grade_data,
-            )
-            .await?;
-        Ok(BridgeRoutedGrades { data, route })
-    }
-    pub async fn classroom_search(
-        &self,
-        campus: i32,
-        date: String,
-    ) -> Result<BridgeRoutedClassroomQuery, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Classroom),
-                move |client| Box::pin(async move { client.classroom_search(campus, &date).await }),
-                map_classroom_query,
-            )
-            .await?;
-        Ok(BridgeRoutedClassroomQuery { data, route })
-    }
-    pub async fn signin_today(&self) -> Result<BridgeRoutedSigninClasses, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Signin),
-                |client| Box::pin(async move { client.signin_today().await }),
-                map_signin_classes,
-            )
-            .await?;
-        Ok(BridgeRoutedSigninClasses { data, route })
-    }
-    pub async fn signin_qr(
-        &self,
-        course_id: String,
-        offset_ms: u32,
-    ) -> Result<BridgeRoutedSigninQr, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                None,
-                move |client| {
-                    Box::pin(async move { client.signin_qr(&course_id, offset_ms).await })
-                },
-                map_signin_qr,
-            )
-            .await?;
-        Ok(BridgeRoutedSigninQr { data, route })
-    }
-    pub async fn spoc_assignment(
-        &self,
-        assignment_id: String,
-    ) -> Result<BridgeRoutedSpocAssignmentDetail, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Spoc),
-                move |client| {
-                    Box::pin(async move { client.spoc_assignment_observed(&assignment_id).await })
-                },
-                |(data, complete)| (map_spoc_detail(data), complete),
-            )
-            .await?;
-        Ok(BridgeRoutedSpocAssignmentDetail {
-            data: data.0,
-            route,
-            complete: data.1,
-        })
-    }
-    pub async fn judge_assignment(
-        &self,
-        course_id: String,
-        assignment_id: String,
-    ) -> Result<BridgeRoutedJudgeAssignmentDetail, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Judge),
-                move |client| {
-                    Box::pin(
-                        async move { client.judge_assignment(&course_id, &assignment_id).await },
-                    )
-                },
-                map_judge_detail,
-            )
-            .await?;
-        Ok(BridgeRoutedJudgeAssignmentDetail { data, route })
-    }
-    pub async fn bykc_profile(&self) -> Result<BridgeRoutedBykcProfile, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Bykc),
-                |client| Box::pin(async move { client.bykc_profile().await }),
-                map_bykc_profile,
-            )
-            .await?;
-        Ok(BridgeRoutedBykcProfile { data, route })
-    }
-    pub async fn bykc_course_detail(&self, id: i64) -> Result<BridgeRoutedBykcCourse, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Bykc),
-                |client| Box::pin(async move { client.bykc_course_detail(id).await }),
-                map_bykc_course,
-            )
-            .await?;
-        Ok(BridgeRoutedBykcCourse { data, route })
-    }
-    pub async fn bykc_chosen_courses(&self) -> Result<BridgeRoutedBykcChosenCourses, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Bykc),
-                |client| Box::pin(async move { client.bykc_chosen_courses().await }),
-                map_bykc_chosen_courses,
-            )
-            .await?;
-        Ok(BridgeRoutedBykcChosenCourses { data, route })
-    }
-    pub async fn bykc_course_catalog(
-        &self,
-        page: i32,
-        size: i32,
-        all: bool,
-    ) -> Result<BridgeRoutedBykcCourseCatalog, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Bykc),
-                |client| Box::pin(async move { client.bykc_course_catalog(page, size, all).await }),
-                map_bykc_catalog,
-            )
-            .await?;
-        Ok(BridgeRoutedBykcCourseCatalog { data, route })
-    }
-    pub async fn bykc_course_full_detail(
-        &self,
-        id: i64,
-    ) -> Result<BridgeRoutedBykcCourseFullDetail, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Bykc),
-                |client| Box::pin(async move { client.bykc_course_full_detail(id).await }),
-                map_bykc_full_detail,
-            )
-            .await?;
-        Ok(BridgeRoutedBykcCourseFullDetail { data, route })
-    }
-    pub async fn bykc_statistics(&self) -> Result<BridgeRoutedBykcStatistics, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Bykc),
-                |client| Box::pin(async move { client.bykc_statistics().await }),
-                map_bykc_statistics,
-            )
-            .await?;
-        Ok(BridgeRoutedBykcStatistics { data, route })
-    }
-    pub async fn libbook_libraries(
-        &self,
-        day: String,
-    ) -> Result<BridgeRoutedLibBookLibraries, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::LibBook),
-                move |client| Box::pin(async move { client.libbook_libraries(&day).await }),
-                map_libbook_libraries,
-            )
-            .await?;
-        Ok(BridgeRoutedLibBookLibraries { data, route })
-    }
-    pub async fn libbook_areas(
-        &self,
-        premises_id: String,
-        storey_id: Option<String>,
-        day: String,
-    ) -> Result<BridgeRoutedLibBookAreas, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::LibBook),
-                move |client| {
-                    Box::pin(async move {
-                        client
-                            .libbook_areas(&premises_id, storey_id.as_deref(), &day)
-                            .await
-                    })
-                },
-                map_libbook_areas,
-            )
-            .await?;
-        Ok(BridgeRoutedLibBookAreas { data, route })
-    }
-    pub async fn libbook_area_schedule(
-        &self,
-        area_id: String,
-    ) -> Result<BridgeRoutedLibBookAreaSchedule, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::LibBook),
-                move |client| Box::pin(async move { client.libbook_area_schedule(&area_id).await }),
-                map_libbook_area_schedule,
-            )
-            .await?;
-        Ok(BridgeRoutedLibBookAreaSchedule { data, route })
-    }
-    pub async fn libbook_seats(
-        &self,
-        area_id: String,
-        day: String,
-        start_time: String,
-        end_time: String,
-    ) -> Result<BridgeRoutedLibBookSeats, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::LibBook),
-                move |client| {
-                    Box::pin(async move {
-                        client
-                            .libbook_seats(&area_id, &day, &start_time, &end_time)
-                            .await
-                    })
-                },
-                map_libbook_seats,
-            )
-            .await?;
-        Ok(BridgeRoutedLibBookSeats { data, route })
-    }
-    pub async fn libbook_bookings(
-        &self,
-        page: i32,
-        limit: i32,
-    ) -> Result<BridgeRoutedLibBookBookings, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::LibBook),
-                |client| Box::pin(async move { client.libbook_bookings(page, limit).await }),
-                map_libbook_bookings,
-            )
-            .await?;
-        Ok(BridgeRoutedLibBookBookings { data, route })
-    }
-    pub async fn ygdk_overview(&self) -> Result<BridgeRoutedYgdkOverview, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Ygdk),
-                |client| Box::pin(async move { client.ygdk_overview().await }),
-                map_ygdk_overview,
-            )
-            .await?;
-        Ok(BridgeRoutedYgdkOverview { data, route })
-    }
-    pub async fn ygdk_records(
-        &self,
-        page: i32,
-        size: i32,
-        classify_id: Option<i32>,
-    ) -> Result<BridgeRoutedYgdkRecords, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Ygdk),
-                |client| {
-                    Box::pin(async move { client.ygdk_records(page, size, classify_id).await })
-                },
-                map_ygdk_records,
-            )
-            .await?;
-        Ok(BridgeRoutedYgdkRecords { data, route })
-    }
-    pub async fn cgyy_sites(&self) -> Result<BridgeRoutedCgyySites, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Cgyy),
-                |client| Box::pin(async move { client.cgyy_sites_observed().await }),
-                |(data, complete)| (map_cgyy_sites(data), complete),
-            )
-            .await?;
-        Ok(BridgeRoutedCgyySites {
-            data: data.0,
-            route,
-            complete: data.1,
-        })
-    }
-    pub async fn cgyy_purpose_types(&self) -> Result<BridgeRoutedCgyyPurposeTypes, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Cgyy),
-                |client| Box::pin(async move { client.cgyy_purpose_types_diagnostics().await }),
-                map_cgyy_purpose_types,
-            )
-            .await?;
-        Ok(BridgeRoutedCgyyPurposeTypes { data, route })
-    }
-    pub async fn cgyy_day_info(
-        &self,
-        site_id: i32,
-        date: String,
-    ) -> Result<BridgeRoutedCgyyDayInfo, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Cgyy),
-                move |client| Box::pin(async move { client.cgyy_day_info(site_id, &date).await }),
-                map_cgyy_day_info,
-            )
-            .await?;
-        Ok(BridgeRoutedCgyyDayInfo { data, route })
-    }
-    pub async fn cgyy_orders(
-        &self,
-        page: i32,
-        size: i32,
-    ) -> Result<BridgeRoutedCgyyOrders, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Cgyy),
-                |client| Box::pin(async move { client.cgyy_orders(page, size).await }),
-                map_cgyy_orders,
-            )
-            .await?;
-        Ok(BridgeRoutedCgyyOrders { data, route })
-    }
-    /// 读取杭州校区空间预约（hzsm）场馆站点；暂只支持直连路线。
-    pub async fn hangzhou_cgyy_sites(&self) -> Result<BridgeRoutedCgyySites, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                None,
-                |client| Box::pin(async move { client.hangzhou_cgyy_sites().await }),
-                map_cgyy_sites,
-            )
-            .await?;
-        Ok(BridgeRoutedCgyySites {
-            data,
-            route,
-            complete: true,
-        })
-    }
-    /// 读取杭州校区空间预约某场地某日的房间与时段；暂只支持直连路线。
-    pub async fn hangzhou_cgyy_day_info(
-        &self,
-        site_id: i32,
-        date: String,
-    ) -> Result<BridgeRoutedCgyyDayInfo, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                None,
-                move |client| {
-                    Box::pin(async move { client.hangzhou_cgyy_day_info(site_id, &date).await })
-                },
-                map_cgyy_day_info,
-            )
-            .await?;
-        Ok(BridgeRoutedCgyyDayInfo { data, route })
-    }
-    /// 取一张杭州滑块验证码交给用户拖动；不产生预约。
-    pub async fn hangzhou_cgyy_captcha(
-        &self,
-    ) -> Result<BridgeRoutedHangzhouCgyyCaptcha, BridgeError> {
-        let revision = self.hangzhou_challenges.begin();
-        let (challenge, route) = self
-            .execute_read(
-                None,
-                |client| Box::pin(async move { client.hangzhou_cgyy_captcha().await }),
-                std::convert::identity,
-            )
-            .await?;
-        let data = self.hangzhou_challenges.publish(revision, challenge)?;
-        Ok(BridgeRoutedHangzhouCgyyCaptcha { data, route })
-    }
-    /// 读取杭州校区空间预约（hzsm）我的预约；暂只支持直连路线。
-    pub async fn hangzhou_cgyy_orders(
-        &self,
-        page: i32,
-        size: i32,
-    ) -> Result<BridgeRoutedCgyyOrders, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                None,
-                |client| Box::pin(async move { client.hangzhou_cgyy_orders(page, size).await }),
-                map_hangzhou_orders,
-            )
-            .await?;
-        Ok(BridgeRoutedCgyyOrders { data, route })
-    }
-    /// 在调用方指定的已认证路线读取研讨室订单，不执行 Auto 探测或回退。
-    pub async fn cgyy_orders_on_route(
-        &self,
-        route: BridgeConnectionMode,
-        page: i32,
-        size: i32,
-    ) -> Result<BridgeCallerPinnedCgyyOrders, BridgeError> {
-        let (data, pinned_route) = self
-            .execute_caller_pinned_read(
-                move |client| {
-                    Box::pin(
-                        async move { client.cgyy_orders_on_route(route.into(), page, size).await },
-                    )
-                },
-                map_cgyy_orders,
-            )
-            .await?;
-        ensure_caller_pinned_route(route, pinned_route)?;
-        Ok(BridgeCallerPinnedCgyyOrders { data, pinned_route })
-    }
-    /// 在调用方指定的已认证路线读取杭州校区空间预约我的预约，不执行 Auto 探测或回退。
-    pub async fn hangzhou_cgyy_orders_on_route(
-        &self,
-        route: BridgeConnectionMode,
-        page: i32,
-        size: i32,
-    ) -> Result<BridgeCallerPinnedCgyyOrders, BridgeError> {
-        let (data, pinned_route) = self
-            .execute_caller_pinned_read(
-                move |client| {
-                    Box::pin(async move {
-                        client
-                            .hangzhou_cgyy_orders_on_route(route.into(), page, size)
-                            .await
-                    })
-                },
-                map_hangzhou_orders,
-            )
-            .await?;
-        ensure_caller_pinned_route(route, pinned_route)?;
-        Ok(BridgeCallerPinnedCgyyOrders { data, pinned_route })
-    }
-    pub async fn cgyy_order_detail(&self, id: i32) -> Result<BridgeRoutedCgyyOrder, BridgeError> {
-        let (data, route) = self
-            .execute_read(
-                Some(RecoveryTarget::Cgyy),
-                |client| Box::pin(async move { client.cgyy_order_detail(id).await }),
-                map_cgyy_order,
-            )
-            .await?;
-        Ok(BridgeRoutedCgyyOrder { data, route })
-    }
-    /// 在调用方指定的已认证路线读取研讨室订单详情，不执行 Auto 探测或回退。
-    pub async fn cgyy_order_detail_on_route(
-        &self,
-        route: BridgeConnectionMode,
-        id: i32,
-    ) -> Result<BridgeCallerPinnedCgyyOrder, BridgeError> {
-        let (data, pinned_route) = self
-            .execute_caller_pinned_read(
-                move |client| {
-                    Box::pin(
-                        async move { client.cgyy_order_detail_on_route(route.into(), id).await },
-                    )
-                },
-                map_cgyy_order,
-            )
-            .await?;
-        ensure_caller_pinned_route(route, pinned_route)?;
-        Ok(BridgeCallerPinnedCgyyOrder { data, pinned_route })
-    }
+        .map_err(|error| BridgeError::from_core(error, None))?;
+    core::AccountFence::check_delivery(scope.as_ref())
+        .map_err(|error| BridgeError::from_core(error, Some(result.pinned_route)))?;
+    ensure_caller_pinned_route(route, result.pinned_route)?;
+    Ok((result.data, BridgeReadMeta::pinned(route)))
 }
 
 pub(super) fn ensure_caller_pinned_route(
-    expected: BridgeConnectionMode,
-    actual: BridgeConnectionMode,
+    expected: ConnectionMode,
+    actual: ConnectionMode,
 ) -> Result<(), BridgeError> {
     if expected == actual {
         return Ok(());
@@ -636,4 +54,683 @@ pub(super) fn ensure_caller_pinned_route(
     .with_diagnostic("read_result", "pinned_route_mismatch");
     error.resolved_route = Some(actual);
     Err(error)
+}
+
+impl BridgeClient {
+    pub async fn user_profile(
+        &self,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(UserProfile, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self.cached_profile().await;
+        }
+        let client = self.current_client()?;
+        let expected = self.expected_identity();
+        let (data, meta) = mode
+            .read(&client, Some(RecoveryTarget::User), || {
+                client.get_user_info()
+            })
+            .await?;
+        if let Some(expected) = expected.as_deref() {
+            crate::api::cache::verify_profile_identity(expected, &data)?;
+        }
+        Ok(Some((data, meta)))
+    }
+
+    pub async fn academic_terms(
+        &self,
+        kind: BridgeTermDomain,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(Vec<Term>, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            let query = match kind {
+                BridgeTermDomain::Schedule => CacheQuery::ScheduleTerms,
+                BridgeTermDomain::Exam => CacheQuery::ExamTerms,
+            };
+            return self
+                .cached(query, |payload| match payload {
+                    CachePayload::Terms(data) => Some(data),
+                    _ => None,
+                })
+                .await;
+        }
+        let client = self.current_client()?;
+        match kind {
+            BridgeTermDomain::Schedule => {
+                mode.read(&client, Some(RecoveryTarget::Schedule), || {
+                    client.schedule_terms()
+                })
+                .await
+            }
+            BridgeTermDomain::Exam => {
+                mode.read(&client, Some(RecoveryTarget::Exam), || client.exam_terms())
+                    .await
+            }
+        }
+        .map(Some)
+    }
+
+    pub async fn schedule_weeks(
+        &self,
+        term: String,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(Vec<Week>, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(
+                    CacheQuery::ScheduleWeeks { term },
+                    |payload| match payload {
+                        CachePayload::Weeks(data) => Some(data),
+                        _ => None,
+                    },
+                )
+                .await;
+        }
+        let client = self.current_client()?;
+        mode.read(&client, Some(RecoveryTarget::Schedule), || {
+            client.schedule_weeks(&term)
+        })
+        .await
+        .map(Some)
+    }
+
+    pub async fn schedule_week(
+        &self,
+        term: String,
+        week: i32,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(WeeklySchedule, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(
+                    CacheQuery::ScheduleWeek { term, week },
+                    |payload| match payload {
+                        CachePayload::Week(data) => Some(data),
+                        _ => None,
+                    },
+                )
+                .await;
+        }
+        let client = self.current_client()?;
+        mode.read(&client, Some(RecoveryTarget::Schedule), || {
+            client.schedule_week(&term, week)
+        })
+        .await
+        .map(Some)
+    }
+
+    pub async fn schedule_today(
+        &self,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(BridgeTodaySchedule, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self.cached_today().await;
+        }
+        let client = self.current_client()?;
+        let date = shanghai_date("%Y-%m-%d");
+        let (classes, meta) = mode
+            .read(&client, Some(RecoveryTarget::Schedule), || {
+                client.schedule_today()
+            })
+            .await?;
+        Ok(Some((BridgeTodaySchedule { classes, date }, meta)))
+    }
+
+    pub async fn exam_arrangement(
+        &self,
+        term: String,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(ExamArrangement, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(CacheQuery::Exams { term }, |payload| match payload {
+                    CachePayload::Exams(data) => Some(data),
+                    _ => None,
+                })
+                .await;
+        }
+        let client = self.current_client()?;
+        mode.read(&client, Some(RecoveryTarget::Exam), || {
+            client.exam_arrangement(&term)
+        })
+        .await
+        .map(Some)
+    }
+
+    pub async fn grades(
+        &self,
+        term: String,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(GradeData, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(CacheQuery::Grades { term }, |payload| match payload {
+                    CachePayload::Grades(data) => Some(data),
+                    _ => None,
+                })
+                .await;
+        }
+        let client = self.current_client()?;
+        mode.read(&client, Some(RecoveryTarget::Grades), || {
+            client.grades(&term)
+        })
+        .await
+        .map(Some)
+    }
+
+    pub async fn grades_overview(
+        &self,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(GradeOverview, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(CacheQuery::GradesOverview, |payload| match payload {
+                    CachePayload::GradesOverview(data) => Some(data),
+                    _ => None,
+                })
+                .await;
+        }
+        let client = self.current_client()?;
+        mode.read(&client, Some(RecoveryTarget::Grades), || {
+            client.grades_overview()
+        })
+        .await
+        .map(Some)
+    }
+
+    pub async fn classroom_search(
+        &self,
+        campus: i32,
+        date: String,
+    ) -> Result<(BridgeClassroomQuery, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Classroom), || {
+                client.classroom_search(campus, &date)
+            })
+            .await
+            .map(|(data, meta)| {
+                (
+                    BridgeClassroomQuery {
+                        code: data.code,
+                        message: data.message,
+                        floors: data
+                            .floors
+                            .into_iter()
+                            .map(|(name, rooms)| BridgeClassroomFloor { name, rooms })
+                            .collect(),
+                    },
+                    meta,
+                )
+            })
+    }
+
+    pub async fn signin_today(
+        &self,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(Vec<SigninClass>, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(
+                    CacheQuery::SigninToday {
+                        date: shanghai_date("%Y%m%d"),
+                    },
+                    |payload| match payload {
+                        CachePayload::SigninToday(data) => Some(
+                            data.into_iter()
+                                .map(|value| SigninClass {
+                                    course_id: value.course_id,
+                                    course_name: value.course_name,
+                                    class_begin_time: value.class_begin_time,
+                                    class_end_time: value.class_end_time,
+                                    sign_status: value.sign_status,
+                                    ..Default::default()
+                                })
+                                .collect(),
+                        ),
+                        _ => None,
+                    },
+                )
+                .await;
+        }
+        let client = self.current_client()?;
+        mode.read(&client, Some(RecoveryTarget::Signin), || {
+            client.signin_today()
+        })
+        .await
+        .map(Some)
+    }
+
+    pub async fn spoc_assignment(
+        &self,
+        assignment_id: String,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(SpocAssignmentDetail, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(
+                    CacheQuery::SpocDetail { assignment_id },
+                    |payload| match payload {
+                        CachePayload::SpocDetail(data) => Some(*data),
+                        _ => None,
+                    },
+                )
+                .await;
+        }
+        let client = self.current_client()?;
+        let ((data, complete), mut meta) = mode
+            .read(&client, Some(RecoveryTarget::Spoc), || {
+                client.spoc_assignment_observed(&assignment_id)
+            })
+            .await?;
+        meta.complete = complete;
+        Ok(Some((data, meta)))
+    }
+
+    pub async fn judge_assignment(
+        &self,
+        key: JudgeAssignmentKey,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(JudgeAssignmentDetail, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(
+                    CacheQuery::JudgeDetail {
+                        course_id: key.course_id,
+                        assignment_id: key.assignment_id,
+                    },
+                    |payload| match payload {
+                        CachePayload::JudgeDetail(data) => Some(*data),
+                        _ => None,
+                    },
+                )
+                .await;
+        }
+        let client = self.current_client()?;
+        mode.read(&client, Some(RecoveryTarget::Judge), || {
+            client.judge_assignment(&key.course_id, &key.assignment_id)
+        })
+        .await
+        .map(Some)
+    }
+
+    pub async fn bykc_chosen_courses(
+        &self,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(Vec<BykcChosenCourse>, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(CacheQuery::BykcChosen, |payload| match payload {
+                    CachePayload::BykcChosen(data) => Some(
+                        data.courses
+                            .into_iter()
+                            .map(super::cached::cached_course)
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+                .await;
+        }
+        let client = self.current_client()?;
+        mode.read(&client, Some(RecoveryTarget::Bykc), || {
+            client.bykc_chosen_courses()
+        })
+        .await
+        .map(Some)
+    }
+
+    pub async fn bykc_course_catalog(
+        &self,
+        page: i32,
+        size: i32,
+        all: bool,
+    ) -> Result<(BykcCourseCatalogPage, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        let (data, mut meta) = BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Bykc), || {
+                client.bykc_course_catalog(page, size, all)
+            })
+            .await?;
+        meta.complete = data.complete;
+        Ok((data, meta))
+    }
+
+    pub async fn signin_qr(
+        &self,
+        course_id: String,
+        offset_ms: u32,
+    ) -> Result<(SigninQr, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, None, || client.signin_qr(&course_id, offset_ms))
+            .await
+    }
+
+    pub async fn bykc_profile(&self) -> Result<(BykcUserProfile, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Bykc), || {
+                client.bykc_profile()
+            })
+            .await
+    }
+
+    pub async fn bykc_course_detail(
+        &self,
+        id: i64,
+    ) -> Result<(BykcCourse, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Bykc), || {
+                client.bykc_course_detail(id)
+            })
+            .await
+    }
+
+    pub async fn bykc_course_full_detail(
+        &self,
+        id: i64,
+    ) -> Result<(BykcCourseFullDetail, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Bykc), || {
+                client.bykc_course_full_detail(id)
+            })
+            .await
+    }
+
+    pub async fn bykc_statistics(&self) -> Result<(BykcStatistics, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Bykc), || {
+                client.bykc_statistics()
+            })
+            .await
+    }
+
+    pub async fn libbook_libraries(
+        &self,
+        day: String,
+    ) -> Result<(Vec<LibBookLibrary>, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::LibBook), || {
+                client.libbook_libraries(&day)
+            })
+            .await
+    }
+
+    pub async fn libbook_areas(
+        &self,
+        premises_id: String,
+        storey_id: Option<String>,
+        day: String,
+    ) -> Result<(Vec<LibBookArea>, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::LibBook), || {
+                client.libbook_areas(&premises_id, storey_id.as_deref(), &day)
+            })
+            .await
+    }
+
+    pub async fn libbook_area_schedule(
+        &self,
+        area_id: String,
+    ) -> Result<(LibBookAreaSchedule, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::LibBook), || {
+                client.libbook_area_schedule(&area_id)
+            })
+            .await
+    }
+
+    pub async fn libbook_seats(
+        &self,
+        area_id: String,
+        day: String,
+        start_time: String,
+        end_time: String,
+    ) -> Result<(Vec<LibBookSeat>, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::LibBook), || {
+                client.libbook_seats(&area_id, &day, &start_time, &end_time)
+            })
+            .await
+    }
+
+    pub async fn libbook_bookings(
+        &self,
+        page: i32,
+        limit: i32,
+    ) -> Result<(LibBookBookingsPage, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::LibBook), || {
+                client.libbook_bookings(page, limit)
+            })
+            .await
+    }
+
+    pub async fn ygdk_records(
+        &self,
+        page: i32,
+        size: i32,
+        classify_id: Option<i32>,
+    ) -> Result<(YgdkRecordsPage, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Ygdk), || {
+                client.ygdk_records(page, size, classify_id)
+            })
+            .await
+    }
+
+    pub async fn cgyy_purpose_types(
+        &self,
+    ) -> Result<(CgyyPurposeTypes, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(RecoveryTarget::Cgyy), || {
+                client.cgyy_purpose_types_diagnostics()
+            })
+            .await
+    }
+
+    pub async fn ygdk_overview(
+        &self,
+        classify_id: Option<i32>,
+        term_id: Option<i32>,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(YgdkOverview, BridgeReadMeta)>, BridgeError> {
+        let (data, mut meta) = if mode == BridgeReadMode::Cached {
+            let Some(cached) = self.cached_ygdk().await? else {
+                return Ok(None);
+            };
+            cached
+        } else {
+            let client = self.current_client()?;
+            mode.read(&client, Some(RecoveryTarget::Ygdk), || {
+                client.ygdk_overview()
+            })
+            .await?
+        };
+        if classify_id.is_some_and(|id| id != data.classify_id)
+            || term_id.is_some_and(|id| Some(id) != data.summary.term_id)
+        {
+            if mode == BridgeReadMode::Cached {
+                return Ok(None);
+            }
+            return Err(BridgeError::local(
+                crate::api::client::BridgeErrorCode::OperationConflict,
+                crate::api::client::BridgeErrorKind::Input,
+                false,
+                "阳光打卡分类或学期与当前概览不符",
+            ));
+        }
+        meta.complete = data.complete;
+        Ok(Some((sanitize_ygdk_overview(data), meta)))
+    }
+
+    pub async fn cgyy_sites(
+        &self,
+        campus: CampusArea,
+    ) -> Result<(Vec<CgyyVenueSite>, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        let mode = BridgeReadMode::Auto;
+        match campus {
+            CampusArea::Beijing => {
+                let ((data, complete), mut meta) = mode
+                    .read(&client, Some(RecoveryTarget::Cgyy), || {
+                        client.cgyy_sites_observed()
+                    })
+                    .await?;
+                meta.complete = complete;
+                Ok((data, meta))
+            }
+            CampusArea::Hangzhou => {
+                mode.read(&client, None, || client.hangzhou_cgyy_sites())
+                    .await
+            }
+        }
+    }
+
+    pub async fn cgyy_day_info(
+        &self,
+        campus: CampusArea,
+        site_id: i32,
+        date: String,
+    ) -> Result<(CgyyDayInfo, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        let mode = BridgeReadMode::Auto;
+        match campus {
+            CampusArea::Beijing => {
+                mode.read(&client, Some(RecoveryTarget::Cgyy), || {
+                    client.cgyy_day_info(site_id, &date)
+                })
+                .await
+            }
+            CampusArea::Hangzhou => {
+                mode.read(&client, None, || {
+                    client.hangzhou_cgyy_day_info(site_id, &date)
+                })
+                .await
+            }
+        }
+    }
+
+    pub async fn hangzhou_cgyy_captcha(
+        &self,
+    ) -> Result<(BridgeHangzhouCgyyCaptcha, BridgeReadMeta), BridgeError> {
+        let revision = self.hangzhou_challenges.begin();
+        let client = self.current_client()?;
+        let (challenge, meta) = BridgeReadMode::Auto
+            .read(&client, None, || client.hangzhou_cgyy_captcha())
+            .await?;
+        Ok((self.hangzhou_challenges.publish(revision, challenge)?, meta))
+    }
+
+    pub async fn library_loans(
+        &self,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(LibraryLoans, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return Ok(None);
+        }
+        let client = self.current_client()?;
+        if let Some(route) = mode.pinned() {
+            return pinned(&client, route, client.library_loans_on_route(route))
+                .await
+                .map(Some);
+        }
+        mode.read(&client, Some(RecoveryTarget::Library), || {
+            client.current_library_loans()
+        })
+        .await
+        .map(Some)
+    }
+
+    pub async fn cgyy_orders(
+        &self,
+        campus: CampusArea,
+        page: i32,
+        size: i32,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(CgyyOrdersPage, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return match campus {
+                CampusArea::Beijing => self.cached_orders(page, size).await,
+                CampusArea::Hangzhou => Ok(None),
+            };
+        }
+        let client = self.current_client()?;
+        let (mut data, mut meta) = match (campus, mode.pinned()) {
+            (CampusArea::Beijing, Some(route)) => {
+                pinned(
+                    &client,
+                    route,
+                    client.cgyy_orders_on_route(route, page, size),
+                )
+                .await?
+            }
+            (CampusArea::Hangzhou, Some(route)) => {
+                pinned(
+                    &client,
+                    route,
+                    client.hangzhou_cgyy_orders_on_route(route, page, size),
+                )
+                .await?
+            }
+            (CampusArea::Beijing, None) => {
+                mode.read(&client, Some(RecoveryTarget::Cgyy), || {
+                    client.cgyy_orders(page, size)
+                })
+                .await?
+            }
+            (CampusArea::Hangzhou, None) => {
+                mode.read(&client, None, || client.hangzhou_cgyy_orders(page, size))
+                    .await?
+            }
+        };
+        meta.complete = data.complete;
+        for order in &mut data.content {
+            *order = sanitize_cgyy_order(std::mem::take(order));
+        }
+        Ok(Some((data, meta)))
+    }
+
+    pub async fn cgyy_order_detail(
+        &self,
+        order_id: i32,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(CgyyOrder, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(
+                    CacheQuery::CgyyDetail { order_id },
+                    |payload| match payload {
+                        CachePayload::CgyyDetail(data) => Some(super::cached::cached_order(data)),
+                        _ => None,
+                    },
+                )
+                .await;
+        }
+        let client = self.current_client()?;
+        let (data, meta) = if let Some(route) = mode.pinned() {
+            pinned(
+                &client,
+                route,
+                client.cgyy_order_detail_on_route(route, order_id),
+            )
+            .await?
+        } else {
+            mode.read(&client, Some(RecoveryTarget::Cgyy), || {
+                client.cgyy_order_detail(order_id)
+            })
+            .await?
+        };
+        Ok(Some((sanitize_cgyy_order(data), meta)))
+    }
 }

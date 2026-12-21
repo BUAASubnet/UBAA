@@ -13,7 +13,7 @@ class FakeAiPage implements BridgeAgentHistoryTurn {
     required List<BridgeAiHistoryCard> reads,
     required String prompt,
     required String answer,
-    required BigInt calls,
+    required int calls,
   }) async {
     savedAnswer = answer;
     savedPrompt = prompt;

@@ -75,17 +75,17 @@ class FastCheckPlanTest(unittest.TestCase):
     def test_dart_prod_commit_and_push_plans(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            target = root / 'packages/ubaa_ui/lib/src/sample.dart'
+            target = root / 'packages/ubaa_app/lib/src/ui/sample.dart'
             target.parent.mkdir(parents=True)
             target.write_text('void main() {}\n')
 
             commit_names = [
-                name for name, _, _ in FAST.build_plan(root, 'commit', ['packages/ubaa_ui/lib/src/sample.dart'])
+                name for name, _, _ in FAST.build_plan(root, 'commit', ['packages/ubaa_app/lib/src/ui/sample.dart'])
             ]
             self.assertIn('dart-fmt', commit_names)
             self.assertNotIn('flutter-analyze', commit_names)
 
-            push_steps = FAST.build_plan(root, 'push', ['packages/ubaa_ui/lib/src/sample.dart'])
+            push_steps = FAST.build_plan(root, 'push', ['packages/ubaa_app/lib/src/ui/sample.dart'])
             push_names = [name for name, _, _ in push_steps]
             self.assertIn('flutter-analyze', push_names)
             self.assertNotIn('dart-fmt', push_names)  # flutter-workspace.sh analyze 已包含格式检查

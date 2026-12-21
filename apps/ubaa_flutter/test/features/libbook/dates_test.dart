@@ -1,5 +1,5 @@
 import 'package:ubaa_test_support/privacy.dart';
-import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
+import 'package:ubaa_app/ui.dart' show UiDestination;
 
 import 'dart:async';
 
@@ -14,9 +14,9 @@ import 'package:ubaa_app/ubaa_app.dart'
         LibbookKey,
         LibbookLibrariesKey,
         LibbookAreaDetailKey;
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 
 import '../../support/libbook/backend.dart';
 

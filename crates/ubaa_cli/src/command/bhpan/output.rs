@@ -12,7 +12,7 @@ pub struct BhpanEntry {
     pub name: String,
     pub kind: BhpanItemKind,
     pub scope: BhpanScope,
-    pub bytes: Option<u64>,
+    pub bytes: Option<i64>,
     pub created_at: Option<i64>,
     pub modified_at: Option<i64>,
 }
@@ -57,7 +57,7 @@ impl BhpanShareEntry {
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum BhpanOutput {
     Downloaded {
-        bytes: u64,
+        bytes: i64,
         batch: bool,
         destination: String,
     },

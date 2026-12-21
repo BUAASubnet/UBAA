@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart' show LocalAccount;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 final class _Agenda implements AgendaBackend {
@@ -97,6 +95,7 @@ void main() {
       addTearDown(store.dispose);
       store.setAccountScope(
         const AccountScope(
+          campusPreference: CampusPreference.auto,
           academic: StudentKind.undergraduate,
           detectedCampus: CampusArea.beijing,
         ),
@@ -157,7 +156,10 @@ void main() {
       ),
     );
     final issue = store.homeTodos.value.issue;
-    expect(issue, isNotNull);
+    expect(issue?.code, UbaaErrorCode.internalError);
+    expect(issue?.kind, UbaaErrorKind.internal);
+    expect(issue?.title, '日程数据损坏');
+    expect(issue?.retryable, isFalse);
     await store.recomputeHomeTodosLocal();
     expect(store.homeTodos.value.issue, same(issue));
     store.clearBusinessSlots();

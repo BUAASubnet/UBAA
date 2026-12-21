@@ -1,7 +1,5 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
-import '../bridge/features/academic/graduate_projection.dart'
-    show undergraduateStatistics;
 import '../presentation/grades.dart' show gradeCurrentTermCode;
 import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
@@ -31,13 +29,6 @@ Future<GradesAggregate?> loadUndergraduateGradeTerms(
   UiError? firstError;
   GradesAggregate aggregate() => GradesAggregate(
     currentTermCode: current,
-    coreStatistics: reads.any((read) => read?.overview?.calculated != null)
-        ? undergraduateStatistics(
-            reads.expand(
-              (read) => read?.overview?.grades ?? const <GradeRecord>[],
-            ),
-          )
-        : null,
     termsEvidence: index.evidence,
     error: firstError,
     terms: [

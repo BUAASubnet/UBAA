@@ -3,9 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/src/session/account_lifecycle.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import 'captcha_fake_client.dart';
@@ -376,21 +374,21 @@ void main() {
             validFor: const Duration(minutes: 2),
           ),
           LoginRouteVerification(
-            route: ConnectionMode.webvpn,
+            route: ConnectionMode.webVpn,
             status: LoginRouteVerificationStatus.captchaRequired,
             revision: 1,
             validFor: const Duration(minutes: 2),
           ),
         ],
       ),
-      readiness: BridgeLoginReadiness.partial,
+      readiness: LoginReadiness.partial,
     );
     expect(attempt.needsCaptcha, isFalse);
     expect(attempt.isReady, isTrue);
 
     final requiredBlocked = InteractiveLoginAttempt(
       verification: LoginVerificationState(
-        requiredRoute: ConnectionMode.webvpn,
+        requiredRoute: ConnectionMode.webVpn,
         routes: <LoginRouteVerification>[
           LoginRouteVerification(
             route: ConnectionMode.direct,
@@ -399,14 +397,14 @@ void main() {
             validFor: const Duration(minutes: 2),
           ),
           LoginRouteVerification(
-            route: ConnectionMode.webvpn,
+            route: ConnectionMode.webVpn,
             status: LoginRouteVerificationStatus.captchaRequired,
             revision: 1,
             validFor: const Duration(minutes: 2),
           ),
         ],
       ),
-      readiness: BridgeLoginReadiness.partial,
+      readiness: LoginReadiness.partial,
     );
     expect(requiredBlocked.needsCaptcha, isTrue);
     expect(requiredBlocked.isReady, isFalse);

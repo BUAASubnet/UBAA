@@ -1,15 +1,14 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../support/mapping.dart'
-    show bridgeActionEligibility, bridgeCompactFields, bridgeField;
+import 'package:ubaa_app/domain.dart';
+import '../../support/mapping.dart' show bridgeCompactFields, bridgeField;
 
 FeatureResult bridgeMapEvaluationResult(
-  BridgeEvaluationCoursesResponse data,
+  EvaluationCoursesResponse data,
   ConnectionMode resolvedRoute,
 ) {
   final normalizedTargetCounts = <String, int>{};
   for (final course in data.courses) {
-    final key = _normalizedEvaluationBridgeTargetKey(course.submitTarget);
+    final key = _normalizedEvaluationTargetKey(course.submitTarget);
     if (key != null) {
       normalizedTargetCounts.update(
         key,
@@ -31,7 +30,7 @@ FeatureResult bridgeMapEvaluationResult(
 }
 
 FeatureResult bridgeMapCachedEvaluation(
-  BridgeCachedEvaluationCourses data,
+  EvaluationCoursesResponse data,
   ConnectionMode route,
 ) => _evaluationResult(data.progress, data.failedScopes, route, [
   for (final course in data.courses)
@@ -39,7 +38,7 @@ FeatureResult bridgeMapCachedEvaluation(
 ]);
 
 FeatureResult _evaluationResult(
-  BridgeEvaluationProgress progress,
+  EvaluationProgress progress,
   List<String> failedScopes,
   ConnectionMode resolvedRoute,
   List<FeatureDetail> details,
@@ -71,12 +70,12 @@ FeatureResult _evaluationResult(
 }
 
 EvaluationSubmitAction _evaluationAction(
-  BridgeEvaluationCourse course,
+  EvaluationCourse course,
   Map<String, int> normalizedTargetCounts,
 ) {
   final target = bridgeMapEvaluationSubmitTarget(course.submitTarget);
   final targetKey = target?.selectionKey;
-  final originalEligibility = bridgeActionEligibility(course.submitEligibility);
+  final originalEligibility = course.submitEligibility;
   final allowedIsConsistent =
       originalEligibility == ActionEligibility.allowed &&
       target != null &&
@@ -121,7 +120,7 @@ FeatureDetail _evaluationDetail(
 );
 
 EvaluationSubmitTarget? bridgeMapEvaluationSubmitTarget(
-  BridgeEvaluationSubmitTarget? target,
+  EvaluationSubmitTarget? target,
 ) {
   if (target == null ||
       target.rwid.isEmpty ||
@@ -134,17 +133,10 @@ EvaluationSubmitTarget? bridgeMapEvaluationSubmitTarget(
       (target.bpdm != null && target.bpdm!.trim() != target.bpdm)) {
     return null;
   }
-  return EvaluationSubmitTarget(
-    rwid: target.rwid,
-    wjid: target.wjid,
-    kcdm: target.kcdm,
-    bpdm: target.bpdm,
-  );
+  return target;
 }
 
-String? _normalizedEvaluationBridgeTargetKey(
-  BridgeEvaluationSubmitTarget? target,
-) {
+String? _normalizedEvaluationTargetKey(EvaluationSubmitTarget? target) {
   if (target == null) return null;
   final rwid = target.rwid.trim();
   final wjid = target.wjid.trim();

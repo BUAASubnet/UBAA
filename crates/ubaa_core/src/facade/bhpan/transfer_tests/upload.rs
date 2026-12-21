@@ -127,7 +127,7 @@ async fn 分片按20_mi_b编号顺序上传并验证每片_etag合并和最终�
         .await
         .unwrap();
     f.client.bhpan_commit_write(&p.handle).await.unwrap();
-    assert_eq!(transfer.progress().bytes, length);
+    assert_eq!(transfer.progress().bytes, i64::try_from(length).unwrap());
     assert_eq!(f.transport.object_calls.load(Ordering::SeqCst), 7);
     f.finish();
 }

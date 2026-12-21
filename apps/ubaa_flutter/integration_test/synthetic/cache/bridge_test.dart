@@ -53,11 +53,11 @@ void main() {
         accountId: _accountId,
         expectedIdentity: 'synthetic',
         cacheKey: key,
-      ).client;
+      ).$1;
       await _checkEmptyAccountCache(accountClient);
       await _checkUnauthenticatedAccountReads(accountClient);
       await _checkLibbookCache(accountClient);
-      await accountClient.clearCache();
+      await accountClient.clearCache(includeBusinessSession: false);
       final usage = await accountClient.cacheUsage();
       expect(usage.entryCount.toInt(), 0);
       expect(usage.softLimitBytes.toInt(), 50 * 1024 * 1024);
@@ -123,7 +123,7 @@ Future<void> _checkUnauthenticatedClient(BridgeClient client) async {
     ),
   );
   await expectLater(
-    client.cloudPrintScanPdf(ids: const []),
+    client.cloudPrintExportScan(asPdf: true, ids: const []),
     throwsA(
       isA<BridgeError>()
           .having((error) => error.code, '本地参数无效', BridgeErrorCode.invalidInput)
@@ -131,13 +131,13 @@ Future<void> _checkUnauthenticatedClient(BridgeClient client) async {
     ),
   );
   final cloud = await client.bhpanCapabilities();
-  expect(cloud.directMetadata, BridgeBhpanCapability.available);
-  expect(cloud.objectTransfer, BridgeBhpanCapability.available);
-  expect(cloud.conditionalReplace, BridgeBhpanCapability.unverified);
+  expect(cloud.directMetadata, BhpanCapability.available);
+  expect(cloud.objectTransfer, BhpanCapability.available);
+  expect(cloud.conditionalReplace, BhpanCapability.unverified);
   final transfer = BridgeBhpanTransfer();
-  expect(transfer.progress().phase, BridgeBhpanTransferPhase.queued);
+  expect(transfer.progress().phase, BhpanTransferPhase.queued);
   transfer.cancel();
-  expect(transfer.progress().phase, BridgeBhpanTransferPhase.cancelled);
+  expect(transfer.progress().phase, BhpanTransferPhase.cancelled);
   await expectLater(
     client.bhpanUpload(
       parent: 'unused',
@@ -170,7 +170,11 @@ Future<void> _checkUnauthenticatedClient(BridgeClient client) async {
     ),
   );
   await expectLater(
-    client.scanJudge(includeExpired: false, forceRefresh: false),
+    client.judgeAssignments(
+      mode: BridgeReadMode.auto,
+      includeExpired: false,
+      forceRefresh: false,
+    ),
     throwsA(
       isA<BridgeError>().having(
         (error) => error.code,
@@ -180,7 +184,7 @@ Future<void> _checkUnauthenticatedClient(BridgeClient client) async {
     ),
   );
   await expectLater(
-    client.scanSpoc(),
+    client.spocAssignments(mode: BridgeReadMode.auto),
     throwsA(
       isA<BridgeError>().having(
         (error) => error.code,
@@ -190,7 +194,7 @@ Future<void> _checkUnauthenticatedClient(BridgeClient client) async {
     ),
   );
   await expectLater(
-    client.scanEvaluation(),
+    client.evaluationCourses(mode: BridgeReadMode.auto),
     throwsA(
       isA<BridgeError>().having(
         (error) => error.code,
@@ -218,49 +222,101 @@ Future<void> _checkEmptyAccountCache(BridgeClient client) async {
   const classifiedRecords = YgdkRecordsKey(classifyId: 1);
   expect(courses.backing, ResourceBacking.memoryOnly);
   expect(await local.readLocalDynamicSlot(courses), isNull);
-  expect(await client.readBykcChosenCached(), isNull);
+  expect(await client.bykcChosenCourses(mode: BridgeReadMode.cached), isNull);
   expect(await local.readLocalDynamicSlot(defaultRecords), isNull);
   expect(await local.readLocalDynamicSlot(classifiedRecords), isNull);
-  expect(await client.readProfileCached(), isNull);
-  expect(await client.readEvaluationCached(), isNull);
+  expect(await client.userProfile(mode: BridgeReadMode.cached), isNull);
+  expect(await client.evaluationCourses(mode: BridgeReadMode.cached), isNull);
   const day = CgyyDayKey(siteId: 4, date: '2026-09-22');
   expect(day.backing, ResourceBacking.memoryOnly);
   expect(await local.readLocalDynamicSlot(day), isNull);
-  expect(await client.readCgyyDetailCached(orderId: 9), isNull);
-  expect(await client.readCgyyOrdersCached(page: 0, size: 20), isNull);
-  expect(await client.readTodayCached(), isNull);
-  expect(await client.readJudgeCached(includeExpired: false), isNull);
   expect(
-    await client.readJudgeDetailCached(
-      key: const BridgeJudgeAssignmentKey(courseId: '12', assignmentId: '101'),
+    await client.cgyyOrderDetail(mode: BridgeReadMode.cached, orderId: 9),
+    isNull,
+  );
+  expect(
+    await client.cgyyOrders(
+      mode: BridgeReadMode.cached,
+      campus: CampusArea.beijing,
+      page: 0,
+      size: 20,
     ),
     isNull,
   );
-  expect(await client.readAcademicTermsCached(), isNull);
-  expect(await client.readAcademicWeeksCached(term: '2025-2026-1'), isNull);
+  expect(await client.scheduleToday(mode: BridgeReadMode.cached), isNull);
   expect(
-    await client.readAcademicWeekCached(term: '2025-2026-1', week: 3),
+    await client.judgeAssignments(
+      mode: BridgeReadMode.cached,
+      forceRefresh: false,
+      includeExpired: false,
+    ),
     isNull,
   );
-  expect(await client.readAcademicExamsCached(term: '2025-2026-1'), isNull);
-  expect(await client.readAcademicGradesCached(term: '2025-2026-1'), isNull);
-  expect(await client.readHomeSigninCached(), isNull);
-  expect(await client.readHomeSpocCached(), isNull);
   expect(
-    await client.readHomeSpocDetailCached(assignmentId: 'synthetic'),
+    await client.judgeAssignment(
+      mode: BridgeReadMode.cached,
+      key: const JudgeAssignmentKey(courseId: '12', assignmentId: '101'),
+    ),
     isNull,
   );
-  expect(await client.readHomeYgdkCached(), isNull);
+  expect(
+    await client.academicTerms(
+      mode: BridgeReadMode.cached,
+      kind: BridgeTermDomain.schedule,
+    ),
+    isNull,
+  );
+  expect(
+    await client.scheduleWeeks(
+      mode: BridgeReadMode.cached,
+      term: '2025-2026-1',
+    ),
+    isNull,
+  );
+  expect(
+    await client.scheduleWeek(
+      mode: BridgeReadMode.cached,
+      term: '2025-2026-1',
+      week: 3,
+    ),
+    isNull,
+  );
+  expect(
+    await client.examArrangement(
+      mode: BridgeReadMode.cached,
+      term: '2025-2026-1',
+    ),
+    isNull,
+  );
+  expect(
+    await client.grades(mode: BridgeReadMode.cached, term: '2025-2026-1'),
+    isNull,
+  );
+  expect(await client.signinToday(mode: BridgeReadMode.cached), isNull);
+  expect(await client.spocAssignments(mode: BridgeReadMode.cached), isNull);
+  expect(
+    await client.spocAssignment(
+      mode: BridgeReadMode.cached,
+      assignmentId: 'synthetic',
+    ),
+    isNull,
+  );
+  expect(await client.ygdkOverview(mode: BridgeReadMode.cached), isNull);
 }
 
 Future<void> _checkUnauthenticatedAccountReads(BridgeClient client) async {
   for (final call in <Future<dynamic> Function()>[
     () => client.bykcCourseCatalog(page: 1, size: 20, all: true),
     () => client.ygdkRecords(page: 1, size: 20, classifyId: null),
-    client.userInfo,
-    () => client.cgyyOrders(page: 0, size: 20),
-    client.signinToday,
-    () => client.grades(term: '2025-2026-1'),
+    () => client.userProfile(mode: BridgeReadMode.auto),
+    () => client.cgyyOrders(
+      mode: BridgeReadMode.auto,
+      campus: CampusArea.beijing,
+      page: 0,
+      size: 20,
+    ),
+    () => client.signinToday(mode: BridgeReadMode.auto),
+    () => client.grades(mode: BridgeReadMode.auto, term: '2025-2026-1'),
   ]) {
     await expectLater(
       call(),
@@ -281,11 +337,11 @@ Future<void> _checkGradeBaseline(
   Uint8List key,
 ) async {
   const term = '2026-2027-1';
-  const value = BridgeGradeScoreBaseline(
+  const value = CachedGradeScoreBaseline(
     termCode: term,
     termName: '合成学期',
     scores: [
-      BridgeGradeScoreEntry(
+      CachedGradeScoreEntry(
         key: 'code:synthetic',
         courseName: '合成成绩课程',
         score: '89',
@@ -298,7 +354,7 @@ Future<void> _checkGradeBaseline(
     accountId: _accountId,
     expectedIdentity: 'synthetic',
     cacheKey: key,
-  ).client;
+  ).$1;
   try {
     final saved = await reopened.readGradeScoreBaseline(term: term);
     expect(saved!.scores.single.score, '89');

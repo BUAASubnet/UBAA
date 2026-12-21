@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_ohos/main.dart';
 import 'package:ubaa_ohos/ohos_video_playback.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 
 void main() {
   test('OHOS 入口按固定顺序委托共享宿主', () async {

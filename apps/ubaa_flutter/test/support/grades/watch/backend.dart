@@ -1,6 +1,6 @@
 import 'package:clock/clock.dart';
 import 'package:ubaa_app/ubaa_app.dart' show projectGrades;
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../parity/backend.dart';
 

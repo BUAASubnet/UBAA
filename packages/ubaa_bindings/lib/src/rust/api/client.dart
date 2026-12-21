@@ -13,32 +13,31 @@ import 'bhpan/models.dart';
 import 'cache.dart';
 import 'campus.dart';
 import 'cloud_print.dart';
-import 'finance.dart';
-import 'health_cloud.dart';
-import 'ihome.dart';
 import 'initialization.dart';
 import 'interactive_auth.dart';
+import 'mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'read.dart';
 import 'read/cached.dart';
-import 'read/cached_services.dart';
-import 'read/graduate.dart';
 import 'read/spoc_classroom.dart';
 import 'read/spoc_files.dart';
-import 'read/verification.dart';
 import 'sensitive.dart';
 import 'write.dart';
 import 'write/signin.dart';
-import 'write/spoc.dart';
 
-// These functions are ignored because they are not marked as `pub`: `account_fence`, `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `invalidate_generation`, `local_cache`, `local_diagnostic`, `local`, `open_inner`, `with_diagnostic`
+// These functions are ignored because they are not marked as `pub`: `account_fence`, `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `invalidate_generation`, `local_cache`, `local_diagnostic`, `local`, `login_without_handle`, `with_diagnostic`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `LogoutFence`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>>
 abstract class BridgeClient implements RustOpaqueInterface {
+  Future<(List<Term>, BridgeReadMeta)?> academicTerms({
+    required BridgeTermDomain kind,
+    required BridgeReadMode mode,
+  });
+
   /// 读取当前账号的学段与校区作用域。
-  Future<BridgeAccountScope> accountScope();
+  Future<AccountScope> accountScope();
 
   /// 登录后激活或解锁当前客户端的加密账号库并加载离线基线快照。
   ///
@@ -49,6 +48,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String expectedIdentity,
     required List<int> cacheKey,
   });
+
+  /// 绑定应用服务门控与事件回调。
+  ///
+  /// # Errors
+  /// 客户端已销毁时返回 `ClientDisposed`。
+  void attachAppService({required BridgeAppService appService});
 
   /// 同步登记用户的新手动登录，取消动作可在异步准备排队期间撤销它。
   ///
@@ -61,10 +66,10 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 已关闭或已绑定的客户端拒绝开启候选登录。
   Future<void> beginLoginCandidate();
 
-  Future<BridgeBhpanCapabilities> bhpanCapabilities();
+  Future<BhpanCapabilities> bhpanCapabilities();
 
   /// 完整下载到宿主选定文件，签名地址和授权头不跨过 Bridge。
-  Future<BridgeBhpanDownloadReceipt> bhpanDownload({
+  Future<BhpanDownloadReceipt> bhpanDownload({
     required List<String> handles,
     required String name,
     required String path,
@@ -72,20 +77,20 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeBhpanTransfer transfer,
   });
 
-  Future<BridgeBhpanDownloadPreparation> bhpanDownloadPreparation({
+  Future<BhpanDownloadPreparation> bhpanDownloadPreparation({
     required List<String> handles,
     required String name,
   });
 
   Future<void> bhpanLogin();
 
-  Future<BridgeBhpanPage> bhpanRead({required BridgeBhpanQuery query});
+  Future<BhpanPage> bhpanRead({required BridgeBhpanQuery query});
 
   Future<String> bhpanShareLink({required String share});
 
-  Future<List<BridgeBhpanShare>> bhpanShares({String? item});
+  Future<List<BhpanShare>> bhpanShares({String? item});
 
-  Future<BridgeBhpanSize> bhpanSize({required String item});
+  Future<BhpanSize> bhpanSize({required String item});
 
   Future<String> bhpanSuggestName({
     required String parent,
@@ -93,7 +98,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   });
 
   /// 直接上传文件到云盘（含分片上传与取消），不经过两阶段确认意图。
-  Future<BridgeBhpanReceipt> bhpanUpload({
+  Future<BhpanWriteReceipt> bhpanUpload({
     required String parent,
     required String path,
     required String name,
@@ -101,7 +106,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   });
 
   /// 直接执行云盘写操作（新建目录、重命名、移动、复制、删除、还原、分享等），不经过两阶段意图或 `OutcomeUnknown` 包装。
-  Future<BridgeBhpanReceipt> bhpanWrite({required BridgeBhpanWrite request});
+  Future<BhpanWriteReceipt> bhpanWrite({required BridgeBhpanWrite request});
 
   /// # Errors
   /// 代次必须为正数，客户端必须可用。
@@ -117,17 +122,21 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 账号与密钥未成对提供、账号为空、密钥长度非法、账号代次失效或客户端已关闭时拒绝。
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key});
 
-  Future<BridgeRoutedBykcChosenCourses> bykcChosenCourses();
+  Future<(List<BykcChosenCourse>, BridgeReadMeta)?> bykcChosenCourses({
+    required BridgeReadMode mode,
+  });
 
-  Future<BridgeRoutedBykcCourseCatalog> bykcCourseCatalog({
+  Future<(BykcCourseCatalogPage, BridgeReadMeta)> bykcCourseCatalog({
     required int page,
     required int size,
     required bool all,
   });
 
-  Future<BridgeRoutedBykcCourse> bykcCourseDetail({required PlatformInt64 id});
+  Future<(BykcCourse, BridgeReadMeta)> bykcCourseDetail({
+    required PlatformInt64 id,
+  });
 
-  Future<BridgeRoutedBykcCourseFullDetail> bykcCourseFullDetail({
+  Future<(BykcCourseFullDetail, BridgeReadMeta)> bykcCourseFullDetail({
     required PlatformInt64 id,
   });
 
@@ -135,17 +144,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeBykcCourseRequest request,
   });
 
-  Future<BridgeRoutedBykcProfile> bykcProfile();
+  Future<(BykcUserProfile, BridgeReadMeta)> bykcProfile();
 
   Future<BridgeActionResult> bykcSelectCourse({
     required BridgeBykcCourseRequest request,
   });
 
-  Future<BridgeActionResult> bykcSignCourse({
-    required BridgeBykcSignCourseRequest request,
-  });
+  Future<BridgeActionResult> bykcSignCourse({required BykcSignRequest request});
 
-  Future<BridgeRoutedBykcStatistics> bykcStatistics();
+  Future<(BykcStatistics, BridgeReadMeta)> bykcStatistics();
 
   /// 读取当前账号 SQLite v9 用量（通过统一 `UbaaClient` 仓储）。
   ///
@@ -153,8 +160,9 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端已销毁、未绑定仓储、账号代次撤销或存储损坏时返回稳定缓存错误。
   Future<BridgeCacheUsage> cacheUsage();
 
-  /// 在线读取五项校园账户指标；单项失败保留在对应项中，并在网络失败时合并本地最近成功缓存。
-  Future<BridgeCampusMetricsResult> campusMetrics();
+  Future<(BridgeCampusMetrics, BridgeReadMeta)?> campusMetrics({
+    required BridgeReadMode mode,
+  });
 
   /// 立即撤销当前交互，永不排队等待 Core 网络锁。
   void cancelInteractiveLogin();
@@ -165,92 +173,72 @@ abstract class BridgeClient implements RustOpaqueInterface {
   BridgeAgendaSyncScope captureAgendaSyncScope();
 
   Future<BridgeActionResult> cgyyCancelOrder({
-    required BridgeCgyyCancelOrderRequest request,
+    required CgyyCancelOrderRequest request,
   });
 
-  Future<BridgeRoutedCgyyDayInfo> cgyyDayInfo({
+  Future<(CgyyDayInfo, BridgeReadMeta)> cgyyDayInfo({
+    required CampusArea campus,
     required int siteId,
     required String date,
   });
 
-  Future<BridgeRoutedCgyyOrder> cgyyOrderDetail({required int id});
-
-  /// 在调用方指定的已认证路线读取研讨室订单详情，不执行 Auto 探测或回退。
-  Future<BridgeCallerPinnedCgyyOrder> cgyyOrderDetailOnRoute({
-    required BridgeConnectionMode route,
-    required int id,
+  Future<(CgyyOrder, BridgeReadMeta)?> cgyyOrderDetail({
+    required int orderId,
+    required BridgeReadMode mode,
   });
 
-  Future<BridgeRoutedCgyyOrders> cgyyOrders({
+  Future<(CgyyOrdersPage, BridgeReadMeta)?> cgyyOrders({
+    required CampusArea campus,
     required int page,
     required int size,
+    required BridgeReadMode mode,
   });
 
-  /// 在调用方指定的已认证路线读取研讨室订单，不执行 Auto 探测或回退。
-  Future<BridgeCallerPinnedCgyyOrders> cgyyOrdersOnRoute({
-    required BridgeConnectionMode route,
-    required int page,
-    required int size,
+  Future<(CgyyPurposeTypes, BridgeReadMeta)> cgyyPurposeTypes();
+
+  Future<(List<CgyyVenueSite>, BridgeReadMeta)> cgyySites({
+    required CampusArea campus,
   });
 
-  Future<BridgeRoutedCgyyPurposeTypes> cgyyPurposeTypes();
-
-  Future<BridgeRoutedCgyySites> cgyySites();
-
-  Future<BridgeActionResult> cgyySubmitReservation({
+  Future<(BridgeActionResult, CgyyReservationReceipt?)> cgyySubmitReservation({
     required BridgeCgyySubmitReservationRequest request,
+    ConnectionMode? expectedRoute,
   });
 
-  Future<BridgeActionResult> cgyySubmitReservationIfRouteMatches({
-    required BridgeCgyySubmitReservationRequest request,
-    required BridgeConnectionMode expectedRoute,
-  });
-
-  Future<BridgeRoutedClassroomQuery> classroomSearch({
+  Future<(BridgeClassroomQuery, BridgeReadMeta)> classroomSearch({
     required int campus,
     required String date,
   });
-
-  /// 清除设置中的业务会话缓存。
-  Future<void> clearBusinessSessionCache();
 
   /// 清理可淘汰业务缓存（保留 `user_state`：导入课表、成绩基线、希冀覆盖）。
   ///
   /// # Errors
   /// 客户端已销毁、未绑定仓储、账号代次撤销或存储错误时返回稳定缓存错误。
-  Future<void> clearCache();
+  Future<void> clearCache({required bool includeBusinessSession});
 
   Future<List<BridgeError?>> cloudPrintDelete({
     required bool scans,
     required List<String> ids,
   });
 
-  Future<List<BridgePrintDocument>> cloudPrintDocuments({required bool scans});
+  Future<List<PrintDocument>> cloudPrintDocuments({required bool scans});
+
+  Future<Uint8List?> cloudPrintExportScan({
+    required List<String> ids,
+    required bool asPdf,
+    String? outputPath,
+  });
 
   Future<Uint8List> cloudPrintPreview({required String id, required int page});
 
-  Future<BridgePrintRecords> cloudPrintRecords({
+  Future<PrintRecords> cloudPrintRecords({
     required String begin,
     required String end,
     required BridgePrintRecordKind kind,
     required int page,
   });
 
-  Future<Uint8List> cloudPrintScan({required String id});
-
-  Future<Uint8List> cloudPrintScanPdf({required List<String> ids});
-
-  Future<void> cloudPrintScanPdfToFile({
-    required List<String> ids,
-    required String outputPath,
-  });
-
-  Future<void> cloudPrintScanToFile({
-    required String id,
-    required String outputPath,
-  });
-
-  Future<List<BridgePrintStation>> cloudPrintStations();
+  Future<List<PrintStation>> cloudPrintStations();
 
   Future<List<BridgeError?>> cloudPrintUpload({
     required List<BridgePrintFile> files,
@@ -261,7 +249,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 输入、客户端、会话或路线异常时返回稳定错误。
-  Future<BridgeSigninActionResult> commitSigninScan({
+  Future<(SigninActionResult, ConnectionMode)> commitSigninScan({
     required BridgeSigninScanPreparation preparation,
     required String qrContent,
   });
@@ -273,7 +261,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 未就绪、失效、配置保存失败时不销毁可恢复交互。
   Future<BridgeInteractiveLoginCompletion> continueInteractiveLogin({
     required BridgeInteractiveLogin login,
-    required BridgeConnectionMode selectedRoute,
+    required ConnectionMode selectedRoute,
     required bool pinReadyRoute,
   });
 
@@ -285,15 +273,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeAgendaTime now,
     required BridgeAgendaSyncScope scope,
   });
-
-  /// 在线读取当前账号、当前路线的完整当前借阅范围。
-  Future<BridgeLibraryLoansResult> currentLibraryLoans();
-
-  /// 宿主拒绝或无法提供 L0b 凭据时立即唤醒等待中的认证分支。
-  ///
-  /// # Errors
-  /// 请求编号非法或客户端已销毁时返回稳定错误。
-  void declineL0BCredential({required String requestId});
 
   /// 在本地从图片解码二维码文本。
   ///
@@ -311,16 +290,19 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 当前实现不会返回错误；保留 `Result` 以便未来生命周期清理失败时维持稳定 ABI。
   Future<void> dispose();
 
-  Future<BridgeActionResult> evaluationSubmitCourses({
-    required BridgeEvaluationSubmitCoursesRequest request,
+  Future<(EvaluationCoursesResponse, BridgeReadMeta)?> evaluationCourses({
+    required BridgeReadMode mode,
   });
 
-  Future<BridgeRoutedExamArrangement> examArrangement({required String term});
+  Future<(BridgeActionResult, BridgeEvaluationBatchResult)>
+  evaluationSubmitCourses({required EvaluationSubmitCoursesRequest request});
 
-  Future<BridgeRoutedTerms> examTerms();
+  Future<(ExamArrangement, BridgeReadMeta)?> examArrangement({
+    required String term,
+    required BridgeReadMode mode,
+  });
 
-  static Future<BridgeClassroomSlidePdfReceipt>
-  exportClassroomSlidesPdfWithProgress({
+  static Future<ClassroomSlidePdfReceipt> exportClassroomSlidesPdfWithProgress({
     required List<String> imagePaths,
     required String destPath,
     required BridgeClassroomSlideExportProgressHandle progress,
@@ -334,42 +316,27 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
   Future<String> exportRawDiagnostics();
 
-  Future<BridgeFinanceResult> financeIncomes();
+  Future<(FinanceIncomes, BridgeReadMeta)?> financeIncomes({
+    required BridgeReadMode mode,
+  });
 
-  Future<BridgeRoutedGrades> grades({required String term});
+  Future<(GradeData, BridgeReadMeta)?> grades({
+    required String term,
+    required BridgeReadMode mode,
+  });
 
-  Future<BridgeRoutedGradeOverview> gradesOverview();
+  Future<(GradeOverview, BridgeReadMeta)?> gradesOverview({
+    required BridgeReadMode mode,
+  });
 
   Future<BridgeActionResult> hangzhouCgyyCancelOrder({
-    required BridgeHangzhouCgyyCancelRequest request,
+    required HangzhouCgyyCancelRequest request,
   });
 
-  /// 取一张杭州滑块验证码交给用户拖动；不产生预约。
-  Future<BridgeRoutedHangzhouCgyyCaptcha> hangzhouCgyyCaptcha();
+  Future<(BridgeHangzhouCgyyCaptcha, BridgeReadMeta)> hangzhouCgyyCaptcha();
 
-  /// 读取杭州校区空间预约某场地某日的房间与时段；暂只支持直连路线。
-  Future<BridgeRoutedCgyyDayInfo> hangzhouCgyyDayInfo({
-    required int siteId,
-    required String date,
-  });
-
-  /// 读取杭州校区空间预约（hzsm）我的预约；暂只支持直连路线。
-  Future<BridgeRoutedCgyyOrders> hangzhouCgyyOrders({
-    required int page,
-    required int size,
-  });
-
-  /// 在调用方指定的已认证路线读取杭州校区空间预约我的预约，不执行 Auto 探测或回退。
-  Future<BridgeCallerPinnedCgyyOrders> hangzhouCgyyOrdersOnRoute({
-    required BridgeConnectionMode route,
-    required int page,
-    required int size,
-  });
-
-  /// 读取杭州校区空间预约（hzsm）场馆站点；暂只支持直连路线。
-  Future<BridgeRoutedCgyySites> hangzhouCgyySites();
-
-  Future<BridgeActionResult> hangzhouCgyySubmitReservation({
+  Future<(BridgeActionResult, HangzhouCgyyReservationReceipt)>
+  hangzhouCgyySubmitReservation({
     required BridgeHangzhouCgyyReservationRequest request,
   });
 
@@ -377,59 +344,69 @@ abstract class BridgeClient implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 会话未就绪或站点读取失败。
-  Future<BridgeHealthCloudPage> healthCloudPage({String? year});
+  Future<(HealthCloudPage, BridgeReadMeta)> healthCloudPage({String? year});
 
-  Future<BridgeIhomeConfigResult> ihomeConfig();
+  Future<(IhomeConfig, BridgeReadMeta)> ihomeConfig();
 
-  Future<BridgeIhomeDetailResult> ihomeDetail({
+  Future<(IhomeAppeal, BridgeReadMeta)> ihomeDetail({
     required PlatformInt64 id,
     required bool mine,
   });
 
-  Future<BridgeIhomeNoticeResult> ihomeNotice({required PlatformInt64 id});
-
-  Future<BridgeIhomeNoticesResult> ihomeNotices();
-
-  Future<BridgeIhomePageResult> ihomePage({required BridgeIhomeQuery query});
-
-  Future<BridgeIhomeReactionResult> ihomeSetReaction({
+  Future<(IhomeNotice, BridgeReadMeta)> ihomeNotice({
     required PlatformInt64 id,
-    required BridgeIhomeReaction reaction,
+  });
+
+  Future<(List<IhomeNotice>, BridgeReadMeta)> ihomeNotices();
+
+  Future<(IhomePage, BridgeReadMeta)> ihomePage({required IhomeQuery query});
+
+  Future<(IhomeAppeal, BridgeReadMeta)> ihomeSetReaction({
+    required PlatformInt64 id,
+    required IhomeReaction reaction,
     required bool enabled,
-    required BridgeConnectionMode expectedRoute,
+    required ConnectionMode expectedRoute,
   });
 
-  Future<BridgeRoutedJudgeAssignmentDetail> judgeAssignment({
-    required String courseId,
-    required String assignmentId,
+  Future<(JudgeAssignmentDetail, BridgeReadMeta)?> judgeAssignment({
+    required JudgeAssignmentKey key,
+    required BridgeReadMode mode,
   });
 
-  Future<BridgeRoutedLibBookAreaSchedule> libbookAreaSchedule({
+  Future<(List<JudgeAssignmentSummary>, BridgeReadMeta)?> judgeAssignments({
+    required bool includeExpired,
+    required bool forceRefresh,
+    required BridgeReadMode mode,
+  });
+
+  Future<(LibBookAreaSchedule, BridgeReadMeta)> libbookAreaSchedule({
     required String areaId,
   });
 
-  Future<BridgeRoutedLibBookAreas> libbookAreas({
+  Future<(List<LibBookArea>, BridgeReadMeta)> libbookAreas({
     required String premisesId,
     String? storeyId,
     required String day,
   });
 
-  Future<BridgeRoutedLibBookBookings> libbookBookings({
+  Future<(LibBookBookingsPage, BridgeReadMeta)> libbookBookings({
     required int page,
     required int limit,
   });
 
   Future<BridgeActionResult> libbookCancelBooking({
-    required BridgeLibbookCancelBookingRequest request,
+    required LibBookCancelRequest request,
   });
 
-  Future<BridgeRoutedLibBookLibraries> libbookLibraries({required String day});
+  Future<(List<LibBookLibrary>, BridgeReadMeta)> libbookLibraries({
+    required String day,
+  });
 
   Future<BridgeActionResult> libbookReserve({
-    required BridgeLibbookReserveRequest request,
+    required LibBookReserveRequest request,
   });
 
-  Future<BridgeRoutedLibBookSeats> libbookSeats({
+  Future<(List<LibBookSeat>, BridgeReadMeta)> libbookSeats({
     required String areaId,
     required String day,
     required String startTime,
@@ -437,38 +414,22 @@ abstract class BridgeClient implements RustOpaqueInterface {
   });
 
   Future<BridgeActionResult> libraryLoanRenew({
-    required BridgeLibraryLoanRenewRequest request,
+    required LibraryLoanRenewRequest request,
+    ConnectionMode? expectedRoute,
   });
 
-  Future<BridgeActionResult> libraryLoanRenewIfRouteMatches({
-    required BridgeLibraryLoanRenewRequest request,
-    required BridgeConnectionMode expectedRoute,
-  });
-
-  /// # Errors
-  /// 非直连、原会话已撤销、响应无效或返回路线不符。
-  Future<BridgeCallerPinnedLibraryLoans> libraryLoansOnRoute({
-    required BridgeConnectionMode route,
-  });
-
-  /// 提交双路线账号密码。
-  ///
-  /// # Errors
-  ///
-  /// 输入为空、客户端已销毁或 Core 登录失败时返回安全错误。
-  Future<BridgeLoginOutcome> login({
-    required String username,
-    required String password,
+  Future<(LibraryLoans, BridgeReadMeta)?> libraryLoans({
+    required BridgeReadMode mode,
   });
 
   /// 在普通登录状态中完成所需路线的有限自动认证，仅返回最终结果。
   ///
   /// # Errors
   /// 无效输入、取消、会话冲突和网络错误按既有 typed 错误返回。
-  Future<BridgeInteractiveLoginOutcome> loginQuietly({
-    required BridgeInteractiveLogin login,
+  Future<BridgeInteractiveLoginOutcome> login({
     required String username,
     required String password,
+    BridgeInteractiveLogin? handle,
   });
 
   /// 清理 Core Session 并执行尽力远端注销。
@@ -478,8 +439,9 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端已销毁或 Core 注销失败时返回安全错误。
   Future<void> logout();
 
-  /// 在线读取网络产品流量，保留原始单位。
-  Future<BridgeNetworkUsageResult> networkUsage();
+  Future<(NetworkUsage, BridgeReadMeta)?> networkUsage({
+    required BridgeReadMode mode,
+  });
 
   /// 宿主网络变化通知；仅在恢复联网时失效旧连接池并触发后台探针，不取消健康在途请求。
   ///
@@ -498,7 +460,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 密钥长度非法、账号未激活、存储损坏或配置非法时返回稳定初始化错误。
-  static BridgeOpenAccountResult openAccount({
+  static (BridgeClient, BridgeBootstrapSnapshot) openAccount({
     required String configDir,
     required String accountId,
     required String expectedIdentity,
@@ -510,67 +472,37 @@ abstract class BridgeClient implements RustOpaqueInterface {
     cacheKey: cacheKey,
   );
 
-  /// 绑定应用服务后打开已登录账号的客户端并同步加载 SQLite v9 离线基线与本地日程预览。
-  ///
-  /// # Errors
-  /// 密钥长度非法、账号未激活、存储损坏或配置非法时返回稳定初始化错误。
-  static BridgeOpenAccountResult openAccountWithAppService({
-    required String configDir,
-    required BridgeAppService appService,
-    required String accountId,
-    required String expectedIdentity,
-    required List<int> cacheKey,
-  }) =>
-      RustLib.instance.api.crateApiClientBridgeClientOpenAccountWithAppService(
-        configDir: configDir,
-        appService: appService,
-        accountId: accountId,
-        expectedIdentity: expectedIdentity,
-        cacheKey: cacheKey,
-      );
-
   /// 打开专用页面，后续读取使用Core已固定的路线。
   /// # Errors
   /// 已销毁、路线或会话无效时返回安全错误。
   Future<BridgeCgyyLockDisplayLease> openCgyyLockDisplay();
 
-  /// 绑定同一宿主的安装状态后打开学校客户端。
-  ///
-  /// # Errors
-  /// 配置、会话或组件故障返回安全初始化错误。
-  static Future<BridgeClient> openWithAppService({
-    required String configDir,
-    required BridgeAppService appService,
-  }) => RustLib.instance.api.crateApiClientBridgeClientOpenWithAppService(
-    configDir: configDir,
-    appService: appService,
-  );
-
   /// 解析签到二维码供宿主对照当前课程。
   ///
   /// # Errors
   /// 二维码地址或签到参数不合法时返回输入错误。
-  static BridgeScannedSigninQr parseSigninScanQr({required String raw}) =>
-      RustLib.instance.api.crateApiClientBridgeClientParseSigninScanQr(
-        raw: raw,
-      );
+  static ScannedSigninQr parseSigninScanQr({required String raw}) => RustLib
+      .instance
+      .api
+      .crateApiClientBridgeClientParseSigninScanQr(raw: raw);
 
-  /// 在线读取门户身份与学院，不写业务缓存。
-  Future<BridgePortalProfileResult> portalProfile();
+  Future<(PortalProfile, BridgeReadMeta)?> portalProfile({
+    required BridgeReadMode mode,
+  });
 
   /// # Errors
   /// 表单不完整、时段或资格已变化，或当前路线不可用。
-  Future<BridgeCgyyReservationPreflight> preflightCgyyReservation({
+  Future<(CgyyReservationPreflight, BridgeReadMeta)> preflightCgyyReservation({
     required BridgeCgyySubmitReservationRequest request,
   });
 
   /// # Errors
   /// 借阅身份、资格或当前路线无效。
-  Future<BridgeLibraryLoanPreflight> preflightLibraryLoanRenew({
+  Future<(LibraryLoan, BridgeReadMeta)> preflightLibraryLoanRenew({
     required String loanId,
   });
 
-  static Future<BridgeClassroomSlideExportPlan>
+  static Future<ClassroomSlideExportPlan>
   prepareClassroomSlideExportWithProgress({
     required List<String> urls,
     required String workDir,
@@ -591,39 +523,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 查询本客户端是否已开启脱敏 HTTP 诊断采集。
   bool rawDiagnosticsEnabled();
 
-  Future<BridgeCachedAcademicExams?> readAcademicExamsCached({
-    required String term,
-  });
-
-  Future<BridgeCachedAcademicGrades?> readAcademicGradesCached({
-    required String term,
-  });
-
-  Future<BridgeCachedAcademicGradesOverview?>
-  readAcademicGradesOverviewCached();
-
-  Future<BridgeCachedAcademicTerms?> readAcademicTermsCached();
-
-  Future<BridgeCachedAcademicWeek?> readAcademicWeekCached({
-    required String term,
-    required int week,
-  });
-
-  Future<BridgeCachedAcademicWeeks?> readAcademicWeeksCached({
-    required String term,
-  });
-
-  Future<BridgeCachedBykcChosenRecord?> readBykcChosenCached();
-
-  /// 读取统一 `UbaaClient` 仓储中的校园本地快照（无需独立 `BridgeOfflineCache` 句柄）。
-  Future<BridgeCachedCampusSection?> readCampusCached({
-    required BridgeCampusCacheQuery query,
-  });
-
-  Future<BridgeCachedCgyyDetailRecord?> readCgyyDetailCached({
-    required int orderId,
-  });
-
   /// fresh读取密码/预约白名单，最长显示30秒；取消不会等待本方法。
   /// # Errors
   /// 已取消、会话或上游错误时不返回材料。
@@ -631,44 +530,17 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeCgyyLockDisplayLease lease,
   });
 
-  Future<BridgeCachedCgyyOrdersRecord?> readCgyyOrdersCached({
-    required int page,
-    required int size,
-  });
-
   Future<List<BridgeCourseHubWeek>> readCourseHubScheduleCached({
     required String term,
   });
-
-  Future<BridgeCachedEvaluationRecord?> readEvaluationCached();
-
-  Future<BridgeCachedAcademicTerms?> readExamTermsCached();
-
-  Future<BridgeCachedFinance?> readFinanceCached();
 
   /// 读取当前账号指定学期的成绩变化基线。
   ///
   /// # Errors
   /// 未绑定仓储、学期非法或账号退出时返回缓存错误。
-  Future<BridgeGradeScoreBaseline?> readGradeScoreBaseline({
+  Future<CachedGradeScoreBaseline?> readGradeScoreBaseline({
     required String term,
-    BridgeGradeBaselineDegree? degree,
-  });
-
-  Future<BridgeCachedHomeSignin?> readHomeSigninCached();
-
-  Future<BridgeCachedHomeSpoc?> readHomeSpocCached();
-
-  Future<BridgeCachedHomeSpocDetail?> readHomeSpocDetailCached({
-    required String assignmentId,
-  });
-
-  Future<BridgeCachedHomeYgdk?> readHomeYgdkCached();
-
-  Future<BridgeCachedJudge?> readJudgeCached({required bool includeExpired});
-
-  Future<BridgeCachedJudgeDetail?> readJudgeDetailCached({
-    required BridgeJudgeAssignmentKey key,
+    GradeBaselineDegree? degree,
   });
 
   /// 读取本账号本学期取消关联的希冀课程编号。
@@ -676,11 +548,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// # Errors
   /// 未绑定仓储、学期无效或账号退出时返回缓存错误。
   Future<List<String>> readJudgeOverrides({required String term});
-
-  Future<BridgeCachedProfile?> readProfileCached();
-
-  /// 读取今日课表 SQLite v9 缓存（缺失时回退至已导入全学期课表投影）。
-  Future<BridgeCachedToday?> readTodayCached();
 
   /// 仅使用账号密码重建当前账号的 i 北航原生会话，不修改已有 CAS 会话。
   ///
@@ -698,7 +565,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 失效句柄、已完成路线或会话冲突在网络前拒绝。
   Future<BridgeInteractiveLoginOutcome> refreshInteractiveCaptcha({
     required BridgeInteractiveLogin login,
-    required BridgeConnectionMode route,
+    required ConnectionMode route,
   });
 
   /// 显式重置网络路由并重新探测校园网关（用于诊断排障操作）。
@@ -707,39 +574,36 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端已销毁时返回 `ClientDisposed`。
   Future<void> resetNetworkRouting();
 
+  /// 宿主响应 `BridgeEvent::RequestL0bCredential` 回填密码；密码移入 `Zeroizing<String>` 并在 SSO POST 后立即清零。
+  ///
+  /// # Errors
+  /// 请求编号非法、密码为空或客户端已销毁时返回稳定错误。
+  void respondL0BCredential({required String requestId, String? password});
+
   void revokeAccountGeneration();
 
-  /// 启动 Core 自驱评教扫描并原子更新 SQLite v9。
-  Future<BridgeRoutedEvaluation> scanEvaluation();
-
-  /// 启动 Core 自驱希冀扫描（跨课程 L2 串行 + 课内并发 4 路），写回 SQLite v9 并节流推送。
-  Future<BridgeRoutedJudgeSummaries> scanJudge({
-    required bool includeExpired,
-    required bool forceRefresh,
-  });
-
-  /// 启动 Core 20 周课表导入自驱扫描，导入至不可淘汰 `user_state`。
   Future<BridgeCourseHubScheduleResult> scanScheduleImport({
     required String term,
   });
 
-  /// 启动 Core 自驱 SPOC 扫描，写回 SQLite v9 并通过 `subscribe_events` 节流推送。
-  Future<BridgeRoutedSpocAssignments> scanSpoc({String? termOverride});
-
-  Future<BridgeRoutedTerms> scheduleTerms();
-
-  Future<BridgeRoutedTodayClasses> scheduleToday();
-
-  Future<BridgeRoutedWeeklySchedule> scheduleWeek({
-    required String term,
-    required int week,
+  Future<(BridgeTodaySchedule, BridgeReadMeta)?> scheduleToday({
+    required BridgeReadMode mode,
   });
 
-  Future<BridgeRoutedWeeks> scheduleWeeks({required String term});
+  Future<(WeeklySchedule, BridgeReadMeta)?> scheduleWeek({
+    required String term,
+    required int week,
+    required BridgeReadMode mode,
+  });
+
+  Future<(List<Week>, BridgeReadMeta)?> scheduleWeeks({
+    required String term,
+    required BridgeReadMode mode,
+  });
 
   /// 更新当前账号的校区偏好并返回更新后的作用域。
-  Future<BridgeAccountScope> setCampusPreference({
-    required BridgeCampusPreference preference,
+  Future<AccountScope> setCampusPreference({
+    required CampusPreference preference,
   });
 
   /// 更新当前账号的希冀课程关联覆盖集合（持久保存在 `user_state`）。
@@ -755,58 +619,61 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 开启或关闭本客户端会话期间的脱敏 HTTP 诊断采集（默认关闭，不落盘）。
   void setRawDiagnosticsEnabled({required bool enabled});
 
-  Future<BridgeRoutedSigninQr> signinQr({
+  Future<(SigninQr, BridgeReadMeta)> signinQr({
     required String courseId,
     required int offsetMs,
   });
 
-  Future<BridgeRoutedSigninClasses> signinToday();
-
-  Future<BridgeRoutedSpocAssignmentDetail> spocAssignment({
-    required String assignmentId,
+  Future<(List<SigninClass>, BridgeReadMeta)?> signinToday({
+    required BridgeReadMode mode,
   });
 
-  Future<BridgeRoutedClassroomCatalog> spocClassroomCatalog({
+  Future<(SpocAssignmentDetail, BridgeReadMeta)?> spocAssignment({
+    required String assignmentId,
+    required BridgeReadMode mode,
+  });
+
+  Future<(SpocAssignments, BridgeReadMeta)?> spocAssignments({
+    String? termOverride,
+    required BridgeReadMode mode,
+  });
+
+  Future<(BridgeClassroomCatalog, BridgeReadMeta)> spocClassroomCatalog({
     required String kcid,
   });
 
-  Future<BridgeRoutedClassroomSession> spocClassroomSession({
+  Future<(BridgeClassroomSession, BridgeReadMeta)> spocClassroomSession({
     required String courseId,
     required String subId,
   });
 
-  Future<BridgeRoutedClassroomSlides> spocClassroomSlides({
+  Future<(SlideTimeline, BridgeReadMeta)> spocClassroomSlides({
     required String courseId,
     required String subId,
     required String resourceGuid,
   });
 
-  Future<BridgeRoutedClassroomSummary> spocClassroomSummary({
+  Future<(ClassSummary, BridgeReadMeta)> spocClassroomSummary({
     required String subId,
     required String resourceGuid,
   });
 
-  Future<BridgeRoutedClassroomTranscript> spocClassroomTranscript({
+  Future<(Transcript, BridgeReadMeta)> spocClassroomTranscript({
     required String subId,
     required String resourceGuid,
   });
 
-  Future<BridgeRoutedSpocCourseFiles> spocCourseFiles({
+  Future<(List<SpocCourseFile>, BridgeReadMeta)> spocCourseFiles({
     required String courseId,
     String? folderId,
   });
 
-  Future<BridgeRoutedSpocCourses> spocCourses();
+  Future<(List<SpocCourse>, BridgeReadMeta)> spocCourses();
 
-  Future<BridgeRoutedSpocDownload> spocDownloadAssignmentFile({
-    required String fileId,
-    String? fileName,
-    required String destPath,
-  });
-
-  Future<BridgeRoutedSpocDownload> spocDownloadCourseFile({
+  Future<(SpocDownloadReceipt, BridgeReadMeta)> spocDownload({
+    required BridgeSpocDownloadKind kind,
     required String id,
-    required String name,
+    String? name,
     required String destPath,
   });
 
@@ -814,8 +681,8 @@ abstract class BridgeClient implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 文件无效、传输被取消、未认证或提交失败时返回安全错误。
-  Future<BridgeSpocSubmitReceipt> spocSubmitAssignment({
-    required BridgeSpocSubmitAction action,
+  Future<SpocSubmitReceipt> spocSubmitAssignment({
+    required SpocSubmitAction action,
     required String path,
     required String name,
     required BridgeBhpanTransfer transfer,
@@ -839,15 +706,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端已销毁时返回 `ClientDisposed`。
   Stream<BridgeEvent> subscribeEvents();
 
-  /// 宿主响应 `BridgeEvent::RequestL0bCredential` 回填密码；密码移入 `Zeroizing<String>` 并在 SSO POST 后立即清零。
-  ///
-  /// # Errors
-  /// 请求编号非法、密码为空或客户端已销毁时返回稳定错误。
-  void supplyL0BCredential({
-    required String requestId,
-    required String password,
-  });
-
   /// 执行一次读取或更新触发。首次创建必须提交原确认作用域。
   /// # Errors
   /// 分别保留本机日程故障与云盘错误，关闭后不交付旧结果。
@@ -861,56 +719,46 @@ abstract class BridgeClient implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 未绑定仓储、输入非法或账号退出时返回缓存错误。
-  Future<BridgeGradeScoreBaseline?> updateGradeScoreBaseline({
-    required BridgeGradeScoreBaseline latest,
-    BridgeGradeBaselineDegree? degree,
+  Future<CachedGradeScoreBaseline?> updateGradeScoreBaseline({
+    required CachedGradeScoreBaseline latest,
+    GradeBaselineDegree? degree,
   });
 
-  /// 获取必要的用户资料。
-  ///
-  /// # Errors
-  ///
-  /// 客户端已销毁、未认证或 Core 读取资料失败时返回安全错误。
-  Future<BridgeRoutedUserProfile> userInfo();
+  Future<(UserProfile, BridgeReadMeta)?> userProfile({
+    required BridgeReadMode mode,
+  });
 
-  Future<BridgeRoutedYgdkOverview> ygdkOverview();
+  Future<(YgdkOverview, BridgeReadMeta)?> ygdkOverview({
+    int? classifyId,
+    int? termId,
+    required BridgeReadMode mode,
+  });
 
-  Future<BridgeRoutedYgdkRecords> ygdkRecords({
+  Future<(YgdkRecordsPage, BridgeReadMeta)> ygdkRecords({
     required int page,
     required int size,
     int? classifyId,
   });
 
-  Future<BridgeActionResult> ygdkSubmit({
-    required BridgeYgdkSubmitRequest request,
+  Future<(BridgeActionResult, BridgeYgdkSubmitReceipt?)> ygdkSubmit({
+    required YgdkClockinSubmitRequest request,
   });
-}
-
-// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeOpenAccountResult>>
-abstract class BridgeOpenAccountResult implements RustOpaqueInterface {
-  BridgeClient get client;
-
-  BridgeBootstrapSnapshot get snapshot;
-
-  set client(BridgeClient client);
-
-  set snapshot(BridgeBootstrapSnapshot snapshot);
 }
 
 /// 启动同步加载的离线基线快照（零网络调用）。
 class BridgeBootstrapSnapshot {
-  final BridgeCachedTodaySchedule? todaySchedule;
+  final BridgeBootstrapTodaySchedule? todaySchedule;
   final BridgeBootstrapWeekSchedule? weekSchedule;
-  final BridgeWeek? currentWeek;
+  final Week? currentWeek;
   final List<BridgeAgendaEntry> homeTodos;
   final List<BridgeAgendaSource> homeSources;
   final BridgeAgendaFailure? overlayFailure;
   final BridgeAgendaTime? projectedAt;
-  final BridgeUserProfile? maskedProfile;
-  final BridgeUserProfile? displayProfile;
-  final BridgePortalProfile? campusProfile;
-  final BigInt mutationSeq;
-  final BigInt accountEpoch;
+  final UserProfile? maskedProfile;
+  final UserProfile? displayProfile;
+  final PortalProfile? campusProfile;
+  final PlatformInt64 mutationSeq;
+  final PlatformInt64 accountEpoch;
 
   const BridgeBootstrapSnapshot({
     this.todaySchedule,
@@ -961,9 +809,38 @@ class BridgeBootstrapSnapshot {
           accountEpoch == other.accountEpoch;
 }
 
+/// 请求日期对应的课表缓存记录。
+class BridgeBootstrapTodaySchedule {
+  final List<TodayClass> classes;
+  final String date;
+  final PlatformInt64 fetchedAt;
+  final bool complete;
+
+  const BridgeBootstrapTodaySchedule({
+    required this.classes,
+    required this.date,
+    required this.fetchedAt,
+    required this.complete,
+  });
+
+  @override
+  int get hashCode =>
+      classes.hashCode ^ date.hashCode ^ fetchedAt.hashCode ^ complete.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeBootstrapTodaySchedule &&
+          runtimeType == other.runtimeType &&
+          classes == other.classes &&
+          date == other.date &&
+          fetchedAt == other.fetchedAt &&
+          complete == other.complete;
+}
+
 /// 本周课表及缓存观察。
 class BridgeBootstrapWeekSchedule {
-  final BridgeWeeklySchedule schedule;
+  final WeeklySchedule schedule;
   final PlatformInt64 fetchedAt;
   final bool complete;
 
@@ -987,38 +864,6 @@ class BridgeBootstrapWeekSchedule {
           complete == other.complete;
 }
 
-/// 请求日期对应的课表缓存记录。
-class BridgeCachedTodaySchedule {
-  final List<BridgeTodayClass> classes;
-  final String date;
-  final PlatformInt64 fetchedAt;
-  final bool complete;
-
-  const BridgeCachedTodaySchedule({
-    required this.classes,
-    required this.date,
-    required this.fetchedAt,
-    required this.complete,
-  });
-
-  @override
-  int get hashCode =>
-      classes.hashCode ^ date.hashCode ^ fetchedAt.hashCode ^ complete.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedTodaySchedule &&
-          runtimeType == other.runtimeType &&
-          classes == other.classes &&
-          date == other.date &&
-          fetchedAt == other.fetchedAt &&
-          complete == other.complete;
-}
-
-/// 当前连接路线。
-enum BridgeConnectionMode { direct, webVpn }
-
 /// Dart 可捕获的 typed 安全错误。
 class BridgeError implements FrbException {
   /// 固定枚举名称，不接收上游正文。
@@ -1031,7 +876,7 @@ class BridgeError implements FrbException {
   final BridgeErrorKind kind;
   final bool retryable;
   final String message;
-  final BridgeConnectionMode? resolvedRoute;
+  final ConnectionMode? resolvedRoute;
 
   /// 与学校错误分列，不从message推断本地故障。
   final BridgeCacheFailure? cacheFailure;
@@ -1115,11 +960,11 @@ class BridgeEvent {
   final BridgeEventKind kind;
   final String? resource;
   final String? scopeKey;
-  final BigInt? mutationSeq;
+  final PlatformInt64? mutationSeq;
   final bool? batchFinal;
   final String? requestId;
   final String? reason;
-  final BridgeConnectionMode? route;
+  final ConnectionMode? route;
   final bool? authenticated;
   final BridgeScheduleImportProgress? scheduleImport;
 
@@ -1179,9 +1024,9 @@ enum BridgeEventKind {
 
 /// 聚合登录结果。
 class BridgeLoginOutcome {
-  final BridgeLoginReadiness readiness;
+  final LoginReadiness readiness;
   final List<BridgeRouteLoginResult> routes;
-  final BridgeUserProfile? profile;
+  final UserProfile? profile;
 
   const BridgeLoginOutcome({
     required this.readiness,
@@ -1202,17 +1047,11 @@ class BridgeLoginOutcome {
           profile == other.profile;
 }
 
-/// 聚合登录状态。
-enum BridgeLoginReadiness { allReady, partial, noneReady }
-
-/// 网关探测三态结果。
-enum BridgeNetworkState { campus, offCampus, unknown }
-
 /// 一次 Core 路线决策的安全投影。
 class BridgeRouteDecision {
-  final BridgeConnectionMode resolvedRoute;
-  final BridgeNetworkState network;
-  final BridgeConnectionMode initialRoute;
+  final ConnectionMode resolvedRoute;
+  final NetworkState network;
+  final ConnectionMode initialRoute;
   final bool usedFallback;
 
   const BridgeRouteDecision({
@@ -1242,8 +1081,8 @@ class BridgeRouteDecision {
 
 /// 单条路线登录结果。
 class BridgeRouteLoginResult {
-  final BridgeConnectionMode route;
-  final BridgeRouteLoginState state;
+  final ConnectionMode route;
+  final RouteLoginState state;
   final BridgeSafeError? error;
 
   const BridgeRouteLoginResult({
@@ -1265,28 +1104,6 @@ class BridgeRouteLoginResult {
           error == other.error;
 }
 
-/// 路线登录状态。
-enum BridgeRouteLoginState { ready, failed }
-
-/// 带路线决策的用户资料。
-class BridgeRoutedUserProfile {
-  final BridgeUserProfile data;
-  final BridgeRouteDecision route;
-
-  const BridgeRoutedUserProfile({required this.data, required this.route});
-
-  @override
-  int get hashCode => data.hashCode ^ route.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeRoutedUserProfile &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          route == other.route;
-}
-
 /// 路线错误的安全投影。
 class BridgeSafeError {
   /// 固定枚举名称，不接收上游正文。
@@ -1295,8 +1112,8 @@ class BridgeSafeError {
 
   /// Core 已筛选的诊断 JSON，不包含原始异常正文。
   final String? diagnosticJson;
-  final String code;
-  final String kind;
+  final BridgeErrorCode code;
+  final BridgeErrorKind kind;
   final bool retryable;
   final String message;
 
@@ -1357,44 +1174,4 @@ class BridgeScheduleImportProgress {
           term == other.term &&
           completedWeeks == other.completedWeeks &&
           totalWeeks == other.totalWeeks;
-}
-
-/// 用户资料白名单。
-class BridgeUserProfile {
-  final String? username;
-  final String? name;
-  final String? schoolId;
-  final String? email;
-  final String? phone;
-  final String? idCardTypeName;
-
-  const BridgeUserProfile({
-    this.username,
-    this.name,
-    this.schoolId,
-    this.email,
-    this.phone,
-    this.idCardTypeName,
-  });
-
-  @override
-  int get hashCode =>
-      username.hashCode ^
-      name.hashCode ^
-      schoolId.hashCode ^
-      email.hashCode ^
-      phone.hashCode ^
-      idCardTypeName.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeUserProfile &&
-          runtimeType == other.runtimeType &&
-          username == other.username &&
-          name == other.name &&
-          schoolId == other.schoolId &&
-          email == other.email &&
-          phone == other.phone &&
-          idCardTypeName == other.idCardTypeName;
 }

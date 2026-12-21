@@ -134,7 +134,6 @@ contract-version-check:
 
 # 用锁定依赖构建应用服务，并在隔离 PostgreSQL 中验证接口合同。
 app-service-check:
-    python3 scripts/check/app_service/enums.py
     bash scripts/check/app_service/npm-install.sh services/app_service
     npm --prefix services/app_service run check
 
@@ -234,7 +233,7 @@ cargokit-test:
 flutter-dependencies:
     bash ./scripts/check/flutter-workspace.sh dependencies
 
-# 普通测试快速入口，例如 just flutter-test ubaa_host test/features/grades。
+# 普通测试快速入口，例如 just flutter-test ubaa_app test/host/features/grades。
 [positional-arguments]
 flutter-test *args:
     @python3 scripts/lib/recipe.py flutter-test "$@"

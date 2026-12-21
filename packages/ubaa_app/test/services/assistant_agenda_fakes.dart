@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
 class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
@@ -43,7 +43,7 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
   }
 
   @override
-  Future<BridgeDataScope?> cancelTurn({required BigInt turnId}) async {
+  Future<BridgeDataScope?> cancelTurn({required int turnId}) async {
     cancel();
     return null;
   }
@@ -52,20 +52,16 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
     if (text != null)
       replies.add(
         BridgeAgentEvent(
-          turnId: BigInt.one,
+          turnId: 1,
           kind: BridgeAgentEventKind.textDelta,
           text: text,
         ),
       );
     replies.add(
       BridgeAgentEvent(
-        turnId: BigInt.one,
+        turnId: 1,
         kind: BridgeAgentEventKind.finished,
-        usage: BridgeAgentUsage(
-          rounds: BigInt.one,
-          tools: BigInt.zero,
-          requests: BigInt.one,
-        ),
+        usage: BridgeAgentUsage(rounds: 1, tools: 0, requests: 1),
       ),
     );
   }

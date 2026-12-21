@@ -9,7 +9,7 @@
 3. [校园工具](../../crates/ubaa_ai/src/agent/tools/) 解析参数并管理候选和确认。[共享后端](../../crates/ubaa_tools/src/backend/) 通过 Core facade 和 `AgendaStore` 读写数据。[UiHost](../../packages/ubaa_app/lib/src/services/agent/ui_host.dart) 采集表单、扫码结果和照片，执行页面操作。
 4. [模型协议](../../crates/ubaa_ai/src/agent/protocol/) 将同一份事实按需分成三份：`model_view` 是经出站检查后的模型视图（仅阻断内部协议字段、学校登录凭据和当前模型服务 `api_key`，不对正常文本做启发式审查），`ui_cards` 承载只读结果、草稿和回执，`local_refs` 在本机保存对象身份。卡片文案、订单号和宿主资源句柄不拼进模型消息。
 
-运行时在执行工具前后发送 `AgentEvent::ToolStep`。Flutter 按 `turnId` 和 `stepId` 更新同一步骤，并行调用分别记录。[工具面板](../../packages/ubaa_ui/lib/src/features/assistant/tool_steps.dart)默认收起，执行中显示当前动作，结束后收成一行。展开可逐条查看中文标题、查询范围、状态和简要结果或错误。写入确认、回执、日程草稿和重认证提示始终在主时间线单独显示。
+运行时在执行工具前后发送 `AgentEvent::ToolStep`。Flutter 按 `turnId` 和 `stepId` 更新同一步骤，并行调用分别记录。[工具面板](../../packages/ubaa_app/lib/src/ui/features/assistant/tool_steps.dart)默认收起，执行中显示当前动作，结束后收成一行。展开可逐条查看中文标题、查询范围、状态和简要结果或错误。写入确认、回执、日程草稿和重认证提示始终在主时间线单独显示。
 
 `AgentTurnInput` 区分三种意图。`UserMessage` 接收文字和图片，`ImportNotice` 把通知正文当作不可信资料，`CommitDraft` 只接受草稿与勾选项引用。图片限 JPEG 或 PNG，每轮最多 4 张，单张最多 4 MiB，合计最多 10 MiB。原图只用于本轮请求，不作为历史消息恢复。
 

@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `from_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 class BridgeAppAnnouncement {
   final String id;
@@ -66,8 +66,6 @@ enum BridgeAppServiceConsent { unasked, agreed, reconsentRequired, basic }
 
 enum BridgeAppServiceEraseOutcome { succeeded, pending, unavailable }
 
-enum BridgeAppServicePlatform { android, ios, ohos, macos, windows, linux }
-
 class BridgeAppServiceState {
   final bool available;
   final bool telemetryAllowed;
@@ -122,8 +120,6 @@ class BridgeAppServiceState {
           update == other.update &&
           announcements == other.announcements;
 }
-
-enum BridgeAppServiceSurface { gui, command }
 
 class BridgeAppServiceUpload {
   final BridgeAppServiceEraseOutcome erase;
@@ -196,64 +192,3 @@ enum BridgeAppUpdateStatus {
   updateRequired,
   unknown,
 }
-
-enum BridgeTelemetryBucket {
-  lt250,
-  lt500,
-  lt1000,
-  lt2000,
-  lt5000,
-  lt10000,
-  ge10000,
-}
-
-enum BridgeTelemetryCounter {
-  appStarted,
-  authStarted,
-  authSucceeded,
-  sessionExpired,
-  routeResolved,
-  featureLoaded,
-  writeCompleted,
-  featureOpened,
-}
-
-enum BridgeTelemetryError {
-  authFailed,
-  featureFailed,
-  uiErrorShown,
-  crash,
-  writeFailed,
-}
-
-enum BridgeTelemetryFeature {
-  app,
-  auth,
-  schedule,
-  exam,
-  grades,
-  bykc,
-  classroom,
-  spoc,
-  judge,
-  libbook,
-  signin,
-  cgyy,
-  hangzhouCgyy,
-  ygdk,
-  evaluation,
-  cloudPrint,
-  bhpan,
-  ihome,
-  portal,
-  network,
-  finance,
-  healthCloud,
-  libraryLoans,
-}
-
-enum BridgeTelemetryResult { success, empty, failure }
-
-enum BridgeTelemetryRoute { direct, webvpn, none }
-
-enum BridgeTelemetryTiming { coldStart, firstContent, auth, featureLoad }

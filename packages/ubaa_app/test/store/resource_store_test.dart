@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -86,12 +85,16 @@ void main() {
       store.coreSlot(id).seed(cached, updatedAt: at);
     }
     store.setAccountScope(
-      const AccountScope(academic: StudentKind.undergraduate),
+      const AccountScope(
+        campusPreference: CampusPreference.auto,
+        academic: StudentKind.undergraduate,
+      ),
     );
     await store.recomputeHomeTodosLocal();
     expect(store.homeTodosReadiness.value, HomeTodosReadiness.waiting);
     store.setAccountScope(
       const AccountScope(
+        campusPreference: CampusPreference.auto,
         academic: StudentKind.undergraduate,
         detectedCampus: CampusArea.beijing,
       ),
@@ -120,7 +123,10 @@ void main() {
     await store.recomputeHomeTodosLocal();
     expect(store.homeTodos.value.data, same(previous.data));
     expect(store.homeTodos.value.updatedAt, previous.updatedAt);
-    expect(store.homeTodos.value.issue?.retryable, isTrue);
+    final issue = store.homeTodos.value.issue;
+    expect(issue?.code, UbaaErrorCode.timeout);
+    expect(issue?.kind, UbaaErrorKind.internal);
+    expect(issue?.retryable, isTrue);
   });
 
   test('同轮多个首页资源事件合并后应用全部来源', () async {
@@ -220,8 +226,8 @@ void main() {
     expect(activities.where((a) => a == SyncActivity.idle), hasLength(1));
   });
 
-  test('SWR 策略：超期仅重验可见槽位，手动强制刷新穿透', () async {
-    var clock = DateTime.utc(2026, 9, 21, 8, 0);
+  test('SWR 策略：仅重验失效的可见槽位，手动刷新仍可强制读取', () async {
+    final clock = DateTime.utc(2026, 9, 21, 8, 0);
     final client = FakeBridgeSessionClient();
     client.remoteCoreData[CoreSlotId.scheduleToday] =
         const FeatureResult.success(
@@ -241,8 +247,8 @@ void main() {
     // grades 无监听者（不可见）
     store.grades.seed(
       const FeatureResult.empty(),
-      updatedAt: clock.subtract(const Duration(hours: 2)),
-      stale: false,
+      updatedAt: clock,
+      stale: true,
     );
 
     // 首次拉取 scheduleToday 与 exams
@@ -255,9 +261,9 @@ void main() {
     expect(store.scheduleToday.value.data?.details.single.title, '编译原理');
     expect(store.scheduleToday.value.showsSpinner, isFalse);
 
-    // 超期后前台恢复：仅重验可见槽位，跳过不可见的 grades
     client.fetchedCoreSlots.clear();
-    clock = clock.add(const Duration(hours: 1));
+    store.scheduleToday.markStale();
+    store.exams.markStale();
     await store.revalidateStaleVisible();
     expect(
       client.fetchedCoreSlots,
@@ -444,7 +450,7 @@ void main() {
   test(
     '空待办 BootstrapSnapshot 启动重验后重算 homeTodos，清业务槽保留 importedSchedule',
     () async {
-      var clock = DateTime.utc(2026, 9, 21, 8, 0);
+      final clock = DateTime.utc(2026, 9, 21, 8, 0);
       final client = FakeBridgeSessionClient(accountId: 'todo-user');
       client.onProjectHomeTodos = (req) async {
         final hasSpoc =
@@ -627,6 +633,7 @@ void main() {
 
     store.setAccountScope(
       const AccountScope(
+        campusPreference: CampusPreference.auto,
         academic: StudentKind.graduate,
         detectedCampus: CampusArea.hangzhou,
       ),
@@ -634,7 +641,7 @@ void main() {
     store.dispose();
     final next = ResourceStore();
     addTearDown(next.dispose);
-    expect(next.accountScopeSnapshot, AccountScope.initial);
+    expect(next.accountScopeSnapshot, initialAccountScope);
   });
 }
 
@@ -646,6 +653,6 @@ final class _OverlayClient extends FakeBridgeSessionClient {
     required HomeTodoRequest request,
   }) async => HomeTodoProjection(
     const [],
-    overlayFailure: overlayFailed ? AgendaFailure.unavailable : null,
+    overlayFailure: overlayFailed ? AgendaFailure.busy : null,
   );
 }

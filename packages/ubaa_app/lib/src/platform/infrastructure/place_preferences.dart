@@ -1,0 +1,182 @@
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'preferences.dart';
+
+/// 按账号隔离地点编号，白名单由 UI 组合根提供；首页快捷入口独立键存储。
+final class PlacePreferenceStore implements AccountPreferenceMigration {
+  PlacePreferenceStore({
+    required String scope,
+    required Set<String> allowedKeys,
+    PreferenceValues? values,
+  }) : _allowed = Set.unmodifiable(allowedKeys),
+       _store = AccountPreferences<Map<String, String>>(
+         scope: scope,
+         kind: 'places',
+         values: values,
+         decode: (value) => _decodeFaultTolerant(value, allowedKeys),
+         encode: (value) => value,
+       ),
+       _shortcuts = AccountPreferences<String>(
+         scope: scope,
+         kind: 'home_shortcuts',
+         values: values,
+         decode: (value) {
+           if (value is! String) throw const FormatException();
+           return value;
+         },
+         encode: (value) => value,
+       );
+
+  static const _shortcutsKey = 'home.shortcuts';
+  final Set<String> _allowed;
+  final AccountPreferences<Map<String, String>> _store;
+  final AccountPreferences<String> _shortcuts;
+
+  static Map<String, String> _decodeFaultTolerant(
+    Object? value,
+    Set<String> allowed,
+  ) {
+    if (value is! Map<String, dynamic>) return const {};
+    // 单键容错：忽略未知或损坏字段，不丢失其余合法偏好。
+    final clean = <String, String>{};
+    value.forEach((key, entry) {
+      if (allowed.contains(key) && entry is String) {
+        clean[key] = entry;
+      }
+    });
+    return Map<String, String>.unmodifiable(clean);
+  }
+
+  @override
+  Future<bool> migrateAccount(String previous, String current) async {
+    final movedPlaces = await _store.migrateAccount(
+      previous,
+      current,
+      merge: _mergeMissingPlaces,
+    );
+    final movedShortcuts = await _shortcuts.migrateAccount(previous, current);
+    return movedPlaces || movedShortcuts;
+  }
+
+  static Map<String, String>? _mergeMissingPlaces(
+    Map<String, String> old,
+    Map<String, String> existing,
+  ) {
+    // 规范键已经保存所有地点时，只需清理旧键。
+    if (old.keys.every(existing.containsKey)) return null;
+    return Map.unmodifiable({...old, ...existing});
+  }
+
+  Future<Map<String, String>> read(String account) async {
+    Map<String, String> places = const {};
+    try {
+      places = await _store.read(account) ?? const {};
+    } on Exception catch (error) {
+      debugPrint('place preferences read failed: ${error.runtimeType}');
+    }
+    String? shortcuts;
+    try {
+      shortcuts = await _shortcuts.read(account);
+    } on Exception catch (error) {
+      debugPrint('home shortcuts read failed: ${error.runtimeType}');
+    }
+    final legacyShortcuts = places[_shortcutsKey];
+    final effectiveShortcuts = shortcuts ?? legacyShortcuts;
+    if (effectiveShortcuts == null) return places;
+    if (places[_shortcutsKey] == effectiveShortcuts) return places;
+    return Map<String, String>.unmodifiable({
+      ...places,
+      _shortcutsKey: effectiveShortcuts,
+    });
+  }
+
+  Future<void> write(String account, Map<String, String> value) async {
+    if (value.keys.any((key) => !_allowed.contains(key))) {
+      throw ArgumentError('未登记的地点偏好');
+    }
+    final nextPlaces = Map<String, String>.of(value);
+    final shortcuts = nextPlaces.remove(_shortcutsKey);
+    await _store.write(account, Map<String, String>.unmodifiable(nextPlaces));
+    if (shortcuts != null) {
+      await _shortcuts.replace(account, shortcuts);
+    } else if (_allowed.contains(_shortcutsKey)) {
+      await _shortcuts.clear(account);
+    }
+  }
+
+  Future<void> writePlace(String account, String key, String value) =>
+      mergePlaces(account, {key: value});
+
+  Future<void> mergePlaces(String account, Map<String, String> changes) async {
+    if (changes.keys.any((key) => !_allowed.contains(key))) {
+      throw ArgumentError('未登记的地点偏好');
+    }
+    final edits = Map<String, String>.of(changes);
+    final shortcuts = edits.remove(_shortcutsKey);
+    if (shortcuts != null) {
+      await _shortcuts.replace(account, shortcuts);
+    }
+    if (edits.isNotEmpty || shortcuts != null) {
+      await _store.update(account, (current) {
+        final merged = <String, String>{...?current, ...edits};
+        if (shortcuts != null) merged.remove(_shortcutsKey);
+        return Map<String, String>.unmodifiable(merged);
+      });
+    }
+  }
+
+  Future<void> clearAccount(String account) async {
+    await _store.clear(account);
+    await _shortcuts.clear(account);
+  }
+}
+
+/// 外观属于设备，不随账号退出或清除而删除。
+final class ThemePreferenceStore {
+  ThemePreferenceStore({PreferenceValues? values})
+    : _values = values ?? PluginPreferenceValues();
+  final PreferenceValues _values;
+  static const _key = 'flutter.ubaa.preferences.theme';
+  static const _accentKey = 'flutter.ubaa.preferences.accent';
+  static const _modes = {'system', 'light', 'dark'};
+  // 平台层不认识具体预设，只校验标识形状；未知预设由界面回落默认。
+  static final _accentName = RegExp(r'^[a-z]{1,32}$');
+  Future<void> _tail = Future.value();
+  Future<String> read() async {
+    try {
+      final value = await _values.read(_key);
+      return _modes.contains(value) ? value! : 'system';
+    } on Exception catch (error) {
+      debugPrint('theme read failed: ${error.runtimeType}');
+      return 'system';
+    }
+  }
+
+  Future<void> write(String mode) {
+    if (!_modes.contains(mode)) return Future.error(ArgumentError('未知主题'));
+    return _enqueue(_key, mode);
+  }
+
+  /// 保存的主题色标识；缺失、损坏或读取失败时为 null。
+  Future<String?> readAccent() async {
+    try {
+      final value = await _values.read(_accentKey);
+      return value != null && _accentName.hasMatch(value) ? value : null;
+    } on Exception catch (error) {
+      debugPrint('accent read failed: ${error.runtimeType}');
+      return null;
+    }
+  }
+
+  Future<void> writeAccent(String name) {
+    if (!_accentName.hasMatch(name)) {
+      return Future.error(ArgumentError('未知主题色'));
+    }
+    return _enqueue(_accentKey, name);
+  }
+
+  Future<void> _enqueue(String key, String value) {
+    final next = _tail.then((_) => _values.write(key, value));
+    _tail = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+}

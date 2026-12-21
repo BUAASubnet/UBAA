@@ -7,9 +7,10 @@ import '../frb_generated.dart';
 import 'app_service/models.dart';
 import 'cache.dart';
 import 'client.dart';
+import 'mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `change`, `core`, `enqueue`, `local_task`
+// These functions are ignored because they are not marked as `pub`: `attach`, `change`, `enqueue`, `local_task`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Inner`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
@@ -24,15 +25,6 @@ abstract class BridgeAppService implements RustOpaqueInterface {
   /// 允许已接受当前政策的宿主按共享状态使用应用服务。
   void allowHostPrivacy();
 
-  /// 使用宿主已确认的本机账号绑定；每次入队仍由 Core 复核账号代次。
-  void bindAccount({
-    required BridgeClient client,
-    required String expectedUsername,
-  });
-
-  /// 退出、切换账号或丢失已确认绑定时清除本进程的账号引用。
-  void clearAccount();
-
   /// 忽略用户实际看到的新版本，随后出现的更高版本可再次提示。
   ///
   /// # Errors
@@ -46,10 +38,10 @@ abstract class BridgeAppService implements RustOpaqueInterface {
   /// # Errors
   /// 本机存储不可用时返回安全错误。
   Future<bool> enqueueCounter({
-    required BridgeTelemetryCounter event,
-    required BridgeTelemetryFeature feature,
-    required BridgeTelemetryRoute route,
-    required BridgeTelemetryResult result,
+    required CounterEvent event,
+    required Feature feature,
+    required Route route,
+    required CounterResult result,
   });
 
   /// 聚合一条错误计数；Core 复核错误码和可选源码位置。
@@ -57,9 +49,9 @@ abstract class BridgeAppService implements RustOpaqueInterface {
   /// # Errors
   /// 本机存储不可用时返回安全错误。
   Future<bool> enqueueError({
-    required BridgeTelemetryError event,
-    required BridgeTelemetryFeature feature,
-    required BridgeTelemetryRoute route,
+    required ErrorEvent event,
+    required Feature feature,
+    required Route route,
     required String errorCode,
     required BridgeErrorKind errorKind,
     required bool retryable,
@@ -72,10 +64,10 @@ abstract class BridgeAppService implements RustOpaqueInterface {
   /// # Errors
   /// 本机存储不可用时返回安全错误。
   Future<bool> enqueueTiming({
-    required BridgeTelemetryTiming metric,
-    required BridgeTelemetryFeature feature,
-    required BridgeTelemetryRoute route,
-    required BridgeTelemetryBucket bucket,
+    required TimingMetric metric,
+    required Feature feature,
+    required Route route,
+    required TimingBucket bucket,
   });
 
   /// 拒绝或撤回同意，进入基础模式并清空待发数据。
@@ -105,9 +97,9 @@ abstract class BridgeAppService implements RustOpaqueInterface {
     String? serviceUrl,
     String? channel,
     String? appVersion,
-    required BridgeAppServicePlatform platform,
+    required Platform platform,
     required bool release,
-    required BridgeAppServiceSurface surface,
+    required Surface surface,
     required int policyVersion,
     bool? pendingHostPrivacy,
   }) => RustLib.instance.api.crateApiAppServiceBridgeAppServiceOpen(
@@ -127,6 +119,9 @@ abstract class BridgeAppService implements RustOpaqueInterface {
   /// # Errors
   /// 本机存储不可用时返回安全错误。
   Future<BridgeAppServiceState> refreshBootstrap({required bool force});
+
+  /// 使用宿主已确认的本机账号绑定；每次入队仍由 Core 复核账号代次。
+  void setAccount({String? username, UserProfile? profile});
 
   /// 保存统计开关；关闭时同步清理待发数据。
   ///

@@ -1,5 +1,6 @@
 use super::*;
-use crate::api::client::{BridgeConnectionMode, BridgeErrorCode};
+use crate::api::client::BridgeErrorCode;
+use crate::api::mirrors::ConnectionMode;
 use ubaa_core::facade::testing::HttpRequest;
 
 const QR_CONTENT: &str =
@@ -44,7 +45,7 @@ async fn 扫码签到保留所需路线认证错误与销毁状态() {
 
     let error = client.prepare_signin_scan().await.unwrap_err();
     assert_eq!(error.code, BridgeErrorCode::AuthenticationRequired);
-    assert_eq!(error.resolved_route, Some(BridgeConnectionMode::Direct));
+    assert_eq!(error.resolved_route, Some(ConnectionMode::Direct));
 
     client.dispose().await.unwrap();
     let error = client.prepare_signin_scan().await.unwrap_err();

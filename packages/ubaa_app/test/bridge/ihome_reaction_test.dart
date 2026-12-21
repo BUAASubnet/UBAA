@@ -1,24 +1,23 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 
 final class _Client extends Fake implements BridgeClient {
-  final calls = <(int, BridgeIhomeReaction, bool, BridgeConnectionMode)>[];
-  BridgeConnectionMode? responseRoute;
+  final calls = <(int, IhomeReaction, bool, ConnectionMode)>[];
+  ConnectionMode? responseRoute;
   BridgeError? failure;
 
   @override
-  Future<BridgeIhomeReactionResult> ihomeSetReaction({
+  Future<(IhomeAppeal, BridgeReadMeta)> ihomeSetReaction({
     required int id,
-    required BridgeIhomeReaction reaction,
+    required IhomeReaction reaction,
     required bool enabled,
-    required BridgeConnectionMode expectedRoute,
+    required ConnectionMode expectedRoute,
   }) async {
     calls.add((id, reaction, enabled, expectedRoute));
     if (failure case final error?) throw error;
-    return BridgeIhomeReactionResult(
-      data: BridgeIhomeAppeal(
+    return (
+      IhomeAppeal(
         id: id,
         content: '合成诉求',
         status: '',
@@ -32,22 +31,25 @@ final class _Client extends Fake implements BridgeClient {
         evaluations: const [],
         history: const [],
       ),
-      route: BridgeRouteDecision(
-        initialRoute: expectedRoute,
-        resolvedRoute: responseRoute ?? expectedRoute,
-        network: BridgeNetworkState.unknown,
-        usedFallback: false,
+      BridgeReadMeta(
+        origin: BridgeReadOrigin.online,
+        route: responseRoute ?? expectedRoute,
+        complete: true,
+        failedSubscopes: const [],
+        decision: BridgeRouteDecision(
+          initialRoute: expectedRoute,
+          resolvedRoute: responseRoute ?? expectedRoute,
+          network: NetworkState.unknown,
+          usedFallback: false,
+        ),
       ),
     );
   }
 }
 
 void main() {
-  for (final (mode, route) in [
-    (ConnectionMode.direct, BridgeConnectionMode.direct),
-    (ConnectionMode.webvpn, BridgeConnectionMode.webVpn),
-  ]) {
-    test('iHome 两个写入口均传递原读取路线 $mode', () async {
+  for (final mode in ConnectionMode.values) {
+    test('iHome 写入传递原读取路线 $mode', () async {
       final native = _Client();
       final client = LiveBridgeSessionClient(native, configDir: 'fixture');
       final result = await client.ihome.setReaction(
@@ -57,20 +59,11 @@ void main() {
         mode,
       );
       expect(result.route, mode);
-      await client.ihomeSetReaction(
-        id: 42,
-        reaction: IhomeReaction.support,
-        enabled: false,
-        expectedRoute: mode,
-      );
-      expect(native.calls, [
-        (42, BridgeIhomeReaction.follow, true, route),
-        (42, BridgeIhomeReaction.support, false, route),
-      ]);
+      expect(native.calls, [(42, IhomeReaction.follow, true, mode)]);
     });
   }
-  test('iHome 跨路线回执不能交付为成功，两个入口都不会重发', () async {
-    final native = _Client()..responseRoute = BridgeConnectionMode.webVpn;
+  test('iHome 跨路线回执不能交付为成功，不会重发', () async {
+    final native = _Client()..responseRoute = ConnectionMode.webVpn;
     final client = LiveBridgeSessionClient(native, configDir: 'fixture');
     await expectLater(
       client.ihome.setReaction(
@@ -81,26 +74,12 @@ void main() {
       ),
       throwsA(
         isA<UiError>()
+            .having((error) => error.code, '错误', UbaaErrorCode.outcomeUnknown)
             .having((e) => e.action, '操作', UiErrorAction.verify)
-            .having((e) => e.resolvedRoute, '实际路线', ConnectionMode.webvpn),
+            .having((e) => e.resolvedRoute, '实际路线', ConnectionMode.webVpn),
       ),
     );
-    await expectLater(
-      client.ihomeSetReaction(
-        id: 42,
-        reaction: IhomeReaction.support,
-        enabled: false,
-        expectedRoute: ConnectionMode.direct,
-      ),
-      throwsA(
-        isA<BackendException>().having(
-          (e) => e.code,
-          '错误',
-          UbaaErrorCode.outcomeUnknown,
-        ),
-      ),
-    );
-    expect(native.calls, hasLength(2));
+    expect(native.calls, hasLength(1));
   });
   test('iHome 发送前路线变化保留输入错误和实际路线', () async {
     final native = _Client()
@@ -109,7 +88,7 @@ void main() {
         kind: BridgeErrorKind.input,
         retryable: false,
         message: '原路线已变化',
-        resolvedRoute: BridgeConnectionMode.direct,
+        resolvedRoute: ConnectionMode.direct,
       );
     final client = LiveBridgeSessionClient(native, configDir: 'fixture');
     await expectLater(
@@ -117,7 +96,7 @@ void main() {
         42,
         IhomeReaction.follow,
         true,
-        ConnectionMode.webvpn,
+        ConnectionMode.webVpn,
       ),
       throwsA(
         isA<UiError>()

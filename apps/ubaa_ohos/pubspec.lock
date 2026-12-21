@@ -940,7 +940,7 @@ packages:
     source: hosted
     version: "1.4.0"
   ubaa_app:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       path: "../../packages/ubaa_app"
       relative: true
@@ -950,34 +950,6 @@ packages:
     dependency: "direct main"
     description:
       path: "../../packages/ubaa_bindings"
-      relative: true
-    source: path
-    version: "2.3.0"
-  ubaa_domain:
-    dependency: transitive
-    description:
-      path: "../../packages/ubaa_domain"
-      relative: true
-    source: path
-    version: "2.3.0"
-  ubaa_host:
-    dependency: "direct main"
-    description:
-      path: "../../packages/ubaa_host"
-      relative: true
-    source: path
-    version: "2.3.0"
-  ubaa_platform:
-    dependency: "direct main"
-    description:
-      path: "../../packages/ubaa_platform"
-      relative: true
-    source: path
-    version: "2.3.0"
-  ubaa_ui:
-    dependency: transitive
-    description:
-      path: "../../packages/ubaa_ui"
       relative: true
     source: path
     version: "2.3.0"

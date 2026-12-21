@@ -8,7 +8,7 @@ import '../../agenda.dart';
 import '../../agenda/models.dart';
 import '../../ai.dart';
 import '../../client.dart';
-import '../../read.dart';
+import '../../mirrors.dart';
 import '../../write.dart';
 import '../history.dart';
 import '../memory.dart';
@@ -22,7 +22,7 @@ import 'types.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentSession>>
 abstract class BridgeAgentSession implements RustOpaqueInterface {
-  Future<BridgeDataScope?> cancelTurn({required BigInt turnId});
+  Future<BridgeDataScope?> cancelTurn({required PlatformInt64 turnId});
 
   Future<bool> handoffReauth({
     required BridgeAgentTicket ticket,

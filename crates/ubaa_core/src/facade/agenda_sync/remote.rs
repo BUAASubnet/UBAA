@@ -43,7 +43,7 @@ pub(super) struct BhpanRemote<'a> {
     scratch_root: &'a Path,
     creation: Option<(String, Vec<String>)>,
     folder: Option<String>,
-    known_versions: HashMap<(String, Option<u64>), BhpanFileVersion>,
+    known_versions: HashMap<(String, Option<i64>), BhpanFileVersion>,
     last_listed_files: Vec<(Publication, String)>,
     last_published_name: Option<String>,
 }
@@ -297,7 +297,7 @@ impl SyncRemote for BhpanRemote<'_> {
             BhpanPathLookup::Found(item) if item.kind == BhpanItemKind::Folder))
     }
     async fn read_version(&mut self, version: &Self::Version) -> Result<Vec<u8>, RemoteError> {
-        if version.bytes > scratch::LIMIT {
+        if version.bytes > i64::from(scratch::LIMIT) {
             return Err(RemoteError::Core(UbaaError::invalid_input(
                 "日程同步正文超过容量上限",
             )));

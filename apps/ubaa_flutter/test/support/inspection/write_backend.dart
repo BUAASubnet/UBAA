@@ -1,5 +1,5 @@
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../synthetic_bridge.dart';

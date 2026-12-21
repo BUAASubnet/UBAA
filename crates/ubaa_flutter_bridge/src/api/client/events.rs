@@ -7,7 +7,7 @@ use std::sync::{
 use tokio::sync::{Mutex, broadcast, watch};
 use tokio::task::JoinHandle;
 
-use super::{BridgeConnectionMode, BridgeEvent};
+use super::BridgeEvent;
 
 pub(crate) trait EventSink: Send + Sync + 'static {
     fn send(&self, event: BridgeEvent) -> bool;
@@ -228,7 +228,7 @@ fn map_core_event(event: ubaa_core::facade::CoreEvent) -> BridgeEvent {
             kind: super::BridgeEventKind::ResourceNeedsRefresh,
             resource: Some(resource),
             scope_key: None,
-            mutation_seq,
+            mutation_seq: mutation_seq.map(|seq| i64::try_from(seq).unwrap_or(i64::MAX)),
             batch_final: None,
             request_id: None,
             reason: None,
@@ -265,6 +265,6 @@ fn map_core_event(event: ubaa_core::facade::CoreEvent) -> BridgeEvent {
         ubaa_core::facade::CoreEvent::SessionChanged {
             route,
             authenticated,
-        } => BridgeEvent::session_changed(route.map(BridgeConnectionMode::from), authenticated),
+        } => BridgeEvent::session_changed(route, authenticated),
     }
 }

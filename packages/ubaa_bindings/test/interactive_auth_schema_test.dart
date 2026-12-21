@@ -22,13 +22,13 @@ void main() {
     );
     final outcome = BridgeInteractiveLoginOutcome(
       login: _Login(),
-      readiness: BridgeLoginReadiness.noneReady,
+      readiness: LoginReadiness.noneReady,
       routes: <BridgeInteractiveRouteResult>[
         BridgeInteractiveRouteResult(
-          route: BridgeConnectionMode.direct,
+          route: ConnectionMode.direct,
           state: BridgeInteractiveRouteState.captchaRequired,
           challenge: challenge,
-          revision: BigInt.one,
+          revision: 1,
           validForMillis: 120000,
           frame: frame,
         ),

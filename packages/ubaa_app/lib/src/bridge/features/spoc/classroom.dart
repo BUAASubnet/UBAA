@@ -1,25 +1,29 @@
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PanicException;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../../../controller/error_mapper.dart' show UbaaErrorMapper;
-import '../../support/mapping.dart' show bridgeMapError, bridgeToConnectionMode;
+import '../../support/mapping.dart' show bridgeMapError;
 
 final class BridgeClassroomService implements ClassroomService {
   const BridgeClassroomService(this.client);
   final BridgeClient client;
 
   Future<ClassroomRead<T>> _read<T>(
-    Future<({T data, BridgeRouteDecision route})> Function() call,
+    Future<(T, BridgeReadMeta)> Function() call,
   ) async {
     try {
-      final result = await call();
-      return (
-        data: result.data,
-        route: bridgeToConnectionMode(result.route.resolvedRoute),
-      );
+      final (data, meta) = await call();
+      return (data: data, route: meta.route);
     } on BridgeError catch (error, stack) {
       Error.throwWithStackTrace(
         UbaaErrorMapper.fromObject(bridgeMapError(error)),
+        stack,
+      );
+    } on PanicException catch (_, stack) {
+      Error.throwWithStackTrace(
+        UbaaErrorMapper.fromCode(UbaaErrorCode.internalError),
         stack,
       );
     }
@@ -28,11 +32,9 @@ final class BridgeClassroomService implements ClassroomService {
   @override
   Future<ClassroomRead<ClassroomCatalog>> catalog(String kcid) =>
       _read(() async {
-        final result = await client.spocClassroomCatalog(kcid: kcid);
-        final catalog = result.data;
+        final (catalog, meta) = await client.spocClassroomCatalog(kcid: kcid);
         return (
-          route: result.route,
-          data: ClassroomCatalog(
+          ClassroomCatalog(
             courseId: catalog.courseId,
             title: catalog.title,
             teachers: catalog.teachers,
@@ -43,14 +45,15 @@ final class BridgeClassroomService implements ClassroomService {
                   subId: period.subId,
                   title: period.title,
                   week: period.week,
-                  startSecs: period.startSecs.toInt(),
-                  endSecs: period.endSecs.toInt(),
+                  startSecs: period.startSecs,
+                  endSecs: period.endSecs,
                   room: period.room,
                   lecturer: period.lecturer,
                   status: _status(period.status),
                 ),
             ],
           ),
+          meta,
         );
       });
 
@@ -59,36 +62,32 @@ final class BridgeClassroomService implements ClassroomService {
     String courseId,
     String subId,
   ) => _read(() async {
-    final result = await client.spocClassroomSession(
+    final (session, meta) = await client.spocClassroomSession(
       courseId: courseId,
       subId: subId,
     );
-    final session = result.data;
     return (
-      route: result.route,
-      data: ClassroomSession(
+      ClassroomSession(
         title: session.title,
-        startSecs: session.startSecs.toInt(),
-        endSecs: session.endSecs.toInt(),
+        startSecs: session.startSecs,
+        endSecs: session.endSecs,
         status: _status(session.status),
         sources: [
           for (final source in session.sources)
             ClassroomPlaybackSource(
               kind: switch (source.kind) {
-                BridgeClassroomPlaybackKind.teacher =>
-                  ClassroomPlaybackKind.teacher,
-                BridgeClassroomPlaybackKind.slides =>
-                  ClassroomPlaybackKind.slides,
-                BridgeClassroomPlaybackKind.student =>
-                  ClassroomPlaybackKind.student,
+                PlaybackKind.teacher => ClassroomPlaybackKind.teacher,
+                PlaybackKind.slides => ClassroomPlaybackKind.slides,
+                PlaybackKind.student => ClassroomPlaybackKind.student,
               },
               url: source.url,
-              durationSecs: source.durationSecs?.toInt(),
-              timeOffsetSecs: source.timeOffsetSecs?.toInt(),
+              durationSecs: source.durationSecs,
+              timeOffsetSecs: source.timeOffsetSecs,
               resourceGuid: source.resourceGuid,
             ),
         ],
       ),
+      meta,
     );
   });
 
@@ -97,22 +96,22 @@ final class BridgeClassroomService implements ClassroomService {
     String subId,
     String resourceGuid,
   ) => _read(() async {
-    final result = await client.spocClassroomTranscript(
+    final (result, meta) = await client.spocClassroomTranscript(
       subId: subId,
       resourceGuid: resourceGuid,
     );
     return (
-      route: result.route,
-      data: ClassroomTranscript(
+      ClassroomTranscript(
         segments: [
-          for (final segment in result.data.segments)
+          for (final segment in result.segments)
             ClassroomTranscriptSegment(
-              beginMs: segment.beginMs.toInt(),
-              endMs: segment.endMs.toInt(),
+              beginMs: segment.beginMs,
+              endMs: segment.endMs,
               text: segment.text,
             ),
         ],
       ),
+      meta,
     );
   });
 
@@ -121,14 +120,12 @@ final class BridgeClassroomService implements ClassroomService {
     String subId,
     String resourceGuid,
   ) => _read(() async {
-    final result = await client.spocClassroomSummary(
+    final (summary, meta) = await client.spocClassroomSummary(
       subId: subId,
       resourceGuid: resourceGuid,
     );
-    final summary = result.data;
     return (
-      route: result.route,
-      data: ClassroomSummary(
+      ClassroomSummary(
         summary: summary.summary,
         keywords: summary.keywords,
         qa: [
@@ -136,19 +133,20 @@ final class BridgeClassroomService implements ClassroomService {
             ClassroomQuestion(
               question: item.question,
               answer: item.answer,
-              startMs: item.startMs.toInt(),
+              startMs: item.startMs,
             ),
         ],
         chapters: [
           for (final item in summary.chapters)
             ClassroomChapter(
-              startMs: item.startMs.toInt(),
-              endMs: item.endMs.toInt(),
+              startMs: item.startMs,
+              endMs: item.endMs,
               headline: item.headline,
               summary: item.summary,
             ),
         ],
       ),
+      meta,
     );
   });
 
@@ -158,23 +156,23 @@ final class BridgeClassroomService implements ClassroomService {
     String subId,
     String resourceGuid,
   ) => _read(() async {
-    final result = await client.spocClassroomSlides(
+    final (result, meta) = await client.spocClassroomSlides(
       courseId: courseId,
       subId: subId,
       resourceGuid: resourceGuid,
     );
     return (
-      route: result.route,
-      data: ClassroomSlides(
+      ClassroomSlides(
         slides: [
-          for (final slide in result.data.slides)
+          for (final slide in result.slides)
             ClassroomSlide(
-              offsetMs: slide.offsetMs.toInt(),
+              offsetMs: slide.offsetMs,
               imageUrl: slide.imageUrl,
               thumbUrl: slide.thumbUrl,
             ),
         ],
       ),
+      meta,
     );
   });
 }

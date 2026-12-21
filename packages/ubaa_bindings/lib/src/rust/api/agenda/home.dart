@@ -4,7 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
-import '../read.dart';
+import '../mirrors.dart';
 import 'models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'school.dart';
@@ -14,7 +14,7 @@ import 'school.dart';
 
 class BridgeHomeAgendaContext {
   final BridgeAgendaTime now;
-  final BridgeWeek? currentWeek;
+  final Week? currentWeek;
   final bool ygdkEnabled;
   final bool ygdkWeekDone;
   final bool ygdkTermDone;

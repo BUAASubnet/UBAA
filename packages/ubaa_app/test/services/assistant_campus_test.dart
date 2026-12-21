@@ -2,7 +2,6 @@ import 'package:ubaa_app/src/services/assistant_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant_campus.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -72,7 +71,7 @@ void main() {
     expect(client.fetchedDynamicSlots, [const ExamArrangementKey(term)]);
   });
   const first = FeatureResult.success(
-    resolvedRoute: ConnectionMode.webvpn,
+    resolvedRoute: ConnectionMode.webVpn,
     pagination: FeaturePagination(page: 1, size: 20, total: 21, totalPages: 2),
     details: [FeatureDetail(title: '本机预约')],
   );
@@ -104,6 +103,7 @@ void main() {
   });
   test('杭州校区不补读北京研讨室订单', () async {
     store.accountScopeSnapshot = const AccountScope(
+      campusPreference: CampusPreference.auto,
       detectedCampus: CampusArea.hangzhou,
     );
     await AssistantCampus.refresh(
@@ -122,13 +122,8 @@ void main() {
     expect(client.fetchedCoreSlots, isEmpty);
     expect(client.fetchedDynamicSlots, isEmpty);
   });
-  test('教学周超过查询有效期时，先按原学期更新周次再补相交周', () async {
-    store.scheduleWeeks.seed(
-      weeks,
-      updatedAt: DateTime.now().subtract(
-        const Duration(minutes: 4, seconds: 30),
-      ),
-    );
+  test('教学周失效时，先按原学期更新周次再补相交周', () async {
+    store.scheduleWeeks.markStale();
     client.remoteDynamicData[const ScheduleWeeksKey(term)] = weeks;
     await AssistantCampus.refresh(
       store,

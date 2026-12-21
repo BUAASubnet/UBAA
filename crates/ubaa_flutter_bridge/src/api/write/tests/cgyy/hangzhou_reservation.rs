@@ -1,7 +1,6 @@
 use crate::api::client::BridgeErrorCode;
-use crate::api::write::{
-    BridgeCgyyReservationSelection, BridgeHangzhouCgyyReservationRequest, map_hangzhou_cgyy_request,
-};
+use crate::api::mirrors::CgyyReservationSelection;
+use crate::api::write::{BridgeHangzhouCgyyReservationRequest, map_hangzhou_cgyy_request};
 use crate::hangzhou_challenge::ChallengeStore;
 use ubaa_core::facade::HangzhouCgyyCaptchaChallenge;
 
@@ -31,7 +30,7 @@ fn hangzhou_bridge_accepts_the_full_core_selection_range() {
             venue_site_id: 1,
             reservation_date: "2026-12-04".into(),
             selections: (1..=count)
-                .map(|time_id| BridgeCgyyReservationSelection {
+                .map(|time_id| CgyyReservationSelection {
                     space_id: 5,
                     time_id,
                     venue_space_group_id: None,

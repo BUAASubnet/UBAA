@@ -6,5 +6,6 @@ export 'demo_classroom.dart';
 export 'fake_bridge.dart';
 export 'home_todos.dart';
 export 'materials.dart';
+export 'memory_stores.dart';
 export 'privacy.dart';
 export 'recovery.dart';

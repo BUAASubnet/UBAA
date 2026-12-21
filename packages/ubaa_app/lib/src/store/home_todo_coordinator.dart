@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../controller/error_mapper.dart';
@@ -47,7 +47,7 @@ final class HomeTodoCoordinator {
 
   final _readiness = ValueNotifier(HomeTodosReadiness.waiting);
   AgendaService? _agendaService;
-  bool _agendaOpenFailed = false;
+  AgendaFailure? _agendaOpenFailure;
   int _loadsInFlight = 0;
   int _projectionInput = 0;
   Future<void>? _queuedProjection;
@@ -61,10 +61,14 @@ final class HomeTodoCoordinator {
   AgendaService? get agendaService => _agendaService;
 
   // 只有当前账号的打开操作结束后宿主才回报结果。未回报与打开失败要分开。
-  set agendaService(AgendaService? service) {
+  set agendaService(AgendaService? service) => setAgendaService(service);
+
+  void setAgendaService(AgendaService? service, {AgendaFailure? failure}) {
     invalidateInputs();
     _agendaService = service;
-    _agendaOpenFailed = service == null;
+    _agendaOpenFailure = service == null
+        ? (failure ?? AgendaFailure.inactive)
+        : null;
   }
 
   bool get _needsAgendaStore =>
@@ -84,8 +88,8 @@ final class HomeTodoCoordinator {
   }
 
   void seedFromBootstrap(BootstrapData snapshot, DateTime at) {
-    if (snapshot.homeOverlayFailure != null) {
-      _homeTodos.recordFailure(homeOverlayIssue);
+    if (snapshot.homeOverlayFailure case final failure?) {
+      _homeTodos.recordFailure(agendaOverlayIssue(failure));
       updateReadiness();
     } else if (snapshot.homeTodos.isNotEmpty) {
       _homeTodos.seed(snapshot.homeTodos, updatedAt: at, stale: false);
@@ -168,8 +172,8 @@ final class HomeTodoCoordinator {
     final input = ++_projectionInput;
     bool isCurrent() => _isCurrent(epoch) && input == _projectionInput;
     if (_needsAgendaStore) {
-      if (_agendaOpenFailed && _homeTodos.value.issue == null) {
-        _homeTodos.recordFailure(homeOverlayIssue);
+      if (_agendaOpenFailure != null && _homeTodos.value.issue == null) {
+        _homeTodos.recordFailure(agendaOverlayIssue(_agendaOpenFailure!));
       }
       if (_loadsInFlight == 0) updateReadiness();
       return;
@@ -184,8 +188,8 @@ final class HomeTodoCoordinator {
     try {
       final projection = await client.projectHomeTodos(request: request);
       if (!isCurrent()) return;
-      if (projection?.overlayFailure != null) {
-        _homeTodos.recordFailure(homeOverlayIssue);
+      if (projection?.overlayFailure case final failure?) {
+        _homeTodos.recordFailure(agendaOverlayIssue(failure));
       } else if (projection != null) {
         final previous = _homeTodos.value;
         final at = homeObservationTime(_coreSlots, _accountScope());

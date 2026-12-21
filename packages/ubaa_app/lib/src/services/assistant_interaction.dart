@@ -1,19 +1,19 @@
 part of 'assistant_chat.dart';
 
 extension _Interaction on _AssistantChat {
-  Future<BridgeAgentReply> interact(BridgeAgentNeed need) async {
+  Future<BridgeAgentReply> interact(DecodedAgentNeed need) async {
     if (!current) throw const AiException('步骤已失效');
-    switch (need.kind) {
-      case BridgeAgentNeedKind.confirm:
+    switch (need) {
+      case NeedConfirm(:final confirmations):
         final accepted = Completer<bool>();
-        final list = need.confirmations;
-        if (list.isEmpty || tools.readOnly)
+        if (confirmations.isEmpty || tools.readOnly) {
           return const BridgeAgentReply(
             kind: BridgeAgentReplyKind.confirm,
             approved: false,
           );
+        }
         final rows = [
-          for (final (index, item) in list.indexed)
+          for (final (index, item) in confirmations.indexed)
             [
               '${index + 1}. ${item.target}',
               for (final conflict in item.conflicts) '冲突：$conflict',
@@ -21,7 +21,9 @@ extension _Interaction on _AssistantChat {
             ].join('\n'),
         ];
         tools.onTask(
-          AiTaskApproval('办理 ${list.length} 项', rows.join('\n\n'), (value) {
+          AiTaskApproval('办理 ${confirmations.length} 项', rows.join('\n\n'), (
+            value,
+          ) {
             if (current && !accepted.isCompleted) accepted.complete(value);
           }),
         );
@@ -29,41 +31,51 @@ extension _Interaction on _AssistantChat {
           kind: BridgeAgentReplyKind.confirm,
           approved: await accepted.future,
         );
-      case BridgeAgentNeedKind.interactiveInput:
-        final input = need.input;
-        if (input == null) return UiHost.cancelled;
-        if (input.kind == BridgeInteractiveKind.question) {
-          final answer = Completer<String?>();
-          tools.onTask(
-            AiTaskQuestion(
-              question: input.question!,
-              options: input.options,
-              allowCustom: input.allowCustom,
-              respond: (value) {
-                if (current && !answer.isCompleted) answer.complete(value);
-              },
-            ),
-          );
-          return BridgeAgentReply(
-            kind: UiHost.kind,
-            answer: await answer.future,
-          );
+      case NeedInteractiveInput(:final request):
+        switch (request) {
+          case InteractiveMalformed():
+            return UiHost.cancelled;
+          case InteractiveQuestion(
+            :final question,
+            :final options,
+            :final allowCustom,
+          ):
+            final answer = Completer<String?>();
+            tools.onTask(
+              AiTaskQuestion(
+                question: question,
+                options: options,
+                allowCustom: allowCustom,
+                respond: (value) {
+                  if (current && !answer.isCompleted) answer.complete(value);
+                },
+              ),
+            );
+            return BridgeAgentReply(
+              kind: UiHost.kind,
+              answer: await answer.future,
+            );
+          case InteractiveScan() ||
+              InteractiveExercise() ||
+              InteractiveHangzhouCancel() ||
+              InteractiveVenue():
+            if (tools.readOnly) return UiHost.cancelled;
+            final business = owner.service.business;
+            final ui = interaction ??= tools.onBusiness?.call();
+            final store = owner.service.resources;
+            if (business == null || store == null || ui == null) {
+              return UiHost.cancelled;
+            }
+            return UiHost(business, store, ui, valid).collect(request);
         }
-        if (tools.readOnly) return UiHost.cancelled;
-        final business = owner.service.business;
-        final ui = interaction ??= tools.onBusiness?.call();
-        final store = owner.service.resources;
-        if (business == null || store == null || ui == null)
-          return UiHost.cancelled;
-        return UiHost(business, store, ui, valid).collect(input);
-      case BridgeAgentNeedKind.appAction:
+      case NeedAppAction(:final request):
         return appActions.runAppAction(
-          need.app!,
+          request,
           valid,
           tools.hostActions,
           tools.readOnly,
         );
-      case BridgeAgentNeedKind.reauth:
+      case NeedReauth():
         throw StateError('交互类型错误');
     }
   }
@@ -127,7 +139,7 @@ extension _Interaction on _AssistantChat {
             access: BridgeAgentAccess(
               offline: offline,
               accountId: binding.account.id,
-              authGeneration: BigInt.from(binding.generation),
+              authGeneration: binding.generation,
             ),
           ),
         );

@@ -67,6 +67,17 @@ pub enum ErrorKind {
     Internal,
 }
 
+impl ErrorKind {
+    pub const ALL: &[Self] = &[
+        Self::Input,
+        Self::Authentication,
+        Self::Network,
+        Self::Upstream,
+        Self::Parse,
+        Self::Internal,
+    ];
+}
+
 /// Core 返回的安全错误载荷。
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Deserialize, Eq, Serialize)]

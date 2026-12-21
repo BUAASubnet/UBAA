@@ -1,6 +1,6 @@
-import 'package:ubaa_domain/ai_endpoint.dart' show sameAiEndpoint;
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/ai_endpoint.dart' show sameAiEndpoint;
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 
 /// 展示、保存和试连共用一份映射。
 AiModelProfile displayProfile(AiProfile p) => AiModelProfile(

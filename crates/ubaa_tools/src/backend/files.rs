@@ -269,7 +269,7 @@ impl CampusClient {
                         row.handle == file.id
                             && row.name == file.name
                             && row.kind == BhpanItemKind::File
-                            && row.bytes.is_none_or(|size| size <= LIMIT)
+                            && row.bytes.is_none_or(|size| size <= i64::from(LIMIT))
                     })
                 {
                     return Err(ReadError::Stale);
@@ -299,14 +299,14 @@ impl CampusClient {
         })
     }
 }
-const LIMIT: u64 = 1024 * 1024;
+const LIMIT: u32 = 1024 * 1024;
 fn text(reader: impl Read) -> ReadResult<String> {
     let mut body = String::new();
     let size = reader
-        .take(LIMIT + 1)
+        .take(u64::from(LIMIT) + 1)
         .read_to_string(&mut body)
         .map_err(|_| ReadError::Unavailable)?;
-    if size as u64 > LIMIT || body.contains('\0') {
+    if size > LIMIT as usize || body.contains('\0') {
         return Err(ReadError::Unavailable);
     }
     Ok(body)

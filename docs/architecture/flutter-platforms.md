@@ -74,7 +74,7 @@
 | `photo.capability/pick` | 只传递受限的图片字节、展示名和 MIME |
 | `location.capability/current` | 提供受类型与范围约束的位置坐标 |
 
-`createDefaultPlatformCapabilities()` 在宿主启动时探测照片能力，定位默认使用 `UnavailableLocationProvider`。缺少原生 handler 或返回值不符合合同时安全归约为不可用，不回退到明文文件、内存凭据或原始路径。能力的具体实现见 [ubaa_platform 说明](../../packages/ubaa_platform/README.md)。
+`createDefaultPlatformCapabilities()` 在宿主启动时探测照片能力，定位默认使用 `UnavailableLocationProvider`。缺少原生 handler 或返回值不符合合同时安全归约为不可用，不回退到明文文件、内存凭据或原始路径。能力的具体实现见 [ubaa_platform 说明](../../packages/ubaa_app/README.md)。
 
 ### 4.2 安全材料
 
@@ -91,14 +91,14 @@ Linux 安全存储的依赖：
 
 ### 4.3 照片
 
-照片能力由 [media.dart](../../packages/ubaa_platform/lib/src/media.dart) 定义边界：
+照片能力由 [media.dart](../../packages/ubaa_app/lib/src/platform/media.dart) 定义边界：
 
-- [PluginPhotoPicker](../../packages/ubaa_platform/lib/src/media/plugin_photo.dart) 使用 image_picker 选择或拍摄照片；[DesktopFilePhotoPicker](../../packages/ubaa_platform/lib/src/media/desktop_photo.dart) 使用 file_selector。
+- [PluginPhotoPicker](../../packages/ubaa_app/lib/src/platform/media/plugin_photo.dart) 使用 image_picker 选择或拍摄照片；[DesktopFilePhotoPicker](../../packages/ubaa_app/lib/src/platform/media/desktop_photo.dart) 使用 file_selector。
 - 共享读取校验把图片限制为 10 MiB 内的可解码内容，只把受限的内存字节、展示名与 MIME 交给 Host，不暴露插件路径。
 - macOS 只启用用户所选文件的只读访问。
 - photos 权限状态表示可以请求系统选择器；所选图片的访问由系统选择结果授予，不代表全量相册授权。原生失败不伪装成取消。
 - Android 相机请求沿用插件限制预览尺寸与质量；跨进程遗失的结果只清理，不附回新账号。
-- 平台默认能力的选择以 [defaults.dart](../../packages/ubaa_platform/lib/src/defaults.dart) 为准；插件注册成功仍需对应平台验收。
+- 平台默认能力的选择以 [defaults.dart](../../packages/ubaa_app/lib/src/platform/defaults.dart) 为准；插件注册成功仍需对应平台验收。
 
 ### 4.4 宿主入口与写入
 

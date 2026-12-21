@@ -1,12 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_host/ubaa_host.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/host.dart';
+import 'package:ubaa_app/platform.dart';
 
 import 'flutter_qr_scanner.dart';
 import 'media_kit_playback.dart';
 
-export 'package:ubaa_host/ubaa_host.dart' show UbaaHostMedia;
+export 'package:ubaa_app/host.dart' show UbaaHostMedia;
 
 /// 保留官方 Flutter 宿主的既有公开名称。
 typedef UbaaFlutterApp = UbaaAppHost;

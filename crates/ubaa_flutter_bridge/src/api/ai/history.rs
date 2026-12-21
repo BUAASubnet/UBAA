@@ -182,7 +182,7 @@ impl BridgeAgentHistoryTurn {
         &self,
         prompt: &str,
         answer: &str,
-        calls: usize,
+        calls: u32,
         outcomes: Vec<BridgeAgentOutcome>,
         reads: Vec<BridgeAiHistoryCard>,
     ) -> Result<(), BridgeAiError> {
@@ -218,7 +218,7 @@ impl BridgeAgentHistoryTurn {
                     }),
             )
             .collect();
-        Ok(turn.finish(prompt, answer, calls, cards)?)
+        Ok(turn.finish(prompt, answer, calls as usize, cards)?)
     }
 }
 pub(super) fn time(value: NaiveDateTime) -> BridgeAgendaTime {
@@ -234,7 +234,6 @@ pub enum BridgeHistoryCoverage {
     Failed,
     Unsupported,
 }
-#[derive(Default)]
 pub struct BridgeHistoryRow {
     pub subtitle: Option<String>,
     pub badge: Option<String>,

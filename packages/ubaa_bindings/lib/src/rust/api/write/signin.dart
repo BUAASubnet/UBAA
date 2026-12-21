@@ -4,67 +4,12 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
-import '../client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSigninScanPreparation>>
 abstract class BridgeSigninScanPreparation implements RustOpaqueInterface {
   /// 取消或关闭扫码时立即释放材料。
   void cancel();
-}
-
-/// 已解析的二维码课程安排与毫秒时间戳。
-class BridgeScannedSigninQr {
-  final String courseId;
-  final String timestamp;
-
-  const BridgeScannedSigninQr({
-    required this.courseId,
-    required this.timestamp,
-  });
-
-  @override
-  int get hashCode => courseId.hashCode ^ timestamp.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeScannedSigninQr &&
-          runtimeType == other.runtimeType &&
-          courseId == other.courseId &&
-          timestamp == other.timestamp;
-}
-
-/// 扫码签到的确定业务结果。
-class BridgeSigninActionResult {
-  final BridgeConnectionMode resolvedRoute;
-  final int code;
-  final bool success;
-  final String message;
-
-  const BridgeSigninActionResult({
-    required this.resolvedRoute,
-    required this.code,
-    required this.success,
-    required this.message,
-  });
-
-  @override
-  int get hashCode =>
-      resolvedRoute.hashCode ^
-      code.hashCode ^
-      success.hashCode ^
-      message.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeSigninActionResult &&
-          runtimeType == other.runtimeType &&
-          resolvedRoute == other.resolvedRoute &&
-          code == other.code &&
-          success == other.success &&
-          message == other.message;
 }

@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -51,7 +51,6 @@ void main() {
       expect(client.networkChangedCalls, [true]);
       await Future<void>.delayed(Duration.zero);
 
-      // scheduleToday 过期且可见 -> 重验；exams 未超 30m 且不 stale -> 不刷新
       expect(client.fetchedCoreSlots, [CoreSlotId.scheduleToday]);
 
       session.store.scheduleToday.setPinnedVisible(false);

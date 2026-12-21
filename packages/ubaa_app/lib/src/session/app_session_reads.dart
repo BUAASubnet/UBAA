@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart'
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart'
     show LocalDiagnostics, DiagnosticOperation;
 
 import '../bridge/bridge_adapter.dart';

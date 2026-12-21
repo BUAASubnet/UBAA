@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::mirrors::LoginReadiness;
 use async_trait::async_trait;
 use std::sync::{
     Arc, Mutex,
@@ -112,10 +113,10 @@ async fn synchronous_cancel_does_not_wait_for_network_lock_or_start_queued_prepa
     fixture.bridge.cancel_interactive_login();
     let result = fixture
         .bridge
-        .login_quietly(
-            &login,
+        .login(
             "synthetic-bridge-account".into(),
             "synthetic-bridge-password".into(),
+            Some(crate::frb_generated::RustAutoOpaque::new(login.clone())),
         )
         .await;
     assert_eq!(
@@ -139,10 +140,10 @@ async fn late_image_cannot_escape_after_synchronous_cancel() {
     let bridge = fixture.bridge.clone();
     let pending = tokio::spawn(async move {
         bridge
-            .login_quietly(
-                &login,
+            .login(
                 "synthetic-bridge-account".into(),
                 "synthetic-bridge-password".into(),
+                Some(crate::frb_generated::RustAutoOpaque::new(login.clone())),
             )
             .await
     });
@@ -170,10 +171,10 @@ async fn dispose_revokes_before_waiting_for_network_and_is_terminal() {
     let bridge = fixture.bridge.clone();
     let pending = tokio::spawn(async move {
         bridge
-            .login_quietly(
-                &login,
+            .login(
                 "synthetic-bridge-account".into(),
                 "synthetic-bridge-password".into(),
+                Some(crate::frb_generated::RustAutoOpaque::new(login.clone())),
             )
             .await
     });
@@ -201,14 +202,15 @@ async fn dedicated_frames_and_debug_do_not_expand_ordinary_login_contract() {
         .login(
             "synthetic-bridge-account".into(),
             "synthetic-bridge-password".into(),
+            None,
         )
         .await
         .unwrap();
-    assert_eq!(failed.readiness, BridgeLoginReadiness::NoneReady);
+    assert_eq!(failed.readiness, LoginReadiness::NoneReady);
     assert_eq!(failed.routes.len(), 2);
     assert!(failed.routes.iter().all(|route| {
         let error = route.error.as_ref().expect("failed route must carry error");
-        error.code == "upstream_changed"
+        error.code == super::super::client::BridgeErrorCode::UpstreamChanged
             && error.auth_stage.as_deref() == Some("login_page")
             && error.auth_reason.as_deref() == Some("login_page_invalid")
     }));
@@ -227,10 +229,10 @@ async fn dedicated_frames_and_debug_do_not_expand_ordinary_login_contract() {
         .unwrap();
     let interactive = fixture
         .bridge
-        .login_quietly(
-            &login,
+        .login(
             "synthetic-bridge-account".into(),
             "synthetic-bridge-password".into(),
+            Some(crate::frb_generated::RustAutoOpaque::new(login.clone())),
         )
         .await
         .unwrap();
@@ -269,10 +271,10 @@ async fn foreign_handles_and_cancelled_route_challenges_never_send_answers() {
     assert!(
         foreign
             .bridge
-            .login_quietly(
-                &login,
+            .login(
                 "synthetic-bridge-account".into(),
                 "synthetic-bridge-password".into(),
+                Some(crate::frb_generated::RustAutoOpaque::new(login.clone()))
             )
             .await
             .is_err()
@@ -280,10 +282,10 @@ async fn foreign_handles_and_cancelled_route_challenges_never_send_answers() {
     assert_eq!(foreign.requests.lock().unwrap().len(), 0);
     let prepared = fixture
         .bridge
-        .login_quietly(
-            &login,
+        .login(
             "synthetic-bridge-account".into(),
             "synthetic-bridge-password".into(),
+            Some(crate::frb_generated::RustAutoOpaque::new(login.clone())),
         )
         .await
         .unwrap();

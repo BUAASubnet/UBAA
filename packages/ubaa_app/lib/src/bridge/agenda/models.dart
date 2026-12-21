@@ -1,6 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import '../support/mapping.dart' show bridgeToConnectionMode;
+import 'package:ubaa_app/domain.dart';
 
 AgendaTime fromAgendaTime(BridgeAgendaTime v) =>
     AgendaTime(rfc3339: v.rfc3339, timezone: v.timezone);
@@ -98,26 +97,25 @@ SchoolAgendaKey fromSchoolAgendaKey(BridgeSchoolAgendaKey v) =>
     SchoolAgendaKey(source: v.source, upstreamId: v.upstreamId);
 BridgeSchoolAgendaKey toSchoolAgendaKey(SchoolAgendaKey v) =>
     BridgeSchoolAgendaKey(source: v.source, upstreamId: v.upstreamId);
-AgendaOverlayDraft fromAgendaOverlayDraft(BridgeAgendaOverlayDraft v) =>
-    AgendaOverlayDraft(
-      key: fromSchoolAgendaKey(v.key),
-      completedAt: v.completedAt == null
-          ? null
-          : fromAgendaTime(v.completedAt!),
-      completionOverride: v.completionOverride,
-      hidden: v.hidden,
-      note: v.note,
-    );
+AgendaOverlayDraft fromAgendaOverlayDraft(
+  SchoolAgendaKey key,
+  BridgeAgendaOverlayDraft v,
+) => AgendaOverlayDraft(
+  key: key,
+  completedAt: v.completedAt == null ? null : fromAgendaTime(v.completedAt!),
+  completionOverride: v.completionOverride,
+  hidden: v.hidden,
+  note: v.note,
+);
 BridgeAgendaOverlayDraft toAgendaOverlayDraft(AgendaOverlayDraft v) =>
     BridgeAgendaOverlayDraft(
-      key: toSchoolAgendaKey(v.key),
       completedAt: v.completedAt == null ? null : toAgendaTime(v.completedAt!),
       completionOverride: v.completionOverride,
       hidden: v.hidden,
       note: v.note,
     );
 AgendaOverlay fromAgendaOverlay(BridgeAgendaOverlay v) => AgendaOverlay(
-  value: fromAgendaOverlayDraft(v.value),
+  value: fromAgendaOverlayDraft(fromSchoolAgendaKey(v.key), v.value),
   updatedAt: fromAgendaTime(v.updatedAt),
   deletedAt: v.deletedAt == null ? null : fromAgendaTime(v.deletedAt!),
   locallyModified: v.locallyModified,
@@ -164,12 +162,6 @@ TeachingWeekRule fromTeachingWeekRule(BridgeTeachingWeekRule v) =>
       rrule: v.rrule,
       exdates: v.exdates.map((v) => fromAgendaTime(v)).toList(),
     );
-ConnectionMode fromConnectionMode(BridgeConnectionMode v) =>
-    bridgeToConnectionMode(v);
-BridgeConnectionMode toConnectionMode(ConnectionMode v) => switch (v) {
-  ConnectionMode.direct => BridgeConnectionMode.direct,
-  ConnectionMode.webvpn => BridgeConnectionMode.webVpn,
-};
 CacheMaintenanceFailure fromCacheFailure(BridgeCacheFailure v) => switch (v) {
   BridgeCacheFailure.unavailable => CacheMaintenanceFailure.unavailable,
   BridgeCacheFailure.invalidInput => CacheMaintenanceFailure.invalidInput,

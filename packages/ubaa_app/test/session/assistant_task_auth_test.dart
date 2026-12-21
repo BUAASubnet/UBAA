@@ -8,8 +8,6 @@ import 'package:ubaa_app/src/session/account_lifecycle.dart';
 import 'package:ubaa_app/src/session/login_context.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_test_support/recovery.dart';
 
 import '../services/assistant_storage_fakes.dart';
@@ -90,7 +88,7 @@ void main() {
             return FakeAiMemories();
           },
           openAgent: (config, history, handles) async {
-            expect(config.options!.dialect, BridgeAiDialect.deepSeek);
+            expect(config.options!.dialect, Dialect.deepSeek);
             expect(config.options!.nonStreaming, isTrue);
             return turn;
           },
@@ -180,7 +178,7 @@ void main() {
           scope.assistant!.business!.client,
           same(store.activeBridgeClient),
         );
-        expect(turn.generation, BigInt.from(current.state.generation));
+        expect(turn.generation, current.state.generation);
         expect(turn.tickets, [1]);
       } else {
         expect(turn.generation, isNull);

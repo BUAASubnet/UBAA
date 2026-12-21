@@ -87,7 +87,7 @@ def classify(path, read):
                or relative.parent.as_posix().endswith('/android/app/src/main/java/io/flutter/plugins'))
           and path.startswith('apps/')):
         markers = (b'Generated file. Do not edit.',)
-    elif path == 'packages/ubaa_domain/lib/src/privacy/bundled_policy.dart':
+    elif path == 'packages/ubaa_app/lib/src/domain/privacy/bundled_policy.dart':
         markers = ('由 docs/site/tech/privacy-policy.md 生成。'.encode(),)
     else:
         return 'handwritten'

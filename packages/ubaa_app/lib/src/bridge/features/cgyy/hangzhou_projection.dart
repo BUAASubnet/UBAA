@@ -16,7 +16,7 @@ String _hangzhouOrderStatusText(int? orderStatus, int? checkStatus) {
 
 /// 杭州订单的取消入口只排除明确已取消或已结束的订单；能否取消最终由
 /// 场馆系统的取消提醒与取消接口决定，界面不推断杭州的取消时限。
-List<FeatureAction> _hangzhouCancelActions(BridgeCgyyOrder item, DateTime now) {
+List<FeatureAction> _hangzhouCancelActions(CgyyOrder item, DateTime now) {
   final end = DateTime.tryParse(
     (item.reservationEndDate ?? '').trim().replaceFirst(' ', 'T'),
   );
@@ -32,7 +32,7 @@ List<FeatureAction> _hangzhouCancelActions(BridgeCgyyOrder item, DateTime now) {
 
 /// 杭州校区我的预约列表：不提供详情跳转；可取消的订单附带取消能力。
 FeatureResult bridgeMapHangzhouCgyyOrdersResult(
-  BridgeCgyyOrdersPage data,
+  CgyyOrdersPage data,
   ConnectionMode resolvedRoute,
 ) {
   final now = DateTime.now();

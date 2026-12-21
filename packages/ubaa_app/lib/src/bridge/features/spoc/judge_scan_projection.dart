@@ -1,40 +1,42 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../../assignments/projection.dart';
 import '../../support/mapping.dart';
 
 FeatureResult projectJudgeScan(
-  BridgeRoutedJudgeSummaries scan, {
+  List<JudgeAssignmentSummary> data,
+  BridgeReadMeta meta, {
   required bool includeExpired,
 }) => _projectJudgeSummaries(
-  scan.data,
+  data,
   includeExpired: includeExpired,
-  route: bridgeToConnectionMode(scan.route.resolvedRoute),
-  complete: scan.complete,
-  failedCount: scan.failedSubscopes.length,
+  route: meta.route,
+  complete: meta.complete,
+  failedCount: meta.failedSubscopes.length,
 );
 
 FeatureResult projectCachedJudge(
-  BridgeCachedJudge cached, {
+  List<JudgeAssignmentSummary> data,
+  BridgeReadMeta meta, {
   required String accountId,
 }) => _projectJudgeSummaries(
-  cached.data,
-  includeExpired: cached.includeExpired,
-  route: bridgeToConnectionMode(cached.sourceRoute),
-  complete: cached.complete,
-  failedCount: cached.failedSubscopes.length,
+  data,
+  includeExpired: false,
+  route: meta.route,
+  complete: meta.complete,
+  failedCount: meta.failedSubscopes.length,
   evidence: DataEvidence(
     origin: DataOrigin.persisted,
-    fetchedAt: bridgeCacheTime(cached.fetchedAt.toInt()),
-    complete: cached.complete,
+    fetchedAt: bridgeCacheTime(meta.fetchedAt ?? 0),
+    complete: meta.complete,
     savedForOffline: true,
     accountId: accountId,
   ),
 );
 
 FeatureResult _projectJudgeSummaries(
-  List<BridgeJudgeAssignmentSummary> data, {
+  List<JudgeAssignmentSummary> data, {
   required bool includeExpired,
   required ConnectionMode route,
   required bool complete,

@@ -1,7 +1,7 @@
 part of 'projection.dart';
 
 FeatureResult bridgeProjectLibbookLibraries(
-  List<BridgeLibBookLibrary> data,
+  List<LibBookLibrary> data,
   ConnectionMode route,
   LibbookLibrariesKey key,
 ) {
@@ -44,7 +44,7 @@ FeatureResult bridgeProjectLibbookLibraries(
 }
 
 FeatureResult bridgeProjectLibbookAreas(
-  List<BridgeLibBookArea> data,
+  List<LibBookArea> data,
   ConnectionMode route,
   LibbookAreasKey key,
 ) {
@@ -91,7 +91,7 @@ FeatureResult bridgeProjectLibbookAreas(
 }
 
 FeatureResult bridgeProjectLibbookSeats(
-  List<BridgeLibBookSeat> data,
+  List<LibBookSeat> data,
   ConnectionMode route,
   LibbookSeatsKey key,
 ) {
@@ -102,7 +102,7 @@ FeatureResult bridgeProjectLibbookSeats(
   final details = data
       .map((item) {
         final target = item.reserveTarget?.trim();
-        final eligibility = bridgeActionEligibility(item.reserveEligibility);
+        final eligibility = item.reserveEligibility;
         return FeatureDetail(
           title: item.name,
           subtitle: item.no,
@@ -154,13 +154,13 @@ FeatureResult bridgeProjectLibbookSeats(
 }
 
 FeatureResult bridgeProjectLibbookBookings(
-  BridgeLibBookBookingsPage data,
+  LibBookBookingsPage data,
   ConnectionMode route,
 ) {
   final details = data.bookings
       .map((item) {
         final target = item.cancelTarget?.trim();
-        final eligibility = bridgeActionEligibility(item.cancelEligibility);
+        final eligibility = item.cancelEligibility;
         return FeatureDetail(
           title: item.nameMerge,
           subtitle: item.areaName,
@@ -211,7 +211,7 @@ FeatureResult bridgeProjectLibbookBookings(
 }
 
 FeatureResult bridgeProjectLibbookSchedule(
-  BridgeLibBookAreaSchedule data,
+  LibBookAreaSchedule data,
   ConnectionMode route,
 ) {
   final detail = data;

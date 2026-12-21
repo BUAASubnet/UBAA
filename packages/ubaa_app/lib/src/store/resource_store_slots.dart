@@ -1,4 +1,4 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import 'resource_keys.dart';
 import 'resource_slot.dart';

@@ -33,7 +33,7 @@ fn service(dir: &std::path::Path, surface: Surface, version: u32) -> AppService 
 #[test]
 fn 命令不能沿用旧隐私授权或越过统计开关() {
     let policy =
-        include_str!("../../../../packages/ubaa_domain/lib/src/privacy/bundled_policy.dart");
+        include_str!("../../../../packages/ubaa_app/lib/src/domain/privacy/bundled_policy.dart");
     assert!(
         policy
             .lines()

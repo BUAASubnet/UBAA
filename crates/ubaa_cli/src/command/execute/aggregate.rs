@@ -2,8 +2,8 @@
 
 use std::io::{BufRead, Write};
 
-use ubaa_core::facade::UbaaClient;
 use ubaa_core::facade::{DualLoginInput, LoginReadiness, SafeError, SecretValue};
+use ubaa_core::facade::{ErrorCode, ErrorKind, UbaaClient};
 use ubaa_core::facade::{Result, UbaaError};
 
 use crate::command::args::{AuthArgs, AuthCommand, Cli, Command, LoginArgs};
@@ -222,8 +222,8 @@ fn aggregate_error(outcome: &ubaa_core::facade::LoginOutcome) -> Option<SafeErro
                 .unwrap_or_else(|| SafeError {
                     context: None,
                     diagnostic: None,
-                    code: "internal_error".into(),
-                    kind: "internal".into(),
+                    code: ErrorCode::InternalError,
+                    kind: ErrorKind::Internal,
                     retryable: false,
                     message: "没有认证路线成功建立会话".into(),
                 }),

@@ -1,9 +1,8 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import '../../../store/resource_keys.dart';
 import '../../support/mapping.dart'
     show
-        bridgeActionEligibility,
         bridgeCompactFields,
         bridgeCountResult,
         bridgeField,

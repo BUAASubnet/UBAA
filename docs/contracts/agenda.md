@@ -2,7 +2,7 @@
 
 ## 概念
 
-Core 管理本机事项、重复展开、学校事项投影、本机覆盖、范围导出和云盘同步。GUI 与 App 命令共用账号日程服务，通过 [Core facade](../../crates/ubaa_core/src/facade/agenda/) 和 [typed Bridge](../../crates/ubaa_flutter_bridge/src/api/agenda/) 访问。数据与操作以 [Core 日程模型和存储](../../crates/ubaa_core/src/agenda/)、[Dart 日程服务](../../packages/ubaa_domain/lib/src/agenda/)和[同步实现](../../crates/ubaa_core/src/facade/agenda_sync/)为准。产品取舍见[日程设计](../design/agenda.md)。
+Core 管理本机事项、重复展开、学校事项投影、本机覆盖、范围导出和云盘同步。GUI 与 App 命令共用账号日程服务，通过 [Core facade](../../crates/ubaa_core/src/facade/agenda/) 和 [typed Bridge](../../crates/ubaa_flutter_bridge/src/api/agenda/) 访问。数据与操作以 [Core 日程模型和存储](../../crates/ubaa_core/src/agenda/)、[Dart 日程服务](../../packages/ubaa_app/lib/src/domain/agenda/)和[同步实现](../../crates/ubaa_core/src/facade/agenda_sync/)为准。产品取舍见[日程设计](../design/agenda.md)。
 
 ### App 日程命令
 

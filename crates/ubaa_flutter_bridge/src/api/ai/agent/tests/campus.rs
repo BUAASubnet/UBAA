@@ -1,5 +1,6 @@
 use super::*;
-use crate::api::write::{BridgeCgyyReservationSelection, BridgeCgyySubmitReservationRequest};
+use crate::api::mirrors::CgyyReservationSelection;
+use crate::api::write::BridgeCgyySubmitReservationRequest;
 
 pub(super) fn step(index: usize, items: &Value) -> Option<(&'static str, Value)> {
     match index {
@@ -41,7 +42,7 @@ async fn two_rooms_then_interrupted_renewal() {
                             beijing: Some(BridgeCgyySubmitReservationRequest {
                                 venue_site_id: 1,
                                 reservation_date: "2026-12-18".into(),
-                                selections: vec![BridgeCgyyReservationSelection {
+                                selections: vec![CgyyReservationSelection {
                                     space_id: 1,
                                     time_id: 2,
                                     venue_space_group_id: None,

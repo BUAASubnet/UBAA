@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_flutter/media_kit_playback.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 
 void main() {
   test('官方 Flutter 入口按固定顺序委托共享宿主', () async {

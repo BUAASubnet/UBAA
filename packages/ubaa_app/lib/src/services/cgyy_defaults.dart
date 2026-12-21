@@ -1,6 +1,5 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart'
-    show CgyyReservationDefaultsStore;
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart' show CgyyReservationDefaultsStore;
 import '../session/authenticated_session.dart';
 
 /// 在偏好迁移后，按预约表单打开时的账号读取和保存研讨室默认值。

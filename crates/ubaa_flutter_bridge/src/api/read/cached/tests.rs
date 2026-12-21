@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::mirrors::ActionEligibility;
 
 #[tokio::test]
 async fn read_home_signin_cached_uses_compact_shanghai_date() {
@@ -6,7 +7,7 @@ async fn read_home_signin_cached_uses_compact_shanghai_date() {
         ubaa_test_support::test_temp_dir("ubaa_bridge_signin_cached_date").expect("temp dir");
     let account_id = "0123456789abcdef0123456789abcdef".to_owned();
     let raw_key = [0x24u8; 32];
-    let compact_today = shanghai_compact_today_date();
+    let compact_today = super::super::methods::shanghai_date("%Y%m%d");
     assert_eq!(compact_today.len(), 8);
     assert!(compact_today.bytes().all(|b| b.is_ascii_digit()));
 
@@ -51,19 +52,28 @@ async fn read_home_signin_cached_uses_compact_shanghai_date() {
     )
     .unwrap();
     let signin = opened
-        .client
-        .read_home_signin_cached()
+        .0
+        .signin_today(BridgeReadMode::Cached)
         .await
         .expect("SigninToday compact date must pass CacheQuery validation")
         .expect("seeded SigninToday record should be returned");
-    assert_eq!(signin.date, compact_today);
-    assert_eq!(signin.data.len(), 1);
-    assert_eq!(signin.data[0].course_id, "c-1");
+    assert_eq!(signin.1.origin, super::super::BridgeReadOrigin::Cached);
+    assert_eq!(signin.0[0].signin_eligibility, ActionEligibility::Unknown);
+    assert!(signin.0[0].signin_target.is_none());
+    assert_eq!(signin.0.len(), 1);
+    assert_eq!(signin.0[0].course_id, "c-1");
 
     // ScheduleToday continues to use %Y-%m-%d without InvalidInput.
-    assert!(opened.client.read_today_cached().await.unwrap().is_none());
+    assert!(
+        opened
+            .0
+            .schedule_today(BridgeReadMode::Cached)
+            .await
+            .unwrap()
+            .is_none()
+    );
 
-    opened.client.dispose().await.unwrap();
+    opened.0.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -125,13 +135,13 @@ async fn 评教冷读保留成功条目与最近失败范围() {
     )
     .unwrap();
     let cached = opened
-        .client
-        .read_evaluation_cached()
+        .0
+        .evaluation_courses(BridgeReadMode::Cached)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(cached.data.courses[0].id, "course-1");
-    assert_eq!(cached.data.failed_scopes, ["task:synthetic"]);
-    assert_eq!(cached.fetched_at, 1000);
-    assert!(!cached.complete);
+    assert_eq!(cached.0.courses[0].id, "course-1");
+    assert_eq!(cached.0.failed_scopes, ["task:synthetic"]);
+    assert_eq!(cached.1.fetched_at, Some(1000));
+    assert!(!cached.1.complete);
 }

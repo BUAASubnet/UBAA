@@ -30,7 +30,7 @@ impl From<rusqlite::Error> for SearchError {
 }
 
 pub(super) struct Hit {
-    pub(super) begin_ms: u64,
+    pub(super) begin_ms: i64,
     pub(super) excerpt: String,
 }
 
@@ -59,12 +59,12 @@ impl TranscriptIndex {
             let mut insert = tx.prepare("INSERT INTO passages VALUES (?1,?2)")?;
             for segment in &transcript.segments {
                 if segment.begin_ms < segment.end_ms
-                    && i64::try_from(segment.end_ms).is_ok()
+                    && segment.begin_ms >= 0
                     && !segment.text.trim().is_empty()
                 {
                     insert.execute(params![
                         super::clean(&segment.text, &scope.recording),
-                        segment.begin_ms.cast_signed()
+                        segment.begin_ms
                     ])?;
                 }
             }
@@ -120,7 +120,7 @@ impl TranscriptIndex {
         ))?;
         let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
             Ok(Hit {
-                begin_ms: row.get::<_, i64>(0)?.cast_unsigned(),
+                begin_ms: row.get(0)?,
                 excerpt: excerpt(&row.get::<_, String>(1)?, &terms),
             })
         })?;

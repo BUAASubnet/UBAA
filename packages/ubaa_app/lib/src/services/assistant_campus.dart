@@ -3,7 +3,7 @@ import 'dart:async' show FutureOr;
 
 import 'package:clock/clock.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../bridge/live_bridge_adapter.dart';
 import '../store/resource_keys.dart';
@@ -14,9 +14,8 @@ class AssistantCampus {
   AssistantCampus(this.store, this.client);
   final ResourceStore store;
   final LiveBridgeSessionClient client;
-  static final _scheduleTtl = CoreSlotId.scheduleWeek.staleTime;
 
-  static Future<List<BridgeWeek>> Function(BridgeAiRefresh) refreshForTurn(
+  static Future<List<Week>> Function(BridgeAiRefresh) refreshForTurn(
     ResourceStore store,
     String initialTerm,
     Future<bool> Function() valid,
@@ -42,7 +41,7 @@ class AssistantCampus {
     };
   }
 
-  static List<BridgeWeek> _weeks(String term, FeatureResult? data) => [
+  static List<Week> _weeks(String term, FeatureResult? data) => [
     for (final detail in data?.details ?? const <FeatureDetail>[])
       if (detail.presentation case final WeekPresentation week)
         if (term.isNotEmpty &&
@@ -51,7 +50,7 @@ class AssistantCampus {
                         : week.responseTerm)
                     .trim() ==
                 term)
-          BridgeWeek(
+          Week(
             startDate: week.startDate,
             endDate: week.endDate,
             term: term,
@@ -61,7 +60,7 @@ class AssistantCampus {
           ),
   ];
 
-  static Future<List<BridgeWeek>> refresh(
+  static Future<List<Week>> refresh(
     ResourceStore store,
     BridgeAiRefresh request,
     bool Function() current, {
@@ -105,12 +104,7 @@ class AssistantCampus {
           }
         case BridgeAiSource.schedule:
           if (term.isEmpty) break;
-          final metadata = store.scheduleWeeks.value;
-          final updatedAt = metadata.updatedAt;
-          if (weeks.isEmpty ||
-              metadata.stale ||
-              updatedAt == null ||
-              clock.now().difference(updatedAt) > _scheduleTtl) {
+          if (weeks.isEmpty || store.scheduleWeeks.isStale(clock.now())) {
             final key = ScheduleWeeksKey(term);
             await store.refreshDynamicSlot<FeatureResult>(
               key,
@@ -140,7 +134,7 @@ class AssistantCampus {
 
   static bool includesCgyy(ResourceStore? store) => featureAudience(
     FeatureId.cgyy,
-  ).matches(store?.accountScopeSnapshot ?? AccountScope.initial);
+  ).matches(store?.accountScopeSnapshot ?? initialAccountScope);
 
   // Core 按订单首页声明的页数核对同一路线的缓存。这里只补读列表，不把订单传回助手。
   static Future<bool> refreshOrders(

@@ -59,9 +59,9 @@ pub struct PrintDocument {
     pub name: String,
     pub date: String,
     pub time: String,
-    pub bytes: Option<u64>,
+    pub bytes: Option<i64>,
     pub pages: Option<u32>,
-    pub copies: Option<u64>,
+    pub copies: Option<u32>,
     pub expired: bool,
 }
 
@@ -76,7 +76,7 @@ pub struct PrintStation {
 pub struct PrintRecord {
     pub date: String,
     pub time: String,
-    pub pages: u64,
+    pub pages: u32,
     pub paper: Option<String>,
     pub free_cents: i64,
     pub card_cents: i64,
@@ -412,7 +412,7 @@ async fn merge_scan_batch(runtime: &mut ClientRuntime, ids: &[String]) -> Result
     let jobs = read::documents(runtime, true).await?;
     let mut seen = std::collections::HashSet::new();
     let mut targets = Vec::with_capacity(ids.len());
-    let mut size = 0_u64;
+    let mut size = 0_i64;
     for id in ids {
         let job = find(&jobs, id)?;
         if !seen.insert(id) || job.expired {

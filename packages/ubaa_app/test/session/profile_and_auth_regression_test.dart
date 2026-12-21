@@ -2,8 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -49,9 +47,9 @@ void main() {
 
     client.loginError = null;
     client.loginOutcome = const BridgeLoginOutcome(
-      readiness: BridgeLoginReadiness.allReady,
+      readiness: LoginReadiness.allReady,
       routes: [],
-      profile: BridgeUserProfile(username: 'fixture-other'),
+      profile: UserProfile(username: 'fixture-other'),
     );
     await expectLater(
       session.reauthenticateInPlace(login),
@@ -114,9 +112,9 @@ void main() {
     );
     final preAuthClient = FakeBridgeSessionClient(accountId: '2020111')
       ..loginOutcome = const BridgeLoginOutcome(
-        readiness: BridgeLoginReadiness.allReady,
+        readiness: LoginReadiness.allReady,
         routes: <BridgeRouteLoginResult>[],
-        profile: BridgeUserProfile(
+        profile: UserProfile(
           username: '2020111',
           name: '张三',
           schoolId: '2020111',

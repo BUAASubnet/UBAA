@@ -6,8 +6,7 @@
 import '../../../frb_generated.dart';
 import '../../agenda/models.dart';
 import '../../ai.dart';
-import '../../client.dart';
-import '../../read.dart';
+import '../../mirrors.dart';
 import '../../write.dart';
 import '../history.dart';
 import '../probe.dart';
@@ -20,8 +19,8 @@ enum BridgeAgentAcademic { unknown, undergraduate, graduate }
 
 class BridgeAgentAccess {
   final String accountId;
-  final BigInt authGeneration;
-  final BridgeConnectionMode? route;
+  final PlatformInt64 authGeneration;
+  final ConnectionMode? route;
   final bool offline;
 
   const BridgeAgentAccess({
@@ -93,13 +92,13 @@ class BridgeAgentCard {
 enum BridgeAgentCardKind { read, draft, receipt }
 
 class BridgeAgentConfig {
-  final BridgeConnectionMode? route;
+  final ConnectionMode? route;
   final bool? offline;
   final bool? appActions;
   final BridgeAgentCampus campus;
   final BridgeAgentAcademic? academic;
   final String accountId;
-  final BigInt authGeneration;
+  final PlatformInt64 authGeneration;
   final String sessionId;
   final String baseUrl;
   final String model;
@@ -221,7 +220,7 @@ class BridgeAgentDraftItem {
 
 class BridgeAgentEvent {
   final List<BridgeDataScope>? scopes;
-  final BigInt turnId;
+  final PlatformInt64 turnId;
   final BridgeAgentEventKind kind;
   final String? text;
   final BridgeAgentToolStep? toolStep;
@@ -229,7 +228,7 @@ class BridgeAgentEvent {
   final BridgeAgentNeed? need;
   final BridgeAgentUsage? usage;
   final BridgeAiFailure? failure;
-  final BridgeAiProviderIssue? providerIssue;
+  final ProviderIssue? providerIssue;
   final int? httpStatus;
 
   const BridgeAgentEvent({
@@ -381,7 +380,7 @@ enum BridgeAgentNeedKind { confirm, interactiveInput, appAction, reauth }
 
 class BridgeAgentReceiptView {
   final String tool;
-  final BigInt operation;
+  final PlatformInt64 operation;
   final String target;
   final BridgeAgentWriteState state;
   final String? receiptRef;
@@ -427,10 +426,10 @@ class BridgeAgentReply {
   final BridgeCgyySubmitReservationRequest? beijing;
   final BridgeHangzhouCgyyReservationRequest? hangzhou;
   final String? reason;
-  final BridgeYgdkSubmitRequest? exercise;
+  final YgdkClockinSubmitRequest? exercise;
   final String? qr;
   final String? courseId;
-  final BridgeConnectionMode? route;
+  final ConnectionMode? route;
 
   const BridgeAgentReply({
     this.answer,
@@ -555,9 +554,9 @@ class BridgeAgentSpace {
 }
 
 class BridgeAgentTicket {
-  final BigInt turnId;
-  final BigInt ticketId;
-  final BigInt authGeneration;
+  final PlatformInt64 turnId;
+  final PlatformInt64 ticketId;
+  final PlatformInt64 authGeneration;
 
   const BridgeAgentTicket({
     required this.turnId,
@@ -580,7 +579,7 @@ class BridgeAgentTicket {
 }
 
 class BridgeAgentToolStep {
-  final BigInt stepId;
+  final PlatformInt64 stepId;
   final String title;
   final String? summary;
   final BridgeAgentToolStepState state;
@@ -654,11 +653,11 @@ class BridgeAgentTurnInput {
 enum BridgeAgentTurnKind { userMessage, commitDraft }
 
 class BridgeAgentUsage {
-  final BigInt rounds;
-  final BigInt tools;
-  final BigInt requests;
-  final BigInt? inputTokens;
-  final BigInt? outputTokens;
+  final int rounds;
+  final int tools;
+  final int requests;
+  final PlatformInt64? inputTokens;
+  final PlatformInt64? outputTokens;
 
   const BridgeAgentUsage({
     required this.rounds,

@@ -1,5 +1,6 @@
 use super::*;
 use crate::api::client::{BridgeError, BridgeErrorCode, BridgeErrorKind};
+use crate::api::mirrors::{CgyyReservationSelection, LibraryLoanRenewRequest};
 use ubaa_core::facade::testing::HttpRequest;
 
 #[test]
@@ -120,7 +121,7 @@ async fn 直接领域写入透传路由并在本地非法输入时零请求拒�
     );
     assert_eq!(
         client
-            .cgyy_cancel_order(BridgeCgyyCancelOrderRequest { order_id: 0 })
+            .cgyy_cancel_order(CgyyCancelOrderRequest { order_id: 0 })
             .await
             .unwrap_err()
             .code,
@@ -133,8 +134,7 @@ async fn 直接领域写入透传路由并在本地非法输入时零请求拒�
 
 #[tokio::test]
 async fn 任务路线改变时两类提交都在发送前拒绝() {
-    use super::super::BridgeLibraryLoanRenewRequest;
-    use BridgeConnectionMode::{Direct, WebVpn};
+    use crate::api::mirrors::ConnectionMode::{Direct, WebVpn};
     let root = test_root("task-route");
     let store = seed_sessions(&root, true, false);
     let client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
@@ -146,7 +146,7 @@ async fn 任务路线改变时两类提交都在发送前拒绝() {
         transport.clone(),
         transport.clone(),
     );
-    let loan = BridgeLibraryLoanRenewRequest {
+    let loan = LibraryLoanRenewRequest {
         loan_id: "loan-local".into(),
         due_date: None,
         renew_times: Some(0),
@@ -155,7 +155,7 @@ async fn 任务路线改变时两类提交都在发送前拒绝() {
     let booking = BridgeCgyySubmitReservationRequest {
         venue_site_id: 4,
         reservation_date: "2026-12-24".into(),
-        selections: vec![BridgeCgyyReservationSelection {
+        selections: vec![CgyyReservationSelection {
             space_id: 6,
             time_id: 101,
             venue_space_group_id: None,
@@ -171,11 +171,11 @@ async fn 任务路线改变时两类提交都在发送前拒绝() {
     };
     for error in [
         client
-            .library_loan_renew_if_route_matches(loan, WebVpn)
+            .library_loan_renew(loan, Some(WebVpn))
             .await
             .unwrap_err(),
         client
-            .cgyy_submit_reservation_if_route_matches(booking, WebVpn)
+            .cgyy_submit_reservation(booking, Some(WebVpn))
             .await
             .unwrap_err(),
     ] {
@@ -183,7 +183,10 @@ async fn 任务路线改变时两类提交都在发送前拒绝() {
         assert_eq!(error.resolved_route, Some(Direct));
         assert!(!error.retryable);
     }
-    let error = client.library_loans_on_route(WebVpn).await.unwrap_err();
+    let error = client
+        .library_loans(crate::api::read::BridgeReadMode::WebVpn)
+        .await
+        .unwrap_err();
     assert_eq!(error.code, BridgeErrorCode::PermissionDenied);
     assert_eq!(transport.requests().unwrap(), [] as [HttpRequest; 0]);
     client.dispose().await.unwrap();

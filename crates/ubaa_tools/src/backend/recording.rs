@@ -147,7 +147,7 @@ use std::{fs, path::PathBuf};
 use ubaa_core::facade::{ClassSlide, ClassroomSlideExportItem, UbaaClient};
 pub struct SlidePage {
     pub page: u32,
-    pub seconds: u64,
+    pub seconds: i64,
     pub chapter: Option<String>,
     pub content: SlideContent,
 }

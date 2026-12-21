@@ -95,7 +95,6 @@ pub struct BridgeSchoolAgendaKey {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaOverlayDraft {
-    pub key: BridgeSchoolAgendaKey,
     pub completed_at: Option<BridgeAgendaTime>,
     pub completion_override: bool,
     pub hidden: bool,
@@ -103,6 +102,7 @@ pub struct BridgeAgendaOverlayDraft {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaOverlay {
+    pub key: BridgeSchoolAgendaKey,
     pub value: BridgeAgendaOverlayDraft,
     pub updated_at: BridgeAgendaTime,
     pub deleted_at: Option<BridgeAgendaTime>,

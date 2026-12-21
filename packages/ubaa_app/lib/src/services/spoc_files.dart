@@ -1,5 +1,5 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart' show BhpanFileSaver;
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart' show BhpanFileSaver;
 
 /// 把 SPOC 文件下载到宿主选定的位置，并按平台习惯交付给系统。
 ///

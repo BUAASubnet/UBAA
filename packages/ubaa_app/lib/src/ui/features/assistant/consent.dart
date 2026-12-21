@@ -1,0 +1,37 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:ubaa_app/domain.dart';
+
+import '../../shared/dialogs/scope_boundary.dart';
+
+Future<bool> confirmAiAccess(
+  BuildContext context, {
+  required ValueListenable<int> generation,
+  required AiModelProfile draft,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => UiScopeBoundary(
+        generation: generation,
+        child: AlertDialog(
+          scrollable: true,
+          title: const Text('允许助手使用校园资料'),
+          content: Text(
+            '模型服务地址：\n${draft.baseUrl}\n\n'
+            '助手可以根据你的问题，按需读取课表、作业、成绩、日程、借阅、预约、财务、健康及文件内容等资料，并将当前对话上下文、本机个人记忆和相关历史对话发送给你配置的模型服务。记忆与历史均按账号保存在本机，你可随时查看、修改、删除或清空。\n\n'
+            '学校登录凭据不会发送给模型。所有学校办理与日程修改操作均需你确认。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('同意并启用'),
+            ),
+          ],
+        ),
+      ),
+    ) ==
+    true;

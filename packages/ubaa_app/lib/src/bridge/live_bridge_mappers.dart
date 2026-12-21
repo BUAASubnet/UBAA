@@ -1,9 +1,12 @@
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PanicException;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../controller/error_mapper.dart' show UbaaErrorMapper;
 import 'agenda/school.dart' show fromAgendaSource;
 import 'bridge_adapter.dart';
+import 'bridge_exceptions.dart' show BackendException;
 import 'features/academic/projection.dart';
 import 'features/schedule/projection.dart';
 import 'features/schedule/today_result.dart';
@@ -13,12 +16,12 @@ import 'support/mapping.dart';
 AppBridgeEvent mapBridgeEvent(BridgeEvent event) => switch (event.kind) {
   BridgeEventKind.resourceNeedsRefresh => ResourceNeedsRefreshEvent(
     event.resource ?? '',
-    mutationSeq: event.mutationSeq?.toInt(),
+    mutationSeq: event.mutationSeq,
   ),
   BridgeEventKind.resourceUpdated => ResourceUpdatedEvent(
     resource: event.resource ?? '',
     scopeKey: event.scopeKey,
-    mutationSeq: event.mutationSeq?.toInt() ?? 0,
+    mutationSeq: event.mutationSeq ?? 0,
     batchFinal: event.batchFinal ?? true,
   ),
   BridgeEventKind.requestL0BCredential => RequestL0bCredentialEvent(
@@ -28,14 +31,21 @@ AppBridgeEvent mapBridgeEvent(BridgeEvent event) => switch (event.kind) {
     reason: event.reason,
   ),
   BridgeEventKind.sessionChanged => SessionChangedEvent(
-    route: event.route == null ? null : bridgeToConnectionMode(event.route!),
+    route: event.route,
     authenticated: event.authenticated ?? false,
   ),
-  BridgeEventKind.scheduleImportProgress => ScheduleImportProgressEvent(
-    term: event.scheduleImport!.term,
-    completedWeeks: event.scheduleImport!.completedWeeks,
-    totalWeeks: event.scheduleImport!.totalWeeks,
-  ),
+  BridgeEventKind.scheduleImportProgress => switch (event.scheduleImport) {
+    final progress? => ScheduleImportProgressEvent(
+      term: progress.term,
+      completedWeeks: progress.completedWeeks,
+      totalWeeks: progress.totalWeeks,
+    ),
+    null => throw const BackendException(
+      UbaaErrorCode.internalError,
+      kind: UbaaErrorKind.internal,
+      retryable: false,
+    ),
+  },
   BridgeEventKind.accountInvalidated => AccountInvalidatedEvent(
     reason: event.reason ?? 'account_invalidated',
   ),
@@ -62,9 +72,7 @@ BootstrapData mapBootstrapSnapshot(
   if (today != null) {
     final evidence = DataEvidence(
       origin: DataOrigin.persisted,
-      fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-        today.fetchedAt.toInt() * 1000,
-      ),
+      fetchedAt: DateTime.fromMillisecondsSinceEpoch(today.fetchedAt * 1000),
       complete: today.complete,
       savedForOffline: true,
       accountId: accountId,
@@ -94,7 +102,7 @@ BootstrapData mapBootstrapSnapshot(
           identity: snapshot.campusProfile!.identity,
           department: snapshot.campusProfile!.department,
           fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-            snapshot.campusProfile!.fetchedAt.toInt() * 1000,
+            snapshot.campusProfile!.fetchedAt * 1000,
           ),
         );
   return BootstrapData(
@@ -106,8 +114,8 @@ BootstrapData mapBootstrapSnapshot(
     maskedProfile: masked,
     displayProfile: display,
     campusProfile: campus,
-    mutationSeq: snapshot.mutationSeq.toInt(),
-    accountEpoch: snapshot.accountEpoch.toInt(),
+    mutationSeq: snapshot.mutationSeq,
+    accountEpoch: snapshot.accountEpoch,
     fetchedAt: persistedAt,
   );
 }
@@ -125,7 +133,7 @@ FeatureResult _mapWeeklySchedule(
   final evidence = DataEvidence(
     origin: DataOrigin.persisted,
     fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-      observation.fetchedAt.toInt() * 1000,
+      observation.fetchedAt * 1000,
     ),
     complete: observation.complete,
     savedForOffline: true,
@@ -143,92 +151,22 @@ FeatureResult _mapWeeklySchedule(
 
 ActionResult mapBridgeActionResult(
   WriteOperation operation,
-  BridgeActionResult raw,
-) => ActionResult(
+  BridgeActionResult raw, {
+  CgyyReservationReceipt? cgyyReceipt,
+  HangzhouCgyyReservationReceipt? hangzhouReceipt,
+  YgdkSubmitReceipt? ygdkReceipt,
+  EvaluationBatchResult? evaluationResult,
+  SpocSubmitReceipt? spocReceipt,
+}) => ActionResult(
   operation: operation,
   success: raw.success,
   message: raw.message,
-  resolvedRoute: raw.resolvedRoute == null
-      ? null
-      : bridgeToConnectionMode(raw.resolvedRoute!),
-  cgyyReceipt: raw.cgyyReceipt == null
-      ? null
-      : CgyyReservationReceipt(
-          orderId: raw.cgyyReceipt!.orderId,
-          venueSiteId: raw.cgyyReceipt!.venueSiteId,
-          reservationDate: raw.cgyyReceipt!.reservationDate,
-          orderStatus: raw.cgyyReceipt!.orderStatus,
-        ),
-  hangzhouReceipt: raw.hangzhouReceipt == null
-      ? null
-      : HangzhouCgyyReservationReceipt(
-          orderId: raw.hangzhouReceipt!.orderId.toInt(),
-          tradeNo: raw.hangzhouReceipt!.tradeNo,
-          reservationStartDate: raw.hangzhouReceipt!.reservationStartDate,
-          reservationEndDate: raw.hangzhouReceipt!.reservationEndDate,
-        ),
-  ygdkReceipt: raw.ygdkReceipt == null
-      ? null
-      : YgdkSubmitReceipt(recordId: raw.ygdkReceipt!.recordId),
-  evaluationResult: raw.evaluationResult == null
-      ? null
-      : _mapEvaluationBatch(raw.evaluationResult!),
-  spocReceipt: raw.spocReceipt == null
-      ? null
-      : SpocSubmitReceipt(
-          fileId: raw.spocReceipt!.fileId,
-          fileName: raw.spocReceipt!.fileName,
-          submittedAt: raw.spocReceipt!.submittedAt,
-        ),
-);
-
-EvaluationBatchResult _mapEvaluationBatch(BridgeEvaluationBatchResult raw) =>
-    EvaluationBatchResult(
-      success: raw.success,
-      outcomeUnknown: raw.outcomeUnknown,
-      stoppedForUpdate: raw.stoppedForUpdate,
-      items: List<EvaluationCourseResult>.unmodifiable(
-        raw.items.map(
-          (item) => EvaluationCourseResult(
-            target: EvaluationSubmitTarget(
-              rwid: item.target.rwid,
-              wjid: item.target.wjid,
-              kcdm: item.target.kcdm,
-              bpdm: item.target.bpdm,
-            ),
-            courseName: item.courseName,
-            outcome: switch (item.outcome) {
-              BridgeEvaluationCourseOutcome.success =>
-                EvaluationCourseOutcome.success,
-              BridgeEvaluationCourseOutcome.failure =>
-                EvaluationCourseOutcome.failure,
-              BridgeEvaluationCourseOutcome.outcomeUnknown =>
-                EvaluationCourseOutcome.outcomeUnknown,
-              BridgeEvaluationCourseOutcome.unattempted =>
-                EvaluationCourseOutcome.unattempted,
-            },
-            message: item.message,
-          ),
-        ),
-      ),
-    );
-
-AccountScope mapBridgeAccountScope(BridgeAccountScope raw) => AccountScope(
-  academic: switch (raw.academic) {
-    BridgeStudentKind.undergraduate => StudentKind.undergraduate,
-    BridgeStudentKind.graduate => StudentKind.graduate,
-    null => null,
-  },
-  detectedCampus: switch (raw.detectedCampus) {
-    BridgeCampusArea.beijing => CampusArea.beijing,
-    BridgeCampusArea.hangzhou => CampusArea.hangzhou,
-    null => null,
-  },
-  campusPreference: switch (raw.campusPreference) {
-    BridgeCampusPreference.auto => CampusPreference.auto,
-    BridgeCampusPreference.beijing => CampusPreference.beijing,
-    BridgeCampusPreference.hangzhou => CampusPreference.hangzhou,
-  },
+  resolvedRoute: raw.resolvedRoute,
+  cgyyReceipt: cgyyReceipt,
+  hangzhouReceipt: hangzhouReceipt,
+  ygdkReceipt: ygdkReceipt,
+  evaluationResult: evaluationResult,
+  spocReceipt: spocReceipt,
 );
 
 InitializationFailure mapBridgeInitFailure(BridgeInitializationFailure f) =>
@@ -252,14 +190,11 @@ CampusMetrics mapBridgeCampusMetrics(BridgeCampusMetrics raw) => CampusMetrics(
 
 CampusMetric<CampusAmount>? _amountMetric(BridgeCampusAmountMetric m) {
   final fetchedAt = DateTime.fromMillisecondsSinceEpoch(
-    m.fetchedAt.toInt() * 1000,
+    m.fetchedAt * 1000,
     isUtc: true,
   );
   if (m.value case final val?) {
-    return CampusMetricValue(
-      CampusAmount(value: val.value, unit: val.unit),
-      fetchedAt: fetchedAt,
-    );
+    return CampusMetricValue(val, fetchedAt: fetchedAt);
   }
   final failure = m.failure;
   if (failure == null) return null;
@@ -272,11 +207,11 @@ CampusMetric<CampusAmount>? _amountMetric(BridgeCampusAmountMetric m) {
 
 CampusMetric<int>? _countMetric(BridgeCampusCountMetric m) {
   final fetchedAt = DateTime.fromMillisecondsSinceEpoch(
-    m.fetchedAt.toInt() * 1000,
+    m.fetchedAt * 1000,
     isUtc: true,
   );
   if (m.value case final val?) {
-    return CampusMetricValue(val.toInt(), fetchedAt: fetchedAt);
+    return CampusMetricValue(val, fetchedAt: fetchedAt);
   }
   final failure = m.failure;
   if (failure == null) return null;
@@ -288,6 +223,16 @@ CampusMetric<int>? _countMetric(BridgeCampusCountMetric m) {
 }
 
 Never throwMappedBridgeError(Object error, StackTrace stack) {
+  if (error is PanicException) {
+    Error.throwWithStackTrace(
+      const BackendException(
+        UbaaErrorCode.internalError,
+        kind: UbaaErrorKind.internal,
+        retryable: false,
+      ),
+      stack,
+    );
+  }
   if (error is BridgeError) {
     Error.throwWithStackTrace(bridgeMapError(error), stack);
   }

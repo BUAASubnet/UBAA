@@ -1,5 +1,6 @@
 use super::super::events::EventSink;
 use super::super::{BridgeClient, BridgeErrorCode, BridgeEvent, BridgeEventKind};
+use crate::api::mirrors::SpocSubmitAction;
 use chrono::Timelike;
 use std::sync::{
     Arc, Mutex,
@@ -89,7 +90,7 @@ impl HttpTransport for StubTransport {
     }
 }
 
-fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: [u8; 32]) -> u64 {
+fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: [u8; 32]) -> i64 {
     let mut repo = OfflineRepository::open(
         root,
         account_id,
@@ -165,7 +166,7 @@ fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: 
             AgendaTime::new(now),
         ))
         .unwrap();
-    repo.mutation_seq().unwrap()
+    repo.mutation_seq().unwrap().try_into().unwrap()
 }
 
 #[tokio::test]
@@ -205,29 +206,20 @@ async fn open_account_loads_bootstrap_snapshot_and_rejects_bad_keys() {
         raw_key.to_vec(),
     )
     .unwrap();
-    assert_eq!(opened.snapshot.mutation_seq, seq);
+    assert_eq!(opened.1.mutation_seq, seq);
+    assert_eq!(opened.1.today_schedule.as_ref().unwrap().classes.len(), 1);
     assert_eq!(
-        opened
-            .snapshot
-            .today_schedule
-            .as_ref()
-            .unwrap()
-            .classes
-            .len(),
-        1
-    );
-    assert_eq!(
-        opened.snapshot.today_schedule.as_ref().unwrap().classes[0].biz_name,
+        opened.1.today_schedule.as_ref().unwrap().classes[0].biz_name,
         "高等数学"
     );
-    assert!(opened.snapshot.home_todos.iter().any(|item| {
+    assert!(opened.1.home_todos.iter().any(|item| {
         item.local
             .as_ref()
             .is_some_and(|entry| entry.content.title == "提交实验报告")
     }));
     assert_eq!(
         opened
-            .client
+            .0
             .current_client()
             .unwrap()
             .known_account_username()
@@ -235,7 +227,7 @@ async fn open_account_loads_bootstrap_snapshot_and_rejects_bad_keys() {
         Some("student-1"),
         "open_account 必须记住账号用户名，避免冷启动后 L0b 报 l0b_missing_username"
     );
-    opened.client.dispose().await.unwrap();
+    opened.0.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -289,11 +281,12 @@ async fn activate_account_checks_identity_and_rejects_inactive_cache() {
         .activate_account(account_id, "student-2".to_owned(), raw_key.to_vec())
         .await
         .unwrap();
-    assert_eq!(snapshot.mutation_seq, external_repo.mutation_seq().unwrap());
+    let initial_seq = u64::try_from(snapshot.mutation_seq).unwrap();
+    assert_eq!(initial_seq, external_repo.mutation_seq().unwrap());
     external_repo
         .invalidate(ConnectionMode::Direct, &CacheInvalidation::Evaluation)
         .unwrap();
-    assert!(external_repo.mutation_seq().unwrap() > snapshot.mutation_seq);
+    assert!(external_repo.mutation_seq().unwrap() > initial_seq);
     external_repo.deactivate().unwrap();
     let err = bridge.cache_usage().await.unwrap_err();
     assert_eq!(err.code, BridgeErrorCode::AuthenticationRequired);
@@ -320,29 +313,31 @@ async fn subscribe_events_l0b_supply_decline_and_dispose_cleanup() {
 
     assert_eq!(
         bridge
-            .supply_l0b_credential("not-a-number".to_owned(), "secret".to_owned())
+            .respond_l0b_credential("not-a-number".to_owned(), Some("secret".to_owned()))
             .unwrap_err()
             .code,
         BridgeErrorCode::InvalidInput
     );
     assert_eq!(
         bridge
-            .supply_l0b_credential("42".to_owned(), String::new())
+            .respond_l0b_credential("42".to_owned(), Some(String::new()))
             .unwrap_err()
             .code,
         BridgeErrorCode::InvalidInput
     );
     assert_eq!(
         bridge
-            .decline_l0b_credential("not-a-number".to_owned())
+            .respond_l0b_credential("not-a-number".to_owned(), None)
             .unwrap_err()
             .code,
         BridgeErrorCode::InvalidInput
     );
     bridge
-        .supply_l0b_credential("42".to_owned(), "secret".to_owned())
+        .respond_l0b_credential("42".to_owned(), Some("secret".to_owned()))
         .unwrap();
-    bridge.decline_l0b_credential("42".to_owned()).unwrap();
+    bridge
+        .respond_l0b_credential("42".to_owned(), None)
+        .unwrap();
 
     bridge.dispose().await.unwrap();
     assert_eq!(bridge.event_pump.active_task_count(), 0);
@@ -447,7 +442,7 @@ impl HttpTransport for BlockingSpoc {
 
 #[tokio::test]
 async fn spoc_submission_stays_registered_while_waiting_for_core() {
-    use crate::api::{bhpan::BridgeBhpanTransfer, read::spoc_files::BridgeSpocSubmitAction};
+    use crate::api::bhpan::BridgeBhpanTransfer;
     let root = ubaa_test_support::test_temp_dir("ubaa_bridge_spoc_registered").unwrap();
     let entered = Arc::new(Notify::new());
     let store = FileSessionStore::new(&root).unwrap();
@@ -472,7 +467,7 @@ async fn spoc_submission_stays_registered_while_waiting_for_core() {
     .unwrap();
     let bridge = BridgeClient::from_core_at(root.to_path_buf(), client);
     let transfer = BridgeBhpanTransfer::new();
-    let action = BridgeSpocSubmitAction {
+    let action = SpocSubmitAction {
         assignment_id: "fixture-assignment".into(),
         course_id: "fixture-course".into(),
         allowed_extensions: vec!["txt".into()],

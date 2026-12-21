@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::mirrors::ConnectionMode;
 use ubaa_core::facade::{CacheKey, CacheLimits, OfflineRepository};
 
 #[tokio::test]
@@ -49,7 +50,7 @@ async fn 直接领域写入通过单阶段执行并推进sqlite写版本号() {
         .await
         .unwrap();
     assert!(result.success);
-    assert_eq!(result.resolved_route, Some(BridgeConnectionMode::Direct));
+    assert_eq!(result.resolved_route, Some(ConnectionMode::Direct));
     assert_eq!(result.message, "选课成功");
     let seq_after = client
         .current_client()
@@ -93,7 +94,7 @@ async fn 直接博雅签到仅命中已解析路线并透传结果() {
     );
 
     let result = client
-        .bykc_sign_course(BridgeBykcSignCourseRequest {
+        .bykc_sign_course(BykcSignRequest {
             course_id: 42,
             lat: Some(39.9),
             lng: Some(116.3),
@@ -102,7 +103,7 @@ async fn 直接博雅签到仅命中已解析路线并透传结果() {
         .await
         .unwrap();
     assert!(result.success);
-    assert_eq!(result.resolved_route, Some(BridgeConnectionMode::Direct));
+    assert_eq!(result.resolved_route, Some(ConnectionMode::Direct));
     assert_eq!(result.message, "上课成功");
     direct.assert_exhausted().unwrap();
     client.dispose().await.unwrap();

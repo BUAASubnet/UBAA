@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
@@ -10,7 +10,7 @@ import '../bridge/live_bridge_adapter.dart';
 import '../bridge/support/mapping.dart';
 import '../controller/error_mapper.dart';
 import '../controller/diagnostic_calls.dart';
-import 'package:ubaa_platform/ubaa_platform.dart'
+import 'package:ubaa_app/platform.dart'
     show LocalDiagnostics, DiagnosticOperation;
 import 'authenticated_session.dart';
 
@@ -38,12 +38,7 @@ UiError resolveLoginFailureUiError(BridgeLoginOutcome outcome) {
       .firstOrNull;
   return err == null
       ? UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired)
-      : UbaaErrorMapper.fromCode(
-          UbaaErrorCode.values.firstWhere(
-            (c) => c.wireName == err.code || c.name == err.code,
-            orElse: () => UbaaErrorCode.authenticationRequired,
-          ),
-        );
+      : UbaaErrorMapper.fromCode(bridgeTypedErrorCode(err.code));
 }
 
 UserSummary? mergeSessionUserSummary({
@@ -128,10 +123,7 @@ Future<void> bindSessionSharedAccountAndIbuaa({
       );
     }
     if (client is LiveBridgeSessionClient) {
-      appService?.bindAccount(
-        client: client.agentClient,
-        expectedUsername: binding.account.username,
-      );
+      appService?.setAccount(username: binding.account.username);
     }
   }
   if (cacheKey == null || username == null) return;

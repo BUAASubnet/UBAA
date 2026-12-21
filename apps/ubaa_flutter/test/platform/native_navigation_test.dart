@@ -3,9 +3,9 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ui.dart';
 
 import '../support/assignments/backend.dart';
 import '../support/navigation/native.dart';

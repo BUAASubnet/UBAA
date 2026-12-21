@@ -2,8 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -35,13 +33,13 @@ void main() {
     client.onFetchCoreSlot = (id, _, _) async {
       if (id == CoreSlotId.grades) {
         return FeatureResult.partial(
-          error: mapCoreError(code: 'parse_error'),
+          error: mapCoreError(code: UbaaErrorCode.parseError),
           summary: 'PRIVATE',
         );
       }
       throw const BackendException(
         UbaaErrorCode.timeout,
-        resolvedRoute: ConnectionMode.webvpn,
+        resolvedRoute: ConnectionMode.webVpn,
         detail: 'PRIVATE',
       );
     };
@@ -62,7 +60,7 @@ void main() {
     final row =
         (jsonDecode(diagnostics.exportText(issueId: id))['events'] as List)
             .single;
-    expect(row['route'], 'webvpn');
+    expect(row['route'], ConnectionMode.webVpn.name);
     expect(row['feature'], 'signin');
     expect(row['latency_ms'], isNonNegative);
     expect(diagnostics.exportText(), isNot(contains('PRIVATE')));
@@ -78,7 +76,7 @@ void main() {
       cardBalance: CampusMetricFailure(
         'PRIVATE',
         fetchedAt: DateTime.now(),
-        error: mapCoreError(code: 'timeout'),
+        error: mapCoreError(code: UbaaErrorCode.timeout),
       ),
       unreadMail: null,
       borrowedBooks: null,
@@ -113,7 +111,7 @@ void main() {
       throw const BackendException(
         UbaaErrorCode.outcomeUnknown,
         detail: 'PRIVATE',
-        resolvedRoute: ConnectionMode.webvpn,
+        resolvedRoute: ConnectionMode.webVpn,
         retryable: true,
       );
     };
@@ -231,7 +229,7 @@ class _Print implements CloudPrintService {
   Future<List<UiError?>> delete(
     List<String> ids, {
     required bool scans,
-  }) async => [null, mapCoreError(code: 'timeout')];
+  }) async => [null, mapCoreError(code: UbaaErrorCode.timeout)];
   @override
   Future<List<PrintStation>> stations() async => throw StateError('PRIVATE');
   @override

@@ -1,14 +1,17 @@
 import 'dart:typed_data';
 
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PanicException;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide BhpanPage, PrintRecords;
+import 'package:ubaa_app/domain.dart';
 
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../bhpan/projection.dart';
 import '../bridge_exceptions.dart';
+import '../live_bridge_mappers.dart' show throwMappedBridgeError;
 import '../support/mapping.dart' show bridgeMapError;
 
-/// 北航云盘 Bridge 服务直连适配器（v105 直接 `bhpanWrite` / `bhpanUpload`）。
+/// 北航云盘 Bridge 服务直连适配器（直接 `bhpanWrite` / `bhpanUpload`）。
 final class LiveBhpanService implements BhpanService {
   const LiveBhpanService(this._client);
 
@@ -18,8 +21,15 @@ final class LiveBhpanService implements BhpanService {
     try {
       return await call();
     } on BridgeError catch (e, stack) {
-      final mapped = UbaaErrorMapper.fromException(bridgeMapError(e));
-      Error.throwWithStackTrace(mapped, stack);
+      Error.throwWithStackTrace(
+        UbaaErrorMapper.fromException(bridgeMapError(e)),
+        stack,
+      );
+    } on PanicException catch (_, stack) {
+      Error.throwWithStackTrace(
+        UbaaErrorMapper.fromCode(UbaaErrorCode.internalError),
+        stack,
+      );
     }
   }
 
@@ -39,16 +49,12 @@ final class LiveBhpanService implements BhpanService {
         !identical(transfer.client, _client)) {
       throw const BackendException(UbaaErrorCode.invalidInput);
     }
-    final receipt = await _client.bhpanDownload(
+    return _client.bhpanDownload(
       handles: handles,
       name: name,
       path: path,
       overwrite: overwrite,
       transfer: transfer.control,
-    );
-    return BhpanDownloadReceipt(
-      bytes: receipt.bytes.toInt(),
-      batch: receipt.batch,
     );
   });
 
@@ -56,33 +62,12 @@ final class LiveBhpanService implements BhpanService {
   Future<BhpanDownloadPreparation> downloadPreparation(
     List<String> handles,
     String name,
-  ) => _run(() async {
-    final p = await _client.bhpanDownloadPreparation(
-      handles: handles,
-      name: name,
-    );
-    return BhpanDownloadPreparation(
-      host: p.host,
-      port: p.port,
-      method: p.method,
-      headerNames: List.unmodifiable(p.headerNames),
-      batch: p.batch,
-      destinationVerified: p.destinationVerified,
-    );
-  });
+  ) => _run(
+    () => _client.bhpanDownloadPreparation(handles: handles, name: name),
+  );
 
   @override
-  Future<BhpanCapabilities> capabilities() => _run(() async {
-    final c = await _client.bhpanCapabilities();
-    return BhpanCapabilities(
-      directMetadata: _cap(c.directMetadata),
-      fastUpload: _cap(c.fastUpload),
-      webvpn: _cap(c.webvpn),
-      objectTransfer: _cap(c.objectTransfer),
-      conditionalReplace: _cap(c.conditionalReplace),
-      limitations: List.unmodifiable(c.limitations),
-    );
-  });
+  Future<BhpanCapabilities> capabilities() => _run(_client.bhpanCapabilities);
 
   @override
   Future<void> login() => _run(_client.bhpanLogin);
@@ -97,13 +82,7 @@ final class LiveBhpanService implements BhpanService {
         BhpanReadView.recycle => BridgeBhpanReadView.recycle,
         BhpanReadView.receivedShare => BridgeBhpanReadView.openShare,
       },
-      root: switch (query.root) {
-        BhpanRootKind.all => BridgeBhpanRootKind.all,
-        BhpanRootKind.personal => BridgeBhpanRootKind.personal,
-        BhpanRootKind.shared => BridgeBhpanRootKind.shared,
-        BhpanRootKind.department => BridgeBhpanRootKind.department,
-        BhpanRootKind.group => BridgeBhpanRootKind.group,
-      },
+      root: query.root,
       target: query.target,
       link: query.link,
       password: query.password,
@@ -112,14 +91,8 @@ final class LiveBhpanService implements BhpanService {
   });
 
   @override
-  Future<BhpanSize> size(String item) => _run(() async {
-    final s = await _client.bhpanSize(item: item);
-    return BhpanSize(
-      folders: s.folders.toInt(),
-      files: s.files.toInt(),
-      bytes: s.bytes.toInt(),
-    );
-  });
+  Future<BhpanSize> size(String item) =>
+      _run(() => _client.bhpanSize(item: item));
 
   @override
   Future<String> suggestName(String parent, String name) =>
@@ -127,9 +100,7 @@ final class LiveBhpanService implements BhpanService {
 
   @override
   Future<List<BhpanShare>> shares({String? item}) => _run(
-    () async => List.unmodifiable(
-      (await _client.bhpanShares(item: item)).map(bhpanShare),
-    ),
+    () async => List.unmodifiable(await _client.bhpanShares(item: item)),
   );
 
   @override
@@ -175,12 +146,6 @@ final class LiveBhpanService implements BhpanService {
   });
 }
 
-BhpanCapability _cap(BridgeBhpanCapability v) => switch (v) {
-  BridgeBhpanCapability.available => BhpanCapability.available,
-  BridgeBhpanCapability.unverified => BhpanCapability.unverified,
-  BridgeBhpanCapability.unavailable => BhpanCapability.unavailable,
-};
-
 BridgeBhpanWrite mapBhpanWrite(BhpanMutation request) => BridgeBhpanWrite(
   kind: switch (request.kind) {
     BhpanMutationKind.createFolder => BridgeBhpanMutationKind.createFolder,
@@ -207,16 +172,13 @@ BridgeBhpanWrite mapBhpanWrite(BhpanMutation request) => BridgeBhpanWrite(
           password: request.settings!.password,
           keepPassword: request.settings!.keepPassword,
           limitedTimes: request.settings!.limitedTimes,
-          permissions: [
-            for (final p in request.settings!.permissions)
-              BridgeBhpanPermission.values[p.index],
-          ],
+          permissions: request.settings!.permissions,
         ),
 );
 
-BhpanReceipt _mapReceipt(BridgeBhpanReceipt receipt) => BhpanReceipt(
+BhpanReceipt _mapReceipt(BhpanWriteReceipt receipt) => BhpanReceipt(
   item: receipt.item == null ? null : bhpanItem(receipt.item!),
-  share: receipt.share == null ? null : bhpanShare(receipt.share!),
+  share: receipt.share,
 );
 
 final class LiveBhpanTransferTask implements BhpanTransferTask {
@@ -248,27 +210,11 @@ final class LiveBhpanTransferTask implements BhpanTransferTask {
         total: 0,
       );
     }
-    final p = control.progress();
-    return BhpanTransferProgress(
-      phase: switch (p.phase) {
-        BridgeBhpanTransferPhase.queued => BhpanTransferPhase.queued,
-        BridgeBhpanTransferPhase.hashingMini => BhpanTransferPhase.hashingMini,
-        BridgeBhpanTransferPhase.hashingFull => BhpanTransferPhase.hashingFull,
-        BridgeBhpanTransferPhase.checking => BhpanTransferPhase.checking,
-        BridgeBhpanTransferPhase.awaitingConfirmation =>
-          BhpanTransferPhase.awaitingConfirmation,
-        BridgeBhpanTransferPhase.submitting => BhpanTransferPhase.submitting,
-        BridgeBhpanTransferPhase.completed => BhpanTransferPhase.completed,
-        BridgeBhpanTransferPhase.cancelled => BhpanTransferPhase.cancelled,
-        BridgeBhpanTransferPhase.failed => BhpanTransferPhase.failed,
-        BridgeBhpanTransferPhase.blocked => BhpanTransferPhase.blocked,
-        BridgeBhpanTransferPhase.uploading => BhpanTransferPhase.uploading,
-        BridgeBhpanTransferPhase.downloading => BhpanTransferPhase.downloading,
-        BridgeBhpanTransferPhase.finalizing => BhpanTransferPhase.finalizing,
-      },
-      bytes: p.bytes.toInt(),
-      total: p.total.toInt(),
-    );
+    try {
+      return control.progress();
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
   }
 }
 
@@ -291,45 +237,54 @@ final class LiveCloudPrintService implements CloudPrintService {
       return await run();
     } on BridgeError catch (error, stack) {
       Error.throwWithStackTrace(_error(error), stack);
+    } on PanicException catch (_, stack) {
+      Error.throwWithStackTrace(
+        UbaaErrorMapper.fromCode(UbaaErrorCode.internalError),
+        stack,
+      );
     }
   }
 
   @override
-  Future<List<PrintDocument>> documents({required bool scans}) => _run(
-    () async => [
-      for (final row in await _client.cloudPrintDocuments(scans: scans))
-        PrintDocument(
-          id: row.id,
-          name: row.name,
-          date: row.date,
-          time: row.time,
-          expired: row.expired,
-          bytes: row.bytes?.toInt(),
-          pages: row.pages,
-          copies: row.copies?.toInt(),
-        ),
-    ],
-  );
+  Future<List<PrintDocument>> documents({required bool scans}) =>
+      _run(() => _client.cloudPrintDocuments(scans: scans));
 
   @override
   Future<Uint8List> preview(String id, int page) =>
       _run(() => _client.cloudPrintPreview(id: id, page: page));
 
   @override
-  Future<Uint8List> scan(String id) =>
-      _run(() => _client.cloudPrintScan(id: id));
+  Future<Uint8List> scan(String id) => _run(() async {
+    final bytes = await _client.cloudPrintExportScan(ids: [id], asPdf: false);
+    if (bytes == null)
+      throw const BackendException(UbaaErrorCode.internalError);
+    return bytes;
+  });
 
   @override
-  Future<void> scanToFile(String id, String outputPath) =>
-      _run(() => _client.cloudPrintScanToFile(id: id, outputPath: outputPath));
+  Future<void> scanToFile(String id, String outputPath) => _run(
+    () => _client.cloudPrintExportScan(
+      ids: [id],
+      asPdf: false,
+      outputPath: outputPath,
+    ),
+  );
 
   @override
-  Future<Uint8List> scanPdf(List<String> ids) =>
-      _run(() => _client.cloudPrintScanPdf(ids: ids));
+  Future<Uint8List> scanPdf(List<String> ids) => _run(() async {
+    final bytes = await _client.cloudPrintExportScan(ids: ids, asPdf: true);
+    if (bytes == null)
+      throw const BackendException(UbaaErrorCode.internalError);
+    return bytes;
+  });
 
   @override
   Future<void> scanPdfToFile(List<String> ids, String outputPath) => _run(
-    () => _client.cloudPrintScanPdfToFile(ids: ids, outputPath: outputPath),
+    () => _client.cloudPrintExportScan(
+      ids: ids,
+      asPdf: true,
+      outputPath: outputPath,
+    ),
   );
 
   @override
@@ -377,18 +332,7 @@ final class LiveCloudPrintService implements CloudPrintService {
       );
 
   @override
-  Future<List<PrintStation>> stations() => _run(
-    () async => [
-      for (final row in await _client.cloudPrintStations())
-        PrintStation(
-          row.name,
-          row.group,
-          row.state,
-          row.papers,
-          row.capabilities,
-        ),
-    ],
-  );
+  Future<List<PrintStation>> stations() => _run(_client.cloudPrintStations);
 
   @override
   Future<PrintRecords> records(
@@ -407,21 +351,7 @@ final class LiveCloudPrintService implements CloudPrintService {
       },
       page: page,
     );
-    return (
-      totalPages: result.totalPages,
-      items: [
-        for (final row in result.items)
-          PrintRecord(
-            row.date,
-            row.time,
-            row.pages.toInt(),
-            row.paper,
-            row.freeCents.toInt(),
-            row.cardCents.toInt(),
-            row.otherCents.toInt(),
-          ),
-      ],
-    );
+    return (totalPages: result.totalPages, items: result.items);
   });
 
   String _date(DateTime date) =>

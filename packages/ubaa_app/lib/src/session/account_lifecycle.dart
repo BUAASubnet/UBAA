@@ -3,8 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 
 import '../bridge/bridge_exceptions.dart';
 

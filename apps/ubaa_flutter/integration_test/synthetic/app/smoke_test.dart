@@ -8,12 +8,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide HealthCloudPage, SpocSubmitAction;
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/recovery.dart' as fixtures;
-import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../../support/rust_library.dart';
 
@@ -50,8 +48,8 @@ void main() {
           UbaaErrorCode.authenticationRequired,
         );
         final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-        expect(shell.user?.username, account.username);
-        expect(shell.session.connectionStatus, '需要重新登录，当前页面会保留');
+        expect(shell.host.user?.username, account.username);
+        expect(shell.host.connectionStatus, '需要重新登录，当前页面会保留');
         expect(find.byTooltip('完成登录'), findsOneWidget);
 
         final opened = BridgeClient.openAccount(
@@ -61,9 +59,9 @@ void main() {
           cacheKey: cacheKey,
         );
         try {
-          expect((await opened.client.cacheUsage()).entryCount, BigInt.zero);
+          expect((await opened.$1.cacheUsage()).entryCount, 0);
         } finally {
-          await opened.client.dispose();
+          await opened.$1.dispose();
         }
         expect(tester.takeException(), isNull);
       } finally {

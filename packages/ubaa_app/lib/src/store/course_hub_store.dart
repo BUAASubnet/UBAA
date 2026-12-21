@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
-import 'package:ubaa_platform/ubaa_platform.dart' show DiagnosticOperation;
+import 'package:ubaa_app/platform.dart' show DiagnosticOperation;
 import '../controller/diagnostic_calls.dart';
 import '../bridge/bridge_adapter.dart';
 import 'resource_keys.dart';

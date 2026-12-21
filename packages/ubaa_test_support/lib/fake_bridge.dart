@@ -2,9 +2,10 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide HealthCloudPage, NetworkUsage, SpocSubmitAction;
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 
 import 'async_pause.dart';
 import 'demo_classroom.dart';
@@ -210,6 +211,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     AccountScope scope = const AccountScope(
       academic: StudentKind.undergraduate,
       detectedCampus: CampusArea.beijing,
+      campusPreference: CampusPreference.auto,
     ),
   }) : _scope = scope;
 
@@ -320,9 +322,9 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     savedSession = true;
     return loginOutcome ??
         BridgeLoginOutcome(
-          readiness: BridgeLoginReadiness.allReady,
+          readiness: LoginReadiness.allReady,
           routes: const <BridgeRouteLoginResult>[],
-          profile: BridgeUserProfile(username: username, name: '测试同学'),
+          profile: UserProfile(username: username, name: '测试同学'),
         );
   }
 

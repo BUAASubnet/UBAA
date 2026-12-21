@@ -1,5 +1,7 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PanicException;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide YgdkOverview;
+import 'package:ubaa_app/domain.dart';
 
 import '../agenda/school.dart';
 
@@ -25,6 +27,12 @@ Future<HomeTodoProjection> projectLiveHomeTodos(
       const [],
       request,
       overlayFailure: bridgeAgendaFailure(error.failure),
+    );
+  } on PanicException {
+    return bridgeHomeTodoProjection(
+      const [],
+      request,
+      overlayFailure: AgendaFailure.unavailable,
     );
   }
 }
@@ -266,7 +274,7 @@ BridgeHomeAgendaContext bridgeHomeAgendaContext(HomeTodoRequest r) {
     ),
     currentWeek: w == null
         ? null
-        : BridgeWeek(
+        : Week(
             startDate: w.startDate,
             endDate: w.endDate,
             term: w.responseTerm,

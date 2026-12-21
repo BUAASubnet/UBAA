@@ -51,6 +51,7 @@ fn 学业范围不串学期周次() {
         CachePayload::Exams(crate::domain::ExamArrangement::default()),
         CachePayload::Grades(GradeData {
             statistics: None,
+            undergraduate_statistics: None,
             term_code: "2025-2026-1".into(),
             grades: vec![],
         }),
@@ -123,6 +124,7 @@ fn 成绩不能无损保存时保留旧内容() {
             &scope,
             CachePayload::Grades(GradeData {
                 statistics: None,
+                undergraduate_statistics: None,
                 term_code: "2025-2026-1".into(),
                 grades: vec![],
             }),
@@ -145,6 +147,7 @@ fn 成绩不能无损保存时保留旧内容() {
                 &scope,
                 CachePayload::Grades(GradeData {
                     statistics: None,
+                    undergraduate_statistics: None,
                     term_code: term.into(),
                     grades: vec![Grade {
                         credit: Some(credit),
@@ -160,7 +163,12 @@ fn 成绩不能无损保存时保留旧内容() {
             Err(CacheError::InvalidInput)
         );
     }
-    assert_eq!(repo.read(&scope, 201).unwrap().unwrap().fetched_at, 100);
+    let record = repo.read(&scope, 201).unwrap().unwrap();
+    assert_eq!(record.fetched_at, 100);
+    let CachePayload::Grades(data) = record.payload else {
+        panic!("应保留原成绩");
+    };
+    assert_eq!(data.undergraduate_statistics.unwrap().course_count, 0);
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
 }

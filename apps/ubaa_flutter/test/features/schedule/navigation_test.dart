@@ -1,14 +1,13 @@
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart' show UbaaMainShell, UiDestination;
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ui.dart' show UbaaMainShell, UiDestination;
 
 import '../../support/schedule/navigation/backend.dart';
 
@@ -69,7 +68,7 @@ void main() {
     final before = backend.scheduleReads.length;
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     expect(
-      shell.details.scheduleAccess.imports[selected.term]?.status,
+      shell.host.scheduleImports[selected.term]?.status,
       ScheduleImportStatus.saved,
     );
     await tester.dragFrom(const Offset(190, 300), const Offset(0, 330));
@@ -163,7 +162,7 @@ void main() {
     // 页面退出后不推进查询；登录更新仍可填充共享周课表。
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     expect(
-      shell.reads.snapshots[FeatureId.schedule]?.readContext?.query?.view,
+      shell.host.snapshots[FeatureId.schedule]?.readContext?.query?.view,
       isNot(FeatureQueryView.scheduleWeek),
     );
     expect(backend.scheduleReads.map((q) => (q.term, q.week)), [

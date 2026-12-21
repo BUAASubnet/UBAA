@@ -135,7 +135,7 @@ async fn prepared_login_cookies_do_not_authorize_user_requests() {
         .unwrap();
 
     assert_eq!(profile_error.error.code, ErrorCode::AuthenticationRequired);
-    assert_eq!(status_error.code, "authentication_required");
+    assert_eq!(status_error.code, ErrorCode::AuthenticationRequired);
     assert_eq!(observer.requests().unwrap().len(), 1);
     observer.assert_exhausted().unwrap();
 }
@@ -197,7 +197,7 @@ async fn invalid_status_clears_session_but_server_error_keeps_it() {
         .error
         .clone()
         .unwrap();
-    assert_eq!(error.code, "authentication_required");
+    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
     assert!(invalid_store.load_dual().unwrap().is_none());
 
     let server_transport = MockTransport::with_sso_checks([ExpectedRequest::new(
@@ -222,7 +222,7 @@ async fn invalid_status_clears_session_but_server_error_keeps_it() {
         .error
         .clone()
         .unwrap();
-    assert_eq!(error.code, "upstream_unavailable");
+    assert_eq!(error.code, ErrorCode::UpstreamUnavailable);
     assert!(server_store.load_dual().unwrap().is_some());
 }
 
@@ -258,7 +258,7 @@ async fn 未知验票正文保留会话并报告解析错误() {
             .clone()
             .unwrap();
 
-        assert_eq!(error.code, "parse_error");
+        assert_eq!(error.code, ErrorCode::ParseError);
         assert!(store.load_dual().unwrap().is_some());
     }
 }
@@ -341,7 +341,7 @@ async fn timeout_error_is_preserved_without_clearing_persisted_session() {
         .error
         .clone()
         .unwrap();
-    assert_eq!(error.code, "timeout");
+    assert_eq!(error.code, ErrorCode::Timeout);
     assert!(store.load_dual().unwrap().is_some());
 }
 

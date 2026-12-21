@@ -7,8 +7,8 @@ import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_app/ubaa_app.dart'
     show AuthenticatedSession, ResourceStore;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 import 'package:ubaa_test_support/fake_bridge.dart'
     show FakeBridgeSessionClient;
 import 'package:ubaa_test_support/recovery.dart';
@@ -183,12 +183,12 @@ void main() {
       await turn.started.future;
       turn.replies.add(
         BridgeAgentEvent(
-          turnId: BigInt.one,
+          turnId: 1,
           kind: BridgeAgentEventKind.need,
           need: BridgeAgentNeed(
             ticket: BridgeAgentTicket(
-              turnId: BigInt.one,
-              ticketId: BigInt.two,
+              turnId: 1,
+              ticketId: 2,
               authGeneration: configSent.authGeneration,
             ),
             kind: BridgeAgentNeedKind.interactiveInput,
@@ -318,7 +318,7 @@ void main() {
     turn.finish();
     await turn.replies.close();
     await pending;
-    expect(configSent.authGeneration, BigInt.from(snapshot.state.generation));
+    expect(configSent.authGeneration, snapshot.state.generation);
     expect(configSent.accountId, snapshot.state.account!.id);
     await switchOwner();
     await expectLater(
@@ -575,7 +575,7 @@ void main() {
     );
     turn.replies.add(
       BridgeAgentEvent(
-        turnId: BigInt.one,
+        turnId: 1,
         kind: BridgeAgentEventKind.finished,
         failure: BridgeAiFailure.rateLimited,
       ),
@@ -610,8 +610,8 @@ void main() {
   });
 
   for (final (issue, status, expectedText) in [
-    (BridgeAiProviderIssue.endpoint, 404, '未找到接口'),
-    (BridgeAiProviderIssue.parameters, 400, '不接受请求参数'),
+    (ProviderIssue.endpoint, 404, '未找到接口'),
+    (ProviderIssue.parameters, 400, '不接受请求参数'),
   ]) {
     test('聊天失败事件在应用层保留 providerIssue 与 httpStatus（HTTP $status）', () async {
       final done = service
@@ -634,7 +634,7 @@ void main() {
       );
       turn.replies.add(
         BridgeAgentEvent(
-          turnId: BigInt.one,
+          turnId: 1,
           kind: BridgeAgentEventKind.finished,
           failure: BridgeAiFailure.configuration,
           providerIssue: issue,

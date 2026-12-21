@@ -22,9 +22,9 @@ fn integer(value: &Value) -> Option<i64> {
 fn int(value: &Value, reason: &'static str) -> Result<i64> {
     integer(value).ok_or_else(|| changed(STAGE, reason))
 }
-fn unsigned(value: &Value, reason: &'static str) -> Result<u64> {
+fn nonnegative(value: &Value, reason: &'static str) -> Result<i64> {
     integer(value)
-        .and_then(|number| number.try_into().ok())
+        .filter(|number| *number >= 0)
         .ok_or_else(|| changed(STAGE, reason))
 }
 fn array<'value>(value: &'value Value, reason: &'static str) -> Result<&'value Vec<Value>> {
@@ -159,7 +159,7 @@ pub(super) fn session(data: &Value, mode: ConnectionMode) -> Result<ClassroomSes
             sources.push(PlaybackSource {
                 kind,
                 url,
-                duration_secs: Some(unsigned(&row["duration"], "replay_duration")?),
+                duration_secs: Some(nonnegative(&row["duration"], "replay_duration")?),
                 time_offset_secs: Some(int(&row["time_offset"], "replay_time_offset")?),
                 resource_guid: Some(resource.into()),
             });
@@ -195,12 +195,12 @@ pub(super) fn session(data: &Value, mode: ConnectionMode) -> Result<ClassroomSes
         sources,
     })
 }
-fn millis(value: &Value) -> Result<u64> {
+fn millis(value: &Value) -> Result<i64> {
     let secs = value
         .as_f64()
         .or_else(|| value.as_str()?.parse().ok())
         .ok_or_else(|| changed(STAGE, "transcript_seconds_shape"))?;
-    u64::try_from(
+    i64::try_from(
         std::time::Duration::try_from_secs_f64(secs)
             .map_err(|_| changed(STAGE, "transcript_seconds_range"))?
             .as_millis(),
@@ -241,7 +241,7 @@ pub(super) fn summary(body: &Value) -> Result<ClassSummary> {
                     let qa = ClassQuestion {
                         question: string(&item["question"], "summary_question")?,
                         answer: string(&item["answer"], "summary_answer")?,
-                        start_ms: unsigned(&item["start"], "summary_qa_start")?,
+                        start_ms: nonnegative(&item["start"], "summary_qa_start")?,
                     };
                     if seen.insert(qa.clone()) {
                         result.qa.push(qa);
@@ -251,8 +251,8 @@ pub(super) fn summary(body: &Value) -> Result<ClassSummary> {
             "AutoChapters" => {
                 for item in array(content, "summary_chapters_shape")? {
                     result.chapters.push(ClassChapter {
-                        start_ms: unsigned(&item["start"], "summary_chapter_start")?,
-                        end_ms: unsigned(&item["end"], "summary_chapter_end")?,
+                        start_ms: nonnegative(&item["start"], "summary_chapter_start")?,
+                        end_ms: nonnegative(&item["end"], "summary_chapter_end")?,
                         headline: string(&item["headline"], "summary_chapter_headline")?,
                         summary: string(&item["summary"], "summary_chapter_text")?,
                     });

@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:ubaa_app/src/session/app_session_writes.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 class LoanWrites implements AppSessionWrites {
   @override

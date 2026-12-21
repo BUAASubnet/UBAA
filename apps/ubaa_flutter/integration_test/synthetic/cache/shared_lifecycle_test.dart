@@ -5,9 +5,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide HealthCloudPage;
+import 'package:ubaa_app/shared_accounts.dart';
 
 import '../../support/rust_library.dart';
 import '_bridge_agenda.dart';
@@ -261,9 +260,9 @@ void main() {
         accountId: retained.account!.id,
         expectedIdentity: retained.account!.username,
         cacheKey: key,
-      ).client;
+      ).$1;
       try {
-        expect((await inspector.cacheUsage()).entryCount, BigInt.zero);
+        expect((await inspector.cacheUsage()).entryCount, 0);
       } finally {
         await inspector.dispose();
       }

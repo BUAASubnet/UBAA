@@ -1,3 +1,4 @@
+use super::{UndergraduateGradeStatistics, summarize_undergraduate_grades};
 use serde::{Deserialize, Serialize};
 
 /// 一门课程成绩。
@@ -22,8 +23,22 @@ pub struct GradeData {
     /// 研究生统计由 Core 计算，本科为 None。
     #[serde(default)]
     pub statistics: Option<GradeStatistics>,
+    #[serde(default)]
+    pub undergraduate_statistics: Option<UndergraduateGradeStatistics>,
     pub term_code: String,
     pub grades: Vec<Grade>,
+}
+
+impl GradeData {
+    pub fn populate_undergraduate_statistics(&mut self) {
+        if self.statistics.is_none() && self.undergraduate_statistics.is_none() {
+            self.undergraduate_statistics = Some(summarize_undergraduate_grades(
+                self.grades
+                    .iter()
+                    .map(|grade| (grade.credit, grade.score.as_deref())),
+            ));
+        }
+    }
 }
 
 /// Core 计算的研究生统计；无有效分母时为 None。

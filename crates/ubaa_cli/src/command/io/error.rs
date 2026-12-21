@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::Serialize;
 use ubaa_core::facade::SafeError;
-use ubaa_core::facade::{ErrorCode, ErrorKind, Result, UbaaError};
+use ubaa_core::facade::{ErrorCode, ErrorKind, UbaaError};
 
 /// 安全的 CLI 错误载荷。
 #[derive(Clone, Eq, PartialEq, Serialize, schemars::JsonSchema)]
@@ -27,21 +27,16 @@ impl CliJsonError {
             retryable: error.retryable,
         }
     }
+}
 
-    /// 转换经过校验的聚合错误投影。
-    ///
-    /// # Errors
-    ///
-    /// 投影包含未知代码或类别时返回内部错误。
-    pub fn try_from_safe(error: SafeError) -> Result<Self> {
-        use serde::{Deserialize as _, de::IntoDeserializer as _};
-        let invalid = |_: serde::de::value::Error| output_invariant_error("聚合错误代码或类别无效");
-        Ok(Self {
-            code: ErrorCode::deserialize(error.code.into_deserializer()).map_err(invalid)?,
-            kind: ErrorKind::deserialize(error.kind.into_deserializer()).map_err(invalid)?,
+impl From<SafeError> for CliJsonError {
+    fn from(error: SafeError) -> Self {
+        Self {
+            code: error.code,
+            kind: error.kind,
             message: error.message,
             retryable: error.retryable,
-        })
+        }
     }
 }
 

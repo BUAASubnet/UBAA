@@ -1,5 +1,6 @@
 use super::spoc_classroom::*;
-use crate::api::client::{BridgeConnectionMode, BridgeError, BridgeErrorCode};
+use crate::api::client::{BridgeError, BridgeErrorCode};
+use crate::api::mirrors::ClassroomSlideExportPhase;
 use ubaa_core::facade::{self as core, ErrorCode, ErrorKind, UbaaError};
 
 #[test]
@@ -81,106 +82,6 @@ fn classroom_catalog_preserves_periods_and_meeting_status() {
 }
 
 #[test]
-fn classroom_session_and_materials_keep_source_and_timeline_fields() {
-    let url = "https://example.invalid/fixture.mp4";
-    let session = BridgeClassroomSession::from(core::ClassroomSession {
-        title: "合成回放".into(),
-        start_secs: 10,
-        end_secs: 20,
-        status: core::ClassroomStatus::Replay,
-        sources: vec![core::PlaybackSource {
-            kind: core::PlaybackKind::Slides,
-            url: url.into(),
-            duration_secs: Some(60),
-            time_offset_secs: Some(-12),
-            resource_guid: Some("fixture123".into()),
-        }],
-    });
-    assert_eq!(session.status, BridgeClassroomStatus::Replay);
-    assert_eq!(
-        (&*session.title, session.start_secs, session.end_secs),
-        ("合成回放", 10, 20)
-    );
-    let source = &session.sources[0];
-    assert_eq!(source.kind, BridgeClassroomPlaybackKind::Slides);
-    assert_eq!(source.url, url);
-    assert_eq!(source.duration_secs, Some(60));
-    assert_eq!(source.time_offset_secs, Some(-12));
-    assert_eq!(source.resource_guid.as_deref(), Some("fixture123"));
-    assert_eq!(
-        BridgeClassroomPlaybackKind::from(core::PlaybackKind::Teacher),
-        BridgeClassroomPlaybackKind::Teacher
-    );
-    assert_eq!(
-        BridgeClassroomPlaybackKind::from(core::PlaybackKind::Student),
-        BridgeClassroomPlaybackKind::Student
-    );
-
-    let transcript = BridgeClassroomTranscript::from(core::Transcript {
-        segments: vec![core::TranscriptSegment {
-            begin_ms: 125,
-            end_ms: 200,
-            text: "合成转写".into(),
-        }],
-    });
-    let segment = &transcript.segments[0];
-    assert_eq!(
-        (segment.begin_ms, segment.end_ms, &*segment.text),
-        (125, 200, "合成转写")
-    );
-
-    let summary = BridgeClassroomSummary::from(core::ClassSummary {
-        summary: Some("合成摘要".into()),
-        keywords: vec!["关键词".into()],
-        qa: vec![core::ClassQuestion {
-            question: "提问".into(),
-            answer: "回答".into(),
-            start_ms: 100,
-        }],
-        chapters: vec![core::ClassChapter {
-            start_ms: 200,
-            end_ms: 500,
-            headline: "章节".into(),
-            summary: "简介".into(),
-        }],
-    });
-    assert_eq!(summary.summary.as_deref(), Some("合成摘要"));
-    assert_eq!(summary.keywords, ["关键词"]);
-    let qa = &summary.qa[0];
-    assert_eq!(
-        (&*qa.question, &*qa.answer, qa.start_ms),
-        ("提问", "回答", 100)
-    );
-    let chapter = &summary.chapters[0];
-    assert_eq!(
-        (
-            chapter.start_ms,
-            chapter.end_ms,
-            &*chapter.headline,
-            &*chapter.summary
-        ),
-        (200, 500, "章节", "简介")
-    );
-
-    let slides = BridgeClassroomSlides::from(core::SlideTimeline {
-        slides: vec![core::ClassSlide {
-            offset_ms: 500,
-            image_url: "https://example.invalid/slide.png".into(),
-            thumb_url: "https://example.invalid/thumb.png".into(),
-        }],
-    });
-    let slide = &slides.slides[0];
-    assert_eq!(
-        (slide.offset_ms, &*slide.image_url, &*slide.thumb_url),
-        (
-            500,
-            "https://example.invalid/slide.png",
-            "https://example.invalid/thumb.png"
-        )
-    );
-}
-
-#[test]
 fn classroom_errors_preserve_codes_and_resolved_route() {
     use ubaa_core::facade::{
         ConnectionMode, NetworkState, RouteDiagnostic, RoutePolicy, RouteResolution,
@@ -216,55 +117,16 @@ fn classroom_errors_preserve_codes_and_resolved_route() {
         assert_eq!(projected.retryable, retryable);
         assert!(matches!(
             projected.resolved_route,
-            Some(BridgeConnectionMode::WebVpn)
+            Some(ConnectionMode::WebVpn)
         ));
     }
 }
 
 #[tokio::test]
-async fn classroom_slide_export_projects_plan_and_rejects_empty_inputs() {
-    let plan = BridgeClassroomSlideExportPlan::from(core::ClassroomSlideExportPlan {
-        failed_count: 1,
-        items: vec![
-            core::ClassroomSlideExportItem {
-                index: 0,
-                local_path: Some("/tmp/0000.jpg".into()),
-                width: 1280,
-                height: 720,
-                byte_len: 1024,
-                is_iclass_signin: true,
-                has_other_qr: false,
-                is_dark_blank: false,
-                duplicate_of_next: false,
-            },
-            core::ClassroomSlideExportItem {
-                index: 1,
-                local_path: None,
-                width: 0,
-                height: 0,
-                byte_len: 0,
-                is_iclass_signin: false,
-                has_other_qr: false,
-                is_dark_blank: false,
-                duplicate_of_next: false,
-            },
-        ],
-    });
-    assert_eq!(plan.failed_count, 1);
-    assert_eq!(plan.items.len(), 2);
-    assert!(plan.items[0].is_iclass_signin);
-    assert_eq!(plan.items[0].width, 1280);
-    assert!(plan.items[1].local_path.is_none());
-
-    let receipt = BridgeClassroomSlidePdfReceipt::from(core::ClassroomSlidePdfReceipt {
-        page_count: 3,
-        byte_len: 2048,
-    });
-    assert_eq!((receipt.page_count, receipt.byte_len), (3, 2048));
-
+async fn classroom_slide_export_tracks_progress_and_rejects_empty_inputs() {
     let handle = BridgeClassroomSlideExportProgressHandle::new();
     let initial = handle.progress();
-    assert_eq!(initial.phase, BridgeClassroomSlideExportPhase::Preparing);
+    assert_eq!(initial.phase, ClassroomSlideExportPhase::Preparing);
     assert_eq!((initial.completed, initial.total), (0, 0));
 
     let prep_err = crate::api::client::BridgeClient::prepare_classroom_slide_export_with_progress(
@@ -301,6 +163,6 @@ async fn classroom_slide_export_projects_plan_and_rejects_empty_inputs() {
     assert_eq!(cancelled.code, BridgeErrorCode::InvalidInput);
     assert_eq!(
         cancel_handle.progress().phase,
-        BridgeClassroomSlideExportPhase::Failed
+        ClassroomSlideExportPhase::Failed
     );
 }

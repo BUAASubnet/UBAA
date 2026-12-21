@@ -1,27 +1,25 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import '../../../store/resource_keys.dart';
 import '../../support/mapping.dart'
-    show
-        bridgeActionEligibility,
-        bridgeCompactFields,
-        bridgeCountResult,
-        bridgeField,
-        bridgePagination;
+    show bridgeCompactFields, bridgeCountResult, bridgeField, bridgePagination;
 part 'cache_projection.dart';
 part 'cached_models.dart';
 part 'day_projection.dart';
 part 'hangzhou_projection.dart';
 
 FeatureResult bridgeMapCgyyOrdersResult(
-  BridgeCgyyOrdersPage data,
+  CgyyOrdersPage data,
   ConnectionMode route,
 ) => _orders(
   [
     for (final item in data.content)
       _orderDetail(
         _cgyyOrderRecord(item),
-        item.state,
+        cgyyOrderState(
+          orderStatus: item.orderStatus,
+          checkStatus: item.checkStatus,
+        ),
         online: item,
         navigate: true,
       ),
@@ -36,10 +34,17 @@ FeatureResult bridgeMapCgyyOrdersResult(
 );
 
 FeatureResult bridgeMapCgyyOrderDetailResult(
-  BridgeCgyyOrder item,
+  CgyyOrder item,
   ConnectionMode route,
 ) => _orderResult(
-  _orderDetail(_cgyyOrderRecord(item), item.state, online: item),
+  _orderDetail(
+    _cgyyOrderRecord(item),
+    cgyyOrderState(
+      orderStatus: item.orderStatus,
+      checkStatus: item.checkStatus,
+    ),
+    online: item,
+  ),
   route,
 );
 
@@ -64,8 +69,8 @@ FeatureResult _orderResult(FeatureDetail detail, ConnectionMode route) =>
 
 FeatureDetail _orderDetail(
   CgyyOrderRecord item,
-  BridgeCgyyOrderState state, {
-  BridgeCgyyOrder? online,
+  CgyyOrderState state, {
+  CgyyOrder? online,
   bool navigate = false,
 }) => FeatureDetail(
   title: item.activity?.theme ?? item.siteName ?? '研讨室订单 ${item.id}',
@@ -99,12 +104,10 @@ FeatureDetail _orderDetail(
     if (item.id > 0)
       CgyyCancelAction(
         orderId: item.id,
-        state: CgyyOrderState.values.byName(state.name),
+        state: state,
         targetOrderId: online?.cancelTarget?.orderId,
         cancelledTargetOrderId: online?.cancelledTarget?.orderId,
-        eligibility: online == null
-            ? ActionEligibility.unknown
-            : bridgeActionEligibility(online.cancelEligibility),
+        eligibility: online?.cancelEligibility ?? ActionEligibility.unknown,
       ),
   ],
 );
@@ -124,17 +127,16 @@ String? _cgyyCheckStatusText(int? status) => switch (status) {
   _ => null,
 };
 
-String _orderStatusText(BridgeCgyyOrderState state, int? checkStatus) =>
+String _orderStatusText(CgyyOrderState state, int? checkStatus) =>
     switch (state) {
-      BridgeCgyyOrderState.established => '审批通过',
-      BridgeCgyyOrderState.pending => '待审批',
-      BridgeCgyyOrderState.rejected =>
-        _cgyyCheckStatusText(checkStatus) ?? '审批驳回',
-      BridgeCgyyOrderState.cancelled => '已取消',
-      BridgeCgyyOrderState.unknown => '状态待核对',
+      CgyyOrderState.established => '审批通过',
+      CgyyOrderState.pending => '待审批',
+      CgyyOrderState.rejected => _cgyyCheckStatusText(checkStatus) ?? '审批驳回',
+      CgyyOrderState.cancelled => '已取消',
+      CgyyOrderState.unknown => '状态待核对',
     };
 
-CgyyOrderRecord _cgyyOrderRecord(BridgeCgyyOrder item, {String? statusText}) =>
+CgyyOrderRecord _cgyyOrderRecord(CgyyOrder item, {String? statusText}) =>
     CgyyOrderRecord(
       id: item.id,
       venueSiteId: item.venueSiteId,
@@ -153,6 +155,14 @@ CgyyOrderRecord _cgyyOrderRecord(BridgeCgyyOrder item, {String? statusText}) =>
         purposeTypeName: item.purposeTypeName,
         joinerNum: item.joinerNum,
       ),
-      statusText: statusText ?? _orderStatusText(item.state, item.checkStatus),
+      statusText:
+          statusText ??
+          _orderStatusText(
+            cgyyOrderState(
+              orderStatus: item.orderStatus,
+              checkStatus: item.checkStatus,
+            ),
+            item.checkStatus,
+          ),
       checkStatusText: _cgyyCheckStatusText(item.checkStatus),
     );

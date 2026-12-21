@@ -1,132 +1,12 @@
-//! 账号作用域、门户资料、校园账户指标与网费流量的类型化绑定。
 #![allow(clippy::missing_errors_doc)]
-use super::cache::{cache_error, local_task};
-use super::client::{
-    BridgeClient, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeRouteDecision,
-    catch_panic, map_route,
+use crate::api::client::BridgeErrorCode;
+use crate::api::client::{BridgeClient, BridgeError};
+use crate::api::mirrors::{
+    AccountScope, CampusAmount, CampusPreference, NetworkUsage, PortalProfile,
 };
+use crate::api::read::{BridgeReadMeta, BridgeReadMode};
 use ubaa_core::facade as domain;
-
-/// 账号的学段。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeStudentKind {
-    Undergraduate,
-    Graduate,
-}
-
-impl From<domain::StudentKind> for BridgeStudentKind {
-    fn from(value: domain::StudentKind) -> Self {
-        match value {
-            domain::StudentKind::Undergraduate => Self::Undergraduate,
-            domain::StudentKind::Graduate => Self::Graduate,
-        }
-    }
-}
-
-impl From<BridgeStudentKind> for domain::StudentKind {
-    fn from(value: BridgeStudentKind) -> Self {
-        match value {
-            BridgeStudentKind::Undergraduate => Self::Undergraduate,
-            BridgeStudentKind::Graduate => Self::Graduate,
-        }
-    }
-}
-
-/// 账号所属或业务当前使用的校区。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeCampusArea {
-    Beijing,
-    Hangzhou,
-}
-
-impl From<domain::CampusArea> for BridgeCampusArea {
-    fn from(value: domain::CampusArea) -> Self {
-        match value {
-            domain::CampusArea::Beijing => Self::Beijing,
-            domain::CampusArea::Hangzhou => Self::Hangzhou,
-        }
-    }
-}
-
-/// 用户选择的校区。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeCampusPreference {
-    Auto,
-    Beijing,
-    Hangzhou,
-}
-
-impl From<domain::CampusPreference> for BridgeCampusPreference {
-    fn from(value: domain::CampusPreference) -> Self {
-        match value {
-            domain::CampusPreference::Auto => Self::Auto,
-            domain::CampusPreference::Beijing => Self::Beijing,
-            domain::CampusPreference::Hangzhou => Self::Hangzhou,
-        }
-    }
-}
-
-impl From<BridgeCampusPreference> for domain::CampusPreference {
-    fn from(value: BridgeCampusPreference) -> Self {
-        match value {
-            BridgeCampusPreference::Auto => Self::Auto,
-            BridgeCampusPreference::Beijing => Self::Beijing,
-            BridgeCampusPreference::Hangzhou => Self::Hangzhou,
-        }
-    }
-}
-
-/// 当前账号的学段、校区及生效的校区。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct BridgeAccountScope {
-    pub academic: Option<BridgeStudentKind>,
-    pub detected_campus: Option<BridgeCampusArea>,
-    pub campus_preference: BridgeCampusPreference,
-    pub effective_campus: BridgeCampusArea,
-}
-
-impl From<domain::AccountScope> for BridgeAccountScope {
-    fn from(value: domain::AccountScope) -> Self {
-        Self {
-            academic: value.academic.map(Into::into),
-            detected_campus: value.detected_campus.map(Into::into),
-            campus_preference: value.campus_preference.into(),
-            effective_campus: value.effective_campus().into(),
-        }
-    }
-}
-
-/// 门户身份与学院，仅用于资料展示。
-#[derive(Clone, Debug)]
-pub struct BridgePortalProfile {
-    pub identity: String,
-    pub department: String,
-    pub fetched_at: i64,
-}
-impl From<domain::PortalProfile> for BridgePortalProfile {
-    fn from(v: domain::PortalProfile) -> Self {
-        Self {
-            identity: v.identity,
-            department: v.department,
-            fetched_at: v.fetched_at,
-        }
-    }
-}
-
-/// 上游十进制字符串与原始单位，不换算。
-#[derive(Clone, Debug)]
-pub struct BridgeCampusAmount {
-    pub value: String,
-    pub unit: String,
-}
-impl From<domain::CampusAmount> for BridgeCampusAmount {
-    fn from(v: domain::CampusAmount) -> Self {
-        Self {
-            value: v.value,
-            unit: v.unit,
-        }
-    }
-}
+use ubaa_core::facade::{CachePayload, CacheQuery, RecoveryTarget};
 
 /// 单项失败只公开安全分类与消息，不含原始上游响应。
 #[derive(Clone, Debug)]
@@ -134,6 +14,7 @@ pub struct BridgeCampusMetricFailure {
     pub code: BridgeErrorCode,
     pub message: String,
 }
+
 impl From<domain::UbaaError> for BridgeCampusMetricFailure {
     fn from(v: domain::UbaaError) -> Self {
         Self {
@@ -146,15 +27,16 @@ impl From<domain::UbaaError> for BridgeCampusMetricFailure {
 /// 金额或容量指标；`value` 与 `failure` 恰有一个存在。
 #[derive(Clone, Debug)]
 pub struct BridgeCampusAmountMetric {
-    pub value: Option<BridgeCampusAmount>,
+    pub value: Option<CampusAmount>,
     pub failure: Option<BridgeCampusMetricFailure>,
     pub fetched_at: i64,
 }
+
 impl From<domain::CampusMetric<domain::CampusAmount>> for BridgeCampusAmountMetric {
     fn from(v: domain::CampusMetric<domain::CampusAmount>) -> Self {
         match v {
             domain::CampusMetric::Success { value, fetched_at } => Self {
-                value: Some(value.into()),
+                value: Some(value),
                 failure: None,
                 fetched_at,
             },
@@ -174,6 +56,7 @@ pub struct BridgeCampusCountMetric {
     pub failure: Option<BridgeCampusMetricFailure>,
     pub fetched_at: i64,
 }
+
 impl From<domain::CampusMetric<u64>> for BridgeCampusCountMetric {
     fn from(v: domain::CampusMetric<u64>) -> Self {
         match v {
@@ -210,6 +93,7 @@ pub struct BridgeCampusMetrics {
     pub borrowed_books: BridgeCampusCountMetric,
     pub cloud_storage_remaining: BridgeCampusAmountMetric,
 }
+
 impl From<domain::CampusMetrics> for BridgeCampusMetrics {
     fn from(v: domain::CampusMetrics) -> Self {
         Self {
@@ -222,143 +106,104 @@ impl From<domain::CampusMetrics> for BridgeCampusMetrics {
     }
 }
 
-/// 一个网络产品的流量；免费剩余是否包含套餐由结果标志说明。
-/// 杭州认证网关只给已用流量，两个剩余项为空。
-#[derive(Clone, Debug)]
-pub struct BridgeNetworkProductUsage {
-    pub product_name: String,
-    pub used: BridgeCampusAmount,
-    pub free_remaining: Option<BridgeCampusAmount>,
-    pub billable_remaining: Option<BridgeCampusAmount>,
-}
-impl From<domain::NetworkProductUsage> for BridgeNetworkProductUsage {
-    fn from(v: domain::NetworkProductUsage) -> Self {
-        Self {
-            product_name: v.product_name,
-            used: v.used.into(),
-            free_remaining: v.free_remaining.map(Into::into),
-            billable_remaining: v.billable_remaining.map(Into::into),
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct BridgeNetworkUsage {
-    pub products: Vec<BridgeNetworkProductUsage>,
-    pub remaining_excludes_packages: bool,
-    pub fetched_at: i64,
-}
-impl From<domain::NetworkUsage> for BridgeNetworkUsage {
-    fn from(v: domain::NetworkUsage) -> Self {
-        Self {
-            products: v.products.into_iter().map(Into::into).collect(),
-            remaining_excludes_packages: v.remaining_excludes_packages,
-            fetched_at: v.fetched_at,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct BridgePortalProfileResult {
-    pub data: BridgePortalProfile,
-    pub route: BridgeRouteDecision,
-}
-#[derive(Clone, Debug)]
-pub struct BridgeCampusMetricsResult {
-    pub data: BridgeCampusMetrics,
-    pub route: BridgeRouteDecision,
-}
-#[derive(Clone, Debug)]
-pub struct BridgeNetworkUsageResult {
-    pub data: BridgeNetworkUsage,
-    pub route: BridgeRouteDecision,
-}
-
 impl BridgeClient {
     /// 读取当前账号的学段与校区作用域。
-    pub async fn account_scope(&self) -> Result<BridgeAccountScope, BridgeError> {
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "保留 FRB 异步调度，在轮询时读取当前账号作用域"
+    )]
+    pub async fn account_scope(&self) -> Result<AccountScope, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move { Ok(client.account_scope().into()) }).await
+        Ok(client.account_scope())
     }
 
     /// 更新当前账号的校区偏好并返回更新后的作用域。
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "保留 FRB 异步调度，在轮询时更新当前账号偏好"
+    )]
     pub async fn set_campus_preference(
         &self,
-        preference: BridgeCampusPreference,
-    ) -> Result<BridgeAccountScope, BridgeError> {
+        preference: CampusPreference,
+    ) -> Result<AccountScope, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let previous = client.account_scope().effective_campus();
-            let scope = client.set_campus_preference(preference.into());
-            if previous != scope.effective_campus() {
-                self.hangzhou_challenges.clear();
-            }
-            Ok(scope.into())
-        })
-        .await
+        let previous = client.account_scope().effective_campus();
+        let scope = client.set_campus_preference(preference);
+        if previous != scope.effective_campus() {
+            self.hangzhou_challenges.clear();
+        }
+        Ok(scope)
     }
 
-    /// 在线读取门户身份与学院，不写业务缓存。
-    pub async fn portal_profile(&self) -> Result<BridgePortalProfileResult, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let value =
-                domain::read_with_recovery(&client, Some(domain::RecoveryTarget::Portal), || {
-                    client.portal_profile()
+    pub async fn portal_profile(
+        &self,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(PortalProfile, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(CacheQuery::CampusProfile, |payload| match payload {
+                    CachePayload::CampusProfile(data) => Some(data),
+                    _ => None,
                 })
-                .await
-                .map_err(BridgeError::from_routed)?;
-            Ok(BridgePortalProfileResult {
-                data: value.data.into(),
-                route: map_route(value.resolution),
-            })
+                .await;
+        }
+        let client = self.current_client()?;
+        mode.read(&client, Some(RecoveryTarget::Portal), || {
+            client.portal_profile()
         })
         .await
+        .map(Some)
     }
 
-    /// 在线读取五项校园账户指标；单项失败保留在对应项中，并在网络失败时合并本地最近成功缓存。
-    pub async fn campus_metrics(&self) -> Result<BridgeCampusMetricsResult, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let value = domain::read_with_recovery(&client, None, || client.campus_metrics())
-                .await
-                .map_err(BridgeError::from_routed)?;
-            let cached = client
-                .read_cached_query(domain::CacheQuery::CampusMetrics)
-                .ok()
-                .flatten()
-                .and_then(|record| {
-                    if let domain::CachePayload::CampusMetrics(metrics) = record.payload {
-                        Some(metrics)
-                    } else {
-                        None
-                    }
+    pub async fn network_usage(
+        &self,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(NetworkUsage, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(CacheQuery::NetworkUsage, |payload| match payload {
+                    CachePayload::NetworkUsage(data) => Some(data),
+                    _ => None,
                 })
-                .unwrap_or_default();
-            Ok(BridgeCampusMetricsResult {
-                data: merged_metrics(value.data, cached),
-                route: map_route(value.resolution),
-            })
+                .await;
+        }
+        let client = self.current_client()?;
+        mode.read(&client, Some(RecoveryTarget::Network), || {
+            client.network_usage()
         })
         .await
+        .map(Some)
     }
 
-    /// 在线读取网络产品流量，保留原始单位。
-    pub async fn network_usage(&self) -> Result<BridgeNetworkUsageResult, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let value =
-                domain::read_with_recovery(&client, Some(domain::RecoveryTarget::Network), || {
-                    client.network_usage()
+    pub async fn campus_metrics(
+        &self,
+        mode: BridgeReadMode,
+    ) -> Result<Option<(BridgeCampusMetrics, BridgeReadMeta)>, BridgeError> {
+        if mode == BridgeReadMode::Cached {
+            return self
+                .cached(CacheQuery::CampusMetrics, |payload| match payload {
+                    CachePayload::CampusMetrics(data) => Some(data.into()),
+                    _ => None,
                 })
-                .await
-                .map_err(BridgeError::from_routed)?;
-            Ok(BridgeNetworkUsageResult {
-                data: value.data.into(),
-                route: map_route(value.resolution),
+                .await;
+        }
+        let client = self.current_client()?;
+        let (metrics, meta) = mode.read(&client, None, || client.campus_metrics()).await?;
+        let cached = client
+            .read_cached_query(domain::CacheQuery::CampusMetrics)
+            .ok()
+            .flatten()
+            .and_then(|record| {
+                if let domain::CachePayload::CampusMetrics(metrics) = record.payload {
+                    Some(metrics)
+                } else {
+                    None
+                }
             })
-        })
-        .await
+            .unwrap_or_default();
+        Ok(Some((merged_metrics(metrics, cached), meta)))
     }
 }
 
@@ -368,7 +213,7 @@ fn cached_amount(
 ) -> BridgeCampusAmountMetric {
     match item {
         Some(item) => BridgeCampusAmountMetric {
-            value: Some(item.value.into()),
+            value: Some(item.value),
             failure: None,
             fetched_at: item.fetched_at,
         },
@@ -443,96 +288,10 @@ fn merged_metrics(
     }
 }
 
-/// “我的”页三组数据之一的本地快照或在线刷新结果；恰有一个字段存在，与查询范围对应。
-#[derive(Clone, Debug)]
-pub struct BridgeCampusSection {
-    pub profile: Option<BridgePortalProfile>,
-    pub metrics: Option<BridgeCampusMetrics>,
-    pub network_usage: Option<BridgeNetworkUsage>,
-}
-impl BridgeCampusSection {
-    fn profile(v: BridgePortalProfile) -> Self {
-        Self {
-            profile: Some(v),
-            metrics: None,
-            network_usage: None,
-        }
-    }
-    fn metrics(v: BridgeCampusMetrics) -> Self {
-        Self {
-            profile: None,
-            metrics: Some(v),
-            network_usage: None,
-        }
-    }
-    fn network_usage(v: BridgeNetworkUsage) -> Self {
-        Self {
-            profile: None,
-            metrics: None,
-            network_usage: Some(v),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum BridgeCampusCacheQuery {
-    Profile,
-    Metrics,
-    NetworkUsage,
-}
-#[derive(Clone, Debug)]
-pub struct BridgeCachedCampusSection {
-    pub data: BridgeCampusSection,
-    pub source_route: BridgeConnectionMode,
-    pub fetched_at: i64,
-}
-
-impl BridgeClient {
-    /// 读取统一 `UbaaClient` 仓储中的校园本地快照（无需独立 `BridgeOfflineCache` 句柄）。
-    pub async fn read_campus_cached(
-        &self,
-        query: BridgeCampusCacheQuery,
-    ) -> Result<Option<BridgeCachedCampusSection>, BridgeError> {
-        let client = self.current_client()?;
-        local_task(move || {
-            let cache_query = match query {
-                BridgeCampusCacheQuery::Profile => domain::CacheQuery::CampusProfile,
-                BridgeCampusCacheQuery::Metrics => domain::CacheQuery::CampusMetrics,
-                BridgeCampusCacheQuery::NetworkUsage => domain::CacheQuery::NetworkUsage,
-            };
-            let record = client.read_cached_query(cache_query).map_err(cache_error)?;
-            record
-                .map(|record| {
-                    let data = match (query, record.payload) {
-                        (
-                            BridgeCampusCacheQuery::Profile,
-                            domain::CachePayload::CampusProfile(v),
-                        ) => BridgeCampusSection::profile(v.into()),
-                        (
-                            BridgeCampusCacheQuery::Metrics,
-                            domain::CachePayload::CampusMetrics(v),
-                        ) => BridgeCampusSection::metrics(v.into()),
-                        (
-                            BridgeCampusCacheQuery::NetworkUsage,
-                            domain::CachePayload::NetworkUsage(v),
-                        ) => BridgeCampusSection::network_usage(v.into()),
-                        _ => return Err(cache_error(domain::CacheError::Corrupt)),
-                    };
-                    Ok(BridgeCachedCampusSection {
-                        data,
-                        source_route: record.scope.route.into(),
-                        fetched_at: record.fetched_at,
-                    })
-                })
-                .transpose()
-        })
-        .await
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::mirrors::CampusArea;
 
     #[tokio::test]
     async fn account_scope_projects_campus_preference_and_rejects_disposed_clients() {
@@ -542,19 +301,22 @@ mod tests {
 
         assert_eq!(
             client.account_scope().await.unwrap(),
-            BridgeAccountScope {
+            AccountScope {
                 academic: None,
                 detected_campus: None,
-                campus_preference: BridgeCampusPreference::Auto,
-                effective_campus: BridgeCampusArea::Beijing,
+                campus_preference: CampusPreference::Auto,
             }
         );
+        assert_eq!(
+            client.account_scope().await.unwrap().effective_campus(),
+            CampusArea::Beijing
+        );
         let changed = client
-            .set_campus_preference(BridgeCampusPreference::Hangzhou)
+            .set_campus_preference(CampusPreference::Hangzhou)
             .await
             .unwrap();
-        assert_eq!(changed.campus_preference, BridgeCampusPreference::Hangzhou);
-        assert_eq!(changed.effective_campus, BridgeCampusArea::Hangzhou);
+        assert_eq!(changed.campus_preference, CampusPreference::Hangzhou);
+        assert_eq!(changed.effective_campus(), CampusArea::Hangzhou);
         assert_eq!(client.account_scope().await.unwrap(), changed);
 
         client.dispose().await.unwrap();
@@ -564,7 +326,7 @@ mod tests {
         );
         assert_eq!(
             client
-                .set_campus_preference(BridgeCampusPreference::Auto)
+                .set_campus_preference(CampusPreference::Auto)
                 .await
                 .unwrap_err()
                 .code,
@@ -628,36 +390,6 @@ mod tests {
             metrics.borrowed_books.failure.expect("越界计数应失败").code,
             BridgeErrorCode::ParseError
         );
-    }
-
-    #[test]
-    fn network_usage_keeps_products_and_units() {
-        let usage = BridgeNetworkUsage::from(domain::NetworkUsage {
-            products: vec![domain::NetworkProductUsage {
-                product_name: "学生校园网".to_owned(),
-                used: domain::CampusAmount {
-                    value: "36.42".to_owned(),
-                    unit: "G".to_owned(),
-                },
-                free_remaining: Some(domain::CampusAmount {
-                    value: "13.58".to_owned(),
-                    unit: "G".to_owned(),
-                }),
-                billable_remaining: Some(domain::CampusAmount {
-                    value: "0".to_owned(),
-                    unit: "M".to_owned(),
-                }),
-            }],
-            remaining_excludes_packages: true,
-            fetched_at: 7,
-        });
-        assert_eq!(usage.products.len(), 1);
-        assert_eq!(
-            usage.products[0].billable_remaining.as_ref().unwrap().unit,
-            "M"
-        );
-        assert!(usage.remaining_excludes_packages);
-        assert_eq!(usage.fetched_at, 7);
     }
 
     #[test]
@@ -750,119 +482,36 @@ mod tests {
             vec![9; 32],
         )
         .unwrap();
-        let client = opened.client;
+        let client = opened.0;
         let value = tokio::time::timeout(
             crate::TEST_HANG_TIMEOUT,
-            client.read_campus_cached(BridgeCampusCacheQuery::Metrics),
+            client.campus_metrics(BridgeReadMode::Cached),
         )
         .await
         .unwrap()
         .unwrap()
         .expect("应读到指标快照");
-        let metrics = value.data.metrics.expect("类型不符");
+        let metrics = value.0;
         // 有效零值保留；缺失项既无值也无失败。
         assert_eq!(metrics.unread_mail.value, Some(0));
         assert!(metrics.card_balance.value.is_none());
         assert!(metrics.card_balance.failure.is_none());
-        assert_eq!(value.fetched_at, 100);
-        for query in [
-            BridgeCampusCacheQuery::Metrics,
-            BridgeCampusCacheQuery::Profile,
-        ] {
-            assert_eq!(
-                client.read_campus_cached(query).await.unwrap().is_some(),
-                matches!(query, BridgeCampusCacheQuery::Metrics)
-            );
-        }
+        assert_eq!(value.1.fetched_at, Some(100));
+        assert!(
+            client
+                .portal_profile(BridgeReadMode::Cached)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            client
+                .network_usage(BridgeReadMode::Cached)
+                .await
+                .unwrap()
+                .is_none()
+        );
         client.dispose().await.unwrap();
         let _ = std::fs::remove_dir_all(root);
-    }
-}
-
-/// 图书馆借阅状态；上游未识别的值保持为“其他”。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeLibraryLoanStatus {
-    Normal,
-    Soon,
-    Overdue,
-    Other,
-}
-impl From<domain::LibraryLoanStatus> for BridgeLibraryLoanStatus {
-    fn from(value: domain::LibraryLoanStatus) -> Self {
-        match value {
-            domain::LibraryLoanStatus::Normal => Self::Normal,
-            domain::LibraryLoanStatus::Soon => Self::Soon,
-            domain::LibraryLoanStatus::Overdue => Self::Overdue,
-            domain::LibraryLoanStatus::Other => Self::Other,
-        }
-    }
-}
-
-/// 一条当前借阅记录；标识只作为当前账号内的续借目标。
-#[derive(Clone, Debug)]
-pub struct BridgeLibraryLoan {
-    pub id: String,
-    pub title: String,
-    pub author: Option<String>,
-    pub loan_date: Option<String>,
-    pub due_date: Option<String>,
-    pub renew_times: Option<u32>,
-    pub can_renew_times: Option<u32>,
-    pub status: BridgeLibraryLoanStatus,
-    pub location: Option<String>,
-}
-impl From<domain::LibraryLoan> for BridgeLibraryLoan {
-    fn from(value: domain::LibraryLoan) -> Self {
-        Self {
-            id: value.id,
-            title: value.title,
-            author: value.author,
-            loan_date: value.loan_date,
-            due_date: value.due_date,
-            renew_times: value.renew_times,
-            can_renew_times: value.can_renew_times,
-            status: value.status.into(),
-            location: value.location,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct BridgeLibraryLoans {
-    pub entries: Vec<BridgeLibraryLoan>,
-    pub total: u32,
-}
-impl From<domain::LibraryLoans> for BridgeLibraryLoans {
-    fn from(value: domain::LibraryLoans) -> Self {
-        Self {
-            entries: value.entries.into_iter().map(Into::into).collect(),
-            total: value.total,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct BridgeLibraryLoansResult {
-    pub data: BridgeLibraryLoans,
-    pub route: BridgeRouteDecision,
-}
-
-impl BridgeClient {
-    /// 在线读取当前账号、当前路线的完整当前借阅范围。
-    pub async fn current_library_loans(&self) -> Result<BridgeLibraryLoansResult, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let value =
-                domain::read_with_recovery(&client, Some(domain::RecoveryTarget::Library), || {
-                    client.current_library_loans()
-                })
-                .await
-                .map_err(BridgeError::from_routed)?;
-            Ok(BridgeLibraryLoansResult {
-                data: value.data.into(),
-                route: map_route(value.resolution),
-            })
-        })
-        .await
     }
 }

@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 
 import 'assistant_failure.dart';
 import 'assistant_profiles.dart';
@@ -104,8 +104,8 @@ final class AssistantConnections {
       model: saved.model,
       apiKey: connectionKey(saved, address, null),
       options: BridgeAiProviderOptions(
-        protocol: BridgeAiProtocol.values.byName(saved.protocol.name),
-        dialect: BridgeAiDialect.values.byName(saved.dialect.name),
+        protocol: ProtocolFamily.values.byName(saved.protocol.name),
+        dialect: Dialect.values.byName(saved.dialect.name),
         nonStreaming: saved.probe?.nonStreaming == true,
       ),
     );
@@ -177,7 +177,7 @@ final class AssistantConnections {
         binding,
         profile,
         key,
-        BridgeAiDialect.values.byName(
+        Dialect.values.byName(
           (profile.dialectSetting ?? saved?.dialect ?? AiDialect.auto).name,
         ),
         cancel,
@@ -237,7 +237,7 @@ final class AssistantConnections {
             : '流式请求失败。${probeIssue(result.streamFailure!)}',
         toolIssue: result.toolFailure != null
             ? probeIssue(result.toolFailure!)
-            : result.tools == BridgeAiSupport.supported
+            : result.tools == Support.supported
             ? null
             : '未验证工具调用，请检查模型和服务是否支持工具调用。',
       );
@@ -259,9 +259,9 @@ final class _ModelRequest {
   final SharedAccountBinding binding;
   final AiModelProfile profile;
   final String key;
-  final BridgeAiDialect dialect;
+  final Dialect dialect;
   BridgeAiProviderOptions get options => BridgeAiProviderOptions(
-    protocol: BridgeAiProtocol.values.byName(profile.protocol.name),
+    protocol: ProtocolFamily.values.byName(profile.protocol.name),
     dialect: dialect,
     nonStreaming: false,
   );

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart' as shared;
 
 /// 定位用户当前可操作的导航入口，兼容底栏、紧凑侧栏及展开侧栏。

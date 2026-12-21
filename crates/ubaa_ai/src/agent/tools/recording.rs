@@ -402,7 +402,7 @@ impl Evidence {
         }
     }
 
-    fn add(&mut self, recording: &Recording, kind: &str, text: &str, ms: Option<u64>) {
+    fn add(&mut self, recording: &Recording, kind: &str, text: &str, ms: Option<i64>) {
         if text.trim().is_empty() {
             self.partial = true;
             return;

@@ -198,7 +198,10 @@ async fn disk_pipeline_keeps_page_order_and_isolates_corrupt_images() {
     assert!(warnings.try_recv().is_err());
     assert_eq!(plan.failed_count, 1);
     assert!(plan.items[1].local_path.is_none());
-    assert_eq!(plan.items[0].byte_len, patterned_slide(0).len() as u64);
+    assert_eq!(
+        plan.items[0].byte_len,
+        i64::try_from(patterned_slide(0).len()).unwrap()
+    );
     assert!(
         plan.items[2]
             .local_path

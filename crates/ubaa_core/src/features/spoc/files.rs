@@ -191,6 +191,6 @@ pub(crate) async fn download(
         .map(|name| decoded_name(&name));
     Ok(SpocDownloadReceipt {
         file_name: safe_name(name.as_deref().unwrap_or(fallback)),
-        byte_len,
+        byte_len: i64::try_from(byte_len).unwrap_or(i64::MAX),
     })
 }

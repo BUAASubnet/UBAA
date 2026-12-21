@@ -2,7 +2,7 @@
 
 ## 概念
 
-Core `TransportHub`、`RequestContext` 与三级单飞 `AuthTree` 负责 Direct/WebVPN 地址转换、物理隔离的连接池与 CookieJar、主会话 CAS 持久化以及按业务域隔离的子系统会话。宿主调用 facade，不操作会话文件或业务令牌。实现以[传输中枢与上下文](../../crates/ubaa_core/src/transport/)、[三级认证树](../../crates/ubaa_core/src/auth/tree.rs)、[连接与地址校验](../../crates/ubaa_core/src/connection.rs)、[地址转换](../../crates/ubaa_core/src/connection_codec.rs)及[会话模块](../../crates/ubaa_core/src/session/)为准；网络变化监听以 [LocalNetworkMonitor](../../packages/ubaa_platform/lib/src/infrastructure/network_monitor.dart) 为准。学校协议依据见[认证对照](../protocol/parity/auth-session.md)。
+Core `TransportHub`、`RequestContext` 与三级单飞 `AuthTree` 负责 Direct/WebVPN 地址转换、物理隔离的连接池与 CookieJar、主会话 CAS 持久化以及按业务域隔离的子系统会话。宿主调用 facade，不操作会话文件或业务令牌。实现以[传输中枢与上下文](../../crates/ubaa_core/src/transport/)、[三级认证树](../../crates/ubaa_core/src/auth/tree.rs)、[连接与地址校验](../../crates/ubaa_core/src/connection.rs)、[地址转换](../../crates/ubaa_core/src/connection_codec.rs)及[会话模块](../../crates/ubaa_core/src/session/)为准；网络变化监听以 [LocalNetworkMonitor](../../packages/ubaa_app/lib/src/platform/infrastructure/network_monitor.dart) 为准。学校协议依据见[认证对照](../protocol/parity/auth-session.md)。
 
 ## 不变量
 

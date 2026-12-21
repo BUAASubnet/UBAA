@@ -1,13 +1,11 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide SpocAttachment, SpocSubmitAction;
+import 'package:ubaa_app/domain.dart';
 import '../../assignments/projection.dart' show bridgeSpocStatus;
 import '../../support/mapping.dart'
     show bridgeCompactFields, bridgeCountResult, bridgeField;
 
-FeatureResult bridgeMapSpocHome(
-  BridgeSpocAssignments data,
-  ConnectionMode route,
-) {
+FeatureResult bridgeMapSpocHome(SpocAssignments data, ConnectionMode route) {
   final details = data.assignments
       .map(
         (item) => FeatureDetail(
@@ -66,7 +64,7 @@ FeatureResult bridgeMapSpocHome(
 }
 
 FeatureResult bridgeMapSpocHomeDetail(
-  BridgeSpocAssignmentDetail item,
+  SpocAssignmentDetail item,
   ConnectionMode route,
 ) {
   return FeatureResult.success(
@@ -78,7 +76,7 @@ FeatureResult bridgeMapSpocHomeDetail(
         actions: [
           if (item.submitAction case final action?)
             SpocSubmitAction(
-              assignmentId: action.assignmentId,
+              assignmentId: item.assignmentId,
               courseId: action.courseId,
               allowedExtensions: List.unmodifiable(action.allowedExtensions),
               maxSubmissions: action.maxSubmissions,

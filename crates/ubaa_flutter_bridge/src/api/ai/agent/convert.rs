@@ -44,13 +44,15 @@ impl TryFrom<super::types::BridgeAgentTurnInput> for ubaa_ai::agent::runtime::Ag
     }
 }
 
-impl From<BridgeAgentTicket> for InteractionTicket {
-    fn from(ticket: BridgeAgentTicket) -> Self {
-        Self {
-            turn_id: ticket.turn_id,
-            ticket_id: ticket.ticket_id,
-            auth_generation: ticket.auth_generation,
-        }
+impl TryFrom<BridgeAgentTicket> for InteractionTicket {
+    type Error = std::num::TryFromIntError;
+
+    fn try_from(ticket: BridgeAgentTicket) -> Result<Self, Self::Error> {
+        Ok(Self {
+            turn_id: ticket.turn_id.try_into()?,
+            ticket_id: ticket.ticket_id.try_into()?,
+            auth_generation: ticket.auth_generation.try_into()?,
+        })
     }
 }
 
@@ -58,9 +60,9 @@ fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed
     use BridgeAgentNeedKind as Kind;
     let mut data = BridgeAgentNeed {
         ticket: BridgeAgentTicket {
-            turn_id: ticket.turn_id,
-            ticket_id: ticket.ticket_id,
-            auth_generation: ticket.auth_generation,
+            turn_id: ticket.turn_id.try_into().ok()?,
+            ticket_id: ticket.ticket_id.try_into().ok()?,
+            auth_generation: ticket.auth_generation.try_into().ok()?,
         },
         kind: Kind::Reauth,
         confirmations: vec![],
@@ -102,7 +104,7 @@ fn receipt(view: ReceiptView) -> BridgeAgentReceiptView {
     };
     BridgeAgentReceiptView {
         tool: view.tool,
-        operation: view.operation,
+        operation: i64::try_from(view.operation).unwrap_or(i64::MAX),
         target: view.target,
         state,
         receipt_ref: receipt_ref.map(|id| id.as_str().into()),
@@ -150,7 +152,7 @@ fn card(value: UiCard) -> BridgeAgentCard {
 pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent> {
     use BridgeAgentEventKind as Kind;
     let mut data = BridgeAgentEvent {
-        turn_id,
+        turn_id: turn_id.try_into().ok()?,
         kind: Kind::Finished,
         scopes: None,
         text: None,
@@ -169,7 +171,7 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
         }
         AgentEvent::ToolStep(step) => {
             data.tool_step = Some(BridgeAgentToolStep {
-                step_id: step.step_id,
+                step_id: step.step_id.try_into().ok()?,
                 title: step.title,
                 summary: step.summary,
                 state: match step.state {
@@ -206,11 +208,15 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
             match result {
                 Ok(usage) => {
                     data.usage = Some(BridgeAgentUsage {
-                        rounds: usage.rounds,
-                        tools: usage.tools,
-                        requests: usage.requests,
-                        input_tokens: usage.input_tokens,
-                        output_tokens: usage.output_tokens,
+                        rounds: usage.rounds.try_into().ok()?,
+                        tools: usage.tools.try_into().ok()?,
+                        requests: usage.requests.try_into().ok()?,
+                        input_tokens: usage
+                            .input_tokens
+                            .map(|count| i64::try_from(count).unwrap_or(i64::MAX)),
+                        output_tokens: usage
+                            .output_tokens
+                            .map(|count| i64::try_from(count).unwrap_or(i64::MAX)),
                     });
                 }
                 Err(error) => {

@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 
 import '../../support/rust_library.dart';

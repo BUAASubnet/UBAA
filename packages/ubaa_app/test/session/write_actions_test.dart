@@ -2,8 +2,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 class _SignClient extends FakeBridgeSessionClient {
@@ -98,7 +96,7 @@ void main() {
     expect(session.store.evaluation.value.stale, isTrue);
     expect(session.current.featureMutations, {FeatureId.evaluation: 1});
     await session.current.libraryLoanRenew(
-      LibraryLoanRenewRequest.fromLoan(
+      libraryLoanRenewRequestFromLoan(
         const LibraryLoan(
           id: 'book',
           title: '合成图书',

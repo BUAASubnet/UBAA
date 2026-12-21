@@ -9,10 +9,10 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ui.dart';
 
 import '../test_driver/evidence_directory.dart';
 import 'support/frame.dart';
@@ -92,7 +92,7 @@ Future<ui.Image> _renderScreen(
     await tester.runAsync(() async {
       await precacheImage(
         ResizeImage(
-          const AssetImage('assets/icons/app_icon.png', package: 'ubaa_ui'),
+          const AssetImage('assets/icons/app_icon.png', package: 'ubaa_app'),
           // 侧栏按 36 个逻辑像素显示，并按物理宽度缓存解码结果。
           width: (36 * device.pixelRatio).round(),
         ),

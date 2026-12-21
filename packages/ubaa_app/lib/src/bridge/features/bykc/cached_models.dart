@@ -1,7 +1,7 @@
 part of 'projection.dart';
 
 FeatureResult bridgeProjectCachedBykcChosen(
-  List<BridgeCachedBykcChosenCourse> courses,
+  List<BykcChosenCourse> courses,
   ConnectionMode route,
 ) => _chosenResult(
   [
@@ -22,11 +22,13 @@ FeatureResult bridgeProjectCachedBykcChosen(
           checkin: item.checkin,
           pass: item.pass,
           score: item.score,
-          signStartDate: item.signWindow?.signStartDate,
-          signEndDate: item.signWindow?.signEndDate,
-          signOutStartDate: item.signWindow?.signOutStartDate,
-          signOutEndDate: item.signWindow?.signOutEndDate,
+          signStartDate: item.signConfig?.signStartDate,
+          signEndDate: item.signConfig?.signEndDate,
+          signOutStartDate: item.signConfig?.signOutStartDate,
+          signOutEndDate: item.signConfig?.signOutEndDate,
           courseSignType: item.courseSignType,
+          // Cached BYKC courses carry empty signPoints and unknown eligibility;
+          // sign actions stay disabled on cached entries (online == null).
         ),
       ),
   ],

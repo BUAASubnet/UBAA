@@ -1,0 +1,635 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:ubaa_app/ai_endpoint.dart';
+import 'package:ubaa_app/domain.dart';
+
+import '../../shared/dialogs/confirmation.dart';
+import '../../shared/dialogs/form_page.dart';
+import '../../shared/dialogs/scope_boundary.dart';
+import 'consent.dart';
+import 'settings_models.dart';
+
+class AiSettingsEditor extends StatefulWidget {
+  const AiSettingsEditor({
+    required this.service,
+    required this.generation,
+    this.profile,
+    this.firstQuestion = false,
+    super.key,
+  });
+  final ValueListenable<int> generation;
+  final AiService service;
+  final AiModelProfile? profile;
+  final bool firstQuestion;
+
+  @override
+  State<AiSettingsEditor> createState() => _AiSettingsEditorState();
+}
+
+class _AiSettingsEditorState extends State<AiSettingsEditor> {
+  // 只有自定义名称才固定不变。默认名称随实际接收方更新。
+  late final _name = TextEditingController(
+    text: widget.profile?.name == _suggestedName ? null : widget.profile?.name,
+  );
+  late final _address = TextEditingController(text: widget.profile?.baseUrl);
+  late final _model = TextEditingController(text: widget.profile?.model);
+  final _secret = TextEditingController();
+  final _addressFocus = FocusNode();
+  final _errors = <TextEditingController, String>{};
+  final _details = GlobalKey();
+  final _fields = GlobalKey();
+  late AiProtocol _protocol = widget.profile?.protocol ?? AiProtocol.openAiChat;
+  AiDialect? _explicitDialect;
+  late AiProbeRecord? _savedProbe = widget.profile?.probe;
+  late final int _generation;
+  AiRequestCancellation? _request;
+  AiCapabilities? _report;
+  String? _keyRecipient, _error;
+  bool _showKey = false, _writing = false, _listing = false;
+
+  String get _url => _address.text.trim();
+  AiProviderPreset get _preset =>
+      aiProviderPresetFor(_url, protocol: _protocol);
+  AiDialect get _dialect => _protocol != AiProtocol.openAiChat
+      ? AiDialect.auto
+      : _explicitDialect ??
+            (widget.profile != null && !_moved
+                ? widget.profile!.dialect
+                : _preset.dialect);
+  String? get _key => _secret.text.trim().isEmpty ? null : _secret.text.trim();
+  bool get _busy => _writing || _request != null;
+  bool get _current =>
+      _generation == widget.generation.value &&
+      ModalRoute.isCurrentOf(context) == true;
+  bool get _moved =>
+      widget.profile != null &&
+      !sameAiEndpoint(
+        widget.profile!.baseUrl,
+        _url,
+        previous: widget.profile!.protocol,
+        protocol: _protocol,
+      );
+  bool get _sameModel => !_moved && widget.profile?.model == _model.text.trim();
+  bool get _sameConnection =>
+      _sameModel &&
+      _protocol == widget.profile?.protocol &&
+      _key == null &&
+      _dialect == widget.profile?.dialect;
+  AiProbeRecord? get _probe =>
+      _report?.record ?? (_sameConnection ? _savedProbe : null);
+
+  @override
+  void initState() {
+    super.initState();
+    _generation = widget.generation.value;
+    widget.generation.addListener(_cancel);
+    _addressFocus.addListener(_addressSettled);
+  }
+
+  @override
+  void dispose() {
+    widget.generation.removeListener(_cancel);
+    _cancel();
+    _addressFocus.dispose();
+    _name.dispose();
+    _address.dispose();
+    _model.dispose();
+    _secret.dispose();
+    super.dispose();
+  }
+
+  void _cancel() {
+    _request?.cancel();
+    _request = null;
+  }
+
+  void _changed([TextEditingController? field]) {
+    _cancel();
+    _report = null;
+    _error = null;
+    if (field == null) {
+      _errors.clear();
+    } else {
+      _errors.remove(field);
+      if (field == _address) _errors.remove(_secret);
+    }
+  }
+
+  // 输入中的地址可能暂时不合法。离开地址栏或发起请求时才比较实际接收方。
+  void _addressSettled() {
+    if (!_addressFocus.hasFocus && mounted) setState(_bindKey);
+  }
+
+  void _bindKey() {
+    if (_keyRecipient != null &&
+        !sameAiEndpoint(_url, _keyRecipient!, protocol: _protocol)) {
+      _secret.clear();
+      _showKey = false;
+    }
+    _keyRecipient = _key != null && validAiEndpoint(_url) ? _url : null;
+  }
+
+  void _selectPreset(AiProviderPreset? preset) {
+    if (preset == null || preset == _preset) return;
+    setState(() {
+      _changed();
+      _bindKey();
+      _protocol = preset.protocol;
+      _address.text = preset.baseUrl;
+      _model.text = preset.suggestedModels.firstOrNull ?? '';
+      _explicitDialect = null;
+      _bindKey();
+      _showKey = false;
+    });
+  }
+
+  void _setModel(String id) => setState(() {
+    _changed(_model);
+    _model.text = id;
+  });
+
+  String get _suggestedName {
+    if (!validAiEndpoint(_url)) return '';
+    return _preset == AiProviderPreset.custom
+        ? Uri.parse(_url).host
+        : _preset.label;
+  }
+
+  AiModelProfile _connection({bool listOnly = false}) => AiModelProfile(
+    id: widget.profile?.id ?? '',
+    name: _name.text.trim().isEmpty ? _suggestedName : _name.text.trim(),
+    baseUrl: _url,
+    model: listOnly ? '' : _model.text.trim(),
+    protocol: _protocol,
+    dialect: _dialect,
+    consentConfirmed: _moved || (widget.profile?.consentConfirmed ?? true),
+    probe: widget.profile == null ? _probe : null,
+  );
+
+  void _reveal(GlobalKey key) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_current) return;
+      if (key.currentContext case final target?) {
+        Scrollable.ensureVisible(target, alignment: .4);
+      }
+    });
+  }
+
+  bool _validate({bool listOnly = false}) {
+    FocusScope.of(context).unfocus();
+    _bindKey();
+    final key = _key;
+    _errors.clear();
+    if (!validAiEndpoint(_url)) {
+      _errors[_address] = '请输入 HTTPS 服务地址，不要包含账号或查询参数。本机可用 HTTP。';
+    }
+    if (key == null &&
+        aiEndpointRequiresKey(_url) &&
+        (widget.profile == null || _moved)) {
+      _errors[_secret] = _moved ? '地址已更改，请输入新服务的 API 密钥' : '请输入 API 密钥';
+    }
+    if (!listOnly && _model.text.trim().isEmpty) _errors[_model] = '请输入模型名称';
+    for (final field in [_name, _address, if (!listOnly) _model]) {
+      final text = field.text.trim();
+      if (text.isNotEmpty && key != null && text.contains(key)) {
+        _errors.putIfAbsent(field, () => '此处包含 API 密钥，请只在 API 密钥栏填写');
+      }
+    }
+    setState(() => _error = null);
+    if (_errors.isEmpty) return true;
+    _reveal(_fields);
+    return false;
+  }
+
+  Future<void> _inspectConnection({bool listOnly = false}) async {
+    if (_busy || !_validate(listOnly: listOnly)) return;
+    final draft = _connection(listOnly: listOnly);
+    final token = AiRequestCancellation();
+    setState(() {
+      _request = token;
+      _listing = listOnly;
+    });
+    List<String>? models;
+    try {
+      if (listOnly) {
+        models = await widget.service.listModels(
+          draft,
+          _key,
+          cancellation: token,
+        );
+      } else {
+        final result = await widget.service.test(
+          draft,
+          _key,
+          cancellation: token,
+        );
+        if (!token.isCancelled && mounted && _current) {
+          if (_sameConnection) _savedProbe = result.record;
+          _report = result;
+          _reveal(_details);
+        }
+      }
+    } on Object catch (error) {
+      if (!token.isCancelled && mounted && _current) {
+        final message = error is AiException ? error.message : null;
+        _error = listOnly
+            ? '${message ?? '获取模型列表失败。'}可手动填写模型名称。'
+            : message ?? '测试连接失败，请检查地址、模型名称和网络后重试。';
+      }
+    } finally {
+      if (mounted && identical(_request, token)) {
+        setState(() => _request = null);
+      }
+    }
+    if (models == null || token.isCancelled || !mounted || !_current) return;
+    if (models.isEmpty) {
+      setState(() => _error = '服务没有返回模型，可手动填写模型名称。');
+      return;
+    }
+    final choices = models;
+    final id = await showUiPage<String>(
+      context,
+      fixedHeight: true,
+      builder: (_) => UiScopeBoundary(
+        generation: widget.generation,
+        child: AiModelPicker(models: choices),
+      ),
+    );
+    if (id != null && mounted && _current) _setModel(id);
+  }
+
+  Future<void> _write({bool delete = false}) async {
+    if (_busy || (!delete && !_validate())) return;
+    final profile = delete ? widget.profile! : _connection();
+    setState(() {
+      _writing = true;
+      _error = null;
+    });
+    try {
+      if (delete) {
+        final agreed = await uiConfirmIrreversible(
+          context,
+          generation: widget.generation,
+          title: '删除模型服务？',
+          message: '将删除「${profile.name}」的配置和 API 密钥，保留本机历史对话。此操作无法撤销。',
+          action: '确认删除',
+          danger: true,
+        );
+        if (!agreed || !mounted || !_current) return;
+        await widget.service.delete(profile.id);
+      } else {
+        if (profile.consentConfirmed &&
+            profile.requiresConfirmation(widget.profile)) {
+          final agreed = await confirmAiAccess(
+            context,
+            generation: widget.generation,
+            draft: profile,
+          );
+          if (!agreed || !mounted || !_current) return;
+        }
+        await widget.service.save(profile, _key);
+      }
+      if (mounted && _current) Navigator.pop(context, true);
+    } on Object catch (error) {
+      _error = error is AiException
+          ? error.message
+          : delete
+          ? '删除失败，请重试'
+          : '保存失败，请重试';
+    } finally {
+      if (mounted) setState(() => _writing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope<bool>(
+    canPop: !_writing,
+    onPopInvokedWithResult: (popped, _) {
+      if (popped) _cancel();
+    },
+    child: UiFormScaffold(
+      title: widget.firstQuestion
+          ? '连接第一个模型'
+          : widget.profile == null
+          ? '添加服务'
+          : '编辑服务',
+      canClose: !_writing,
+      error: _error,
+      primary: FilledButton(
+        onPressed: _busy ? null : _write,
+        child: const Text('保存'),
+      ),
+      secondary: _request != null
+          ? OutlinedButton(
+              onPressed: () => setState(_cancel),
+              child: Text(_listing ? '取消获取' : '取消测试'),
+            )
+          : OutlinedButton(
+              onPressed: _writing ? null : _inspectConnection,
+              child: Text(_report == null ? '测试连接' : '重新测试'),
+            ),
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _connectionFields(),
+            if (_probe case final probe?)
+              AiProbeDetails(
+                key: _details,
+                record: probe,
+                report: _error == null && _request == null ? _report : null,
+                saveBeforeTest: widget.profile != null && !_sameConnection,
+              ),
+            _advanced(),
+            if (widget.profile != null)
+              Center(
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: _busy ? null : () => _write(delete: true),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('删除服务'),
+                ),
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  bool get _showProtocol =>
+      _preset == AiProviderPreset.custom || _protocol != _preset.protocol;
+
+  Widget _section(String title, List<Widget> fields) => Card.outlined(
+    margin: const EdgeInsets.only(bottom: 12),
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 16),
+          ...fields,
+        ],
+      ),
+    ),
+  );
+
+  Widget _connectionFields() => Column(
+    key: _fields,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (widget.firstQuestion)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 16),
+          child: Text('选择服务商或填写兼容地址。示例模型仅供参考，请以账号或本机可用的模型为准。'),
+        ),
+      _section('连接配置', [
+        DropdownButtonFormField<AiProviderPreset>(
+          key: const ValueKey('ai-preset'),
+          isExpanded: true,
+          initialValue: _preset,
+          decoration: const InputDecoration(labelText: '服务商'),
+          items: [
+            for (final preset in AiProviderPreset.values)
+              DropdownMenuItem(
+                value: preset,
+                child: Text(preset.label, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: _writing ? null : _selectPreset,
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _address,
+          focusNode: _addressFocus,
+          enabled: !_writing,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          enableSuggestions: false,
+          textInputAction: TextInputAction.next,
+          onChanged: (_) => setState(() => _changed(_address)),
+          decoration: InputDecoration(
+            labelText: '服务地址',
+            hintText: 'https://example.org/v1',
+            errorText: _errors[_address],
+            errorMaxLines: 3,
+          ),
+        ),
+        const SizedBox(height: 16),
+        _keyField(),
+        if (_showProtocol) ...[const SizedBox(height: 16), _protocolField()],
+      ]),
+      _section('模型配置', [
+        _modelField(),
+        const SizedBox(height: 12),
+        _models(),
+        const SizedBox(height: 8),
+        Text(
+          '测试可跳过直接保存；测试仅发送合成请求，不发送校园数据。',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ]),
+    ],
+  );
+
+  Widget _keyField() {
+    final local = !aiEndpointRequiresKey(_url);
+    return TextField(
+      controller: _secret,
+      enabled: !_writing,
+      onChanged: (_) => setState(() {
+        _changed(_secret);
+        _keyRecipient = _key != null && validAiEndpoint(_url) ? _url : null;
+      }),
+      obscureText: !_showKey,
+      autocorrect: false,
+      enableSuggestions: false,
+      enableIMEPersonalizedLearning: false,
+      autofillHints: null,
+      textInputAction: TextInputAction.next,
+      decoration: InputDecoration(
+        labelText: 'API 密钥',
+        helperText: widget.profile != null && !_moved
+            ? '留空则保留原密钥'
+            : local
+            ? '本机服务可以留空'
+            : _moved
+            ? '新地址需要新的密钥'
+            : null,
+        errorText: _errors[_secret],
+        errorMaxLines: 2,
+        suffixIcon: IconButton(
+          tooltip: _showKey ? '隐藏密钥' : '显示密钥',
+          onPressed: _writing
+              ? null
+              : () => setState(() => _showKey = !_showKey),
+          icon: Icon(
+            _showKey
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _modelField() => TextField(
+    controller: _model,
+    enabled: !_writing,
+    onChanged: (_) => setState(() => _changed(_model)),
+    autocorrect: false,
+    enableSuggestions: false,
+    decoration: InputDecoration(
+      labelText: '模型名称',
+      hintText: '手动填写或从列表选择',
+      errorText: _errors[_model],
+      errorMaxLines: 2,
+    ),
+  );
+
+  Widget _models() {
+    final preset = _preset;
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            shape: const StadiumBorder(),
+          ),
+          onPressed: _busy ? null : () => _inspectConnection(listOnly: true),
+          icon: const Icon(Icons.list_alt),
+          label: Text(_request != null && _listing ? '正在获取模型列表…' : '获取模型列表'),
+        ),
+        if (preset.suggestedModels.isNotEmpty)
+          PopupMenuButton<String>(
+            enabled: !_writing,
+            onSelected: _setModel,
+            tooltip: '填写建议',
+            itemBuilder: (_) => [
+              for (final id in preset.suggestedModels)
+                PopupMenuItem(value: id, child: Text(id)),
+            ],
+            borderRadius: BorderRadius.circular(24),
+            child: Ink(
+              decoration: ShapeDecoration(
+                shape: StadiumBorder(
+                  side: BorderSide(
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+                ),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '示例模型',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                      const Icon(Icons.keyboard_arrow_down, size: 18),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (!preset.modelListDocumented && validAiEndpoint(_url))
+          Text(
+            '服务可能不提供列表，可手动填写模型名称。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+      ],
+    );
+  }
+
+  Widget _protocolField() => DropdownButtonFormField<AiProtocol>(
+    isExpanded: true,
+    initialValue: _protocol,
+    decoration: const InputDecoration(labelText: '接口协议'),
+    items: [
+      for (final value in AiProtocol.values)
+        DropdownMenuItem(value: value, child: Text(value.label)),
+    ],
+    onChanged: _writing
+        ? null
+        : (value) {
+            if (value != null && value != _protocol) {
+              setState(() {
+                _changed();
+                _protocol = value;
+                _explicitDialect = null;
+              });
+            }
+          },
+  );
+
+  Widget _advanced() => Card.filled(
+    margin: const EdgeInsets.only(bottom: 12),
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    clipBehavior: Clip.antiAlias,
+    child: ExpansionTile(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      maintainState: true,
+      title: const Text('高级选项'),
+      subtitle: _errors[_name] == null ? null : Text(_errors[_name]!),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      children: [
+        TextField(
+          controller: _name,
+          enabled: !_writing,
+          onChanged: (_) => setState(() {
+            _errors.remove(_name);
+            _error = null;
+          }),
+          decoration: InputDecoration(
+            labelText: '服务名称',
+            hintText: _suggestedName.isEmpty ? '留空使用服务商名称或主机名' : _suggestedName,
+            errorText: _errors[_name],
+            errorMaxLines: 2,
+          ),
+        ),
+        if (!_showProtocol) ...[const SizedBox(height: 16), _protocolField()],
+        if (_protocol == AiProtocol.openAiChat) const SizedBox(height: 16),
+        if (_protocol == AiProtocol.openAiChat)
+          DropdownButtonFormField<AiDialect>(
+            isExpanded: true,
+            initialValue: _dialect,
+            decoration: const InputDecoration(labelText: '接口方言'),
+            items: [
+              for (final value in AiDialect.values)
+                DropdownMenuItem(value: value, child: Text(value.label)),
+            ],
+            onChanged: _writing
+                ? null
+                : (value) {
+                    if (value != null && value != _dialect) {
+                      setState(() {
+                        _changed();
+                        _explicitDialect = value;
+                      });
+                    }
+                  },
+          ),
+      ],
+    ),
+  );
+}

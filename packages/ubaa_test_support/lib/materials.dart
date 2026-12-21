@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 
 /// 私有合成材料仍使用真实协调器，清理前等待所有已开始的事务释放锁。
 SyntheticMaterials syntheticMaterials(

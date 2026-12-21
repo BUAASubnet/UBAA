@@ -4,7 +4,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/app_service_host.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide Platform;
 
 Future<void> _version() async {
   final cli = Platform.environment['UBAA_APP_SERVICE_TEST_CLI']!;
@@ -26,13 +26,13 @@ void main() {
     Future<String> readVersion() async => '2.1.0-rc.1+15';
     final gui = (await openConfiguredAppService(
       configDirectory: directory,
-      surface: BridgeAppServiceSurface.gui,
+      surface: Surface.gui,
       release: false,
       readVersion: readVersion,
     ))!;
     final command = (await openConfiguredAppService(
       configDirectory: directory,
-      surface: BridgeAppServiceSurface.command,
+      surface: Surface.command,
       release: false,
       readVersion: readVersion,
     ))!;
@@ -68,27 +68,27 @@ void main() {
       var guiState = await gui.refreshBootstrap(force: true);
       expect(
         await gui.enqueueCounter(
-          event: BridgeTelemetryCounter.featureOpened,
-          feature: BridgeTelemetryFeature.finance,
-          route: BridgeTelemetryRoute.none,
-          result: BridgeTelemetryResult.success,
+          event: CounterEvent.featureOpened,
+          feature: Feature.finance,
+          route: Route.none,
+          result: CounterResult.success,
         ),
         isTrue,
       );
       expect(
         await command.enqueueCounter(
-          event: BridgeTelemetryCounter.writeCompleted,
-          feature: BridgeTelemetryFeature.cloudPrint,
-          route: BridgeTelemetryRoute.webvpn,
-          result: BridgeTelemetryResult.failure,
+          event: CounterEvent.writeCompleted,
+          feature: Feature.cloudPrint,
+          route: Route.webvpn,
+          result: CounterResult.failure,
         ),
         isTrue,
       );
       expect(
         await command.enqueueError(
-          event: BridgeTelemetryError.writeFailed,
-          feature: BridgeTelemetryFeature.cloudPrint,
-          route: BridgeTelemetryRoute.webvpn,
+          event: ErrorEvent.writeFailed,
+          feature: Feature.cloudPrint,
+          route: Route.webvpn,
           errorCode: 'business_rejected',
           errorKind: BridgeErrorKind.upstream,
           retryable: false,
@@ -119,9 +119,9 @@ void main() {
       expect(afterRead.announcements, isEmpty);
       expect((await command.state()).announcements, isEmpty);
       await gui.enqueueError(
-        event: BridgeTelemetryError.crash,
-        feature: BridgeTelemetryFeature.app,
-        route: BridgeTelemetryRoute.none,
+        event: ErrorEvent.crash,
+        feature: Feature.app,
+        route: Route.none,
         errorCode: 'StateError',
         errorKind: BridgeErrorKind.internal,
         retryable: false,
@@ -135,10 +135,10 @@ void main() {
       expect((await command.state()).telemetryEnabled, isFalse);
       expect(
         await command.enqueueCounter(
-          event: BridgeTelemetryCounter.featureLoaded,
-          feature: BridgeTelemetryFeature.schedule,
-          route: BridgeTelemetryRoute.none,
-          result: BridgeTelemetryResult.success,
+          event: CounterEvent.featureLoaded,
+          feature: Feature.schedule,
+          route: Route.none,
+          result: CounterResult.success,
         ),
         isFalse,
       );

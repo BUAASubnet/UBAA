@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import 'assistant_agenda_fakes.dart';
 import 'assistant_storage_fakes.dart';
@@ -47,12 +47,12 @@ void probeCases(
     expect(history.opened, isFalse);
     turn.capability.complete(
       const BridgeAiCapabilities(
-        vision: BridgeAiSupport.unknown,
-        reasoning: BridgeAiSupport.unknown,
-        streaming: BridgeAiSupport.supported,
-        tools: BridgeAiSupport.unsupported,
+        vision: Support.unknown,
+        reasoning: Support.unknown,
+        streaming: Support.supported,
+        tools: Support.unsupported,
         nonStreaming: false,
-        toolFailure: BridgeAiProviderIssue.rateLimited,
+        toolFailure: ProviderIssue.rateLimited,
       ),
     );
     final report = await result;
@@ -102,12 +102,12 @@ void probeCases(
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
-        vision: BridgeAiSupport.unknown,
-        reasoning: BridgeAiSupport.unknown,
-        streaming: BridgeAiSupport.unknown,
-        tools: BridgeAiSupport.supported,
+        vision: Support.unknown,
+        reasoning: Support.unknown,
+        streaming: Support.unknown,
+        tools: Support.supported,
         nonStreaming: true,
-        streamFailure: BridgeAiProviderIssue.configuration,
+        streamFailure: ProviderIssue.configuration,
       ),
     );
     final report = await pending;
@@ -121,10 +121,10 @@ void probeCases(
     await switchOwner();
     turn.capability.complete(
       const BridgeAiCapabilities(
-        vision: BridgeAiSupport.unknown,
-        reasoning: BridgeAiSupport.unknown,
-        streaming: BridgeAiSupport.supported,
-        tools: BridgeAiSupport.supported,
+        vision: Support.unknown,
+        reasoning: Support.unknown,
+        streaming: Support.supported,
+        tools: Support.supported,
         nonStreaming: false,
       ),
     );

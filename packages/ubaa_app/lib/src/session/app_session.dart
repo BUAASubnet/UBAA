@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
-import 'package:ubaa_platform/ubaa_platform.dart'
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
+import 'package:ubaa_app/platform.dart'
     show LocalDiagnostics, DiagnosticOperation, DiagnosticInitializationStage;
 
 import '../controller/diagnostic_calls.dart';
@@ -66,7 +66,7 @@ final class AppSession {
   final ValueNotifier<String?> _needsInteraction = ValueNotifier<String?>(null);
   final ValueNotifier<UiError?> _error = ValueNotifier<UiError?>(null);
   final ValueNotifier<AccountScope> _accountScope = ValueNotifier<AccountScope>(
-    AccountScope.initial,
+    initialAccountScope,
   );
   late final _auth = LoginContext(
     diagnostics: diagnostics,
@@ -331,7 +331,7 @@ final class AppSession {
       autoLoginAllowed: _auth.autoLoginEnabled,
       sharedSnapshot: sharedSnapshot,
     );
-    _accountScope.value = AccountScope.initial;
+    _accountScope.value = initialAccountScope;
     _setActiveScope(scope);
     _user.value = mergedUser ?? UserSummary(username: account.username);
     _needsInteraction.value = null;
@@ -468,7 +468,7 @@ final class AppSession {
     scope.stop();
     _phase.value = AppPhase.signingOut;
     _auth.recoveryOrigin = null;
-    _appService?.clearAccount();
+    _appService?.setAccount();
     return _signingOut = _finishExit(scope, revoke, reason);
   }
 
@@ -496,7 +496,7 @@ final class AppSession {
     _user.value = null;
     _needsInteraction.value = reason;
     _error.value = null;
-    _accountScope.value = AccountScope.initial;
+    _accountScope.value = initialAccountScope;
     _signingOut = null;
     if (!_disposed) _phase.value = AppPhase.login;
     if (failure != null) Error.throwWithStackTrace(failure.$1, failure.$2);

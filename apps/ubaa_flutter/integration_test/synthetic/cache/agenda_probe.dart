@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '_bridge_agenda.dart';
 
@@ -80,7 +80,7 @@ Future<void> probeAgenda(String directory) async {
       expectedIdentity: 'synthetic',
       cacheKey: cacheKey,
     );
-    client = opened.client;
+    client = opened.$1;
     backend.bindClient(client);
     for (final route in ConnectionMode.values) {
       final localQuery = query(route, term: '');
@@ -92,7 +92,7 @@ Future<void> probeAgenda(String directory) async {
       expect(file.exportedCount, 1);
       expect(file.ics, contains('SUMMARY:合成全天事项'));
     }
-    await client.clearCache();
+    await client.clearCache(includeBusinessSession: false);
     expect((await agenda.get(item.id))!.content.title, '合成全天事项');
     backend.bindClient(null);
     await client.dispose();
@@ -104,10 +104,10 @@ Future<void> probeAgenda(String directory) async {
       expectedIdentity: 'synthetic',
       cacheKey: cacheKey,
     );
-    client = reopened.client;
+    client = reopened.$1;
     backend.bindClient(client);
     expect(
-      (await agenda.query(query(ConnectionMode.webvpn)))
+      (await agenda.query(query(ConnectionMode.webVpn)))
           .entries
           .single
           .completed,

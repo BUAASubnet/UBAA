@@ -1,5 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 AiPhase assistantFailurePhase(Object error) =>
     error is BridgeAiError && error.failure == BridgeAiFailure.cancelled
@@ -39,15 +39,15 @@ AiException assistantFailure(Object error) {
 }
 
 /// 只显示固定诊断。提供方响应和底层错误链不交给界面。
-String probeIssue(BridgeAiProviderIssue issue) => switch (issue) {
-  BridgeAiProviderIssue.configuration => '请检查服务地址、模型名和连接设置。',
-  BridgeAiProviderIssue.authentication => '服务拒绝访问，请检查 API 密钥和模型权限。',
-  BridgeAiProviderIssue.endpoint => '未找到接口，请核对服务地址、路径和模型名。',
-  BridgeAiProviderIssue.parameters => '服务不接受请求参数，请检查方言和工具调用设置。',
-  BridgeAiProviderIssue.rateLimited => '模型服务已限流，请检查配额或稍后再试。',
-  BridgeAiProviderIssue.transport => '请求超时或连接中断，请检查网络和服务状态。',
-  BridgeAiProviderIssue.unavailable => '模型服务暂时不可用，请稍后再试。',
-  BridgeAiProviderIssue.invalidResponse => '未收到有效回答，请检查模型和响应格式。',
-  BridgeAiProviderIssue.sensitiveInput => '内容包含凭据，已停止发送。',
-  BridgeAiProviderIssue.cancelled => '本次检查已取消。',
+String probeIssue(ProviderIssue issue) => switch (issue) {
+  ProviderIssue.configuration => '请检查服务地址、模型名和连接设置。',
+  ProviderIssue.authentication => '服务拒绝访问，请检查 API 密钥和模型权限。',
+  ProviderIssue.endpoint => '未找到接口，请核对服务地址、路径和模型名。',
+  ProviderIssue.parameters => '服务不接受请求参数，请检查方言和工具调用设置。',
+  ProviderIssue.rateLimited => '模型服务已限流，请检查配额或稍后再试。',
+  ProviderIssue.transport => '请求超时或连接中断，请检查网络和服务状态。',
+  ProviderIssue.unavailable => '模型服务暂时不可用，请稍后再试。',
+  ProviderIssue.invalidResponse => '未收到有效回答，请检查模型和响应格式。',
+  ProviderIssue.sensitiveInput => '内容包含凭据，已停止发送。',
+  ProviderIssue.cancelled => '本次检查已取消。',
 };

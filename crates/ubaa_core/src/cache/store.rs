@@ -146,8 +146,11 @@ fn decrypt_and_validate_record(
     key: &[u8],
     scope: &CacheScope,
 ) -> CacheResult<CacheRecord> {
-    let record: CacheRecord = crypto.open(body, key)?;
+    let mut record: CacheRecord = crypto.open(body, key)?;
     if record.scope.query == scope.query && record.payload.matches(&scope.query) {
+        if let CachePayload::Grades(data) = &mut record.payload {
+            data.populate_undergraduate_statistics();
+        }
         Ok(record)
     } else {
         Err(CacheError::Corrupt)

@@ -1,4 +1,4 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 /// Bridge/Core 错误的安全边界。`detail` 只能记录脱敏诊断，不得传给 UI。
 class BackendException implements Exception {

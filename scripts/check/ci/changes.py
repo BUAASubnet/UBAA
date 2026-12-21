@@ -85,7 +85,7 @@ def flutter_guard_packages(paths):
         selected.add('ubaa_app')
     if any(path.startswith(CHANNEL_SOURCES) and Path(path).suffix in NATIVE_SOURCE_SUFFIXES
            for path in paths):
-        selected.add('ubaa_platform')
+        selected.add('ubaa_app')
     return selected
 
 

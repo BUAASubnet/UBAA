@@ -9,10 +9,10 @@ pub(super) fn transcript(
     recording: &Recording,
     transcript: &ubaa_core::facade::Transcript,
 ) -> Result<ToolProjection, ToolError> {
-    let start = u64::from(input.start_secs.unwrap_or_default()) * 1000;
+    let start = i64::from(input.start_secs.unwrap_or_default()) * 1000;
     let end = input
         .end_secs
-        .map_or(u64::MAX, |secs| u64::from(secs) * 1000);
+        .map_or(i64::MAX, |secs| i64::from(secs) * 1000);
     let offset = input.offset.unwrap_or_default();
     let limit = input.max_chars.unwrap_or(10000).min(10000);
     let mut remaining = offset;
@@ -63,7 +63,7 @@ fn 逐字稿按脱敏字符续读且区间外不返回() {
             "后文".into(),
         ]
         .into_iter()
-        .zip(0_u64..)
+        .zip(0_i64..)
         .map(|(text, index)| TranscriptSegment {
             text,
             begin_ms: index * 1000,

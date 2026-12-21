@@ -1,15 +1,18 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../support/mapping.dart'
+import 'package:ubaa_bindings/ubaa_bindings.dart'
     show
-        bridgeActionEligibility,
-        bridgeCompactFields,
-        bridgeCountResult,
-        bridgeField,
-        bridgePagination;
+        ActionEligibility,
+        YgdkItem,
+        YgdkOverview,
+        YgdkRecord,
+        YgdkRecordsPage,
+        YgdkTermSummary;
+import 'package:ubaa_app/domain.dart' hide YgdkOverview;
+import 'package:ubaa_app/domain.dart' as domain show YgdkOverview;
+import '../../support/mapping.dart'
+    show bridgeCompactFields, bridgeCountResult, bridgeField, bridgePagination;
 
 FeatureResult bridgeMapYgdkOverviewResult(
-  BridgeYgdkOverview data,
+  YgdkOverview data,
   ConnectionMode resolvedRoute,
 ) {
   final itemIdCounts = <int, int>{};
@@ -39,7 +42,7 @@ FeatureResult bridgeMapYgdkOverviewResult(
 }
 
 FeatureResult bridgeMapCachedYgdkOverview(
-  BridgeCachedYgdkOverview data,
+  YgdkOverview data,
   ConnectionMode route,
 ) => _ygdkOverview(
   data.summary,
@@ -75,7 +78,7 @@ FeatureDetail _ygdkItem(
 );
 
 FeatureResult _ygdkOverview(
-  BridgeYgdkTermSummary counts,
+  YgdkTermSummary counts,
   ConnectionMode resolvedRoute, {
   required int classifyId,
   required String classifyName,
@@ -85,14 +88,12 @@ FeatureResult _ygdkOverview(
 }) {
   final termCount = counts.termCount;
   final termTarget = counts.termTarget;
-  final summary = switch ((termCount, termTarget)) {
-    (null, _) => '学期次数未知',
-    (final count?, null) => '已打卡 $count 次',
-    (final count?, final target?) => '学期进度 $count/$target',
-  };
+  final summary = termTarget == null
+      ? '已打卡 $termCount 次'
+      : '学期进度 $termCount/$termTarget';
   return FeatureResult.success(
     summary: summary,
-    overview: YgdkOverview(
+    overview: domain.YgdkOverview(
       termId: counts.termId,
       termName: counts.termName,
       termCount: counts.termCount,
@@ -114,7 +115,7 @@ FeatureResult _ygdkOverview(
 }
 
 FeatureResult bridgeMapYgdkRecordsResult(
-  BridgeYgdkRecordsPage data,
+  YgdkRecordsPage data,
   ConnectionMode resolvedRoute,
 ) {
   final details = data.content
@@ -129,7 +130,7 @@ FeatureResult bridgeMapYgdkRecordsResult(
             bridgeField('结束时间', item.endTime),
             bridgeField('地点', item.place),
             bridgeField('公开状态', item.isOpen ? '公开' : '不公开'),
-            bridgeField('图片数量', '${item.imageCount}'),
+            bridgeField('图片数量', '${item.images.length}'),
           ]),
         ),
       )
@@ -149,8 +150,8 @@ FeatureResult bridgeMapYgdkRecordsResult(
 }
 
 List<FeatureAction> _ygdkSubmitActions(
-  BridgeYgdkOverview overview,
-  BridgeYgdkItem item,
+  YgdkOverview overview,
+  YgdkItem item,
   Map<int, int> itemIdCounts,
 ) {
   if (overview.classifyId <= 0 ||
@@ -161,7 +162,7 @@ List<FeatureAction> _ygdkSubmitActions(
     return const <FeatureAction>[];
   }
   final target = item.submitTarget;
-  if (item.submitEligibility != BridgeActionEligibility.allowed ||
+  if (item.submitEligibility != ActionEligibility.allowed ||
       target == null ||
       target.classifyId != overview.classifyId ||
       target.itemId != item.itemId ||
@@ -173,12 +174,12 @@ List<FeatureAction> _ygdkSubmitActions(
     YgdkSubmitAction(
       classifyId: target.classifyId,
       itemId: target.itemId,
-      eligibility: bridgeActionEligibility(item.submitEligibility),
+      eligibility: item.submitEligibility,
     ),
   ];
 }
 
-YgdkRecordPresentation _ygdkRecordPresentation(BridgeYgdkRecord item) =>
+YgdkRecordPresentation _ygdkRecordPresentation(YgdkRecord item) =>
     YgdkRecordPresentation(
       recordId: item.recordId,
       itemId: item.itemId,
@@ -186,7 +187,7 @@ YgdkRecordPresentation _ygdkRecordPresentation(BridgeYgdkRecord item) =>
       startTime: item.startTime,
       endTime: item.endTime,
       place: item.place,
-      imageCount: item.imageCount,
+      imageCount: item.images.length,
       isOpen: item.isOpen,
       state: item.state,
       createdAt: item.createdAt,

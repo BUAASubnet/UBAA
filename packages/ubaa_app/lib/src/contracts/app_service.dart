@@ -1,5 +1,5 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/telemetry.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/telemetry.dart';
 
 /// 应用服务能力独立于学校读写；本地状态和队列由 Core 持有。
 abstract interface class AppServiceBackend {

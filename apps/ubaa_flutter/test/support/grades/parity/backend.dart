@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../academic/parity/backend.dart';
 
@@ -106,7 +105,7 @@ class GradesOldBackend extends AcademicOldBackend {
           ),
         )
         .toList();
-    final route = other ? ConnectionMode.webvpn : ConnectionMode.direct;
+    final route = other ? ConnectionMode.webVpn : ConnectionMode.direct;
     return details.isEmpty
         ? FeatureResult.empty(overview: overview, resolvedRoute: route)
         : FeatureResult.success(

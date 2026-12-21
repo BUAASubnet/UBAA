@@ -29,18 +29,18 @@ pub enum BridgeAgentCampus {
 }
 pub struct BridgeAgentAccess {
     pub account_id: String,
-    pub auth_generation: u64,
-    pub route: Option<crate::api::client::BridgeConnectionMode>,
+    pub auth_generation: i64,
+    pub route: Option<crate::api::mirrors::ConnectionMode>,
     pub offline: bool,
 }
 pub struct BridgeAgentConfig {
-    pub route: Option<crate::api::client::BridgeConnectionMode>,
+    pub route: Option<crate::api::mirrors::ConnectionMode>,
     pub offline: Option<bool>,
     pub app_actions: Option<bool>,
     pub campus: BridgeAgentCampus,
     pub academic: Option<BridgeAgentAcademic>,
     pub account_id: String,
-    pub auth_generation: u64,
+    pub auth_generation: i64,
     pub session_id: String,
     pub base_url: String,
     pub model: String,
@@ -58,11 +58,11 @@ pub struct BridgeAgentHistory {
     pub exchanges: Vec<BridgeAgentHistoryExchange>,
 }
 pub struct BridgeAgentUsage {
-    pub rounds: usize,
-    pub tools: usize,
-    pub requests: usize,
-    pub input_tokens: Option<u64>,
-    pub output_tokens: Option<u64>,
+    pub rounds: u32,
+    pub tools: u32,
+    pub requests: u32,
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
 }
 
 pub enum BridgeAgentToolStepState {
@@ -71,7 +71,7 @@ pub enum BridgeAgentToolStepState {
     Failed,
 }
 pub struct BridgeAgentToolStep {
-    pub step_id: u64,
+    pub step_id: i64,
     pub title: String,
     pub summary: Option<String>,
     pub state: BridgeAgentToolStepState,
@@ -90,7 +90,7 @@ pub enum BridgeAgentEventKind {
 }
 pub struct BridgeAgentEvent {
     pub scopes: Option<Vec<BridgeDataScope>>,
-    pub turn_id: u64,
+    pub turn_id: i64,
     pub kind: BridgeAgentEventKind,
     pub text: Option<String>,
     pub tool_step: Option<BridgeAgentToolStep>,
@@ -98,7 +98,7 @@ pub struct BridgeAgentEvent {
     pub need: Option<BridgeAgentNeed>,
     pub usage: Option<BridgeAgentUsage>,
     pub failure: Option<BridgeAiFailure>,
-    pub provider_issue: Option<super::super::probe::BridgeAiProviderIssue>,
+    pub provider_issue: Option<crate::api::mirrors::ProviderIssue>,
     pub http_status: Option<u16>,
 }
 pub enum BridgeAgentCardKind {
@@ -130,7 +130,7 @@ pub enum BridgeAgentWriteState {
 }
 pub struct BridgeAgentReceiptView {
     pub tool: String,
-    pub operation: u64,
+    pub operation: i64,
     pub target: String,
     pub state: BridgeAgentWriteState,
     pub receipt_ref: Option<String>,
@@ -139,9 +139,9 @@ pub struct BridgeAgentReceiptView {
 
 #[derive(Clone, Copy)]
 pub struct BridgeAgentTicket {
-    pub turn_id: u64,
-    pub ticket_id: u64,
-    pub auth_generation: u64,
+    pub turn_id: i64,
+    pub ticket_id: i64,
+    pub auth_generation: i64,
 }
 pub struct BridgeAgentConfirmation {
     pub target: String,
@@ -214,8 +214,8 @@ pub struct BridgeAgentReply {
     pub beijing: Option<crate::api::write::BridgeCgyySubmitReservationRequest>,
     pub hangzhou: Option<crate::api::write::BridgeHangzhouCgyyReservationRequest>,
     pub reason: Option<String>,
-    pub exercise: Option<crate::api::write::BridgeYgdkSubmitRequest>,
+    pub exercise: Option<crate::api::mirrors::YgdkClockinSubmitRequest>,
     pub qr: Option<String>,
     pub course_id: Option<String>,
-    pub route: Option<crate::api::client::BridgeConnectionMode>,
+    pub route: Option<crate::api::mirrors::ConnectionMode>,
 }

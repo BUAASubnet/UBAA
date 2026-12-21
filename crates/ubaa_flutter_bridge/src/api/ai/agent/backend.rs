@@ -72,7 +72,7 @@ pub(super) struct Handles<'source> {
     pub client: &'source BridgeClient,
     pub agenda: Option<RustAutoOpaque<BridgeAgendaStore>>,
     pub memories: Option<RustAutoOpaque<BridgeAiMemories>>,
-    pub route: Option<crate::api::client::BridgeConnectionMode>,
+    pub route: Option<crate::api::mirrors::ConnectionMode>,
     pub offline: bool,
 }
 impl Handles<'_> {
@@ -104,10 +104,7 @@ impl Handles<'_> {
             account: binding.account_id.clone(),
             guard: guard.clone(),
             campus,
-            route: self.route.map(|mode| match mode {
-                crate::api::client::BridgeConnectionMode::WebVpn => ConnectionMode::WebVpn,
-                crate::api::client::BridgeConnectionMode::Direct => ConnectionMode::Direct,
-            }),
+            route: self.route,
             online: !self.offline,
         };
         source

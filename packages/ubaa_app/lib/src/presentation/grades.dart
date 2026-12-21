@@ -1,4 +1,4 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 bool gradeMatchesView(GradeRecord grade, FeatureQueryView view) {
   final scored = grade.score?.trim().isNotEmpty ?? false;

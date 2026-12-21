@@ -6,7 +6,7 @@ use ubaa_core::facade as core;
 impl From<core::CacheScope> for BridgeAgendaCacheScope {
     fn from(v: core::CacheScope) -> Self {
         let mut r = Self {
-            route: v.route.into(),
+            route: v.route,
             kind: BridgeAgendaCacheKind::Unknown,
             term: None,
             week: None,

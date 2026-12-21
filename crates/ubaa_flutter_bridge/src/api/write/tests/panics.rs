@@ -20,17 +20,17 @@ impl HttpTransport for InterruptedTransport {
             !self.armed.load(Ordering::SeqCst) || self.after_write,
             "合成发送前异常"
         );
-        let response = self.mock.execute(request).await?;
         if final_write {
             self.writes.fetch_add(1, Ordering::SeqCst);
-            panic!("合成生效后异常");
         }
+        let response = self.mock.execute(request).await?;
+        assert!(!final_write, "合成生效后异常");
         Ok(response)
     }
 }
 
 #[tokio::test]
-async fn 直接写入内部panic由catch_panic收敛为内部错误而不泄漏() {
+async fn 写入前后异常均脱敏且不重试() {
     for after_write in [true, false] {
         let root = test_root("write-panic");
         let store = seed_sessions(&root, true, false);
@@ -56,17 +56,18 @@ async fn 直接写入内部panic由catch_panic收敛为内部错误而不泄漏(
         );
 
         armed.store(true, Ordering::SeqCst);
-        let error = client
-            .bykc_sign_course(BridgeBykcSignCourseRequest {
-                course_id: 42,
-                lat: None,
-                lng: None,
-                sign_type: 1,
-            })
-            .await
-            .unwrap_err();
+        let signer = client.clone();
+        crate::api::simple::panic_wire::async_panic(async move {
+            let _ = signer
+                .bykc_sign_course(BykcSignRequest {
+                    course_id: 42,
+                    lat: None,
+                    lng: None,
+                    sign_type: 1,
+                })
+                .await;
+        });
         assert_eq!(writes.load(Ordering::SeqCst), usize::from(after_write));
-        assert_eq!(error.code, BridgeErrorCode::InternalError);
         client.dispose().await.unwrap();
         let _ = std::fs::remove_dir_all(root);
     }

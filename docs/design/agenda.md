@@ -175,10 +175,10 @@ GUI 的“启用云端同步”沿用首次创建确认流程，确认同一账�
 
 ## 实现与验证边界
 
-日程操作复用 `packages/ubaa_app` 的独立日程服务和 `bridge/agenda` 适配，UI 位于 `packages/ubaa_ui`，导航和平台能力由 `packages/ubaa_host` 接线。Core 继续拥有重复展开、学校来源合并和导出序列化；文件选择与保存由平台能力负责，先选择位置再核对作用域并提交内容，实际写入完成后才报告保存结果。平台行为及写入边界见[文件保存说明](../../packages/ubaa_platform/README.md#日历文件保存)。
+日程操作复用 `packages/ubaa_app` 的独立日程服务和 `bridge/agenda` 适配，UI 位于 `packages/ubaa_ui`，导航和平台能力由 `packages/ubaa_host` 接线。Core 继续拥有重复展开、学校来源合并和导出序列化；文件选择与保存由平台能力负责，先选择位置再核对作用域并提交内容，实际写入完成后才报告保存结果。平台行为及写入边界见[文件保存说明](../../packages/ubaa_app/README.md#日历文件保存)。
 
 每次从首页“查看全部”进入日程都会重新启用待办筛选，其余筛选和页面位置继续保留。编辑重复系列时，未修改的跳过日期交由 Core 随系列平移或拆分；用户明确修改跳过日期时，内容、重复规则和排除日期一起保存。
 
 学校缓存按来源分别展示保存与核验时间，并可展开查看各查询范围。核验超过五分钟、最近更新失败、部分结果和最近更新尚未核验分别提示，保留已有缓存事项。所有时间统一使用北京时间。缺少学校学期信息时，导出面板明确提示仅导出本机事项；存在学期信息时，缓存损坏或身份错误继续使导出失败。
 
-保留 `packages/ubaa_app/test/bridge/`（Bridge 适配）、`packages/ubaa_app/test/store/`（槽位与水位同步）、`packages/ubaa_host/test/features/agenda/`（宿主日程接线）以及 `crates/ubaa_cli/tests/` 中的命令与 `--route` 缓存来源覆盖。新测试围绕列表、编辑持久化、导航和文件交付的实际行为。检查范围按[检查选择与完成条件](../development/commands.md#检查选择与完成条件)选择。
+保留 `packages/ubaa_app/test/bridge/`（Bridge 适配）、`packages/ubaa_app/test/store/`（槽位与水位同步）、`packages/ubaa_app/test/host/features/agenda/`（宿主日程接线）以及 `crates/ubaa_cli/tests/` 中的命令与 `--route` 缓存来源覆盖。新测试围绕列表、编辑持久化、导航和文件交付的实际行为。检查范围按[检查选择与完成条件](../development/commands.md#检查选择与完成条件)选择。

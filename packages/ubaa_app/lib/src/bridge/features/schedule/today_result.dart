@@ -1,10 +1,10 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import 'projection.dart';
 
 FeatureResult bridgeTodayResult(
-  List<BridgeTodayClass> items, {
+  List<TodayClass> items, {
   required DataEvidence evidence,
   ConnectionMode? route,
 }) {

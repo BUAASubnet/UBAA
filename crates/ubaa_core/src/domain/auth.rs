@@ -112,11 +112,9 @@ pub struct SafeError {
     #[serde(skip)]
     pub diagnostic: Option<crate::error::AuthDiagnostic>,
     /// 稳定的机器错误代码。
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::error::ErrorCode"))]
-    pub code: String,
+    pub code: crate::error::ErrorCode,
     /// 稳定的错误类别。
-    #[cfg_attr(feature = "json-schema", schemars(with = "crate::error::ErrorKind"))]
-    pub kind: String,
+    pub kind: crate::error::ErrorKind,
     /// 重试是否可能成功。
     pub retryable: bool,
     /// 可安全展示给用户的消息。

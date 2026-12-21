@@ -9,6 +9,7 @@ mod agenda_sync;
 pub mod bhpan;
 pub mod cloud_print;
 pub use crate::agenda::sync::{AgendaSyncError, AgendaSyncPhase};
+pub use cloud_print::{PrintDocument, PrintRecord, PrintRecords, PrintStation};
 #[path = "client/app_service.rs"]
 pub mod app_service;
 pub use crate::app_service::APP_SERVICE_SCHEMA_VERSION;
@@ -27,6 +28,7 @@ pub use crate::domain::bhpan::{
 pub use crate::domain::{
     UndergraduateGradeStatistics, buaa_numeric_gpa, summarize_undergraduate_grades,
 };
+pub use crate::routing::with_read_route;
 pub use operation_control::{with_command_route_owner, with_operation_control};
 mod account_fence;
 mod read_recovery;

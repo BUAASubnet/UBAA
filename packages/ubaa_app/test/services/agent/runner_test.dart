@@ -4,9 +4,9 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 
 class _Session implements BridgeAgentSession {
   final replies = <BridgeAgentReply>[];
-  BigInt? cancelled;
+  int? cancelled;
   @override
-  Future<BridgeDataScope?> cancelTurn({required BigInt turnId}) async {
+  Future<BridgeDataScope?> cancelTurn({required int turnId}) async {
     cancelled = turnId;
     return null;
   }
@@ -39,7 +39,7 @@ void main() {
         );
       },
     );
-    final id = BigInt.one;
+    final id = 1;
     await runner.run(
       () => Stream.value(
         BridgeAgentEvent(
@@ -75,7 +75,7 @@ void main() {
         approved: true,
       ),
     );
-    final id = BigInt.one;
+    final id = 1;
     await runner.run(
       () => Stream.fromIterable([
         for (var index = 0; index < 100; index++) ...[
@@ -87,8 +87,9 @@ void main() {
           ),
         ],
         BridgeAgentEvent(
-          turnId: BigInt.two,
+          turnId: 2,
           kind: BridgeAgentEventKind.textDelta,
+          text: '其他轮次',
         ),
         BridgeAgentEvent(turnId: id, kind: BridgeAgentEventKind.textReset),
         BridgeAgentEvent(

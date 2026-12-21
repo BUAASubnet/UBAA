@@ -1,4 +1,4 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 /// 界面测试的已投影结果替身：只搬运合成标题和导航，不实现学校筛选或时间算法。
 Future<HomeTodoProjection> homeTodoFixture(

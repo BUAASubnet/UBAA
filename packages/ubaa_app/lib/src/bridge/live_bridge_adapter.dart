@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide HealthCloudPage;
+import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
 import 'agenda/live_agenda_backend.dart';
@@ -42,12 +42,10 @@ final class LiveBridgeAdapter implements BridgeAdapter {
     configDir = configDirOverride ?? configDir;
     appService = appServiceOverride ?? appService;
     try {
-      final client = appService == null
-          ? await BridgeClient.open(configDir: configDir)
-          : await BridgeClient.openWithAppService(
-              configDir: configDir,
-              appService: appService,
-            );
+      final client = await BridgeClient.open(configDir: configDir);
+      if (appService != null) {
+        client.attachAppService(appService: appService);
+      }
       return LiveBridgeSessionClient(client, configDir: configDir);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
@@ -66,28 +64,23 @@ final class LiveBridgeAdapter implements BridgeAdapter {
     appService = appServiceOverride ?? appService;
     final keyCopy = Uint8List.fromList(cacheKey);
     try {
-      final res = appService == null
-          ? BridgeClient.openAccount(
-              configDir: configDir,
-              accountId: accountId,
-              expectedIdentity: expectedIdentity,
-              cacheKey: keyCopy,
-            )
-          : BridgeClient.openAccountWithAppService(
-              configDir: configDir,
-              appService: appService,
-              accountId: accountId,
-              expectedIdentity: expectedIdentity,
-              cacheKey: keyCopy,
-            );
+      final (client, snapshot) = BridgeClient.openAccount(
+        configDir: configDir,
+        accountId: accountId,
+        expectedIdentity: expectedIdentity,
+        cacheKey: keyCopy,
+      );
+      if (appService != null) {
+        client.attachAppService(appService: appService);
+      }
       final sessionClient = LiveBridgeSessionClient(
-        res.client,
+        client,
         configDir: configDir,
         accountId: accountId,
       );
       return (
         client: sessionClient,
-        snapshot: mapBootstrapSnapshot(res.snapshot, accountId: accountId),
+        snapshot: mapBootstrapSnapshot(snapshot, accountId: accountId),
       );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
@@ -163,16 +156,36 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
 
   @override
   void supplyL0bCredential(String requestId, String password) =>
-      _client.supplyL0BCredential(requestId: requestId, password: password);
+      _client.respondL0BCredential(requestId: requestId, password: password);
 
   @override
   void declineL0bCredential(String requestId) =>
-      _client.declineL0BCredential(requestId: requestId);
+      _client.respondL0BCredential(requestId: requestId);
 
   @override
   Future<BridgeLoginOutcome> login(String username, String password) async {
     try {
-      return await _client.login(username: username, password: password);
+      final outcome = await _client.login(
+        username: username,
+        password: password,
+      );
+      return BridgeLoginOutcome(
+        readiness: outcome.readiness,
+        routes: [
+          for (final route in outcome.routes)
+            BridgeRouteLoginResult(
+              route: route.route,
+              state: switch (route.state) {
+                BridgeInteractiveRouteState.ready => RouteLoginState.ready,
+                BridgeInteractiveRouteState.prepared ||
+                BridgeInteractiveRouteState.captchaRequired ||
+                BridgeInteractiveRouteState.failed => RouteLoginState.failed,
+              },
+              error: route.error,
+            ),
+        ],
+        profile: outcome.profile,
+      );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -288,20 +301,11 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       _client.setRawDiagnosticsEnabled(enabled: enabled);
 
   @override
-  Future<AccountScope> accountScope() async =>
-      mapBridgeAccountScope(await _client.accountScope());
+  Future<AccountScope> accountScope() => _client.accountScope();
 
   @override
-  Future<AccountScope> setCampusPreference(CampusPreference preference) async =>
-      mapBridgeAccountScope(
-        await _client.setCampusPreference(
-          preference: switch (preference) {
-            CampusPreference.auto => BridgeCampusPreference.auto,
-            CampusPreference.beijing => BridgeCampusPreference.beijing,
-            CampusPreference.hangzhou => BridgeCampusPreference.hangzhou,
-          },
-        ),
-      );
+  Future<AccountScope> setCampusPreference(CampusPreference preference) =>
+      _client.setCampusPreference(preference: preference);
 
   Future<Object?> _readSlot(
     Future<Object?> Function() read, [
@@ -415,8 +419,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   Future<CacheClearOutcome> clearBusinessCache() async {
     try {
-      await _client.clearCache();
-      _client.clearBusinessSessionCache();
+      await _client.clearCache(includeBusinessSession: true);
       final usage = await _client.cacheUsage();
       return CacheClearOutcome(
         usage: bridgeCacheUsageSummary(usage, accountId ?? ''),
@@ -497,11 +500,11 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   Future<String> signinQr(String courseId, {int offsetMs = 0}) async {
     try {
-      final res = await _client.signinQr(
+      final (data, _) = await _client.signinQr(
         courseId: courseId,
         offsetMs: offsetMs,
       );
-      return res.data.content;
+      return data.content;
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -510,11 +513,8 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   @override
   Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) async {
     try {
-      final res = await _client.cgyyPurposeTypes();
-      return bridgeProjectCgyyPurposes(
-        res.data,
-        bridgeToConnectionMode(res.route.resolvedRoute),
-      );
+      final (data, meta) = await _client.cgyyPurposeTypes();
+      return bridgeProjectCgyyPurposes(data, meta.route);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -531,20 +531,19 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   }
 }
 
-BridgeGradeBaselineDegree? _gradeDegree(StudentKind? degree) =>
-    switch (degree) {
-      StudentKind.undergraduate => BridgeGradeBaselineDegree.undergraduate,
-      StudentKind.graduate => BridgeGradeBaselineDegree.graduate,
-      null => null,
-    };
+GradeBaselineDegree? _gradeDegree(StudentKind? degree) => switch (degree) {
+  StudentKind.undergraduate => GradeBaselineDegree.undergraduate,
+  StudentKind.graduate => GradeBaselineDegree.graduate,
+  null => null,
+};
 
-BridgeGradeScoreBaseline _mapBaselineToBridge(GradeScoreBaseline v) =>
-    BridgeGradeScoreBaseline(
+CachedGradeScoreBaseline _mapBaselineToBridge(GradeScoreBaseline v) =>
+    CachedGradeScoreBaseline(
       termCode: v.termCode,
       termName: v.termName,
       scores: [
         for (final s in v.scores)
-          BridgeGradeScoreEntry(
+          CachedGradeScoreEntry(
             key: s.key,
             courseName: s.courseName,
             courseCode: s.courseCode,
@@ -553,7 +552,7 @@ BridgeGradeScoreBaseline _mapBaselineToBridge(GradeScoreBaseline v) =>
       ],
     );
 
-GradeScoreBaseline _mapBaselineFromBridge(BridgeGradeScoreBaseline v) =>
+GradeScoreBaseline _mapBaselineFromBridge(CachedGradeScoreBaseline v) =>
     GradeScoreBaseline(
       termCode: v.termCode,
       termName: v.termName,

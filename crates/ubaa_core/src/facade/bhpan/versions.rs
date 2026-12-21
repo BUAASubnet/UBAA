@@ -24,7 +24,7 @@ impl UbaaClient {
         &self,
         mut authority: Authority,
         rev: String,
-        bytes: u64,
+        bytes: i64,
         name: String,
     ) -> BhpanFileVersion {
         let mut bhpan = self.lock_bhpan();
@@ -99,7 +99,12 @@ impl UbaaClient {
             return Err(parse::invalid());
         }
         self.guard_latest_session_ownership()?;
-        Ok(self.publish_bhpan_version(authority, metadata.rev, metadata.size, metadata.name))
+        Ok(self.publish_bhpan_version(
+            authority,
+            metadata.rev,
+            metadata.size.try_into().map_err(|_| parse::invalid())?,
+            metadata.name,
+        ))
     }
     /// 指定 R 下载并核对响应版本，签名地址继续由同一云盘端口消费。
     /// # Errors
@@ -150,7 +155,7 @@ impl UbaaClient {
         }).await?;
         let value: Value = parse::json(&bytes)?;
         if value.get("rev").and_then(Value::as_str) != Some(&version.rev)
-            || value.get("size").and_then(Value::as_u64) != Some(version.bytes)
+            || value.get("size").and_then(Value::as_i64) != Some(version.bytes)
             || value.get("name").and_then(Value::as_str) != Some(&version.name)
             || value
                 .get("docid")

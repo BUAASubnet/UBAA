@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 
 import '../parity/backend.dart';

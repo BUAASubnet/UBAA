@@ -3,19 +3,19 @@ import 'assistant_agenda_fakes.dart';
 
 class AuthSession extends FakeAssistantTurn {
   final tickets = <int>[];
-  BigInt? generation;
+  int? generation;
   void need(BridgeAgentNeedKind kind, int serial) {
     replies.add(
       BridgeAgentEvent(
-        turnId: BigInt.one,
+        turnId: 1,
         kind: BridgeAgentEventKind.need,
         need: BridgeAgentNeed(
           kind: kind,
           confirmations: const [],
           ticket: BridgeAgentTicket(
-            turnId: BigInt.one,
-            ticketId: BigInt.from(serial),
-            authGeneration: BigInt.one,
+            turnId: 1,
+            ticketId: serial,
+            authGeneration: 1,
           ),
         ),
       ),

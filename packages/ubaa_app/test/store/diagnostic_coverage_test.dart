@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -15,7 +14,7 @@ void main() {
       );
     client.onFetchDynamicSlot = (_, _, _) async => throw const BackendException(
       UbaaErrorCode.networkError,
-      resolvedRoute: ConnectionMode.webvpn,
+      resolvedRoute: ConnectionMode.webVpn,
     );
     final store = ResourceStore(client: client);
     addTearDown(store.dispose);
@@ -56,7 +55,12 @@ void main() {
                   as List)
               .single;
       expect(row['feature'], feature.wireName);
-      expect(row['route'], core.containsValue(feature) ? 'direct' : 'webvpn');
+      expect(
+        row['route'],
+        core.containsValue(feature)
+            ? ConnectionMode.direct.name
+            : ConnectionMode.webVpn.name,
+      );
     }
     expect(store.diagnostics.exportText(), isNot(contains('PRIVATE')));
   });

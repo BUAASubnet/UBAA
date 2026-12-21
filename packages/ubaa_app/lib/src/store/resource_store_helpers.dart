@@ -1,4 +1,4 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../presentation/course_hub.dart';
 import 'resource_keys.dart';
@@ -708,6 +708,52 @@ const homeOverlayIssue = UiError(
   message: '暂时无法核对待办的隐藏和完成状态，请重试。',
   retryable: true,
 );
+
+UiError agendaOverlayIssue(AgendaFailure failure) => switch (failure) {
+  AgendaFailure.busy => const UiError(
+    code: UbaaErrorCode.timeout,
+    kind: UbaaErrorKind.internal,
+    title: '日程存储繁忙',
+    message: '本机日程正在读写，请稍后重试。',
+    retryable: true,
+  ),
+  AgendaFailure.corrupt => const UiError(
+    code: UbaaErrorCode.internalError,
+    kind: UbaaErrorKind.internal,
+    title: '日程数据损坏',
+    message: '本机日程文件无法读取，请联系反馈或清空日程后重试。',
+    retryable: false,
+  ),
+  AgendaFailure.unsupportedVersion => const UiError(
+    code: UbaaErrorCode.updateRequired,
+    kind: UbaaErrorKind.internal,
+    title: '需要更新应用',
+    message: '当前版本无法读取较新的日程数据，请更新应用后再试。',
+    retryable: false,
+  ),
+  AgendaFailure.capacity => const UiError(
+    code: UbaaErrorCode.internalError,
+    kind: UbaaErrorKind.internal,
+    title: '日程存储空间不足',
+    message: '本机日程已达到容量上限，请清理部分旧事项后重试。',
+    retryable: false,
+  ),
+  AgendaFailure.superseded => const UiError(
+    code: UbaaErrorCode.operationConflict,
+    kind: UbaaErrorKind.internal,
+    title: '日程状态已切换',
+    message: '账号或日程句柄已变更，请刷新后重试。',
+    retryable: true,
+  ),
+  AgendaFailure.invalidInput => const UiError(
+    code: UbaaErrorCode.invalidInput,
+    kind: UbaaErrorKind.input,
+    title: '日程请求无效',
+    message: '无法处理当前的日程状态请求，请重试。',
+    retryable: false,
+  ),
+  AgendaFailure.inactive || AgendaFailure.unavailable => homeOverlayIssue,
+};
 
 DateTime? homeObservationTime(
   Map<CoreSlotId, ResourceSlot<dynamic>> slots,

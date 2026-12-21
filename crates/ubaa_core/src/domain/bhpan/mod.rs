@@ -41,7 +41,7 @@ pub struct BhpanItem {
     pub name: String,
     pub kind: BhpanItemKind,
     pub scope: BhpanScope,
-    pub bytes: Option<u64>,
+    pub bytes: Option<i64>,
     pub created_at: Option<i64>,
     pub modified_at: Option<i64>,
 }
@@ -68,9 +68,9 @@ pub struct BhpanPage {
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanSize {
-    pub folders: u64,
-    pub files: u64,
-    pub bytes: u64,
+    pub folders: i64,
+    pub files: i64,
+    pub bytes: i64,
 }
 
 /// 分享允许的五项上游权限。
@@ -214,8 +214,8 @@ pub enum BhpanTransferPhase {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanTransferProgress {
     pub phase: BhpanTransferPhase,
-    pub bytes: u64,
-    pub total: u64,
+    pub bytes: i64,
+    pub total: i64,
 }
 
 /// 能力的实现与协议证据状态。
@@ -230,7 +230,7 @@ pub enum BhpanCapability {
 /// 文件已完整写入用户选择的位置，不包含下载授权。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanDownloadReceipt {
-    pub bytes: u64,
+    pub bytes: i64,
     pub batch: bool,
 }
 

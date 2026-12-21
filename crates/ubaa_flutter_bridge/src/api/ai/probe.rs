@@ -1,78 +1,31 @@
 //! 能力检测不创建聊天、不注册个人工具，也不把服务返回的原文交给宿主。
 use super::BridgeAiTurn;
+use crate::api::mirrors::{Dialect, ProtocolFamily, ProviderIssue, Support};
 use ubaa_ai::{
     Assistant,
-    probe::Support,
-    provider::{Dialect, ProtocolFamily, ProviderIssue, ProviderOptions, StreamMode},
+    provider::{ProviderOptions, StreamMode},
 };
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub enum BridgeAiDialect {
-    #[default]
-    Auto,
-    OpenAi,
-    DeepSeek,
-    Moonshot,
-    OpenRouter,
-    Ollama,
-}
-impl From<BridgeAiDialect> for Dialect {
-    fn from(value: BridgeAiDialect) -> Self {
-        match value {
-            BridgeAiDialect::Auto => Self::Auto,
-            BridgeAiDialect::OpenAi => Self::OpenAi,
-            BridgeAiDialect::DeepSeek => Self::DeepSeek,
-            BridgeAiDialect::Moonshot => Self::Moonshot,
-            BridgeAiDialect::OpenRouter => Self::OpenRouter,
-            BridgeAiDialect::Ollama => Self::Ollama,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum BridgeAiProtocol {
-    #[default]
-    OpenAiChat,
-    OpenAiResponses,
-    Anthropic,
-    Gemini,
-}
-impl From<BridgeAiProtocol> for ProtocolFamily {
-    fn from(value: BridgeAiProtocol) -> Self {
-        match value {
-            BridgeAiProtocol::OpenAiChat => Self::OpenAiChat,
-            BridgeAiProtocol::OpenAiResponses => Self::OpenAiResponses,
-            BridgeAiProtocol::Anthropic => Self::Anthropic,
-            BridgeAiProtocol::Gemini => Self::Gemini,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BridgeAiSupport {
-    Supported,
-    Unsupported,
-    Unknown,
-}
-impl From<Support> for BridgeAiSupport {
-    fn from(value: Support) -> Self {
-        match value {
-            Support::Supported => Self::Supported,
-            Support::Unsupported => Self::Unsupported,
-            Support::Unknown => Self::Unknown,
-        }
-    }
-}
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct BridgeAiProviderOptions {
-    pub protocol: BridgeAiProtocol,
-    pub dialect: BridgeAiDialect,
+    pub protocol: ProtocolFamily,
+    pub dialect: Dialect,
     pub non_streaming: bool,
+}
+#[flutter_rust_bridge::frb(ignore)]
+impl Default for BridgeAiProviderOptions {
+    fn default() -> Self {
+        Self {
+            protocol: ProtocolFamily::OpenAiChat,
+            dialect: Dialect::Auto,
+            non_streaming: false,
+        }
+    }
 }
 impl From<BridgeAiProviderOptions> for ProviderOptions {
     fn from(value: BridgeAiProviderOptions) -> Self {
         Self {
-            protocol: value.protocol.into(),
-            dialect: value.dialect.into(),
+            protocol: value.protocol,
+            dialect: value.dialect,
             stream: if value.non_streaming {
                 StreamMode::NonStreaming
             } else {
@@ -83,44 +36,15 @@ impl From<BridgeAiProviderOptions> for ProviderOptions {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BridgeAiProviderIssue {
-    Configuration,
-    Authentication,
-    Endpoint,
-    Parameters,
-    RateLimited,
-    Transport,
-    Unavailable,
-    InvalidResponse,
-    SensitiveInput,
-    Cancelled,
-}
-impl From<ProviderIssue> for BridgeAiProviderIssue {
-    fn from(value: ProviderIssue) -> Self {
-        match value {
-            ProviderIssue::Configuration => Self::Configuration,
-            ProviderIssue::Authentication => Self::Authentication,
-            ProviderIssue::Endpoint => Self::Endpoint,
-            ProviderIssue::Parameters => Self::Parameters,
-            ProviderIssue::RateLimited => Self::RateLimited,
-            ProviderIssue::Transport => Self::Transport,
-            ProviderIssue::Unavailable => Self::Unavailable,
-            ProviderIssue::InvalidResponse => Self::InvalidResponse,
-            ProviderIssue::SensitiveInput => Self::SensitiveInput,
-            ProviderIssue::Cancelled => Self::Cancelled,
-        }
-    }
-}
 #[derive(Debug)]
 pub struct BridgeAiProviderError {
-    pub issue: BridgeAiProviderIssue,
+    pub issue: ProviderIssue,
     pub message: String,
 }
 impl From<ProviderIssue> for BridgeAiProviderError {
     fn from(issue: ProviderIssue) -> Self {
         Self {
-            issue: issue.into(),
+            issue,
             message: issue.message().to_owned(),
         }
     }
@@ -134,13 +58,13 @@ impl std::error::Error for BridgeAiProviderError {}
 
 #[derive(Debug)]
 pub struct BridgeAiCapabilities {
-    pub streaming: BridgeAiSupport,
-    pub tools: BridgeAiSupport,
-    pub vision: BridgeAiSupport,
-    pub reasoning: BridgeAiSupport,
+    pub streaming: Support,
+    pub tools: Support,
+    pub vision: Support,
+    pub reasoning: Support,
     pub non_streaming: bool,
-    pub stream_failure: Option<BridgeAiProviderIssue>,
-    pub tool_failure: Option<BridgeAiProviderIssue>,
+    pub stream_failure: Option<ProviderIssue>,
+    pub tool_failure: Option<ProviderIssue>,
 }
 
 impl BridgeAiTurn {
@@ -166,13 +90,13 @@ impl BridgeAiTurn {
             report = self.assistant.probe_detailed() => report?,
         };
         Ok(BridgeAiCapabilities {
-            streaming: report.streaming.into(),
-            tools: report.tools.into(),
-            vision: report.vision.into(),
-            reasoning: report.reasoning.into(),
+            streaming: report.streaming,
+            tools: report.tools,
+            vision: report.vision,
+            reasoning: report.reasoning,
             non_streaming: !self.assistant.uses_streaming(),
-            stream_failure: report.stream_failure.map(Into::into),
-            tool_failure: report.tool_failure.map(Into::into),
+            stream_failure: report.stream_failure,
+            tool_failure: report.tool_failure,
         })
     }
 }
@@ -185,8 +109,8 @@ mod tests {
         let auto = ProviderOptions::from(BridgeAiProviderOptions::default());
         assert_eq!(auto.stream, StreamMode::Auto);
         let plain = ProviderOptions::from(BridgeAiProviderOptions {
-            protocol: BridgeAiProtocol::OpenAiChat,
-            dialect: BridgeAiDialect::Moonshot,
+            protocol: ProtocolFamily::OpenAiChat,
+            dialect: Dialect::Moonshot,
             non_streaming: true,
         });
         assert_eq!(plain.dialect, Dialect::Moonshot);

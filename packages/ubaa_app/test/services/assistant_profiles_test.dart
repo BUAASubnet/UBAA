@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import 'assistant_agenda_fakes.dart';
@@ -80,10 +80,10 @@ void main() {
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
-        vision: BridgeAiSupport.unknown,
-        reasoning: BridgeAiSupport.unknown,
-        streaming: BridgeAiSupport.supported,
-        tools: BridgeAiSupport.supported,
+        vision: Support.unknown,
+        reasoning: Support.unknown,
+        streaming: Support.supported,
+        tools: Support.supported,
         nonStreaming: false,
       ),
     );
@@ -140,12 +140,12 @@ void main() {
     expect(keys, ['']);
     turn.capability.complete(
       const BridgeAiCapabilities(
-        vision: BridgeAiSupport.unknown,
-        reasoning: BridgeAiSupport.unknown,
-        streaming: BridgeAiSupport.unknown,
-        tools: BridgeAiSupport.supported,
+        vision: Support.unknown,
+        reasoning: Support.unknown,
+        streaming: Support.unknown,
+        tools: Support.supported,
         nonStreaming: true,
-        streamFailure: BridgeAiProviderIssue.invalidResponse,
+        streamFailure: ProviderIssue.invalidResponse,
       ),
     );
     await probing;
@@ -159,12 +159,12 @@ void main() {
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
-        vision: BridgeAiSupport.unknown,
-        reasoning: BridgeAiSupport.unknown,
-        streaming: BridgeAiSupport.unknown,
-        tools: BridgeAiSupport.unsupported,
+        vision: Support.unknown,
+        reasoning: Support.unknown,
+        streaming: Support.unknown,
+        tools: Support.unsupported,
         nonStreaming: false,
-        toolFailure: BridgeAiProviderIssue.rateLimited,
+        toolFailure: ProviderIssue.rateLimited,
       ),
     );
     final report = await probing;
@@ -196,10 +196,10 @@ void main() {
     );
     turn.capability.complete(
       const BridgeAiCapabilities(
-        vision: BridgeAiSupport.unknown,
-        reasoning: BridgeAiSupport.unknown,
-        streaming: BridgeAiSupport.supported,
-        tools: BridgeAiSupport.supported,
+        vision: Support.unknown,
+        reasoning: Support.unknown,
+        streaming: Support.supported,
+        tools: Support.supported,
         nonStreaming: false,
       ),
     );
@@ -218,10 +218,10 @@ void main() {
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
-        vision: BridgeAiSupport.unknown,
-        reasoning: BridgeAiSupport.unknown,
-        streaming: BridgeAiSupport.supported,
-        tools: BridgeAiSupport.supported,
+        vision: Support.unknown,
+        reasoning: Support.unknown,
+        streaming: Support.supported,
+        tools: Support.supported,
         nonStreaming: false,
       ),
     );

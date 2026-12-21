@@ -244,7 +244,7 @@ async fn cancel_and_supersede_invalidate_tickets() {
                 move |event| {
                     if let Some(need) = event.need {
                         if cancel {
-                            handle.inner.cancel(event.turn_id);
+                            handle.inner.cancel(event.turn_id.try_into().unwrap());
                         } else {
                             handle.inner.supersede();
                         }

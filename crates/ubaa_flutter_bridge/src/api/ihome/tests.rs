@@ -1,12 +1,13 @@
-use super::{BridgeClient, BridgeConnectionMode, BridgeIhomeReaction};
+use super::BridgeClient;
 use crate::api::client::BridgeErrorCode;
+use crate::api::mirrors::IhomeReaction;
 use ubaa_core::facade::UbaaClient;
 use ubaa_core::facade::testing::{FileSessionStore, MockTransport, TestProbe};
 use ubaa_test_support::test_temp_dir;
 
 #[tokio::test]
 async fn 原路线已变化时发送前拒绝且保留实际路线() {
-    use BridgeConnectionMode::{Direct, WebVpn};
+    use crate::api::mirrors::ConnectionMode::{Direct, WebVpn};
     for (policy, expected, actual) in [("direct", WebVpn, Direct), ("webvpn", Direct, WebVpn)] {
         let root = test_temp_dir("ihome_route").unwrap();
         let transport = MockTransport::new([]);
@@ -26,7 +27,7 @@ async fn 原路线已变化时发送前拒绝且保留实际路线() {
             .unwrap(),
         );
         let error = client
-            .ihome_set_reaction(42, BridgeIhomeReaction::Follow, true, expected)
+            .ihome_set_reaction(42, IhomeReaction::Follow, true, expected)
             .await
             .unwrap_err();
         assert_eq!(error.code, BridgeErrorCode::InvalidInput);

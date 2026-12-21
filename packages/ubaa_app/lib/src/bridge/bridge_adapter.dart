@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide HealthCloudPage, SpocSubmitAction;
+import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
 
@@ -141,13 +142,13 @@ final class InteractiveLoginAttempt {
   });
 
   final LoginVerificationState verification;
-  final BridgeLoginReadiness readiness;
+  final LoginReadiness readiness;
   final Object? rawOutcome;
 
   bool get needsCaptcha {
     final requiredRoute = verification.requiredRoute;
     if (requiredRoute == null) {
-      if (readiness != BridgeLoginReadiness.noneReady) {
+      if (readiness != LoginReadiness.noneReady) {
         return false;
       }
       return verification.hasCaptcha;
@@ -159,8 +160,7 @@ final class InteractiveLoginAttempt {
     );
   }
 
-  bool get isReady =>
-      readiness != BridgeLoginReadiness.noneReady && !needsCaptcha;
+  bool get isReady => readiness != LoginReadiness.noneReady && !needsCaptcha;
 }
 
 /// 支持图片验证码交互登录的会话客户端能力（生产 `LiveBridgeSessionClient` 实现）。

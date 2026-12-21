@@ -34,6 +34,7 @@ fn wire_enums_match_the_worker_schema() {
         &definitions["day"]["properties"]["surfaces"]["items"],
     );
     check(Feature::ALL, &definitions["feature"]);
+    check(ErrorKind::ALL, &definitions["errorKind"]);
     check(Route::ALL, &definitions["route"]);
     check(
         CounterEvent::ALL,

@@ -6,6 +6,7 @@ pub mod client;
 #[path = "client/initialization.rs"]
 pub mod initialization;
 pub mod interactive_auth;
+pub mod mirrors;
 pub mod read;
 pub mod simple;
 pub mod write;

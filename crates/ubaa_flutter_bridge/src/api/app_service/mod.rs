@@ -1,5 +1,6 @@
 //! 通过独立句柄访问 Core 的安装状态，不等待学校客户端或持有业务锁。
 
+use crate::api::mirrors::UserProfile;
 pub mod models;
 mod panic_telemetry;
 
@@ -15,7 +16,11 @@ use std::{
 };
 use ubaa_core::facade::app_service as core;
 
-use super::client::{BridgeClient, BridgeError, BridgeErrorCode, BridgeErrorKind};
+use super::client::{BridgeError, BridgeErrorCode, BridgeErrorKind};
+use super::mirrors::{
+    CounterEvent, CounterResult, ErrorEvent, Feature, Platform, Route, Surface, TimingBucket,
+    TimingMetric,
+};
 
 pub struct BridgeAppService {
     inner: Arc<Inner>,
@@ -25,6 +30,7 @@ pub struct BridgeAppService {
 struct Inner {
     core: Arc<core::AppService>,
     account: Mutex<Option<Arc<core::ConfirmedAccount>>>,
+    client: Mutex<std::sync::Weak<ubaa_core::facade::UbaaClient>>,
 }
 
 impl BridgeAppService {
@@ -38,9 +44,9 @@ impl BridgeAppService {
         service_url: Option<String>,
         channel: Option<String>,
         app_version: Option<String>,
-        platform: BridgeAppServicePlatform,
+        platform: Platform,
         release: bool,
-        surface: BridgeAppServiceSurface,
+        surface: Surface,
         policy_version: u32,
         pending_host_privacy: Option<bool>,
     ) -> Result<Self, BridgeError> {
@@ -49,17 +55,12 @@ impl BridgeAppService {
                 service_url.as_deref(),
                 channel.as_deref(),
                 app_version.as_deref(),
-                platform.into(),
+                platform,
                 release,
             );
-            let service = core::open_installation(
-                Path::new(&config_dir),
-                config,
-                surface.into(),
-                policy_version,
-            )?;
-            let pending =
-                pending_host_privacy == Some(true) && surface == BridgeAppServiceSurface::Gui;
+            let service =
+                core::open_installation(Path::new(&config_dir), config, surface, policy_version)?;
+            let pending = pending_host_privacy == Some(true) && surface == Surface::Gui;
             let service = if pending {
                 service.with_pending_host_privacy()
             } else {
@@ -69,6 +70,7 @@ impl BridgeAppService {
             let inner = Arc::new(Inner {
                 core: Arc::new(service),
                 account: Mutex::default(),
+                client: Mutex::default(),
             });
             if available && !pending {
                 panic_telemetry::register(&inner);
@@ -90,8 +92,19 @@ impl BridgeAppService {
         }
     }
 
-    pub(super) fn core(&self) -> Arc<core::AppService> {
-        self.inner.core.clone()
+    pub(super) fn attach(&self, client: &Arc<ubaa_core::facade::UbaaClient>) {
+        client.bind_app_service(self.inner.core.clone());
+        let mut account = self
+            .inner
+            .account
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *account = None;
+        *self
+            .inner
+            .client
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::downgrade(client);
     }
 
     /// 读取共享持久化状态；不返回安装 ID 或账号。
@@ -184,21 +197,52 @@ impl BridgeAppService {
 
     /// 使用宿主已确认的本机账号绑定；每次入队仍由 Core 复核账号代次。
     #[flutter_rust_bridge::frb(sync)]
-    pub fn bind_account(&self, client: &BridgeClient, expected_username: String) {
-        if let Ok(mut account) = self.inner.account.lock() {
-            *account = Some(Arc::new(core::ConfirmedAccount::from_bound_account(
-                client.account_fence(),
-                expected_username,
-            )));
+    pub fn set_account(
+        &self,
+        username: Option<String>,
+        profile: Option<UserProfile>,
+    ) -> Result<(), BridgeError> {
+        let mut account = self
+            .inner
+            .account
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *account = None;
+        let Some(username) = username else {
+            return Ok(());
+        };
+        if let Some(profile) = profile {
+            super::cache::verify_profile_identity(&username, &profile)?;
         }
-    }
-
-    /// 退出、切换账号或丢失已确认绑定时清除本进程的账号引用。
-    #[flutter_rust_bridge::frb(sync)]
-    pub fn clear_account(&self) {
-        if let Ok(mut account) = self.inner.account.lock() {
-            *account = None;
+        let client = self
+            .inner
+            .client
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .upgrade()
+            .ok_or_else(super::client::disposed_error)?;
+        let guard = client
+            .account_fence()
+            .ok_or_else(super::client::disposed_error)?;
+        guard
+            .check()
+            .map_err(|error| BridgeError::from_core(error, None))?;
+        if username.trim().is_empty()
+            || client
+                .known_account_username()
+                .is_some_and(|known| !known.eq_ignore_ascii_case(username.trim()))
+        {
+            return Err(BridgeError::local(
+                BridgeErrorCode::CacheIdentityMismatch,
+                BridgeErrorKind::Authentication,
+                false,
+                "当前账号与客户端绑定不一致",
+            ));
         }
+        *account = Some(Arc::new(core::ConfirmedAccount::from_bound_account(
+            guard, username,
+        )));
+        Ok(())
     }
 
     /// 聚合一条普通计数。
@@ -207,16 +251,16 @@ impl BridgeAppService {
     /// 本机存储不可用时返回安全错误。
     pub async fn enqueue_counter(
         &self,
-        event: BridgeTelemetryCounter,
-        feature: BridgeTelemetryFeature,
-        route: BridgeTelemetryRoute,
-        result: BridgeTelemetryResult,
+        event: CounterEvent,
+        feature: Feature,
+        route: Route,
+        result: CounterResult,
     ) -> Result<bool, BridgeError> {
         self.enqueue(core::TelemetryEvent::Counter(core::CounterDimensions {
-            event: event.into(),
-            feature: feature.into(),
-            route: route.into(),
-            result: result.into(),
+            event,
+            feature,
+            route,
+            result,
         }))
         .await
     }
@@ -228,9 +272,9 @@ impl BridgeAppService {
     #[allow(clippy::too_many_arguments)] // 每个错误字段在 FRB 边界上单独标注类型。
     pub async fn enqueue_error(
         &self,
-        event: BridgeTelemetryError,
-        feature: BridgeTelemetryFeature,
-        route: BridgeTelemetryRoute,
+        event: ErrorEvent,
+        feature: Feature,
+        route: Route,
         error_code: String,
         error_kind: BridgeErrorKind,
         retryable: bool,
@@ -242,9 +286,9 @@ impl BridgeAppService {
                 .as_deref()
                 .and_then(ubaa_core::facade::ErrorDiagnostic::from_json)
                 .map(Box::new),
-            event: event.into(),
-            feature: feature.into(),
-            route: route.into(),
+            event,
+            feature,
+            route,
             error_code,
             error_kind: error_kind.into(),
             retryable,
@@ -259,16 +303,16 @@ impl BridgeAppService {
     /// 本机存储不可用时返回安全错误。
     pub async fn enqueue_timing(
         &self,
-        metric: BridgeTelemetryTiming,
-        feature: BridgeTelemetryFeature,
-        route: BridgeTelemetryRoute,
-        bucket: BridgeTelemetryBucket,
+        metric: TimingMetric,
+        feature: Feature,
+        route: Route,
+        bucket: TimingBucket,
     ) -> Result<bool, BridgeError> {
         self.enqueue(core::TelemetryEvent::Timing(core::TimingDimensions {
-            metric: metric.into(),
-            feature: feature.into(),
-            route: route.into(),
-            bucket: bucket.into(),
+            metric,
+            feature,
+            route,
+            bucket,
         }))
         .await
     }

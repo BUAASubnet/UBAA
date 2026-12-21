@@ -1,5 +1,5 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart' show YgdkReminderStore;
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart' show YgdkReminderStore;
 import '../session/authenticated_session.dart';
 
 /// 在偏好迁移后，使用同一个账号作用域读取和保存阳光打卡提醒。

@@ -4,20 +4,18 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
-import 'bhpan/models.dart';
+import 'mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `cancel_bhpan_transfers`, `error`, `metadata`, `register_bhpan_transfer`
+// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `default`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeBhpanTransfer>>
 abstract class BridgeBhpanTransfer implements RustOpaqueInterface {
   void cancel();
 
-  static Future<BridgeBhpanTransfer> default_() =>
-      RustLib.instance.api.crateApiBhpanBridgeBhpanTransferDefault();
-
   factory BridgeBhpanTransfer() =>
       RustLib.instance.api.crateApiBhpanBridgeBhpanTransferNew();
 
-  BridgeBhpanTransferProgress progress();
+  BhpanTransferProgress progress();
 }

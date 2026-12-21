@@ -266,8 +266,8 @@ fn aggregate_failure_constructor_keeps_ok_data_error_consistent() {
     let route_error = SafeError {
         context: None,
         diagnostic: None,
-        code: "authentication_required".into(),
-        kind: "authentication".into(),
+        code: ErrorCode::AuthenticationRequired,
+        kind: ErrorKind::Authentication,
         retryable: false,
         message: "authentication is required".into(),
     };
@@ -337,8 +337,8 @@ fn aggregate_auth_constructors_reject_inconsistent_route_states() {
     let impossible_error = SafeError {
         context: None,
         diagnostic: None,
-        code: "internal_error".into(),
-        kind: "internal".into(),
+        code: ErrorCode::InternalError,
+        kind: ErrorKind::Internal,
         retryable: false,
         message: "should not be emitted".into(),
     };
@@ -366,8 +366,8 @@ fn aggregate_auth_constructors_reject_inconsistent_route_states() {
     let top_error = SafeError {
         context: None,
         diagnostic: None,
-        code: "internal_error".into(),
-        kind: "internal".into(),
+        code: ErrorCode::InternalError,
+        kind: ErrorKind::Internal,
         retryable: false,
         message: "route error is missing".into(),
     };
@@ -400,8 +400,8 @@ fn aggregate_auth_constructors_bind_profile_presence_to_route_readiness() {
     let route_error = SafeError {
         context: None,
         diagnostic: None,
-        code: "authentication_required".into(),
-        kind: "authentication".into(),
+        code: ErrorCode::AuthenticationRequired,
+        kind: ErrorKind::Authentication,
         retryable: false,
         message: "authentication is required".into(),
     };

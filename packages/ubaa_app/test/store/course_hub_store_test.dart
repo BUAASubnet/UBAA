@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -85,7 +84,10 @@ void main() {
     final store = ResourceStore(client: client, now: () => clock);
     addTearDown(store.dispose);
     store.setAccountScope(
-      const AccountScope(academic: StudentKind.undergraduate),
+      const AccountScope(
+        campusPreference: CampusPreference.auto,
+        academic: StudentKind.undergraduate,
+      ),
     );
 
     await store.ensureCourseHubLoaded();
@@ -125,7 +127,12 @@ void main() {
 
     final store = ResourceStore(client: client, now: () => clock);
     addTearDown(store.dispose);
-    store.setAccountScope(const AccountScope(academic: StudentKind.graduate));
+    store.setAccountScope(
+      const AccountScope(
+        campusPreference: CampusPreference.auto,
+        academic: StudentKind.graduate,
+      ),
+    );
 
     await store.ensureCourseHubLoaded();
     final hub = store.courseHub.value.data!;
@@ -171,7 +178,10 @@ void main() {
     final store = ResourceStore(client: client, now: () => clock);
     addTearDown(store.dispose);
     store.setAccountScope(
-      const AccountScope(academic: StudentKind.undergraduate),
+      const AccountScope(
+        campusPreference: CampusPreference.auto,
+        academic: StudentKind.undergraduate,
+      ),
     );
 
     final agendaService = AgendaService(_OverlayOnlyAgendaBackend());

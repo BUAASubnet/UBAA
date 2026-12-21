@@ -1,5 +1,5 @@
 use super::*;
-use crate::api::client::{BridgeConnectionMode, BridgeErrorCode};
+use crate::api::client::BridgeErrorCode;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
@@ -240,8 +240,8 @@ fn options() -> BridgePrintOptions {
 #[tokio::test]
 async fn 各云打印接口缺会话时保留所需路线且不发请求() {
     for (policy, expected) in [
-        (RoutePolicy::Direct, BridgeConnectionMode::Direct),
-        (RoutePolicy::WebVpn, BridgeConnectionMode::WebVpn),
+        (RoutePolicy::Direct, ConnectionMode::Direct),
+        (RoutePolicy::WebVpn, ConnectionMode::WebVpn),
     ] {
         let transport = Transport {
             allow_sso: false,
@@ -255,9 +255,13 @@ async fn 各云打印接口缺会话时保留所需路线且不发请求() {
                 .await
                 .err()
                 .unwrap(),
-            bridge.cloud_print_scan("15".into()).await.err().unwrap(),
             bridge
-                .cloud_print_scan_pdf(vec!["15".into(), "16".into()])
+                .cloud_print_export_scan(vec!["15".into()], false, None)
+                .await
+                .err()
+                .unwrap(),
+            bridge
+                .cloud_print_export_scan(vec!["15".into(), "16".into()], true, None)
                 .await
                 .err()
                 .unwrap(),
@@ -309,7 +313,7 @@ async fn 自动回退后的失败标注网关且保留原错误分类() {
     let error = bridge.cloud_print_documents(false).await.err().unwrap();
     assert_eq!(error.code, BridgeErrorCode::UpstreamChanged);
     assert!(!error.retryable);
-    assert_eq!(error.resolved_route, Some(BridgeConnectionMode::WebVpn));
+    assert_eq!(error.resolved_route, Some(ConnectionMode::WebVpn));
     assert_eq!(
         *transport.visits.lock().unwrap(),
         [
@@ -326,9 +330,9 @@ async fn 自动回退后的失败标注网关且保留原错误分类() {
 #[tokio::test]
 async fn 上传删除逐项错误保留固定路线且发送后不重试() {
     for (policy, expected) in [
-        (RoutePolicy::Direct, BridgeConnectionMode::Direct),
-        (RoutePolicy::Auto, BridgeConnectionMode::Direct),
-        (RoutePolicy::WebVpn, BridgeConnectionMode::WebVpn),
+        (RoutePolicy::Direct, ConnectionMode::Direct),
+        (RoutePolicy::Auto, ConnectionMode::Direct),
+        (RoutePolicy::WebVpn, ConnectionMode::WebVpn),
     ] {
         let transport = Transport::default();
         let (bridge, root) = client(policy, true, &transport);
@@ -506,7 +510,7 @@ async fn 选路前的本地参数错误不伪造路线() {
             .err()
             .unwrap(),
         bridge
-            .cloud_print_scan_pdf(vec!["15".into()])
+            .cloud_print_export_scan(vec!["15".into()], true, None)
             .await
             .err()
             .unwrap(),

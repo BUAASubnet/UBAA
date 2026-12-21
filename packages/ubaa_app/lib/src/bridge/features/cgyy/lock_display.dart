@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PanicException;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../../bridge_exceptions.dart';
 import '../../support/mapping.dart' show bridgeMapError;
@@ -29,6 +31,15 @@ final class BridgeLockDisplaySession implements CgyyLockDisplaySession {
       value = await _client.readCgyyLockDisplay(lease: _lease);
     } on BridgeError catch (error, stack) {
       Error.throwWithStackTrace(bridgeMapError(error), stack);
+    } on PanicException catch (_, stack) {
+      Error.throwWithStackTrace(
+        const BackendException(
+          UbaaErrorCode.internalError,
+          kind: UbaaErrorKind.internal,
+          retryable: false,
+        ),
+        stack,
+      );
     }
     if (_closed) throw const BackendException(UbaaErrorCode.invalidInput);
     return _last = CgyyLockDisplay(

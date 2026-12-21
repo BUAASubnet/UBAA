@@ -3,7 +3,7 @@ use super::{
     BridgeAgendaStore, convert,
     models::{BridgeAgendaFailure, BridgeAgendaTime},
 };
-use crate::api::client::{BridgeClient, BridgeError, catch_panic, disposed_error};
+use crate::api::client::{BridgeClient, BridgeError, disposed_error};
 use std::{
     path::PathBuf,
     sync::{
@@ -226,13 +226,11 @@ impl BridgeClient {
             return Err(core::AgendaSyncError::Local(core::CacheError::Superseded).into());
         }
         let mut service = service.inner.lock().await;
-        let result = catch_panic(async move {
-            Ok(match scope {
-                Some(scope) => service.run_confirmed(&client, &scope.inner, now).await,
-                None => service.run(&client, action.into(), now).await,
-            })
-        })
-        .await?;
+        let result = match scope {
+            Some(scope) => service.run_confirmed(&client, &scope.inner, now).await,
+            None => service.run(&client, action.into(), now).await,
+        };
+        drop(service);
         if self.is_disposed.load(Ordering::SeqCst) {
             return Err(disposed_error().into());
         }

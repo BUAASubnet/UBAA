@@ -1,10 +1,9 @@
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
@@ -19,7 +18,7 @@ void main() {
     expect(find.text('合成运动记录 1'), findsOneWidget);
     await tapVisible(tester, find.byTooltip('返回'));
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.reads.onRefresh();
+    await shell.host.refresh();
     await tester.pumpAndSettle();
     expect(backend.queries, hasLength(1));
   });

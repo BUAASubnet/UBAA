@@ -1,7 +1,7 @@
 import 'dart:convert' show jsonEncode;
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 final _courseHubWhitespacePattern = RegExp(r'\s+', unicode: true);
 final _courseHubTimeZonePattern = RegExp(r'(Z|[+-]\d\d:?\d\d)$');

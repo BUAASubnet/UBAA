@@ -1,5 +1,5 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 
 import '../controller/error_mapper.dart';
 import '../bridge/bridge_exceptions.dart';

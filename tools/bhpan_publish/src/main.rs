@@ -175,6 +175,7 @@ async fn upload_assets(
     state_path: &Path,
 ) -> Result<()> {
     for asset in assets {
+        let expected_size = i64::try_from(asset.size)?;
         UbaaClient::validate_bhpan_name(&asset.name)?;
         let existing = client
             .bhpan_list(&build.handle)
@@ -189,7 +190,7 @@ async fn upload_assets(
                 item.bytes
                     .map_or(state::Existing::Folder, state::Existing::File)
             }),
-            asset.size,
+            expected_size,
         )? {
             continue;
         }
@@ -227,7 +228,7 @@ async fn upload_assets(
             .await?
             .items
             .into_iter()
-            .any(|item| item.name == asset.name && item.bytes == Some(asset.size));
+            .any(|item| item.name == asset.name && item.bytes == Some(expected_size));
         if !verified {
             return Err("云盘上传后文件长度核对失败".into());
         }

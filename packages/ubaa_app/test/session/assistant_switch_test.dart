@@ -2,9 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/session/assistant_data.dart';
-import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/ubaa_app.dart' hide SecureMaterialStore;
+import 'package:ubaa_app/shared_accounts.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../services/assistant_storage_fakes.dart';

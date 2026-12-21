@@ -98,7 +98,7 @@ async fn 目录打包使用本次_api返回地址并以_get完整交付() {
     assert_eq!(transfer.progress().total, 0);
     assert_eq!(
         transfer.progress().bytes,
-        b"synthetic zip body".len() as u64
+        i64::try_from(b"synthetic zip body".len()).unwrap()
     );
     assert_eq!(std::fs::read(path).unwrap(), b"synthetic zip body");
     f.finish();

@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 
 final _materials = <String, SecureMaterialStore>{};
 
@@ -131,12 +131,11 @@ final class BridgeAgendaBackend
   Future<AgendaQueryResult> query(AgendaQuery query) => _guard(() async {
     final store = _requireStore;
     final client = _client;
-    final result = client == null
-        ? await store.queryLocal(query: _toBridgeQuery(query))
-        : await store.queryWithClient(
-            client: client,
-            query: _toBridgeQuery(query),
-          );
+    final result = await store.query(
+      query: _toBridgeQuery(query),
+      client: client,
+      route: client == null ? null : query.route,
+    );
     return _fromQueryResult(result);
   });
 
@@ -162,12 +161,15 @@ final class BridgeAgendaBackend
     String? rrule,
     AgendaTime now,
   ) => _guard(
-    () => _requireStore.edit(
+    () => _requireStore.editDraft(
       itemId: itemId,
       scope: _toEditScope(scope),
       at: at == null ? null : _toTime(at),
-      content: _toContent(content),
-      rrule: rrule,
+      draft: BridgeAgendaDraft(
+        content: _toContent(content),
+        rrule: rrule,
+        exdates: const [],
+      ),
       now: _toTime(now),
     ),
   );
@@ -222,11 +224,11 @@ final class BridgeAgendaBackend
   @override
   Future<void> setOverlay(AgendaOverlayDraft value, AgendaTime now) => _guard(
     () => _requireStore.setOverlay(
-      overlay: BridgeAgendaOverlayDraft(
-        key: BridgeSchoolAgendaKey(
-          source: value.key.source,
-          upstreamId: value.key.upstreamId,
-        ),
+      key: BridgeSchoolAgendaKey(
+        source: value.key.source,
+        upstreamId: value.key.upstreamId,
+      ),
+      draft: BridgeAgendaOverlayDraft(
         completedAt: value.completedAt == null
             ? null
             : _toTime(value.completedAt!),
@@ -250,8 +252,8 @@ final class BridgeAgendaBackend
     return AgendaOverlay(
       value: AgendaOverlayDraft(
         key: SchoolAgendaKey(
-          source: res.value.key.source,
-          upstreamId: res.value.key.upstreamId,
+          source: res.key.source,
+          upstreamId: res.key.upstreamId,
         ),
         completedAt: res.value.completedAt == null
             ? null
@@ -268,7 +270,8 @@ final class BridgeAgendaBackend
 
   @override
   Future<void> clearOverlay(SchoolAgendaKey key, AgendaTime now) => _guard(
-    () => _requireStore.clearOverlay(
+    () => _requireStore.setOverlay(
+      draft: null,
       key: BridgeSchoolAgendaKey(
         source: key.source,
         upstreamId: key.upstreamId,
@@ -313,8 +316,10 @@ final class BridgeAgendaBackend
     bool includeCompleted,
   ) => _guard(() async {
     final res = await _requireStore.exportIcs(
-      query: _toBridgeQuery(query),
-      includeCompleted: includeCompleted,
+      options: BridgeAgendaExportOptions(
+        query: _toBridgeQuery(query),
+        includeCompleted: includeCompleted,
+      ),
     );
     return AgendaExportResult(
       ics: res.ics,
@@ -404,9 +409,6 @@ AgendaItem _fromItem(BridgeAgendaItem item) => AgendaItem(
 );
 
 BridgeAgendaQuery _toBridgeQuery(AgendaQuery q) => BridgeAgendaQuery(
-  route: q.route == ConnectionMode.direct
-      ? BridgeConnectionMode.direct
-      : BridgeConnectionMode.webVpn,
   term: q.term,
   from: q.from,
   to: q.to,
@@ -515,9 +517,7 @@ AgendaEntry _fromEntry(BridgeAgendaEntry e) => AgendaEntry(
 );
 
 AgendaCacheScope _fromScope(BridgeAgendaCacheScope s) => AgendaCacheScope(
-  route: s.route == BridgeConnectionMode.direct
-      ? ConnectionMode.direct
-      : ConnectionMode.webvpn,
+  route: s.route,
   kind: AgendaCacheKind.values.byName(s.kind.name),
   term: s.term,
   week: s.week,

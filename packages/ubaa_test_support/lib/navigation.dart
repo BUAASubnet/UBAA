@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ui.dart';
 
 /// 回归用例沿实际分类入口进入领域，查询和写入断言继续由原用例负责。
 /// 确保目标可见后点击，并等待一次稳定帧。

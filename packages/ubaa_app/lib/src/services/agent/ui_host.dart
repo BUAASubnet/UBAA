@@ -1,11 +1,11 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../bridge/agenda/models.dart' show toConnectionMode;
+import 'package:ubaa_app/domain.dart';
 import '../../bridge/live_bridge_writes.dart';
 import '../../store/resource_keys.dart';
 import '../../store/resource_store.dart';
 import '../../write/cgyy_validation.dart';
 import '../assistant_business.dart';
+import 'decoded_events.dart';
 
 final class UiHost {
   UiHost(this.business, this.store, this.ui, this.valid);
@@ -16,21 +16,23 @@ final class UiHost {
   static const kind = BridgeAgentReplyKind.interactiveInput;
   static const cancelled = BridgeAgentReply(kind: kind);
 
-  Future<BridgeAgentReply> collect(BridgeInteractiveRequest request) async {
+  Future<BridgeAgentReply> collect(DecodedInteractiveRequest request) async {
     if (!await valid()) return cancelled;
-    switch (request.kind) {
-      case BridgeInteractiveKind.question:
+    switch (request) {
+      case InteractiveQuestion():
         throw StateError('澄清问题应由对话处理');
-      case BridgeInteractiveKind.scan:
+      case InteractiveMalformed():
+        return cancelled;
+      case InteractiveScan():
         return _scan();
-      case BridgeInteractiveKind.exercise:
+      case InteractiveExercise():
         return _exercise();
-      case BridgeInteractiveKind.hangzhouCancel:
-        final reason = await ui.reason?.call(_label(request.space!));
+      case InteractiveHangzhouCancel(:final space):
+        final reason = await ui.reason?.call(_label(space));
         return reason == null || reason.trim().isEmpty
             ? cancelled
             : BridgeAgentReply(kind: kind, reason: reason);
-      case BridgeInteractiveKind.venue:
+      case InteractiveVenue():
         return _venue(request);
     }
   }
@@ -38,16 +40,15 @@ final class UiHost {
   String _label(BridgeAgentSpace row) =>
       '${row.campus} · ${row.building} · ${row.title}\n${row.start} 至 ${row.end}';
 
-  Future<BridgeAgentReply> _venue(BridgeInteractiveRequest request) async {
-    final row = request.space!;
-    final slot = row.segment!.split(':');
+  Future<BridgeAgentReply> _venue(InteractiveVenue request) async {
+    final row = request.space;
     final action = CgyyReserveAction(
-      venueSiteId: int.parse(row.site!),
+      venueSiteId: request.siteId,
       reservationDate: row.start.substring(0, 10),
-      spaceId: int.parse(row.id),
-      timeId: int.parse(slot.first),
-      timeOrdinal: int.parse(slot[1]),
-      venueSpaceGroupId: int.tryParse(slot.last),
+      spaceId: request.spaceId,
+      timeId: request.timeId,
+      timeOrdinal: request.timeOrdinal,
+      venueSpaceGroupId: request.venueSpaceGroupId,
       eligibility: ActionEligibility.allowed,
     );
     final actions = List<CgyyReserveAction>.unmodifiable([action]);
@@ -66,8 +67,9 @@ final class UiHost {
           return writes.hangzhouCgyyCaptcha();
         },
       ));
-      if (input == null || !identical(input.actions.singleOrNull, action))
+      if (input == null || !identical(input.actions.singleOrNull, action)) {
         return cancelled;
+      }
       return BridgeAgentReply(
         kind: kind,
         hangzhou: mapHangzhouCgyyRequest(
@@ -84,8 +86,9 @@ final class UiHost {
         return writes.fetchCgyyPurposes(forceRefresh: refresh);
       },
     ));
-    if (input == null || !identical(input.actions.singleOrNull, action))
+    if (input == null || !identical(input.actions.singleOrNull, action)) {
       return cancelled;
+    }
     return BridgeAgentReply(
       kind: kind,
       beijing: mapCgyySubmitRequest(validateCgyySubmitInput(input)),
@@ -99,8 +102,9 @@ final class UiHost {
         data.error != null ||
         data.resolvedRoute == null ||
         data.evidence?.complete == false ||
-        (data.evidence != null && data.evidence!.origin != DataOrigin.online))
+        (data.evidence != null && data.evidence!.origin != DataOrigin.online)) {
       throw const AiException('无法取得最新业务状态');
+    }
     return data;
   }
 
@@ -119,12 +123,13 @@ final class UiHost {
     if (input == null ||
         !options.any(
           (row) => identical(row.action<YgdkSubmitAction>(), input.action),
-        ))
+        )) {
       return cancelled;
+    }
     return BridgeAgentReply(
       kind: kind,
       exercise: mapYgdkSubmitRequest(input),
-      route: toConnectionMode(data.resolvedRoute!),
+      route: data.resolvedRoute,
     );
   }
 
@@ -144,8 +149,12 @@ final class UiHost {
         '${option.title} · ${option.course.classBeginTime} 至 ${option.course.classEndTime}',
     ];
     final index = await ui.choose(AiBusinessSelection('扫码后将提交课堂签到', labels));
-    if (index == null || index < 0 || index >= options.length || !await valid())
+    if (index == null ||
+        index < 0 ||
+        index >= options.length ||
+        !await valid()) {
       return cancelled;
+    }
     final target = options[index].course.actionTarget!.trim();
     final qr = await ui.scan?.call(target, valid);
     if (qr == null) return cancelled;
@@ -153,7 +162,7 @@ final class UiHost {
       kind: kind,
       qr: qr,
       courseId: target,
-      route: toConnectionMode(data.resolvedRoute!),
+      route: data.resolvedRoute,
     );
   }
 }
@@ -161,7 +170,7 @@ final class UiHost {
 final class UiAppActions {
   AssistantAction? _pending;
   Future<BridgeAgentReply> runAppAction(
-    BridgeAppRequest request,
+    DecodedAppRequest request,
     Future<bool> Function() valid,
     AssistantHostActions? host,
     bool readOnly,
@@ -172,31 +181,24 @@ final class UiAppActions {
       result: BridgeAppResult.rejected,
     );
     if (host == null || !await valid()) return rejected;
-    final prepare =
-        request.action == BridgeAppAction.updateSetting ||
-        request.action == BridgeAppAction.exportIcs;
-    if (readOnly && (prepare || request.action == BridgeAppAction.execute))
-      return rejected;
+    final prepare = request is AppUpdateSetting || request is AppExportIcs;
+    if (readOnly && (prepare || request is AppExecute)) return rejected;
+    if (request is AppMalformed) return rejected;
     final pending = _pending;
     _pending = null;
     try {
-      final action = await switch (request.action) {
-        BridgeAppAction.execute => Future<AssistantAction?>.value(pending),
-        BridgeAppAction.openPage => host.openPage(request.page!),
-        BridgeAppAction.updateSetting => host.updateSetting(
-          request.setting!,
-          request.value!,
+      final action = await switch (request) {
+        AppExecute() => Future<AssistantAction?>.value(pending),
+        AppOpenPage(:final page) => host.openPage(page),
+        AppUpdateSetting(:final setting, :final value) => host.updateSetting(
+          setting,
+          value,
         ),
-        BridgeAppAction.exportIcs => host.exportIcs(
-          request.from,
-          request.through,
-          request.includeCompleted,
-        ),
-        BridgeAppAction.openLiveOrReplay => host.openLiveOrReplay(
-          request.name!,
-          request.session,
-          replay: request.value == 'replay',
-        ),
+        AppExportIcs(:final from, :final through, :final includeCompleted) =>
+          host.exportIcs(from, through, includeCompleted),
+        AppOpenLiveOrReplay(:final name, :final session, :final replay) =>
+          host.openLiveOrReplay(name, session, replay: replay),
+        AppMalformed() => Future<AssistantAction?>.value(),
       };
       if (action == null || !await valid()) return rejected;
       if (prepare) {

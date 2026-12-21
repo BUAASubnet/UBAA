@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
-import 'package:ubaa_platform/ubaa_platform.dart'
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
+import 'package:ubaa_app/platform.dart'
     show LocalDiagnostics, DiagnosticOperation;
 
 import '../controller/diagnostic_calls.dart';
@@ -272,7 +272,7 @@ final class LoginContext {
     required BridgeLoginOutcome outcome,
     required bool triggerStartupRevalidation,
   }) async {
-    if (outcome.readiness == BridgeLoginReadiness.noneReady) {
+    if (outcome.readiness == LoginReadiness.noneReady) {
       await _discardFailedLogin(client);
       _phase.value = AppPhase.login;
       final uiErr = resolveLoginFailureUiError(outcome);
@@ -521,7 +521,7 @@ final class LoginContext {
         identical(_activeScope(), scope) &&
         generation == _interactiveAuthGeneration;
     if (!isCurrent()) return;
-    if (outcome.readiness == BridgeLoginReadiness.noneReady) {
+    if (outcome.readiness == LoginReadiness.noneReady) {
       final uiErr = resolveLoginFailureUiError(outcome);
       _error.value = uiErr;
       throw BackendException.fromUi(uiErr);

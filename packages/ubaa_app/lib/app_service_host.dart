@@ -1,16 +1,19 @@
 /// 安装级应用服务的 Flutter 宿主接线。
 library;
 
-import 'dart:io';
+import 'dart:async';
+import 'dart:io' as io;
 
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/telemetry.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BridgeAppService, Platform, Surface;
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/telemetry.dart';
 
 import 'src/bridge/app_service.dart';
 import 'src/contracts/app_service.dart';
 
-export 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeAppServiceSurface;
+export 'package:ubaa_bindings/ubaa_bindings.dart' show Surface;
 export 'src/contracts/app_service.dart'
     show AppBootstrapBackend, AppServiceBackend, HostPrivacyAppServiceBackend;
 
@@ -70,62 +73,102 @@ final class BridgeAppServiceBackend
   );
 }
 
+enum AppServiceOpenStatus { opened, unconfigured, timedOut, failed }
+
+typedef AppServiceOpenResult = ({
+  BridgeAppService? service,
+  AppServiceOpenStatus status,
+});
+
 const _serviceUrl = String.fromEnvironment('UBAA_APP_SERVICE_URL');
 const _channel = String.fromEnvironment('UBAA_DISTRIBUTION_CHANNEL');
 
-/// 构建缺少配置时不读取版本、不打开共享存储。Core 负责地址和版本校验。
-Future<BridgeAppService?> openConfiguredAppService({
+/// 构建缺少配置时不读取版本、不打开共享存储。区分未配置、超时与失败。
+Future<AppServiceOpenResult> openConfiguredAppServiceDetailed({
   required String configDirectory,
-  required BridgeAppServiceSurface surface,
+  required Surface surface,
   required bool release,
   required Future<String?> Function() readVersion,
   bool pendingHostPrivacy = false,
   Duration budget = const Duration(seconds: 2),
 }) async {
   if (_serviceUrl.isEmpty || _channel.isEmpty || budget <= Duration.zero) {
-    return null;
+    return (service: null, status: AppServiceOpenStatus.unconfigured);
   }
-  final platform = switch (Platform.operatingSystem) {
-    'android' => BridgeAppServicePlatform.android,
-    'ios' => BridgeAppServicePlatform.ios,
-    'ohos' => BridgeAppServicePlatform.ohos,
-    'macos' => BridgeAppServicePlatform.macos,
-    'windows' => BridgeAppServicePlatform.windows,
-    'linux' => BridgeAppServicePlatform.linux,
+  final platform = switch (io.Platform.operatingSystem) {
+    'android' => Platform.android,
+    'ios' => Platform.ios,
+    'ohos' => Platform.ohos,
+    'macos' => Platform.macos,
+    'windows' => Platform.windows,
+    'linux' => Platform.linux,
     _ => null,
   };
-  if (platform == null) return null;
+  if (platform == null) {
+    return (service: null, status: AppServiceOpenStatus.unconfigured);
+  }
   try {
     final elapsed = Stopwatch()..start();
     final version = await readVersion().timeout(budget);
     final remaining = budget - elapsed.elapsed;
-    if (version == null || remaining <= Duration.zero) return null;
+    if (version == null) {
+      return (service: null, status: AppServiceOpenStatus.failed);
+    }
+    if (remaining <= Duration.zero) {
+      return (service: null, status: AppServiceOpenStatus.timedOut);
+    }
     var expired = false;
-    return await BridgeAppService.open(
-          configDir: configDirectory,
-          serviceUrl: _serviceUrl,
-          channel: _channel,
-          appVersion: version,
-          platform: platform,
-          release: release,
-          surface: surface,
-          policyVersion: bundledPrivacyPolicy.version,
-          pendingHostPrivacy: pendingHostPrivacy,
-        )
-        .then<BridgeAppService?>((service) {
-          if (!expired) return service;
-          service.dispose();
-          return null;
-        })
-        .timeout(
-          remaining,
-          onTimeout: () {
-            expired = true;
-            return null;
-          },
-        );
-  } on Object {
-    // 安装包信息或共享存储不可用时，业务仍可使用。
-    return null;
+    final service =
+        await BridgeAppService.open(
+              configDir: configDirectory,
+              serviceUrl: _serviceUrl,
+              channel: _channel,
+              appVersion: version,
+              platform: platform,
+              release: release,
+              surface: surface,
+              policyVersion: bundledPrivacyPolicy.version,
+              pendingHostPrivacy: pendingHostPrivacy,
+            )
+            .then<BridgeAppService?>((opened) {
+              if (!expired) return opened;
+              opened.dispose();
+              return null;
+            })
+            .timeout(
+              remaining,
+              onTimeout: () {
+                expired = true;
+                return null;
+              },
+            );
+    if (expired) {
+      return (service: null, status: AppServiceOpenStatus.timedOut);
+    }
+    return service == null
+        ? (service: null, status: AppServiceOpenStatus.failed)
+        : (service: service, status: AppServiceOpenStatus.opened);
+  } on TimeoutException {
+    debugPrint('app_service open timed out after ${budget.inMilliseconds}ms');
+    return (service: null, status: AppServiceOpenStatus.timedOut);
+  } on Exception catch (error) {
+    debugPrint('app_service open failed: ${error.runtimeType}');
+    return (service: null, status: AppServiceOpenStatus.failed);
   }
 }
+
+Future<BridgeAppService?> openConfiguredAppService({
+  required String configDirectory,
+  required Surface surface,
+  required bool release,
+  required Future<String?> Function() readVersion,
+  bool pendingHostPrivacy = false,
+  Duration budget = const Duration(seconds: 2),
+}) async => (await openConfiguredAppServiceDetailed(
+  configDirectory: configDirectory,
+  surface: surface,
+  release: release,
+  readVersion: readVersion,
+  pendingHostPrivacy: pendingHostPrivacy,
+  budget: budget,
+)).service;

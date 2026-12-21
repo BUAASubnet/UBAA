@@ -1,5 +1,5 @@
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 /// 课堂演示资料只用于页面与 Widget 测试，媒体地址不会连接外部服务。
 final class DemoClassroomService implements ClassroomService, SpocFilesService {

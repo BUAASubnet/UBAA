@@ -1,37 +1,37 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show CourseClass, Exam, ExamArrangement, Grade, Week, WeeklySchedule;
+import 'package:ubaa_app/domain.dart';
 import '../../support/mapping.dart'
     show bridgeCompactFields, bridgeField, bridgeCountResult;
 import '../schedule/projection.dart';
 
 /// 两个周课表入口共用纯展示投影，不读取或推断新的查询字段。
-FeatureDetail bridgeMapScheduleCourseDetail(BridgeCourseClass item) =>
-    FeatureDetail(
-      title: item.courseName,
-      subtitle: item.courseCode,
-      presentation: ScheduleCoursePresentation(
-        courseCode: item.courseCode,
-        courseSerialNo: item.courseSerialNo,
-        credit: item.credit,
-        beginTime: item.beginTime,
-        endTime: item.endTime,
-        beginSection: item.beginSection,
-        endSection: item.endSection,
-        dayOfWeek: item.dayOfWeek,
-        place: item.placeName,
-        weeksAndTeachers: item.weeksAndTeachers,
-        teachingTarget: item.teachingTarget,
-        color: item.color,
-      ),
-      fields: bridgeCompactFields(<FeatureField?>[
-        bridgeField('时间', item.beginTime),
-        bridgeField('地点', item.placeName),
-        bridgeField('周次', item.weeksAndTeachers),
-      ]),
-    );
+FeatureDetail bridgeMapScheduleCourseDetail(CourseClass item) => FeatureDetail(
+  title: item.courseName,
+  subtitle: item.courseCode,
+  presentation: ScheduleCoursePresentation(
+    courseCode: item.courseCode,
+    courseSerialNo: item.courseSerialNo,
+    credit: item.credit,
+    beginTime: item.beginTime,
+    endTime: item.endTime,
+    beginSection: item.beginSection,
+    endSection: item.endSection,
+    dayOfWeek: item.dayOfWeek,
+    place: item.placeName,
+    weeksAndTeachers: item.weeksAndTeachers,
+    teachingTarget: item.teachingTarget,
+    color: item.color,
+  ),
+  fields: bridgeCompactFields(<FeatureField?>[
+    bridgeField('时间', item.beginTime),
+    bridgeField('地点', item.placeName),
+    bridgeField('周次', item.weeksAndTeachers),
+  ]),
+);
 
 FeatureDetail bridgeMapExamDetail(
-  BridgeExam item, {
+  Exam item, {
   required bool arranged,
   String? requestTerm,
 }) => FeatureDetail(
@@ -65,7 +65,7 @@ FeatureDetail bridgeMapExamDetail(
   ]),
 );
 
-GradeRecord bridgeMapGradeRecord(BridgeGrade item) => GradeRecord(
+GradeRecord bridgeMapGradeRecord(Grade item) => GradeRecord(
   courseName: item.courseName,
   courseCode: item.courseCode,
   score: item.score,
@@ -76,10 +76,7 @@ GradeRecord bridgeMapGradeRecord(BridgeGrade item) => GradeRecord(
   termCode: item.termCode,
 );
 
-FeatureResult bridgeWeeksResult(
-  List<BridgeWeek> items, {
-  ConnectionMode? route,
-}) {
+FeatureResult bridgeWeeksResult(List<Week> items, {ConnectionMode? route}) {
   final details = [
     for (final w in items)
       FeatureDetail(
@@ -103,7 +100,7 @@ FeatureResult bridgeWeeksResult(
 }
 
 FeatureResult bridgeWeekResult(
-  BridgeWeeklySchedule week,
+  WeeklySchedule week,
   DataEvidence evidence, {
   required ConnectionMode route,
 }) {
@@ -127,7 +124,7 @@ FeatureResult bridgeWeekResult(
 }
 
 FeatureResult bridgeExamsResult(
-  BridgeExamArrangement data,
+  ExamArrangement data,
   String term,
   ConnectionMode route,
 ) {

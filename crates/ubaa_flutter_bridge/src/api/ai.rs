@@ -25,7 +25,7 @@ pub enum BridgeAiFailure {
 #[derive(Debug, Eq, PartialEq)]
 pub struct BridgeAiError {
     pub failure: BridgeAiFailure,
-    pub provider_issue: Option<probe::BridgeAiProviderIssue>,
+    pub provider_issue: Option<crate::api::mirrors::ProviderIssue>,
     pub http_status: Option<u16>,
 }
 impl std::fmt::Display for BridgeAiError {
@@ -67,7 +67,7 @@ impl From<AiError> for BridgeAiError {
                     }
                     ubaa_ai::ProviderIssue::InvalidResponse => BridgeAiFailure::InvalidResponse,
                 };
-                (failure, Some(issue.into()), status)
+                (failure, Some(issue), status)
             }
         };
         Self {
@@ -118,7 +118,7 @@ mod tests {
         turn.cancel();
         assert_eq!(
             turn.probe().await.unwrap_err().issue,
-            probe::BridgeAiProviderIssue::Cancelled
+            crate::api::mirrors::ProviderIssue::Cancelled
         );
     }
 
@@ -131,7 +131,7 @@ mod tests {
         assert_eq!(endpoint.failure, BridgeAiFailure::Configuration);
         assert_eq!(
             endpoint.provider_issue,
-            Some(probe::BridgeAiProviderIssue::Endpoint)
+            Some(crate::api::mirrors::ProviderIssue::Endpoint)
         );
         assert_eq!(endpoint.http_status, Some(404));
         assert_eq!(
@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(transport.failure, BridgeAiFailure::Unavailable);
         assert_eq!(
             transport.provider_issue,
-            Some(probe::BridgeAiProviderIssue::Transport)
+            Some(crate::api::mirrors::ProviderIssue::Transport)
         );
         assert_eq!(transport.http_status, None);
         assert_eq!(

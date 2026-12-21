@@ -85,7 +85,7 @@ impl CampusClient {
                 page.materials = Some(self.spoc_files(FilesView::Courses, query.folder).await?);
             }
             AcademicScope::Grades | AcademicScope::Credits => {
-                return self.grades(query).await;
+                return Box::pin(self.grades(query)).await;
             }
             AcademicScope::Evaluations => self.evaluations(&mut page).await?,
 

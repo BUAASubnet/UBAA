@@ -1,5 +1,5 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 
 import '../bridge/bridge_exceptions.dart';
 import 'error_mapper.dart';
@@ -56,7 +56,7 @@ extension DiagnosticCalls on LocalDiagnostics {
           result.issue ??
           const UiErrorMapper().fromCore(
             CoreErrorPayload(
-              code: code.wireName,
+              code: code,
               resolvedRoute: result.resolvedRoute,
               retryable: false,
             ),

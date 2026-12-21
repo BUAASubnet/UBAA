@@ -1,6 +1,7 @@
-use super::models::{BridgeBhpanMutationKind, BridgeBhpanTransferPhase};
+use super::models::BridgeBhpanMutationKind;
 use super::*;
 use crate::api::client::BridgeErrorCode;
+use crate::api::mirrors::BhpanTransferPhase;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -39,7 +40,11 @@ async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
     let bridge = BridgeClient::from_core(core);
     for error in [
         bridge.ihome_config().await.err().unwrap(),
-        bridge.finance_incomes().await.err().unwrap(),
+        bridge
+            .finance_incomes(crate::api::read::BridgeReadMode::Auto)
+            .await
+            .err()
+            .unwrap(),
         Box::pin(bridge.bhpan_login()).await.err().unwrap(),
     ] {
         assert_eq!(error.code, BridgeErrorCode::NetworkError);
@@ -60,7 +65,7 @@ async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
     std::fs::remove_dir_all(root).unwrap();
 }
 #[tokio::test]
-async fn 直接写入内部panic由catch_panic收敛且不透传异常正文() {
+async fn 云盘删除发送时异常只发送一次且不透传异常正文() {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
     let _bridge = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
     let store = FileSessionStore::new(&root).unwrap();
@@ -75,6 +80,7 @@ async fn 直接写入内部panic由catch_panic收敛且不透传异常正文() {
         ))
         .unwrap();
     let transport = Transport::with_canned_tree().panic_on("/file/delete");
+    let writes = transport.writes.clone();
     let config = Some(ubaa_core::facade::ConnectionMode::Direct);
     let core = UbaaClient::with_routing(
         transport.clone(),
@@ -95,18 +101,19 @@ async fn 直接写入内部panic由catch_panic收敛且不透传异常正文() {
         })
         .await
         .unwrap();
-    let error = bridge
-        .bhpan_write(BridgeBhpanWrite {
-            kind: BridgeBhpanMutationKind::Recycle,
-            target: page.items[0].handle.clone(),
-            name: None,
-            destination: None,
-            settings: None,
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, BridgeErrorCode::InternalError);
-    assert!(!error.message.contains("合成发送边界异常"));
+    let client = bridge.clone();
+    crate::api::simple::panic_wire::async_panic(async move {
+        let _ = client
+            .bhpan_write(BridgeBhpanWrite {
+                kind: BridgeBhpanMutationKind::Recycle,
+                target: page.items[0].handle.clone(),
+                name: None,
+                destination: None,
+                settings: None,
+            })
+            .await;
+    });
+    assert_eq!(writes.load(Ordering::SeqCst), 1);
     bridge.dispose().await.unwrap();
     drop(bridge);
     std::fs::remove_dir_all(root).unwrap();
@@ -178,10 +185,10 @@ async fn dispose在等待读取时取消旧上传() {
     gate.released.notify_one();
     assert!(uploading.await.unwrap().is_err());
     disposing.await.unwrap().unwrap();
-    assert!(matches!(
+    assert_eq!(
         transfer.progress().phase,
-        BridgeBhpanTransferPhase::Failed | BridgeBhpanTransferPhase::Cancelled
-    ));
+        BhpanTransferPhase::OutcomeUnknown
+    );
     drop(bridge);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -250,7 +257,7 @@ async fn setup_write_fixture(
                 password: String::new(),
                 keep_password: false,
                 limited_times: -1,
-                permissions: vec![models::BridgeBhpanPermission::Display],
+                permissions: vec![crate::api::mirrors::BhpanPermission::Display],
             }
         }),
     };

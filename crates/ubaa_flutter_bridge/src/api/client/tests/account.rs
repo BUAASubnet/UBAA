@@ -245,7 +245,12 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
             .is_err()
     );
     let before = direct.requests().unwrap().len();
-    assert!(bridge.bykc_chosen_courses().await.is_err());
+    assert!(
+        bridge
+            .bykc_chosen_courses(crate::api::read::BridgeReadMode::Auto)
+            .await
+            .is_err()
+    );
     assert_eq!(direct.requests().unwrap().len(), before);
     assert!(bridge.cache_usage().await.is_err());
     // 受限 RPC 结束后，普通客户端仍持旧票据，不能重新打开实际缓存。
@@ -358,8 +363,14 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
             .await
             .unwrap();
         bridge.revoke_account_generation();
-        let result = bridge.logout().await;
-        assert_eq!(result.is_err(), panic); // 原注销合同忽略远端错误，panic 映射安全错误。
+        if panic {
+            let client = bridge.clone();
+            crate::api::simple::panic_wire::async_panic(async move {
+                let _ = client.logout().await;
+            });
+        } else {
+            bridge.logout().await.unwrap();
+        }
         assert!(bridge.account_fence().check().is_err());
         assert!(bridge.cache_usage().await.is_err());
         assert!(

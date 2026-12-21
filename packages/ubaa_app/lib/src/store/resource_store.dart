@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../bridge/bridge_adapter.dart';
-import 'package:ubaa_platform/ubaa_platform.dart' show LocalDiagnostics;
+import 'package:ubaa_app/platform.dart' show LocalDiagnostics;
 
 import 'dynamic_slot_registry.dart';
 import 'resource_diagnostics.dart';
@@ -57,7 +57,9 @@ final class ResourceStore with CoreResourceSlots {
   VoidCallback? onExternalAgendaChanged;
   AgendaService? get agendaService => _homeTodos.agendaService;
   set agendaService(AgendaService? service) =>
-      _homeTodos.agendaService = service;
+      _homeTodos.setAgendaService(service);
+  void setAgendaService(AgendaService? service, {AgendaFailure? failure}) =>
+      _homeTodos.setAgendaService(service, failure: failure);
 
   final Map<CoreSlotId, ResourceSlot<dynamic>> _coreSlots =
       <CoreSlotId, ResourceSlot<dynamic>>{};
@@ -85,7 +87,7 @@ final class ResourceStore with CoreResourceSlots {
   int _accountEpoch = 0;
   int _sessionGeneration = 0;
   final String? _accountId;
-  AccountScope _accountScope = AccountScope.initial;
+  AccountScope _accountScope = initialAccountScope;
   final CourseHubState courseHubState = CourseHubState();
   bool _disposed = false;
 

@@ -1,6 +1,10 @@
-/// UBAA 客户端应用协调层（v2 轻量原生状态架构）。
+/// UBAA 客户端的领域、应用、平台、宿主和界面入口。
 library;
 
+export 'domain.dart';
+export 'host.dart';
+export 'platform.dart';
+export 'ui.dart';
 export 'src/bridge/bridge_adapter.dart';
 export 'src/bridge/bridge_exceptions.dart';
 export 'src/bridge/live_bridge_adapter.dart';

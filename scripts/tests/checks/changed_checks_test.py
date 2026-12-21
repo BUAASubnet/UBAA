@@ -83,9 +83,9 @@ class ChangedChecksTest(unittest.TestCase):
     def test_docs_link_gate_follows_deleted_or_renamed_paths(self):
         command = ['just', 'docs-link-check']
         self.assertIn(command, gates.commands(self.plan(
-            'packages/ubaa_ui/lib/src/features/removed.dart', deleted_or_renamed=True)))
+            'packages/ubaa_app/lib/src/ui/features/removed.dart', deleted_or_renamed=True)))
         self.assertNotIn(command, gates.commands(self.plan(
-            'packages/ubaa_ui/lib/src/features/removed.dart')))
+            'packages/ubaa_app/lib/src/ui/features/removed.dart')))
 
     def test_tool_versions_gate_follows_mirrors_and_workflows(self):
         command = ['just', 'tool-version-check']
@@ -99,7 +99,7 @@ class ChangedChecksTest(unittest.TestCase):
     def test_product_version_gate_follows_source_and_mirrors(self):
         command = ['just', 'version-check']
         self.assertEqual(gates.commands(self.plan('version.toml'))[-1], command)
-        for path in ('scripts/release/version.py', 'packages/ubaa_ui/pubspec.yaml',
+        for path in ('scripts/release/version.py', 'packages/ubaa_app/pubspec.yaml',
                      'apps/ubaa_flutter/macos/Podfile.lock', 'apps/ubaa_ohos/pubspec.lock'):
             with self.subTest(path=path):
                 self.assertIn(command, gates.commands(self.plan(path)))
@@ -112,8 +112,8 @@ class ChangedChecksTest(unittest.TestCase):
         snapshot = [
             ['just', 'check-sensitive'], ['git', 'diff', '--check'],
             ['just', 'app-service-content-check'], ['just', 'app-service-check'], ['just', 'check-strict'],
-            ['bash', 'scripts/check/flutter-workspace.sh', 'check', 'ubaa_domain', 'ubaa_platform', 'ubaa_app',
-             'ubaa_ui', 'ubaa_bindings', 'ubaa_host', 'ubaa_flutter', 'ubaa_test_support'],
+            ['bash', 'scripts/check/flutter-workspace.sh', 'check', 'ubaa_app',
+             'ubaa_bindings', 'ubaa_flutter', 'ubaa_test_support'],
             ['just', 'integration-test'],
             ['env', 'CARGO_INCREMENTAL=0', 'CARGO_BUILD_JOBS=1', 'just', 'flutter-codegen-check'],
         ]
@@ -122,27 +122,26 @@ class ChangedChecksTest(unittest.TestCase):
                 self.assertEqual(gates.commands(gates.select_checks(ROOT, paths, mode='full')), snapshot + extras)
 
     def test_docs_do_not_trigger_language_suites(self):
-        plan = self.plan('docs/project/status.md', 'README.md', 'docs/project/roadmap.md', 'scripts/README.md', 'packages/ubaa_ui/README.md')
+        plan = self.plan('docs/project/status.md', 'README.md', 'docs/project/roadmap.md', 'scripts/README.md', 'packages/ubaa_app/README.md')
         self.assertFalse(plan['rust'])
         self.assertEqual(plan['packages'], [])
         self.assertEqual(plan['extra'], [])
         self.assertIn(['just', 'docs-link-check'], gates.commands(plan))
 
     def test_ui_implementation_includes_consumers(self):
-        self.assertEqual(self.plan('packages/ubaa_ui/lib/src/app/home.dart')['packages'],
-                         ['ubaa_app', 'ubaa_ui', 'ubaa_host', 'ubaa_flutter', 'ubaa_test_support'])
+        self.assertEqual(self.plan('packages/ubaa_app/lib/src/ui/app/home.dart')['packages'],
+                         ['ubaa_app', 'ubaa_flutter', 'ubaa_test_support'])
 
-    def test_app_implementation_includes_ui_test_dependency(self):
+    def test_app_implementation_includes_test_support(self):
         self.assertEqual(self.plan('packages/ubaa_app/lib/src/presentation/grades.dart')['packages'],
-                         ['ubaa_app', 'ubaa_ui', 'ubaa_host', 'ubaa_flutter', 'ubaa_test_support'])
+                         ['ubaa_app', 'ubaa_flutter', 'ubaa_test_support'])
 
-    def test_domain_reaches_all_consumers_but_not_unrelated_bindings(self):
-        self.assertEqual(gates.dependents(ROOT, {'ubaa_domain'}),
-                         {'ubaa_domain', 'ubaa_platform', 'ubaa_app', 'ubaa_ui', 'ubaa_host',
-                          'ubaa_flutter', 'ubaa_test_support'})
+    def test_app_reaches_all_consumers_but_not_unrelated_bindings(self):
+        self.assertEqual(gates.dependents(ROOT, {'ubaa_app'}),
+                         {'ubaa_app', 'ubaa_flutter', 'ubaa_test_support'})
 
     def test_tests_only_check_own_package(self):
-        self.assertEqual(self.plan('packages/ubaa_ui/test/navigation/read_test.dart')['packages'], ['ubaa_ui'])
+        self.assertEqual(self.plan('packages/ubaa_app/test/ui/navigation/read_test.dart')['packages'], ['ubaa_app'])
 
     def test_workspace测试辅助包进入清单和改动规划(self):
         self.assertEqual(gates.PACKAGES['ubaa_test_support'], 'packages/ubaa_test_support')
@@ -151,12 +150,12 @@ class ChangedChecksTest(unittest.TestCase):
         self.assertEqual(package_list[-1], 'packages/ubaa_test_support')
         self.assertEqual(
             self.plan('packages/ubaa_test_support/lib/recovery.dart')['packages'],
-            ['ubaa_app', 'ubaa_ui', 'ubaa_host', 'ubaa_flutter', 'ubaa_test_support'],
+            ['ubaa_app', 'ubaa_flutter', 'ubaa_test_support'],
         )
 
     def test_deleted_or_renamed_source_still_checks_old_owner(self):
-        plan = self.plan('packages/ubaa_domain/lib/removed.dart', 'packages/ubaa_ui/lib/new.dart')
-        self.assertIn('ubaa_domain', plan['packages'])
+        plan = self.plan('packages/ubaa_app/lib/src/domain/removed.dart', 'packages/ubaa_app/lib/src/ui/new.dart')
+        self.assertIn('ubaa_app', plan['packages'])
         self.assertIn('ubaa_flutter', plan['packages'])
 
     def test_root_documents_and_scripts_have_lightweight_tiers(self):
@@ -185,7 +184,7 @@ class ChangedChecksTest(unittest.TestCase):
                 self.assertEqual(plan['packages'], list(gates.PACKAGES))
                 self.assertIn(['just', 'check-strict'], gates.commands(plan))
                 self.assertIn(['just', 'integration-test'], gates.commands(plan))
-        for path in ['packages/ubaa_ui/pubspec.yaml', 'Cargo.toml', 'pubspec.lock']:
+        for path in ['packages/ubaa_app/pubspec.yaml', 'Cargo.toml', 'pubspec.lock']:
             with self.subTest(path=path):
                 self.assertFalse(self.plan(path)['full'])
 
@@ -287,14 +286,14 @@ class ChangedChecksTest(unittest.TestCase):
                      'packages/ubaa_app/lib/src/session/app_session.dart',
                      'packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart',
                      'packages/ubaa_app/lib/src/write/coordinator.dart',
-                     'packages/ubaa_ui/lib/src/app/shell_write.dart',
-                     'packages/ubaa_ui/lib/src/write_callbacks.dart',
+                     'packages/ubaa_app/lib/src/ui/app/shell_write.dart',
+                     'packages/ubaa_app/lib/src/ui/write_callbacks.dart',
                      'crates/ubaa_cli/src/command/io/input.rs', 'scripts/lib/environment.py',
                      'scripts/release/macos-entitlements.sh',
                      'apps/ubaa_flutter/macos/Runner/Release.entitlements',
-                     'packages/ubaa_platform/lib/src/secure_material.dart',
-                     'packages/ubaa_platform/lib/src/account_state.dart',
-                     'packages/ubaa_platform/lib/src/local_account_state.dart',
+                     'packages/ubaa_app/lib/src/platform/secure_material.dart',
+                     'packages/ubaa_app/lib/src/platform/account_state.dart',
+                     'packages/ubaa_app/lib/src/platform/local_account_state.dart',
                      'packages/ubaa_bindings/lib/ubaa_bindings.dart']
         for path in high_risk:
             with self.subTest(path=path):
@@ -304,9 +303,9 @@ class ChangedChecksTest(unittest.TestCase):
                 self.assertTrue(any(command[:2] == ['just', 'check-risk']
                                     for command in gates.commands(plan)))
         for path in ['packages/ubaa_app/lib/src/controller/reads/lanes.dart',
-                     'packages/ubaa_domain/lib/src/feature/cached_feature.dart',
-                     'packages/ubaa_platform/lib/src/infrastructure/preferences.dart',
-                     'packages/ubaa_host/lib/src/lifecycle.dart']:
+                     'packages/ubaa_app/lib/src/domain/feature/cached_feature.dart',
+                     'packages/ubaa_app/lib/src/platform/infrastructure/preferences.dart',
+                     'packages/ubaa_app/lib/src/host/lifecycle.dart']:
             with self.subTest(path=path):
                 plan = self.plan(path)
                 self.assertFalse(plan['full'])
@@ -359,7 +358,7 @@ class ChangedChecksTest(unittest.TestCase):
 
     def test_push_mode_is_removed_and_native_tests_are_selected_by_platform(self):
         with self.assertRaises(ValueError):
-            gates.select_checks(ROOT, ['packages/ubaa_ui/test/navigation/read_test.dart'], mode='push')
+            gates.select_checks(ROOT, ['packages/ubaa_app/test/ui/navigation/read_test.dart'], mode='push')
         host = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, 'linux')
         for path, platform in [('apps/ubaa_flutter/macos/Runner/AppDelegate.swift', 'macos'),
                                ('apps/ubaa_flutter/integration_test/platform/network_test.dart', host)]:
@@ -384,7 +383,7 @@ class ChangedChecksTest(unittest.TestCase):
         self.assertIn(['just', 'privacy-policy-check'], gates.commands(plan))
         self.assertIn(['npm', 'run', 'docs:build'], gates.commands(plan))
         self.assertNotIn(['just', 'app-service-check'], gates.commands(plan))
-        for path in ('packages/ubaa_domain/lib/src/privacy/bundled_policy.dart',
+        for path in ('packages/ubaa_app/lib/src/domain/privacy/bundled_policy.dart',
                      'scripts/check/app_service/privacy_policy.py'):
             self.assertIn(['just', 'privacy-policy-check'], gates.commands(self.plan(path)))
         self.assertNotIn(['just', 'privacy-policy-check'],
@@ -456,9 +455,9 @@ class ChangedChecksTest(unittest.TestCase):
                 target = repo / path
                 target.mkdir(parents=True)
                 shutil.copyfile(ROOT / path / 'pubspec.yaml', target / 'pubspec.yaml')
-            manifest = repo / 'packages/ubaa_ui/pubspec.yaml'
+            manifest = repo / 'packages/ubaa_app/pubspec.yaml'
             manifest.write_text(manifest.read_text() + '\n  new_package: {path: ../new_package}\n')
-            plan = gates.select_checks(repo, ['packages/ubaa_ui/lib/widget.dart'])
+            plan = gates.select_checks(repo, ['packages/ubaa_app/lib/src/ui/widget.dart'])
             self.assertTrue(plan['rust'])
             self.assertEqual(plan['packages'], list(gates.PACKAGES))
 
@@ -546,13 +545,13 @@ class RustManifestTierTest(unittest.TestCase):
                      'crates/ubaa_core/src/routing/mod.rs',
                      'crates/ubaa_core/src/repository/mod.rs',
                      'crates/ubaa_core/src/facade/command_executor.rs',
-                     'packages/ubaa_host/lib/src/session_bindings.dart',
-                     'packages/ubaa_host/lib/src/local_data.dart',
-                     'packages/ubaa_host/lib/src/coordinators/login_presenter.dart',
-                     'packages/ubaa_host/lib/src/coordinators/schedule_widgets.dart',
+                     'packages/ubaa_app/lib/src/host/session_bindings.dart',
+                     'packages/ubaa_app/lib/src/host/local_data.dart',
+                     'packages/ubaa_app/lib/src/host/coordinators/login_presenter.dart',
+                     'packages/ubaa_app/lib/src/host/coordinators/schedule_widgets.dart',
                      'crates/ubaa_cli/src/runtime.rs',
                      'packages/ubaa_app/lib/src/bridge/agenda/live_agenda_backend.dart',
-                     'packages/ubaa_platform/lib/src/infrastructure/network_monitor.dart',
+                     'packages/ubaa_app/lib/src/platform/infrastructure/network_monitor.dart',
                      'packages/ubaa_app/lib/src/session/app_session.dart',
                      'packages/ubaa_app/lib/src/store/resource_store.dart'):
             with self.subTest(path=path):

@@ -7,7 +7,7 @@ use super::{
     school::{BridgeAgendaEntry, BridgeAgendaSubmission},
     task,
 };
-use crate::api::read::BridgeWeek;
+use crate::api::mirrors::Week;
 use ubaa_core::facade as core;
 #[derive(Clone, Debug)]
 pub struct BridgeHomeAgendaInput {
@@ -95,7 +95,7 @@ pub struct BridgeHomeYgdk {
 #[derive(Clone, Debug)]
 pub struct BridgeHomeAgendaContext {
     pub now: BridgeAgendaTime,
-    pub current_week: Option<BridgeWeek>,
+    pub current_week: Option<Week>,
     pub ygdk_enabled: bool,
     pub ygdk_week_done: bool,
     pub ygdk_term_done: bool,
@@ -120,14 +120,7 @@ fn inputs(values: BridgeHomeAgendaInput) -> Result<Vec<core::HomeAgendaRead>, Br
 fn context(v: BridgeHomeAgendaContext) -> Result<core::SchoolAgendaContext, BridgeAgendaError> {
     Ok(core::SchoolAgendaContext {
         now: v.now.try_into()?,
-        current_week: v.current_week.map(|w| core::Week {
-            start_date: w.start_date,
-            end_date: w.end_date,
-            term: w.term,
-            cur_week: w.cur_week,
-            serial_number: w.serial_number,
-            name: w.name,
-        }),
+        current_week: v.current_week,
         ygdk: core::YgdkAgendaSettings {
             enabled: v.ygdk_enabled,
             week_done: v.ygdk_week_done,

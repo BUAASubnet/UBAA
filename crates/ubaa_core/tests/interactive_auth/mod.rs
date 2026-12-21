@@ -8,7 +8,7 @@ use ubaa_core::facade::testing::FnTransport;
 use async_trait::async_trait;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use ubaa_core::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
-use ubaa_core::facade::{ConnectionMode, InteractiveRouteState, Result, UbaaClient};
+use ubaa_core::facade::{ConnectionMode, ErrorCode, InteractiveRouteState, Result, UbaaClient};
 
 const SYNTHETIC_USERNAME: &str = "synthetic-interactive-account";
 const SYNTHETIC_PAGE: &str = r#"<form id="fm1"><input type="hidden" name="execution" value="synthetic-execution-1"></form><script>config.captcha = { type: 'image', id: 'synthetic-captcha-1' }</script>"#;
@@ -77,7 +77,7 @@ fn old_api_still_rejects_captcha_without_images_or_submissions() {
                 result
                     .routes
                     .iter()
-                    .all(|route| route.error.as_ref().unwrap().code == "upstream_changed")
+                    .all(|route| route.error.as_ref().unwrap().code == ErrorCode::UpstreamChanged)
             );
             let sent = requests.lock().unwrap();
             assert_eq!(sent.len(), 2);

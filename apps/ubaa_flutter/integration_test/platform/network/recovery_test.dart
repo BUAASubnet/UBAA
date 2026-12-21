@@ -1,5 +1,3 @@
-import 'package:ubaa_test_support/privacy.dart';
-
 import 'dart:async';
 import 'dart:io';
 
@@ -7,12 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
 
-import '../../../../../packages/ubaa_host/test/support/host_harness.dart';
+import '../../../../../packages/ubaa_app/test/host/support/host_harness.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -52,7 +47,7 @@ void main() {
         tester,
         () => tester
             .widget<UbaaMainShell>(find.byType(UbaaMainShell))
-            .home
+            .host
             .homeStateListenable!
             .value
             .offline,
@@ -68,7 +63,7 @@ void main() {
             client.fetchedCoreSlots.length > readsBeforeRecovery &&
             !tester
                 .widget<UbaaMainShell>(find.byType(UbaaMainShell))
-                .home
+                .host
                 .homeStateListenable!
                 .value
                 .offline,

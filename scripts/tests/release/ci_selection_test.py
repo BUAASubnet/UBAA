@@ -30,7 +30,7 @@ class SelectionTest(unittest.TestCase):
                 selected = changes.select([source])
                 self.assertTrue(selected['flutter'])
                 self.assertTrue(selected['cargokit'])
-        self.assertFalse(changes.select(['packages/ubaa_ui/lib/src/app/shell.dart'])['cargokit'])
+        self.assertFalse(changes.select(['packages/ubaa_app/lib/src/ui/app/shell.dart'])['cargokit'])
         self.assertTrue(changes.select(None)['cargokit'])
 
     def test_dev按构建输入选择目标和矩阵(self):
@@ -45,7 +45,7 @@ class SelectionTest(unittest.TestCase):
             'scripts/build/ohos.sh': ['ohos'],
             'crates/ubaa_core/src/lib.rs': ['linux'],
             'crates/ubaa_flutter_bridge/src/api/client.rs': ['linux'],
-            'packages/ubaa_ui/lib/src/app/shell.dart': ['linux'],
+            'packages/ubaa_app/lib/src/ui/app/shell.dart': ['linux'],
             'crates/ubaa_cli/native/service.cc': [],
             'crates/ubaa_core/src/state_tests.rs': [],
             'crates/ubaa_flutter_bridge/src/api/tests.rs': [],
@@ -149,10 +149,10 @@ class SelectionTest(unittest.TestCase):
                 self.assertEqual(api.call_count, 2)
 
     def test_dev选择Flutter改动包及其消费者(self):
-        selected = changes.select(['packages/ubaa_ui/lib/src/app/shell.dart'])
+        selected = changes.select(['packages/ubaa_app/lib/src/ui/app/shell.dart'])
         self.assertTrue(selected['flutter'])
         self.assertCountEqual(selected['flutter_packages'],
-                              ['ubaa_ui', 'ubaa_host', 'ubaa_flutter', 'ubaa_test_support', 'ubaa_app'])
+                              ['ubaa_flutter', 'ubaa_test_support', 'ubaa_app'])
         selected = changes.select(['docs/project/status.md'])
         self.assertFalse(selected['flutter'])
         self.assertEqual(selected['flutter_packages'], [])
@@ -174,7 +174,7 @@ class SelectionTest(unittest.TestCase):
             with self.subTest(path=path):
                 selected = changes.select([path])
                 self.assertTrue(selected['flutter'])
-                self.assertLessEqual({'ubaa_app', 'ubaa_host', 'ubaa_ui', 'ubaa_flutter'},
+                self.assertLessEqual({'ubaa_app', 'ubaa_flutter'},
                                      set(selected['flutter_packages']))
         selected = changes.select(['crates/ubaa_flutter_bridge/src/frb_generated.rs'])
         self.assertTrue(selected['codegen'])
@@ -189,7 +189,7 @@ class SelectionTest(unittest.TestCase):
             with self.subTest(path=path):
                 selected = changes.select([path])
                 self.assertTrue(selected['flutter'])
-                self.assertIn('ubaa_platform', selected['flutter_packages'])
+                self.assertIn('ubaa_app', selected['flutter_packages'])
 
     def test_dev单独修改CLI_Schema会运行Rust合同守卫(self):
         selected = changes.select(['crates/ubaa_cli/src/command/io/schema.rs'])
@@ -203,14 +203,14 @@ class SelectionTest(unittest.TestCase):
             fake_just.write_text('#!/bin/bash\nprintf "%s\\n" "${PWD##*/}" "$@"\n')
             fake_just.chmod(0o700)
             result = subprocess.run(
-                ['bash', 'scripts/check/flutter-workspace.sh', 'test-non-golden', '["ubaa_ui","ubaa_host"]'],
+                ['bash', 'scripts/check/flutter-workspace.sh', 'test-non-golden', '["ubaa_app","ubaa_bindings"]'],
                 cwd=ROOT, capture_output=True, text=True,
                 env={**os.environ, 'PATH': f'{folder}{os.pathsep}{os.environ["PATH"]}', 'UBAA_FLUTTER_HOME': ''})
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
         self.assertEqual(
             lines,
-            ['ubaa_ui', 'flutter', 'test', '--no-pub', 'ubaa_host', 'flutter', 'test', '--no-pub'],
+            ['ubaa_app', 'flutter', 'test', '--no-pub', 'ubaa_bindings', 'flutter', 'test', '--no-pub'],
         )
 
     def test_生成输入与实现改动分别选择(self):

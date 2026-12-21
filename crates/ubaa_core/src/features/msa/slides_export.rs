@@ -520,7 +520,7 @@ async fn analyze_ready_slides_with_progress(
         slot.local_path = Some(item.path.to_string_lossy().into_owned());
         slot.width = metric.width;
         slot.height = metric.height;
-        slot.byte_len = item.byte_len;
+        slot.byte_len = i64::try_from(item.byte_len).unwrap_or(i64::MAX);
         slot.is_iclass_signin = metric.is_iclass_signin;
         slot.has_other_qr = metric.has_other_qr;
         slot.is_dark_blank = metric.is_dark_blank;
@@ -655,7 +655,8 @@ fn build_and_write_pdf_inner(
             page_count,
         );
     }
-    let byte_len = write_pdf_atomic(parent, file_name, dest_path, doc)?;
+    let byte_len =
+        i64::try_from(write_pdf_atomic(parent, file_name, dest_path, doc)?).unwrap_or(i64::MAX);
     if let Some(ctrl) = progress {
         ctrl.set_stage(ClassroomSlideExportPhase::Completed, page_count, page_count);
     }

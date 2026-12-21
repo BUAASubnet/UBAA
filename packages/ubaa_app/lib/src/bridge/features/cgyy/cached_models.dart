@@ -1,12 +1,19 @@
 part of 'projection.dart';
 
 FeatureResult bridgeMapCachedCgyyOrders(
-  BridgeCachedCgyyOrdersPage data,
+  CgyyOrdersPage data,
   ConnectionMode route,
 ) => _orders(
   [
     for (final item in data.content)
-      _orderDetail(_cachedOrder(item), item.state, navigate: true),
+      _orderDetail(
+        _cachedOrder(item),
+        cgyyOrderState(
+          orderStatus: item.orderStatus,
+          checkStatus: item.checkStatus,
+        ),
+        navigate: true,
+      ),
   ],
   route,
   bridgePagination(
@@ -17,12 +24,19 @@ FeatureResult bridgeMapCachedCgyyOrders(
   ),
 );
 
-FeatureResult bridgeMapCachedCgyyDetail(
-  BridgeCachedCgyyOrder item,
-  ConnectionMode route,
-) => _orderResult(_orderDetail(_cachedOrder(item), item.state), route);
+FeatureResult bridgeMapCachedCgyyDetail(CgyyOrder item, ConnectionMode route) =>
+    _orderResult(
+      _orderDetail(
+        _cachedOrder(item),
+        cgyyOrderState(
+          orderStatus: item.orderStatus,
+          checkStatus: item.checkStatus,
+        ),
+      ),
+      route,
+    );
 
-CgyyOrderRecord _cachedOrder(BridgeCachedCgyyOrder item) => CgyyOrderRecord(
+CgyyOrderRecord _cachedOrder(CgyyOrder item) => CgyyOrderRecord(
   id: item.id,
   venueSiteId: item.venueSiteId,
   reservationDate: item.reservationDate,
@@ -40,6 +54,12 @@ CgyyOrderRecord _cachedOrder(BridgeCachedCgyyOrder item) => CgyyOrderRecord(
     purposeTypeName: item.purposeTypeName,
     joinerNum: item.joinerNum,
   ),
-  statusText: _orderStatusText(item.state, item.checkStatus),
+  statusText: _orderStatusText(
+    cgyyOrderState(
+      orderStatus: item.orderStatus,
+      checkStatus: item.checkStatus,
+    ),
+    item.checkStatus,
+  ),
   checkStatusText: _cgyyCheckStatusText(item.checkStatus),
 );

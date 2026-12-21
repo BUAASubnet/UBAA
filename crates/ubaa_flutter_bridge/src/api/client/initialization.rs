@@ -31,24 +31,17 @@ pub(super) fn open(config_dir: &str) -> Result<UbaaClient, BridgeInitializationE
             failure: BridgeInitializationFailure::Configuration,
         });
     }
-    std::panic::catch_unwind(|| UbaaClient::open(config_dir))
-        .map_err(|_| BridgeInitializationError {
-            code: BridgeErrorCode::InternalError,
-            failure: BridgeInitializationFailure::ComponentUnavailable,
-        })?
-        .map_err(|error| BridgeInitializationError {
-            code: error.code.into(),
-            failure: match error.initialization_failure() {
-                Some(InitializationFailure::Configuration) => {
-                    BridgeInitializationFailure::Configuration
-                }
-                Some(InitializationFailure::Session) => BridgeInitializationFailure::Session,
-                Some(InitializationFailure::ResourceBusy) => {
-                    BridgeInitializationFailure::ResourceBusy
-                }
-                _ => BridgeInitializationFailure::ComponentUnavailable,
-            },
-        })
+    UbaaClient::open(config_dir).map_err(|error| BridgeInitializationError {
+        code: error.code.into(),
+        failure: match error.initialization_failure() {
+            Some(InitializationFailure::Configuration) => {
+                BridgeInitializationFailure::Configuration
+            }
+            Some(InitializationFailure::Session) => BridgeInitializationFailure::Session,
+            Some(InitializationFailure::ResourceBusy) => BridgeInitializationFailure::ResourceBusy,
+            _ => BridgeInitializationFailure::ComponentUnavailable,
+        },
+    })
 }
 
 pub(super) fn map_cache_init_error(

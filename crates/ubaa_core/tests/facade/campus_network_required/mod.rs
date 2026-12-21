@@ -490,7 +490,7 @@ async fn 会话检查返回的提示不可重试() {
     let case = Case::new(RoutePolicy::Direct, Some((SSO_VALIDATE, Reply::Page)), None);
     let outcome = case.client.auth_status().await.unwrap();
     let error = outcome.routes[0].error.as_ref().unwrap();
-    assert_eq!(error.code, "network_error");
+    assert_eq!(error.code, ErrorCode::NetworkError);
     assert_eq!(
         error.context.as_ref().unwrap().reason.as_deref(),
         Some("campus_network_required")

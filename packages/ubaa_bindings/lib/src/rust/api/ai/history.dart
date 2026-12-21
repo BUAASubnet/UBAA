@@ -7,9 +7,9 @@ import '../../frb_generated.dart';
 import '../agenda.dart';
 import '../agenda/models.dart';
 import '../ai.dart';
+import '../mirrors.dart';
 import 'agent/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'probe.dart';
 
 // These functions are ignored because they are not marked as `pub`: `local_time`, `stored_read`, `task`, `time`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
@@ -21,7 +21,7 @@ abstract class BridgeAgentHistoryTurn implements RustOpaqueInterface {
   Future<void> finish({
     required String prompt,
     required String answer,
-    required BigInt calls,
+    required int calls,
     required List<BridgeAgentOutcome> outcomes,
     required List<BridgeAiHistoryCard> reads,
   });
@@ -282,9 +282,6 @@ class BridgeHistoryRow {
     this.remaining,
     this.available,
   });
-
-  static Future<BridgeHistoryRow> default_() =>
-      RustLib.instance.api.crateApiAiHistoryBridgeHistoryRowDefault();
 
   @override
   int get hashCode =>

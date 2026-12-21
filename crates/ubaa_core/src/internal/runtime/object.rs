@@ -162,9 +162,10 @@ impl ClientRuntime {
                 self.ctx.non_idempotent_boundary_crossed = prev_crossed;
             }
         })?;
-        if expected
-            .is_some_and(|length| transfer.progress().bytes.checked_sub(before) != Some(length))
-        {
+        if expected.is_some_and(|length| {
+            transfer.progress().bytes.checked_sub(before)
+                != Some(i64::try_from(length).unwrap_or(i64::MAX))
+        }) {
             return Err(UbaaError::network_error("对象上传分片未完整发送"));
         }
         if let Some(shared) = &account_fence {

@@ -48,7 +48,7 @@ pub enum PlaybackKind {
 pub struct PlaybackSource {
     pub kind: PlaybackKind,
     pub url: String,
-    pub duration_secs: Option<u64>,
+    pub duration_secs: Option<i64>,
     pub time_offset_secs: Option<i64>,
     pub resource_guid: Option<String>,
 }
@@ -66,8 +66,8 @@ pub struct Transcript {
 }
 #[derive(Debug)]
 pub struct TranscriptSegment {
-    pub begin_ms: u64,
-    pub end_ms: u64,
+    pub begin_ms: i64,
+    pub end_ms: i64,
     pub text: String,
 }
 #[derive(Debug, Default)]
@@ -81,12 +81,12 @@ pub struct ClassSummary {
 pub struct ClassQuestion {
     pub question: String,
     pub answer: String,
-    pub start_ms: u64,
+    pub start_ms: i64,
 }
 #[derive(Debug)]
 pub struct ClassChapter {
-    pub start_ms: u64,
-    pub end_ms: u64,
+    pub start_ms: i64,
+    pub end_ms: i64,
     pub headline: String,
     pub summary: String,
 }
@@ -95,7 +95,7 @@ pub struct SlideTimeline {
     pub slides: Vec<ClassSlide>,
 }
 pub struct ClassSlide {
-    pub offset_ms: u64,
+    pub offset_ms: i64,
     pub image_url: String,
     pub thumb_url: String,
 }
@@ -119,7 +119,7 @@ pub struct ClassroomSlideExportItem {
     pub local_path: Option<String>,
     pub width: u32,
     pub height: u32,
-    pub byte_len: u64,
+    pub byte_len: i64,
     pub is_iclass_signin: bool,
     pub has_other_qr: bool,
     pub is_dark_blank: bool,
@@ -137,7 +137,7 @@ pub struct ClassroomSlideExportPlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClassroomSlidePdfReceipt {
     pub page_count: u32,
-    pub byte_len: u64,
+    pub byte_len: i64,
 }
 
 /// 课堂 PPT 下载、清洗与打包 PDF 的当前阶段。

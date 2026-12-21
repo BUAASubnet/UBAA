@@ -1,0 +1,791 @@
+import 'package:ubaa_app/src/ui/features/coursework/assignment_view.dart';
+import 'package:ubaa_app/src/ui/features/bykc/detail_view.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_app/src/ui/common/feature_detail.dart';
+import '../support/write_harness.dart';
+import '../support/navigation.dart';
+
+Future<int> fixturePumpBykcError(WidgetTester tester, Object error) async {
+  var writeCompletedCalls = 0;
+  final snapshots = <FeatureId, FeatureSnapshot>{
+    for (final feature in FeatureId.values)
+      feature: FeatureSnapshot(
+        feature: feature,
+        status: FeatureLoadStatus.success,
+        summary: '已加载',
+        details: feature == FeatureId.bykc
+            ? const <FeatureDetail>[
+                FeatureDetail(
+                  title: '课程',
+                  actions: <FeatureAction>[
+                    BykcSelectAction(
+                      courseId: 42,
+                      eligibility: ActionEligibility.allowed,
+                    ),
+                  ],
+                ),
+              ]
+            : const <FeatureDetail>[],
+      ),
+  };
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: UbaaTheme.light(),
+      home: coordinatedShell(
+        user: const UserSummary(username: 'student'),
+        snapshots: snapshots,
+        onRefresh: () async {},
+        onRetryFeature: (_) async {},
+        onBykcCourseAction: (_, __) async => throw error,
+        onWriteCompleted: (_) async => writeCompletedCalls++,
+        onLogout: () async {},
+        onLogoutAndClearAccount: () async {},
+      ),
+    ),
+  );
+  await openFeature(tester, FeatureId.bykc);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('选课'));
+  await tester.pumpAndSettle();
+  final confirm = find.widgetWithText(FilledButton, '确认');
+  if (confirm.evaluate().isNotEmpty) {
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+  }
+  return writeCompletedCalls;
+}
+
+void _registerBykcStateTests() {
+  testWidgets('博雅选课只使用 typed action 且不依赖展示字段名称和值', (tester) async {
+    final snapshots = <FeatureId, FeatureSnapshot>{
+      for (final feature in FeatureId.values)
+        feature: FeatureSnapshot(
+          feature: feature,
+          status: FeatureLoadStatus.success,
+          summary: '已加载',
+          details: feature == FeatureId.bykc
+              ? const <FeatureDetail>[
+                  FeatureDetail(
+                    title: '展示字段已改名的课程',
+                    fields: <FeatureField>[
+                      FeatureField(label: '任意展示编号', value: '不是操作参数'),
+                      FeatureField(label: '任意展示状态', value: '看起来不可选'),
+                    ],
+                    actions: <FeatureAction>[
+                      BykcSelectAction(
+                        courseId: 73,
+                        eligibility: ActionEligibility.allowed,
+                      ),
+                    ],
+                  ),
+                ]
+              : const <FeatureDetail>[],
+        ),
+    };
+    var prepareCalls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: coordinatedShell(
+          user: const UserSummary(username: 'student'),
+          snapshots: snapshots,
+          onRefresh: () async {},
+          onRetryFeature: (_) async {},
+          onBykcCourseAction: (operation, courseId) async {
+            prepareCalls++;
+            expect(operation, WriteOperation.bykcSelectCourse);
+            expect(courseId, 73);
+            return const ActionResult(
+              operation: WriteOperation.bykcSelectCourse,
+              success: true,
+              message: '已选课',
+            );
+          },
+          onLogout: () async {},
+          onLogoutAndClearAccount: () async {},
+        ),
+      ),
+    );
+    await openFeature(tester, FeatureId.bykc);
+    await tester.pumpAndSettle();
+
+    final select = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '选课'),
+    );
+    expect(select.onPressed, isNotNull);
+    await tester.tap(find.text('选课'));
+    await tester.pumpAndSettle();
+    expect(prepareCalls, 1);
+  });
+
+  testWidgets('博雅列表里人数已满的课程按钮说明已满且不可点', (tester) async {
+    final snapshots = <FeatureId, FeatureSnapshot>{
+      for (final feature in FeatureId.values)
+        feature: FeatureSnapshot(
+          feature: feature,
+          status: FeatureLoadStatus.success,
+          summary: '已加载',
+          details: feature == FeatureId.bykc
+              ? const <FeatureDetail>[
+                  FeatureDetail(
+                    title: '合成已满课程',
+                    presentation: BykcCoursePresentation(
+                      id: 74,
+                      courseName: '合成已满课程',
+                      status: BykcCourseStatus.available,
+                      selected: false,
+                      courseCurrentCount: 20,
+                      courseMaxCount: 20,
+                    ),
+                    actions: <FeatureAction>[
+                      BykcSelectAction(
+                        courseId: 74,
+                        eligibility: ActionEligibility.allowed,
+                      ),
+                    ],
+                  ),
+                ]
+              : const <FeatureDetail>[],
+        ),
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: coordinatedShell(
+          user: const UserSummary(username: 'student'),
+          snapshots: snapshots,
+          onRefresh: () async {},
+          onRetryFeature: (_) async {},
+          onBykcCourseAction: (_, _) async => throw StateError('已满课程不应触发写入回调'),
+          onLogout: () async {},
+          onLogoutAndClearAccount: () async {},
+        ),
+      ),
+    );
+    await openFeature(tester, FeatureId.bykc);
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(OutlinedButton, '选课'), findsNothing);
+    final full = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '已满'),
+    );
+    expect(full.onPressed, isNull);
+  });
+
+  testWidgets('博雅选退课 action 缺失或资格非 allowed 时统一禁用', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final snapshots = <FeatureId, FeatureSnapshot>{
+      for (final feature in FeatureId.values)
+        feature: FeatureSnapshot(
+          feature: feature,
+          status: FeatureLoadStatus.success,
+          summary: '已加载',
+          details: feature == FeatureId.bykc
+              ? const <FeatureDetail>[
+                  FeatureDetail(title: '缺失 action'),
+                  FeatureDetail(
+                    title: '资格未知',
+                    actions: <FeatureAction>[
+                      BykcSelectAction(
+                        courseId: 42,
+                        eligibility: ActionEligibility.unknown,
+                      ),
+                      BykcDeselectAction(
+                        courseId: 42,
+                        eligibility: ActionEligibility.unknown,
+                      ),
+                    ],
+                  ),
+                  FeatureDetail(
+                    title: '明确拒绝',
+                    actions: <FeatureAction>[
+                      BykcSelectAction(
+                        courseId: 43,
+                        eligibility: ActionEligibility.denied,
+                      ),
+                      BykcDeselectAction(
+                        courseId: 43,
+                        eligibility: ActionEligibility.denied,
+                      ),
+                    ],
+                  ),
+                ]
+              : const <FeatureDetail>[],
+        ),
+    };
+    var prepareCalls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: coordinatedShell(
+          user: const UserSummary(username: 'student'),
+          snapshots: snapshots,
+          onRefresh: () async {},
+          onRetryFeature: (_) async {},
+          onBykcCourseAction: (_, __) async {
+            prepareCalls++;
+            throw StateError('不可选课程不应触发写入回调');
+          },
+          onLogout: () async {},
+          onLogoutAndClearAccount: () async {},
+        ),
+      ),
+    );
+    await openFeature(tester, FeatureId.bykc);
+    await tester.pumpAndSettle();
+
+    // 缺失 typed presentation 与 action 的行不再依据旧字符串字段渲染按钮；其余两行统一禁用。
+    final selects = tester.widgetList<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '选课'),
+    );
+    expect(selects, hasLength(2));
+    expect(selects.every((button) => button.onPressed == null), isTrue);
+    final deselects = tester.widgetList<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '退选'),
+    );
+    expect(deselects, hasLength(2));
+    expect(deselects.every((button) => button.onPressed == null), isTrue);
+    expect(prepareCalls, 0);
+  });
+
+  testWidgets('博雅上课只按 typed action 提交，缺签到点的下课按钮保留但禁用', (tester) async {
+    final snapshots = <FeatureId, FeatureSnapshot>{
+      for (final feature in FeatureId.values)
+        feature: FeatureSnapshot(
+          feature: feature,
+          status: FeatureLoadStatus.success,
+          summary: '已加载',
+          details: feature == FeatureId.bykc
+              ? const <FeatureDetail>[
+                  FeatureDetail(
+                    title: '展示字段已改名的已选课程',
+                    fields: <FeatureField>[
+                      FeatureField(label: '任意展示编号', value: '不是操作参数'),
+                      FeatureField(label: '任意展示资格', value: '看起来不可用'),
+                    ],
+                    actions: <FeatureAction>[
+                      BykcSignAction(
+                        courseId: 73,
+                        kind: BykcSignKind.signIn,
+                        eligibility: ActionEligibility.allowed,
+                        requiresCoordinates: false,
+                      ),
+                      BykcSignAction(
+                        courseId: 73,
+                        kind: BykcSignKind.signOut,
+                        eligibility: ActionEligibility.allowed,
+                        requiresCoordinates: true,
+                      ),
+                    ],
+                  ),
+                ]
+              : const <FeatureDetail>[],
+        ),
+    };
+    final calls = <(int, int, bool)>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: coordinatedShell(
+          user: const UserSummary(username: 'student'),
+          snapshots: snapshots,
+          onRefresh: () async {},
+          onRetryFeature: (_) async {},
+          onBykcSign: (action) async {
+            calls.add((
+              action.courseId,
+              action.signType,
+              action.requiresCoordinates,
+            ));
+            return const ActionResult(
+              operation: WriteOperation.bykcSignCourse,
+              success: true,
+              message: '已签到',
+            );
+          },
+          onLogout: () async {},
+          onLogoutAndClearAccount: () async {},
+        ),
+      ),
+    );
+    await openFeature(tester, FeatureId.bykc);
+    await tester.pumpAndSettle();
+
+    final signIn = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '博雅上课'),
+    );
+    final signOut = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '博雅下课'),
+    );
+    expect(signIn.onPressed, isNotNull);
+    expect(signOut.onPressed, isNull);
+    await tester.tap(find.text('博雅上课'));
+    await tester.pumpAndSettle();
+    expect(calls, <(int, int, bool)>[(73, 1, false)]);
+    await tester.tap(find.text('博雅下课'));
+    await tester.pumpAndSettle();
+    expect(calls, <(int, int, bool)>[(73, 1, false)]);
+  });
+
+  testWidgets('博雅上课 action 资格 unknown 或 denied 时统一禁用', (tester) async {
+    final snapshots = <FeatureId, FeatureSnapshot>{
+      for (final feature in FeatureId.values)
+        feature: FeatureSnapshot(
+          feature: feature,
+          status: FeatureLoadStatus.success,
+          summary: '已加载',
+          details: feature == FeatureId.bykc
+              ? const <FeatureDetail>[
+                  FeatureDetail(
+                    title: '资格未知',
+                    fields: <FeatureField>[
+                      FeatureField(label: '课程 ID', value: '41'),
+                      FeatureField(label: '可上课', value: '是'),
+                      FeatureField(label: '可下课', value: '是'),
+                    ],
+                    actions: <FeatureAction>[
+                      BykcSignAction(
+                        courseId: 74,
+                        kind: BykcSignKind.signIn,
+                        eligibility: ActionEligibility.unknown,
+                        requiresCoordinates: false,
+                      ),
+                      BykcSignAction(
+                        courseId: 74,
+                        kind: BykcSignKind.signOut,
+                        eligibility: ActionEligibility.unknown,
+                        requiresCoordinates: false,
+                      ),
+                    ],
+                  ),
+                  FeatureDetail(
+                    title: '明确拒绝',
+                    fields: <FeatureField>[
+                      FeatureField(label: '课程 ID', value: '42'),
+                      FeatureField(label: '可上课', value: '是'),
+                      FeatureField(label: '可下课', value: '是'),
+                    ],
+                    actions: <FeatureAction>[
+                      BykcSignAction(
+                        courseId: 75,
+                        kind: BykcSignKind.signIn,
+                        eligibility: ActionEligibility.denied,
+                        requiresCoordinates: false,
+                      ),
+                      BykcSignAction(
+                        courseId: 75,
+                        kind: BykcSignKind.signOut,
+                        eligibility: ActionEligibility.denied,
+                        requiresCoordinates: false,
+                      ),
+                    ],
+                  ),
+                ]
+              : const <FeatureDetail>[],
+        ),
+    };
+    var prepareCalls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: coordinatedShell(
+          user: const UserSummary(username: 'student'),
+          snapshots: snapshots,
+          onRefresh: () async {},
+          onRetryFeature: (_) async {},
+          onBykcSign: (_) async {
+            prepareCalls++;
+            throw StateError('不可上课课程不应触发写入回调');
+          },
+          onLogout: () async {},
+          onLogoutAndClearAccount: () async {},
+        ),
+      ),
+    );
+    await openFeature(tester, FeatureId.bykc);
+    await tester.pumpAndSettle();
+
+    final signIns = tester.widgetList<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '博雅上课'),
+    );
+    final signOuts = tester.widgetList<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '博雅下课'),
+    );
+    expect(signIns, hasLength(2));
+    expect(signIns.every((button) => button.onPressed == null), isTrue);
+    expect(signOuts, hasLength(2));
+    expect(signOuts.every((button) => button.onPressed == null), isTrue);
+    expect(prepareCalls, 0);
+  });
+
+  testWidgets('普通博雅摘要详情缺失上课 action 时不显示上课入口', (tester) async {
+    final snapshots = <FeatureId, FeatureSnapshot>{
+      for (final feature in FeatureId.values)
+        feature: FeatureSnapshot(
+          feature: feature,
+          status: FeatureLoadStatus.success,
+          summary: '已加载',
+          details: feature == FeatureId.bykc
+              ? const <FeatureDetail>[
+                  FeatureDetail(
+                    title: '普通博雅课程详情',
+                    fields: <FeatureField>[
+                      FeatureField(label: '课程 ID', value: '42'),
+                      FeatureField(label: '可上课', value: '是'),
+                      FeatureField(label: '可下课', value: '是'),
+                    ],
+                    actions: <FeatureAction>[
+                      BykcSelectAction(
+                        courseId: 42,
+                        eligibility: ActionEligibility.allowed,
+                      ),
+                    ],
+                  ),
+                ]
+              : const <FeatureDetail>[],
+        ),
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: coordinatedShell(
+          user: const UserSummary(username: 'student'),
+          snapshots: snapshots,
+          onRefresh: () async {},
+          onRetryFeature: (_) async {},
+          onBykcSign: (_) async => throw StateError('普通博雅摘要详情不应提供上课入口'),
+          onLogout: () async {},
+          onLogoutAndClearAccount: () async {},
+        ),
+      ),
+    );
+    await openFeature(tester, FeatureId.bykc);
+    await tester.pumpAndSettle();
+
+    expect(find.text('博雅上课'), findsNothing);
+    expect(find.text('博雅下课'), findsNothing);
+  });
+}
+
+void _registerCgyyStateTest() {
+  testWidgets('场馆取消入口只遵守 Core typed 资格和目标一致性', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final snapshots = <FeatureId, FeatureSnapshot>{
+      for (final feature in FeatureId.values)
+        feature: FeatureSnapshot(
+          feature: feature,
+          status: FeatureLoadStatus.success,
+          summary: '已加载',
+          details: feature == FeatureId.cgyy
+              ? const <FeatureDetail>[
+                  FeatureDetail(
+                    title: '已取消订单',
+                    actions: <FeatureAction>[
+                      CgyyCancelAction(
+                        orderId: 18,
+                        state: CgyyOrderState.cancelled,
+                        targetOrderId: null,
+                        eligibility: ActionEligibility.denied,
+                      ),
+                    ],
+                  ),
+                  FeatureDetail(
+                    title: '审批驳回订单',
+                    actions: <FeatureAction>[
+                      CgyyCancelAction(
+                        orderId: 19,
+                        state: CgyyOrderState.rejected,
+                        targetOrderId: null,
+                        eligibility: ActionEligibility.denied,
+                      ),
+                    ],
+                  ),
+                  FeatureDetail(
+                    title: '待审核订单',
+                    actions: <FeatureAction>[
+                      CgyyCancelAction(
+                        orderId: 20,
+                        state: CgyyOrderState.pending,
+                        targetOrderId: 20,
+                        eligibility: ActionEligibility.allowed,
+                      ),
+                    ],
+                  ),
+                  FeatureDetail(
+                    title: '截止时间已过',
+                    actions: <FeatureAction>[
+                      CgyyCancelAction(
+                        orderId: 21,
+                        state: CgyyOrderState.established,
+                        targetOrderId: null,
+                        eligibility: ActionEligibility.denied,
+                      ),
+                    ],
+                  ),
+                  FeatureDetail(
+                    title: '未知状态订单',
+                    actions: <FeatureAction>[
+                      CgyyCancelAction(
+                        orderId: 22,
+                        state: CgyyOrderState.unknown,
+                        targetOrderId: null,
+                        eligibility: ActionEligibility.unknown,
+                      ),
+                    ],
+                  ),
+                  FeatureDetail(
+                    title: '目标不一致订单',
+                    actions: <FeatureAction>[
+                      CgyyCancelAction(
+                        orderId: 23,
+                        state: CgyyOrderState.pending,
+                        targetOrderId: 24,
+                        eligibility: ActionEligibility.allowed,
+                      ),
+                    ],
+                  ),
+                ]
+              : const <FeatureDetail>[],
+        ),
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: coordinatedShell(
+          user: const UserSummary(username: 'student'),
+          snapshots: snapshots,
+          onRefresh: () async {},
+          onRetryFeature: (_) async {},
+          onCancelCgyy: (_) async {
+            fail('状态不可取消的订单不应触发取消回调');
+          },
+          onLogout: () async {},
+          onLogoutAndClearAccount: () async {},
+        ),
+      ),
+    );
+    await tester.tap(find.byIcon(UiDestination.campus.icon));
+    await tester.pumpAndSettle();
+    await openFeature(tester, FeatureId.cgyy);
+    await tester.pumpAndSettle();
+
+    expect(find.text('取消预约'), findsOneWidget);
+  });
+}
+
+void _registerSharedStateTests() {
+  testWidgets('已有摘要但详情为空的 stale 状态保留摘要并提供重试', (tester) async {
+    var retryCalls = 0;
+    final snapshots = <FeatureId, FeatureSnapshot>{
+      for (final feature in FeatureId.values)
+        feature: FeatureSnapshot(
+          feature: feature,
+          status: feature == FeatureId.schedule
+              ? FeatureLoadStatus.stale
+              : FeatureLoadStatus.idle,
+          summary: feature == FeatureId.schedule ? '旧摘要仍可查看' : null,
+          error: feature == FeatureId.schedule
+              ? const UiError(
+                  code: UbaaErrorCode.networkError,
+                  title: '网络暂时不可用',
+                  message: '刷新失败，请重试。',
+                  retryable: true,
+                )
+              : null,
+          resolvedRoute: feature == FeatureId.schedule
+              ? ConnectionMode.direct
+              : null,
+          details: const <FeatureDetail>[],
+        ),
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: coordinatedShell(
+          user: const UserSummary(username: 'student'),
+          snapshots: snapshots,
+          onRefresh: () async {},
+          onRetryFeature: (_) async {
+            retryCalls++;
+          },
+          onLogout: () async {},
+          onLogoutAndClearAccount: () async {},
+        ),
+      ),
+    );
+    await openFeature(tester, FeatureId.schedule);
+    await tester.pumpAndSettle();
+
+    expect(find.text('刷新失败，请重试。'), findsOneWidget);
+    expect(find.text('旧摘要仍可查看'), findsOneWidget);
+    expect(find.text('重试'), findsWidgets);
+    await tester.tap(find.text('重试').last);
+    await tester.pumpAndSettle();
+    expect(retryCalls, 1);
+  });
+
+  testWidgets('详情共享加载与空态，十二个领域保留错误、上次详情及重试', (tester) async {
+    var retryCalls = 0;
+    final features = <(FeatureLoadStatus, Iterable<FeatureId>)>[
+      (FeatureLoadStatus.loading, [FeatureId.exam]),
+      (
+        FeatureLoadStatus.empty,
+        [FeatureId.exam, FeatureId.signin, FeatureId.evaluation],
+      ),
+      (FeatureLoadStatus.failure, FeatureId.values),
+      (FeatureLoadStatus.stale, FeatureId.values),
+    ];
+    for (final (status, ids) in features) {
+      for (final feature in ids) {
+        final snapshot = FeatureSnapshot(
+          feature: feature,
+          status: status,
+          summary: status == FeatureLoadStatus.stale ? '上次成功摘要' : null,
+          details: status == FeatureLoadStatus.stale
+              ? <FeatureDetail>[
+                  FeatureDetail(
+                    title: '上次成功详情',
+                    presentation: feature == FeatureId.judge
+                        ? JudgeAssignmentPresentation(
+                            courseId: 'c',
+                            courseName: '合成课程',
+                            assignmentId: 'a',
+                            status: AssignmentSubmissionStatus.unsubmitted,
+                            statusText: '未提交',
+                            totalProblems: 1,
+                            submittedCount: 0,
+                          )
+                        : feature == FeatureId.spoc
+                        ? const SpocAssignmentPresentation(
+                            courseId: 'c',
+                            courseName: '合成课程',
+                            assignmentId: 'a',
+                            status: AssignmentSubmissionStatus.unsubmitted,
+                            statusText: '未提交',
+                          )
+                        : null,
+                  ),
+                ]
+              : const <FeatureDetail>[],
+          error:
+              status == FeatureLoadStatus.failure ||
+                  status == FeatureLoadStatus.stale
+              ? const UiError(
+                  code: UbaaErrorCode.networkError,
+                  title: '读取失败',
+                  message: '测试读取失败',
+                  retryable: true,
+                )
+              : null,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UbaaTheme.light(),
+            home: Scaffold(
+              body: feature == FeatureId.bykc
+                  ? BykcDetailView(
+                      key: ValueKey((feature, status)),
+                      snapshot: snapshot,
+                      onBack: () {},
+                      onRetry: () async => retryCalls++,
+                    )
+                  : feature == FeatureId.spoc || feature == FeatureId.judge
+                  ? AssignmentDetailView(
+                      key: ValueKey((feature, status)),
+                      feature: feature,
+                      snapshot: snapshot,
+                      onBack: () {},
+                      onRetry: () async => retryCalls++,
+                    )
+                  : FeatureDetailView(
+                      key: ValueKey((feature, status)),
+                      feature: feature,
+                      snapshot: snapshot,
+                      onBack: () {},
+                      onRetry: () async => retryCalls++,
+                    ),
+            ),
+          ),
+        );
+        switch (status) {
+          case FeatureLoadStatus.loading:
+            expect(find.bySemanticsLabel('正在加载'), findsWidgets);
+          case FeatureLoadStatus.empty:
+            expect(
+              find.text(switch (feature) {
+                FeatureId.signin => '今天没有课程',
+                FeatureId.evaluation => '当前没有评教任务',
+                _ => '暂无${feature.title}数据',
+              }),
+              findsOneWidget,
+            );
+          case FeatureLoadStatus.failure:
+            expect(find.text('测试读取失败'), findsOneWidget);
+            await tester.tap(find.text('重试').last);
+            await tester.pump();
+          case FeatureLoadStatus.stale:
+            expect(find.text('测试读取失败'), findsOneWidget);
+            expect(find.text('上次成功详情'), findsOneWidget);
+            await tester.tap(find.text('重试').last);
+            await tester.pump();
+          case FeatureLoadStatus.idle || FeatureLoadStatus.success:
+            fail('状态矩阵不应包含 ${status.name}');
+        }
+      }
+    }
+    expect(retryCalls, FeatureId.values.length * 2);
+  });
+
+  testWidgets('确定性 typed 提交错误显示安全普通提示而不误报结果不确定', (tester) async {
+    final refreshCalls = await fixturePumpBykcError(
+      tester,
+      const UiError(
+        code: UbaaErrorCode.operationConflict,
+        title: '操作状态已变化',
+        message: '网络或登录状态已变化，请重新操作',
+      ),
+    );
+
+    expect(find.text('网络或登录状态已变化，请重新操作'), findsOneWidget);
+    expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsNothing);
+    expect(refreshCalls, 0);
+  });
+
+  testWidgets('typed outcomeUnknown 提交错误只显示固定禁止重试提示', (tester) async {
+    final refreshCalls = await fixturePumpBykcError(
+      tester,
+      const UiError(
+        code: UbaaErrorCode.outcomeUnknown,
+        title: '结果待核对',
+        message: '不应直接展示的自定义文案',
+      ),
+    );
+
+    expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
+    expect(find.text('不应直接展示的自定义文案'), findsNothing);
+    expect(refreshCalls, 0);
+  });
+
+  testWidgets('未知提交异常提示结果不确定且先核对', (tester) async {
+    final refreshCalls = await fixturePumpBykcError(
+      tester,
+      Exception('/private/session?token=secret'),
+    );
+
+    expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
+    expect(find.text('操作失败，请刷新后重试'), findsNothing);
+    expect(find.textContaining('secret'), findsNothing);
+    expect(refreshCalls, 0);
+  });
+}
+
+void main() {
+  _registerBykcStateTests();
+  _registerCgyyStateTest();
+  _registerSharedStateTests();
+}

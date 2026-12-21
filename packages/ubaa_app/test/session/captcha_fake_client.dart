@@ -1,11 +1,8 @@
 import 'dart:typed_data';
-import 'package:ubaa_app/src/bridge/live_bridge_adapter.dart'
-    show AgentClientSource;
 import 'package:flutter_test/flutter_test.dart' show Fake;
 
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/fake_bridge.dart';
 
 final class _Handle extends Fake implements BridgeClient {}
@@ -67,7 +64,7 @@ final class CaptchaFakeClient extends FakeBridgeSessionClient
             ),
           ],
         ),
-        readiness: BridgeLoginReadiness.noneReady,
+        readiness: LoginReadiness.noneReady,
         rawOutcome: 'synthetic-captcha',
       );
     }
@@ -82,7 +79,7 @@ final class CaptchaFakeClient extends FakeBridgeSessionClient
           ),
         ],
       ),
-      readiness: BridgeLoginReadiness.allReady,
+      readiness: LoginReadiness.allReady,
       rawOutcome: 'synthetic-ready',
     );
   }
@@ -107,7 +104,7 @@ final class CaptchaFakeClient extends FakeBridgeSessionClient
           ),
         ],
       ),
-      readiness: BridgeLoginReadiness.allReady,
+      readiness: LoginReadiness.allReady,
       rawOutcome: 'synthetic-ready',
     );
   }
@@ -128,9 +125,9 @@ final class CaptchaFakeClient extends FakeBridgeSessionClient
       throw const BackendException(UbaaErrorCode.invalidCredentials);
     }
     return BridgeLoginOutcome(
-      readiness: BridgeLoginReadiness.allReady,
+      readiness: LoginReadiness.allReady,
       routes: const <BridgeRouteLoginResult>[],
-      profile: BridgeUserProfile(username: profileUsername ?? _loginUsername),
+      profile: UserProfile(username: profileUsername ?? _loginUsername),
     );
   }
 

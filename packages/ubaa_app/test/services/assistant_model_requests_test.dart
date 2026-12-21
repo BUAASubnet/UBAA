@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/services/assistant.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 import 'package:ubaa_test_support/recovery.dart';
 
 import 'assistant_agenda_fakes.dart';
@@ -18,7 +18,7 @@ void main() {
   late Completer<List<String>> models;
   late int calls;
   late String supplied;
-  late BridgeAiDialect sentDialect;
+  late Dialect sentDialect;
   setUp(() async {
     final accounts = await savedAccounts() as LocalAccountStateStore;
     store = AiProfileStore.fromSnapshot(accounts, (await accounts.capture())!);
@@ -76,7 +76,7 @@ void main() {
     final list = service.listModels(legacy.copyWith(model: ''), null);
     await sent.future;
     expect(supplied, 'fixture-secret');
-    expect(sentDialect, BridgeAiDialect.openAi);
+    expect(sentDialect, Dialect.openAi);
     models.complete(['example']);
     expect(await list, ['example']);
     expect(turn.probes, 0);
@@ -101,10 +101,10 @@ void main() {
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
-        vision: BridgeAiSupport.unknown,
-        reasoning: BridgeAiSupport.unknown,
-        streaming: BridgeAiSupport.unknown,
-        tools: BridgeAiSupport.supported,
+        vision: Support.unknown,
+        reasoning: Support.unknown,
+        streaming: Support.unknown,
+        tools: Support.supported,
         nonStreaming: true,
       ),
     );
@@ -123,10 +123,10 @@ void main() {
     expect(turn.released, isTrue);
     turn.capability.complete(
       const BridgeAiCapabilities(
-        vision: BridgeAiSupport.unknown,
-        reasoning: BridgeAiSupport.unknown,
-        streaming: BridgeAiSupport.supported,
-        tools: BridgeAiSupport.supported,
+        vision: Support.unknown,
+        reasoning: Support.unknown,
+        streaming: Support.supported,
+        tools: Support.supported,
         nonStreaming: false,
       ),
     );
@@ -161,7 +161,7 @@ void main() {
     await sent.future;
     models.completeError(
       const BridgeAiProviderError(
-        issue: BridgeAiProviderIssue.transport,
+        issue: ProviderIssue.transport,
         message: '不公开的错误内容',
       ),
     );

@@ -2,7 +2,7 @@
 
 ## 概念
 
-Core 持有统一仓储 `Repository`（SQLite v9 加密持久化 + `MemoryOnlyStore` 有界内存缓存）与本地读取票据；平台持有私有目录、随机账号索引和安全密钥；GUI、命令及 Bridge 只消费稳定投影与事件推流。数据与接口以 [Core 缓存](../../crates/ubaa_core/src/cache/)、[Core 仓储](../../crates/ubaa_core/src/repository/)、[离线 facade](../../crates/ubaa_core/src/facade/offline.rs)、[Dart 会话](../../packages/ubaa_app/lib/src/session/)、[Dart 资源存储](../../packages/ubaa_app/lib/src/store/) 和[平台账号材料](../../packages/ubaa_platform/lib/src/material/)为准。业务缓存不存储主会话与业务令牌，[日程](agenda.md)亦独立存储。
+Core 持有统一仓储 `Repository`（SQLite v9 加密持久化 + `MemoryOnlyStore` 有界内存缓存）与本地读取票据；平台持有私有目录、随机账号索引和安全密钥；GUI、命令及 Bridge 只消费稳定投影与事件推流。数据与接口以 [Core 缓存](../../crates/ubaa_core/src/cache/)、[Core 仓储](../../crates/ubaa_core/src/repository/)、[离线 facade](../../crates/ubaa_core/src/facade/offline.rs)、[Dart 会话](../../packages/ubaa_app/lib/src/session/)、[Dart 资源存储](../../packages/ubaa_app/lib/src/store/) 和[平台账号材料](../../packages/ubaa_app/lib/src/platform/material/)为准。业务缓存不存储主会话与业务令牌，[日程](agenda.md)亦独立存储。
 
 ## 不变量
 

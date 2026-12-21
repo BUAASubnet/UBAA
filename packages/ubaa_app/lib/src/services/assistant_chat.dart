@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 import 'assistant_profiles.dart';
 import 'assistant_history.dart';
 import 'assistant_probe.dart';
@@ -9,6 +9,7 @@ import 'assistant_failure.dart';
 import '../bridge/live_bridge_adapter.dart';
 import 'assistant_business.dart';
 import '../store/resource_store.dart';
+import 'agent/decoded_events.dart';
 import 'agent/runner.dart';
 import 'agent/ui_host.dart';
 import 'assistant_memories.dart';
@@ -147,7 +148,7 @@ final class _AssistantChat {
   int? generation;
   bool stopped = false, finished = false;
   final answer = StringBuffer();
-  final outcomes = <BigInt, BridgeAgentOutcome>{};
+  final outcomes = <int, BridgeAgentOutcome>{};
   final reads = <BridgeAiHistoryCard>[];
   BridgeAgentUsage? usage;
   bool get current =>
@@ -344,14 +345,14 @@ final class _AssistantChat {
     if (!current) return;
     final config = BridgeAgentConfig(
       accountId: binding.account.id,
-      authGeneration: BigInt.from(binding.generation),
+      authGeneration: binding.generation,
       sessionId: id,
       baseUrl: saved.baseUrl.trim(),
       model: saved.model,
       apiKey: key,
       options: BridgeAiProviderOptions(
-        protocol: BridgeAiProtocol.values.byName(saved.protocol.name),
-        dialect: BridgeAiDialect.values.byName(saved.dialect.name),
+        protocol: ProtocolFamily.values.byName(saved.protocol.name),
+        dialect: Dialect.values.byName(saved.dialect.name),
         nonStreaming: saved.probe?.nonStreaming == true,
       ),
       campus: agentCampus(owner.service.resources),
@@ -400,23 +401,22 @@ final class _AssistantChat {
     }
   }
 
-  void event(BridgeAgentEvent value) {
-    if (!current && value.kind != BridgeAgentEventKind.dataChanged) return;
-    switch (value.kind) {
-      case BridgeAgentEventKind.dataChanged:
-        if (sameSession) _changed(value.scopes!);
-      case BridgeAgentEventKind.progress:
+  void event(DecodedAgentEvent value) {
+    if (!current && value is! AgentDataChangedEvent) return;
+    switch (value) {
+      case AgentDataChangedEvent(:final scopes):
+        if (sameSession) _changed(scopes);
+      case AgentProgressEvent():
         tools.onTask(const AiTaskProgress(AiTaskPhase.running));
-      case BridgeAgentEventKind.reasoningDelta:
-        tools.onTask(AiReasoningDelta(value.text!));
-      case BridgeAgentEventKind.textDelta:
-        answer.write(value.text!);
-        output.add(value.text!);
-      case BridgeAgentEventKind.textReset:
+      case AgentReasoningDeltaEvent(:final text):
+        tools.onTask(AiReasoningDelta(text));
+      case AgentTextDeltaEvent(:final text):
+        answer.write(text);
+        output.add(text);
+      case AgentTextResetEvent():
         answer.clear();
         tools.onTask(const AiTextReset());
-      case BridgeAgentEventKind.toolStep:
-        final step = value.toolStep!;
+      case AgentToolStepEvent(:final step):
         tools.onTask(
           AiToolStep(
             stepId: step.stepId,
@@ -426,30 +426,24 @@ final class _AssistantChat {
             detail: step.detail,
           ),
         );
-      case BridgeAgentEventKind.card:
-        final card = value.card!;
-        if (card.kind == BridgeAgentCardKind.read) {
-          reads.add(card.read!);
-          tools.onTask(AiReadCard(projectHistoryCard(card.read!)));
-          return;
-        }
-        if (card.kind == BridgeAgentCardKind.receipt) {
-          final item = card.receipt!;
-          outcomes[item.operation] = BridgeAgentOutcome(
-            target: item.target,
-            state: item.state,
-          );
-          tools.onTask(receipt(item));
-          return;
-        }
+      case AgentReadCardEvent(:final readCard):
+        reads.add(readCard);
+        tools.onTask(AiReadCard(projectHistoryCard(readCard)));
+      case AgentReceiptCardEvent(:final item):
+        outcomes[item.operation] = BridgeAgentOutcome(
+          target: item.target,
+          state: item.state,
+        );
+        tools.onTask(receipt(item));
+      case AgentDraftCardEvent(:final title, :final draftRef, :final items):
         tools.onCard(
           AiToolCard(
-            title: card.title,
+            title: title,
             range: '',
-            draftId: card.draftRef,
-            itemRefs: [for (final item in card.items) item.itemRef],
+            draftId: draftRef,
+            itemRefs: [for (final item in items) item.itemRef],
             rows: [
-              for (final item in card.items)
+              for (final item in items)
                 (
                   title: item.title,
                   timing: [
@@ -467,24 +461,31 @@ final class _AssistantChat {
             unknown: false,
           ),
         );
-      case BridgeAgentEventKind.finished:
-        if (value.failure case final failure?)
+      case AgentFinishedEvent(
+        :final usage,
+        :final failure,
+        :final providerIssue,
+        :final httpStatus,
+      ):
+        if (failure != null) {
           throw BridgeAiError(
             failure: failure,
-            providerIssue: value.providerIssue,
-            httpStatus: value.httpStatus,
+            providerIssue: providerIssue,
+            httpStatus: httpStatus,
           );
-        usage = value.usage;
-        if (usage case final count?)
+        }
+        this.usage = usage;
+        if (usage case final count?) {
           tools.onTask(
             AiTaskUsage(
-              requests: count.requests.toInt(),
-              tools: count.tools.toInt(),
-              inputTokens: count.inputTokens?.toInt(),
-              outputTokens: count.outputTokens?.toInt(),
+              requests: count.requests,
+              tools: count.tools,
+              inputTokens: count.inputTokens,
+              outputTokens: count.outputTokens,
             ),
           );
-      case BridgeAgentEventKind.need:
+        }
+      case AgentNeedEvent():
         throw StateError('交互请求应由运行器处理');
     }
   }

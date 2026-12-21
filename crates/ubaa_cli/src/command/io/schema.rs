@@ -381,7 +381,7 @@ impl AggregateJsonEnvelope<LoginOutcome> {
     /// 当路线对或安全错误投影无效时返回内部错误。
     pub fn auth_failure(outcome: LoginOutcome, error: SafeError) -> Result<Self, UbaaError> {
         validate_auth_outcome(&outcome, false)?;
-        let error = CliJsonError::try_from_safe(error)?;
+        let error = CliJsonError::from(error);
         Ok(Self {
             schema_version: CLI_JSON_SCHEMA_VERSION,
             ok: false,

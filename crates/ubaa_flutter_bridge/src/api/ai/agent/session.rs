@@ -141,7 +141,10 @@ impl BridgeAgentSession {
             backend: None,
             memories: None,
             account_id: config.account_id,
-            auth_generation: config.auth_generation,
+            auth_generation: config
+                .auth_generation
+                .try_into()
+                .map_err(|_| AiError::Configuration)?,
             recipient_id: recipient.clone(),
             session_id: session_id.clone(),
             guard: Some(fence),
@@ -213,14 +216,16 @@ impl BridgeAgentSession {
     }
     #[must_use]
     pub fn reply_interaction(&self, ticket: BridgeAgentTicket, reply: BridgeAgentReply) -> bool {
+        let Ok(ticket) = ticket.try_into() else {
+            return false;
+        };
         let Ok(challenges) = self.challenges.lock() else {
             return false;
         };
-        interaction::reply(reply, &challenges)
-            .is_some_and(|value| self.inner.reply(ticket.into(), value))
+        interaction::reply(reply, &challenges).is_some_and(|value| self.inner.reply(ticket, value))
     }
-    pub async fn cancel_turn(&self, turn_id: u64) -> Option<BridgeDataScope> {
-        self.inner.cancel(turn_id);
+    pub async fn cancel_turn(&self, turn_id: i64) -> Option<BridgeDataScope> {
+        self.inner.cancel(turn_id.try_into().ok()?);
         self.drain_writes().await
     }
     pub async fn supersede_turn(&self) -> Option<BridgeDataScope> {
@@ -239,11 +244,16 @@ impl BridgeAgentSession {
         memories: Option<RustAutoOpaque<BridgeAiMemories>>,
         access: BridgeAgentAccess,
     ) -> bool {
+        let (Ok(ticket), Ok(auth_generation)) =
+            (ticket.try_into(), access.auth_generation.try_into())
+        else {
+            return false;
+        };
         let mut binding = AgentBinding {
             campus: self.campus,
             academic: self.academic,
             account_id: access.account_id,
-            auth_generation: access.auth_generation,
+            auth_generation,
             recipient_id: self.recipient.clone(),
             session_id: self.session_id.clone(),
             guard: Some(client.account_fence()),
@@ -261,7 +271,7 @@ impl BridgeAgentSession {
             return false;
         };
         let accepted = handles.attach(&mut binding, self.campus).is_ok()
-            && self.inner.handoff(ticket.into(), binding);
+            && self.inner.handoff(ticket, binding);
         if accepted {
             *challenges = client.hangzhou_challenges.clone();
         }

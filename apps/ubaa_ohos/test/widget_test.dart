@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_ohos/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
   testWidgets('OHOS 薄宿主使用共享登录界面', (tester) async {

@@ -152,15 +152,15 @@ def rust_only_manifest(root, path, previous):
 CORE = 'crates/ubaa_core/src/'
 BRIDGE_SRC = 'crates/ubaa_flutter_bridge/src/'
 BRIDGE_GENERATED = BRIDGE_SRC + 'frb_generated.rs'
-PLATFORM_LIB = 'packages/ubaa_platform/lib/'
 APP_LIB = 'packages/ubaa_app/lib/src/'
-HOST_LIB = 'packages/ubaa_host/lib/src/'
+HOST_LIB = APP_LIB + 'host/'
+PLATFORM_LIB = APP_LIB + 'platform/'
 SECURE_STORAGE = (
     *(CORE + path for path in ('session/file_store.rs', 'session/file_safety.rs', 'session/storage.rs',
                                'cache/crypto.rs')),
-    *(PLATFORM_LIB + path for path in ('credentials.dart', 'shared_accounts.dart', 'src/credentials.dart',
-                                       'src/account_state.dart', 'src/local_account_state.dart',
-                                       'src/secure_material.dart', 'src/material/')),
+    'packages/ubaa_app/lib/credentials.dart', 'packages/ubaa_app/lib/shared_accounts.dart',
+    *(PLATFORM_LIB + path for path in ('credentials.dart', 'account_state.dart', 'local_account_state.dart',
+                                       'secure_material.dart', 'material/')),
 )
 PROTOCOL = tuple(CORE + path for path in (
     'auth/', 'session/', 'connection/', 'connection.rs', 'connection_codec.rs', 'config.rs',
@@ -205,9 +205,9 @@ HIGH_RISK = (
         'session_bindings.dart', 'local_data.dart',
         'coordinators/login_presenter.dart', 'coordinators/schedule_widgets.dart',
     )),
-    PLATFORM_LIB + 'src/infrastructure/network_monitor.dart',
-    'packages/ubaa_ui/lib/src/write', 'packages/ubaa_ui/lib/src/app/shell_write.dart',
-    'packages/ubaa_ui/lib/src/app/cache_settings.dart',
+    PLATFORM_LIB + 'infrastructure/network_monitor.dart',
+    'packages/ubaa_app/lib/src/ui/write', 'packages/ubaa_app/lib/src/ui/app/shell_write.dart',
+    'packages/ubaa_app/lib/src/ui/app/cache_settings.dart',
     'crates/ubaa_cli/src/command/execute/',
     'crates/ubaa_cli/src/command/args/', 'crates/ubaa_cli/src/command/runtime/', 'crates/ubaa_cli/src/command/agenda/',
     'crates/ubaa_cli/src/command/io/input.rs',
@@ -241,13 +241,13 @@ APP_SERVICE_INPUTS = {
     'docs/contracts/app-service.schema.json', 'docs/contracts/app-service.md',
     'scripts/check/contract-versions.sh', 'scripts/tests/checks/contract_versions_test.py',
     'scripts/check/changed_checks.py', 'scripts/tests/checks/changed_checks_test.py',
-    'crates/ubaa_core/src/error/mod.rs', 'packages/ubaa_domain/lib/src/feature/catalog.dart',
+    'crates/ubaa_core/src/error/mod.rs', 'packages/ubaa_app/lib/src/domain/feature/catalog.dart',
     '.github/workflows/ci.yml', '.github/actions/versions/action.yml',
     '.github/actions/toolchain/action.yml', 'scripts/tools/versions.env', 'justfile',
 }
 PRIVACY_POLICY_INPUTS = {
     'docs/site/tech/privacy-policy.md',
-    'packages/ubaa_domain/lib/src/privacy/bundled_policy.dart',
+    'packages/ubaa_app/lib/src/domain/privacy/bundled_policy.dart',
     'scripts/check/app_service/privacy_policy.py',
     'scripts/tests/app_service/privacy_policy_test.py',
 }

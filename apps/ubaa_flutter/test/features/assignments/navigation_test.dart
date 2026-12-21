@@ -1,10 +1,10 @@
 import 'package:ubaa_test_support/privacy.dart';
-import 'package:ubaa_ui/src/features/coursework/assignment_content.dart'
+import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
     show AssignmentCard;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 
 import '../../support/assignments/backend.dart';
 

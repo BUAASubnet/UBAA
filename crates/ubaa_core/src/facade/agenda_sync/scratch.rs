@@ -4,7 +4,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
 };
-pub(super) const LIMIT: u64 = 32 * 1024 * 1024;
+pub(super) const LIMIT: u32 = 32 * 1024 * 1024;
 pub(super) struct Scratch(PathBuf);
 impl Scratch {
     pub(super) fn new(root: &Path) -> Result<Self> {
@@ -28,7 +28,7 @@ impl Scratch {
         self.0.join("agenda.json")
     }
     pub(super) fn write(&self, bytes: &[u8]) -> Result<PathBuf> {
-        if bytes.len() as u64 > LIMIT {
+        if bytes.len() > LIMIT as usize {
             return Err(failed());
         }
         let mut options = OpenOptions::new();

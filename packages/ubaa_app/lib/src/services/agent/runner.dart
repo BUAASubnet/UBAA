@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
-typedef AgentInteraction = Future<BridgeAgentReply> Function(BridgeAgentNeed);
+import 'decoded_events.dart';
+
+typedef AgentInteraction = Future<BridgeAgentReply> Function(DecodedAgentNeed);
 
 final class AgentTurnRunner {
   AgentTurnRunner(
@@ -14,10 +16,10 @@ final class AgentTurnRunner {
   });
   final BridgeAgentSession session;
   final Future<bool> Function() valid;
-  final void Function(BridgeAgentEvent) onEvent;
+  final void Function(DecodedAgentEvent) onEvent;
   final AgentInteraction interact;
   final Future<bool> Function(BridgeAgentTicket)? reauth;
-  BigInt? _turnId;
+  int? _turnId;
   Completer<void>? _stop;
 
   final Future<void> Function(Future<void>)? trackStop;
@@ -30,18 +32,13 @@ final class AgentTurnRunner {
     return _stopping = trackStop?.call(stop) ?? stop;
   }
 
-  Future<void> _cancel(BigInt? id, bool supersede) async {
+  Future<void> _cancel(int? id, bool supersede) async {
     final change = supersede || id == null
         ? await session.supersedeTurn()
         : await session.cancelTurn(turnId: id);
-    if (change != null)
-      onEvent(
-        BridgeAgentEvent(
-          turnId: id ?? BigInt.zero,
-          kind: BridgeAgentEventKind.dataChanged,
-          scopes: [change],
-        ),
-      );
+    if (change != null) {
+      onEvent(AgentDataChangedEvent(id ?? 0, [change]));
+    }
   }
 
   void _release() {
@@ -56,16 +53,17 @@ final class AgentTurnRunner {
     bool current() => identical(_stop, stop);
     try {
       if (!await valid() || !current()) return;
-      await for (final event in start()) {
+      await for (final raw in start()) {
         if (!current()) break;
+        final event = decodeAgentEvent(raw);
         _turnId ??= event.turnId;
         if (event.turnId != _turnId) continue;
-        if (event.kind != BridgeAgentEventKind.need) {
+        if (event is! AgentNeedEvent) {
           onEvent(event);
-          if (event.kind == BridgeAgentEventKind.finished) break;
+          if (event is AgentFinishedEvent) break;
           continue;
         }
-        final need = event.need!;
+        final need = event.need;
         if (need.ticket.turnId != _turnId) continue;
         final accepted = await Future.any([
           _reply(need, current),
@@ -84,9 +82,10 @@ final class AgentTurnRunner {
     }
   }
 
-  Future<bool> _reply(BridgeAgentNeed need, bool Function() current) async {
-    if (need.kind == BridgeAgentNeedKind.reauth)
+  Future<bool> _reply(DecodedAgentNeed need, bool Function() current) async {
+    if (need is NeedReauth) {
       return await reauth?.call(need.ticket) ?? false;
+    }
     if (!current() || !await valid() || !current()) return false;
     final reply = await interact(need);
     if (!current() || !await valid()) return false;

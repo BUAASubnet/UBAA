@@ -1,7 +1,7 @@
 part of 'projection.dart';
 
 FeatureResult bridgeMapCgyyDayInfo(
-  BridgeCgyyDayInfo data,
+  CgyyDayInfo data,
   ConnectionMode route, {
   bool persisted = false,
 }) {
@@ -48,7 +48,7 @@ FeatureResult bridgeMapCgyyDayInfo(
           .toList();
       // 重复编号没有唯一时间含义，保留原槽位但不借用第一项标签。
       final time = matching.length == 1 ? matching.single : null;
-      final eligibility = bridgeActionEligibility(slot.reservationEligibility);
+      final eligibility = slot.reservationEligibility;
       final target = slot.reservationTarget;
       final usable = _usableTarget(eligibility, target);
       details.add(
@@ -68,7 +68,7 @@ FeatureResult bridgeMapCgyyDayInfo(
             startDate: slot.startDate,
             endDate: slot.endDate,
             adminRemark: slot.adminRemark,
-            alreadyNum: _alreadyNum(data.reservationTotalNum, slot.freeNum),
+            alreadyNum: slot.alreadyNum,
           ),
           fields: bridgeCompactFields([
             bridgeField('站点 ID', '${data.venueSiteId}'),
@@ -116,7 +116,7 @@ FeatureResult bridgeMapCgyyDayInfo(
 /// 可预约且目标各编号齐全时，才生成可提交的预约动作。
 bool _usableTarget(
   ActionEligibility eligibility,
-  BridgeCgyyReservationTarget? target,
+  CgyyReservationTarget? target,
 ) =>
     eligibility == ActionEligibility.allowed &&
     target != null &&
@@ -126,7 +126,3 @@ bool _usableTarget(
     target.timeId > 0 &&
     target.timeOrdinal >= 0 &&
     (target.venueSpaceGroupId == null || target.venueSpaceGroupId! > 0);
-
-/// Bridge 只给出剩余名额；界面按官网显示“已约/总数”，在此换算回已约人数。
-int? _alreadyNum(int? total, int? free) =>
-    total == null || free == null ? null : (total - free).clamp(0, total);

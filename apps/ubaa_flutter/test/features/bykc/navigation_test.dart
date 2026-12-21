@@ -1,10 +1,9 @@
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
@@ -76,7 +75,7 @@ void main() {
     await tapVisible(tester, find.widgetWithText(Card, '合成已选课 1'));
     backend.emptyNext = true;
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.reads.onFeatureQuery!(
+    await shell.host.queryFeature!(
       FeatureId.bykc,
       const FeatureQuery(
         view: FeatureQueryView.bykcChosenCourses,

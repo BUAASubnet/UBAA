@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' as rust show SpocSubmitAction;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
+import 'package:ubaa_app/domain.dart';
 
 import '../controller/error_mapper.dart';
 import 'bhpan/projection.dart';
@@ -48,7 +49,7 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
   }) => executeLiveWrite(
     WriteOperation.bykcSignCourse,
     () => _writeClient.bykcSignCourse(
-      request: BridgeBykcSignCourseRequest(
+      request: BykcSignRequest(
         courseId: courseId,
         lat: lat,
         lng: lng,
@@ -60,11 +61,7 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
   @override
   ScannedSigninQr parseSigninScanQr(String raw) {
     try {
-      final parsed = BridgeClient.parseSigninScanQr(raw: raw);
-      return ScannedSigninQr(
-        courseId: parsed.courseId,
-        timestamp: parsed.timestamp,
-      );
+      return BridgeClient.parseSigninScanQr(raw: raw);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -85,7 +82,7 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
       executeLiveWrite(
         WriteOperation.libbookReserve,
         () => _writeClient.libbookReserve(
-          request: BridgeLibbookReserveRequest(
+          request: LibBookReserveRequest(
             areaId: action.areaId,
             seatId: action.seatId,
             day: action.day,
@@ -101,8 +98,8 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
       executeLiveWrite(
         WriteOperation.libbookCancelBooking,
         () => _writeClient.libbookCancelBooking(
-          request: BridgeLibbookCancelBookingRequest(
-            id: action.bookingId,
+          request: LibBookCancelRequest(
+            bookingId: action.bookingId,
             page: action.page,
             limit: action.limit,
           ),
@@ -113,63 +110,68 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
   Future<ActionResult> libraryLoanRenew(
     LibraryLoanRenewRequest request, {
     ConnectionMode? expectedRoute,
-  }) {
-    final dto = BridgeLibraryLoanRenewRequest(
-      loanId: request.loanId,
-      dueDate: request.dueDate,
-      renewTimes: request.renewTimes,
-      canRenewTimes: request.canRenewTimes,
-    );
-    return executeLiveWrite(
-      WriteOperation.libraryLoanRenew,
-      () => expectedRoute == null
-          ? _writeClient.libraryLoanRenew(request: dto)
-          : _writeClient.libraryLoanRenewIfRouteMatches(
-              request: dto,
-              expectedRoute: bridgeToBridgeConnectionMode(expectedRoute),
-            ),
-    );
-  }
+  }) => executeLiveWrite(
+    WriteOperation.libraryLoanRenew,
+    () => _writeClient.libraryLoanRenew(
+      request: request,
+      expectedRoute: expectedRoute,
+    ),
+  );
 
   @override
-  Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) => executeLiveWrite(
-    WriteOperation.ygdkSubmit,
-    () => _writeClient.ygdkSubmit(request: mapYgdkSubmitRequest(input)),
-  );
+  Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) async {
+    try {
+      final (action, receipt) = await _writeClient.ygdkSubmit(
+        request: mapYgdkSubmitRequest(input),
+      );
+      return mapBridgeActionResult(
+        WriteOperation.ygdkSubmit,
+        action,
+        ygdkReceipt: receipt == null
+            ? null
+            : YgdkSubmitReceipt(recordId: receipt.recordId),
+      );
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
 
   @override
   Future<ActionResult> cgyySubmitReservation(
     CgyySubmitInput input, {
     ConnectionMode? expectedRoute,
-  }) {
-    final request = mapCgyySubmitRequest(input);
-    return executeLiveWrite(
-      WriteOperation.cgyySubmitReservation,
-      () => expectedRoute == null
-          ? _writeClient.cgyySubmitReservation(request: request)
-          : _writeClient.cgyySubmitReservationIfRouteMatches(
-              request: request,
-              expectedRoute: bridgeToBridgeConnectionMode(expectedRoute),
-            ),
-    );
+  }) async {
+    try {
+      final (action, receipt) = await _writeClient.cgyySubmitReservation(
+        request: mapCgyySubmitRequest(input),
+        expectedRoute: expectedRoute,
+      );
+      return mapBridgeActionResult(
+        WriteOperation.cgyySubmitReservation,
+        action,
+        cgyyReceipt: receipt,
+      );
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
   }
 
   @override
   Future<ActionResult> cgyyCancelOrder(int orderId) => executeLiveWrite(
     WriteOperation.cgyyCancelOrder,
     () => _writeClient.cgyyCancelOrder(
-      request: BridgeCgyyCancelOrderRequest(orderId: orderId),
+      request: CgyyCancelOrderRequest(orderId: orderId),
     ),
   );
 
   @override
   Future<HangzhouCgyyCaptcha> hangzhouCgyyCaptcha() async {
     try {
-      final res = await _writeClient.hangzhouCgyyCaptcha();
+      final (data, _) = await _writeClient.hangzhouCgyyCaptcha();
       return HangzhouCgyyCaptcha(
-        challengeId: res.data.challengeId,
-        originalImage: res.data.originalImage,
-        jigsawImage: res.data.jigsawImage,
+        challengeId: data.challengeId,
+        originalImage: data.originalImage,
+        jigsawImage: data.jigsawImage,
       );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
@@ -179,12 +181,21 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
   @override
   Future<ActionResult> hangzhouCgyySubmitReservation(
     HangzhouCgyySubmitInput input,
-  ) => executeLiveWrite(
-    WriteOperation.hangzhouCgyySubmitReservation,
-    () => _writeClient.hangzhouCgyySubmitReservation(
-      request: mapHangzhouCgyyRequest(input),
-    ),
-  );
+  ) async {
+    try {
+      final (action, receipt) = await _writeClient
+          .hangzhouCgyySubmitReservation(
+            request: mapHangzhouCgyyRequest(input),
+          );
+      return mapBridgeActionResult(
+        WriteOperation.hangzhouCgyySubmitReservation,
+        action,
+        hangzhouReceipt: receipt,
+      );
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
 
   @override
   Future<ActionResult> hangzhouCgyyCancelOrder({
@@ -193,32 +204,32 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
   }) => executeLiveWrite(
     WriteOperation.hangzhouCgyyCancelOrder,
     () => _writeClient.hangzhouCgyyCancelOrder(
-      request: BridgeHangzhouCgyyCancelRequest(
-        orderId: orderId,
-        reason: reason,
-      ),
+      request: HangzhouCgyyCancelRequest(orderId: orderId, reason: reason),
     ),
   );
 
   @override
   Future<ActionResult> evaluationSubmitCourses(
     List<EvaluationSubmitTarget> targets,
-  ) => executeLiveWrite(
-    WriteOperation.evaluationSubmitCourses,
-    () => _writeClient.evaluationSubmitCourses(
-      request: BridgeEvaluationSubmitCoursesRequest(
-        targets: [
-          for (final t in targets)
-            BridgeEvaluationSubmitTarget(
-              rwid: t.rwid,
-              wjid: t.wjid,
-              kcdm: t.kcdm,
-              bpdm: t.bpdm,
-            ),
-        ],
-      ),
-    ),
-  );
+  ) async {
+    try {
+      final (action, batch) = await _writeClient.evaluationSubmitCourses(
+        request: EvaluationSubmitCoursesRequest(targets: targets),
+      );
+      return mapBridgeActionResult(
+        WriteOperation.evaluationSubmitCourses,
+        action,
+        evaluationResult: EvaluationBatchResult(
+          success: batch.success,
+          outcomeUnknown: batch.outcomeUnknown,
+          stoppedForUpdate: batch.stoppedForUpdate,
+          items: List<EvaluationCourseResult>.unmodifiable(batch.items),
+        ),
+      );
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
 
   @override
   Future<ActionResult> spocSubmitAssignment({
@@ -229,7 +240,7 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
     final transfer = BridgeBhpanTransfer();
     try {
       final receipt = await _writeClient.spocSubmitAssignment(
-        action: BridgeSpocSubmitAction(
+        action: rust.SpocSubmitAction(
           assignmentId: action.assignmentId,
           courseId: action.courseId,
           allowedExtensions: action.allowedExtensions,
@@ -245,11 +256,7 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
         operation: WriteOperation.spocSubmitAssignment,
         success: true,
         message: '提交成功',
-        spocReceipt: SpocSubmitReceipt(
-          fileId: receipt.fileId,
-          fileName: receipt.fileName,
-          submittedAt: receipt.submittedAt,
-        ),
+        spocReceipt: receipt,
       );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
@@ -323,7 +330,7 @@ base mixin LiveBridgeWrites on LiveBridgeWriteClient
         request.kind == BhpanMutationKind.uploadFast) {
       final source = request.source;
       if (source == null || source.path.trim().isEmpty) {
-        throw BackendException(UbaaErrorCode.invalidInput);
+        throw const BackendException(UbaaErrorCode.invalidInput);
       }
       final name = bridgeNonBlank(request.name) ?? source.name;
       return bhpanUpload(
@@ -400,11 +407,16 @@ final class LiveSigninScanHandle implements SigninScanHandle {
   @override
   Future<ActionResult> commit(String qrContent) async {
     try {
-      final res = await _client.commitSigninScan(
+      final (result, route) = await _client.commitSigninScan(
         preparation: _prep,
         qrContent: qrContent,
       );
-      return mapSigninScanResult(res);
+      return ActionResult(
+        operation: WriteOperation.signinCommitScan,
+        success: result.success,
+        message: result.message,
+        resolvedRoute: route,
+      );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -413,14 +425,6 @@ final class LiveSigninScanHandle implements SigninScanHandle {
   @override
   void cancel() => _prep.cancel();
 }
-
-ActionResult mapSigninScanResult(BridgeSigninActionResult result) =>
-    ActionResult(
-      operation: WriteOperation.signinCommitScan,
-      success: result.success,
-      message: result.message,
-      resolvedRoute: bridgeToConnectionMode(result.resolvedRoute),
-    );
 
 Future<ActionResult> executeLiveWrite(
   WriteOperation op,
@@ -434,9 +438,9 @@ Future<ActionResult> executeLiveWrite(
   }
 }
 
-BridgeYgdkSubmitRequest mapYgdkSubmitRequest(YgdkSubmitInput input) =>
-    BridgeYgdkSubmitRequest(
-      target: BridgeYgdkSubmitTarget(
+YgdkClockinSubmitRequest mapYgdkSubmitRequest(YgdkSubmitInput input) =>
+    YgdkClockinSubmitRequest(
+      target: YgdkSubmitTarget(
         classifyId: input.action.classifyId,
         itemId: input.action.itemId,
       ),
@@ -444,7 +448,7 @@ BridgeYgdkSubmitRequest mapYgdkSubmitRequest(YgdkSubmitInput input) =>
       endTime: input.endTime,
       place: input.place,
       shareToSquare: input.shareToSquare,
-      photo: BridgePhotoUpload(
+      photo: YgdkPhotoUpload(
         bytes: input.photo.bytes is Uint8List
             ? input.photo.bytes as Uint8List
             : Uint8List.fromList(input.photo.bytes),
@@ -460,7 +464,7 @@ BridgeCgyySubmitReservationRequest mapCgyySubmitRequest(
   reservationDate: input.actions.first.reservationDate,
   selections: [
     for (final a in input.actions)
-      BridgeCgyyReservationSelection(
+      CgyyReservationSelection(
         spaceId: a.spaceId,
         timeId: a.timeId,
         venueSpaceGroupId: a.venueSpaceGroupId,
@@ -483,7 +487,7 @@ BridgeHangzhouCgyyReservationRequest mapHangzhouCgyyRequest(
   reservationDate: input.actions.first.reservationDate,
   selections: [
     for (final a in input.actions)
-      BridgeCgyyReservationSelection(
+      CgyyReservationSelection(
         spaceId: a.spaceId,
         timeId: a.timeId,
         venueSpaceGroupId: a.venueSpaceGroupId,
@@ -496,13 +500,13 @@ BridgeHangzhouCgyyReservationRequest mapHangzhouCgyyRequest(
   tapY: input.tapY,
 );
 
-ActionResult mapBhpanReceiptResult(BridgeBhpanReceipt receipt) => ActionResult(
+ActionResult mapBhpanReceiptResult(BhpanWriteReceipt receipt) => ActionResult(
   operation: WriteOperation.bhpan,
   success: true,
   message: '操作成功',
   bhpanReceipt: BhpanReceipt(
     item: receipt.item == null ? null : bhpanItem(receipt.item!),
-    share: receipt.share == null ? null : bhpanShare(receipt.share!),
+    share: receipt.share,
   ),
 );
 

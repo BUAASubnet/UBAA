@@ -63,7 +63,9 @@ async fn 专用读取交付前校验原代次() {
             .set(Arc::downgrade(&bridge.current_client().unwrap()))
             .unwrap();
         let error = match operation {
-            "财务" => Box::pin(bridge.finance_incomes()).await.err(),
+            "财务" => Box::pin(bridge.finance_incomes(crate::api::read::BridgeReadMode::Auto))
+                .await
+                .err(),
             "体测" => Box::pin(bridge.health_cloud_page(None)).await.err(),
             "iHome" => Box::pin(bridge.ihome_config()).await.err(),
             _ => Box::pin(bridge.bhpan_read(BridgeBhpanQuery {

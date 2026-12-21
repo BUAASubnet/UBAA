@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ui.dart';
 
 import '../support/inspection/backend.dart';
 import 'ux_invariants.dart';
@@ -94,7 +94,7 @@ void main() {
     gate = Completer<void>();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     final beforeClear = reads;
-    await shell.cache.onClearBusinessCache!(shell.cache.cacheAccountId!);
+    await shell.host.clearBusinessCache!(shell.host.cacheAccountId!);
     await tester.pump();
     expect(reads, greaterThan(beforeClear));
     expect(skeleton, findsOneWidget);

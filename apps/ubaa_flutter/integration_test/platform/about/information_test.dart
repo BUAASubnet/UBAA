@@ -1,6 +1,6 @@
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
+import 'package:ubaa_app/ui.dart' show UiDestination;
 
 import 'dart:async';
 import 'dart:io';
@@ -8,9 +8,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 
 import '../../../test/support/navigation/native.dart';
 import '../../../test/support/assignments/backend.dart';

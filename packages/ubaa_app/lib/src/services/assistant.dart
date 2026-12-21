@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 
 import '../bridge/agenda/models.dart';
 import '../store/resource_store.dart';

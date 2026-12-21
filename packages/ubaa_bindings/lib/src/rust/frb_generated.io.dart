@@ -10,10 +10,8 @@ import 'api/agenda/models.dart';
 import 'api/agenda/school.dart';
 import 'api/agenda/sync.dart';
 import 'api/ai.dart';
-import 'api/ai/agent/academic.dart';
 import 'api/ai/agent/app.dart';
 import 'api/ai/agent/session.dart';
-import 'api/ai/agent/snapshot.dart';
 import 'api/ai/agent/types.dart';
 import 'api/ai/history.dart';
 import 'api/ai/memory.dart';
@@ -26,23 +24,17 @@ import 'api/cache.dart';
 import 'api/campus.dart';
 import 'api/client.dart';
 import 'api/cloud_print.dart';
-import 'api/finance.dart';
-import 'api/health_cloud.dart';
-import 'api/ihome.dart';
 import 'api/initialization.dart';
 import 'api/interactive_auth.dart';
+import 'api/mirrors.dart';
 import 'api/read.dart';
 import 'api/read/cached.dart';
-import 'api/read/cached_services.dart';
-import 'api/read/graduate.dart';
 import 'api/read/spoc_classroom.dart';
 import 'api/read/spoc_files.dart';
-import 'api/read/verification.dart';
 import 'api/sensitive.dart';
 import 'api/simple.dart';
 import 'api/write.dart';
 import 'api/write/signin.dart';
-import 'api/write/spoc.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
@@ -118,10 +110,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLoginPtr;
 
   CrossPlatformFinalizerArg
-  get rust_arc_decrement_strong_count_BridgeOpenAccountResultPtr => wire
-      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResultPtr;
-
-  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_BridgeSigninScanPreparationPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparationPtr;
 
@@ -137,6 +125,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeAiMemories
   dco_decode_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeClient
+  dco_decode_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeInteractiveLogin
+  dco_decode_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
     dynamic raw,
   );
 
@@ -231,20 +231,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeOpenAccountResult
-  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-    dynamic raw,
-  );
-
-  @protected
   BridgeSigninScanPreparation
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeOpenAccountResult
-  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
     dynamic raw,
   );
 
@@ -329,12 +317,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeInteractiveLogin
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeOpenAccountResult
-  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
     dynamic raw,
   );
 
@@ -435,12 +417,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeOpenAccountResult
-  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-    dynamic raw,
-  );
-
-  @protected
   BridgeSigninScanPreparation
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
     dynamic raw,
@@ -460,6 +436,60 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AccountScope dco_decode_account_scope(dynamic raw);
+
+  @protected
+  ActionEligibility dco_decode_action_eligibility(dynamic raw);
+
+  @protected
+  BhpanCapabilities dco_decode_bhpan_capabilities(dynamic raw);
+
+  @protected
+  BhpanCapability dco_decode_bhpan_capability(dynamic raw);
+
+  @protected
+  BhpanDownloadPreparation dco_decode_bhpan_download_preparation(dynamic raw);
+
+  @protected
+  BhpanDownloadReceipt dco_decode_bhpan_download_receipt(dynamic raw);
+
+  @protected
+  BhpanItem dco_decode_bhpan_item(dynamic raw);
+
+  @protected
+  BhpanItemKind dco_decode_bhpan_item_kind(dynamic raw);
+
+  @protected
+  BhpanListRange dco_decode_bhpan_list_range(dynamic raw);
+
+  @protected
+  BhpanPage dco_decode_bhpan_page(dynamic raw);
+
+  @protected
+  BhpanPermission dco_decode_bhpan_permission(dynamic raw);
+
+  @protected
+  BhpanRootKind dco_decode_bhpan_root_kind(dynamic raw);
+
+  @protected
+  BhpanScope dco_decode_bhpan_scope(dynamic raw);
+
+  @protected
+  BhpanShare dco_decode_bhpan_share(dynamic raw);
+
+  @protected
+  BhpanSize dco_decode_bhpan_size(dynamic raw);
+
+  @protected
+  BhpanTransferPhase dco_decode_bhpan_transfer_phase(dynamic raw);
+
+  @protected
+  BhpanTransferProgress dco_decode_bhpan_transfer_progress(dynamic raw);
+
+  @protected
+  BhpanWriteReceipt dco_decode_bhpan_write_receipt(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
@@ -469,13 +499,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BhpanItem dco_decode_box_autoadd_bhpan_item(dynamic raw);
+
+  @protected
+  BhpanRootKind dco_decode_box_autoadd_bhpan_root_kind(dynamic raw);
+
+  @protected
+  BhpanShare dco_decode_box_autoadd_bhpan_share(dynamic raw);
+
+  @protected
   bool dco_decode_box_autoadd_bool(dynamic raw);
 
   @protected
-  BridgeAgendaContent dco_decode_box_autoadd_bridge_agenda_content(dynamic raw);
+  BridgeAgendaDraft dco_decode_box_autoadd_bridge_agenda_draft(dynamic raw);
 
   @protected
-  BridgeAgendaDraft dco_decode_box_autoadd_bridge_agenda_draft(dynamic raw);
+  BridgeAgendaExportOptions dco_decode_box_autoadd_bridge_agenda_export_options(
+    dynamic raw,
+  );
 
   @protected
   BridgeAgendaFailure dco_decode_box_autoadd_bridge_agenda_failure(dynamic raw);
@@ -566,11 +607,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiProviderIssue dco_decode_box_autoadd_bridge_ai_provider_issue(
-    dynamic raw,
-  );
-
-  @protected
   BridgeAiProviderOptions dco_decode_box_autoadd_bridge_ai_provider_options(
     dynamic raw,
   );
@@ -585,18 +621,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAppUpdate dco_decode_box_autoadd_bridge_app_update(dynamic raw);
 
   @protected
-  BridgeBhpanItem dco_decode_box_autoadd_bridge_bhpan_item(dynamic raw);
-
-  @protected
   BridgeBhpanQuery dco_decode_box_autoadd_bridge_bhpan_query(dynamic raw);
-
-  @protected
-  BridgeBhpanRootKind dco_decode_box_autoadd_bridge_bhpan_root_kind(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeBhpanShare dco_decode_box_autoadd_bridge_bhpan_share(dynamic raw);
 
   @protected
   BridgeBhpanShareSettings dco_decode_box_autoadd_bridge_bhpan_share_settings(
@@ -607,17 +632,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeBhpanWrite dco_decode_box_autoadd_bridge_bhpan_write(dynamic raw);
 
   @protected
+  BridgeBootstrapTodaySchedule
+  dco_decode_box_autoadd_bridge_bootstrap_today_schedule(dynamic raw);
+
+  @protected
   BridgeBootstrapWeekSchedule
   dco_decode_box_autoadd_bridge_bootstrap_week_schedule(dynamic raw);
-
-  @protected
-  BridgeBykcCourseAttendanceDisplay
-  dco_decode_box_autoadd_bridge_bykc_course_attendance_display(dynamic raw);
-
-  @protected
-  BridgeBykcCourseCategory dco_decode_box_autoadd_bridge_bykc_course_category(
-    dynamic raw,
-  );
 
   @protected
   BridgeBykcCourseRequest dco_decode_box_autoadd_bridge_bykc_course_request(
@@ -625,124 +645,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeBykcCourseSubCategory
-  dco_decode_box_autoadd_bridge_bykc_course_sub_category(dynamic raw);
-
-  @protected
-  BridgeBykcSignConfig dco_decode_box_autoadd_bridge_bykc_sign_config(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeBykcSignCourseRequest
-  dco_decode_box_autoadd_bridge_bykc_sign_course_request(dynamic raw);
-
-  @protected
-  BridgeBykcSignDisplayConfig
-  dco_decode_box_autoadd_bridge_bykc_sign_display_config(dynamic raw);
-
-  @protected
   BridgeCacheFailure dco_decode_box_autoadd_bridge_cache_failure(dynamic raw);
-
-  @protected
-  BridgeCachedAcademicExams dco_decode_box_autoadd_bridge_cached_academic_exams(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedAcademicGrades
-  dco_decode_box_autoadd_bridge_cached_academic_grades(dynamic raw);
-
-  @protected
-  BridgeCachedAcademicGradesOverview
-  dco_decode_box_autoadd_bridge_cached_academic_grades_overview(dynamic raw);
-
-  @protected
-  BridgeCachedAcademicTerms dco_decode_box_autoadd_bridge_cached_academic_terms(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedAcademicWeek dco_decode_box_autoadd_bridge_cached_academic_week(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedAcademicWeeks dco_decode_box_autoadd_bridge_cached_academic_weeks(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedBykcChosenRecord
-  dco_decode_box_autoadd_bridge_cached_bykc_chosen_record(dynamic raw);
-
-  @protected
-  BridgeCachedBykcSignWindow
-  dco_decode_box_autoadd_bridge_cached_bykc_sign_window(dynamic raw);
-
-  @protected
-  BridgeCachedCampusSection dco_decode_box_autoadd_bridge_cached_campus_section(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedCgyyDetailRecord
-  dco_decode_box_autoadd_bridge_cached_cgyy_detail_record(dynamic raw);
-
-  @protected
-  BridgeCachedCgyyOrdersRecord
-  dco_decode_box_autoadd_bridge_cached_cgyy_orders_record(dynamic raw);
-
-  @protected
-  BridgeCachedEvaluationRecord
-  dco_decode_box_autoadd_bridge_cached_evaluation_record(dynamic raw);
-
-  @protected
-  BridgeCachedFinance dco_decode_box_autoadd_bridge_cached_finance(dynamic raw);
-
-  @protected
-  BridgeCachedHomeSignin dco_decode_box_autoadd_bridge_cached_home_signin(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedHomeSpoc dco_decode_box_autoadd_bridge_cached_home_spoc(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedHomeSpocDetail
-  dco_decode_box_autoadd_bridge_cached_home_spoc_detail(dynamic raw);
-
-  @protected
-  BridgeCachedHomeYgdk dco_decode_box_autoadd_bridge_cached_home_ygdk(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedJudge dco_decode_box_autoadd_bridge_cached_judge(dynamic raw);
-
-  @protected
-  BridgeCachedJudgeDetail dco_decode_box_autoadd_bridge_cached_judge_detail(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedProfile dco_decode_box_autoadd_bridge_cached_profile(dynamic raw);
-
-  @protected
-  BridgeCachedToday dco_decode_box_autoadd_bridge_cached_today(dynamic raw);
-
-  @protected
-  BridgeCachedTodaySchedule dco_decode_box_autoadd_bridge_cached_today_schedule(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCampusAmount dco_decode_box_autoadd_bridge_campus_amount(dynamic raw);
-
-  @protected
-  BridgeCampusArea dco_decode_box_autoadd_bridge_campus_area(dynamic raw);
 
   @protected
   BridgeCampusMetricFailure dco_decode_box_autoadd_bridge_campus_metric_failure(
@@ -750,35 +653,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCampusMetrics dco_decode_box_autoadd_bridge_campus_metrics(dynamic raw);
-
-  @protected
   BridgeCaptchaFrame dco_decode_box_autoadd_bridge_captcha_frame(dynamic raw);
-
-  @protected
-  BridgeCgyyCancelOrderRequest
-  dco_decode_box_autoadd_bridge_cgyy_cancel_order_request(dynamic raw);
-
-  @protected
-  BridgeCgyyCancelOrderTarget
-  dco_decode_box_autoadd_bridge_cgyy_cancel_order_target(dynamic raw);
-
-  @protected
-  BridgeCgyyReservationReceipt
-  dco_decode_box_autoadd_bridge_cgyy_reservation_receipt(dynamic raw);
-
-  @protected
-  BridgeCgyyReservationTarget
-  dco_decode_box_autoadd_bridge_cgyy_reservation_target(dynamic raw);
 
   @protected
   BridgeCgyySubmitReservationRequest
   dco_decode_box_autoadd_bridge_cgyy_submit_reservation_request(dynamic raw);
-
-  @protected
-  BridgeConnectionMode dco_decode_box_autoadd_bridge_connection_mode(
-    dynamic raw,
-  );
 
   @protected
   BridgeDataScope dco_decode_box_autoadd_bridge_data_scope(dynamic raw);
@@ -787,48 +666,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeError dco_decode_box_autoadd_bridge_error(dynamic raw);
 
   @protected
-  BridgeEvaluationBatchResult
-  dco_decode_box_autoadd_bridge_evaluation_batch_result(dynamic raw);
-
-  @protected
-  BridgeEvaluationSubmitCoursesRequest
-  dco_decode_box_autoadd_bridge_evaluation_submit_courses_request(dynamic raw);
-
-  @protected
-  BridgeEvaluationSubmitTarget
-  dco_decode_box_autoadd_bridge_evaluation_submit_target(dynamic raw);
-
-  @protected
-  BridgeGradeBaselineDegree dco_decode_box_autoadd_bridge_grade_baseline_degree(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeGradeScoreBaseline dco_decode_box_autoadd_bridge_grade_score_baseline(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeGradeStatistics dco_decode_box_autoadd_bridge_grade_statistics(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeHangzhouCgyyCancelRequest
-  dco_decode_box_autoadd_bridge_hangzhou_cgyy_cancel_request(dynamic raw);
-
-  @protected
-  BridgeHangzhouCgyyReservationReceipt
-  dco_decode_box_autoadd_bridge_hangzhou_cgyy_reservation_receipt(dynamic raw);
-
-  @protected
   BridgeHangzhouCgyyReservationRequest
   dco_decode_box_autoadd_bridge_hangzhou_cgyy_reservation_request(dynamic raw);
-
-  @protected
-  BridgeHealthCloudReport dco_decode_box_autoadd_bridge_health_cloud_report(
-    dynamic raw,
-  );
 
   @protected
   BridgeHistoryCoverage dco_decode_box_autoadd_bridge_history_coverage(
@@ -846,40 +685,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeIhomeEvaluation dco_decode_box_autoadd_bridge_ihome_evaluation(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeIhomeQuery dco_decode_box_autoadd_bridge_ihome_query(dynamic raw);
-
-  @protected
   BridgeInteractiveRequest dco_decode_box_autoadd_bridge_interactive_request(
     dynamic raw,
   );
-
-  @protected
-  BridgeJudgeAssignmentKey dco_decode_box_autoadd_bridge_judge_assignment_key(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeLibbookCancelBookingRequest
-  dco_decode_box_autoadd_bridge_libbook_cancel_booking_request(dynamic raw);
-
-  @protected
-  BridgeLibbookReserveRequest
-  dco_decode_box_autoadd_bridge_libbook_reserve_request(dynamic raw);
-
-  @protected
-  BridgeLibraryLoanRenewRequest
-  dco_decode_box_autoadd_bridge_library_loan_renew_request(dynamic raw);
-
-  @protected
-  BridgeNetworkUsage dco_decode_box_autoadd_bridge_network_usage(dynamic raw);
-
-  @protected
-  BridgePortalProfile dco_decode_box_autoadd_bridge_portal_profile(dynamic raw);
 
   @protected
   BridgePrintOptions dco_decode_box_autoadd_bridge_print_options(dynamic raw);
@@ -888,6 +696,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeRecordingPoint dco_decode_box_autoadd_bridge_recording_point(
     dynamic raw,
   );
+
+  @protected
+  BridgeRouteDecision dco_decode_box_autoadd_bridge_route_decision(dynamic raw);
 
   @protected
   BridgeSafeError dco_decode_box_autoadd_bridge_safe_error(dynamic raw);
@@ -907,38 +718,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeSpocAttachment dco_decode_box_autoadd_bridge_spoc_attachment(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeSpocSubmitAction dco_decode_box_autoadd_bridge_spoc_submit_action(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeSpocSubmitReceipt dco_decode_box_autoadd_bridge_spoc_submit_receipt(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeSpocSubmittedFile dco_decode_box_autoadd_bridge_spoc_submitted_file(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeStudentKind dco_decode_box_autoadd_bridge_student_kind(dynamic raw);
-
-  @protected
   BridgeTeachingWeekInput dco_decode_box_autoadd_bridge_teaching_week_input(
     dynamic raw,
   );
-
-  @protected
-  BridgeUserProfile dco_decode_box_autoadd_bridge_user_profile(dynamic raw);
-
-  @protected
-  BridgeWeek dco_decode_box_autoadd_bridge_week(dynamic raw);
 
   @protected
   BridgeYgdkSubmitReceipt dco_decode_box_autoadd_bridge_ygdk_submit_receipt(
@@ -946,17 +728,82 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeYgdkSubmitRequest dco_decode_box_autoadd_bridge_ygdk_submit_request(
+  BykcCourseAttendanceDisplay
+  dco_decode_box_autoadd_bykc_course_attendance_display(dynamic raw);
+
+  @protected
+  BykcCourseCategory dco_decode_box_autoadd_bykc_course_category(dynamic raw);
+
+  @protected
+  BykcCourseSubCategory dco_decode_box_autoadd_bykc_course_sub_category(
     dynamic raw,
   );
 
   @protected
-  BridgeYgdkSubmitTarget dco_decode_box_autoadd_bridge_ygdk_submit_target(
+  BykcSignConfig dco_decode_box_autoadd_bykc_sign_config(dynamic raw);
+
+  @protected
+  BykcSignRequest dco_decode_box_autoadd_bykc_sign_request(dynamic raw);
+
+  @protected
+  CachedGradeScoreBaseline dco_decode_box_autoadd_cached_grade_score_baseline(
+    dynamic raw,
+  );
+
+  @protected
+  CampusAmount dco_decode_box_autoadd_campus_amount(dynamic raw);
+
+  @protected
+  CampusArea dco_decode_box_autoadd_campus_area(dynamic raw);
+
+  @protected
+  CgyyCancelOrderRequest dco_decode_box_autoadd_cgyy_cancel_order_request(
+    dynamic raw,
+  );
+
+  @protected
+  CgyyCancelOrderTarget dco_decode_box_autoadd_cgyy_cancel_order_target(
+    dynamic raw,
+  );
+
+  @protected
+  CgyyReservationReceipt dco_decode_box_autoadd_cgyy_reservation_receipt(
+    dynamic raw,
+  );
+
+  @protected
+  CgyyReservationTarget dco_decode_box_autoadd_cgyy_reservation_target(
+    dynamic raw,
+  );
+
+  @protected
+  ConnectionMode dco_decode_box_autoadd_connection_mode(dynamic raw);
+
+  @protected
+  EvaluationSubmitCoursesRequest
+  dco_decode_box_autoadd_evaluation_submit_courses_request(dynamic raw);
+
+  @protected
+  EvaluationSubmitTarget dco_decode_box_autoadd_evaluation_submit_target(
     dynamic raw,
   );
 
   @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
+
+  @protected
+  GradeBaselineDegree dco_decode_box_autoadd_grade_baseline_degree(dynamic raw);
+
+  @protected
+  GradeStatistics dco_decode_box_autoadd_grade_statistics(dynamic raw);
+
+  @protected
+  HangzhouCgyyCancelRequest dco_decode_box_autoadd_hangzhou_cgyy_cancel_request(
+    dynamic raw,
+  );
+
+  @protected
+  HealthCloudReport dco_decode_box_autoadd_health_cloud_report(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_i_32(dynamic raw);
@@ -965,19 +812,176 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  IhomeEvaluation dco_decode_box_autoadd_ihome_evaluation(dynamic raw);
+
+  @protected
+  IhomeQuery dco_decode_box_autoadd_ihome_query(dynamic raw);
+
+  @protected
+  JudgeAssignmentKey dco_decode_box_autoadd_judge_assignment_key(dynamic raw);
+
+  @protected
+  LibBookCancelRequest dco_decode_box_autoadd_lib_book_cancel_request(
+    dynamic raw,
+  );
+
+  @protected
+  LibBookReserveRequest dco_decode_box_autoadd_lib_book_reserve_request(
+    dynamic raw,
+  );
+
+  @protected
+  LibraryLoanRenewRequest dco_decode_box_autoadd_library_loan_renew_request(
+    dynamic raw,
+  );
+
+  @protected
+  PortalProfile dco_decode_box_autoadd_portal_profile(dynamic raw);
+
+  @protected
+  ProviderIssue dco_decode_box_autoadd_provider_issue(dynamic raw);
+
+  @protected
+  (BridgeCampusMetrics, BridgeReadMeta)
+  dco_decode_box_autoadd_record_bridge_campus_metrics_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (BridgeTodaySchedule, BridgeReadMeta)
+  dco_decode_box_autoadd_record_bridge_today_schedule_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (CgyyOrder, BridgeReadMeta)
+  dco_decode_box_autoadd_record_cgyy_order_bridge_read_meta(dynamic raw);
+
+  @protected
+  (CgyyOrdersPage, BridgeReadMeta)
+  dco_decode_box_autoadd_record_cgyy_orders_page_bridge_read_meta(dynamic raw);
+
+  @protected
+  (EvaluationCoursesResponse, BridgeReadMeta)
+  dco_decode_box_autoadd_record_evaluation_courses_response_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (ExamArrangement, BridgeReadMeta)
+  dco_decode_box_autoadd_record_exam_arrangement_bridge_read_meta(dynamic raw);
+
+  @protected
+  (FinanceIncomes, BridgeReadMeta)
+  dco_decode_box_autoadd_record_finance_incomes_bridge_read_meta(dynamic raw);
+
+  @protected
+  (GradeData, BridgeReadMeta)
+  dco_decode_box_autoadd_record_grade_data_bridge_read_meta(dynamic raw);
+
+  @protected
+  (GradeOverview, BridgeReadMeta)
+  dco_decode_box_autoadd_record_grade_overview_bridge_read_meta(dynamic raw);
+
+  @protected
+  (JudgeAssignmentDetail, BridgeReadMeta)
+  dco_decode_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (LibraryLoans, BridgeReadMeta)
+  dco_decode_box_autoadd_record_library_loans_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<BykcChosenCourse>, BridgeReadMeta)
+  dco_decode_box_autoadd_record_list_bykc_chosen_course_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (List<JudgeAssignmentSummary>, BridgeReadMeta)
+  dco_decode_box_autoadd_record_list_judge_assignment_summary_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (List<SigninClass>, BridgeReadMeta)
+  dco_decode_box_autoadd_record_list_signin_class_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<Term>, BridgeReadMeta)
+  dco_decode_box_autoadd_record_list_term_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<Week>, BridgeReadMeta)
+  dco_decode_box_autoadd_record_list_week_bridge_read_meta(dynamic raw);
+
+  @protected
+  (NetworkUsage, BridgeReadMeta)
+  dco_decode_box_autoadd_record_network_usage_bridge_read_meta(dynamic raw);
+
+  @protected
+  (PortalProfile, BridgeReadMeta)
+  dco_decode_box_autoadd_record_portal_profile_bridge_read_meta(dynamic raw);
+
+  @protected
+  (SpocAssignmentDetail, BridgeReadMeta)
+  dco_decode_box_autoadd_record_spoc_assignment_detail_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (SpocAssignments, BridgeReadMeta)
+  dco_decode_box_autoadd_record_spoc_assignments_bridge_read_meta(dynamic raw);
+
+  @protected
+  (UserProfile, BridgeReadMeta)
+  dco_decode_box_autoadd_record_user_profile_bridge_read_meta(dynamic raw);
+
+  @protected
+  (WeeklySchedule, BridgeReadMeta)
+  dco_decode_box_autoadd_record_weekly_schedule_bridge_read_meta(dynamic raw);
+
+  @protected
+  (YgdkOverview, BridgeReadMeta)
+  dco_decode_box_autoadd_record_ygdk_overview_bridge_read_meta(dynamic raw);
+
+  @protected
+  SpocAttachment dco_decode_box_autoadd_spoc_attachment(dynamic raw);
+
+  @protected
+  SpocSubmitAction dco_decode_box_autoadd_spoc_submit_action(dynamic raw);
+
+  @protected
+  SpocSubmittedFile dco_decode_box_autoadd_spoc_submitted_file(dynamic raw);
+
+  @protected
+  StudentKind dco_decode_box_autoadd_student_kind(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_16(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
-  BigInt dco_decode_box_autoadd_u_64(dynamic raw);
+  UndergraduateGradeStatistics
+  dco_decode_box_autoadd_undergraduate_grade_statistics(dynamic raw);
 
   @protected
-  BridgeAccountScope dco_decode_bridge_account_scope(dynamic raw);
+  UserProfile dco_decode_box_autoadd_user_profile(dynamic raw);
 
   @protected
-  BridgeActionEligibility dco_decode_bridge_action_eligibility(dynamic raw);
+  Week dco_decode_box_autoadd_week(dynamic raw);
+
+  @protected
+  YgdkClockinSubmitRequest dco_decode_box_autoadd_ygdk_clockin_submit_request(
+    dynamic raw,
+  );
+
+  @protected
+  YgdkSubmitTarget dco_decode_box_autoadd_ygdk_submit_target(dynamic raw);
 
   @protected
   BridgeActionResult dco_decode_bridge_action_result(dynamic raw);
@@ -1011,6 +1015,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgendaExport dco_decode_bridge_agenda_export(dynamic raw);
+
+  @protected
+  BridgeAgendaExportOptions dco_decode_bridge_agenda_export_options(
+    dynamic raw,
+  );
 
   @protected
   BridgeAgendaFailure dco_decode_bridge_agenda_failure(dynamic raw);
@@ -1167,9 +1176,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiCapabilities dco_decode_bridge_ai_capabilities(dynamic raw);
 
   @protected
-  BridgeAiDialect dco_decode_bridge_ai_dialect(dynamic raw);
-
-  @protected
   BridgeAiError dco_decode_bridge_ai_error(dynamic raw);
 
   @protected
@@ -1194,22 +1200,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiPreview dco_decode_bridge_ai_preview(dynamic raw);
 
   @protected
-  BridgeAiProtocol dco_decode_bridge_ai_protocol(dynamic raw);
-
-  @protected
   BridgeAiProviderError dco_decode_bridge_ai_provider_error(dynamic raw);
-
-  @protected
-  BridgeAiProviderIssue dco_decode_bridge_ai_provider_issue(dynamic raw);
 
   @protected
   BridgeAiProviderOptions dco_decode_bridge_ai_provider_options(dynamic raw);
 
   @protected
   BridgeAiSummary dco_decode_bridge_ai_summary(dynamic raw);
-
-  @protected
-  BridgeAiSupport dco_decode_bridge_ai_support(dynamic raw);
 
   @protected
   BridgeAppAction dco_decode_bridge_app_action(dynamic raw);
@@ -1237,13 +1234,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAppServicePlatform dco_decode_bridge_app_service_platform(dynamic raw);
-
-  @protected
   BridgeAppServiceState dco_decode_bridge_app_service_state(dynamic raw);
-
-  @protected
-  BridgeAppServiceSurface dco_decode_bridge_app_service_surface(dynamic raw);
 
   @protected
   BridgeAppServiceUpload dco_decode_bridge_app_service_upload(dynamic raw);
@@ -1255,38 +1246,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAppUpdateStatus dco_decode_bridge_app_update_status(dynamic raw);
 
   @protected
-  BridgeBhpanCapabilities dco_decode_bridge_bhpan_capabilities(dynamic raw);
-
-  @protected
-  BridgeBhpanCapability dco_decode_bridge_bhpan_capability(dynamic raw);
-
-  @protected
-  BridgeBhpanDownloadPreparation dco_decode_bridge_bhpan_download_preparation(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeBhpanDownloadReceipt dco_decode_bridge_bhpan_download_receipt(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeBhpanItem dco_decode_bridge_bhpan_item(dynamic raw);
-
-  @protected
-  BridgeBhpanItemKind dco_decode_bridge_bhpan_item_kind(dynamic raw);
-
-  @protected
-  BridgeBhpanListRange dco_decode_bridge_bhpan_list_range(dynamic raw);
-
-  @protected
   BridgeBhpanMutationKind dco_decode_bridge_bhpan_mutation_kind(dynamic raw);
-
-  @protected
-  BridgeBhpanPage dco_decode_bridge_bhpan_page(dynamic raw);
-
-  @protected
-  BridgeBhpanPermission dco_decode_bridge_bhpan_permission(dynamic raw);
 
   @protected
   BridgeBhpanQuery dco_decode_bridge_bhpan_query(dynamic raw);
@@ -1295,30 +1255,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeBhpanReadView dco_decode_bridge_bhpan_read_view(dynamic raw);
 
   @protected
-  BridgeBhpanReceipt dco_decode_bridge_bhpan_receipt(dynamic raw);
-
-  @protected
-  BridgeBhpanRootKind dco_decode_bridge_bhpan_root_kind(dynamic raw);
-
-  @protected
-  BridgeBhpanScope dco_decode_bridge_bhpan_scope(dynamic raw);
-
-  @protected
-  BridgeBhpanShare dco_decode_bridge_bhpan_share(dynamic raw);
-
-  @protected
   BridgeBhpanShareSettings dco_decode_bridge_bhpan_share_settings(dynamic raw);
-
-  @protected
-  BridgeBhpanSize dco_decode_bridge_bhpan_size(dynamic raw);
-
-  @protected
-  BridgeBhpanTransferPhase dco_decode_bridge_bhpan_transfer_phase(dynamic raw);
-
-  @protected
-  BridgeBhpanTransferProgress dco_decode_bridge_bhpan_transfer_progress(
-    dynamic raw,
-  );
 
   @protected
   BridgeBhpanWrite dco_decode_bridge_bhpan_write(dynamic raw);
@@ -1327,73 +1264,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeBootstrapSnapshot dco_decode_bridge_bootstrap_snapshot(dynamic raw);
 
   @protected
+  BridgeBootstrapTodaySchedule dco_decode_bridge_bootstrap_today_schedule(
+    dynamic raw,
+  );
+
+  @protected
   BridgeBootstrapWeekSchedule dco_decode_bridge_bootstrap_week_schedule(
     dynamic raw,
   );
 
   @protected
-  BridgeBykcChosenCourse dco_decode_bridge_bykc_chosen_course(dynamic raw);
-
-  @protected
-  BridgeBykcCourse dco_decode_bridge_bykc_course(dynamic raw);
-
-  @protected
-  BridgeBykcCourseAttendanceDisplay
-  dco_decode_bridge_bykc_course_attendance_display(dynamic raw);
-
-  @protected
-  BridgeBykcCourseCatalogItem dco_decode_bridge_bykc_course_catalog_item(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeBykcCourseCatalogPage dco_decode_bridge_bykc_course_catalog_page(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeBykcCourseCategory dco_decode_bridge_bykc_course_category(dynamic raw);
-
-  @protected
-  BridgeBykcCourseFullDetail dco_decode_bridge_bykc_course_full_detail(
-    dynamic raw,
-  );
-
-  @protected
   BridgeBykcCourseRequest dco_decode_bridge_bykc_course_request(dynamic raw);
-
-  @protected
-  BridgeBykcCourseStatus dco_decode_bridge_bykc_course_status(dynamic raw);
-
-  @protected
-  BridgeBykcCourseSubCategory dco_decode_bridge_bykc_course_sub_category(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeBykcSignConfig dco_decode_bridge_bykc_sign_config(dynamic raw);
-
-  @protected
-  BridgeBykcSignCourseRequest dco_decode_bridge_bykc_sign_course_request(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeBykcSignDisplayConfig dco_decode_bridge_bykc_sign_display_config(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeBykcSignPoint dco_decode_bridge_bykc_sign_point(dynamic raw);
-
-  @protected
-  BridgeBykcStatistic dco_decode_bridge_bykc_statistic(dynamic raw);
-
-  @protected
-  BridgeBykcStatistics dco_decode_bridge_bykc_statistics(dynamic raw);
-
-  @protected
-  BridgeBykcUserProfile dco_decode_bridge_bykc_user_profile(dynamic raw);
 
   @protected
   BridgeCacheFailure dco_decode_bridge_cache_failure(dynamic raw);
@@ -1402,157 +1283,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCacheUsage dco_decode_bridge_cache_usage(dynamic raw);
 
   @protected
-  BridgeCachedAcademicExams dco_decode_bridge_cached_academic_exams(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedAcademicGrades dco_decode_bridge_cached_academic_grades(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedAcademicGradesOverview
-  dco_decode_bridge_cached_academic_grades_overview(dynamic raw);
-
-  @protected
-  BridgeCachedAcademicTerms dco_decode_bridge_cached_academic_terms(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedAcademicWeek dco_decode_bridge_cached_academic_week(dynamic raw);
-
-  @protected
-  BridgeCachedAcademicWeeks dco_decode_bridge_cached_academic_weeks(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedBykcChosen dco_decode_bridge_cached_bykc_chosen(dynamic raw);
-
-  @protected
-  BridgeCachedBykcChosenCourse dco_decode_bridge_cached_bykc_chosen_course(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedBykcChosenRecord dco_decode_bridge_cached_bykc_chosen_record(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedBykcSignWindow dco_decode_bridge_cached_bykc_sign_window(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedCampusSection dco_decode_bridge_cached_campus_section(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedCgyyDetailRecord dco_decode_bridge_cached_cgyy_detail_record(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedCgyyOrder dco_decode_bridge_cached_cgyy_order(dynamic raw);
-
-  @protected
-  BridgeCachedCgyyOrdersPage dco_decode_bridge_cached_cgyy_orders_page(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedCgyyOrdersRecord dco_decode_bridge_cached_cgyy_orders_record(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedEvaluationCourse dco_decode_bridge_cached_evaluation_course(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedEvaluationCourses dco_decode_bridge_cached_evaluation_courses(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedEvaluationRecord dco_decode_bridge_cached_evaluation_record(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedFinance dco_decode_bridge_cached_finance(dynamic raw);
-
-  @protected
-  BridgeCachedHomeSignin dco_decode_bridge_cached_home_signin(dynamic raw);
-
-  @protected
-  BridgeCachedHomeSpoc dco_decode_bridge_cached_home_spoc(dynamic raw);
-
-  @protected
-  BridgeCachedHomeSpocDetail dco_decode_bridge_cached_home_spoc_detail(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedHomeYgdk dco_decode_bridge_cached_home_ygdk(dynamic raw);
-
-  @protected
-  BridgeCachedJudge dco_decode_bridge_cached_judge(dynamic raw);
-
-  @protected
-  BridgeCachedJudgeDetail dco_decode_bridge_cached_judge_detail(dynamic raw);
-
-  @protected
-  BridgeCachedProfile dco_decode_bridge_cached_profile(dynamic raw);
-
-  @protected
-  BridgeCachedSigninClass dco_decode_bridge_cached_signin_class(dynamic raw);
-
-  @protected
-  BridgeCachedToday dco_decode_bridge_cached_today(dynamic raw);
-
-  @protected
-  BridgeCachedTodaySchedule dco_decode_bridge_cached_today_schedule(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedYgdkItem dco_decode_bridge_cached_ygdk_item(dynamic raw);
-
-  @protected
-  BridgeCachedYgdkOverview dco_decode_bridge_cached_ygdk_overview(dynamic raw);
-
-  @protected
-  BridgeCallerPinnedCgyyOrder dco_decode_bridge_caller_pinned_cgyy_order(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCallerPinnedCgyyOrders dco_decode_bridge_caller_pinned_cgyy_orders(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCallerPinnedLibraryLoans dco_decode_bridge_caller_pinned_library_loans(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCampusAmount dco_decode_bridge_campus_amount(dynamic raw);
-
-  @protected
   BridgeCampusAmountMetric dco_decode_bridge_campus_amount_metric(dynamic raw);
-
-  @protected
-  BridgeCampusArea dco_decode_bridge_campus_area(dynamic raw);
-
-  @protected
-  BridgeCampusCacheQuery dco_decode_bridge_campus_cache_query(dynamic raw);
 
   @protected
   BridgeCampusCountMetric dco_decode_bridge_campus_count_metric(dynamic raw);
@@ -1566,121 +1297,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCampusMetrics dco_decode_bridge_campus_metrics(dynamic raw);
 
   @protected
-  BridgeCampusMetricsResult dco_decode_bridge_campus_metrics_result(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCampusPreference dco_decode_bridge_campus_preference(dynamic raw);
-
-  @protected
-  BridgeCampusSection dco_decode_bridge_campus_section(dynamic raw);
-
-  @protected
   BridgeCaptchaAnswer dco_decode_bridge_captcha_answer(dynamic raw);
 
   @protected
   BridgeCaptchaFrame dco_decode_bridge_captcha_frame(dynamic raw);
 
   @protected
-  BridgeCgyyCancelOrderRequest dco_decode_bridge_cgyy_cancel_order_request(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCgyyCancelOrderTarget dco_decode_bridge_cgyy_cancel_order_target(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCgyyDayInfo dco_decode_bridge_cgyy_day_info(dynamic raw);
-
-  @protected
   BridgeCgyyLockDisplay dco_decode_bridge_cgyy_lock_display(dynamic raw);
-
-  @protected
-  BridgeCgyyOrder dco_decode_bridge_cgyy_order(dynamic raw);
-
-  @protected
-  BridgeCgyyOrderState dco_decode_bridge_cgyy_order_state(dynamic raw);
-
-  @protected
-  BridgeCgyyOrdersPage dco_decode_bridge_cgyy_orders_page(dynamic raw);
-
-  @protected
-  BridgeCgyyPurposeSource dco_decode_bridge_cgyy_purpose_source(dynamic raw);
-
-  @protected
-  BridgeCgyyPurposeType dco_decode_bridge_cgyy_purpose_type(dynamic raw);
-
-  @protected
-  BridgeCgyyPurposeTypes dco_decode_bridge_cgyy_purpose_types(dynamic raw);
-
-  @protected
-  BridgeCgyyReservationPreflight dco_decode_bridge_cgyy_reservation_preflight(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCgyyReservationReceipt dco_decode_bridge_cgyy_reservation_receipt(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCgyyReservationSelection dco_decode_bridge_cgyy_reservation_selection(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCgyyReservationTarget dco_decode_bridge_cgyy_reservation_target(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCgyySlotStatus dco_decode_bridge_cgyy_slot_status(dynamic raw);
-
-  @protected
-  BridgeCgyySpaceAvailability dco_decode_bridge_cgyy_space_availability(
-    dynamic raw,
-  );
 
   @protected
   BridgeCgyySubmitReservationRequest
   dco_decode_bridge_cgyy_submit_reservation_request(dynamic raw);
 
   @protected
-  BridgeCgyyTimeSlot dco_decode_bridge_cgyy_time_slot(dynamic raw);
-
-  @protected
-  BridgeCgyyVenueSite dco_decode_bridge_cgyy_venue_site(dynamic raw);
-
-  @protected
   BridgeClassroomCatalog dco_decode_bridge_classroom_catalog(dynamic raw);
-
-  @protected
-  BridgeClassroomChapter dco_decode_bridge_classroom_chapter(dynamic raw);
 
   @protected
   BridgeClassroomFloor dco_decode_bridge_classroom_floor(dynamic raw);
 
   @protected
-  BridgeClassroomInfo dco_decode_bridge_classroom_info(dynamic raw);
-
-  @protected
-  BridgeClassroomPlaybackKind dco_decode_bridge_classroom_playback_kind(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeClassroomPlaybackSource dco_decode_bridge_classroom_playback_source(
-    dynamic raw,
-  );
-
-  @protected
   BridgeClassroomQuery dco_decode_bridge_classroom_query(dynamic raw);
-
-  @protected
-  BridgeClassroomQuestion dco_decode_bridge_classroom_question(dynamic raw);
 
   @protected
   BridgeClassroomSession dco_decode_bridge_classroom_session(dynamic raw);
@@ -1691,52 +1327,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeClassroomSlide dco_decode_bridge_classroom_slide(dynamic raw);
-
-  @protected
-  BridgeClassroomSlideExportItem dco_decode_bridge_classroom_slide_export_item(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeClassroomSlideExportPhase
-  dco_decode_bridge_classroom_slide_export_phase(dynamic raw);
-
-  @protected
-  BridgeClassroomSlideExportPlan dco_decode_bridge_classroom_slide_export_plan(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeClassroomSlideExportProgress
-  dco_decode_bridge_classroom_slide_export_progress(dynamic raw);
-
-  @protected
-  BridgeClassroomSlidePdfReceipt dco_decode_bridge_classroom_slide_pdf_receipt(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeClassroomSlides dco_decode_bridge_classroom_slides(dynamic raw);
-
-  @protected
   BridgeClassroomStatus dco_decode_bridge_classroom_status(dynamic raw);
-
-  @protected
-  BridgeClassroomSummary dco_decode_bridge_classroom_summary(dynamic raw);
-
-  @protected
-  BridgeClassroomTranscript dco_decode_bridge_classroom_transcript(dynamic raw);
-
-  @protected
-  BridgeClassroomTranscriptSegment
-  dco_decode_bridge_classroom_transcript_segment(dynamic raw);
-
-  @protected
-  BridgeConnectionMode dco_decode_bridge_connection_mode(dynamic raw);
-
-  @protected
-  BridgeCourseClass dco_decode_bridge_course_class(dynamic raw);
 
   @protected
   BridgeCourseHubScheduleResult dco_decode_bridge_course_hub_schedule_result(
@@ -1764,93 +1355,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeEvaluationCourse dco_decode_bridge_evaluation_course(dynamic raw);
-
-  @protected
-  BridgeEvaluationCourseOutcome dco_decode_bridge_evaluation_course_outcome(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeEvaluationCourseResult dco_decode_bridge_evaluation_course_result(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeEvaluationCoursesResponse dco_decode_bridge_evaluation_courses_response(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeEvaluationProgress dco_decode_bridge_evaluation_progress(dynamic raw);
-
-  @protected
-  BridgeEvaluationSubmitCoursesRequest
-  dco_decode_bridge_evaluation_submit_courses_request(dynamic raw);
-
-  @protected
-  BridgeEvaluationSubmitTarget dco_decode_bridge_evaluation_submit_target(
-    dynamic raw,
-  );
-
-  @protected
   BridgeEvent dco_decode_bridge_event(dynamic raw);
 
   @protected
   BridgeEventKind dco_decode_bridge_event_kind(dynamic raw);
-
-  @protected
-  BridgeExam dco_decode_bridge_exam(dynamic raw);
-
-  @protected
-  BridgeExamArrangement dco_decode_bridge_exam_arrangement(dynamic raw);
-
-  @protected
-  BridgeFinanceIncome dco_decode_bridge_finance_income(dynamic raw);
-
-  @protected
-  BridgeFinanceIncomes dco_decode_bridge_finance_incomes(dynamic raw);
-
-  @protected
-  BridgeFinanceResult dco_decode_bridge_finance_result(dynamic raw);
-
-  @protected
-  BridgeGrade dco_decode_bridge_grade(dynamic raw);
-
-  @protected
-  BridgeGradeBaselineDegree dco_decode_bridge_grade_baseline_degree(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeGradeData dco_decode_bridge_grade_data(dynamic raw);
-
-  @protected
-  BridgeGradeFact dco_decode_bridge_grade_fact(dynamic raw);
-
-  @protected
-  BridgeGradeOverview dco_decode_bridge_grade_overview(dynamic raw);
-
-  @protected
-  BridgeGradeScoreBaseline dco_decode_bridge_grade_score_baseline(dynamic raw);
-
-  @protected
-  BridgeGradeScoreEntry dco_decode_bridge_grade_score_entry(dynamic raw);
-
-  @protected
-  BridgeGradeStatistics dco_decode_bridge_grade_statistics(dynamic raw);
-
-  @protected
-  BridgeGradeTermStatistics dco_decode_bridge_grade_term_statistics(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeGradeTotals dco_decode_bridge_grade_totals(dynamic raw);
-
-  @protected
-  BridgeHangzhouCgyyCancelRequest
-  dco_decode_bridge_hangzhou_cgyy_cancel_request(dynamic raw);
 
   @protected
   BridgeHangzhouCgyyCaptcha dco_decode_bridge_hangzhou_cgyy_captcha(
@@ -1858,24 +1366,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeHangzhouCgyyReservationReceipt
-  dco_decode_bridge_hangzhou_cgyy_reservation_receipt(dynamic raw);
-
-  @protected
   BridgeHangzhouCgyyReservationRequest
   dco_decode_bridge_hangzhou_cgyy_reservation_request(dynamic raw);
-
-  @protected
-  BridgeHealthCloudEvent dco_decode_bridge_health_cloud_event(dynamic raw);
-
-  @protected
-  BridgeHealthCloudPage dco_decode_bridge_health_cloud_page(dynamic raw);
-
-  @protected
-  BridgeHealthCloudReport dco_decode_bridge_health_cloud_report(dynamic raw);
-
-  @protected
-  BridgeHealthCloudYear dco_decode_bridge_health_cloud_year(dynamic raw);
 
   @protected
   BridgeHistoryCoverage dco_decode_bridge_history_coverage(dynamic raw);
@@ -1911,65 +1403,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeHomeYgdk dco_decode_bridge_home_ygdk(dynamic raw);
 
   @protected
-  BridgeIhomeAppeal dco_decode_bridge_ihome_appeal(dynamic raw);
-
-  @protected
-  BridgeIhomeCategory dco_decode_bridge_ihome_category(dynamic raw);
-
-  @protected
-  BridgeIhomeConfig dco_decode_bridge_ihome_config(dynamic raw);
-
-  @protected
-  BridgeIhomeConfigResult dco_decode_bridge_ihome_config_result(dynamic raw);
-
-  @protected
-  BridgeIhomeDetailResult dco_decode_bridge_ihome_detail_result(dynamic raw);
-
-  @protected
-  BridgeIhomeEntry dco_decode_bridge_ihome_entry(dynamic raw);
-
-  @protected
-  BridgeIhomeEvaluation dco_decode_bridge_ihome_evaluation(dynamic raw);
-
-  @protected
-  BridgeIhomeFilter dco_decode_bridge_ihome_filter(dynamic raw);
-
-  @protected
-  BridgeIhomeHistory dco_decode_bridge_ihome_history(dynamic raw);
-
-  @protected
-  BridgeIhomeNotice dco_decode_bridge_ihome_notice(dynamic raw);
-
-  @protected
-  BridgeIhomeNoticeResult dco_decode_bridge_ihome_notice_result(dynamic raw);
-
-  @protected
-  BridgeIhomeNoticesResult dco_decode_bridge_ihome_notices_result(dynamic raw);
-
-  @protected
-  BridgeIhomePage dco_decode_bridge_ihome_page(dynamic raw);
-
-  @protected
-  BridgeIhomePageResult dco_decode_bridge_ihome_page_result(dynamic raw);
-
-  @protected
-  BridgeIhomeQuery dco_decode_bridge_ihome_query(dynamic raw);
-
-  @protected
-  BridgeIhomeReaction dco_decode_bridge_ihome_reaction(dynamic raw);
-
-  @protected
-  BridgeIhomeReactionResult dco_decode_bridge_ihome_reaction_result(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeIhomeReply dco_decode_bridge_ihome_reply(dynamic raw);
-
-  @protected
-  BridgeIhomeScope dco_decode_bridge_ihome_scope(dynamic raw);
-
-  @protected
   BridgeInitializationError dco_decode_bridge_initialization_error(dynamic raw);
 
   @protected
@@ -2003,121 +1436,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeJudgeAssignmentDetail dco_decode_bridge_judge_assignment_detail(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeJudgeAssignmentKey dco_decode_bridge_judge_assignment_key(dynamic raw);
-
-  @protected
-  BridgeJudgeAssignmentSummary dco_decode_bridge_judge_assignment_summary(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeJudgeProblem dco_decode_bridge_judge_problem(dynamic raw);
-
-  @protected
-  BridgeJudgeSubmissionStatus dco_decode_bridge_judge_submission_status(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeLibBookArea dco_decode_bridge_lib_book_area(dynamic raw);
-
-  @protected
-  BridgeLibBookAreaSchedule dco_decode_bridge_lib_book_area_schedule(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeLibBookBooking dco_decode_bridge_lib_book_booking(dynamic raw);
-
-  @protected
-  BridgeLibBookBookingsPage dco_decode_bridge_lib_book_bookings_page(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeLibBookDaySchedule dco_decode_bridge_lib_book_day_schedule(dynamic raw);
-
-  @protected
-  BridgeLibBookLibrary dco_decode_bridge_lib_book_library(dynamic raw);
-
-  @protected
-  BridgeLibBookSeat dco_decode_bridge_lib_book_seat(dynamic raw);
-
-  @protected
-  BridgeLibBookStorey dco_decode_bridge_lib_book_storey(dynamic raw);
-
-  @protected
-  BridgeLibBookTimeSlot dco_decode_bridge_lib_book_time_slot(dynamic raw);
-
-  @protected
-  BridgeLibbookCancelBookingRequest
-  dco_decode_bridge_libbook_cancel_booking_request(dynamic raw);
-
-  @protected
-  BridgeLibbookReserveRequest dco_decode_bridge_libbook_reserve_request(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeLibraryLoan dco_decode_bridge_library_loan(dynamic raw);
-
-  @protected
-  BridgeLibraryLoanPreflight dco_decode_bridge_library_loan_preflight(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeLibraryLoanRenewRequest dco_decode_bridge_library_loan_renew_request(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeLibraryLoanStatus dco_decode_bridge_library_loan_status(dynamic raw);
-
-  @protected
-  BridgeLibraryLoans dco_decode_bridge_library_loans(dynamic raw);
-
-  @protected
-  BridgeLibraryLoansResult dco_decode_bridge_library_loans_result(dynamic raw);
-
-  @protected
   BridgeLoginOutcome dco_decode_bridge_login_outcome(dynamic raw);
-
-  @protected
-  BridgeLoginReadiness dco_decode_bridge_login_readiness(dynamic raw);
-
-  @protected
-  BridgeNetworkProductUsage dco_decode_bridge_network_product_usage(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeNetworkState dco_decode_bridge_network_state(dynamic raw);
-
-  @protected
-  BridgeNetworkUsage dco_decode_bridge_network_usage(dynamic raw);
-
-  @protected
-  BridgeNetworkUsageResult dco_decode_bridge_network_usage_result(dynamic raw);
-
-  @protected
-  BridgePhotoUpload dco_decode_bridge_photo_upload(dynamic raw);
-
-  @protected
-  BridgePortalProfile dco_decode_bridge_portal_profile(dynamic raw);
-
-  @protected
-  BridgePortalProfileResult dco_decode_bridge_portal_profile_result(
-    dynamic raw,
-  );
-
-  @protected
-  BridgePrintDocument dco_decode_bridge_print_document(dynamic raw);
 
   @protected
   BridgePrintDuplex dco_decode_bridge_print_duplex(dynamic raw);
@@ -2132,16 +1451,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgePrintPaper dco_decode_bridge_print_paper(dynamic raw);
 
   @protected
-  BridgePrintRecord dco_decode_bridge_print_record(dynamic raw);
-
-  @protected
   BridgePrintRecordKind dco_decode_bridge_print_record_kind(dynamic raw);
 
   @protected
-  BridgePrintRecords dco_decode_bridge_print_records(dynamic raw);
+  BridgeReadMeta dco_decode_bridge_read_meta(dynamic raw);
 
   @protected
-  BridgePrintStation dco_decode_bridge_print_station(dynamic raw);
+  BridgeReadMode dco_decode_bridge_read_mode(dynamic raw);
+
+  @protected
+  BridgeReadOrigin dco_decode_bridge_read_origin(dynamic raw);
 
   @protected
   BridgeRecordingPoint dco_decode_bridge_recording_point(dynamic raw);
@@ -2153,185 +1472,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeRouteLoginResult dco_decode_bridge_route_login_result(dynamic raw);
 
   @protected
-  BridgeRouteLoginState dco_decode_bridge_route_login_state(dynamic raw);
-
-  @protected
-  BridgeRoutedBykcChosenCourses dco_decode_bridge_routed_bykc_chosen_courses(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedBykcCourse dco_decode_bridge_routed_bykc_course(dynamic raw);
-
-  @protected
-  BridgeRoutedBykcCourseCatalog dco_decode_bridge_routed_bykc_course_catalog(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedBykcCourseFullDetail
-  dco_decode_bridge_routed_bykc_course_full_detail(dynamic raw);
-
-  @protected
-  BridgeRoutedBykcProfile dco_decode_bridge_routed_bykc_profile(dynamic raw);
-
-  @protected
-  BridgeRoutedBykcStatistics dco_decode_bridge_routed_bykc_statistics(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedCgyyDayInfo dco_decode_bridge_routed_cgyy_day_info(dynamic raw);
-
-  @protected
-  BridgeRoutedCgyyOrder dco_decode_bridge_routed_cgyy_order(dynamic raw);
-
-  @protected
-  BridgeRoutedCgyyOrders dco_decode_bridge_routed_cgyy_orders(dynamic raw);
-
-  @protected
-  BridgeRoutedCgyyPurposeTypes dco_decode_bridge_routed_cgyy_purpose_types(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedCgyySites dco_decode_bridge_routed_cgyy_sites(dynamic raw);
-
-  @protected
-  BridgeRoutedClassroomCatalog dco_decode_bridge_routed_classroom_catalog(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedClassroomQuery dco_decode_bridge_routed_classroom_query(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedClassroomSession dco_decode_bridge_routed_classroom_session(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedClassroomSlides dco_decode_bridge_routed_classroom_slides(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedClassroomSummary dco_decode_bridge_routed_classroom_summary(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedClassroomTranscript dco_decode_bridge_routed_classroom_transcript(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedEvaluation dco_decode_bridge_routed_evaluation(dynamic raw);
-
-  @protected
-  BridgeRoutedExamArrangement dco_decode_bridge_routed_exam_arrangement(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedGradeOverview dco_decode_bridge_routed_grade_overview(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedGrades dco_decode_bridge_routed_grades(dynamic raw);
-
-  @protected
-  BridgeRoutedHangzhouCgyyCaptcha
-  dco_decode_bridge_routed_hangzhou_cgyy_captcha(dynamic raw);
-
-  @protected
-  BridgeRoutedJudgeAssignmentDetail
-  dco_decode_bridge_routed_judge_assignment_detail(dynamic raw);
-
-  @protected
-  BridgeRoutedJudgeSummaries dco_decode_bridge_routed_judge_summaries(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedLibBookAreaSchedule
-  dco_decode_bridge_routed_lib_book_area_schedule(dynamic raw);
-
-  @protected
-  BridgeRoutedLibBookAreas dco_decode_bridge_routed_lib_book_areas(dynamic raw);
-
-  @protected
-  BridgeRoutedLibBookBookings dco_decode_bridge_routed_lib_book_bookings(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedLibBookLibraries dco_decode_bridge_routed_lib_book_libraries(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedLibBookSeats dco_decode_bridge_routed_lib_book_seats(dynamic raw);
-
-  @protected
-  BridgeRoutedSigninClasses dco_decode_bridge_routed_signin_classes(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedSigninQr dco_decode_bridge_routed_signin_qr(dynamic raw);
-
-  @protected
-  BridgeRoutedSpocAssignmentDetail
-  dco_decode_bridge_routed_spoc_assignment_detail(dynamic raw);
-
-  @protected
-  BridgeRoutedSpocAssignments dco_decode_bridge_routed_spoc_assignments(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedSpocCourseFiles dco_decode_bridge_routed_spoc_course_files(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedSpocCourses dco_decode_bridge_routed_spoc_courses(dynamic raw);
-
-  @protected
-  BridgeRoutedSpocDownload dco_decode_bridge_routed_spoc_download(dynamic raw);
-
-  @protected
-  BridgeRoutedTerms dco_decode_bridge_routed_terms(dynamic raw);
-
-  @protected
-  BridgeRoutedTodayClasses dco_decode_bridge_routed_today_classes(dynamic raw);
-
-  @protected
-  BridgeRoutedUserProfile dco_decode_bridge_routed_user_profile(dynamic raw);
-
-  @protected
-  BridgeRoutedWeeklySchedule dco_decode_bridge_routed_weekly_schedule(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeRoutedWeeks dco_decode_bridge_routed_weeks(dynamic raw);
-
-  @protected
-  BridgeRoutedYgdkOverview dco_decode_bridge_routed_ygdk_overview(dynamic raw);
-
-  @protected
-  BridgeRoutedYgdkRecords dco_decode_bridge_routed_ygdk_records(dynamic raw);
-
-  @protected
   BridgeSafeError dco_decode_bridge_safe_error(dynamic raw);
-
-  @protected
-  BridgeScannedSigninQr dco_decode_bridge_scanned_signin_qr(dynamic raw);
 
   @protected
   BridgeScheduleImportProgress dco_decode_bridge_schedule_import_progress(
@@ -2345,60 +1486,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeSchoolAgendaKey dco_decode_bridge_school_agenda_key(dynamic raw);
 
   @protected
-  BridgeSectionTime dco_decode_bridge_section_time(dynamic raw);
-
-  @protected
-  BridgeSigninActionResult dco_decode_bridge_signin_action_result(dynamic raw);
-
-  @protected
-  BridgeSigninClass dco_decode_bridge_signin_class(dynamic raw);
-
-  @protected
-  BridgeSigninQr dco_decode_bridge_signin_qr(dynamic raw);
-
-  @protected
-  BridgeSpocAssignmentDetail dco_decode_bridge_spoc_assignment_detail(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeSpocAssignmentSummary dco_decode_bridge_spoc_assignment_summary(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeSpocAssignments dco_decode_bridge_spoc_assignments(dynamic raw);
-
-  @protected
-  BridgeSpocAttachment dco_decode_bridge_spoc_attachment(dynamic raw);
-
-  @protected
-  BridgeSpocCourse dco_decode_bridge_spoc_course(dynamic raw);
-
-  @protected
-  BridgeSpocCourseFile dco_decode_bridge_spoc_course_file(dynamic raw);
-
-  @protected
-  BridgeSpocDownloadReceipt dco_decode_bridge_spoc_download_receipt(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeSpocSubmissionStatus dco_decode_bridge_spoc_submission_status(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeSpocSubmitAction dco_decode_bridge_spoc_submit_action(dynamic raw);
-
-  @protected
-  BridgeSpocSubmitReceipt dco_decode_bridge_spoc_submit_receipt(dynamic raw);
-
-  @protected
-  BridgeSpocSubmittedFile dco_decode_bridge_spoc_submitted_file(dynamic raw);
-
-  @protected
-  BridgeStudentKind dco_decode_bridge_student_kind(dynamic raw);
+  BridgeSpocDownloadKind dco_decode_bridge_spoc_download_kind(dynamic raw);
 
   @protected
   BridgeTeachingWeekInput dco_decode_bridge_teaching_week_input(dynamic raw);
@@ -2412,67 +1500,259 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTeachingWeekRule dco_decode_bridge_teaching_week_rule(dynamic raw);
 
   @protected
-  BridgeTelemetryBucket dco_decode_bridge_telemetry_bucket(dynamic raw);
+  BridgeTermDomain dco_decode_bridge_term_domain(dynamic raw);
 
   @protected
-  BridgeTelemetryCounter dco_decode_bridge_telemetry_counter(dynamic raw);
-
-  @protected
-  BridgeTelemetryError dco_decode_bridge_telemetry_error(dynamic raw);
-
-  @protected
-  BridgeTelemetryFeature dco_decode_bridge_telemetry_feature(dynamic raw);
-
-  @protected
-  BridgeTelemetryResult dco_decode_bridge_telemetry_result(dynamic raw);
-
-  @protected
-  BridgeTelemetryRoute dco_decode_bridge_telemetry_route(dynamic raw);
-
-  @protected
-  BridgeTelemetryTiming dco_decode_bridge_telemetry_timing(dynamic raw);
-
-  @protected
-  BridgeTerm dco_decode_bridge_term(dynamic raw);
-
-  @protected
-  BridgeTodayClass dco_decode_bridge_today_class(dynamic raw);
-
-  @protected
-  BridgeUserProfile dco_decode_bridge_user_profile(dynamic raw);
-
-  @protected
-  BridgeWeek dco_decode_bridge_week(dynamic raw);
-
-  @protected
-  BridgeWeeklySchedule dco_decode_bridge_weekly_schedule(dynamic raw);
-
-  @protected
-  BridgeYgdkItem dco_decode_bridge_ygdk_item(dynamic raw);
-
-  @protected
-  BridgeYgdkOverview dco_decode_bridge_ygdk_overview(dynamic raw);
-
-  @protected
-  BridgeYgdkRecord dco_decode_bridge_ygdk_record(dynamic raw);
-
-  @protected
-  BridgeYgdkRecordsPage dco_decode_bridge_ygdk_records_page(dynamic raw);
+  BridgeTodaySchedule dco_decode_bridge_today_schedule(dynamic raw);
 
   @protected
   BridgeYgdkSubmitReceipt dco_decode_bridge_ygdk_submit_receipt(dynamic raw);
 
   @protected
-  BridgeYgdkSubmitRequest dco_decode_bridge_ygdk_submit_request(dynamic raw);
+  BykcChosenCourse dco_decode_bykc_chosen_course(dynamic raw);
 
   @protected
-  BridgeYgdkSubmitTarget dco_decode_bridge_ygdk_submit_target(dynamic raw);
+  BykcCourse dco_decode_bykc_course(dynamic raw);
 
   @protected
-  BridgeYgdkTermSummary dco_decode_bridge_ygdk_term_summary(dynamic raw);
+  BykcCourseAttendanceDisplay dco_decode_bykc_course_attendance_display(
+    dynamic raw,
+  );
+
+  @protected
+  BykcCourseCatalogItem dco_decode_bykc_course_catalog_item(dynamic raw);
+
+  @protected
+  BykcCourseCatalogPage dco_decode_bykc_course_catalog_page(dynamic raw);
+
+  @protected
+  BykcCourseCategory dco_decode_bykc_course_category(dynamic raw);
+
+  @protected
+  BykcCourseFullDetail dco_decode_bykc_course_full_detail(dynamic raw);
+
+  @protected
+  BykcCourseStatus dco_decode_bykc_course_status(dynamic raw);
+
+  @protected
+  BykcCourseSubCategory dco_decode_bykc_course_sub_category(dynamic raw);
+
+  @protected
+  BykcSignConfig dco_decode_bykc_sign_config(dynamic raw);
+
+  @protected
+  BykcSignPoint dco_decode_bykc_sign_point(dynamic raw);
+
+  @protected
+  BykcSignRequest dco_decode_bykc_sign_request(dynamic raw);
+
+  @protected
+  BykcStatistic dco_decode_bykc_statistic(dynamic raw);
+
+  @protected
+  BykcStatistics dco_decode_bykc_statistics(dynamic raw);
+
+  @protected
+  BykcUserProfile dco_decode_bykc_user_profile(dynamic raw);
+
+  @protected
+  CachedGradeScoreBaseline dco_decode_cached_grade_score_baseline(dynamic raw);
+
+  @protected
+  CachedGradeScoreEntry dco_decode_cached_grade_score_entry(dynamic raw);
+
+  @protected
+  CampusAmount dco_decode_campus_amount(dynamic raw);
+
+  @protected
+  CampusArea dco_decode_campus_area(dynamic raw);
+
+  @protected
+  CampusPreference dco_decode_campus_preference(dynamic raw);
+
+  @protected
+  CgyyCancelOrderRequest dco_decode_cgyy_cancel_order_request(dynamic raw);
+
+  @protected
+  CgyyCancelOrderTarget dco_decode_cgyy_cancel_order_target(dynamic raw);
+
+  @protected
+  CgyyDayInfo dco_decode_cgyy_day_info(dynamic raw);
+
+  @protected
+  CgyyOrder dco_decode_cgyy_order(dynamic raw);
+
+  @protected
+  CgyyOrderState dco_decode_cgyy_order_state(dynamic raw);
+
+  @protected
+  CgyyOrdersPage dco_decode_cgyy_orders_page(dynamic raw);
+
+  @protected
+  CgyyPurposeSource dco_decode_cgyy_purpose_source(dynamic raw);
+
+  @protected
+  CgyyPurposeType dco_decode_cgyy_purpose_type(dynamic raw);
+
+  @protected
+  CgyyPurposeTypes dco_decode_cgyy_purpose_types(dynamic raw);
+
+  @protected
+  CgyyReservationPreflight dco_decode_cgyy_reservation_preflight(dynamic raw);
+
+  @protected
+  CgyyReservationReceipt dco_decode_cgyy_reservation_receipt(dynamic raw);
+
+  @protected
+  CgyyReservationSelection dco_decode_cgyy_reservation_selection(dynamic raw);
+
+  @protected
+  CgyyReservationTarget dco_decode_cgyy_reservation_target(dynamic raw);
+
+  @protected
+  CgyySlotStatus dco_decode_cgyy_slot_status(dynamic raw);
+
+  @protected
+  CgyySpaceAvailability dco_decode_cgyy_space_availability(dynamic raw);
+
+  @protected
+  CgyyTimeSlot dco_decode_cgyy_time_slot(dynamic raw);
+
+  @protected
+  CgyyVenueSite dco_decode_cgyy_venue_site(dynamic raw);
+
+  @protected
+  ClassChapter dco_decode_class_chapter(dynamic raw);
+
+  @protected
+  ClassQuestion dco_decode_class_question(dynamic raw);
+
+  @protected
+  ClassSlide dco_decode_class_slide(dynamic raw);
+
+  @protected
+  ClassSummary dco_decode_class_summary(dynamic raw);
+
+  @protected
+  ClassroomInfo dco_decode_classroom_info(dynamic raw);
+
+  @protected
+  ClassroomSlideExportItem dco_decode_classroom_slide_export_item(dynamic raw);
+
+  @protected
+  ClassroomSlideExportPhase dco_decode_classroom_slide_export_phase(
+    dynamic raw,
+  );
+
+  @protected
+  ClassroomSlideExportPlan dco_decode_classroom_slide_export_plan(dynamic raw);
+
+  @protected
+  ClassroomSlideExportProgress dco_decode_classroom_slide_export_progress(
+    dynamic raw,
+  );
+
+  @protected
+  ClassroomSlidePdfReceipt dco_decode_classroom_slide_pdf_receipt(dynamic raw);
+
+  @protected
+  ConnectionMode dco_decode_connection_mode(dynamic raw);
+
+  @protected
+  CounterEvent dco_decode_counter_event(dynamic raw);
+
+  @protected
+  CounterResult dco_decode_counter_result(dynamic raw);
+
+  @protected
+  CourseClass dco_decode_course_class(dynamic raw);
+
+  @protected
+  Dialect dco_decode_dialect(dynamic raw);
+
+  @protected
+  ErrorEvent dco_decode_error_event(dynamic raw);
+
+  @protected
+  EvaluationCourse dco_decode_evaluation_course(dynamic raw);
+
+  @protected
+  EvaluationCourseOutcome dco_decode_evaluation_course_outcome(dynamic raw);
+
+  @protected
+  EvaluationCourseResult dco_decode_evaluation_course_result(dynamic raw);
+
+  @protected
+  EvaluationCoursesResponse dco_decode_evaluation_courses_response(dynamic raw);
+
+  @protected
+  EvaluationProgress dco_decode_evaluation_progress(dynamic raw);
+
+  @protected
+  EvaluationSubmitCoursesRequest dco_decode_evaluation_submit_courses_request(
+    dynamic raw,
+  );
+
+  @protected
+  EvaluationSubmitTarget dco_decode_evaluation_submit_target(dynamic raw);
+
+  @protected
+  Exam dco_decode_exam(dynamic raw);
+
+  @protected
+  ExamArrangement dco_decode_exam_arrangement(dynamic raw);
 
   @protected
   double dco_decode_f_64(dynamic raw);
+
+  @protected
+  Feature dco_decode_feature(dynamic raw);
+
+  @protected
+  FinanceIncome dco_decode_finance_income(dynamic raw);
+
+  @protected
+  FinanceIncomes dco_decode_finance_incomes(dynamic raw);
+
+  @protected
+  Grade dco_decode_grade(dynamic raw);
+
+  @protected
+  GradeBaselineDegree dco_decode_grade_baseline_degree(dynamic raw);
+
+  @protected
+  GradeData dco_decode_grade_data(dynamic raw);
+
+  @protected
+  GradeOverview dco_decode_grade_overview(dynamic raw);
+
+  @protected
+  GradeStatistics dco_decode_grade_statistics(dynamic raw);
+
+  @protected
+  GradeTermStatistics dco_decode_grade_term_statistics(dynamic raw);
+
+  @protected
+  HangzhouCgyyCancelRequest dco_decode_hangzhou_cgyy_cancel_request(
+    dynamic raw,
+  );
+
+  @protected
+  HangzhouCgyyReservationReceipt dco_decode_hangzhou_cgyy_reservation_receipt(
+    dynamic raw,
+  );
+
+  @protected
+  HealthCloudEvent dco_decode_health_cloud_event(dynamic raw);
+
+  @protected
+  HealthCloudPage dco_decode_health_cloud_page(dynamic raw);
+
+  @protected
+  HealthCloudReport dco_decode_health_cloud_report(dynamic raw);
+
+  @protected
+  HealthCloudYear dco_decode_health_cloud_year(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -2481,7 +1761,115 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  IhomeAppeal dco_decode_ihome_appeal(dynamic raw);
+
+  @protected
+  IhomeCategory dco_decode_ihome_category(dynamic raw);
+
+  @protected
+  IhomeConfig dco_decode_ihome_config(dynamic raw);
+
+  @protected
+  IhomeEntry dco_decode_ihome_entry(dynamic raw);
+
+  @protected
+  IhomeEvaluation dco_decode_ihome_evaluation(dynamic raw);
+
+  @protected
+  IhomeFilter dco_decode_ihome_filter(dynamic raw);
+
+  @protected
+  IhomeHistory dco_decode_ihome_history(dynamic raw);
+
+  @protected
+  IhomeNotice dco_decode_ihome_notice(dynamic raw);
+
+  @protected
+  IhomePage dco_decode_ihome_page(dynamic raw);
+
+  @protected
+  IhomeQuery dco_decode_ihome_query(dynamic raw);
+
+  @protected
+  IhomeReaction dco_decode_ihome_reaction(dynamic raw);
+
+  @protected
+  IhomeReply dco_decode_ihome_reply(dynamic raw);
+
+  @protected
+  IhomeScope dco_decode_ihome_scope(dynamic raw);
+
+  @protected
+  JudgeAssignmentDetail dco_decode_judge_assignment_detail(dynamic raw);
+
+  @protected
+  JudgeAssignmentKey dco_decode_judge_assignment_key(dynamic raw);
+
+  @protected
+  JudgeAssignmentSummary dco_decode_judge_assignment_summary(dynamic raw);
+
+  @protected
+  JudgeProblem dco_decode_judge_problem(dynamic raw);
+
+  @protected
+  JudgeSubmissionStatus dco_decode_judge_submission_status(dynamic raw);
+
+  @protected
+  LibBookArea dco_decode_lib_book_area(dynamic raw);
+
+  @protected
+  LibBookAreaSchedule dco_decode_lib_book_area_schedule(dynamic raw);
+
+  @protected
+  LibBookBooking dco_decode_lib_book_booking(dynamic raw);
+
+  @protected
+  LibBookBookingsPage dco_decode_lib_book_bookings_page(dynamic raw);
+
+  @protected
+  LibBookCancelRequest dco_decode_lib_book_cancel_request(dynamic raw);
+
+  @protected
+  LibBookDaySchedule dco_decode_lib_book_day_schedule(dynamic raw);
+
+  @protected
+  LibBookLibrary dco_decode_lib_book_library(dynamic raw);
+
+  @protected
+  LibBookReserveRequest dco_decode_lib_book_reserve_request(dynamic raw);
+
+  @protected
+  LibBookSeat dco_decode_lib_book_seat(dynamic raw);
+
+  @protected
+  LibBookStorey dco_decode_lib_book_storey(dynamic raw);
+
+  @protected
+  LibBookTimeSlot dco_decode_lib_book_time_slot(dynamic raw);
+
+  @protected
+  LibraryLoan dco_decode_library_loan(dynamic raw);
+
+  @protected
+  LibraryLoanRenewRequest dco_decode_library_loan_renew_request(dynamic raw);
+
+  @protected
+  LibraryLoanStatus dco_decode_library_loan_status(dynamic raw);
+
+  @protected
+  LibraryLoans dco_decode_library_loans(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<BhpanItem> dco_decode_list_bhpan_item(dynamic raw);
+
+  @protected
+  List<BhpanPermission> dco_decode_list_bhpan_permission(dynamic raw);
+
+  @protected
+  List<BhpanShare> dco_decode_list_bhpan_share(dynamic raw);
 
   @protected
   List<BridgeAgendaCacheScope> dco_decode_list_bridge_agenda_cache_scope(
@@ -2547,107 +1935,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<BridgeBhpanItem> dco_decode_list_bridge_bhpan_item(dynamic raw);
-
-  @protected
-  List<BridgeBhpanPermission> dco_decode_list_bridge_bhpan_permission(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeBhpanShare> dco_decode_list_bridge_bhpan_share(dynamic raw);
-
-  @protected
-  List<BridgeBykcChosenCourse> dco_decode_list_bridge_bykc_chosen_course(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeBykcCourseCatalogItem>
-  dco_decode_list_bridge_bykc_course_catalog_item(dynamic raw);
-
-  @protected
-  List<BridgeBykcSignPoint> dco_decode_list_bridge_bykc_sign_point(dynamic raw);
-
-  @protected
-  List<BridgeBykcStatistic> dco_decode_list_bridge_bykc_statistic(dynamic raw);
-
-  @protected
-  List<BridgeCachedBykcChosenCourse>
-  dco_decode_list_bridge_cached_bykc_chosen_course(dynamic raw);
-
-  @protected
-  List<BridgeCachedCgyyOrder> dco_decode_list_bridge_cached_cgyy_order(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeCachedEvaluationCourse>
-  dco_decode_list_bridge_cached_evaluation_course(dynamic raw);
-
-  @protected
-  List<BridgeCachedSigninClass> dco_decode_list_bridge_cached_signin_class(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeCachedYgdkItem> dco_decode_list_bridge_cached_ygdk_item(
-    dynamic raw,
-  );
-
-  @protected
   List<BridgeCaptchaAnswer> dco_decode_list_bridge_captcha_answer(dynamic raw);
 
   @protected
-  List<BridgeCgyyOrder> dco_decode_list_bridge_cgyy_order(dynamic raw);
-
-  @protected
-  List<BridgeCgyyPurposeType> dco_decode_list_bridge_cgyy_purpose_type(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeCgyyReservationSelection>
-  dco_decode_list_bridge_cgyy_reservation_selection(dynamic raw);
-
-  @protected
-  List<BridgeCgyyReservationTarget>
-  dco_decode_list_bridge_cgyy_reservation_target(dynamic raw);
-
-  @protected
-  List<BridgeCgyySlotStatus> dco_decode_list_bridge_cgyy_slot_status(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeCgyySpaceAvailability>
-  dco_decode_list_bridge_cgyy_space_availability(dynamic raw);
-
-  @protected
-  List<BridgeCgyyTimeSlot> dco_decode_list_bridge_cgyy_time_slot(dynamic raw);
-
-  @protected
-  List<BridgeCgyyVenueSite> dco_decode_list_bridge_cgyy_venue_site(dynamic raw);
-
-  @protected
-  List<BridgeClassroomChapter> dco_decode_list_bridge_classroom_chapter(
-    dynamic raw,
-  );
-
-  @protected
   List<BridgeClassroomFloor> dco_decode_list_bridge_classroom_floor(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeClassroomInfo> dco_decode_list_bridge_classroom_info(dynamic raw);
-
-  @protected
-  List<BridgeClassroomPlaybackSource>
-  dco_decode_list_bridge_classroom_playback_source(dynamic raw);
-
-  @protected
-  List<BridgeClassroomQuestion> dco_decode_list_bridge_classroom_question(
     dynamic raw,
   );
 
@@ -2656,71 +1947,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_list_bridge_classroom_session_summary(dynamic raw);
 
   @protected
-  List<BridgeClassroomSlide> dco_decode_list_bridge_classroom_slide(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeClassroomSlideExportItem>
-  dco_decode_list_bridge_classroom_slide_export_item(dynamic raw);
-
-  @protected
-  List<BridgeClassroomTranscriptSegment>
-  dco_decode_list_bridge_classroom_transcript_segment(dynamic raw);
-
-  @protected
-  List<BridgeCourseClass> dco_decode_list_bridge_course_class(dynamic raw);
-
-  @protected
   List<BridgeCourseHubWeek> dco_decode_list_bridge_course_hub_week(dynamic raw);
 
   @protected
   List<BridgeDataScope> dco_decode_list_bridge_data_scope(dynamic raw);
-
-  @protected
-  List<BridgeEvaluationCourse> dco_decode_list_bridge_evaluation_course(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeEvaluationCourseResult>
-  dco_decode_list_bridge_evaluation_course_result(dynamic raw);
-
-  @protected
-  List<BridgeEvaluationSubmitTarget>
-  dco_decode_list_bridge_evaluation_submit_target(dynamic raw);
-
-  @protected
-  List<BridgeExam> dco_decode_list_bridge_exam(dynamic raw);
-
-  @protected
-  List<BridgeFinanceIncome> dco_decode_list_bridge_finance_income(dynamic raw);
-
-  @protected
-  List<BridgeGrade> dco_decode_list_bridge_grade(dynamic raw);
-
-  @protected
-  List<BridgeGradeFact> dco_decode_list_bridge_grade_fact(dynamic raw);
-
-  @protected
-  List<BridgeGradeScoreEntry> dco_decode_list_bridge_grade_score_entry(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeGradeTermStatistics> dco_decode_list_bridge_grade_term_statistics(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeHealthCloudEvent> dco_decode_list_bridge_health_cloud_event(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeHealthCloudYear> dco_decode_list_bridge_health_cloud_year(
-    dynamic raw,
-  );
 
   @protected
   List<BridgeHistoryRow> dco_decode_list_bridge_history_row(dynamic raw);
@@ -2747,84 +1977,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BridgeHomeYgdk> dco_decode_list_bridge_home_ygdk(dynamic raw);
 
   @protected
-  List<BridgeIhomeCategory> dco_decode_list_bridge_ihome_category(dynamic raw);
-
-  @protected
-  List<BridgeIhomeEntry> dco_decode_list_bridge_ihome_entry(dynamic raw);
-
-  @protected
-  List<BridgeIhomeEvaluation> dco_decode_list_bridge_ihome_evaluation(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeIhomeHistory> dco_decode_list_bridge_ihome_history(dynamic raw);
-
-  @protected
-  List<BridgeIhomeNotice> dco_decode_list_bridge_ihome_notice(dynamic raw);
-
-  @protected
-  List<BridgeIhomeReply> dco_decode_list_bridge_ihome_reply(dynamic raw);
-
-  @protected
   List<BridgeInteractiveRouteResult>
   dco_decode_list_bridge_interactive_route_result(dynamic raw);
 
   @protected
-  List<BridgeJudgeAssignmentSummary>
-  dco_decode_list_bridge_judge_assignment_summary(dynamic raw);
-
-  @protected
-  List<BridgeJudgeProblem> dco_decode_list_bridge_judge_problem(dynamic raw);
-
-  @protected
-  List<BridgeLibBookArea> dco_decode_list_bridge_lib_book_area(dynamic raw);
-
-  @protected
-  List<BridgeLibBookBooking> dco_decode_list_bridge_lib_book_booking(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeLibBookDaySchedule> dco_decode_list_bridge_lib_book_day_schedule(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeLibBookLibrary> dco_decode_list_bridge_lib_book_library(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeLibBookSeat> dco_decode_list_bridge_lib_book_seat(dynamic raw);
-
-  @protected
-  List<BridgeLibBookStorey> dco_decode_list_bridge_lib_book_storey(dynamic raw);
-
-  @protected
-  List<BridgeLibBookTimeSlot> dco_decode_list_bridge_lib_book_time_slot(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgeLibraryLoan> dco_decode_list_bridge_library_loan(dynamic raw);
-
-  @protected
-  List<BridgeNetworkProductUsage> dco_decode_list_bridge_network_product_usage(
-    dynamic raw,
-  );
-
-  @protected
-  List<BridgePrintDocument> dco_decode_list_bridge_print_document(dynamic raw);
-
-  @protected
   List<BridgePrintFile> dco_decode_list_bridge_print_file(dynamic raw);
-
-  @protected
-  List<BridgePrintRecord> dco_decode_list_bridge_print_record(dynamic raw);
-
-  @protected
-  List<BridgePrintStation> dco_decode_list_bridge_print_station(dynamic raw);
 
   @protected
   List<BridgeRouteLoginResult> dco_decode_list_bridge_route_login_result(
@@ -2832,49 +1989,228 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<BridgeSectionTime> dco_decode_list_bridge_section_time(dynamic raw);
+  List<BykcChosenCourse> dco_decode_list_bykc_chosen_course(dynamic raw);
 
   @protected
-  List<BridgeSigninClass> dco_decode_list_bridge_signin_class(dynamic raw);
-
-  @protected
-  List<BridgeSpocAssignmentSummary>
-  dco_decode_list_bridge_spoc_assignment_summary(dynamic raw);
-
-  @protected
-  List<BridgeSpocCourse> dco_decode_list_bridge_spoc_course(dynamic raw);
-
-  @protected
-  List<BridgeSpocCourseFile> dco_decode_list_bridge_spoc_course_file(
+  List<BykcCourseCatalogItem> dco_decode_list_bykc_course_catalog_item(
     dynamic raw,
   );
 
   @protected
-  List<BridgeTerm> dco_decode_list_bridge_term(dynamic raw);
+  List<BykcSignPoint> dco_decode_list_bykc_sign_point(dynamic raw);
 
   @protected
-  List<BridgeTodayClass> dco_decode_list_bridge_today_class(dynamic raw);
+  List<BykcStatistic> dco_decode_list_bykc_statistic(dynamic raw);
 
   @protected
-  List<BridgeWeek> dco_decode_list_bridge_week(dynamic raw);
+  List<CachedGradeScoreEntry> dco_decode_list_cached_grade_score_entry(
+    dynamic raw,
+  );
 
   @protected
-  List<BridgeYgdkItem> dco_decode_list_bridge_ygdk_item(dynamic raw);
+  List<CgyyOrder> dco_decode_list_cgyy_order(dynamic raw);
 
   @protected
-  List<BridgeYgdkRecord> dco_decode_list_bridge_ygdk_record(dynamic raw);
+  List<CgyyPurposeType> dco_decode_list_cgyy_purpose_type(dynamic raw);
+
+  @protected
+  List<CgyyReservationSelection> dco_decode_list_cgyy_reservation_selection(
+    dynamic raw,
+  );
+
+  @protected
+  List<CgyyReservationTarget> dco_decode_list_cgyy_reservation_target(
+    dynamic raw,
+  );
+
+  @protected
+  List<CgyySlotStatus> dco_decode_list_cgyy_slot_status(dynamic raw);
+
+  @protected
+  List<CgyySpaceAvailability> dco_decode_list_cgyy_space_availability(
+    dynamic raw,
+  );
+
+  @protected
+  List<CgyyTimeSlot> dco_decode_list_cgyy_time_slot(dynamic raw);
+
+  @protected
+  List<CgyyVenueSite> dco_decode_list_cgyy_venue_site(dynamic raw);
+
+  @protected
+  List<ClassChapter> dco_decode_list_class_chapter(dynamic raw);
+
+  @protected
+  List<ClassQuestion> dco_decode_list_class_question(dynamic raw);
+
+  @protected
+  List<ClassSlide> dco_decode_list_class_slide(dynamic raw);
+
+  @protected
+  List<ClassroomInfo> dco_decode_list_classroom_info(dynamic raw);
+
+  @protected
+  List<ClassroomSlideExportItem> dco_decode_list_classroom_slide_export_item(
+    dynamic raw,
+  );
+
+  @protected
+  List<CourseClass> dco_decode_list_course_class(dynamic raw);
+
+  @protected
+  List<EvaluationCourse> dco_decode_list_evaluation_course(dynamic raw);
+
+  @protected
+  List<EvaluationCourseResult> dco_decode_list_evaluation_course_result(
+    dynamic raw,
+  );
+
+  @protected
+  List<EvaluationSubmitTarget> dco_decode_list_evaluation_submit_target(
+    dynamic raw,
+  );
+
+  @protected
+  List<Exam> dco_decode_list_exam(dynamic raw);
+
+  @protected
+  List<FinanceIncome> dco_decode_list_finance_income(dynamic raw);
+
+  @protected
+  List<Grade> dco_decode_list_grade(dynamic raw);
+
+  @protected
+  List<GradeTermStatistics> dco_decode_list_grade_term_statistics(dynamic raw);
+
+  @protected
+  List<HealthCloudEvent> dco_decode_list_health_cloud_event(dynamic raw);
+
+  @protected
+  List<HealthCloudYear> dco_decode_list_health_cloud_year(dynamic raw);
+
+  @protected
+  List<IhomeCategory> dco_decode_list_ihome_category(dynamic raw);
+
+  @protected
+  List<IhomeEntry> dco_decode_list_ihome_entry(dynamic raw);
+
+  @protected
+  List<IhomeEvaluation> dco_decode_list_ihome_evaluation(dynamic raw);
+
+  @protected
+  List<IhomeHistory> dco_decode_list_ihome_history(dynamic raw);
+
+  @protected
+  List<IhomeNotice> dco_decode_list_ihome_notice(dynamic raw);
+
+  @protected
+  List<IhomeReply> dco_decode_list_ihome_reply(dynamic raw);
+
+  @protected
+  List<JudgeAssignmentSummary> dco_decode_list_judge_assignment_summary(
+    dynamic raw,
+  );
+
+  @protected
+  List<JudgeProblem> dco_decode_list_judge_problem(dynamic raw);
+
+  @protected
+  List<LibBookArea> dco_decode_list_lib_book_area(dynamic raw);
+
+  @protected
+  List<LibBookBooking> dco_decode_list_lib_book_booking(dynamic raw);
+
+  @protected
+  List<LibBookDaySchedule> dco_decode_list_lib_book_day_schedule(dynamic raw);
+
+  @protected
+  List<LibBookLibrary> dco_decode_list_lib_book_library(dynamic raw);
+
+  @protected
+  List<LibBookSeat> dco_decode_list_lib_book_seat(dynamic raw);
+
+  @protected
+  List<LibBookStorey> dco_decode_list_lib_book_storey(dynamic raw);
+
+  @protected
+  List<LibBookTimeSlot> dco_decode_list_lib_book_time_slot(dynamic raw);
+
+  @protected
+  List<LibraryLoan> dco_decode_list_library_loan(dynamic raw);
 
   @protected
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<NetworkProductUsage> dco_decode_list_network_product_usage(dynamic raw);
+
+  @protected
   List<BridgeError?> dco_decode_list_opt_box_autoadd_bridge_error(dynamic raw);
+
+  @protected
+  List<PlaybackSource> dco_decode_list_playback_source(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<PrintDocument> dco_decode_list_print_document(dynamic raw);
+
+  @protected
+  List<PrintRecord> dco_decode_list_print_record(dynamic raw);
+
+  @protected
+  List<PrintStation> dco_decode_list_print_station(dynamic raw);
+
+  @protected
+  List<SectionTime> dco_decode_list_section_time(dynamic raw);
+
+  @protected
+  List<SigninClass> dco_decode_list_signin_class(dynamic raw);
+
+  @protected
+  List<SpocAssignmentSummary> dco_decode_list_spoc_assignment_summary(
+    dynamic raw,
+  );
+
+  @protected
+  List<SpocCourse> dco_decode_list_spoc_course(dynamic raw);
+
+  @protected
+  List<SpocCourseFile> dco_decode_list_spoc_course_file(dynamic raw);
+
+  @protected
+  List<Term> dco_decode_list_term(dynamic raw);
+
+  @protected
+  List<TodayClass> dco_decode_list_today_class(dynamic raw);
+
+  @protected
+  List<TranscriptSegment> dco_decode_list_transcript_segment(dynamic raw);
+
+  @protected
+  List<Week> dco_decode_list_week(dynamic raw);
+
+  @protected
+  List<YgdkItem> dco_decode_list_ygdk_item(dynamic raw);
+
+  @protected
+  List<YgdkRecord> dco_decode_list_ygdk_record(dynamic raw);
+
+  @protected
+  LoginReadiness dco_decode_login_readiness(dynamic raw);
+
+  @protected
+  NetworkProductUsage dco_decode_network_product_usage(dynamic raw);
+
+  @protected
+  NetworkState dco_decode_network_state(dynamic raw);
+
+  @protected
+  NetworkUsage dco_decode_network_usage(dynamic raw);
 
   @protected
   BridgeAgendaStore?
@@ -2889,6 +2225,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeClient?
+  dco_decode_opt_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeInteractiveLogin?
+  dco_decode_opt_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
+    dynamic raw,
+  );
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -2896,6 +2244,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeCaptchaChallenge(
     dynamic raw,
   );
+
+  @protected
+  BhpanItem? dco_decode_opt_box_autoadd_bhpan_item(dynamic raw);
+
+  @protected
+  BhpanRootKind? dco_decode_opt_box_autoadd_bhpan_root_kind(dynamic raw);
+
+  @protected
+  BhpanShare? dco_decode_opt_box_autoadd_bhpan_share(dynamic raw);
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
@@ -2917,6 +2274,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAgendaOverlay? dco_decode_opt_box_autoadd_bridge_agenda_overlay(
     dynamic raw,
   );
+
+  @protected
+  BridgeAgendaOverlayDraft?
+  dco_decode_opt_box_autoadd_bridge_agenda_overlay_draft(dynamic raw);
 
   @protected
   BridgeAgendaSubmission? dco_decode_opt_box_autoadd_bridge_agenda_submission(
@@ -2967,11 +2328,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiProviderIssue? dco_decode_opt_box_autoadd_bridge_ai_provider_issue(
-    dynamic raw,
-  );
-
-  @protected
   BridgeAiProviderOptions?
   dco_decode_opt_box_autoadd_bridge_ai_provider_options(dynamic raw);
 
@@ -2985,44 +2341,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAppUpdate? dco_decode_opt_box_autoadd_bridge_app_update(dynamic raw);
 
   @protected
-  BridgeBhpanItem? dco_decode_opt_box_autoadd_bridge_bhpan_item(dynamic raw);
-
-  @protected
-  BridgeBhpanRootKind? dco_decode_opt_box_autoadd_bridge_bhpan_root_kind(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeBhpanShare? dco_decode_opt_box_autoadd_bridge_bhpan_share(dynamic raw);
-
-  @protected
   BridgeBhpanShareSettings?
   dco_decode_opt_box_autoadd_bridge_bhpan_share_settings(dynamic raw);
 
   @protected
+  BridgeBootstrapTodaySchedule?
+  dco_decode_opt_box_autoadd_bridge_bootstrap_today_schedule(dynamic raw);
+
+  @protected
   BridgeBootstrapWeekSchedule?
   dco_decode_opt_box_autoadd_bridge_bootstrap_week_schedule(dynamic raw);
-
-  @protected
-  BridgeBykcCourseAttendanceDisplay?
-  dco_decode_opt_box_autoadd_bridge_bykc_course_attendance_display(dynamic raw);
-
-  @protected
-  BridgeBykcCourseCategory?
-  dco_decode_opt_box_autoadd_bridge_bykc_course_category(dynamic raw);
-
-  @protected
-  BridgeBykcCourseSubCategory?
-  dco_decode_opt_box_autoadd_bridge_bykc_course_sub_category(dynamic raw);
-
-  @protected
-  BridgeBykcSignConfig? dco_decode_opt_box_autoadd_bridge_bykc_sign_config(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeBykcSignDisplayConfig?
-  dco_decode_opt_box_autoadd_bridge_bykc_sign_display_config(dynamic raw);
 
   @protected
   BridgeCacheFailure? dco_decode_opt_box_autoadd_bridge_cache_failure(
@@ -3030,118 +2358,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedAcademicExams?
-  dco_decode_opt_box_autoadd_bridge_cached_academic_exams(dynamic raw);
-
-  @protected
-  BridgeCachedAcademicGrades?
-  dco_decode_opt_box_autoadd_bridge_cached_academic_grades(dynamic raw);
-
-  @protected
-  BridgeCachedAcademicGradesOverview?
-  dco_decode_opt_box_autoadd_bridge_cached_academic_grades_overview(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedAcademicTerms?
-  dco_decode_opt_box_autoadd_bridge_cached_academic_terms(dynamic raw);
-
-  @protected
-  BridgeCachedAcademicWeek?
-  dco_decode_opt_box_autoadd_bridge_cached_academic_week(dynamic raw);
-
-  @protected
-  BridgeCachedAcademicWeeks?
-  dco_decode_opt_box_autoadd_bridge_cached_academic_weeks(dynamic raw);
-
-  @protected
-  BridgeCachedBykcChosenRecord?
-  dco_decode_opt_box_autoadd_bridge_cached_bykc_chosen_record(dynamic raw);
-
-  @protected
-  BridgeCachedBykcSignWindow?
-  dco_decode_opt_box_autoadd_bridge_cached_bykc_sign_window(dynamic raw);
-
-  @protected
-  BridgeCachedCampusSection?
-  dco_decode_opt_box_autoadd_bridge_cached_campus_section(dynamic raw);
-
-  @protected
-  BridgeCachedCgyyDetailRecord?
-  dco_decode_opt_box_autoadd_bridge_cached_cgyy_detail_record(dynamic raw);
-
-  @protected
-  BridgeCachedCgyyOrdersRecord?
-  dco_decode_opt_box_autoadd_bridge_cached_cgyy_orders_record(dynamic raw);
-
-  @protected
-  BridgeCachedEvaluationRecord?
-  dco_decode_opt_box_autoadd_bridge_cached_evaluation_record(dynamic raw);
-
-  @protected
-  BridgeCachedFinance? dco_decode_opt_box_autoadd_bridge_cached_finance(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedHomeSignin? dco_decode_opt_box_autoadd_bridge_cached_home_signin(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedHomeSpoc? dco_decode_opt_box_autoadd_bridge_cached_home_spoc(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedHomeSpocDetail?
-  dco_decode_opt_box_autoadd_bridge_cached_home_spoc_detail(dynamic raw);
-
-  @protected
-  BridgeCachedHomeYgdk? dco_decode_opt_box_autoadd_bridge_cached_home_ygdk(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedJudge? dco_decode_opt_box_autoadd_bridge_cached_judge(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedJudgeDetail?
-  dco_decode_opt_box_autoadd_bridge_cached_judge_detail(dynamic raw);
-
-  @protected
-  BridgeCachedProfile? dco_decode_opt_box_autoadd_bridge_cached_profile(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedToday? dco_decode_opt_box_autoadd_bridge_cached_today(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedTodaySchedule?
-  dco_decode_opt_box_autoadd_bridge_cached_today_schedule(dynamic raw);
-
-  @protected
-  BridgeCampusAmount? dco_decode_opt_box_autoadd_bridge_campus_amount(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCampusArea? dco_decode_opt_box_autoadd_bridge_campus_area(dynamic raw);
-
-  @protected
   BridgeCampusMetricFailure?
   dco_decode_opt_box_autoadd_bridge_campus_metric_failure(dynamic raw);
-
-  @protected
-  BridgeCampusMetrics? dco_decode_opt_box_autoadd_bridge_campus_metrics(
-    dynamic raw,
-  );
 
   @protected
   BridgeCaptchaFrame? dco_decode_opt_box_autoadd_bridge_captcha_frame(
@@ -3149,25 +2367,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCgyyCancelOrderTarget?
-  dco_decode_opt_box_autoadd_bridge_cgyy_cancel_order_target(dynamic raw);
-
-  @protected
-  BridgeCgyyReservationReceipt?
-  dco_decode_opt_box_autoadd_bridge_cgyy_reservation_receipt(dynamic raw);
-
-  @protected
-  BridgeCgyyReservationTarget?
-  dco_decode_opt_box_autoadd_bridge_cgyy_reservation_target(dynamic raw);
-
-  @protected
   BridgeCgyySubmitReservationRequest?
   dco_decode_opt_box_autoadd_bridge_cgyy_submit_reservation_request(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeConnectionMode? dco_decode_opt_box_autoadd_bridge_connection_mode(
     dynamic raw,
   );
 
@@ -3178,49 +2379,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeError? dco_decode_opt_box_autoadd_bridge_error(dynamic raw);
 
   @protected
-  BridgeEvaluationBatchResult?
-  dco_decode_opt_box_autoadd_bridge_evaluation_batch_result(dynamic raw);
-
-  @protected
-  BridgeEvaluationSubmitTarget?
-  dco_decode_opt_box_autoadd_bridge_evaluation_submit_target(dynamic raw);
-
-  @protected
-  BridgeGradeBaselineDegree?
-  dco_decode_opt_box_autoadd_bridge_grade_baseline_degree(dynamic raw);
-
-  @protected
-  BridgeGradeScoreBaseline?
-  dco_decode_opt_box_autoadd_bridge_grade_score_baseline(dynamic raw);
-
-  @protected
-  BridgeGradeStatistics? dco_decode_opt_box_autoadd_bridge_grade_statistics(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeHangzhouCgyyReservationReceipt?
-  dco_decode_opt_box_autoadd_bridge_hangzhou_cgyy_reservation_receipt(
-    dynamic raw,
-  );
-
-  @protected
   BridgeHangzhouCgyyReservationRequest?
   dco_decode_opt_box_autoadd_bridge_hangzhou_cgyy_reservation_request(
     dynamic raw,
   );
 
   @protected
-  BridgeHealthCloudReport?
-  dco_decode_opt_box_autoadd_bridge_health_cloud_report(dynamic raw);
-
-  @protected
   BridgeHistoryCoverage? dco_decode_opt_box_autoadd_bridge_history_coverage(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeIhomeEvaluation? dco_decode_opt_box_autoadd_bridge_ihome_evaluation(
     dynamic raw,
   );
 
@@ -3229,17 +2394,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_bridge_interactive_request(dynamic raw);
 
   @protected
-  BridgeNetworkUsage? dco_decode_opt_box_autoadd_bridge_network_usage(
-    dynamic raw,
-  );
-
-  @protected
-  BridgePortalProfile? dco_decode_opt_box_autoadd_bridge_portal_profile(
-    dynamic raw,
-  );
-
-  @protected
   BridgeRecordingPoint? dco_decode_opt_box_autoadd_bridge_recording_point(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeRouteDecision? dco_decode_opt_box_autoadd_bridge_route_decision(
     dynamic raw,
   );
 
@@ -3256,51 +2416,74 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeSpocAttachment? dco_decode_opt_box_autoadd_bridge_spoc_attachment(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeSpocSubmitAction? dco_decode_opt_box_autoadd_bridge_spoc_submit_action(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeSpocSubmitReceipt?
-  dco_decode_opt_box_autoadd_bridge_spoc_submit_receipt(dynamic raw);
-
-  @protected
-  BridgeSpocSubmittedFile?
-  dco_decode_opt_box_autoadd_bridge_spoc_submitted_file(dynamic raw);
-
-  @protected
-  BridgeStudentKind? dco_decode_opt_box_autoadd_bridge_student_kind(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeUserProfile? dco_decode_opt_box_autoadd_bridge_user_profile(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeWeek? dco_decode_opt_box_autoadd_bridge_week(dynamic raw);
-
-  @protected
   BridgeYgdkSubmitReceipt?
   dco_decode_opt_box_autoadd_bridge_ygdk_submit_receipt(dynamic raw);
 
   @protected
-  BridgeYgdkSubmitRequest?
-  dco_decode_opt_box_autoadd_bridge_ygdk_submit_request(dynamic raw);
+  BykcCourseAttendanceDisplay?
+  dco_decode_opt_box_autoadd_bykc_course_attendance_display(dynamic raw);
 
   @protected
-  BridgeYgdkSubmitTarget? dco_decode_opt_box_autoadd_bridge_ygdk_submit_target(
+  BykcCourseCategory? dco_decode_opt_box_autoadd_bykc_course_category(
+    dynamic raw,
+  );
+
+  @protected
+  BykcCourseSubCategory? dco_decode_opt_box_autoadd_bykc_course_sub_category(
+    dynamic raw,
+  );
+
+  @protected
+  BykcSignConfig? dco_decode_opt_box_autoadd_bykc_sign_config(dynamic raw);
+
+  @protected
+  CachedGradeScoreBaseline?
+  dco_decode_opt_box_autoadd_cached_grade_score_baseline(dynamic raw);
+
+  @protected
+  CampusAmount? dco_decode_opt_box_autoadd_campus_amount(dynamic raw);
+
+  @protected
+  CampusArea? dco_decode_opt_box_autoadd_campus_area(dynamic raw);
+
+  @protected
+  CgyyCancelOrderTarget? dco_decode_opt_box_autoadd_cgyy_cancel_order_target(
+    dynamic raw,
+  );
+
+  @protected
+  CgyyReservationReceipt? dco_decode_opt_box_autoadd_cgyy_reservation_receipt(
+    dynamic raw,
+  );
+
+  @protected
+  CgyyReservationTarget? dco_decode_opt_box_autoadd_cgyy_reservation_target(
+    dynamic raw,
+  );
+
+  @protected
+  ConnectionMode? dco_decode_opt_box_autoadd_connection_mode(dynamic raw);
+
+  @protected
+  EvaluationSubmitTarget? dco_decode_opt_box_autoadd_evaluation_submit_target(
     dynamic raw,
   );
 
   @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
+
+  @protected
+  GradeBaselineDegree? dco_decode_opt_box_autoadd_grade_baseline_degree(
+    dynamic raw,
+  );
+
+  @protected
+  GradeStatistics? dco_decode_opt_box_autoadd_grade_statistics(dynamic raw);
+
+  @protected
+  HealthCloudReport? dco_decode_opt_box_autoadd_health_cloud_report(
+    dynamic raw,
+  );
 
   @protected
   int? dco_decode_opt_box_autoadd_i_32(dynamic raw);
@@ -3309,13 +2492,172 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
+  IhomeEvaluation? dco_decode_opt_box_autoadd_ihome_evaluation(dynamic raw);
+
+  @protected
+  PortalProfile? dco_decode_opt_box_autoadd_portal_profile(dynamic raw);
+
+  @protected
+  ProviderIssue? dco_decode_opt_box_autoadd_provider_issue(dynamic raw);
+
+  @protected
+  (BridgeCampusMetrics, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_bridge_campus_metrics_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (BridgeTodaySchedule, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_bridge_today_schedule_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (CgyyOrder, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_cgyy_order_bridge_read_meta(dynamic raw);
+
+  @protected
+  (CgyyOrdersPage, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_cgyy_orders_page_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (EvaluationCoursesResponse, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_evaluation_courses_response_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (ExamArrangement, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_exam_arrangement_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (FinanceIncomes, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_finance_incomes_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (GradeData, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_grade_data_bridge_read_meta(dynamic raw);
+
+  @protected
+  (GradeOverview, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_grade_overview_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (JudgeAssignmentDetail, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (LibraryLoans, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_library_loans_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<BykcChosenCourse>, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_list_bykc_chosen_course_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (List<JudgeAssignmentSummary>, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_list_judge_assignment_summary_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (List<SigninClass>, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_list_signin_class_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (List<Term>, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_list_term_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<Week>, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_list_week_bridge_read_meta(dynamic raw);
+
+  @protected
+  (NetworkUsage, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_network_usage_bridge_read_meta(dynamic raw);
+
+  @protected
+  (PortalProfile, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_portal_profile_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (SpocAssignmentDetail, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_spoc_assignment_detail_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (SpocAssignments, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_spoc_assignments_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (UserProfile, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_user_profile_bridge_read_meta(dynamic raw);
+
+  @protected
+  (WeeklySchedule, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_weekly_schedule_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (YgdkOverview, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_ygdk_overview_bridge_read_meta(dynamic raw);
+
+  @protected
+  SpocAttachment? dco_decode_opt_box_autoadd_spoc_attachment(dynamic raw);
+
+  @protected
+  SpocSubmitAction? dco_decode_opt_box_autoadd_spoc_submit_action(dynamic raw);
+
+  @protected
+  SpocSubmittedFile? dco_decode_opt_box_autoadd_spoc_submitted_file(
+    dynamic raw,
+  );
+
+  @protected
+  StudentKind? dco_decode_opt_box_autoadd_student_kind(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_16(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
-  BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
+  UndergraduateGradeStatistics?
+  dco_decode_opt_box_autoadd_undergraduate_grade_statistics(dynamic raw);
+
+  @protected
+  UserProfile? dco_decode_opt_box_autoadd_user_profile(dynamic raw);
+
+  @protected
+  Week? dco_decode_opt_box_autoadd_week(dynamic raw);
+
+  @protected
+  YgdkClockinSubmitRequest?
+  dco_decode_opt_box_autoadd_ygdk_clockin_submit_request(dynamic raw);
+
+  @protected
+  YgdkSubmitTarget? dco_decode_opt_box_autoadd_ygdk_submit_target(dynamic raw);
 
   @protected
   List<String>? dco_decode_opt_list_String(dynamic raw);
@@ -3330,22 +2672,442 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  Platform dco_decode_platform(dynamic raw);
+
+  @protected
+  PlaybackKind dco_decode_playback_kind(dynamic raw);
+
+  @protected
+  PlaybackSource dco_decode_playback_source(dynamic raw);
+
+  @protected
+  PortalProfile dco_decode_portal_profile(dynamic raw);
+
+  @protected
+  PrintDocument dco_decode_print_document(dynamic raw);
+
+  @protected
+  PrintRecord dco_decode_print_record(dynamic raw);
+
+  @protected
+  PrintRecords dco_decode_print_records(dynamic raw);
+
+  @protected
+  PrintStation dco_decode_print_station(dynamic raw);
+
+  @protected
+  ProtocolFamily dco_decode_protocol_family(dynamic raw);
+
+  @protected
+  ProviderIssue dco_decode_provider_issue(dynamic raw);
+
+  @protected
+  (BridgeClient, BridgeBootstrapSnapshot)
+  dco_decode_record_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_bridge_client_bridge_bootstrap_snapshot(
+    dynamic raw,
+  );
+
+  @protected
+  (BridgeActionResult, BridgeEvaluationBatchResult)
+  dco_decode_record_bridge_action_result_bridge_evaluation_batch_result(
+    dynamic raw,
+  );
+
+  @protected
+  (BridgeActionResult, HangzhouCgyyReservationReceipt)
+  dco_decode_record_bridge_action_result_hangzhou_cgyy_reservation_receipt(
+    dynamic raw,
+  );
+
+  @protected
+  (BridgeActionResult, BridgeYgdkSubmitReceipt?)
+  dco_decode_record_bridge_action_result_opt_box_autoadd_bridge_ygdk_submit_receipt(
+    dynamic raw,
+  );
+
+  @protected
+  (BridgeActionResult, CgyyReservationReceipt?)
+  dco_decode_record_bridge_action_result_opt_box_autoadd_cgyy_reservation_receipt(
+    dynamic raw,
+  );
+
+  @protected
+  (BridgeCampusMetrics, BridgeReadMeta)
+  dco_decode_record_bridge_campus_metrics_bridge_read_meta(dynamic raw);
+
+  @protected
+  (BridgeClassroomCatalog, BridgeReadMeta)
+  dco_decode_record_bridge_classroom_catalog_bridge_read_meta(dynamic raw);
+
+  @protected
+  (BridgeClassroomQuery, BridgeReadMeta)
+  dco_decode_record_bridge_classroom_query_bridge_read_meta(dynamic raw);
+
+  @protected
+  (BridgeClassroomSession, BridgeReadMeta)
+  dco_decode_record_bridge_classroom_session_bridge_read_meta(dynamic raw);
+
+  @protected
+  (BridgeHangzhouCgyyCaptcha, BridgeReadMeta)
+  dco_decode_record_bridge_hangzhou_cgyy_captcha_bridge_read_meta(dynamic raw);
+
+  @protected
+  (BridgeTodaySchedule, BridgeReadMeta)
+  dco_decode_record_bridge_today_schedule_bridge_read_meta(dynamic raw);
+
+  @protected
+  (BykcCourse, BridgeReadMeta) dco_decode_record_bykc_course_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (BykcCourseCatalogPage, BridgeReadMeta)
+  dco_decode_record_bykc_course_catalog_page_bridge_read_meta(dynamic raw);
+
+  @protected
+  (BykcCourseFullDetail, BridgeReadMeta)
+  dco_decode_record_bykc_course_full_detail_bridge_read_meta(dynamic raw);
+
+  @protected
+  (BykcStatistics, BridgeReadMeta)
+  dco_decode_record_bykc_statistics_bridge_read_meta(dynamic raw);
+
+  @protected
+  (BykcUserProfile, BridgeReadMeta)
+  dco_decode_record_bykc_user_profile_bridge_read_meta(dynamic raw);
+
+  @protected
+  (CgyyDayInfo, BridgeReadMeta)
+  dco_decode_record_cgyy_day_info_bridge_read_meta(dynamic raw);
+
+  @protected
+  (CgyyOrder, BridgeReadMeta) dco_decode_record_cgyy_order_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (CgyyOrdersPage, BridgeReadMeta)
+  dco_decode_record_cgyy_orders_page_bridge_read_meta(dynamic raw);
+
+  @protected
+  (CgyyPurposeTypes, BridgeReadMeta)
+  dco_decode_record_cgyy_purpose_types_bridge_read_meta(dynamic raw);
+
+  @protected
+  (CgyyReservationPreflight, BridgeReadMeta)
+  dco_decode_record_cgyy_reservation_preflight_bridge_read_meta(dynamic raw);
+
+  @protected
+  (ClassSummary, BridgeReadMeta)
+  dco_decode_record_class_summary_bridge_read_meta(dynamic raw);
+
+  @protected
+  (EvaluationCoursesResponse, BridgeReadMeta)
+  dco_decode_record_evaluation_courses_response_bridge_read_meta(dynamic raw);
+
+  @protected
+  (ExamArrangement, BridgeReadMeta)
+  dco_decode_record_exam_arrangement_bridge_read_meta(dynamic raw);
+
+  @protected
+  (FinanceIncomes, BridgeReadMeta)
+  dco_decode_record_finance_incomes_bridge_read_meta(dynamic raw);
+
+  @protected
+  (GradeData, BridgeReadMeta) dco_decode_record_grade_data_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (GradeOverview, BridgeReadMeta)
+  dco_decode_record_grade_overview_bridge_read_meta(dynamic raw);
+
+  @protected
+  (HealthCloudPage, BridgeReadMeta)
+  dco_decode_record_health_cloud_page_bridge_read_meta(dynamic raw);
+
+  @protected
+  (IhomeAppeal, BridgeReadMeta) dco_decode_record_ihome_appeal_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (IhomeConfig, BridgeReadMeta) dco_decode_record_ihome_config_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (IhomeNotice, BridgeReadMeta) dco_decode_record_ihome_notice_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (IhomePage, BridgeReadMeta) dco_decode_record_ihome_page_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (JudgeAssignmentDetail, BridgeReadMeta)
+  dco_decode_record_judge_assignment_detail_bridge_read_meta(dynamic raw);
+
+  @protected
+  (LibBookAreaSchedule, BridgeReadMeta)
+  dco_decode_record_lib_book_area_schedule_bridge_read_meta(dynamic raw);
+
+  @protected
+  (LibBookBookingsPage, BridgeReadMeta)
+  dco_decode_record_lib_book_bookings_page_bridge_read_meta(dynamic raw);
+
+  @protected
+  (LibraryLoan, BridgeReadMeta) dco_decode_record_library_loan_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (LibraryLoans, BridgeReadMeta)
+  dco_decode_record_library_loans_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<BykcChosenCourse>, BridgeReadMeta)
+  dco_decode_record_list_bykc_chosen_course_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<CgyyVenueSite>, BridgeReadMeta)
+  dco_decode_record_list_cgyy_venue_site_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<IhomeNotice>, BridgeReadMeta)
+  dco_decode_record_list_ihome_notice_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<JudgeAssignmentSummary>, BridgeReadMeta)
+  dco_decode_record_list_judge_assignment_summary_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<LibBookArea>, BridgeReadMeta)
+  dco_decode_record_list_lib_book_area_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<LibBookLibrary>, BridgeReadMeta)
+  dco_decode_record_list_lib_book_library_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<LibBookSeat>, BridgeReadMeta)
+  dco_decode_record_list_lib_book_seat_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<SigninClass>, BridgeReadMeta)
+  dco_decode_record_list_signin_class_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<SpocCourse>, BridgeReadMeta)
+  dco_decode_record_list_spoc_course_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<SpocCourseFile>, BridgeReadMeta)
+  dco_decode_record_list_spoc_course_file_bridge_read_meta(dynamic raw);
+
+  @protected
+  (List<Term>, BridgeReadMeta) dco_decode_record_list_term_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (List<Week>, BridgeReadMeta) dco_decode_record_list_week_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (NetworkUsage, BridgeReadMeta)
+  dco_decode_record_network_usage_bridge_read_meta(dynamic raw);
+
+  @protected
+  (PortalProfile, BridgeReadMeta)
+  dco_decode_record_portal_profile_bridge_read_meta(dynamic raw);
+
+  @protected
+  (SigninActionResult, ConnectionMode)
+  dco_decode_record_signin_action_result_connection_mode(dynamic raw);
+
+  @protected
+  (SigninQr, BridgeReadMeta) dco_decode_record_signin_qr_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (SlideTimeline, BridgeReadMeta)
+  dco_decode_record_slide_timeline_bridge_read_meta(dynamic raw);
+
+  @protected
+  (SpocAssignmentDetail, BridgeReadMeta)
+  dco_decode_record_spoc_assignment_detail_bridge_read_meta(dynamic raw);
+
+  @protected
+  (SpocAssignments, BridgeReadMeta)
+  dco_decode_record_spoc_assignments_bridge_read_meta(dynamic raw);
+
+  @protected
+  (SpocDownloadReceipt, BridgeReadMeta)
+  dco_decode_record_spoc_download_receipt_bridge_read_meta(dynamic raw);
+
+  @protected
+  (Transcript, BridgeReadMeta) dco_decode_record_transcript_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (UserProfile, BridgeReadMeta) dco_decode_record_user_profile_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (WeeklySchedule, BridgeReadMeta)
+  dco_decode_record_weekly_schedule_bridge_read_meta(dynamic raw);
+
+  @protected
+  (YgdkOverview, BridgeReadMeta)
+  dco_decode_record_ygdk_overview_bridge_read_meta(dynamic raw);
+
+  @protected
+  (YgdkRecordsPage, BridgeReadMeta)
+  dco_decode_record_ygdk_records_page_bridge_read_meta(dynamic raw);
+
+  @protected
+  Route dco_decode_route(dynamic raw);
+
+  @protected
+  RouteLoginState dco_decode_route_login_state(dynamic raw);
+
+  @protected
+  ScannedSigninQr dco_decode_scanned_signin_qr(dynamic raw);
+
+  @protected
+  SectionTime dco_decode_section_time(dynamic raw);
+
+  @protected
+  SigninActionResult dco_decode_signin_action_result(dynamic raw);
+
+  @protected
+  SigninClass dco_decode_signin_class(dynamic raw);
+
+  @protected
+  SigninQr dco_decode_signin_qr(dynamic raw);
+
+  @protected
+  SlideTimeline dco_decode_slide_timeline(dynamic raw);
+
+  @protected
+  SpocAssignmentDetail dco_decode_spoc_assignment_detail(dynamic raw);
+
+  @protected
+  SpocAssignmentSummary dco_decode_spoc_assignment_summary(dynamic raw);
+
+  @protected
+  SpocAssignments dco_decode_spoc_assignments(dynamic raw);
+
+  @protected
+  SpocAttachment dco_decode_spoc_attachment(dynamic raw);
+
+  @protected
+  SpocCourse dco_decode_spoc_course(dynamic raw);
+
+  @protected
+  SpocCourseFile dco_decode_spoc_course_file(dynamic raw);
+
+  @protected
+  SpocDownloadReceipt dco_decode_spoc_download_receipt(dynamic raw);
+
+  @protected
+  SpocSubmissionStatus dco_decode_spoc_submission_status(dynamic raw);
+
+  @protected
+  SpocSubmitAction dco_decode_spoc_submit_action(dynamic raw);
+
+  @protected
+  SpocSubmitReceipt dco_decode_spoc_submit_receipt(dynamic raw);
+
+  @protected
+  SpocSubmittedFile dco_decode_spoc_submitted_file(dynamic raw);
+
+  @protected
+  StudentKind dco_decode_student_kind(dynamic raw);
+
+  @protected
+  Support dco_decode_support(dynamic raw);
+
+  @protected
+  Surface dco_decode_surface(dynamic raw);
+
+  @protected
+  Term dco_decode_term(dynamic raw);
+
+  @protected
+  TimingBucket dco_decode_timing_bucket(dynamic raw);
+
+  @protected
+  TimingMetric dco_decode_timing_metric(dynamic raw);
+
+  @protected
+  TodayClass dco_decode_today_class(dynamic raw);
+
+  @protected
+  Transcript dco_decode_transcript(dynamic raw);
+
+  @protected
+  TranscriptSegment dco_decode_transcript_segment(dynamic raw);
+
+  @protected
   int dco_decode_u_16(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
 
   @protected
-  BigInt dco_decode_u_64(dynamic raw);
+  int dco_decode_u_8(dynamic raw);
 
   @protected
-  int dco_decode_u_8(dynamic raw);
+  UndergraduateGradeStatistics dco_decode_undergraduate_grade_statistics(
+    dynamic raw,
+  );
 
   @protected
   void dco_decode_unit(dynamic raw);
 
   @protected
+  UserProfile dco_decode_user_profile(dynamic raw);
+
+  @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  Week dco_decode_week(dynamic raw);
+
+  @protected
+  WeeklySchedule dco_decode_weekly_schedule(dynamic raw);
+
+  @protected
+  YgdkClockinSubmitRequest dco_decode_ygdk_clockin_submit_request(dynamic raw);
+
+  @protected
+  YgdkItem dco_decode_ygdk_item(dynamic raw);
+
+  @protected
+  YgdkOverview dco_decode_ygdk_overview(dynamic raw);
+
+  @protected
+  YgdkPhotoUpload dco_decode_ygdk_photo_upload(dynamic raw);
+
+  @protected
+  YgdkRecord dco_decode_ygdk_record(dynamic raw);
+
+  @protected
+  YgdkRecordsPage dco_decode_ygdk_records_page(dynamic raw);
+
+  @protected
+  YgdkSubmitTarget dco_decode_ygdk_submit_target(dynamic raw);
+
+  @protected
+  YgdkTermSummary dco_decode_ygdk_term_summary(dynamic raw);
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
@@ -3359,6 +3121,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeAiMemories
   sse_decode_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeClient
+  sse_decode_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeInteractiveLogin
+  sse_decode_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
     SseDeserializer deserializer,
   );
 
@@ -3453,20 +3227,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeOpenAccountResult
-  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeSigninScanPreparation
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeOpenAccountResult
-  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
     SseDeserializer deserializer,
   );
 
@@ -3551,12 +3313,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeInteractiveLogin
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeOpenAccountResult
-  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
     SseDeserializer deserializer,
   );
 
@@ -3657,12 +3413,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeOpenAccountResult
-  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeSigninScanPreparation
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
     SseDeserializer deserializer,
@@ -3682,6 +3432,70 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AccountScope sse_decode_account_scope(SseDeserializer deserializer);
+
+  @protected
+  ActionEligibility sse_decode_action_eligibility(SseDeserializer deserializer);
+
+  @protected
+  BhpanCapabilities sse_decode_bhpan_capabilities(SseDeserializer deserializer);
+
+  @protected
+  BhpanCapability sse_decode_bhpan_capability(SseDeserializer deserializer);
+
+  @protected
+  BhpanDownloadPreparation sse_decode_bhpan_download_preparation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BhpanDownloadReceipt sse_decode_bhpan_download_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BhpanItem sse_decode_bhpan_item(SseDeserializer deserializer);
+
+  @protected
+  BhpanItemKind sse_decode_bhpan_item_kind(SseDeserializer deserializer);
+
+  @protected
+  BhpanListRange sse_decode_bhpan_list_range(SseDeserializer deserializer);
+
+  @protected
+  BhpanPage sse_decode_bhpan_page(SseDeserializer deserializer);
+
+  @protected
+  BhpanPermission sse_decode_bhpan_permission(SseDeserializer deserializer);
+
+  @protected
+  BhpanRootKind sse_decode_bhpan_root_kind(SseDeserializer deserializer);
+
+  @protected
+  BhpanScope sse_decode_bhpan_scope(SseDeserializer deserializer);
+
+  @protected
+  BhpanShare sse_decode_bhpan_share(SseDeserializer deserializer);
+
+  @protected
+  BhpanSize sse_decode_bhpan_size(SseDeserializer deserializer);
+
+  @protected
+  BhpanTransferPhase sse_decode_bhpan_transfer_phase(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BhpanTransferProgress sse_decode_bhpan_transfer_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BhpanWriteReceipt sse_decode_bhpan_write_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
@@ -3691,15 +3505,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+  BhpanItem sse_decode_box_autoadd_bhpan_item(SseDeserializer deserializer);
 
   @protected
-  BridgeAgendaContent sse_decode_box_autoadd_bridge_agenda_content(
+  BhpanRootKind sse_decode_box_autoadd_bhpan_root_kind(
     SseDeserializer deserializer,
   );
 
   @protected
+  BhpanShare sse_decode_box_autoadd_bhpan_share(SseDeserializer deserializer);
+
+  @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   BridgeAgendaDraft sse_decode_box_autoadd_bridge_agenda_draft(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAgendaExportOptions sse_decode_box_autoadd_bridge_agenda_export_options(
     SseDeserializer deserializer,
   );
 
@@ -3824,11 +3649,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiProviderIssue sse_decode_box_autoadd_bridge_ai_provider_issue(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeAiProviderOptions sse_decode_box_autoadd_bridge_ai_provider_options(
     SseDeserializer deserializer,
   );
@@ -3849,22 +3669,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeBhpanItem sse_decode_box_autoadd_bridge_bhpan_item(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeBhpanQuery sse_decode_box_autoadd_bridge_bhpan_query(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanRootKind sse_decode_box_autoadd_bridge_bhpan_root_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanShare sse_decode_box_autoadd_bridge_bhpan_share(
     SseDeserializer deserializer,
   );
 
@@ -3879,19 +3684,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeBootstrapTodaySchedule
+  sse_decode_box_autoadd_bridge_bootstrap_today_schedule(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeBootstrapWeekSchedule
   sse_decode_box_autoadd_bridge_bootstrap_week_schedule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcCourseAttendanceDisplay
-  sse_decode_box_autoadd_bridge_bykc_course_attendance_display(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcCourseCategory sse_decode_box_autoadd_bridge_bykc_course_category(
     SseDeserializer deserializer,
   );
 
@@ -3901,158 +3701,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeBykcCourseSubCategory
-  sse_decode_box_autoadd_bridge_bykc_course_sub_category(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcSignConfig sse_decode_box_autoadd_bridge_bykc_sign_config(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcSignCourseRequest
-  sse_decode_box_autoadd_bridge_bykc_sign_course_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcSignDisplayConfig
-  sse_decode_box_autoadd_bridge_bykc_sign_display_config(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCacheFailure sse_decode_box_autoadd_bridge_cache_failure(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicExams sse_decode_box_autoadd_bridge_cached_academic_exams(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicGrades
-  sse_decode_box_autoadd_bridge_cached_academic_grades(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicGradesOverview
-  sse_decode_box_autoadd_bridge_cached_academic_grades_overview(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicTerms sse_decode_box_autoadd_bridge_cached_academic_terms(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicWeek sse_decode_box_autoadd_bridge_cached_academic_week(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicWeeks sse_decode_box_autoadd_bridge_cached_academic_weeks(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcChosenRecord
-  sse_decode_box_autoadd_bridge_cached_bykc_chosen_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcSignWindow
-  sse_decode_box_autoadd_bridge_cached_bykc_sign_window(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCampusSection sse_decode_box_autoadd_bridge_cached_campus_section(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCgyyDetailRecord
-  sse_decode_box_autoadd_bridge_cached_cgyy_detail_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCgyyOrdersRecord
-  sse_decode_box_autoadd_bridge_cached_cgyy_orders_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedEvaluationRecord
-  sse_decode_box_autoadd_bridge_cached_evaluation_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedFinance sse_decode_box_autoadd_bridge_cached_finance(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeSignin sse_decode_box_autoadd_bridge_cached_home_signin(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeSpoc sse_decode_box_autoadd_bridge_cached_home_spoc(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeSpocDetail
-  sse_decode_box_autoadd_bridge_cached_home_spoc_detail(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeYgdk sse_decode_box_autoadd_bridge_cached_home_ygdk(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedJudge sse_decode_box_autoadd_bridge_cached_judge(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedJudgeDetail sse_decode_box_autoadd_bridge_cached_judge_detail(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedProfile sse_decode_box_autoadd_bridge_cached_profile(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedToday sse_decode_box_autoadd_bridge_cached_today(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedTodaySchedule sse_decode_box_autoadd_bridge_cached_today_schedule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCampusAmount sse_decode_box_autoadd_bridge_campus_amount(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCampusArea sse_decode_box_autoadd_bridge_campus_area(
     SseDeserializer deserializer,
   );
 
@@ -4062,47 +3711,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCampusMetrics sse_decode_box_autoadd_bridge_campus_metrics(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCaptchaFrame sse_decode_box_autoadd_bridge_captcha_frame(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyCancelOrderRequest
-  sse_decode_box_autoadd_bridge_cgyy_cancel_order_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyCancelOrderTarget
-  sse_decode_box_autoadd_bridge_cgyy_cancel_order_target(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyReservationReceipt
-  sse_decode_box_autoadd_bridge_cgyy_reservation_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyReservationTarget
-  sse_decode_box_autoadd_bridge_cgyy_reservation_target(
     SseDeserializer deserializer,
   );
 
   @protected
   BridgeCgyySubmitReservationRequest
   sse_decode_box_autoadd_bridge_cgyy_submit_reservation_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeConnectionMode sse_decode_box_autoadd_bridge_connection_mode(
     SseDeserializer deserializer,
   );
 
@@ -4115,58 +3730,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeError sse_decode_box_autoadd_bridge_error(SseDeserializer deserializer);
 
   @protected
-  BridgeEvaluationBatchResult
-  sse_decode_box_autoadd_bridge_evaluation_batch_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeEvaluationSubmitCoursesRequest
-  sse_decode_box_autoadd_bridge_evaluation_submit_courses_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeEvaluationSubmitTarget
-  sse_decode_box_autoadd_bridge_evaluation_submit_target(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeBaselineDegree sse_decode_box_autoadd_bridge_grade_baseline_degree(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeScoreBaseline sse_decode_box_autoadd_bridge_grade_score_baseline(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeStatistics sse_decode_box_autoadd_bridge_grade_statistics(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeHangzhouCgyyCancelRequest
-  sse_decode_box_autoadd_bridge_hangzhou_cgyy_cancel_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeHangzhouCgyyReservationReceipt
-  sse_decode_box_autoadd_bridge_hangzhou_cgyy_reservation_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeHangzhouCgyyReservationRequest
   sse_decode_box_autoadd_bridge_hangzhou_cgyy_reservation_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeHealthCloudReport sse_decode_box_autoadd_bridge_health_cloud_report(
     SseDeserializer deserializer,
   );
 
@@ -4186,50 +3751,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeIhomeEvaluation sse_decode_box_autoadd_bridge_ihome_evaluation(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeQuery sse_decode_box_autoadd_bridge_ihome_query(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeInteractiveRequest sse_decode_box_autoadd_bridge_interactive_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeJudgeAssignmentKey sse_decode_box_autoadd_bridge_judge_assignment_key(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibbookCancelBookingRequest
-  sse_decode_box_autoadd_bridge_libbook_cancel_booking_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibbookReserveRequest
-  sse_decode_box_autoadd_bridge_libbook_reserve_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibraryLoanRenewRequest
-  sse_decode_box_autoadd_bridge_library_loan_renew_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeNetworkUsage sse_decode_box_autoadd_bridge_network_usage(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgePortalProfile sse_decode_box_autoadd_bridge_portal_profile(
     SseDeserializer deserializer,
   );
 
@@ -4240,6 +3762,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeRecordingPoint sse_decode_box_autoadd_bridge_recording_point(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeRouteDecision sse_decode_box_autoadd_bridge_route_decision(
     SseDeserializer deserializer,
   );
 
@@ -4265,42 +3792,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeSpocAttachment sse_decode_box_autoadd_bridge_spoc_attachment(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocSubmitAction sse_decode_box_autoadd_bridge_spoc_submit_action(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocSubmitReceipt sse_decode_box_autoadd_bridge_spoc_submit_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocSubmittedFile sse_decode_box_autoadd_bridge_spoc_submitted_file(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeStudentKind sse_decode_box_autoadd_bridge_student_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeTeachingWeekInput sse_decode_box_autoadd_bridge_teaching_week_input(
     SseDeserializer deserializer,
   );
-
-  @protected
-  BridgeUserProfile sse_decode_box_autoadd_bridge_user_profile(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeWeek sse_decode_box_autoadd_bridge_week(SseDeserializer deserializer);
 
   @protected
   BridgeYgdkSubmitReceipt sse_decode_box_autoadd_bridge_ygdk_submit_receipt(
@@ -4308,17 +3802,102 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeYgdkSubmitRequest sse_decode_box_autoadd_bridge_ygdk_submit_request(
+  BykcCourseAttendanceDisplay
+  sse_decode_box_autoadd_bykc_course_attendance_display(
     SseDeserializer deserializer,
   );
 
   @protected
-  BridgeYgdkSubmitTarget sse_decode_box_autoadd_bridge_ygdk_submit_target(
+  BykcCourseCategory sse_decode_box_autoadd_bykc_course_category(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BykcCourseSubCategory sse_decode_box_autoadd_bykc_course_sub_category(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BykcSignConfig sse_decode_box_autoadd_bykc_sign_config(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BykcSignRequest sse_decode_box_autoadd_bykc_sign_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CachedGradeScoreBaseline sse_decode_box_autoadd_cached_grade_score_baseline(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CampusAmount sse_decode_box_autoadd_campus_amount(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CampusArea sse_decode_box_autoadd_campus_area(SseDeserializer deserializer);
+
+  @protected
+  CgyyCancelOrderRequest sse_decode_box_autoadd_cgyy_cancel_order_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyCancelOrderTarget sse_decode_box_autoadd_cgyy_cancel_order_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyReservationReceipt sse_decode_box_autoadd_cgyy_reservation_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyReservationTarget sse_decode_box_autoadd_cgyy_reservation_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ConnectionMode sse_decode_box_autoadd_connection_mode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EvaluationSubmitCoursesRequest
+  sse_decode_box_autoadd_evaluation_submit_courses_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EvaluationSubmitTarget sse_decode_box_autoadd_evaluation_submit_target(
     SseDeserializer deserializer,
   );
 
   @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  GradeBaselineDegree sse_decode_box_autoadd_grade_baseline_degree(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GradeStatistics sse_decode_box_autoadd_grade_statistics(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HangzhouCgyyCancelRequest sse_decode_box_autoadd_hangzhou_cgyy_cancel_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HealthCloudReport sse_decode_box_autoadd_health_cloud_report(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_box_autoadd_i_32(SseDeserializer deserializer);
@@ -4327,21 +3906,224 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  IhomeEvaluation sse_decode_box_autoadd_ihome_evaluation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  IhomeQuery sse_decode_box_autoadd_ihome_query(SseDeserializer deserializer);
+
+  @protected
+  JudgeAssignmentKey sse_decode_box_autoadd_judge_assignment_key(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibBookCancelRequest sse_decode_box_autoadd_lib_book_cancel_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibBookReserveRequest sse_decode_box_autoadd_lib_book_reserve_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibraryLoanRenewRequest sse_decode_box_autoadd_library_loan_renew_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PortalProfile sse_decode_box_autoadd_portal_profile(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProviderIssue sse_decode_box_autoadd_provider_issue(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeCampusMetrics, BridgeReadMeta)
+  sse_decode_box_autoadd_record_bridge_campus_metrics_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeTodaySchedule, BridgeReadMeta)
+  sse_decode_box_autoadd_record_bridge_today_schedule_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (CgyyOrder, BridgeReadMeta)
+  sse_decode_box_autoadd_record_cgyy_order_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (CgyyOrdersPage, BridgeReadMeta)
+  sse_decode_box_autoadd_record_cgyy_orders_page_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (EvaluationCoursesResponse, BridgeReadMeta)
+  sse_decode_box_autoadd_record_evaluation_courses_response_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (ExamArrangement, BridgeReadMeta)
+  sse_decode_box_autoadd_record_exam_arrangement_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (FinanceIncomes, BridgeReadMeta)
+  sse_decode_box_autoadd_record_finance_incomes_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (GradeData, BridgeReadMeta)
+  sse_decode_box_autoadd_record_grade_data_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (GradeOverview, BridgeReadMeta)
+  sse_decode_box_autoadd_record_grade_overview_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (JudgeAssignmentDetail, BridgeReadMeta)
+  sse_decode_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (LibraryLoans, BridgeReadMeta)
+  sse_decode_box_autoadd_record_library_loans_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<BykcChosenCourse>, BridgeReadMeta)
+  sse_decode_box_autoadd_record_list_bykc_chosen_course_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<JudgeAssignmentSummary>, BridgeReadMeta)
+  sse_decode_box_autoadd_record_list_judge_assignment_summary_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<SigninClass>, BridgeReadMeta)
+  sse_decode_box_autoadd_record_list_signin_class_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<Term>, BridgeReadMeta)
+  sse_decode_box_autoadd_record_list_term_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<Week>, BridgeReadMeta)
+  sse_decode_box_autoadd_record_list_week_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (NetworkUsage, BridgeReadMeta)
+  sse_decode_box_autoadd_record_network_usage_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (PortalProfile, BridgeReadMeta)
+  sse_decode_box_autoadd_record_portal_profile_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (SpocAssignmentDetail, BridgeReadMeta)
+  sse_decode_box_autoadd_record_spoc_assignment_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (SpocAssignments, BridgeReadMeta)
+  sse_decode_box_autoadd_record_spoc_assignments_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (UserProfile, BridgeReadMeta)
+  sse_decode_box_autoadd_record_user_profile_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (WeeklySchedule, BridgeReadMeta)
+  sse_decode_box_autoadd_record_weekly_schedule_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (YgdkOverview, BridgeReadMeta)
+  sse_decode_box_autoadd_record_ygdk_overview_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpocAttachment sse_decode_box_autoadd_spoc_attachment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpocSubmitAction sse_decode_box_autoadd_spoc_submit_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpocSubmittedFile sse_decode_box_autoadd_spoc_submitted_file(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StudentKind sse_decode_box_autoadd_student_kind(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_box_autoadd_u_16(SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
-  BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
-
-  @protected
-  BridgeAccountScope sse_decode_bridge_account_scope(
+  UndergraduateGradeStatistics
+  sse_decode_box_autoadd_undergraduate_grade_statistics(
     SseDeserializer deserializer,
   );
 
   @protected
-  BridgeActionEligibility sse_decode_bridge_action_eligibility(
+  UserProfile sse_decode_box_autoadd_user_profile(SseDeserializer deserializer);
+
+  @protected
+  Week sse_decode_box_autoadd_week(SseDeserializer deserializer);
+
+  @protected
+  YgdkClockinSubmitRequest sse_decode_box_autoadd_ygdk_clockin_submit_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  YgdkSubmitTarget sse_decode_box_autoadd_ygdk_submit_target(
     SseDeserializer deserializer,
   );
 
@@ -4397,6 +4179,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgendaExport sse_decode_bridge_agenda_export(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAgendaExportOptions sse_decode_bridge_agenda_export_options(
     SseDeserializer deserializer,
   );
 
@@ -4633,9 +4420,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiDialect sse_decode_bridge_ai_dialect(SseDeserializer deserializer);
-
-  @protected
   BridgeAiError sse_decode_bridge_ai_error(SseDeserializer deserializer);
 
   @protected
@@ -4666,15 +4450,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiPreview sse_decode_bridge_ai_preview(SseDeserializer deserializer);
 
   @protected
-  BridgeAiProtocol sse_decode_bridge_ai_protocol(SseDeserializer deserializer);
-
-  @protected
   BridgeAiProviderError sse_decode_bridge_ai_provider_error(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAiProviderIssue sse_decode_bridge_ai_provider_issue(
     SseDeserializer deserializer,
   );
 
@@ -4685,9 +4461,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiSummary sse_decode_bridge_ai_summary(SseDeserializer deserializer);
-
-  @protected
-  BridgeAiSupport sse_decode_bridge_ai_support(SseDeserializer deserializer);
 
   @protected
   BridgeAppAction sse_decode_bridge_app_action(SseDeserializer deserializer);
@@ -4719,17 +4492,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAppServicePlatform sse_decode_bridge_app_service_platform(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeAppServiceState sse_decode_bridge_app_service_state(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeAppServiceSurface sse_decode_bridge_app_service_surface(
     SseDeserializer deserializer,
   );
 
@@ -4747,48 +4510,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeBhpanCapabilities sse_decode_bridge_bhpan_capabilities(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanCapability sse_decode_bridge_bhpan_capability(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanDownloadPreparation sse_decode_bridge_bhpan_download_preparation(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanDownloadReceipt sse_decode_bridge_bhpan_download_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanItem sse_decode_bridge_bhpan_item(SseDeserializer deserializer);
-
-  @protected
-  BridgeBhpanItemKind sse_decode_bridge_bhpan_item_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanListRange sse_decode_bridge_bhpan_list_range(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeBhpanMutationKind sse_decode_bridge_bhpan_mutation_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanPage sse_decode_bridge_bhpan_page(SseDeserializer deserializer);
-
-  @protected
-  BridgeBhpanPermission sse_decode_bridge_bhpan_permission(
     SseDeserializer deserializer,
   );
 
@@ -4801,36 +4523,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeBhpanReceipt sse_decode_bridge_bhpan_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanRootKind sse_decode_bridge_bhpan_root_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanScope sse_decode_bridge_bhpan_scope(SseDeserializer deserializer);
-
-  @protected
-  BridgeBhpanShare sse_decode_bridge_bhpan_share(SseDeserializer deserializer);
-
-  @protected
   BridgeBhpanShareSettings sse_decode_bridge_bhpan_share_settings(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanSize sse_decode_bridge_bhpan_size(SseDeserializer deserializer);
-
-  @protected
-  BridgeBhpanTransferPhase sse_decode_bridge_bhpan_transfer_phase(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanTransferProgress sse_decode_bridge_bhpan_transfer_progress(
     SseDeserializer deserializer,
   );
 
@@ -4843,91 +4536,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeBootstrapTodaySchedule sse_decode_bridge_bootstrap_today_schedule(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeBootstrapWeekSchedule sse_decode_bridge_bootstrap_week_schedule(
     SseDeserializer deserializer,
   );
 
   @protected
-  BridgeBykcChosenCourse sse_decode_bridge_bykc_chosen_course(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcCourse sse_decode_bridge_bykc_course(SseDeserializer deserializer);
-
-  @protected
-  BridgeBykcCourseAttendanceDisplay
-  sse_decode_bridge_bykc_course_attendance_display(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcCourseCatalogItem sse_decode_bridge_bykc_course_catalog_item(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcCourseCatalogPage sse_decode_bridge_bykc_course_catalog_page(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcCourseCategory sse_decode_bridge_bykc_course_category(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcCourseFullDetail sse_decode_bridge_bykc_course_full_detail(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeBykcCourseRequest sse_decode_bridge_bykc_course_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcCourseStatus sse_decode_bridge_bykc_course_status(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcCourseSubCategory sse_decode_bridge_bykc_course_sub_category(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcSignConfig sse_decode_bridge_bykc_sign_config(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcSignCourseRequest sse_decode_bridge_bykc_sign_course_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcSignDisplayConfig sse_decode_bridge_bykc_sign_display_config(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcSignPoint sse_decode_bridge_bykc_sign_point(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcStatistic sse_decode_bridge_bykc_statistic(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcStatistics sse_decode_bridge_bykc_statistics(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcUserProfile sse_decode_bridge_bykc_user_profile(
     SseDeserializer deserializer,
   );
 
@@ -4940,191 +4559,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCacheUsage sse_decode_bridge_cache_usage(SseDeserializer deserializer);
 
   @protected
-  BridgeCachedAcademicExams sse_decode_bridge_cached_academic_exams(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicGrades sse_decode_bridge_cached_academic_grades(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicGradesOverview
-  sse_decode_bridge_cached_academic_grades_overview(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicTerms sse_decode_bridge_cached_academic_terms(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicWeek sse_decode_bridge_cached_academic_week(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicWeeks sse_decode_bridge_cached_academic_weeks(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcChosen sse_decode_bridge_cached_bykc_chosen(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcChosenCourse sse_decode_bridge_cached_bykc_chosen_course(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcChosenRecord sse_decode_bridge_cached_bykc_chosen_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcSignWindow sse_decode_bridge_cached_bykc_sign_window(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCampusSection sse_decode_bridge_cached_campus_section(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCgyyDetailRecord sse_decode_bridge_cached_cgyy_detail_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCgyyOrder sse_decode_bridge_cached_cgyy_order(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCgyyOrdersPage sse_decode_bridge_cached_cgyy_orders_page(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCgyyOrdersRecord sse_decode_bridge_cached_cgyy_orders_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedEvaluationCourse sse_decode_bridge_cached_evaluation_course(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedEvaluationCourses sse_decode_bridge_cached_evaluation_courses(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedEvaluationRecord sse_decode_bridge_cached_evaluation_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedFinance sse_decode_bridge_cached_finance(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeSignin sse_decode_bridge_cached_home_signin(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeSpoc sse_decode_bridge_cached_home_spoc(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeSpocDetail sse_decode_bridge_cached_home_spoc_detail(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeYgdk sse_decode_bridge_cached_home_ygdk(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedJudge sse_decode_bridge_cached_judge(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedJudgeDetail sse_decode_bridge_cached_judge_detail(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedProfile sse_decode_bridge_cached_profile(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedSigninClass sse_decode_bridge_cached_signin_class(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedToday sse_decode_bridge_cached_today(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedTodaySchedule sse_decode_bridge_cached_today_schedule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedYgdkItem sse_decode_bridge_cached_ygdk_item(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedYgdkOverview sse_decode_bridge_cached_ygdk_overview(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCallerPinnedCgyyOrder sse_decode_bridge_caller_pinned_cgyy_order(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCallerPinnedCgyyOrders sse_decode_bridge_caller_pinned_cgyy_orders(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCallerPinnedLibraryLoans sse_decode_bridge_caller_pinned_library_loans(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCampusAmount sse_decode_bridge_campus_amount(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCampusAmountMetric sse_decode_bridge_campus_amount_metric(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCampusArea sse_decode_bridge_campus_area(SseDeserializer deserializer);
-
-  @protected
-  BridgeCampusCacheQuery sse_decode_bridge_campus_cache_query(
     SseDeserializer deserializer,
   );
 
@@ -5144,21 +4579,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCampusMetricsResult sse_decode_bridge_campus_metrics_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCampusPreference sse_decode_bridge_campus_preference(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCampusSection sse_decode_bridge_campus_section(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCaptchaAnswer sse_decode_bridge_captcha_answer(
     SseDeserializer deserializer,
   );
@@ -5169,80 +4589,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCgyyCancelOrderRequest sse_decode_bridge_cgyy_cancel_order_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyCancelOrderTarget sse_decode_bridge_cgyy_cancel_order_target(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyDayInfo sse_decode_bridge_cgyy_day_info(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCgyyLockDisplay sse_decode_bridge_cgyy_lock_display(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyOrder sse_decode_bridge_cgyy_order(SseDeserializer deserializer);
-
-  @protected
-  BridgeCgyyOrderState sse_decode_bridge_cgyy_order_state(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyOrdersPage sse_decode_bridge_cgyy_orders_page(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyPurposeSource sse_decode_bridge_cgyy_purpose_source(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyPurposeType sse_decode_bridge_cgyy_purpose_type(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyPurposeTypes sse_decode_bridge_cgyy_purpose_types(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyReservationPreflight sse_decode_bridge_cgyy_reservation_preflight(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyReservationReceipt sse_decode_bridge_cgyy_reservation_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyReservationSelection sse_decode_bridge_cgyy_reservation_selection(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyReservationTarget sse_decode_bridge_cgyy_reservation_target(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyySlotStatus sse_decode_bridge_cgyy_slot_status(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyySpaceAvailability sse_decode_bridge_cgyy_space_availability(
     SseDeserializer deserializer,
   );
 
@@ -5253,22 +4600,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCgyyTimeSlot sse_decode_bridge_cgyy_time_slot(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyVenueSite sse_decode_bridge_cgyy_venue_site(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeClassroomCatalog sse_decode_bridge_classroom_catalog(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomChapter sse_decode_bridge_classroom_chapter(
     SseDeserializer deserializer,
   );
 
@@ -5278,27 +4610,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeClassroomInfo sse_decode_bridge_classroom_info(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomPlaybackKind sse_decode_bridge_classroom_playback_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomPlaybackSource sse_decode_bridge_classroom_playback_source(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeClassroomQuery sse_decode_bridge_classroom_query(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomQuestion sse_decode_bridge_classroom_question(
     SseDeserializer deserializer,
   );
 
@@ -5313,66 +4625,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeClassroomSlide sse_decode_bridge_classroom_slide(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomSlideExportItem sse_decode_bridge_classroom_slide_export_item(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomSlideExportPhase
-  sse_decode_bridge_classroom_slide_export_phase(SseDeserializer deserializer);
-
-  @protected
-  BridgeClassroomSlideExportPlan sse_decode_bridge_classroom_slide_export_plan(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomSlideExportProgress
-  sse_decode_bridge_classroom_slide_export_progress(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomSlidePdfReceipt sse_decode_bridge_classroom_slide_pdf_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomSlides sse_decode_bridge_classroom_slides(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeClassroomStatus sse_decode_bridge_classroom_status(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomSummary sse_decode_bridge_classroom_summary(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomTranscript sse_decode_bridge_classroom_transcript(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeClassroomTranscriptSegment
-  sse_decode_bridge_classroom_transcript_segment(SseDeserializer deserializer);
-
-  @protected
-  BridgeConnectionMode sse_decode_bridge_connection_mode(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCourseClass sse_decode_bridge_course_class(
     SseDeserializer deserializer,
   );
 
@@ -5404,117 +4657,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeEvaluationCourse sse_decode_bridge_evaluation_course(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeEvaluationCourseOutcome sse_decode_bridge_evaluation_course_outcome(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeEvaluationCourseResult sse_decode_bridge_evaluation_course_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeEvaluationCoursesResponse sse_decode_bridge_evaluation_courses_response(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeEvaluationProgress sse_decode_bridge_evaluation_progress(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeEvaluationSubmitCoursesRequest
-  sse_decode_bridge_evaluation_submit_courses_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeEvaluationSubmitTarget sse_decode_bridge_evaluation_submit_target(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeEvent sse_decode_bridge_event(SseDeserializer deserializer);
 
   @protected
   BridgeEventKind sse_decode_bridge_event_kind(SseDeserializer deserializer);
-
-  @protected
-  BridgeExam sse_decode_bridge_exam(SseDeserializer deserializer);
-
-  @protected
-  BridgeExamArrangement sse_decode_bridge_exam_arrangement(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeFinanceIncome sse_decode_bridge_finance_income(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeFinanceIncomes sse_decode_bridge_finance_incomes(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeFinanceResult sse_decode_bridge_finance_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGrade sse_decode_bridge_grade(SseDeserializer deserializer);
-
-  @protected
-  BridgeGradeBaselineDegree sse_decode_bridge_grade_baseline_degree(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeData sse_decode_bridge_grade_data(SseDeserializer deserializer);
-
-  @protected
-  BridgeGradeFact sse_decode_bridge_grade_fact(SseDeserializer deserializer);
-
-  @protected
-  BridgeGradeOverview sse_decode_bridge_grade_overview(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeScoreBaseline sse_decode_bridge_grade_score_baseline(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeScoreEntry sse_decode_bridge_grade_score_entry(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeStatistics sse_decode_bridge_grade_statistics(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeTermStatistics sse_decode_bridge_grade_term_statistics(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeTotals sse_decode_bridge_grade_totals(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeHangzhouCgyyCancelRequest
-  sse_decode_bridge_hangzhou_cgyy_cancel_request(SseDeserializer deserializer);
 
   @protected
   BridgeHangzhouCgyyCaptcha sse_decode_bridge_hangzhou_cgyy_captcha(
@@ -5522,34 +4668,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeHangzhouCgyyReservationReceipt
-  sse_decode_bridge_hangzhou_cgyy_reservation_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeHangzhouCgyyReservationRequest
   sse_decode_bridge_hangzhou_cgyy_reservation_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeHealthCloudEvent sse_decode_bridge_health_cloud_event(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeHealthCloudPage sse_decode_bridge_health_cloud_page(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeHealthCloudReport sse_decode_bridge_health_cloud_report(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeHealthCloudYear sse_decode_bridge_health_cloud_year(
     SseDeserializer deserializer,
   );
 
@@ -5593,91 +4713,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeHomeYgdk sse_decode_bridge_home_ygdk(SseDeserializer deserializer);
 
   @protected
-  BridgeIhomeAppeal sse_decode_bridge_ihome_appeal(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeCategory sse_decode_bridge_ihome_category(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeConfig sse_decode_bridge_ihome_config(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeConfigResult sse_decode_bridge_ihome_config_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeDetailResult sse_decode_bridge_ihome_detail_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeEntry sse_decode_bridge_ihome_entry(SseDeserializer deserializer);
-
-  @protected
-  BridgeIhomeEvaluation sse_decode_bridge_ihome_evaluation(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeFilter sse_decode_bridge_ihome_filter(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeHistory sse_decode_bridge_ihome_history(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeNotice sse_decode_bridge_ihome_notice(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeNoticeResult sse_decode_bridge_ihome_notice_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeNoticesResult sse_decode_bridge_ihome_notices_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomePage sse_decode_bridge_ihome_page(SseDeserializer deserializer);
-
-  @protected
-  BridgeIhomePageResult sse_decode_bridge_ihome_page_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeQuery sse_decode_bridge_ihome_query(SseDeserializer deserializer);
-
-  @protected
-  BridgeIhomeReaction sse_decode_bridge_ihome_reaction(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeReactionResult sse_decode_bridge_ihome_reaction_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeReply sse_decode_bridge_ihome_reply(SseDeserializer deserializer);
-
-  @protected
-  BridgeIhomeScope sse_decode_bridge_ihome_scope(SseDeserializer deserializer);
-
-  @protected
   BridgeInitializationError sse_decode_bridge_initialization_error(
     SseDeserializer deserializer,
   );
@@ -5717,163 +4752,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeJudgeAssignmentDetail sse_decode_bridge_judge_assignment_detail(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeJudgeAssignmentKey sse_decode_bridge_judge_assignment_key(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeJudgeAssignmentSummary sse_decode_bridge_judge_assignment_summary(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeJudgeProblem sse_decode_bridge_judge_problem(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeJudgeSubmissionStatus sse_decode_bridge_judge_submission_status(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibBookArea sse_decode_bridge_lib_book_area(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibBookAreaSchedule sse_decode_bridge_lib_book_area_schedule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibBookBooking sse_decode_bridge_lib_book_booking(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibBookBookingsPage sse_decode_bridge_lib_book_bookings_page(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibBookDaySchedule sse_decode_bridge_lib_book_day_schedule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibBookLibrary sse_decode_bridge_lib_book_library(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibBookSeat sse_decode_bridge_lib_book_seat(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibBookStorey sse_decode_bridge_lib_book_storey(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibBookTimeSlot sse_decode_bridge_lib_book_time_slot(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibbookCancelBookingRequest
-  sse_decode_bridge_libbook_cancel_booking_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibbookReserveRequest sse_decode_bridge_libbook_reserve_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibraryLoan sse_decode_bridge_library_loan(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibraryLoanPreflight sse_decode_bridge_library_loan_preflight(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibraryLoanRenewRequest sse_decode_bridge_library_loan_renew_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibraryLoanStatus sse_decode_bridge_library_loan_status(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibraryLoans sse_decode_bridge_library_loans(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLibraryLoansResult sse_decode_bridge_library_loans_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeLoginOutcome sse_decode_bridge_login_outcome(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeLoginReadiness sse_decode_bridge_login_readiness(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeNetworkProductUsage sse_decode_bridge_network_product_usage(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeNetworkState sse_decode_bridge_network_state(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeNetworkUsage sse_decode_bridge_network_usage(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeNetworkUsageResult sse_decode_bridge_network_usage_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgePhotoUpload sse_decode_bridge_photo_upload(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgePortalProfile sse_decode_bridge_portal_profile(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgePortalProfileResult sse_decode_bridge_portal_profile_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgePrintDocument sse_decode_bridge_print_document(
     SseDeserializer deserializer,
   );
 
@@ -5894,24 +4773,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgePrintPaper sse_decode_bridge_print_paper(SseDeserializer deserializer);
 
   @protected
-  BridgePrintRecord sse_decode_bridge_print_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgePrintRecordKind sse_decode_bridge_print_record_kind(
     SseDeserializer deserializer,
   );
 
   @protected
-  BridgePrintRecords sse_decode_bridge_print_records(
-    SseDeserializer deserializer,
-  );
+  BridgeReadMeta sse_decode_bridge_read_meta(SseDeserializer deserializer);
 
   @protected
-  BridgePrintStation sse_decode_bridge_print_station(
-    SseDeserializer deserializer,
-  );
+  BridgeReadMode sse_decode_bridge_read_mode(SseDeserializer deserializer);
+
+  @protected
+  BridgeReadOrigin sse_decode_bridge_read_origin(SseDeserializer deserializer);
 
   @protected
   BridgeRecordingPoint sse_decode_bridge_recording_point(
@@ -5929,231 +4802,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeRouteLoginState sse_decode_bridge_route_login_state(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedBykcChosenCourses sse_decode_bridge_routed_bykc_chosen_courses(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedBykcCourse sse_decode_bridge_routed_bykc_course(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedBykcCourseCatalog sse_decode_bridge_routed_bykc_course_catalog(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedBykcCourseFullDetail
-  sse_decode_bridge_routed_bykc_course_full_detail(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedBykcProfile sse_decode_bridge_routed_bykc_profile(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedBykcStatistics sse_decode_bridge_routed_bykc_statistics(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedCgyyDayInfo sse_decode_bridge_routed_cgyy_day_info(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedCgyyOrder sse_decode_bridge_routed_cgyy_order(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedCgyyOrders sse_decode_bridge_routed_cgyy_orders(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedCgyyPurposeTypes sse_decode_bridge_routed_cgyy_purpose_types(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedCgyySites sse_decode_bridge_routed_cgyy_sites(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedClassroomCatalog sse_decode_bridge_routed_classroom_catalog(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedClassroomQuery sse_decode_bridge_routed_classroom_query(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedClassroomSession sse_decode_bridge_routed_classroom_session(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedClassroomSlides sse_decode_bridge_routed_classroom_slides(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedClassroomSummary sse_decode_bridge_routed_classroom_summary(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedClassroomTranscript sse_decode_bridge_routed_classroom_transcript(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedEvaluation sse_decode_bridge_routed_evaluation(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedExamArrangement sse_decode_bridge_routed_exam_arrangement(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedGradeOverview sse_decode_bridge_routed_grade_overview(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedGrades sse_decode_bridge_routed_grades(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedHangzhouCgyyCaptcha
-  sse_decode_bridge_routed_hangzhou_cgyy_captcha(SseDeserializer deserializer);
-
-  @protected
-  BridgeRoutedJudgeAssignmentDetail
-  sse_decode_bridge_routed_judge_assignment_detail(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedJudgeSummaries sse_decode_bridge_routed_judge_summaries(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedLibBookAreaSchedule
-  sse_decode_bridge_routed_lib_book_area_schedule(SseDeserializer deserializer);
-
-  @protected
-  BridgeRoutedLibBookAreas sse_decode_bridge_routed_lib_book_areas(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedLibBookBookings sse_decode_bridge_routed_lib_book_bookings(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedLibBookLibraries sse_decode_bridge_routed_lib_book_libraries(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedLibBookSeats sse_decode_bridge_routed_lib_book_seats(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedSigninClasses sse_decode_bridge_routed_signin_classes(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedSigninQr sse_decode_bridge_routed_signin_qr(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedSpocAssignmentDetail
-  sse_decode_bridge_routed_spoc_assignment_detail(SseDeserializer deserializer);
-
-  @protected
-  BridgeRoutedSpocAssignments sse_decode_bridge_routed_spoc_assignments(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedSpocCourseFiles sse_decode_bridge_routed_spoc_course_files(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedSpocCourses sse_decode_bridge_routed_spoc_courses(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedSpocDownload sse_decode_bridge_routed_spoc_download(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedTerms sse_decode_bridge_routed_terms(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedTodayClasses sse_decode_bridge_routed_today_classes(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedUserProfile sse_decode_bridge_routed_user_profile(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedWeeklySchedule sse_decode_bridge_routed_weekly_schedule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedWeeks sse_decode_bridge_routed_weeks(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedYgdkOverview sse_decode_bridge_routed_ygdk_overview(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeRoutedYgdkRecords sse_decode_bridge_routed_ygdk_records(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeSafeError sse_decode_bridge_safe_error(SseDeserializer deserializer);
-
-  @protected
-  BridgeScannedSigninQr sse_decode_bridge_scanned_signin_qr(
-    SseDeserializer deserializer,
-  );
 
   @protected
   BridgeScheduleImportProgress sse_decode_bridge_schedule_import_progress(
@@ -6171,78 +4820,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeSectionTime sse_decode_bridge_section_time(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSigninActionResult sse_decode_bridge_signin_action_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSigninClass sse_decode_bridge_signin_class(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSigninQr sse_decode_bridge_signin_qr(SseDeserializer deserializer);
-
-  @protected
-  BridgeSpocAssignmentDetail sse_decode_bridge_spoc_assignment_detail(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocAssignmentSummary sse_decode_bridge_spoc_assignment_summary(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocAssignments sse_decode_bridge_spoc_assignments(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocAttachment sse_decode_bridge_spoc_attachment(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocCourse sse_decode_bridge_spoc_course(SseDeserializer deserializer);
-
-  @protected
-  BridgeSpocCourseFile sse_decode_bridge_spoc_course_file(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocDownloadReceipt sse_decode_bridge_spoc_download_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocSubmissionStatus sse_decode_bridge_spoc_submission_status(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocSubmitAction sse_decode_bridge_spoc_submit_action(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocSubmitReceipt sse_decode_bridge_spoc_submit_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocSubmittedFile sse_decode_bridge_spoc_submitted_file(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeStudentKind sse_decode_bridge_student_kind(
+  BridgeSpocDownloadKind sse_decode_bridge_spoc_download_kind(
     SseDeserializer deserializer,
   );
 
@@ -6262,72 +4840,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeTelemetryBucket sse_decode_bridge_telemetry_bucket(
-    SseDeserializer deserializer,
-  );
+  BridgeTermDomain sse_decode_bridge_term_domain(SseDeserializer deserializer);
 
   @protected
-  BridgeTelemetryCounter sse_decode_bridge_telemetry_counter(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeTelemetryError sse_decode_bridge_telemetry_error(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeTelemetryFeature sse_decode_bridge_telemetry_feature(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeTelemetryResult sse_decode_bridge_telemetry_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeTelemetryRoute sse_decode_bridge_telemetry_route(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeTelemetryTiming sse_decode_bridge_telemetry_timing(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeTerm sse_decode_bridge_term(SseDeserializer deserializer);
-
-  @protected
-  BridgeTodayClass sse_decode_bridge_today_class(SseDeserializer deserializer);
-
-  @protected
-  BridgeUserProfile sse_decode_bridge_user_profile(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeWeek sse_decode_bridge_week(SseDeserializer deserializer);
-
-  @protected
-  BridgeWeeklySchedule sse_decode_bridge_weekly_schedule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeYgdkItem sse_decode_bridge_ygdk_item(SseDeserializer deserializer);
-
-  @protected
-  BridgeYgdkOverview sse_decode_bridge_ygdk_overview(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeYgdkRecord sse_decode_bridge_ygdk_record(SseDeserializer deserializer);
-
-  @protected
-  BridgeYgdkRecordsPage sse_decode_bridge_ygdk_records_page(
+  BridgeTodaySchedule sse_decode_bridge_today_schedule(
     SseDeserializer deserializer,
   );
 
@@ -6337,22 +4853,302 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeYgdkSubmitRequest sse_decode_bridge_ygdk_submit_request(
+  BykcChosenCourse sse_decode_bykc_chosen_course(SseDeserializer deserializer);
+
+  @protected
+  BykcCourse sse_decode_bykc_course(SseDeserializer deserializer);
+
+  @protected
+  BykcCourseAttendanceDisplay sse_decode_bykc_course_attendance_display(
     SseDeserializer deserializer,
   );
 
   @protected
-  BridgeYgdkSubmitTarget sse_decode_bridge_ygdk_submit_target(
+  BykcCourseCatalogItem sse_decode_bykc_course_catalog_item(
     SseDeserializer deserializer,
   );
 
   @protected
-  BridgeYgdkTermSummary sse_decode_bridge_ygdk_term_summary(
+  BykcCourseCatalogPage sse_decode_bykc_course_catalog_page(
     SseDeserializer deserializer,
   );
+
+  @protected
+  BykcCourseCategory sse_decode_bykc_course_category(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BykcCourseFullDetail sse_decode_bykc_course_full_detail(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BykcCourseStatus sse_decode_bykc_course_status(SseDeserializer deserializer);
+
+  @protected
+  BykcCourseSubCategory sse_decode_bykc_course_sub_category(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BykcSignConfig sse_decode_bykc_sign_config(SseDeserializer deserializer);
+
+  @protected
+  BykcSignPoint sse_decode_bykc_sign_point(SseDeserializer deserializer);
+
+  @protected
+  BykcSignRequest sse_decode_bykc_sign_request(SseDeserializer deserializer);
+
+  @protected
+  BykcStatistic sse_decode_bykc_statistic(SseDeserializer deserializer);
+
+  @protected
+  BykcStatistics sse_decode_bykc_statistics(SseDeserializer deserializer);
+
+  @protected
+  BykcUserProfile sse_decode_bykc_user_profile(SseDeserializer deserializer);
+
+  @protected
+  CachedGradeScoreBaseline sse_decode_cached_grade_score_baseline(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CachedGradeScoreEntry sse_decode_cached_grade_score_entry(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CampusAmount sse_decode_campus_amount(SseDeserializer deserializer);
+
+  @protected
+  CampusArea sse_decode_campus_area(SseDeserializer deserializer);
+
+  @protected
+  CampusPreference sse_decode_campus_preference(SseDeserializer deserializer);
+
+  @protected
+  CgyyCancelOrderRequest sse_decode_cgyy_cancel_order_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyCancelOrderTarget sse_decode_cgyy_cancel_order_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyDayInfo sse_decode_cgyy_day_info(SseDeserializer deserializer);
+
+  @protected
+  CgyyOrder sse_decode_cgyy_order(SseDeserializer deserializer);
+
+  @protected
+  CgyyOrderState sse_decode_cgyy_order_state(SseDeserializer deserializer);
+
+  @protected
+  CgyyOrdersPage sse_decode_cgyy_orders_page(SseDeserializer deserializer);
+
+  @protected
+  CgyyPurposeSource sse_decode_cgyy_purpose_source(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyPurposeType sse_decode_cgyy_purpose_type(SseDeserializer deserializer);
+
+  @protected
+  CgyyPurposeTypes sse_decode_cgyy_purpose_types(SseDeserializer deserializer);
+
+  @protected
+  CgyyReservationPreflight sse_decode_cgyy_reservation_preflight(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyReservationReceipt sse_decode_cgyy_reservation_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyReservationSelection sse_decode_cgyy_reservation_selection(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyReservationTarget sse_decode_cgyy_reservation_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyySlotStatus sse_decode_cgyy_slot_status(SseDeserializer deserializer);
+
+  @protected
+  CgyySpaceAvailability sse_decode_cgyy_space_availability(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyTimeSlot sse_decode_cgyy_time_slot(SseDeserializer deserializer);
+
+  @protected
+  CgyyVenueSite sse_decode_cgyy_venue_site(SseDeserializer deserializer);
+
+  @protected
+  ClassChapter sse_decode_class_chapter(SseDeserializer deserializer);
+
+  @protected
+  ClassQuestion sse_decode_class_question(SseDeserializer deserializer);
+
+  @protected
+  ClassSlide sse_decode_class_slide(SseDeserializer deserializer);
+
+  @protected
+  ClassSummary sse_decode_class_summary(SseDeserializer deserializer);
+
+  @protected
+  ClassroomInfo sse_decode_classroom_info(SseDeserializer deserializer);
+
+  @protected
+  ClassroomSlideExportItem sse_decode_classroom_slide_export_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassroomSlideExportPhase sse_decode_classroom_slide_export_phase(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassroomSlideExportPlan sse_decode_classroom_slide_export_plan(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassroomSlideExportProgress sse_decode_classroom_slide_export_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassroomSlidePdfReceipt sse_decode_classroom_slide_pdf_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ConnectionMode sse_decode_connection_mode(SseDeserializer deserializer);
+
+  @protected
+  CounterEvent sse_decode_counter_event(SseDeserializer deserializer);
+
+  @protected
+  CounterResult sse_decode_counter_result(SseDeserializer deserializer);
+
+  @protected
+  CourseClass sse_decode_course_class(SseDeserializer deserializer);
+
+  @protected
+  Dialect sse_decode_dialect(SseDeserializer deserializer);
+
+  @protected
+  ErrorEvent sse_decode_error_event(SseDeserializer deserializer);
+
+  @protected
+  EvaluationCourse sse_decode_evaluation_course(SseDeserializer deserializer);
+
+  @protected
+  EvaluationCourseOutcome sse_decode_evaluation_course_outcome(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EvaluationCourseResult sse_decode_evaluation_course_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EvaluationCoursesResponse sse_decode_evaluation_courses_response(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EvaluationProgress sse_decode_evaluation_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EvaluationSubmitCoursesRequest sse_decode_evaluation_submit_courses_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EvaluationSubmitTarget sse_decode_evaluation_submit_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Exam sse_decode_exam(SseDeserializer deserializer);
+
+  @protected
+  ExamArrangement sse_decode_exam_arrangement(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
+  Feature sse_decode_feature(SseDeserializer deserializer);
+
+  @protected
+  FinanceIncome sse_decode_finance_income(SseDeserializer deserializer);
+
+  @protected
+  FinanceIncomes sse_decode_finance_incomes(SseDeserializer deserializer);
+
+  @protected
+  Grade sse_decode_grade(SseDeserializer deserializer);
+
+  @protected
+  GradeBaselineDegree sse_decode_grade_baseline_degree(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GradeData sse_decode_grade_data(SseDeserializer deserializer);
+
+  @protected
+  GradeOverview sse_decode_grade_overview(SseDeserializer deserializer);
+
+  @protected
+  GradeStatistics sse_decode_grade_statistics(SseDeserializer deserializer);
+
+  @protected
+  GradeTermStatistics sse_decode_grade_term_statistics(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HangzhouCgyyCancelRequest sse_decode_hangzhou_cgyy_cancel_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HangzhouCgyyReservationReceipt sse_decode_hangzhou_cgyy_reservation_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HealthCloudEvent sse_decode_health_cloud_event(SseDeserializer deserializer);
+
+  @protected
+  HealthCloudPage sse_decode_health_cloud_page(SseDeserializer deserializer);
+
+  @protected
+  HealthCloudReport sse_decode_health_cloud_report(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HealthCloudYear sse_decode_health_cloud_year(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -6361,7 +5157,139 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  IhomeAppeal sse_decode_ihome_appeal(SseDeserializer deserializer);
+
+  @protected
+  IhomeCategory sse_decode_ihome_category(SseDeserializer deserializer);
+
+  @protected
+  IhomeConfig sse_decode_ihome_config(SseDeserializer deserializer);
+
+  @protected
+  IhomeEntry sse_decode_ihome_entry(SseDeserializer deserializer);
+
+  @protected
+  IhomeEvaluation sse_decode_ihome_evaluation(SseDeserializer deserializer);
+
+  @protected
+  IhomeFilter sse_decode_ihome_filter(SseDeserializer deserializer);
+
+  @protected
+  IhomeHistory sse_decode_ihome_history(SseDeserializer deserializer);
+
+  @protected
+  IhomeNotice sse_decode_ihome_notice(SseDeserializer deserializer);
+
+  @protected
+  IhomePage sse_decode_ihome_page(SseDeserializer deserializer);
+
+  @protected
+  IhomeQuery sse_decode_ihome_query(SseDeserializer deserializer);
+
+  @protected
+  IhomeReaction sse_decode_ihome_reaction(SseDeserializer deserializer);
+
+  @protected
+  IhomeReply sse_decode_ihome_reply(SseDeserializer deserializer);
+
+  @protected
+  IhomeScope sse_decode_ihome_scope(SseDeserializer deserializer);
+
+  @protected
+  JudgeAssignmentDetail sse_decode_judge_assignment_detail(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  JudgeAssignmentKey sse_decode_judge_assignment_key(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  JudgeAssignmentSummary sse_decode_judge_assignment_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  JudgeProblem sse_decode_judge_problem(SseDeserializer deserializer);
+
+  @protected
+  JudgeSubmissionStatus sse_decode_judge_submission_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibBookArea sse_decode_lib_book_area(SseDeserializer deserializer);
+
+  @protected
+  LibBookAreaSchedule sse_decode_lib_book_area_schedule(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibBookBooking sse_decode_lib_book_booking(SseDeserializer deserializer);
+
+  @protected
+  LibBookBookingsPage sse_decode_lib_book_bookings_page(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibBookCancelRequest sse_decode_lib_book_cancel_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibBookDaySchedule sse_decode_lib_book_day_schedule(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibBookLibrary sse_decode_lib_book_library(SseDeserializer deserializer);
+
+  @protected
+  LibBookReserveRequest sse_decode_lib_book_reserve_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibBookSeat sse_decode_lib_book_seat(SseDeserializer deserializer);
+
+  @protected
+  LibBookStorey sse_decode_lib_book_storey(SseDeserializer deserializer);
+
+  @protected
+  LibBookTimeSlot sse_decode_lib_book_time_slot(SseDeserializer deserializer);
+
+  @protected
+  LibraryLoan sse_decode_library_loan(SseDeserializer deserializer);
+
+  @protected
+  LibraryLoanRenewRequest sse_decode_library_loan_renew_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibraryLoanStatus sse_decode_library_loan_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LibraryLoans sse_decode_library_loans(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<BhpanItem> sse_decode_list_bhpan_item(SseDeserializer deserializer);
+
+  @protected
+  List<BhpanPermission> sse_decode_list_bhpan_permission(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BhpanShare> sse_decode_list_bhpan_share(SseDeserializer deserializer);
 
   @protected
   List<BridgeAgendaCacheScope> sse_decode_list_bridge_agenda_cache_scope(
@@ -6443,131 +5371,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<BridgeBhpanItem> sse_decode_list_bridge_bhpan_item(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeBhpanPermission> sse_decode_list_bridge_bhpan_permission(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeBhpanShare> sse_decode_list_bridge_bhpan_share(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeBykcChosenCourse> sse_decode_list_bridge_bykc_chosen_course(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeBykcCourseCatalogItem>
-  sse_decode_list_bridge_bykc_course_catalog_item(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeBykcSignPoint> sse_decode_list_bridge_bykc_sign_point(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeBykcStatistic> sse_decode_list_bridge_bykc_statistic(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeCachedBykcChosenCourse>
-  sse_decode_list_bridge_cached_bykc_chosen_course(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeCachedCgyyOrder> sse_decode_list_bridge_cached_cgyy_order(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeCachedEvaluationCourse>
-  sse_decode_list_bridge_cached_evaluation_course(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeCachedSigninClass> sse_decode_list_bridge_cached_signin_class(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeCachedYgdkItem> sse_decode_list_bridge_cached_ygdk_item(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<BridgeCaptchaAnswer> sse_decode_list_bridge_captcha_answer(
     SseDeserializer deserializer,
   );
 
   @protected
-  List<BridgeCgyyOrder> sse_decode_list_bridge_cgyy_order(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeCgyyPurposeType> sse_decode_list_bridge_cgyy_purpose_type(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeCgyyReservationSelection>
-  sse_decode_list_bridge_cgyy_reservation_selection(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeCgyyReservationTarget>
-  sse_decode_list_bridge_cgyy_reservation_target(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeCgyySlotStatus> sse_decode_list_bridge_cgyy_slot_status(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeCgyySpaceAvailability>
-  sse_decode_list_bridge_cgyy_space_availability(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeCgyyTimeSlot> sse_decode_list_bridge_cgyy_time_slot(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeCgyyVenueSite> sse_decode_list_bridge_cgyy_venue_site(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeClassroomChapter> sse_decode_list_bridge_classroom_chapter(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<BridgeClassroomFloor> sse_decode_list_bridge_classroom_floor(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeClassroomInfo> sse_decode_list_bridge_classroom_info(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeClassroomPlaybackSource>
-  sse_decode_list_bridge_classroom_playback_source(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeClassroomQuestion> sse_decode_list_bridge_classroom_question(
     SseDeserializer deserializer,
   );
 
@@ -6578,83 +5387,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<BridgeClassroomSlide> sse_decode_list_bridge_classroom_slide(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeClassroomSlideExportItem>
-  sse_decode_list_bridge_classroom_slide_export_item(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeClassroomTranscriptSegment>
-  sse_decode_list_bridge_classroom_transcript_segment(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeCourseClass> sse_decode_list_bridge_course_class(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<BridgeCourseHubWeek> sse_decode_list_bridge_course_hub_week(
     SseDeserializer deserializer,
   );
 
   @protected
   List<BridgeDataScope> sse_decode_list_bridge_data_scope(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeEvaluationCourse> sse_decode_list_bridge_evaluation_course(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeEvaluationCourseResult>
-  sse_decode_list_bridge_evaluation_course_result(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeEvaluationSubmitTarget>
-  sse_decode_list_bridge_evaluation_submit_target(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeExam> sse_decode_list_bridge_exam(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeFinanceIncome> sse_decode_list_bridge_finance_income(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeGrade> sse_decode_list_bridge_grade(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeGradeFact> sse_decode_list_bridge_grade_fact(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeGradeScoreEntry> sse_decode_list_bridge_grade_score_entry(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeGradeTermStatistics> sse_decode_list_bridge_grade_term_statistics(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeHealthCloudEvent> sse_decode_list_bridge_health_cloud_event(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeHealthCloudYear> sse_decode_list_bridge_health_cloud_year(
     SseDeserializer deserializer,
   );
 
@@ -6699,110 +5437,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<BridgeIhomeCategory> sse_decode_list_bridge_ihome_category(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeIhomeEntry> sse_decode_list_bridge_ihome_entry(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeIhomeEvaluation> sse_decode_list_bridge_ihome_evaluation(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeIhomeHistory> sse_decode_list_bridge_ihome_history(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeIhomeNotice> sse_decode_list_bridge_ihome_notice(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeIhomeReply> sse_decode_list_bridge_ihome_reply(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<BridgeInteractiveRouteResult>
   sse_decode_list_bridge_interactive_route_result(SseDeserializer deserializer);
 
   @protected
-  List<BridgeJudgeAssignmentSummary>
-  sse_decode_list_bridge_judge_assignment_summary(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeJudgeProblem> sse_decode_list_bridge_judge_problem(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeLibBookArea> sse_decode_list_bridge_lib_book_area(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeLibBookBooking> sse_decode_list_bridge_lib_book_booking(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeLibBookDaySchedule> sse_decode_list_bridge_lib_book_day_schedule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeLibBookLibrary> sse_decode_list_bridge_lib_book_library(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeLibBookSeat> sse_decode_list_bridge_lib_book_seat(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeLibBookStorey> sse_decode_list_bridge_lib_book_storey(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeLibBookTimeSlot> sse_decode_list_bridge_lib_book_time_slot(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeLibraryLoan> sse_decode_list_bridge_library_loan(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeNetworkProductUsage> sse_decode_list_bridge_network_product_usage(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgePrintDocument> sse_decode_list_bridge_print_document(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<BridgePrintFile> sse_decode_list_bridge_print_file(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgePrintRecord> sse_decode_list_bridge_print_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgePrintStation> sse_decode_list_bridge_print_station(
     SseDeserializer deserializer,
   );
 
@@ -6812,52 +5451,210 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<BridgeSectionTime> sse_decode_list_bridge_section_time(
+  List<BykcChosenCourse> sse_decode_list_bykc_chosen_course(
     SseDeserializer deserializer,
   );
 
   @protected
-  List<BridgeSigninClass> sse_decode_list_bridge_signin_class(
+  List<BykcCourseCatalogItem> sse_decode_list_bykc_course_catalog_item(
     SseDeserializer deserializer,
   );
 
   @protected
-  List<BridgeSpocAssignmentSummary>
-  sse_decode_list_bridge_spoc_assignment_summary(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeSpocCourse> sse_decode_list_bridge_spoc_course(
+  List<BykcSignPoint> sse_decode_list_bykc_sign_point(
     SseDeserializer deserializer,
   );
 
   @protected
-  List<BridgeSpocCourseFile> sse_decode_list_bridge_spoc_course_file(
+  List<BykcStatistic> sse_decode_list_bykc_statistic(
     SseDeserializer deserializer,
   );
 
   @protected
-  List<BridgeTerm> sse_decode_list_bridge_term(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeTodayClass> sse_decode_list_bridge_today_class(
+  List<CachedGradeScoreEntry> sse_decode_list_cached_grade_score_entry(
     SseDeserializer deserializer,
   );
 
   @protected
-  List<BridgeWeek> sse_decode_list_bridge_week(SseDeserializer deserializer);
+  List<CgyyOrder> sse_decode_list_cgyy_order(SseDeserializer deserializer);
 
   @protected
-  List<BridgeYgdkItem> sse_decode_list_bridge_ygdk_item(
+  List<CgyyPurposeType> sse_decode_list_cgyy_purpose_type(
     SseDeserializer deserializer,
   );
 
   @protected
-  List<BridgeYgdkRecord> sse_decode_list_bridge_ygdk_record(
+  List<CgyyReservationSelection> sse_decode_list_cgyy_reservation_selection(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<CgyyReservationTarget> sse_decode_list_cgyy_reservation_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CgyySlotStatus> sse_decode_list_cgyy_slot_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CgyySpaceAvailability> sse_decode_list_cgyy_space_availability(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CgyyTimeSlot> sse_decode_list_cgyy_time_slot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CgyyVenueSite> sse_decode_list_cgyy_venue_site(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassChapter> sse_decode_list_class_chapter(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassQuestion> sse_decode_list_class_question(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassSlide> sse_decode_list_class_slide(SseDeserializer deserializer);
+
+  @protected
+  List<ClassroomInfo> sse_decode_list_classroom_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassroomSlideExportItem> sse_decode_list_classroom_slide_export_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CourseClass> sse_decode_list_course_class(SseDeserializer deserializer);
+
+  @protected
+  List<EvaluationCourse> sse_decode_list_evaluation_course(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<EvaluationCourseResult> sse_decode_list_evaluation_course_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<EvaluationSubmitTarget> sse_decode_list_evaluation_submit_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<Exam> sse_decode_list_exam(SseDeserializer deserializer);
+
+  @protected
+  List<FinanceIncome> sse_decode_list_finance_income(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<Grade> sse_decode_list_grade(SseDeserializer deserializer);
+
+  @protected
+  List<GradeTermStatistics> sse_decode_list_grade_term_statistics(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<HealthCloudEvent> sse_decode_list_health_cloud_event(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<HealthCloudYear> sse_decode_list_health_cloud_year(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<IhomeCategory> sse_decode_list_ihome_category(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<IhomeEntry> sse_decode_list_ihome_entry(SseDeserializer deserializer);
+
+  @protected
+  List<IhomeEvaluation> sse_decode_list_ihome_evaluation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<IhomeHistory> sse_decode_list_ihome_history(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<IhomeNotice> sse_decode_list_ihome_notice(SseDeserializer deserializer);
+
+  @protected
+  List<IhomeReply> sse_decode_list_ihome_reply(SseDeserializer deserializer);
+
+  @protected
+  List<JudgeAssignmentSummary> sse_decode_list_judge_assignment_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<JudgeProblem> sse_decode_list_judge_problem(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LibBookArea> sse_decode_list_lib_book_area(SseDeserializer deserializer);
+
+  @protected
+  List<LibBookBooking> sse_decode_list_lib_book_booking(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LibBookDaySchedule> sse_decode_list_lib_book_day_schedule(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LibBookLibrary> sse_decode_list_lib_book_library(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LibBookSeat> sse_decode_list_lib_book_seat(SseDeserializer deserializer);
+
+  @protected
+  List<LibBookStorey> sse_decode_list_lib_book_storey(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LibBookTimeSlot> sse_decode_list_lib_book_time_slot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<LibraryLoan> sse_decode_list_library_loan(SseDeserializer deserializer);
 
   @protected
   List<Uint8List> sse_decode_list_list_prim_u_8_strict(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<NetworkProductUsage> sse_decode_list_network_product_usage(
     SseDeserializer deserializer,
   );
 
@@ -6867,10 +5664,81 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PlaybackSource> sse_decode_list_playback_source(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<PrintDocument> sse_decode_list_print_document(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PrintRecord> sse_decode_list_print_record(SseDeserializer deserializer);
+
+  @protected
+  List<PrintStation> sse_decode_list_print_station(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SectionTime> sse_decode_list_section_time(SseDeserializer deserializer);
+
+  @protected
+  List<SigninClass> sse_decode_list_signin_class(SseDeserializer deserializer);
+
+  @protected
+  List<SpocAssignmentSummary> sse_decode_list_spoc_assignment_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SpocCourse> sse_decode_list_spoc_course(SseDeserializer deserializer);
+
+  @protected
+  List<SpocCourseFile> sse_decode_list_spoc_course_file(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<Term> sse_decode_list_term(SseDeserializer deserializer);
+
+  @protected
+  List<TodayClass> sse_decode_list_today_class(SseDeserializer deserializer);
+
+  @protected
+  List<TranscriptSegment> sse_decode_list_transcript_segment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<Week> sse_decode_list_week(SseDeserializer deserializer);
+
+  @protected
+  List<YgdkItem> sse_decode_list_ygdk_item(SseDeserializer deserializer);
+
+  @protected
+  List<YgdkRecord> sse_decode_list_ygdk_record(SseDeserializer deserializer);
+
+  @protected
+  LoginReadiness sse_decode_login_readiness(SseDeserializer deserializer);
+
+  @protected
+  NetworkProductUsage sse_decode_network_product_usage(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  NetworkState sse_decode_network_state(SseDeserializer deserializer);
+
+  @protected
+  NetworkUsage sse_decode_network_usage(SseDeserializer deserializer);
 
   @protected
   BridgeAgendaStore?
@@ -6885,11 +5753,38 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeClient?
+  sse_decode_opt_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeInteractiveLogin?
+  sse_decode_opt_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
   BridgeCaptchaChallenge?
   sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeCaptchaChallenge(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BhpanItem? sse_decode_opt_box_autoadd_bhpan_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BhpanRootKind? sse_decode_opt_box_autoadd_bhpan_root_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BhpanShare? sse_decode_opt_box_autoadd_bhpan_share(
     SseDeserializer deserializer,
   );
 
@@ -6913,6 +5808,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgendaOverlay? sse_decode_opt_box_autoadd_bridge_agenda_overlay(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAgendaOverlayDraft?
+  sse_decode_opt_box_autoadd_bridge_agenda_overlay_draft(
     SseDeserializer deserializer,
   );
 
@@ -6977,11 +5878,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAiProviderIssue? sse_decode_opt_box_autoadd_bridge_ai_provider_issue(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeAiProviderOptions?
   sse_decode_opt_box_autoadd_bridge_ai_provider_options(
     SseDeserializer deserializer,
@@ -7003,23 +5899,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeBhpanItem? sse_decode_opt_box_autoadd_bridge_bhpan_item(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanRootKind? sse_decode_opt_box_autoadd_bridge_bhpan_root_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBhpanShare? sse_decode_opt_box_autoadd_bridge_bhpan_share(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeBhpanShareSettings?
   sse_decode_opt_box_autoadd_bridge_bhpan_share_settings(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeBootstrapTodaySchedule?
+  sse_decode_opt_box_autoadd_bridge_bootstrap_today_schedule(
     SseDeserializer deserializer,
   );
 
@@ -7030,171 +5917,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeBykcCourseAttendanceDisplay?
-  sse_decode_opt_box_autoadd_bridge_bykc_course_attendance_display(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcCourseCategory?
-  sse_decode_opt_box_autoadd_bridge_bykc_course_category(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcCourseSubCategory?
-  sse_decode_opt_box_autoadd_bridge_bykc_course_sub_category(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcSignConfig? sse_decode_opt_box_autoadd_bridge_bykc_sign_config(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeBykcSignDisplayConfig?
-  sse_decode_opt_box_autoadd_bridge_bykc_sign_display_config(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCacheFailure? sse_decode_opt_box_autoadd_bridge_cache_failure(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicExams?
-  sse_decode_opt_box_autoadd_bridge_cached_academic_exams(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicGrades?
-  sse_decode_opt_box_autoadd_bridge_cached_academic_grades(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicGradesOverview?
-  sse_decode_opt_box_autoadd_bridge_cached_academic_grades_overview(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicTerms?
-  sse_decode_opt_box_autoadd_bridge_cached_academic_terms(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicWeek?
-  sse_decode_opt_box_autoadd_bridge_cached_academic_week(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedAcademicWeeks?
-  sse_decode_opt_box_autoadd_bridge_cached_academic_weeks(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcChosenRecord?
-  sse_decode_opt_box_autoadd_bridge_cached_bykc_chosen_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcSignWindow?
-  sse_decode_opt_box_autoadd_bridge_cached_bykc_sign_window(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCampusSection?
-  sse_decode_opt_box_autoadd_bridge_cached_campus_section(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCgyyDetailRecord?
-  sse_decode_opt_box_autoadd_bridge_cached_cgyy_detail_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCgyyOrdersRecord?
-  sse_decode_opt_box_autoadd_bridge_cached_cgyy_orders_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedEvaluationRecord?
-  sse_decode_opt_box_autoadd_bridge_cached_evaluation_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedFinance? sse_decode_opt_box_autoadd_bridge_cached_finance(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeSignin? sse_decode_opt_box_autoadd_bridge_cached_home_signin(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeSpoc? sse_decode_opt_box_autoadd_bridge_cached_home_spoc(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeSpocDetail?
-  sse_decode_opt_box_autoadd_bridge_cached_home_spoc_detail(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedHomeYgdk? sse_decode_opt_box_autoadd_bridge_cached_home_ygdk(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedJudge? sse_decode_opt_box_autoadd_bridge_cached_judge(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedJudgeDetail?
-  sse_decode_opt_box_autoadd_bridge_cached_judge_detail(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedProfile? sse_decode_opt_box_autoadd_bridge_cached_profile(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedToday? sse_decode_opt_box_autoadd_bridge_cached_today(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedTodaySchedule?
-  sse_decode_opt_box_autoadd_bridge_cached_today_schedule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCampusAmount? sse_decode_opt_box_autoadd_bridge_campus_amount(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCampusArea? sse_decode_opt_box_autoadd_bridge_campus_area(
     SseDeserializer deserializer,
   );
 
@@ -7205,41 +5928,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCampusMetrics? sse_decode_opt_box_autoadd_bridge_campus_metrics(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCaptchaFrame? sse_decode_opt_box_autoadd_bridge_captcha_frame(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyCancelOrderTarget?
-  sse_decode_opt_box_autoadd_bridge_cgyy_cancel_order_target(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyReservationReceipt?
-  sse_decode_opt_box_autoadd_bridge_cgyy_reservation_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCgyyReservationTarget?
-  sse_decode_opt_box_autoadd_bridge_cgyy_reservation_target(
     SseDeserializer deserializer,
   );
 
   @protected
   BridgeCgyySubmitReservationRequest?
   sse_decode_opt_box_autoadd_bridge_cgyy_submit_reservation_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeConnectionMode? sse_decode_opt_box_autoadd_bridge_connection_mode(
     SseDeserializer deserializer,
   );
 
@@ -7254,59 +5949,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeEvaluationBatchResult?
-  sse_decode_opt_box_autoadd_bridge_evaluation_batch_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeEvaluationSubmitTarget?
-  sse_decode_opt_box_autoadd_bridge_evaluation_submit_target(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeBaselineDegree?
-  sse_decode_opt_box_autoadd_bridge_grade_baseline_degree(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeScoreBaseline?
-  sse_decode_opt_box_autoadd_bridge_grade_score_baseline(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeGradeStatistics? sse_decode_opt_box_autoadd_bridge_grade_statistics(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeHangzhouCgyyReservationReceipt?
-  sse_decode_opt_box_autoadd_bridge_hangzhou_cgyy_reservation_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeHangzhouCgyyReservationRequest?
   sse_decode_opt_box_autoadd_bridge_hangzhou_cgyy_reservation_request(
     SseDeserializer deserializer,
   );
 
   @protected
-  BridgeHealthCloudReport?
-  sse_decode_opt_box_autoadd_bridge_health_cloud_report(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeHistoryCoverage? sse_decode_opt_box_autoadd_bridge_history_coverage(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeIhomeEvaluation? sse_decode_opt_box_autoadd_bridge_ihome_evaluation(
     SseDeserializer deserializer,
   );
 
@@ -7317,17 +5966,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeNetworkUsage? sse_decode_opt_box_autoadd_bridge_network_usage(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgePortalProfile? sse_decode_opt_box_autoadd_bridge_portal_profile(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeRecordingPoint? sse_decode_opt_box_autoadd_bridge_recording_point(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeRouteDecision? sse_decode_opt_box_autoadd_bridge_route_decision(
     SseDeserializer deserializer,
   );
 
@@ -7348,61 +5992,90 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeSpocAttachment? sse_decode_opt_box_autoadd_bridge_spoc_attachment(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocSubmitAction? sse_decode_opt_box_autoadd_bridge_spoc_submit_action(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocSubmitReceipt?
-  sse_decode_opt_box_autoadd_bridge_spoc_submit_receipt(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeSpocSubmittedFile?
-  sse_decode_opt_box_autoadd_bridge_spoc_submitted_file(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeStudentKind? sse_decode_opt_box_autoadd_bridge_student_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeUserProfile? sse_decode_opt_box_autoadd_bridge_user_profile(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeWeek? sse_decode_opt_box_autoadd_bridge_week(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeYgdkSubmitReceipt?
   sse_decode_opt_box_autoadd_bridge_ygdk_submit_receipt(
     SseDeserializer deserializer,
   );
 
   @protected
-  BridgeYgdkSubmitRequest?
-  sse_decode_opt_box_autoadd_bridge_ygdk_submit_request(
+  BykcCourseAttendanceDisplay?
+  sse_decode_opt_box_autoadd_bykc_course_attendance_display(
     SseDeserializer deserializer,
   );
 
   @protected
-  BridgeYgdkSubmitTarget? sse_decode_opt_box_autoadd_bridge_ygdk_submit_target(
+  BykcCourseCategory? sse_decode_opt_box_autoadd_bykc_course_category(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BykcCourseSubCategory? sse_decode_opt_box_autoadd_bykc_course_sub_category(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BykcSignConfig? sse_decode_opt_box_autoadd_bykc_sign_config(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CachedGradeScoreBaseline?
+  sse_decode_opt_box_autoadd_cached_grade_score_baseline(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CampusAmount? sse_decode_opt_box_autoadd_campus_amount(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CampusArea? sse_decode_opt_box_autoadd_campus_area(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyCancelOrderTarget? sse_decode_opt_box_autoadd_cgyy_cancel_order_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyReservationReceipt? sse_decode_opt_box_autoadd_cgyy_reservation_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CgyyReservationTarget? sse_decode_opt_box_autoadd_cgyy_reservation_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ConnectionMode? sse_decode_opt_box_autoadd_connection_mode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EvaluationSubmitTarget? sse_decode_opt_box_autoadd_evaluation_submit_target(
     SseDeserializer deserializer,
   );
 
   @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  GradeBaselineDegree? sse_decode_opt_box_autoadd_grade_baseline_degree(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GradeStatistics? sse_decode_opt_box_autoadd_grade_statistics(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HealthCloudReport? sse_decode_opt_box_autoadd_health_cloud_report(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int? sse_decode_opt_box_autoadd_i_32(SseDeserializer deserializer);
@@ -7411,13 +6084,208 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  IhomeEvaluation? sse_decode_opt_box_autoadd_ihome_evaluation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PortalProfile? sse_decode_opt_box_autoadd_portal_profile(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProviderIssue? sse_decode_opt_box_autoadd_provider_issue(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeCampusMetrics, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_bridge_campus_metrics_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeTodaySchedule, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_bridge_today_schedule_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (CgyyOrder, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_cgyy_order_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (CgyyOrdersPage, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_cgyy_orders_page_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (EvaluationCoursesResponse, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_evaluation_courses_response_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (ExamArrangement, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_exam_arrangement_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (FinanceIncomes, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_finance_incomes_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (GradeData, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_grade_data_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (GradeOverview, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_grade_overview_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (JudgeAssignmentDetail, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (LibraryLoans, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_library_loans_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<BykcChosenCourse>, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_list_bykc_chosen_course_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<JudgeAssignmentSummary>, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_list_judge_assignment_summary_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<SigninClass>, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_list_signin_class_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<Term>, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_list_term_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<Week>, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_list_week_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (NetworkUsage, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_network_usage_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (PortalProfile, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_portal_profile_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (SpocAssignmentDetail, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_spoc_assignment_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (SpocAssignments, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_spoc_assignments_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (UserProfile, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_user_profile_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (WeeklySchedule, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_weekly_schedule_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (YgdkOverview, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_ygdk_overview_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpocAttachment? sse_decode_opt_box_autoadd_spoc_attachment(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpocSubmitAction? sse_decode_opt_box_autoadd_spoc_submit_action(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpocSubmittedFile? sse_decode_opt_box_autoadd_spoc_submitted_file(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StudentKind? sse_decode_opt_box_autoadd_student_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_16(SseDeserializer deserializer);
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
-  BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+  UndergraduateGradeStatistics?
+  sse_decode_opt_box_autoadd_undergraduate_grade_statistics(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  UserProfile? sse_decode_opt_box_autoadd_user_profile(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Week? sse_decode_opt_box_autoadd_week(SseDeserializer deserializer);
+
+  @protected
+  YgdkClockinSubmitRequest?
+  sse_decode_opt_box_autoadd_ygdk_clockin_submit_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  YgdkSubmitTarget? sse_decode_opt_box_autoadd_ygdk_submit_target(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
@@ -7436,22 +6304,546 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  Platform sse_decode_platform(SseDeserializer deserializer);
+
+  @protected
+  PlaybackKind sse_decode_playback_kind(SseDeserializer deserializer);
+
+  @protected
+  PlaybackSource sse_decode_playback_source(SseDeserializer deserializer);
+
+  @protected
+  PortalProfile sse_decode_portal_profile(SseDeserializer deserializer);
+
+  @protected
+  PrintDocument sse_decode_print_document(SseDeserializer deserializer);
+
+  @protected
+  PrintRecord sse_decode_print_record(SseDeserializer deserializer);
+
+  @protected
+  PrintRecords sse_decode_print_records(SseDeserializer deserializer);
+
+  @protected
+  PrintStation sse_decode_print_station(SseDeserializer deserializer);
+
+  @protected
+  ProtocolFamily sse_decode_protocol_family(SseDeserializer deserializer);
+
+  @protected
+  ProviderIssue sse_decode_provider_issue(SseDeserializer deserializer);
+
+  @protected
+  (BridgeClient, BridgeBootstrapSnapshot)
+  sse_decode_record_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_bridge_client_bridge_bootstrap_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeActionResult, BridgeEvaluationBatchResult)
+  sse_decode_record_bridge_action_result_bridge_evaluation_batch_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeActionResult, HangzhouCgyyReservationReceipt)
+  sse_decode_record_bridge_action_result_hangzhou_cgyy_reservation_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeActionResult, BridgeYgdkSubmitReceipt?)
+  sse_decode_record_bridge_action_result_opt_box_autoadd_bridge_ygdk_submit_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeActionResult, CgyyReservationReceipt?)
+  sse_decode_record_bridge_action_result_opt_box_autoadd_cgyy_reservation_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeCampusMetrics, BridgeReadMeta)
+  sse_decode_record_bridge_campus_metrics_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeClassroomCatalog, BridgeReadMeta)
+  sse_decode_record_bridge_classroom_catalog_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeClassroomQuery, BridgeReadMeta)
+  sse_decode_record_bridge_classroom_query_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeClassroomSession, BridgeReadMeta)
+  sse_decode_record_bridge_classroom_session_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeHangzhouCgyyCaptcha, BridgeReadMeta)
+  sse_decode_record_bridge_hangzhou_cgyy_captcha_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BridgeTodaySchedule, BridgeReadMeta)
+  sse_decode_record_bridge_today_schedule_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BykcCourse, BridgeReadMeta) sse_decode_record_bykc_course_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BykcCourseCatalogPage, BridgeReadMeta)
+  sse_decode_record_bykc_course_catalog_page_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BykcCourseFullDetail, BridgeReadMeta)
+  sse_decode_record_bykc_course_full_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BykcStatistics, BridgeReadMeta)
+  sse_decode_record_bykc_statistics_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (BykcUserProfile, BridgeReadMeta)
+  sse_decode_record_bykc_user_profile_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (CgyyDayInfo, BridgeReadMeta)
+  sse_decode_record_cgyy_day_info_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (CgyyOrder, BridgeReadMeta) sse_decode_record_cgyy_order_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (CgyyOrdersPage, BridgeReadMeta)
+  sse_decode_record_cgyy_orders_page_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (CgyyPurposeTypes, BridgeReadMeta)
+  sse_decode_record_cgyy_purpose_types_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (CgyyReservationPreflight, BridgeReadMeta)
+  sse_decode_record_cgyy_reservation_preflight_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (ClassSummary, BridgeReadMeta)
+  sse_decode_record_class_summary_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (EvaluationCoursesResponse, BridgeReadMeta)
+  sse_decode_record_evaluation_courses_response_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (ExamArrangement, BridgeReadMeta)
+  sse_decode_record_exam_arrangement_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (FinanceIncomes, BridgeReadMeta)
+  sse_decode_record_finance_incomes_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (GradeData, BridgeReadMeta) sse_decode_record_grade_data_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (GradeOverview, BridgeReadMeta)
+  sse_decode_record_grade_overview_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (HealthCloudPage, BridgeReadMeta)
+  sse_decode_record_health_cloud_page_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (IhomeAppeal, BridgeReadMeta) sse_decode_record_ihome_appeal_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (IhomeConfig, BridgeReadMeta) sse_decode_record_ihome_config_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (IhomeNotice, BridgeReadMeta) sse_decode_record_ihome_notice_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (IhomePage, BridgeReadMeta) sse_decode_record_ihome_page_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (JudgeAssignmentDetail, BridgeReadMeta)
+  sse_decode_record_judge_assignment_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (LibBookAreaSchedule, BridgeReadMeta)
+  sse_decode_record_lib_book_area_schedule_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (LibBookBookingsPage, BridgeReadMeta)
+  sse_decode_record_lib_book_bookings_page_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (LibraryLoan, BridgeReadMeta) sse_decode_record_library_loan_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (LibraryLoans, BridgeReadMeta)
+  sse_decode_record_library_loans_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<BykcChosenCourse>, BridgeReadMeta)
+  sse_decode_record_list_bykc_chosen_course_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<CgyyVenueSite>, BridgeReadMeta)
+  sse_decode_record_list_cgyy_venue_site_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<IhomeNotice>, BridgeReadMeta)
+  sse_decode_record_list_ihome_notice_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<JudgeAssignmentSummary>, BridgeReadMeta)
+  sse_decode_record_list_judge_assignment_summary_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<LibBookArea>, BridgeReadMeta)
+  sse_decode_record_list_lib_book_area_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<LibBookLibrary>, BridgeReadMeta)
+  sse_decode_record_list_lib_book_library_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<LibBookSeat>, BridgeReadMeta)
+  sse_decode_record_list_lib_book_seat_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<SigninClass>, BridgeReadMeta)
+  sse_decode_record_list_signin_class_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<SpocCourse>, BridgeReadMeta)
+  sse_decode_record_list_spoc_course_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<SpocCourseFile>, BridgeReadMeta)
+  sse_decode_record_list_spoc_course_file_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<Term>, BridgeReadMeta) sse_decode_record_list_term_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (List<Week>, BridgeReadMeta) sse_decode_record_list_week_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (NetworkUsage, BridgeReadMeta)
+  sse_decode_record_network_usage_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (PortalProfile, BridgeReadMeta)
+  sse_decode_record_portal_profile_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (SigninActionResult, ConnectionMode)
+  sse_decode_record_signin_action_result_connection_mode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (SigninQr, BridgeReadMeta) sse_decode_record_signin_qr_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (SlideTimeline, BridgeReadMeta)
+  sse_decode_record_slide_timeline_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (SpocAssignmentDetail, BridgeReadMeta)
+  sse_decode_record_spoc_assignment_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (SpocAssignments, BridgeReadMeta)
+  sse_decode_record_spoc_assignments_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (SpocDownloadReceipt, BridgeReadMeta)
+  sse_decode_record_spoc_download_receipt_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (Transcript, BridgeReadMeta) sse_decode_record_transcript_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (UserProfile, BridgeReadMeta) sse_decode_record_user_profile_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (WeeklySchedule, BridgeReadMeta)
+  sse_decode_record_weekly_schedule_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (YgdkOverview, BridgeReadMeta)
+  sse_decode_record_ygdk_overview_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (YgdkRecordsPage, BridgeReadMeta)
+  sse_decode_record_ygdk_records_page_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Route sse_decode_route(SseDeserializer deserializer);
+
+  @protected
+  RouteLoginState sse_decode_route_login_state(SseDeserializer deserializer);
+
+  @protected
+  ScannedSigninQr sse_decode_scanned_signin_qr(SseDeserializer deserializer);
+
+  @protected
+  SectionTime sse_decode_section_time(SseDeserializer deserializer);
+
+  @protected
+  SigninActionResult sse_decode_signin_action_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SigninClass sse_decode_signin_class(SseDeserializer deserializer);
+
+  @protected
+  SigninQr sse_decode_signin_qr(SseDeserializer deserializer);
+
+  @protected
+  SlideTimeline sse_decode_slide_timeline(SseDeserializer deserializer);
+
+  @protected
+  SpocAssignmentDetail sse_decode_spoc_assignment_detail(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpocAssignmentSummary sse_decode_spoc_assignment_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpocAssignments sse_decode_spoc_assignments(SseDeserializer deserializer);
+
+  @protected
+  SpocAttachment sse_decode_spoc_attachment(SseDeserializer deserializer);
+
+  @protected
+  SpocCourse sse_decode_spoc_course(SseDeserializer deserializer);
+
+  @protected
+  SpocCourseFile sse_decode_spoc_course_file(SseDeserializer deserializer);
+
+  @protected
+  SpocDownloadReceipt sse_decode_spoc_download_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpocSubmissionStatus sse_decode_spoc_submission_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpocSubmitAction sse_decode_spoc_submit_action(SseDeserializer deserializer);
+
+  @protected
+  SpocSubmitReceipt sse_decode_spoc_submit_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SpocSubmittedFile sse_decode_spoc_submitted_file(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  StudentKind sse_decode_student_kind(SseDeserializer deserializer);
+
+  @protected
+  Support sse_decode_support(SseDeserializer deserializer);
+
+  @protected
+  Surface sse_decode_surface(SseDeserializer deserializer);
+
+  @protected
+  Term sse_decode_term(SseDeserializer deserializer);
+
+  @protected
+  TimingBucket sse_decode_timing_bucket(SseDeserializer deserializer);
+
+  @protected
+  TimingMetric sse_decode_timing_metric(SseDeserializer deserializer);
+
+  @protected
+  TodayClass sse_decode_today_class(SseDeserializer deserializer);
+
+  @protected
+  Transcript sse_decode_transcript(SseDeserializer deserializer);
+
+  @protected
+  TranscriptSegment sse_decode_transcript_segment(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_16(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
-  BigInt sse_decode_u_64(SseDeserializer deserializer);
+  int sse_decode_u_8(SseDeserializer deserializer);
 
   @protected
-  int sse_decode_u_8(SseDeserializer deserializer);
+  UndergraduateGradeStatistics sse_decode_undergraduate_grade_statistics(
+    SseDeserializer deserializer,
+  );
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
+  UserProfile sse_decode_user_profile(SseDeserializer deserializer);
+
+  @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  Week sse_decode_week(SseDeserializer deserializer);
+
+  @protected
+  WeeklySchedule sse_decode_weekly_schedule(SseDeserializer deserializer);
+
+  @protected
+  YgdkClockinSubmitRequest sse_decode_ygdk_clockin_submit_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  YgdkItem sse_decode_ygdk_item(SseDeserializer deserializer);
+
+  @protected
+  YgdkOverview sse_decode_ygdk_overview(SseDeserializer deserializer);
+
+  @protected
+  YgdkPhotoUpload sse_decode_ygdk_photo_upload(SseDeserializer deserializer);
+
+  @protected
+  YgdkRecord sse_decode_ygdk_record(SseDeserializer deserializer);
+
+  @protected
+  YgdkRecordsPage sse_decode_ygdk_records_page(SseDeserializer deserializer);
+
+  @protected
+  YgdkSubmitTarget sse_decode_ygdk_submit_target(SseDeserializer deserializer);
+
+  @protected
+  YgdkTermSummary sse_decode_ygdk_term_summary(SseDeserializer deserializer);
 
   @protected
   void sse_encode_AnyhowException(
@@ -7470,6 +6862,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAiMemories(
     BridgeAiMemories self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+    BridgeClient self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
+    BridgeInteractiveLogin self,
     SseSerializer serializer,
   );
 
@@ -7580,22 +6986,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
-  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-    BridgeOpenAccountResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
     BridgeSigninScanPreparation self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
-  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-    BridgeOpenAccountResult self,
     SseSerializer serializer,
   );
 
@@ -7694,13 +7086,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
     BridgeInteractiveLogin self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
-  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-    BridgeOpenAccountResult self,
     SseSerializer serializer,
   );
 
@@ -7818,13 +7203,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
-  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-    BridgeOpenAccountResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
     BridgeSigninScanPreparation self,
     SseSerializer serializer,
@@ -7846,6 +7224,90 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_account_scope(AccountScope self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_action_eligibility(
+    ActionEligibility self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bhpan_capabilities(
+    BhpanCapabilities self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bhpan_capability(
+    BhpanCapability self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bhpan_download_preparation(
+    BhpanDownloadPreparation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bhpan_download_receipt(
+    BhpanDownloadReceipt self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bhpan_item(BhpanItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bhpan_item_kind(BhpanItemKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bhpan_list_range(
+    BhpanListRange self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bhpan_page(BhpanPage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bhpan_permission(
+    BhpanPermission self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bhpan_root_kind(BhpanRootKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bhpan_scope(BhpanScope self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bhpan_share(BhpanShare self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bhpan_size(BhpanSize self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bhpan_transfer_phase(
+    BhpanTransferPhase self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bhpan_transfer_progress(
+    BhpanTransferProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bhpan_write_receipt(
+    BhpanWriteReceipt self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
@@ -7856,17 +7318,35 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_box_autoadd_bridge_agenda_content(
-    BridgeAgendaContent self,
+  void sse_encode_box_autoadd_bhpan_item(
+    BhpanItem self,
     SseSerializer serializer,
   );
 
   @protected
+  void sse_encode_box_autoadd_bhpan_root_kind(
+    BhpanRootKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bhpan_share(
+    BhpanShare self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_agenda_draft(
     BridgeAgendaDraft self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_agenda_export_options(
+    BridgeAgendaExportOptions self,
     SseSerializer serializer,
   );
 
@@ -8015,12 +7495,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_ai_provider_issue(
-    BridgeAiProviderIssue self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_ai_provider_options(
     BridgeAiProviderOptions self,
     SseSerializer serializer,
@@ -8045,26 +7519,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_bhpan_item(
-    BridgeBhpanItem self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_bhpan_query(
     BridgeBhpanQuery self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_bhpan_root_kind(
-    BridgeBhpanRootKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_bhpan_share(
-    BridgeBhpanShare self,
     SseSerializer serializer,
   );
 
@@ -8081,20 +7537,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_bootstrap_today_schedule(
+    BridgeBootstrapTodaySchedule self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_bootstrap_week_schedule(
     BridgeBootstrapWeekSchedule self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_bykc_course_attendance_display(
-    BridgeBykcCourseAttendanceDisplay self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_bykc_course_category(
-    BridgeBykcCourseCategory self,
     SseSerializer serializer,
   );
 
@@ -8105,176 +7555,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_bykc_course_sub_category(
-    BridgeBykcCourseSubCategory self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_bykc_sign_config(
-    BridgeBykcSignConfig self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_bykc_sign_course_request(
-    BridgeBykcSignCourseRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_bykc_sign_display_config(
-    BridgeBykcSignDisplayConfig self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_cache_failure(
     BridgeCacheFailure self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_academic_exams(
-    BridgeCachedAcademicExams self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_academic_grades(
-    BridgeCachedAcademicGrades self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_academic_grades_overview(
-    BridgeCachedAcademicGradesOverview self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_academic_terms(
-    BridgeCachedAcademicTerms self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_academic_week(
-    BridgeCachedAcademicWeek self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_academic_weeks(
-    BridgeCachedAcademicWeeks self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_bykc_chosen_record(
-    BridgeCachedBykcChosenRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_bykc_sign_window(
-    BridgeCachedBykcSignWindow self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_campus_section(
-    BridgeCachedCampusSection self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_cgyy_detail_record(
-    BridgeCachedCgyyDetailRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_cgyy_orders_record(
-    BridgeCachedCgyyOrdersRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_evaluation_record(
-    BridgeCachedEvaluationRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_finance(
-    BridgeCachedFinance self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_home_signin(
-    BridgeCachedHomeSignin self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_home_spoc(
-    BridgeCachedHomeSpoc self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_home_spoc_detail(
-    BridgeCachedHomeSpocDetail self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_home_ygdk(
-    BridgeCachedHomeYgdk self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_judge(
-    BridgeCachedJudge self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_judge_detail(
-    BridgeCachedJudgeDetail self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_profile(
-    BridgeCachedProfile self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_today(
-    BridgeCachedToday self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_today_schedule(
-    BridgeCachedTodaySchedule self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_campus_amount(
-    BridgeCampusAmount self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_campus_area(
-    BridgeCampusArea self,
     SseSerializer serializer,
   );
 
@@ -8285,50 +7567,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_campus_metrics(
-    BridgeCampusMetrics self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_captcha_frame(
     BridgeCaptchaFrame self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_cgyy_cancel_order_request(
-    BridgeCgyyCancelOrderRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cgyy_cancel_order_target(
-    BridgeCgyyCancelOrderTarget self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cgyy_reservation_receipt(
-    BridgeCgyyReservationReceipt self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cgyy_reservation_target(
-    BridgeCgyyReservationTarget self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_cgyy_submit_reservation_request(
     BridgeCgyySubmitReservationRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_connection_mode(
-    BridgeConnectionMode self,
     SseSerializer serializer,
   );
 
@@ -8345,62 +7591,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_evaluation_batch_result(
-    BridgeEvaluationBatchResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_evaluation_submit_courses_request(
-    BridgeEvaluationSubmitCoursesRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_evaluation_submit_target(
-    BridgeEvaluationSubmitTarget self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_grade_baseline_degree(
-    BridgeGradeBaselineDegree self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_grade_score_baseline(
-    BridgeGradeScoreBaseline self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_grade_statistics(
-    BridgeGradeStatistics self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_hangzhou_cgyy_cancel_request(
-    BridgeHangzhouCgyyCancelRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_hangzhou_cgyy_reservation_receipt(
-    BridgeHangzhouCgyyReservationReceipt self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_hangzhou_cgyy_reservation_request(
     BridgeHangzhouCgyyReservationRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_health_cloud_report(
-    BridgeHealthCloudReport self,
     SseSerializer serializer,
   );
 
@@ -8423,56 +7615,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_ihome_evaluation(
-    BridgeIhomeEvaluation self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_ihome_query(
-    BridgeIhomeQuery self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_interactive_request(
     BridgeInteractiveRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_judge_assignment_key(
-    BridgeJudgeAssignmentKey self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_libbook_cancel_booking_request(
-    BridgeLibbookCancelBookingRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_libbook_reserve_request(
-    BridgeLibbookReserveRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_library_loan_renew_request(
-    BridgeLibraryLoanRenewRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_network_usage(
-    BridgeNetworkUsage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_portal_profile(
-    BridgePortalProfile self,
     SseSerializer serializer,
   );
 
@@ -8485,6 +7629,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_recording_point(
     BridgeRecordingPoint self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_route_decision(
+    BridgeRouteDecision self,
     SseSerializer serializer,
   );
 
@@ -8513,50 +7663,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_spoc_attachment(
-    BridgeSpocAttachment self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_spoc_submit_action(
-    BridgeSpocSubmitAction self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_spoc_submit_receipt(
-    BridgeSpocSubmitReceipt self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_spoc_submitted_file(
-    BridgeSpocSubmittedFile self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_student_kind(
-    BridgeStudentKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_teaching_week_input(
     BridgeTeachingWeekInput self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_user_profile(
-    BridgeUserProfile self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_week(
-    BridgeWeek self,
     SseSerializer serializer,
   );
 
@@ -8567,19 +7675,121 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_ygdk_submit_request(
-    BridgeYgdkSubmitRequest self,
+  void sse_encode_box_autoadd_bykc_course_attendance_display(
+    BykcCourseAttendanceDisplay self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_ygdk_submit_target(
-    BridgeYgdkSubmitTarget self,
+  void sse_encode_box_autoadd_bykc_course_category(
+    BykcCourseCategory self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bykc_course_sub_category(
+    BykcCourseSubCategory self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bykc_sign_config(
+    BykcSignConfig self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bykc_sign_request(
+    BykcSignRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_cached_grade_score_baseline(
+    CachedGradeScoreBaseline self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_campus_amount(
+    CampusAmount self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_campus_area(
+    CampusArea self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_cgyy_cancel_order_request(
+    CgyyCancelOrderRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_cgyy_cancel_order_target(
+    CgyyCancelOrderTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_cgyy_reservation_receipt(
+    CgyyReservationReceipt self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_cgyy_reservation_target(
+    CgyyReservationTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_connection_mode(
+    ConnectionMode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_evaluation_submit_courses_request(
+    EvaluationSubmitCoursesRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_evaluation_submit_target(
+    EvaluationSubmitTarget self,
     SseSerializer serializer,
   );
 
   @protected
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_grade_baseline_degree(
+    GradeBaselineDegree self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_grade_statistics(
+    GradeStatistics self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_hangzhou_cgyy_cancel_request(
+    HangzhouCgyyCancelRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_health_cloud_report(
+    HealthCloudReport self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_i_32(int self, SseSerializer serializer);
@@ -8591,23 +7801,247 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_ihome_evaluation(
+    IhomeEvaluation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_ihome_query(
+    IhomeQuery self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_judge_assignment_key(
+    JudgeAssignmentKey self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_lib_book_cancel_request(
+    LibBookCancelRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_lib_book_reserve_request(
+    LibBookReserveRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_library_loan_renew_request(
+    LibraryLoanRenewRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_portal_profile(
+    PortalProfile self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_provider_issue(
+    ProviderIssue self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_bridge_campus_metrics_bridge_read_meta(
+    (BridgeCampusMetrics, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_bridge_today_schedule_bridge_read_meta(
+    (BridgeTodaySchedule, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_cgyy_order_bridge_read_meta(
+    (CgyyOrder, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_cgyy_orders_page_bridge_read_meta(
+    (CgyyOrdersPage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_box_autoadd_record_evaluation_courses_response_bridge_read_meta(
+    (EvaluationCoursesResponse, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_exam_arrangement_bridge_read_meta(
+    (ExamArrangement, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_finance_incomes_bridge_read_meta(
+    (FinanceIncomes, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_grade_data_bridge_read_meta(
+    (GradeData, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_grade_overview_bridge_read_meta(
+    (GradeOverview, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
+    (JudgeAssignmentDetail, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_library_loans_bridge_read_meta(
+    (LibraryLoans, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_list_bykc_chosen_course_bridge_read_meta(
+    (List<BykcChosenCourse>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_box_autoadd_record_list_judge_assignment_summary_bridge_read_meta(
+    (List<JudgeAssignmentSummary>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_list_signin_class_bridge_read_meta(
+    (List<SigninClass>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_list_term_bridge_read_meta(
+    (List<Term>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_list_week_bridge_read_meta(
+    (List<Week>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_network_usage_bridge_read_meta(
+    (NetworkUsage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_portal_profile_bridge_read_meta(
+    (PortalProfile, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_spoc_assignment_detail_bridge_read_meta(
+    (SpocAssignmentDetail, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_spoc_assignments_bridge_read_meta(
+    (SpocAssignments, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_user_profile_bridge_read_meta(
+    (UserProfile, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_weekly_schedule_bridge_read_meta(
+    (WeeklySchedule, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_record_ygdk_overview_bridge_read_meta(
+    (YgdkOverview, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_spoc_attachment(
+    SpocAttachment self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_spoc_submit_action(
+    SpocSubmitAction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_spoc_submitted_file(
+    SpocSubmittedFile self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_student_kind(
+    StudentKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_16(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bridge_account_scope(
-    BridgeAccountScope self,
+  void sse_encode_box_autoadd_undergraduate_grade_statistics(
+    UndergraduateGradeStatistics self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_bridge_action_eligibility(
-    BridgeActionEligibility self,
+  void sse_encode_box_autoadd_user_profile(
+    UserProfile self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_week(Week self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_ygdk_clockin_submit_request(
+    YgdkClockinSubmitRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_ygdk_submit_target(
+    YgdkSubmitTarget self,
     SseSerializer serializer,
   );
 
@@ -8674,6 +8108,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_agenda_export(
     BridgeAgendaExport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_agenda_export_options(
+    BridgeAgendaExportOptions self,
     SseSerializer serializer,
   );
 
@@ -8978,12 +8418,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_ai_dialect(
-    BridgeAiDialect self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_ai_error(BridgeAiError self, SseSerializer serializer);
 
   @protected
@@ -9029,20 +8463,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_ai_protocol(
-    BridgeAiProtocol self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_ai_provider_error(
     BridgeAiProviderError self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ai_provider_issue(
-    BridgeAiProviderIssue self,
     SseSerializer serializer,
   );
 
@@ -9055,12 +8477,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ai_summary(
     BridgeAiSummary self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ai_support(
-    BridgeAiSupport self,
     SseSerializer serializer,
   );
 
@@ -9107,20 +8523,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_app_service_platform(
-    BridgeAppServicePlatform self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_app_service_state(
     BridgeAppServiceState self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_app_service_surface(
-    BridgeAppServiceSurface self,
     SseSerializer serializer,
   );
 
@@ -9143,62 +8547,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_bhpan_capabilities(
-    BridgeBhpanCapabilities self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_capability(
-    BridgeBhpanCapability self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_download_preparation(
-    BridgeBhpanDownloadPreparation self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_download_receipt(
-    BridgeBhpanDownloadReceipt self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_item(
-    BridgeBhpanItem self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_item_kind(
-    BridgeBhpanItemKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_list_range(
-    BridgeBhpanListRange self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_bhpan_mutation_kind(
     BridgeBhpanMutationKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_page(
-    BridgeBhpanPage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_permission(
-    BridgeBhpanPermission self,
     SseSerializer serializer,
   );
 
@@ -9215,50 +8565,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_bhpan_receipt(
-    BridgeBhpanReceipt self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_root_kind(
-    BridgeBhpanRootKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_scope(
-    BridgeBhpanScope self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_share(
-    BridgeBhpanShare self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_bhpan_share_settings(
     BridgeBhpanShareSettings self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_size(
-    BridgeBhpanSize self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_transfer_phase(
-    BridgeBhpanTransferPhase self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bhpan_transfer_progress(
-    BridgeBhpanTransferProgress self,
     SseSerializer serializer,
   );
 
@@ -9275,110 +8583,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_bootstrap_today_schedule(
+    BridgeBootstrapTodaySchedule self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_bootstrap_week_schedule(
     BridgeBootstrapWeekSchedule self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_bridge_bykc_chosen_course(
-    BridgeBykcChosenCourse self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_course(
-    BridgeBykcCourse self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_course_attendance_display(
-    BridgeBykcCourseAttendanceDisplay self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_course_catalog_item(
-    BridgeBykcCourseCatalogItem self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_course_catalog_page(
-    BridgeBykcCourseCatalogPage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_course_category(
-    BridgeBykcCourseCategory self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_course_full_detail(
-    BridgeBykcCourseFullDetail self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_bykc_course_request(
     BridgeBykcCourseRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_course_status(
-    BridgeBykcCourseStatus self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_course_sub_category(
-    BridgeBykcCourseSubCategory self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_sign_config(
-    BridgeBykcSignConfig self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_sign_course_request(
-    BridgeBykcSignCourseRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_sign_display_config(
-    BridgeBykcSignDisplayConfig self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_sign_point(
-    BridgeBykcSignPoint self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_statistic(
-    BridgeBykcStatistic self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_statistics(
-    BridgeBykcStatistics self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_bykc_user_profile(
-    BridgeBykcUserProfile self,
     SseSerializer serializer,
   );
 
@@ -9395,230 +8613,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_cached_academic_exams(
-    BridgeCachedAcademicExams self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_academic_grades(
-    BridgeCachedAcademicGrades self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_academic_grades_overview(
-    BridgeCachedAcademicGradesOverview self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_academic_terms(
-    BridgeCachedAcademicTerms self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_academic_week(
-    BridgeCachedAcademicWeek self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_academic_weeks(
-    BridgeCachedAcademicWeeks self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_bykc_chosen(
-    BridgeCachedBykcChosen self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_bykc_chosen_course(
-    BridgeCachedBykcChosenCourse self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_bykc_chosen_record(
-    BridgeCachedBykcChosenRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_bykc_sign_window(
-    BridgeCachedBykcSignWindow self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_campus_section(
-    BridgeCachedCampusSection self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_cgyy_detail_record(
-    BridgeCachedCgyyDetailRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_cgyy_order(
-    BridgeCachedCgyyOrder self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_cgyy_orders_page(
-    BridgeCachedCgyyOrdersPage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_cgyy_orders_record(
-    BridgeCachedCgyyOrdersRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_evaluation_course(
-    BridgeCachedEvaluationCourse self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_evaluation_courses(
-    BridgeCachedEvaluationCourses self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_evaluation_record(
-    BridgeCachedEvaluationRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_finance(
-    BridgeCachedFinance self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_home_signin(
-    BridgeCachedHomeSignin self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_home_spoc(
-    BridgeCachedHomeSpoc self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_home_spoc_detail(
-    BridgeCachedHomeSpocDetail self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_home_ygdk(
-    BridgeCachedHomeYgdk self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_judge(
-    BridgeCachedJudge self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_judge_detail(
-    BridgeCachedJudgeDetail self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_profile(
-    BridgeCachedProfile self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_signin_class(
-    BridgeCachedSigninClass self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_today(
-    BridgeCachedToday self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_today_schedule(
-    BridgeCachedTodaySchedule self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_ygdk_item(
-    BridgeCachedYgdkItem self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_ygdk_overview(
-    BridgeCachedYgdkOverview self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_caller_pinned_cgyy_order(
-    BridgeCallerPinnedCgyyOrder self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_caller_pinned_cgyy_orders(
-    BridgeCallerPinnedCgyyOrders self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_caller_pinned_library_loans(
-    BridgeCallerPinnedLibraryLoans self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_campus_amount(
-    BridgeCampusAmount self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_campus_amount_metric(
     BridgeCampusAmountMetric self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_campus_area(
-    BridgeCampusArea self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_campus_cache_query(
-    BridgeCampusCacheQuery self,
     SseSerializer serializer,
   );
 
@@ -9641,24 +8637,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_campus_metrics_result(
-    BridgeCampusMetricsResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_campus_preference(
-    BridgeCampusPreference self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_campus_section(
-    BridgeCampusSection self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_captcha_answer(
     BridgeCaptchaAnswer self,
     SseSerializer serializer,
@@ -9671,98 +8649,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_cgyy_cancel_order_request(
-    BridgeCgyyCancelOrderRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_cancel_order_target(
-    BridgeCgyyCancelOrderTarget self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_day_info(
-    BridgeCgyyDayInfo self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_cgyy_lock_display(
     BridgeCgyyLockDisplay self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_order(
-    BridgeCgyyOrder self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_order_state(
-    BridgeCgyyOrderState self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_orders_page(
-    BridgeCgyyOrdersPage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_purpose_source(
-    BridgeCgyyPurposeSource self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_purpose_type(
-    BridgeCgyyPurposeType self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_purpose_types(
-    BridgeCgyyPurposeTypes self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_reservation_preflight(
-    BridgeCgyyReservationPreflight self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_reservation_receipt(
-    BridgeCgyyReservationReceipt self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_reservation_selection(
-    BridgeCgyyReservationSelection self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_reservation_target(
-    BridgeCgyyReservationTarget self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_slot_status(
-    BridgeCgyySlotStatus self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_space_availability(
-    BridgeCgyySpaceAvailability self,
     SseSerializer serializer,
   );
 
@@ -9773,26 +8661,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_cgyy_time_slot(
-    BridgeCgyyTimeSlot self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cgyy_venue_site(
-    BridgeCgyyVenueSite self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_classroom_catalog(
     BridgeClassroomCatalog self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_chapter(
-    BridgeClassroomChapter self,
     SseSerializer serializer,
   );
 
@@ -9803,32 +8673,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_classroom_info(
-    BridgeClassroomInfo self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_playback_kind(
-    BridgeClassroomPlaybackKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_playback_source(
-    BridgeClassroomPlaybackSource self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_classroom_query(
     BridgeClassroomQuery self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_question(
-    BridgeClassroomQuestion self,
     SseSerializer serializer,
   );
 
@@ -9845,80 +8691,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_classroom_slide(
-    BridgeClassroomSlide self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_slide_export_item(
-    BridgeClassroomSlideExportItem self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_slide_export_phase(
-    BridgeClassroomSlideExportPhase self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_slide_export_plan(
-    BridgeClassroomSlideExportPlan self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_slide_export_progress(
-    BridgeClassroomSlideExportProgress self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_slide_pdf_receipt(
-    BridgeClassroomSlidePdfReceipt self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_slides(
-    BridgeClassroomSlides self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_classroom_status(
     BridgeClassroomStatus self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_summary(
-    BridgeClassroomSummary self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_transcript(
-    BridgeClassroomTranscript self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_classroom_transcript_segment(
-    BridgeClassroomTranscriptSegment self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_connection_mode(
-    BridgeConnectionMode self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_course_class(
-    BridgeCourseClass self,
     SseSerializer serializer,
   );
 
@@ -9962,143 +8736,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_evaluation_course(
-    BridgeEvaluationCourse self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_evaluation_course_outcome(
-    BridgeEvaluationCourseOutcome self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_evaluation_course_result(
-    BridgeEvaluationCourseResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_evaluation_courses_response(
-    BridgeEvaluationCoursesResponse self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_evaluation_progress(
-    BridgeEvaluationProgress self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_evaluation_submit_courses_request(
-    BridgeEvaluationSubmitCoursesRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_evaluation_submit_target(
-    BridgeEvaluationSubmitTarget self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_event(BridgeEvent self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_event_kind(
     BridgeEventKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_exam(BridgeExam self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bridge_exam_arrangement(
-    BridgeExamArrangement self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_finance_income(
-    BridgeFinanceIncome self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_finance_incomes(
-    BridgeFinanceIncomes self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_finance_result(
-    BridgeFinanceResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_grade(BridgeGrade self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bridge_grade_baseline_degree(
-    BridgeGradeBaselineDegree self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_grade_data(
-    BridgeGradeData self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_grade_fact(
-    BridgeGradeFact self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_grade_overview(
-    BridgeGradeOverview self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_grade_score_baseline(
-    BridgeGradeScoreBaseline self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_grade_score_entry(
-    BridgeGradeScoreEntry self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_grade_statistics(
-    BridgeGradeStatistics self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_grade_term_statistics(
-    BridgeGradeTermStatistics self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_grade_totals(
-    BridgeGradeTotals self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_hangzhou_cgyy_cancel_request(
-    BridgeHangzhouCgyyCancelRequest self,
     SseSerializer serializer,
   );
 
@@ -10109,38 +8751,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_hangzhou_cgyy_reservation_receipt(
-    BridgeHangzhouCgyyReservationReceipt self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_hangzhou_cgyy_reservation_request(
     BridgeHangzhouCgyyReservationRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_health_cloud_event(
-    BridgeHealthCloudEvent self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_health_cloud_page(
-    BridgeHealthCloudPage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_health_cloud_report(
-    BridgeHealthCloudReport self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_health_cloud_year(
-    BridgeHealthCloudYear self,
     SseSerializer serializer,
   );
 
@@ -10211,120 +8823,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_ihome_appeal(
-    BridgeIhomeAppeal self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_category(
-    BridgeIhomeCategory self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_config(
-    BridgeIhomeConfig self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_config_result(
-    BridgeIhomeConfigResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_detail_result(
-    BridgeIhomeDetailResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_entry(
-    BridgeIhomeEntry self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_evaluation(
-    BridgeIhomeEvaluation self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_filter(
-    BridgeIhomeFilter self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_history(
-    BridgeIhomeHistory self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_notice(
-    BridgeIhomeNotice self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_notice_result(
-    BridgeIhomeNoticeResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_notices_result(
-    BridgeIhomeNoticesResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_page(
-    BridgeIhomePage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_page_result(
-    BridgeIhomePageResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_query(
-    BridgeIhomeQuery self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_reaction(
-    BridgeIhomeReaction self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_reaction_result(
-    BridgeIhomeReactionResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_reply(
-    BridgeIhomeReply self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ihome_scope(
-    BridgeIhomeScope self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_initialization_error(
     BridgeInitializationError self,
     SseSerializer serializer,
@@ -10373,194 +8871,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_judge_assignment_detail(
-    BridgeJudgeAssignmentDetail self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_judge_assignment_key(
-    BridgeJudgeAssignmentKey self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_judge_assignment_summary(
-    BridgeJudgeAssignmentSummary self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_judge_problem(
-    BridgeJudgeProblem self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_judge_submission_status(
-    BridgeJudgeSubmissionStatus self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_lib_book_area(
-    BridgeLibBookArea self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_lib_book_area_schedule(
-    BridgeLibBookAreaSchedule self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_lib_book_booking(
-    BridgeLibBookBooking self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_lib_book_bookings_page(
-    BridgeLibBookBookingsPage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_lib_book_day_schedule(
-    BridgeLibBookDaySchedule self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_lib_book_library(
-    BridgeLibBookLibrary self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_lib_book_seat(
-    BridgeLibBookSeat self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_lib_book_storey(
-    BridgeLibBookStorey self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_lib_book_time_slot(
-    BridgeLibBookTimeSlot self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_libbook_cancel_booking_request(
-    BridgeLibbookCancelBookingRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_libbook_reserve_request(
-    BridgeLibbookReserveRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_library_loan(
-    BridgeLibraryLoan self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_library_loan_preflight(
-    BridgeLibraryLoanPreflight self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_library_loan_renew_request(
-    BridgeLibraryLoanRenewRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_library_loan_status(
-    BridgeLibraryLoanStatus self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_library_loans(
-    BridgeLibraryLoans self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_library_loans_result(
-    BridgeLibraryLoansResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_login_outcome(
     BridgeLoginOutcome self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_login_readiness(
-    BridgeLoginReadiness self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_network_product_usage(
-    BridgeNetworkProductUsage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_network_state(
-    BridgeNetworkState self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_network_usage(
-    BridgeNetworkUsage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_network_usage_result(
-    BridgeNetworkUsageResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_photo_upload(
-    BridgePhotoUpload self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_portal_profile(
-    BridgePortalProfile self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_portal_profile_result(
-    BridgePortalProfileResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_print_document(
-    BridgePrintDocument self,
     SseSerializer serializer,
   );
 
@@ -10589,26 +8901,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_print_record(
-    BridgePrintRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_print_record_kind(
     BridgePrintRecordKind self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_bridge_print_records(
-    BridgePrintRecords self,
+  void sse_encode_bridge_read_meta(
+    BridgeReadMeta self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_bridge_print_station(
-    BridgePrintStation self,
+  void sse_encode_bridge_read_mode(
+    BridgeReadMode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_read_origin(
+    BridgeReadOrigin self,
     SseSerializer serializer,
   );
 
@@ -10631,278 +8943,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_route_login_state(
-    BridgeRouteLoginState self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_bykc_chosen_courses(
-    BridgeRoutedBykcChosenCourses self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_bykc_course(
-    BridgeRoutedBykcCourse self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_bykc_course_catalog(
-    BridgeRoutedBykcCourseCatalog self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_bykc_course_full_detail(
-    BridgeRoutedBykcCourseFullDetail self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_bykc_profile(
-    BridgeRoutedBykcProfile self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_bykc_statistics(
-    BridgeRoutedBykcStatistics self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_cgyy_day_info(
-    BridgeRoutedCgyyDayInfo self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_cgyy_order(
-    BridgeRoutedCgyyOrder self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_cgyy_orders(
-    BridgeRoutedCgyyOrders self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_cgyy_purpose_types(
-    BridgeRoutedCgyyPurposeTypes self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_cgyy_sites(
-    BridgeRoutedCgyySites self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_classroom_catalog(
-    BridgeRoutedClassroomCatalog self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_classroom_query(
-    BridgeRoutedClassroomQuery self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_classroom_session(
-    BridgeRoutedClassroomSession self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_classroom_slides(
-    BridgeRoutedClassroomSlides self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_classroom_summary(
-    BridgeRoutedClassroomSummary self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_classroom_transcript(
-    BridgeRoutedClassroomTranscript self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_evaluation(
-    BridgeRoutedEvaluation self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_exam_arrangement(
-    BridgeRoutedExamArrangement self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_grade_overview(
-    BridgeRoutedGradeOverview self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_grades(
-    BridgeRoutedGrades self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_hangzhou_cgyy_captcha(
-    BridgeRoutedHangzhouCgyyCaptcha self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_judge_assignment_detail(
-    BridgeRoutedJudgeAssignmentDetail self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_judge_summaries(
-    BridgeRoutedJudgeSummaries self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_lib_book_area_schedule(
-    BridgeRoutedLibBookAreaSchedule self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_lib_book_areas(
-    BridgeRoutedLibBookAreas self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_lib_book_bookings(
-    BridgeRoutedLibBookBookings self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_lib_book_libraries(
-    BridgeRoutedLibBookLibraries self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_lib_book_seats(
-    BridgeRoutedLibBookSeats self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_signin_classes(
-    BridgeRoutedSigninClasses self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_signin_qr(
-    BridgeRoutedSigninQr self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_spoc_assignment_detail(
-    BridgeRoutedSpocAssignmentDetail self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_spoc_assignments(
-    BridgeRoutedSpocAssignments self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_spoc_course_files(
-    BridgeRoutedSpocCourseFiles self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_spoc_courses(
-    BridgeRoutedSpocCourses self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_spoc_download(
-    BridgeRoutedSpocDownload self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_terms(
-    BridgeRoutedTerms self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_today_classes(
-    BridgeRoutedTodayClasses self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_user_profile(
-    BridgeRoutedUserProfile self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_weekly_schedule(
-    BridgeRoutedWeeklySchedule self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_weeks(
-    BridgeRoutedWeeks self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_ygdk_overview(
-    BridgeRoutedYgdkOverview self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_routed_ygdk_records(
-    BridgeRoutedYgdkRecords self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_safe_error(
     BridgeSafeError self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_scanned_signin_qr(
-    BridgeScannedSigninQr self,
     SseSerializer serializer,
   );
 
@@ -10925,98 +8967,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_section_time(
-    BridgeSectionTime self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_signin_action_result(
-    BridgeSigninActionResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_signin_class(
-    BridgeSigninClass self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_signin_qr(
-    BridgeSigninQr self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_spoc_assignment_detail(
-    BridgeSpocAssignmentDetail self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_spoc_assignment_summary(
-    BridgeSpocAssignmentSummary self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_spoc_assignments(
-    BridgeSpocAssignments self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_spoc_attachment(
-    BridgeSpocAttachment self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_spoc_course(
-    BridgeSpocCourse self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_spoc_course_file(
-    BridgeSpocCourseFile self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_spoc_download_receipt(
-    BridgeSpocDownloadReceipt self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_spoc_submission_status(
-    BridgeSpocSubmissionStatus self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_spoc_submit_action(
-    BridgeSpocSubmitAction self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_spoc_submit_receipt(
-    BridgeSpocSubmitReceipt self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_spoc_submitted_file(
-    BridgeSpocSubmittedFile self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_student_kind(
-    BridgeStudentKind self,
+  void sse_encode_bridge_spoc_download_kind(
+    BridgeSpocDownloadKind self,
     SseSerializer serializer,
   );
 
@@ -11039,92 +8991,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_telemetry_bucket(
-    BridgeTelemetryBucket self,
+  void sse_encode_bridge_term_domain(
+    BridgeTermDomain self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_bridge_telemetry_counter(
-    BridgeTelemetryCounter self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_telemetry_error(
-    BridgeTelemetryError self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_telemetry_feature(
-    BridgeTelemetryFeature self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_telemetry_result(
-    BridgeTelemetryResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_telemetry_route(
-    BridgeTelemetryRoute self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_telemetry_timing(
-    BridgeTelemetryTiming self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_term(BridgeTerm self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bridge_today_class(
-    BridgeTodayClass self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_user_profile(
-    BridgeUserProfile self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_week(BridgeWeek self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bridge_weekly_schedule(
-    BridgeWeeklySchedule self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ygdk_item(
-    BridgeYgdkItem self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ygdk_overview(
-    BridgeYgdkOverview self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ygdk_record(
-    BridgeYgdkRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ygdk_records_page(
-    BridgeYgdkRecordsPage self,
+  void sse_encode_bridge_today_schedule(
+    BridgeTodaySchedule self,
     SseSerializer serializer,
   );
 
@@ -11135,25 +9009,394 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_ygdk_submit_request(
-    BridgeYgdkSubmitRequest self,
+  void sse_encode_bykc_chosen_course(
+    BykcChosenCourse self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_bridge_ygdk_submit_target(
-    BridgeYgdkSubmitTarget self,
+  void sse_encode_bykc_course(BykcCourse self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bykc_course_attendance_display(
+    BykcCourseAttendanceDisplay self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_bridge_ygdk_term_summary(
-    BridgeYgdkTermSummary self,
+  void sse_encode_bykc_course_catalog_item(
+    BykcCourseCatalogItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bykc_course_catalog_page(
+    BykcCourseCatalogPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bykc_course_category(
+    BykcCourseCategory self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bykc_course_full_detail(
+    BykcCourseFullDetail self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bykc_course_status(
+    BykcCourseStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bykc_course_sub_category(
+    BykcCourseSubCategory self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bykc_sign_config(
+    BykcSignConfig self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bykc_sign_point(BykcSignPoint self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bykc_sign_request(
+    BykcSignRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bykc_statistic(BykcStatistic self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bykc_statistics(
+    BykcStatistics self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bykc_user_profile(
+    BykcUserProfile self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cached_grade_score_baseline(
+    CachedGradeScoreBaseline self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cached_grade_score_entry(
+    CachedGradeScoreEntry self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_campus_amount(CampusAmount self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_campus_area(CampusArea self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_campus_preference(
+    CampusPreference self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_cancel_order_request(
+    CgyyCancelOrderRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_cancel_order_target(
+    CgyyCancelOrderTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_day_info(CgyyDayInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cgyy_order(CgyyOrder self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cgyy_order_state(
+    CgyyOrderState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_orders_page(
+    CgyyOrdersPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_purpose_source(
+    CgyyPurposeSource self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_purpose_type(
+    CgyyPurposeType self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_purpose_types(
+    CgyyPurposeTypes self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_reservation_preflight(
+    CgyyReservationPreflight self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_reservation_receipt(
+    CgyyReservationReceipt self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_reservation_selection(
+    CgyyReservationSelection self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_reservation_target(
+    CgyyReservationTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_slot_status(
+    CgyySlotStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_space_availability(
+    CgyySpaceAvailability self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cgyy_time_slot(CgyyTimeSlot self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cgyy_venue_site(CgyyVenueSite self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_class_chapter(ClassChapter self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_class_question(ClassQuestion self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_class_slide(ClassSlide self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_class_summary(ClassSummary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_classroom_info(ClassroomInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_classroom_slide_export_item(
+    ClassroomSlideExportItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classroom_slide_export_phase(
+    ClassroomSlideExportPhase self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classroom_slide_export_plan(
+    ClassroomSlideExportPlan self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classroom_slide_export_progress(
+    ClassroomSlideExportProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classroom_slide_pdf_receipt(
+    ClassroomSlidePdfReceipt self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_connection_mode(
+    ConnectionMode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_counter_event(CounterEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_counter_result(CounterResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_course_class(CourseClass self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dialect(Dialect self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_error_event(ErrorEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_evaluation_course(
+    EvaluationCourse self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_evaluation_course_outcome(
+    EvaluationCourseOutcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_evaluation_course_result(
+    EvaluationCourseResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_evaluation_courses_response(
+    EvaluationCoursesResponse self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_evaluation_progress(
+    EvaluationProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_evaluation_submit_courses_request(
+    EvaluationSubmitCoursesRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_evaluation_submit_target(
+    EvaluationSubmitTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_exam(Exam self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_exam_arrangement(
+    ExamArrangement self,
     SseSerializer serializer,
   );
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_feature(Feature self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_finance_income(FinanceIncome self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_finance_incomes(
+    FinanceIncomes self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_grade(Grade self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_grade_baseline_degree(
+    GradeBaselineDegree self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_grade_data(GradeData self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_grade_overview(GradeOverview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_grade_statistics(
+    GradeStatistics self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_grade_term_statistics(
+    GradeTermStatistics self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_hangzhou_cgyy_cancel_request(
+    HangzhouCgyyCancelRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_hangzhou_cgyy_reservation_receipt(
+    HangzhouCgyyReservationReceipt self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_health_cloud_event(
+    HealthCloudEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_health_cloud_page(
+    HealthCloudPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_health_cloud_report(
+    HealthCloudReport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_health_cloud_year(
+    HealthCloudYear self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -11162,7 +9405,169 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ihome_appeal(IhomeAppeal self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_category(IhomeCategory self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_config(IhomeConfig self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_entry(IhomeEntry self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_evaluation(
+    IhomeEvaluation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ihome_filter(IhomeFilter self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_history(IhomeHistory self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_notice(IhomeNotice self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_page(IhomePage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_query(IhomeQuery self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_reaction(IhomeReaction self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_reply(IhomeReply self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ihome_scope(IhomeScope self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_judge_assignment_detail(
+    JudgeAssignmentDetail self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_judge_assignment_key(
+    JudgeAssignmentKey self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_judge_assignment_summary(
+    JudgeAssignmentSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_judge_problem(JudgeProblem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_judge_submission_status(
+    JudgeSubmissionStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lib_book_area(LibBookArea self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_lib_book_area_schedule(
+    LibBookAreaSchedule self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lib_book_booking(
+    LibBookBooking self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lib_book_bookings_page(
+    LibBookBookingsPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lib_book_cancel_request(
+    LibBookCancelRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lib_book_day_schedule(
+    LibBookDaySchedule self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lib_book_library(
+    LibBookLibrary self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lib_book_reserve_request(
+    LibBookReserveRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_lib_book_seat(LibBookSeat self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_lib_book_storey(LibBookStorey self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_lib_book_time_slot(
+    LibBookTimeSlot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_library_loan(LibraryLoan self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_library_loan_renew_request(
+    LibraryLoanRenewRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_library_loan_status(
+    LibraryLoanStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_library_loans(LibraryLoans self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bhpan_item(
+    List<BhpanItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_bhpan_permission(
+    List<BhpanPermission> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_bhpan_share(
+    List<BhpanShare> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_bridge_agenda_cache_scope(
@@ -11261,134 +9666,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_bridge_bhpan_item(
-    List<BridgeBhpanItem> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_bhpan_permission(
-    List<BridgeBhpanPermission> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_bhpan_share(
-    List<BridgeBhpanShare> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_bykc_chosen_course(
-    List<BridgeBykcChosenCourse> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_bykc_course_catalog_item(
-    List<BridgeBykcCourseCatalogItem> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_bykc_sign_point(
-    List<BridgeBykcSignPoint> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_bykc_statistic(
-    List<BridgeBykcStatistic> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cached_bykc_chosen_course(
-    List<BridgeCachedBykcChosenCourse> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cached_cgyy_order(
-    List<BridgeCachedCgyyOrder> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cached_evaluation_course(
-    List<BridgeCachedEvaluationCourse> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cached_signin_class(
-    List<BridgeCachedSigninClass> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cached_ygdk_item(
-    List<BridgeCachedYgdkItem> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_bridge_captcha_answer(
     List<BridgeCaptchaAnswer> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cgyy_order(
-    List<BridgeCgyyOrder> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cgyy_purpose_type(
-    List<BridgeCgyyPurposeType> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cgyy_reservation_selection(
-    List<BridgeCgyyReservationSelection> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cgyy_reservation_target(
-    List<BridgeCgyyReservationTarget> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cgyy_slot_status(
-    List<BridgeCgyySlotStatus> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cgyy_space_availability(
-    List<BridgeCgyySpaceAvailability> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cgyy_time_slot(
-    List<BridgeCgyyTimeSlot> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cgyy_venue_site(
-    List<BridgeCgyyVenueSite> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_classroom_chapter(
-    List<BridgeClassroomChapter> self,
     SseSerializer serializer,
   );
 
@@ -11399,50 +9678,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_bridge_classroom_info(
-    List<BridgeClassroomInfo> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_classroom_playback_source(
-    List<BridgeClassroomPlaybackSource> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_classroom_question(
-    List<BridgeClassroomQuestion> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_bridge_classroom_session_summary(
     List<BridgeClassroomSessionSummary> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_classroom_slide(
-    List<BridgeClassroomSlide> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_classroom_slide_export_item(
-    List<BridgeClassroomSlideExportItem> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_classroom_transcript_segment(
-    List<BridgeClassroomTranscriptSegment> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_course_class(
-    List<BridgeCourseClass> self,
     SseSerializer serializer,
   );
 
@@ -11455,72 +9692,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_bridge_data_scope(
     List<BridgeDataScope> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_evaluation_course(
-    List<BridgeEvaluationCourse> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_evaluation_course_result(
-    List<BridgeEvaluationCourseResult> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_evaluation_submit_target(
-    List<BridgeEvaluationSubmitTarget> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_exam(
-    List<BridgeExam> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_finance_income(
-    List<BridgeFinanceIncome> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_grade(
-    List<BridgeGrade> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_grade_fact(
-    List<BridgeGradeFact> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_grade_score_entry(
-    List<BridgeGradeScoreEntry> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_grade_term_statistics(
-    List<BridgeGradeTermStatistics> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_health_cloud_event(
-    List<BridgeHealthCloudEvent> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_health_cloud_year(
-    List<BridgeHealthCloudYear> self,
     SseSerializer serializer,
   );
 
@@ -11573,116 +9744,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_bridge_ihome_category(
-    List<BridgeIhomeCategory> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_ihome_entry(
-    List<BridgeIhomeEntry> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_ihome_evaluation(
-    List<BridgeIhomeEvaluation> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_ihome_history(
-    List<BridgeIhomeHistory> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_ihome_notice(
-    List<BridgeIhomeNotice> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_ihome_reply(
-    List<BridgeIhomeReply> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_bridge_interactive_route_result(
     List<BridgeInteractiveRouteResult> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_judge_assignment_summary(
-    List<BridgeJudgeAssignmentSummary> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_judge_problem(
-    List<BridgeJudgeProblem> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_lib_book_area(
-    List<BridgeLibBookArea> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_lib_book_booking(
-    List<BridgeLibBookBooking> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_lib_book_day_schedule(
-    List<BridgeLibBookDaySchedule> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_lib_book_library(
-    List<BridgeLibBookLibrary> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_lib_book_seat(
-    List<BridgeLibBookSeat> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_lib_book_storey(
-    List<BridgeLibBookStorey> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_lib_book_time_slot(
-    List<BridgeLibBookTimeSlot> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_library_loan(
-    List<BridgeLibraryLoan> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_network_product_usage(
-    List<BridgeNetworkProductUsage> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_print_document(
-    List<BridgePrintDocument> self,
     SseSerializer serializer,
   );
 
@@ -11693,80 +9756,266 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_bridge_print_record(
-    List<BridgePrintRecord> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_print_station(
-    List<BridgePrintStation> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_bridge_route_login_result(
     List<BridgeRouteLoginResult> self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_list_bridge_section_time(
-    List<BridgeSectionTime> self,
+  void sse_encode_list_bykc_chosen_course(
+    List<BykcChosenCourse> self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_list_bridge_signin_class(
-    List<BridgeSigninClass> self,
+  void sse_encode_list_bykc_course_catalog_item(
+    List<BykcCourseCatalogItem> self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_list_bridge_spoc_assignment_summary(
-    List<BridgeSpocAssignmentSummary> self,
+  void sse_encode_list_bykc_sign_point(
+    List<BykcSignPoint> self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_list_bridge_spoc_course(
-    List<BridgeSpocCourse> self,
+  void sse_encode_list_bykc_statistic(
+    List<BykcStatistic> self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_list_bridge_spoc_course_file(
-    List<BridgeSpocCourseFile> self,
+  void sse_encode_list_cached_grade_score_entry(
+    List<CachedGradeScoreEntry> self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_list_bridge_term(
-    List<BridgeTerm> self,
+  void sse_encode_list_cgyy_order(
+    List<CgyyOrder> self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_list_bridge_today_class(
-    List<BridgeTodayClass> self,
+  void sse_encode_list_cgyy_purpose_type(
+    List<CgyyPurposeType> self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_list_bridge_week(
-    List<BridgeWeek> self,
+  void sse_encode_list_cgyy_reservation_selection(
+    List<CgyyReservationSelection> self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_list_bridge_ygdk_item(
-    List<BridgeYgdkItem> self,
+  void sse_encode_list_cgyy_reservation_target(
+    List<CgyyReservationTarget> self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_list_bridge_ygdk_record(
-    List<BridgeYgdkRecord> self,
+  void sse_encode_list_cgyy_slot_status(
+    List<CgyySlotStatus> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_cgyy_space_availability(
+    List<CgyySpaceAvailability> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_cgyy_time_slot(
+    List<CgyyTimeSlot> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_cgyy_venue_site(
+    List<CgyyVenueSite> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_class_chapter(
+    List<ClassChapter> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_class_question(
+    List<ClassQuestion> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_class_slide(
+    List<ClassSlide> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classroom_info(
+    List<ClassroomInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classroom_slide_export_item(
+    List<ClassroomSlideExportItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_course_class(
+    List<CourseClass> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_evaluation_course(
+    List<EvaluationCourse> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_evaluation_course_result(
+    List<EvaluationCourseResult> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_evaluation_submit_target(
+    List<EvaluationSubmitTarget> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_exam(List<Exam> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_finance_income(
+    List<FinanceIncome> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_grade(List<Grade> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_grade_term_statistics(
+    List<GradeTermStatistics> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_health_cloud_event(
+    List<HealthCloudEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_health_cloud_year(
+    List<HealthCloudYear> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ihome_category(
+    List<IhomeCategory> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ihome_entry(
+    List<IhomeEntry> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ihome_evaluation(
+    List<IhomeEvaluation> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ihome_history(
+    List<IhomeHistory> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ihome_notice(
+    List<IhomeNotice> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ihome_reply(
+    List<IhomeReply> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_judge_assignment_summary(
+    List<JudgeAssignmentSummary> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_judge_problem(
+    List<JudgeProblem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lib_book_area(
+    List<LibBookArea> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lib_book_booking(
+    List<LibBookBooking> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lib_book_day_schedule(
+    List<LibBookDaySchedule> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lib_book_library(
+    List<LibBookLibrary> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lib_book_seat(
+    List<LibBookSeat> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lib_book_storey(
+    List<LibBookStorey> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lib_book_time_slot(
+    List<LibBookTimeSlot> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_library_loan(
+    List<LibraryLoan> self,
     SseSerializer serializer,
   );
 
@@ -11777,8 +10026,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_network_product_usage(
+    List<NetworkProductUsage> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_opt_box_autoadd_bridge_error(
     List<BridgeError?> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_playback_source(
+    List<PlaybackSource> self,
     SseSerializer serializer,
   );
 
@@ -11790,6 +10051,99 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     Uint8List self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_print_document(
+    List<PrintDocument> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_print_record(
+    List<PrintRecord> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_print_station(
+    List<PrintStation> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_section_time(
+    List<SectionTime> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_signin_class(
+    List<SigninClass> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_spoc_assignment_summary(
+    List<SpocAssignmentSummary> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_spoc_course(
+    List<SpocCourse> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_spoc_course_file(
+    List<SpocCourseFile> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_term(List<Term> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_today_class(
+    List<TodayClass> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_transcript_segment(
+    List<TranscriptSegment> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_week(List<Week> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_ygdk_item(List<YgdkItem> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_ygdk_record(
+    List<YgdkRecord> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_login_readiness(
+    LoginReadiness self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_network_product_usage(
+    NetworkProductUsage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_network_state(NetworkState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_network_usage(NetworkUsage self, SseSerializer serializer);
 
   @protected
   void
@@ -11806,12 +10160,44 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void
+  sse_encode_opt_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+    BridgeClient? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_opt_AutoExplicit_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin(
+    BridgeInteractiveLogin? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
   void
   sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeCaptchaChallenge(
     BridgeCaptchaChallenge? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bhpan_item(
+    BhpanItem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bhpan_root_kind(
+    BhpanRootKind? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bhpan_share(
+    BhpanShare? self,
     SseSerializer serializer,
   );
 
@@ -11839,6 +10225,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_agenda_overlay(
     BridgeAgendaOverlay? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_agenda_overlay_draft(
+    BridgeAgendaOverlayDraft? self,
     SseSerializer serializer,
   );
 
@@ -11915,12 +10307,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_ai_provider_issue(
-    BridgeAiProviderIssue? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_ai_provider_options(
     BridgeAiProviderOptions? self,
     SseSerializer serializer,
@@ -11945,26 +10331,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_bhpan_item(
-    BridgeBhpanItem? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_bhpan_root_kind(
-    BridgeBhpanRootKind? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_bhpan_share(
-    BridgeBhpanShare? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_bhpan_share_settings(
     BridgeBhpanShareSettings? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_bootstrap_today_schedule(
+    BridgeBootstrapTodaySchedule? self,
     SseSerializer serializer,
   );
 
@@ -11975,182 +10349,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_bykc_course_attendance_display(
-    BridgeBykcCourseAttendanceDisplay? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_bykc_course_category(
-    BridgeBykcCourseCategory? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_bykc_course_sub_category(
-    BridgeBykcCourseSubCategory? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_bykc_sign_config(
-    BridgeBykcSignConfig? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_bykc_sign_display_config(
-    BridgeBykcSignDisplayConfig? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_cache_failure(
     BridgeCacheFailure? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_academic_exams(
-    BridgeCachedAcademicExams? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_academic_grades(
-    BridgeCachedAcademicGrades? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_academic_grades_overview(
-    BridgeCachedAcademicGradesOverview? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_academic_terms(
-    BridgeCachedAcademicTerms? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_academic_week(
-    BridgeCachedAcademicWeek? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_academic_weeks(
-    BridgeCachedAcademicWeeks? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_bykc_chosen_record(
-    BridgeCachedBykcChosenRecord? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_bykc_sign_window(
-    BridgeCachedBykcSignWindow? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_campus_section(
-    BridgeCachedCampusSection? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_cgyy_detail_record(
-    BridgeCachedCgyyDetailRecord? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_cgyy_orders_record(
-    BridgeCachedCgyyOrdersRecord? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_evaluation_record(
-    BridgeCachedEvaluationRecord? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_finance(
-    BridgeCachedFinance? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_home_signin(
-    BridgeCachedHomeSignin? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_home_spoc(
-    BridgeCachedHomeSpoc? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_home_spoc_detail(
-    BridgeCachedHomeSpocDetail? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_home_ygdk(
-    BridgeCachedHomeYgdk? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_judge(
-    BridgeCachedJudge? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_judge_detail(
-    BridgeCachedJudgeDetail? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_profile(
-    BridgeCachedProfile? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_today(
-    BridgeCachedToday? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_today_schedule(
-    BridgeCachedTodaySchedule? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_campus_amount(
-    BridgeCampusAmount? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_campus_area(
-    BridgeCampusArea? self,
     SseSerializer serializer,
   );
 
@@ -12161,44 +10361,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_campus_metrics(
-    BridgeCampusMetrics? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_captcha_frame(
     BridgeCaptchaFrame? self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_cgyy_cancel_order_target(
-    BridgeCgyyCancelOrderTarget? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cgyy_reservation_receipt(
-    BridgeCgyyReservationReceipt? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cgyy_reservation_target(
-    BridgeCgyyReservationTarget? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_cgyy_submit_reservation_request(
     BridgeCgyySubmitReservationRequest? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_connection_mode(
-    BridgeConnectionMode? self,
     SseSerializer serializer,
   );
 
@@ -12215,50 +10385,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_evaluation_batch_result(
-    BridgeEvaluationBatchResult? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_evaluation_submit_target(
-    BridgeEvaluationSubmitTarget? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_grade_baseline_degree(
-    BridgeGradeBaselineDegree? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_grade_score_baseline(
-    BridgeGradeScoreBaseline? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_grade_statistics(
-    BridgeGradeStatistics? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_hangzhou_cgyy_reservation_receipt(
-    BridgeHangzhouCgyyReservationReceipt? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_hangzhou_cgyy_reservation_request(
     BridgeHangzhouCgyyReservationRequest? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_health_cloud_report(
-    BridgeHealthCloudReport? self,
     SseSerializer serializer,
   );
 
@@ -12269,32 +10397,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_ihome_evaluation(
-    BridgeIhomeEvaluation? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_interactive_request(
     BridgeInteractiveRequest? self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_network_usage(
-    BridgeNetworkUsage? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_portal_profile(
-    BridgePortalProfile? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_recording_point(
     BridgeRecordingPoint? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_route_decision(
+    BridgeRouteDecision? self,
     SseSerializer serializer,
   );
 
@@ -12317,67 +10433,103 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_spoc_attachment(
-    BridgeSpocAttachment? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_spoc_submit_action(
-    BridgeSpocSubmitAction? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_spoc_submit_receipt(
-    BridgeSpocSubmitReceipt? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_spoc_submitted_file(
-    BridgeSpocSubmittedFile? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_student_kind(
-    BridgeStudentKind? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_user_profile(
-    BridgeUserProfile? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_week(
-    BridgeWeek? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_ygdk_submit_receipt(
     BridgeYgdkSubmitReceipt? self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_ygdk_submit_request(
-    BridgeYgdkSubmitRequest? self,
+  void sse_encode_opt_box_autoadd_bykc_course_attendance_display(
+    BykcCourseAttendanceDisplay? self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_ygdk_submit_target(
-    BridgeYgdkSubmitTarget? self,
+  void sse_encode_opt_box_autoadd_bykc_course_category(
+    BykcCourseCategory? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bykc_course_sub_category(
+    BykcCourseSubCategory? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bykc_sign_config(
+    BykcSignConfig? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_cached_grade_score_baseline(
+    CachedGradeScoreBaseline? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_campus_amount(
+    CampusAmount? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_campus_area(
+    CampusArea? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_cgyy_cancel_order_target(
+    CgyyCancelOrderTarget? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_cgyy_reservation_receipt(
+    CgyyReservationReceipt? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_cgyy_reservation_target(
+    CgyyReservationTarget? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_connection_mode(
+    ConnectionMode? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_evaluation_submit_target(
+    EvaluationSubmitTarget? self,
     SseSerializer serializer,
   );
 
   @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_grade_baseline_degree(
+    GradeBaselineDegree? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_grade_statistics(
+    GradeStatistics? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_health_cloud_report(
+    HealthCloudReport? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_i_32(int? self, SseSerializer serializer);
@@ -12389,13 +10541,222 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_ihome_evaluation(
+    IhomeEvaluation? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_portal_profile(
+    PortalProfile? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_provider_issue(
+    ProviderIssue? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_bridge_campus_metrics_bridge_read_meta(
+    (BridgeCampusMetrics, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_bridge_today_schedule_bridge_read_meta(
+    (BridgeTodaySchedule, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_cgyy_order_bridge_read_meta(
+    (CgyyOrder, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_cgyy_orders_page_bridge_read_meta(
+    (CgyyOrdersPage, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_opt_box_autoadd_record_evaluation_courses_response_bridge_read_meta(
+    (EvaluationCoursesResponse, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_exam_arrangement_bridge_read_meta(
+    (ExamArrangement, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_finance_incomes_bridge_read_meta(
+    (FinanceIncomes, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_grade_data_bridge_read_meta(
+    (GradeData, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_grade_overview_bridge_read_meta(
+    (GradeOverview, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_opt_box_autoadd_record_judge_assignment_detail_bridge_read_meta(
+    (JudgeAssignmentDetail, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_library_loans_bridge_read_meta(
+    (LibraryLoans, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_opt_box_autoadd_record_list_bykc_chosen_course_bridge_read_meta(
+    (List<BykcChosenCourse>, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_opt_box_autoadd_record_list_judge_assignment_summary_bridge_read_meta(
+    (List<JudgeAssignmentSummary>, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_list_signin_class_bridge_read_meta(
+    (List<SigninClass>, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_list_term_bridge_read_meta(
+    (List<Term>, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_list_week_bridge_read_meta(
+    (List<Week>, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_network_usage_bridge_read_meta(
+    (NetworkUsage, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_portal_profile_bridge_read_meta(
+    (PortalProfile, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_opt_box_autoadd_record_spoc_assignment_detail_bridge_read_meta(
+    (SpocAssignmentDetail, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_spoc_assignments_bridge_read_meta(
+    (SpocAssignments, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_user_profile_bridge_read_meta(
+    (UserProfile, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_weekly_schedule_bridge_read_meta(
+    (WeeklySchedule, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_ygdk_overview_bridge_read_meta(
+    (YgdkOverview, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_spoc_attachment(
+    SpocAttachment? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_spoc_submit_action(
+    SpocSubmitAction? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_spoc_submitted_file(
+    SpocSubmittedFile? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_student_kind(
+    StudentKind? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_u_16(int? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+  void sse_encode_opt_box_autoadd_undergraduate_grade_statistics(
+    UndergraduateGradeStatistics? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_user_profile(
+    UserProfile? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_week(Week? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_ygdk_clockin_submit_request(
+    YgdkClockinSubmitRequest? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_ygdk_submit_target(
+    YgdkSubmitTarget? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
@@ -12419,22 +10780,613 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_platform(Platform self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_playback_kind(PlaybackKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_playback_source(
+    PlaybackSource self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_portal_profile(PortalProfile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_print_document(PrintDocument self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_print_record(PrintRecord self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_print_records(PrintRecords self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_print_station(PrintStation self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_protocol_family(
+    ProtocolFamily self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_provider_issue(ProviderIssue self, SseSerializer serializer);
+
+  @protected
+  void
+  sse_encode_record_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_bridge_client_bridge_bootstrap_snapshot(
+    (BridgeClient, BridgeBootstrapSnapshot) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bridge_action_result_bridge_evaluation_batch_result(
+    (BridgeActionResult, BridgeEvaluationBatchResult) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bridge_action_result_hangzhou_cgyy_reservation_receipt(
+    (BridgeActionResult, HangzhouCgyyReservationReceipt) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_record_bridge_action_result_opt_box_autoadd_bridge_ygdk_submit_receipt(
+    (BridgeActionResult, BridgeYgdkSubmitReceipt?) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_record_bridge_action_result_opt_box_autoadd_cgyy_reservation_receipt(
+    (BridgeActionResult, CgyyReservationReceipt?) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bridge_campus_metrics_bridge_read_meta(
+    (BridgeCampusMetrics, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bridge_classroom_catalog_bridge_read_meta(
+    (BridgeClassroomCatalog, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bridge_classroom_query_bridge_read_meta(
+    (BridgeClassroomQuery, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bridge_classroom_session_bridge_read_meta(
+    (BridgeClassroomSession, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bridge_hangzhou_cgyy_captcha_bridge_read_meta(
+    (BridgeHangzhouCgyyCaptcha, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bridge_today_schedule_bridge_read_meta(
+    (BridgeTodaySchedule, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bykc_course_bridge_read_meta(
+    (BykcCourse, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bykc_course_catalog_page_bridge_read_meta(
+    (BykcCourseCatalogPage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bykc_course_full_detail_bridge_read_meta(
+    (BykcCourseFullDetail, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bykc_statistics_bridge_read_meta(
+    (BykcStatistics, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_bykc_user_profile_bridge_read_meta(
+    (BykcUserProfile, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_cgyy_day_info_bridge_read_meta(
+    (CgyyDayInfo, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_cgyy_order_bridge_read_meta(
+    (CgyyOrder, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_cgyy_orders_page_bridge_read_meta(
+    (CgyyOrdersPage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_cgyy_purpose_types_bridge_read_meta(
+    (CgyyPurposeTypes, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_cgyy_reservation_preflight_bridge_read_meta(
+    (CgyyReservationPreflight, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_class_summary_bridge_read_meta(
+    (ClassSummary, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_evaluation_courses_response_bridge_read_meta(
+    (EvaluationCoursesResponse, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_exam_arrangement_bridge_read_meta(
+    (ExamArrangement, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_finance_incomes_bridge_read_meta(
+    (FinanceIncomes, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_grade_data_bridge_read_meta(
+    (GradeData, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_grade_overview_bridge_read_meta(
+    (GradeOverview, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_health_cloud_page_bridge_read_meta(
+    (HealthCloudPage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_ihome_appeal_bridge_read_meta(
+    (IhomeAppeal, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_ihome_config_bridge_read_meta(
+    (IhomeConfig, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_ihome_notice_bridge_read_meta(
+    (IhomeNotice, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_ihome_page_bridge_read_meta(
+    (IhomePage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_judge_assignment_detail_bridge_read_meta(
+    (JudgeAssignmentDetail, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_lib_book_area_schedule_bridge_read_meta(
+    (LibBookAreaSchedule, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_lib_book_bookings_page_bridge_read_meta(
+    (LibBookBookingsPage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_library_loan_bridge_read_meta(
+    (LibraryLoan, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_library_loans_bridge_read_meta(
+    (LibraryLoans, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_bykc_chosen_course_bridge_read_meta(
+    (List<BykcChosenCourse>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_cgyy_venue_site_bridge_read_meta(
+    (List<CgyyVenueSite>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_ihome_notice_bridge_read_meta(
+    (List<IhomeNotice>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_judge_assignment_summary_bridge_read_meta(
+    (List<JudgeAssignmentSummary>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_lib_book_area_bridge_read_meta(
+    (List<LibBookArea>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_lib_book_library_bridge_read_meta(
+    (List<LibBookLibrary>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_lib_book_seat_bridge_read_meta(
+    (List<LibBookSeat>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_signin_class_bridge_read_meta(
+    (List<SigninClass>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_spoc_course_bridge_read_meta(
+    (List<SpocCourse>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_spoc_course_file_bridge_read_meta(
+    (List<SpocCourseFile>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_term_bridge_read_meta(
+    (List<Term>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_list_week_bridge_read_meta(
+    (List<Week>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_network_usage_bridge_read_meta(
+    (NetworkUsage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_portal_profile_bridge_read_meta(
+    (PortalProfile, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_signin_action_result_connection_mode(
+    (SigninActionResult, ConnectionMode) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_signin_qr_bridge_read_meta(
+    (SigninQr, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_slide_timeline_bridge_read_meta(
+    (SlideTimeline, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_spoc_assignment_detail_bridge_read_meta(
+    (SpocAssignmentDetail, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_spoc_assignments_bridge_read_meta(
+    (SpocAssignments, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_spoc_download_receipt_bridge_read_meta(
+    (SpocDownloadReceipt, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_transcript_bridge_read_meta(
+    (Transcript, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_user_profile_bridge_read_meta(
+    (UserProfile, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_weekly_schedule_bridge_read_meta(
+    (WeeklySchedule, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_ygdk_overview_bridge_read_meta(
+    (YgdkOverview, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_ygdk_records_page_bridge_read_meta(
+    (YgdkRecordsPage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_route(Route self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_route_login_state(
+    RouteLoginState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_scanned_signin_qr(
+    ScannedSigninQr self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_section_time(SectionTime self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_signin_action_result(
+    SigninActionResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_signin_class(SigninClass self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_signin_qr(SigninQr self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_slide_timeline(SlideTimeline self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_spoc_assignment_detail(
+    SpocAssignmentDetail self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_spoc_assignment_summary(
+    SpocAssignmentSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_spoc_assignments(
+    SpocAssignments self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_spoc_attachment(
+    SpocAttachment self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_spoc_course(SpocCourse self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_spoc_course_file(
+    SpocCourseFile self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_spoc_download_receipt(
+    SpocDownloadReceipt self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_spoc_submission_status(
+    SpocSubmissionStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_spoc_submit_action(
+    SpocSubmitAction self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_spoc_submit_receipt(
+    SpocSubmitReceipt self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_spoc_submitted_file(
+    SpocSubmittedFile self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_student_kind(StudentKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_support(Support self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_surface(Surface self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_term(Term self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_timing_bucket(TimingBucket self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_timing_metric(TimingMetric self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_today_class(TodayClass self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_transcript(Transcript self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_transcript_segment(
+    TranscriptSegment self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_u_16(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
 
   @protected
-  void sse_encode_u_64(BigInt self, SseSerializer serializer);
+  void sse_encode_u_8(int self, SseSerializer serializer);
 
   @protected
-  void sse_encode_u_8(int self, SseSerializer serializer);
+  void sse_encode_undergraduate_grade_statistics(
+    UndergraduateGradeStatistics self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
 
   @protected
+  void sse_encode_user_profile(UserProfile self, SseSerializer serializer);
+
+  @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_week(Week self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_weekly_schedule(
+    WeeklySchedule self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ygdk_clockin_submit_request(
+    YgdkClockinSubmitRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ygdk_item(YgdkItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ygdk_overview(YgdkOverview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ygdk_photo_upload(
+    YgdkPhotoUpload self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ygdk_record(YgdkRecord self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ygdk_records_page(
+    YgdkRecordsPage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ygdk_submit_target(
+    YgdkSubmitTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ygdk_term_summary(
+    YgdkTermSummary self,
+    SseSerializer serializer,
+  );
 }
 
 // Section: wire_class
@@ -12959,40 +11911,6 @@ class RustLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLogin =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeInteractiveLoginPtr
-          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
-
-  void
-  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-    ffi.Pointer<ffi.Void> ptr,
-  ) {
-    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-      ptr,
-    );
-  }
-
-  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResultPtr =
-      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_ubaa_bindings_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult',
-      );
-  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult =
-      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResultPtr
-          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
-
-  void
-  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-    ffi.Pointer<ffi.Void> ptr,
-  ) {
-    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult(
-      ptr,
-    );
-  }
-
-  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResultPtr =
-      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_ubaa_bindings_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult',
-      );
-  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResult =
-      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeOpenAccountResultPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void

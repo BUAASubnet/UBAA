@@ -1,12 +1,9 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
-import '../../support/mapping.dart'
-    show bridgeActionEligibility, bridgeCountResult;
-part 'home_cache_projection.dart';
+import 'package:ubaa_app/domain.dart';
+import '../../support/mapping.dart' show bridgeCountResult;
 
 FeatureResult bridgeMapSigninHome(
-  List<BridgeSigninClass> items,
+  List<SigninClass> items,
   ConnectionMode route,
 ) => bridgeCountResult(
   items.length,
@@ -23,13 +20,13 @@ FeatureResult bridgeMapSigninHome(
           signStatus: item.signStatus,
           actionTarget: item.signinTarget?.trim(),
         ),
-        eligibility: bridgeActionEligibility(item.signinEligibility),
+        eligibility: item.signinEligibility,
       ),
   ],
 );
 
 FeatureResult bridgeMapCachedSignin(
-  List<BridgeCachedSigninClass> items,
+  List<SigninClass> items,
   ConnectionMode route,
 ) => bridgeCountResult(
   items.length,

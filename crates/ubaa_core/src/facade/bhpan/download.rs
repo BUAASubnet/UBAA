@@ -12,7 +12,7 @@ impl UbaaClient {
         &self,
         handles: &[String],
         name: &str,
-    ) -> Result<(Vec<u8>, bool, Option<u64>)> {
+    ) -> Result<(Vec<u8>, bool, Option<i64>)> {
         self.bhpan_scope()?;
         if handles.is_empty() {
             return Err(UbaaError::invalid_input("请选择下载目标"));

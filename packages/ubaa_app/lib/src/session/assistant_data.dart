@@ -1,5 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/shared_accounts.dart';
 
 import '../services/assistant_memories.dart';
 

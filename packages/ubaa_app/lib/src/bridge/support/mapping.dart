@@ -1,17 +1,26 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show
+        BridgeCacheFailure,
+        BridgeCacheUsage,
+        BridgeError,
+        BridgeErrorCode,
+        BridgeErrorKind,
+        BridgeReadMeta,
+        UserProfile;
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
 part 'cache_failures.dart';
 part 'time.dart';
 
 UserSummary? bridgeProfileSummary(
-  BridgeUserProfile profile, {
+  UserProfile profile, {
   bool allowSchoolIdIdentity = false,
 }) {
   final username =
       bridgeNonBlank(profile.username) ??
       (allowSchoolIdIdentity ? bridgeNonBlank(profile.schoolId) : null);
   if (username == null || username.isEmpty) return null;
+  // Intentionally omit profile.idCardNumber and profile.idCardType (PII).
   return UserSummary(
     username: username,
     displayName: bridgeNonBlank(profile.name),
@@ -22,25 +31,16 @@ UserSummary? bridgeProfileSummary(
   );
 }
 
-ActionEligibility bridgeActionEligibility(
-  BridgeActionEligibility eligibility,
-) => switch (eligibility) {
-  BridgeActionEligibility.allowed => ActionEligibility.allowed,
-  BridgeActionEligibility.denied => ActionEligibility.denied,
-  BridgeActionEligibility.unknown => ActionEligibility.unknown,
-};
-
-ConnectionMode bridgeToConnectionMode(BridgeConnectionMode mode) =>
-    switch (mode) {
-      BridgeConnectionMode.direct => ConnectionMode.direct,
-      BridgeConnectionMode.webVpn => ConnectionMode.webvpn,
-    };
-
-BridgeConnectionMode bridgeToBridgeConnectionMode(ConnectionMode mode) =>
-    switch (mode) {
-      ConnectionMode.direct => BridgeConnectionMode.direct,
-      ConnectionMode.webvpn => BridgeConnectionMode.webVpn,
-    };
+(T, BridgeReadMeta) bridgeRequireOnlineRead<T>((T, BridgeReadMeta)? read) {
+  if (read == null) {
+    throw const BackendException(
+      UbaaErrorCode.internalError,
+      kind: UbaaErrorKind.internal,
+      retryable: false,
+    );
+  }
+  return read;
+}
 
 FeatureResult bridgeCountResult(
   int count,
@@ -203,9 +203,7 @@ BackendException bridgeMapError(BridgeError error) {
     captchaRequired: error.code == BridgeErrorCode.captchaRequired,
     kind: _typedErrorKind(error.kind),
     retryable: error.retryable,
-    resolvedRoute: error.resolvedRoute == null
-        ? null
-        : bridgeToConnectionMode(error.resolvedRoute!),
+    resolvedRoute: error.resolvedRoute,
   );
 }
 
@@ -241,44 +239,4 @@ UbaaErrorKind _typedErrorKind(BridgeErrorKind kind) => switch (kind) {
   BridgeErrorKind.upstream => UbaaErrorKind.upstream,
   BridgeErrorKind.parse => UbaaErrorKind.parse,
   BridgeErrorKind.internal => UbaaErrorKind.internal,
-};
-
-UbaaErrorKind bridgeSafeErrorKind(String value) => switch (value) {
-  'input' => UbaaErrorKind.input,
-  'authentication' => UbaaErrorKind.authentication,
-  'network' => UbaaErrorKind.network,
-  'upstream' => UbaaErrorKind.upstream,
-  'parse' => UbaaErrorKind.parse,
-  'internal' => UbaaErrorKind.internal,
-  _ => UbaaErrorKind.unknown,
-};
-
-UbaaErrorCode bridgeErrorCode(String? code) => switch (code) {
-  'unsupported' => UbaaErrorCode.unsupported,
-  'invalidInput' || 'invalid_input' => UbaaErrorCode.invalidInput,
-  'authenticationRequired' ||
-  'authentication_required' => UbaaErrorCode.authenticationRequired,
-  'invalidCredentials' ||
-  'invalid_credentials' => UbaaErrorCode.invalidCredentials,
-  'passwordRiskConfirmationFailed' || 'password_risk_confirmation_failed' =>
-    UbaaErrorCode.passwordRiskConfirmationFailed,
-  'permissionDenied' || 'permission_denied' => UbaaErrorCode.permissionDenied,
-  'networkError' || 'network_error' => UbaaErrorCode.networkError,
-  'timeout' => UbaaErrorCode.timeout,
-  'upstreamUnavailable' ||
-  'upstream_unavailable' => UbaaErrorCode.upstreamUnavailable,
-  'businessUnavailable' ||
-  'business_unavailable' => UbaaErrorCode.businessUnavailable,
-  'businessRejected' || 'business_rejected' => UbaaErrorCode.businessRejected,
-  'upstreamChanged' || 'upstream_changed' => UbaaErrorCode.upstreamChanged,
-  'parseError' || 'parse_error' => UbaaErrorCode.parseError,
-  'clientDisposed' || 'client_disposed' => UbaaErrorCode.internalError,
-  'confirmationRequired' ||
-  'confirmation_required' => UbaaErrorCode.confirmationRequired,
-  'intentExpired' || 'intent_expired' => UbaaErrorCode.intentExpired,
-  'operationConflict' ||
-  'operation_conflict' => UbaaErrorCode.operationConflict,
-  'outcomeUnknown' || 'outcome_unknown' => UbaaErrorCode.outcomeUnknown,
-  'updateRequired' || 'update_required' => UbaaErrorCode.updateRequired,
-  _ => UbaaErrorCode.internalError,
 };

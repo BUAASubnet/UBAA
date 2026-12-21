@@ -669,19 +669,11 @@ fn failed_route(route: ConnectionMode, error: &UbaaError) -> RouteLoginResult {
 }
 
 pub(super) fn safe_error(error: &UbaaError) -> SafeError {
-    let code = serde_json::to_string(&error.code)
-        .unwrap_or_else(|_| "\"internal_error\"".into())
-        .trim_matches('"')
-        .to_owned();
-    let kind = serde_json::to_string(&error.kind)
-        .unwrap_or_else(|_| "\"internal\"".into())
-        .trim_matches('"')
-        .to_owned();
     SafeError {
         context: Some(error.diagnostic().clone()),
         diagnostic: error.auth_diagnostic(),
-        code,
-        kind,
+        code: error.code,
+        kind: error.kind,
         retryable: error.facade_retryable(),
         message: error.message.clone(),
     }

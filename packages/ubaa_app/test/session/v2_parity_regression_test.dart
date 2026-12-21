@@ -2,9 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
-import 'package:ubaa_platform/ubaa_platform.dart' show DiagnosticHistory;
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/shared_accounts.dart';
+import 'package:ubaa_app/platform.dart' show DiagnosticHistory;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {

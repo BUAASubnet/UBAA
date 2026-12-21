@@ -2,9 +2,8 @@ use super::types::{
     BridgeAgentReply, BridgeAgentReplyKind, BridgeAppResult, BridgeInteractiveKind,
     BridgeInteractiveRequest,
 };
-use crate::api::{client::BridgeConnectionMode, write::map_hangzhou_cgyy_request};
+use crate::api::write::map_hangzhou_cgyy_request;
 use ubaa_ai::agent::runtime::{AgentReply, InteractiveInput, InteractiveRequest};
-use ubaa_core::facade::ConnectionMode;
 use ubaa_tools::backend::{BookingInput, ExerciseInput, ScanInput};
 
 pub(super) fn request(input: InteractiveRequest) -> Option<BridgeInteractiveRequest> {
@@ -55,10 +54,7 @@ pub(super) fn reply(
             }))
         }
         Kind::InteractiveInput => {
-            let route = data.route.map(|mode| match mode {
-                BridgeConnectionMode::Direct => ConnectionMode::Direct,
-                BridgeConnectionMode::WebVpn => ConnectionMode::WebVpn,
-            });
+            let route = data.route;
             let input = match (
                 data.beijing,
                 data.hangzhou,
@@ -85,7 +81,7 @@ pub(super) fn reply(
                     Box::new(BookingInput::Cancel(Some(reason))),
                 )),
                 (None, None, None, Some(form), None, None) => {
-                    let request = form.into();
+                    let request = crate::api::write::normalize_ygdk_request(form);
                     ubaa_core::facade::UbaaClient::validate_ygdk_submit_request(&request).ok()?;
                     Some(InteractiveInput::Exercise(
                         ExerciseInput {

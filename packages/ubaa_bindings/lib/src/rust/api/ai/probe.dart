@@ -4,18 +4,20 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`, `fmt`, `fmt`, `from`, `from`
+// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `default`
 
 class BridgeAiCapabilities {
-  final BridgeAiSupport streaming;
-  final BridgeAiSupport tools;
-  final BridgeAiSupport vision;
-  final BridgeAiSupport reasoning;
+  final Support streaming;
+  final Support tools;
+  final Support vision;
+  final Support reasoning;
   final bool nonStreaming;
-  final BridgeAiProviderIssue? streamFailure;
-  final BridgeAiProviderIssue? toolFailure;
+  final ProviderIssue? streamFailure;
+  final ProviderIssue? toolFailure;
 
   const BridgeAiCapabilities({
     required this.streaming,
@@ -51,30 +53,8 @@ class BridgeAiCapabilities {
           toolFailure == other.toolFailure;
 }
 
-enum BridgeAiDialect {
-  auto,
-  openAi,
-  deepSeek,
-  moonshot,
-  openRouter,
-  ollama;
-
-  static Future<BridgeAiDialect> default_() =>
-      RustLib.instance.api.crateApiAiProbeBridgeAiDialectDefault();
-}
-
-enum BridgeAiProtocol {
-  openAiChat,
-  openAiResponses,
-  anthropic,
-  gemini;
-
-  static Future<BridgeAiProtocol> default_() =>
-      RustLib.instance.api.crateApiAiProbeBridgeAiProtocolDefault();
-}
-
 class BridgeAiProviderError implements FrbException {
-  final BridgeAiProviderIssue issue;
+  final ProviderIssue issue;
   final String message;
 
   const BridgeAiProviderError({required this.issue, required this.message});
@@ -91,22 +71,9 @@ class BridgeAiProviderError implements FrbException {
           message == other.message;
 }
 
-enum BridgeAiProviderIssue {
-  configuration,
-  authentication,
-  endpoint,
-  parameters,
-  rateLimited,
-  transport,
-  unavailable,
-  invalidResponse,
-  sensitiveInput,
-  cancelled,
-}
-
 class BridgeAiProviderOptions {
-  final BridgeAiProtocol protocol;
-  final BridgeAiDialect dialect;
+  final ProtocolFamily protocol;
+  final Dialect dialect;
   final bool nonStreaming;
 
   const BridgeAiProviderOptions({
@@ -114,9 +81,6 @@ class BridgeAiProviderOptions {
     required this.dialect,
     required this.nonStreaming,
   });
-
-  static Future<BridgeAiProviderOptions> default_() =>
-      RustLib.instance.api.crateApiAiProbeBridgeAiProviderOptionsDefault();
 
   @override
   int get hashCode =>
@@ -131,5 +95,3 @@ class BridgeAiProviderOptions {
           dialect == other.dialect &&
           nonStreaming == other.nonStreaming;
 }
-
-enum BridgeAiSupport { supported, unsupported, unknown }

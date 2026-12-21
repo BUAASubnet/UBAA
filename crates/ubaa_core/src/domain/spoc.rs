@@ -180,5 +180,5 @@ pub enum SpocDownloadTarget {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SpocDownloadReceipt {
     pub file_name: String,
-    pub byte_len: u64,
+    pub byte_len: i64,
 }

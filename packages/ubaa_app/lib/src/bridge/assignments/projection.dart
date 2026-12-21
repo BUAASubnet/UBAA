@@ -1,28 +1,26 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import '../support/mapping.dart' show bridgeCompactFields, bridgeField;
 
-AssignmentSubmissionStatus bridgeSpocStatus(
-  BridgeSpocSubmissionStatus status,
-) => switch (status) {
-  BridgeSpocSubmissionStatus.submitted => AssignmentSubmissionStatus.submitted,
-  BridgeSpocSubmissionStatus.unsubmitted =>
-    AssignmentSubmissionStatus.unsubmitted,
-  BridgeSpocSubmissionStatus.unknown => AssignmentSubmissionStatus.unknown,
-};
-
-AssignmentSubmissionStatus _judgeStatus(BridgeJudgeSubmissionStatus status) =>
+AssignmentSubmissionStatus bridgeSpocStatus(SpocSubmissionStatus status) =>
     switch (status) {
-      BridgeJudgeSubmissionStatus.submitted =>
-        AssignmentSubmissionStatus.submitted,
-      BridgeJudgeSubmissionStatus.partial => AssignmentSubmissionStatus.partial,
-      BridgeJudgeSubmissionStatus.unsubmitted =>
+      SpocSubmissionStatus.submitted => AssignmentSubmissionStatus.submitted,
+      SpocSubmissionStatus.unsubmitted =>
         AssignmentSubmissionStatus.unsubmitted,
-      BridgeJudgeSubmissionStatus.unknown => AssignmentSubmissionStatus.unknown,
+      SpocSubmissionStatus.unknown => AssignmentSubmissionStatus.unknown,
+    };
+
+AssignmentSubmissionStatus _judgeStatus(JudgeSubmissionStatus status) =>
+    switch (status) {
+      JudgeSubmissionStatus.submitted => AssignmentSubmissionStatus.submitted,
+      JudgeSubmissionStatus.partial => AssignmentSubmissionStatus.partial,
+      JudgeSubmissionStatus.unsubmitted =>
+        AssignmentSubmissionStatus.unsubmitted,
+      JudgeSubmissionStatus.unknown => AssignmentSubmissionStatus.unknown,
     };
 
 FeatureResult bridgeJudgeDetailResult(
-  BridgeJudgeAssignmentDetail data,
+  JudgeAssignmentDetail data,
   ConnectionMode route,
 ) => FeatureResult.success(
   summary: '希冀作业详情',
@@ -30,7 +28,7 @@ FeatureResult bridgeJudgeDetailResult(
   resolvedRoute: route,
 );
 
-FeatureDetail _judgeDetailPresentation(BridgeJudgeAssignmentDetail item) =>
+FeatureDetail _judgeDetailPresentation(JudgeAssignmentDetail item) =>
     FeatureDetail(
       title: item.title,
       subtitle: item.courseName,
@@ -80,7 +78,7 @@ FeatureDetail _judgeDetailPresentation(BridgeJudgeAssignmentDetail item) =>
     );
 
 FeatureDetail bridgeJudgeSummaryDetail(
-  BridgeJudgeAssignmentSummary item, {
+  JudgeAssignmentSummary item, {
   required bool includeExpired,
 }) => FeatureDetail(
   title: item.title,
@@ -123,7 +121,7 @@ FeatureDetail bridgeJudgeSummaryDetail(
 );
 
 List<FeatureDetail> bridgeJudgeSummaryDetails(
-  List<BridgeJudgeAssignmentSummary> data, {
+  List<JudgeAssignmentSummary> data, {
   required bool includeExpired,
 }) => [
   for (final item in data)

@@ -16,6 +16,12 @@ use crate::error::UbaaError;
 
 use self::domains::{DomainRoutes, RouteTarget, is_direct_only_target, off_campus_prefers_webvpn};
 
+tokio::task_local! { static READ_ROUTE: ConnectionMode; }
+
+pub async fn with_read_route<T>(route: ConnectionMode, read: impl Future<Output = T>) -> T {
+    READ_ROUTE.scope(route, read).await
+}
+
 const GATEWAY_PROBE_BUDGET: Duration = Duration::from_millis(500);
 const CAMPUS_BLOCK_BODY_LIMIT: usize = 1024;
 const CAMPUS_BLOCK_HTML: &str = "<html><body><h1>请在校园网环境下访问</h1></body></html>";
@@ -387,7 +393,11 @@ pub(crate) fn should_fallback_to_webvpn(
 
 impl RoutingEngine {
     fn pinned_selection(&self, target: RouteTarget) -> Option<RouteSelection> {
-        if let Some(pinned) = self.route_pin() {
+        if let Some(pinned) = READ_ROUTE
+            .try_with(|route| *route)
+            .ok()
+            .or_else(|| self.route_pin())
+        {
             let policy = match pinned {
                 ConnectionMode::Direct => RoutePolicy::Direct,
                 ConnectionMode::WebVpn => RoutePolicy::WebVpn,

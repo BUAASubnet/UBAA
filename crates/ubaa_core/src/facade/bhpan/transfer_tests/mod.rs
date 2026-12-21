@@ -104,7 +104,7 @@ impl Fixture {
         let mut bhpan = self.client.lock_bhpan();
         let mut authority = bhpan.item(&self.parent.handle).unwrap();
         authority.item.kind = BhpanItemKind::File;
-        authority.item.bytes = Some(length);
+        authority.item.bytes = Some(i64::try_from(length).unwrap());
         authority.item.id = "gns://fixture/file".into();
         bhpan.publish(authority)
     }

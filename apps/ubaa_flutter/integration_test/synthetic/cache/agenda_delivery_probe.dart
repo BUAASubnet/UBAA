@@ -4,12 +4,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/src/features/agenda/format.dart'
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/src/ui/features/agenda/format.dart'
     show agendaTime, campusDate;
-import 'package:ubaa_ui/src/features/agenda/view.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_app/src/ui/features/agenda/view.dart';
+import 'package:ubaa_app/ui.dart';
 
 import '_bridge_agenda.dart';
 

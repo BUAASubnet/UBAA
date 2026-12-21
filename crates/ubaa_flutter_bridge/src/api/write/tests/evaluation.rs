@@ -1,5 +1,6 @@
-use super::super::{BridgeEvaluationCourseOutcome, evaluation_action, map_evaluation_batch};
-use super::BridgeConnectionMode;
+use super::super::{evaluation_action, map_evaluation_batch};
+
+use crate::api::mirrors::ConnectionMode;
 use ubaa_core::facade::{
     ErrorCode, ErrorKind, EvaluationBatchResult, EvaluationCourseOutcome, EvaluationCourseResult,
     UbaaError,
@@ -29,18 +30,14 @@ fn 评教超时保留逐门状态和安全核对提示() {
             },
         ],
     });
-    let action = evaluation_action(batch, BridgeConnectionMode::Direct);
+    let (action, batch) = evaluation_action(batch, ConnectionMode::Direct);
     assert!(!action.success);
     assert_eq!(action.message, message);
-    let batch = action.evaluation_result.unwrap();
     assert!(batch.outcome_unknown);
     assert!(!batch.stopped_for_update);
     assert_eq!(
         batch.items[0].outcome,
-        BridgeEvaluationCourseOutcome::OutcomeUnknown
+        EvaluationCourseOutcome::OutcomeUnknown
     );
-    assert_eq!(
-        batch.items[1].outcome,
-        BridgeEvaluationCourseOutcome::Unattempted
-    );
+    assert_eq!(batch.items[1].outcome, EvaluationCourseOutcome::Unattempted);
 }

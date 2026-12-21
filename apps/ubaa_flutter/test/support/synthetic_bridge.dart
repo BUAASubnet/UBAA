@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide HealthCloudPage, SpocSubmitAction;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 /// 将旧测试支持后端统一适配到 M3b/M4 `BridgeAdapter` + `BridgeSessionClient`。

@@ -1,7 +1,7 @@
 part of 'projection.dart';
 
 FeatureResult bridgeProjectCgyySites(
-  List<BridgeCgyyVenueSite> data,
+  List<CgyyVenueSite> data,
   ConnectionMode route,
   String today,
   CgyySitesKey key,
@@ -60,12 +60,10 @@ FeatureResult bridgeProjectCgyySites(
 }
 
 FeatureResult bridgeProjectCgyyPurposes(
-  BridgeCgyyPurposeTypes data,
+  CgyyPurposeTypes data,
   ConnectionMode route,
 ) {
-  final source = data.source == BridgeCgyyPurposeSource.upstream
-      ? '学校提供'
-      : '预设类型';
+  final source = data.source == CgyyPurposeSource.upstream ? '学校提供' : '预设类型';
   final details = data.items
       .map(
         (item) => FeatureDetail(
@@ -73,8 +71,7 @@ FeatureResult bridgeProjectCgyyPurposes(
           presentation: CgyyPurposePresentation(
             key: item.key,
             name: item.name,
-            isStaticFallback:
-                data.source == BridgeCgyyPurposeSource.staticFallback,
+            isStaticFallback: data.source == CgyyPurposeSource.staticFallback,
           ),
           fields: <FeatureField>[
             FeatureField(label: '用途编号', value: '${item.key}'),

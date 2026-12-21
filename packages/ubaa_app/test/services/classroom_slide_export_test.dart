@@ -1,10 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_app/ubaa_app.dart' hide ClassroomSlideExportItem;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
   const slides = [
@@ -37,26 +35,26 @@ void main() {
       prepare: ({required urls, required workDir}) async {
         expect(urls, [slides[0].imageUrl, slides[1].imageUrl]);
         expect(workDir, stagingDir.path);
-        return BridgeClassroomSlideExportPlan(
+        return ClassroomSlideExportPlan(
           failedCount: 1,
           items: [
-            BridgeClassroomSlideExportItem(
+            ClassroomSlideExportItem(
               index: 0,
               localPath: file0.path,
               width: 1280,
               height: 720,
-              byteLen: BigInt.from(4),
+              byteLen: 4,
               isIclassSignin: false,
               hasOtherQr: false,
               isDarkBlank: false,
               duplicateOfNext: false,
             ),
-            BridgeClassroomSlideExportItem(
+            ClassroomSlideExportItem(
               index: 1,
               localPath: null,
               width: 0,
               height: 0,
-              byteLen: BigInt.zero,
+              byteLen: 0,
               isIclassSignin: false,
               hasOtherQr: false,
               isDarkBlank: false,
@@ -68,10 +66,7 @@ void main() {
       exportPdf: ({required imagePaths, required destPath}) async {
         exportedPaths = imagePaths;
         exportedDest = destPath;
-        return BridgeClassroomSlidePdfReceipt(
-          pageCount: 1,
-          byteLen: BigInt.from(256),
-        );
+        return ClassroomSlidePdfReceipt(pageCount: 1, byteLen: 256);
       },
     );
 
@@ -110,15 +105,15 @@ void main() {
       saver: cancelSaver,
       createStagingDir: () async => stagingDir,
       prepare: ({required urls, required workDir}) async =>
-          BridgeClassroomSlideExportPlan(
+          ClassroomSlideExportPlan(
             failedCount: 0,
             items: [
-              BridgeClassroomSlideExportItem(
+              ClassroomSlideExportItem(
                 index: 0,
                 localPath: file0.path,
                 width: 1280,
                 height: 720,
-                byteLen: BigInt.from(2),
+                byteLen: 2,
                 isIclassSignin: false,
                 hasOtherQr: false,
                 isDarkBlank: false,
@@ -127,7 +122,7 @@ void main() {
             ],
           ),
       exportPdf: ({required imagePaths, required destPath}) async =>
-          BridgeClassroomSlidePdfReceipt(pageCount: 1, byteLen: BigInt.one),
+          ClassroomSlidePdfReceipt(pageCount: 1, byteLen: 1),
     );
     expect(
       await cancelled.exportPdf(const [0], suggestedFileName: '课堂'),
@@ -147,15 +142,15 @@ void main() {
       saver: failSaver,
       createStagingDir: () async => failDir,
       prepare: ({required urls, required workDir}) async =>
-          BridgeClassroomSlideExportPlan(
+          ClassroomSlideExportPlan(
             failedCount: 0,
             items: [
-              BridgeClassroomSlideExportItem(
+              ClassroomSlideExportItem(
                 index: 0,
                 localPath: failFile.path,
                 width: 1280,
                 height: 720,
-                byteLen: BigInt.from(2),
+                byteLen: 2,
                 isIclassSignin: false,
                 hasOtherQr: false,
                 isDarkBlank: false,
@@ -186,8 +181,8 @@ void main() {
   });
 
   test('进度轮询实时去重并释放控制柄', () async {
-    var current = const BridgeClassroomSlideExportProgress(
-      phase: BridgeClassroomSlideExportPhase.preparing,
+    var current = const ClassroomSlideExportProgress(
+      phase: ClassroomSlideExportPhase.preparing,
       completed: 0,
       total: 0,
     );
@@ -200,20 +195,20 @@ void main() {
       disposeHandle: () => disposed = true,
       pollInterval: const Duration(milliseconds: 5),
       action: () async {
-        current = const BridgeClassroomSlideExportProgress(
-          phase: BridgeClassroomSlideExportPhase.downloading,
+        current = const ClassroomSlideExportProgress(
+          phase: ClassroomSlideExportPhase.downloading,
           completed: 1,
           total: 2,
         );
         await Future<void>.delayed(const Duration(milliseconds: 12));
-        current = const BridgeClassroomSlideExportProgress(
-          phase: BridgeClassroomSlideExportPhase.downloading,
+        current = const ClassroomSlideExportProgress(
+          phase: ClassroomSlideExportPhase.downloading,
           completed: 1,
           total: 2,
         );
         await Future<void>.delayed(const Duration(milliseconds: 12));
-        current = const BridgeClassroomSlideExportProgress(
-          phase: BridgeClassroomSlideExportPhase.completed,
+        current = const ClassroomSlideExportProgress(
+          phase: ClassroomSlideExportPhase.completed,
           completed: 2,
           total: 2,
         );

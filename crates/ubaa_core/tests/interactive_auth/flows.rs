@@ -513,7 +513,7 @@ fn captcha_failure_never_claims_invalid_credentials_or_leaks_material() {
         );
         assert_ne!(
             result.routes[0].error.as_ref().unwrap().code,
-            "invalid_credentials"
+            ErrorCode::InvalidCredentials
         );
         let formatted = format!("{prepared:?} {result:?}");
         for value in [
@@ -529,7 +529,7 @@ fn captcha_failure_never_claims_invalid_credentials_or_leaks_material() {
         }
         assert_eq!(
             result.routes[0].error.as_ref().unwrap().code,
-            "upstream_changed"
+            ErrorCode::UpstreamChanged
         );
         assert!(result.routes[0].frame.is_none());
     });

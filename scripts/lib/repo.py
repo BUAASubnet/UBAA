@@ -68,7 +68,7 @@ def workspace_members(manifest):
 def workspace_packages():
     """返回需要执行 Flutter 门禁的全部 Pub workspace 成员。
 
-    `official_packages` 保持七个正式发布包的既有语义；测试辅助包属于同一
+    `official_packages` 列出正式发布包。测试辅助包属于同一
     Pub workspace，虽然不发布，也必须参与格式、分析和测试检查。
     """
     packages = official_packages()
