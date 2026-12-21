@@ -119,6 +119,7 @@ impl Default for ProviderOptions {
 #[derive(Clone)]
 pub(crate) struct Client {
     inner: Backend,
+    local: bool,
     pub(crate) options: ProviderOptions,
     plain: Arc<AtomicBool>,
 }
@@ -146,7 +147,10 @@ fn endpoint(address: &str, protocol: ProtocolFamily) -> Result<(Url, bool), AiEr
         return Err(AiError::Configuration);
     }
     let mut url = Url::parse(address).map_err(|_| AiError::Configuration)?;
-    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1"));
+    let local = matches!(
+        url.host_str(),
+        Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+    );
     if url.port() == Some(0)
         || (url.scheme() != "https" && !(local && url.scheme() == "http"))
         || !url.username().is_empty()
@@ -216,11 +220,13 @@ fn network(address: &str, protocol: ProtocolFamily) -> Result<rig_reqwest::Reqwe
 impl Client {
     fn connect(
         address: &str,
+        model: &str,
         key: String,
         options: ProviderOptions,
         http: impl HttpClientExt + 'static,
     ) -> Result<Self, AiError> {
         let (url, local) = endpoint(address, options.protocol)?;
+        privacy::configuration(address, model, key.trim(), local)?;
         if (!local && key.trim().is_empty())
             || options.max_output_tokens == Some(0)
             || options
@@ -238,7 +244,7 @@ impl Client {
         } else {
             key.trim().to_owned()
         };
-        let http = privacy::guard(http);
+        let http = privacy::guard(http, local);
         let inner = match options.protocol {
             ProtocolFamily::Anthropic => {
                 Backend::Anthropic(AnthropicConfig::new(key).with_base_url(base).connect(http))
@@ -263,6 +269,7 @@ impl Client {
         };
         Ok(Self {
             inner,
+            local,
             options,
             plain: Arc::new(AtomicBool::new(options.stream == StreamMode::NonStreaming)),
         })
@@ -280,29 +287,20 @@ impl Client {
                 options,
                 streaming,
                 Some(client.config().dialect.quirks.rewrite),
-                &client.config().api_key,
             ),
-            Backend::Responses(client) => wire::wrap(
-                client.responses(model),
-                options,
-                streaming,
-                None,
-                &client.config().api_key,
-            ),
+            Backend::Responses(client) => {
+                wire::wrap(client.responses(model), options, streaming, None)
+            }
             Backend::Anthropic(client) => {
                 let mut model = client.completion(model);
                 if client.config().base_url == "https://api.anthropic.com" {
                     model.wire = model.wire.with_prompt_caching();
                 }
-                wire::wrap(model, options, streaming, None, &client.config().api_key)
+                wire::wrap(model, options, streaming, None)
             }
-            Backend::Gemini(client) => wire::wrap(
-                client.completion(model),
-                options,
-                streaming,
-                None,
-                &client.config().api_key,
-            ),
+            Backend::Gemini(client) => {
+                wire::wrap(client.completion(model), options, streaming, None)
+            }
         }
     }
 
@@ -322,10 +320,11 @@ impl Client {
         };
         let models = models.map_err(|error| ProviderIssue::from_provider(&error))?;
         let key = key.expose();
+        let protect = !privacy::exempt(self.local, key);
         let mut ids = Vec::new();
         for model in models.data {
             let id = model.id.trim();
-            if id.is_empty() || (!key.is_empty() && id.contains(key)) {
+            if id.is_empty() || (protect && id.contains(key)) {
                 continue;
             }
             ids.push(id.to_owned());
@@ -383,12 +382,11 @@ impl Assistant {
         http: impl HttpClientExt + 'static,
     ) -> Result<Self, AiError> {
         let model = model.trim();
-        privacy::configuration(base_url, model, key.trim())?;
         if model.is_empty() {
             return Err(AiError::Configuration);
         }
         Ok(Self {
-            provider: Client::connect(base_url, key, options, http)?,
+            provider: Client::connect(base_url, model, key, options, http)?,
             model: model.to_owned(),
             account: None,
         })
@@ -413,10 +411,14 @@ impl Assistant {
         key: String,
         options: ProviderOptions,
     ) -> Result<Vec<String>, ProviderIssue> {
-        privacy::configuration(base_url, "", key.trim())?;
-
-        Client::connect(base_url, key, options, network(base_url, options.protocol)?)?
-            .list_models()
-            .await
+        Client::connect(
+            base_url,
+            "",
+            key,
+            options,
+            network(base_url, options.protocol)?,
+        )?
+        .list_models()
+        .await
     }
 }

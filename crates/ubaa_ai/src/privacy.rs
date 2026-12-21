@@ -1,24 +1,47 @@
-//! Rig 编码前检查模型密钥是否出现在消息中，发送前核对认证头与请求正文。
+//! 发送前核对认证头与最终请求正文。
 use crate::AiError;
-use rig_core::completion::CompletionRequest;
 use rig_core::{
     ProviderError,
     http_client::{self, Bytes, DynHttpClient, Exchange, HeaderMap, HttpClientExt, HttpMiddleware},
     wasm_compat::WasmBoxedFuture,
 };
-use serde_json::Value;
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) fn configuration(address: &str, model: &str, key: &str) -> Result<(), AiError> {
-    if !key.is_empty() && (address.contains(key) || model.contains(key)) {
+pub(crate) fn exempt(local: bool, key: &str) -> bool {
+    key.is_empty()
+        || local
+            && (key.len() < 12
+                || [
+                    "ollama",
+                    "lm-studio",
+                    "lmstudio",
+                    "not-needed",
+                    "no-key",
+                    "sk-no-key-required",
+                    "dummy",
+                    "placeholder",
+                ]
+                .iter()
+                .any(|dummy| key.eq_ignore_ascii_case(dummy)))
+}
+
+pub(crate) fn configuration(
+    address: &str,
+    model: &str,
+    key: &str,
+    local: bool,
+) -> Result<(), AiError> {
+    if !exempt(local, key) && (address.contains(key) || model.contains(key)) {
         return Err(AiError::SensitiveInput);
     }
     Ok(())
 }
 
-struct Protect;
+struct Protect {
+    local: bool,
+}
 
 #[derive(Debug)]
 pub(crate) struct Blocked;
@@ -40,20 +63,8 @@ fn blocked_error() -> http_client::Error {
     http_client::Error::Permanent(Box::new(Blocked))
 }
 
-pub(crate) fn guard(http: impl HttpClientExt + 'static) -> DynHttpClient {
-    DynHttpClient::new(http).with_middleware(Protect)
-}
-
-pub(crate) fn outbound(request: &CompletionRequest, key: &str) -> Result<(), Blocked> {
-    if key.is_empty() {
-        return Ok(());
-    }
-    let payload = serde_json::to_value((&request.chat_history, &request.documents, &request.tools))
-        .map_err(|_| Blocked)?;
-    if contains_key(&payload, key) {
-        return Err(Blocked);
-    }
-    Ok(())
+pub(crate) fn guard(http: impl HttpClientExt + 'static, local: bool) -> DynHttpClient {
+    DynHttpClient::new(http).with_middleware(Protect { local })
 }
 
 impl HttpMiddleware for Protect {
@@ -67,7 +78,11 @@ impl HttpMiddleware for Protect {
             if body.is_empty() {
                 return Ok(body);
             }
-            for name in ["authorization", "x-api-key", "x-goog-api-key"] {
+            let mut keys = [""; 3];
+            for (index, name) in ["authorization", "x-api-key", "x-goog-api-key"]
+                .into_iter()
+                .enumerate()
+            {
                 if let Some(header) = headers.get(name) {
                     let value = header.to_str().map_err(|_| blocked_error())?;
                     let key = if name == "authorization" {
@@ -75,26 +90,33 @@ impl HttpMiddleware for Protect {
                     } else {
                         value
                     };
-                    if !key.is_empty() {
-                        let request = serde_json::from_slice(&body).map_err(|_| blocked_error())?;
-                        if contains_key(&request, key) {
-                            return Err(blocked_error());
-                        }
+                    if !exempt(self.local, key) && !keys[..index].contains(&key) {
+                        keys[index] = key;
                     }
                 }
+            }
+            if keys
+                .into_iter()
+                .any(|key| !key.is_empty() && body_contains_key(&body, key))
+            {
+                return Err(blocked_error());
             }
             Ok(body)
         })
     }
 }
 
-fn contains_key(value: &Value, key: &str) -> bool {
-    match value {
-        Value::String(text) => text.contains(key),
-        Value::Array(items) => items.iter().any(|item| contains_key(item, key)),
-        Value::Object(fields) => fields
-            .iter()
-            .any(|(name, item)| name.contains(key) || contains_key(item, key)),
-        _ => false,
+fn body_contains_key(body: &[u8], key: &str) -> bool {
+    let contains = |needle: &[u8]| body.windows(needle.len()).any(|window| window == needle);
+    if contains(key.as_bytes()) {
+        return true;
     }
+    if !key
+        .bytes()
+        .any(|byte| matches!(byte, b'"' | b'\\' | 0..=31))
+    {
+        return false;
+    }
+    let escaped = serde_json::to_vec(key).expect("字符串可序列化为 JSON");
+    contains(&escaped[1..escaped.len() - 1])
 }

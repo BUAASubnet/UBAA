@@ -129,51 +129,11 @@ pub(super) fn project(mut value: Value, owner: &str) -> Value {
 }
 
 fn private(text: &str, owner: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    lower.contains(&owner.to_ascii_lowercase())
-        || [
-            "密码",
-            "验证码",
-            "学号",
-            "student_id",
-            "studentid",
-            "schoolid",
-            "school_id",
-            "学生证号",
-            "提取码",
-            "门锁码",
-            "密钥",
-            "cookie",
-            "token",
-            "authorization",
-            "bearer ",
-            "password",
-            "api_key",
-            "api-key",
-            "api key",
-            "secret",
-            "pwd=",
-            "sessionid",
-            "accesskey",
-            "cgyy_lock_code",
-            "sk-",
-            "://",
-            "/users/",
-            "/home/",
-            "/private/",
-            "/tmp/",
-            "/var/",
-            "/volumes/",
-            "/etc/",
-            "/opt/",
-            "/root/",
-            "/mnt/",
-            ":/",
-            "~/",
-            ":\\",
-        ]
-        .iter()
-        .any(|part| lower.contains(part))
+    (!owner.is_empty()
+        && text
+            .to_ascii_lowercase()
+            .contains(&owner.to_ascii_lowercase()))
+        || ubaa_core::facade::contains_credentials_or_local_path(text)
 }
 
 #[cfg(test)]
@@ -315,6 +275,54 @@ mod tests {
         assert_eq!(hits.len(), 8);
         assert_eq!(hits[0]["begin_ms"], 1);
         assert_eq!(hits[0]["excerpt"].as_str().unwrap().chars().count(), 192);
+    }
+
+    #[test]
+    fn 仅隐藏凭据和本地路径() {
+        for text in [
+            "《密码学》",
+            "OAuth Token",
+            "task-123",
+            "https://course.buaa.edu.cn/page",
+            "https://github.com/users/foo",
+            "课程讲义",
+        ] {
+            assert!(!private(text, ""), "{text}");
+            assert!(!private(text, "合成账号"), "{text}");
+        }
+        for text in [
+            "password=fixture",
+            "user_password=fixture",
+            "refresh_token=eyJabc",
+            "client_secret=fixture",
+            "x_api_key=fixture",
+            "JSESSIONID=abc123",
+            "PHPSESSID=abc123",
+            r#"{"password": "123"}"#,
+            r#"{"token": "abc"}"#,
+            r#"{"密码": "1234"}"#,
+            "Token：abc",
+            "提取码=8a9b",
+            "密码=1234",
+            "token: abc",
+            "Authorization: abc",
+            "Cookie: abc",
+            "Bearer abc",
+            "sk-1234567890abcdef",
+            "密码：示例",
+            "学号: 1234",
+            concat!("/", "Users/demo/data"),
+            concat!("file:///", "Users/demo/a.pdf"),
+            concat!("file:///C:/", "Users/demo/a.pdf"),
+            concat!("保存在/", "Users/demo/成绩单.pdf"),
+            "位于~/Documents/a.txt",
+            "[/tmp/a.txt]",
+            "~/data",
+            r"C:\data",
+            "/tmp/data",
+        ] {
+            assert!(private(text, "合成账号"), "{text}");
+        }
     }
 
     #[test]

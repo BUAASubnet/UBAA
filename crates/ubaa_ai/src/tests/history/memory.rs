@@ -32,7 +32,7 @@ fn memories_persist_trimmed_content_and_isolate_accounts() {
 }
 
 #[test]
-fn history_owns_the_v3_schema_and_rejects_incomplete_databases() {
+fn history_owns_the_v3_schema_and_rebuilds_missing_memory_table() {
     let root = test_temp_dir("ubaa_ai_memory").unwrap();
     drop(History::open(&root, ALIAS).unwrap());
     let db = Connection::open(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
@@ -46,7 +46,9 @@ fn history_owns_the_v3_schema_and_rejects_incomplete_databases() {
     assert_eq!(memory.list_memories().unwrap()[0].content, "乙");
     drop(memory);
     db.execute_batch("DROP TABLE personal_memories;").unwrap();
-    assert!(matches!(History::open(&root, ALIAS), Err(AiError::History)));
+    drop(db);
+    let memory = PersonalMemories::open(&History::open(&root, ALIAS).unwrap()).unwrap();
+    assert!(memory.list_memories().unwrap().is_empty());
 }
 
 #[test]

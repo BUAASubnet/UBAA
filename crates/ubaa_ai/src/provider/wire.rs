@@ -1,9 +1,6 @@
 //! 只选择请求模式与生成参数。请求编码、整包和增量解码以及工具回放均由 Rig 处理。
 use super::ProviderOptions;
-use rig_core::{
-    DynModel, Model,
-    wire::{Body, Secret},
-};
+use rig_core::{DynModel, Model, wire::Body};
 use rig_core::{
     completion::CompletionRequest,
     error::EncodeError,
@@ -16,7 +13,6 @@ use rig_core::{
 #[derive(Clone)]
 struct Guarded<Inner> {
     inner: Inner,
-    key: Secret,
     chat: Option<api::BodyRewrite>,
     pub options: ProviderOptions,
     pub streaming: bool,
@@ -27,7 +23,6 @@ pub(super) fn wrap<Inner: Wire<Op = Completion, Payload = Encoded, Frame = WireF
     options: ProviderOptions,
     streaming: bool,
     chat: Option<api::BodyRewrite>,
-    key: &Secret,
 ) -> DynModel<Completion> {
     Model::new(
         Guarded {
@@ -35,7 +30,6 @@ pub(super) fn wrap<Inner: Wire<Op = Completion, Payload = Encoded, Frame = WireF
             options,
             streaming,
             chat,
-            key: key.clone(),
         },
         model.transport,
     )
@@ -59,7 +53,6 @@ impl<Inner: Wire<Op = Completion, Payload = Encoded, Frame = WireFrame>> Wire fo
     }
 
     fn encode(&self, mut request: CompletionRequest, mode: Mode) -> Result<Encoded, EncodeError> {
-        crate::privacy::outbound(&request, self.key.expose()).map_err(EncodeError::request)?;
         if !request.tools.is_empty() {
             request.temperature = request.temperature.or(self.options.tool_temperature);
             if matches!(

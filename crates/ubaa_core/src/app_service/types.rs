@@ -18,7 +18,7 @@ static CRASH_CODE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static SOURCE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"\A(?:package:ubaa_[a-z_]+/[A-Za-z0-9_/]+\.dart|crates/ubaa_[a-z_]+/src/[A-Za-z0-9_/]+\.rs):[0-9]+\z",
+        r"\A(?:package:ubaa_[a-z_]+/[A-Za-z0-9_/]+\.dart|(?:crates/ubaa_[a-z_]+|tools/[a-z_]+)/src/[A-Za-z0-9_/]+\.rs):[0-9]+\z",
     )
     .expect("源码位置白名单必须是合法正则")
 });

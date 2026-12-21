@@ -1,6 +1,128 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+fn follow_fixture() -> (
+    ubaa_test_support::TestTempDir,
+    ubaa_tools::backend::CoreCampusBackend,
+    ubaa_test_support::MockTransport,
+) {
+    use ubaa_core::facade::{ConnectionMode, NetworkState, UbaaClient};
+    use ubaa_test_support::{
+        DualSessionSnapshot, ExpectedRequest, FileSessionStore, GatewayProbe, HttpMethod,
+        HttpResponse, MockTransport, RouteSessionSnapshot, test_temp_dir,
+    };
+    use ubaa_tools::backend::{
+        CampusClient, CampusClientSource, CoreCampusBackend, ReadError, ReadResult,
+    };
+
+    struct NoProbe;
+    impl GatewayProbe for NoProbe {
+        fn probe(&self, _: std::time::Duration) -> NetworkState {
+            panic!("固定路线不探测")
+        }
+    }
+    struct Source(Arc<UbaaClient>);
+    impl CampusClientSource for Source {
+        fn borrow(&self, account: &str, generation: u64) -> ReadResult<CampusClient> {
+            if (account, generation) != ("甲", 1) {
+                return Err(ReadError::Stale);
+            }
+            Ok(CampusClient {
+                client: self.0.clone(),
+                cache: None,
+                agenda: None,
+                campus: "北京".into(),
+                route: ConnectionMode::Direct,
+                online: true,
+            })
+        }
+    }
+    let root = test_temp_dir("confirmed_follow").unwrap();
+    let store = FileSessionStore::new(&root).unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let slot = RouteSessionSnapshot {
+        cookies: vec![],
+        authenticated_at: now,
+        last_activity: now,
+    };
+    store
+        .save_dual(&DualSessionSnapshot::new(Some(slot), None))
+        .unwrap();
+    let redirect = |url: &str, location: &str| {
+        let mut response = HttpResponse::new(302, url, vec![]);
+        response
+            .headers
+            .insert("Location".into(), vec![location.into()]);
+        ExpectedRequest::new(HttpMethod::Get, url, response)
+    };
+    let detail = |followed: bool| {
+        let url = "https://i.buaa.edu.cn/api/appeal/42";
+        let body = json!({"code":20000,"success":true,"data":{"id":42,"content":"测试诉求","is_follow":i32::from(followed)}});
+        ExpectedRequest::new(
+            HttpMethod::Get,
+            url,
+            HttpResponse::new(200, url, serde_json::to_vec(&body).unwrap()),
+        )
+    };
+    let callback = "https://i.buaa.edu.cn/api/authLogin?ticket=fixture-ticket";
+    let follow = "https://i.buaa.edu.cn/api/appeal_follow/42";
+    let transport = MockTransport::new([
+        redirect(
+            "https://sso.buaa.edu.cn/login?service=http%3A%2F%2Fi.buaa.edu.cn%2Fapi%2FauthLogin",
+            callback,
+        ),
+        redirect(
+            callback,
+            "https://i.buaa.edu.cn/web/#/login?type=0&token=fixture-token",
+        ),
+        detail(false),
+        detail(false),
+        ExpectedRequest::new(
+            HttpMethod::Post,
+            follow,
+            HttpResponse::new(200, follow, vec![]),
+        ),
+        detail(true),
+    ]);
+    let client = UbaaClient::with_routing(
+        transport.clone(),
+        MockTransport::new([]),
+        store,
+        Some(ConnectionMode::Direct),
+        NoProbe,
+    )
+    .unwrap();
+    let backend = CoreCampusBackend(Arc::new(Source(Arc::new(client))));
+    (root, backend, transport)
+}
+
+#[tokio::test]
+async fn confirmed_follow_submits_once_without_an_extra_detail_preflight() {
+    use ubaa_core::facade::IhomeReaction;
+    use ubaa_tools::backend::{AppealChange, CampusOutcome, CampusWrite, CampusWriteBackend};
+    let (_root, backend, transport) = follow_fixture();
+    let change = CampusWrite::Appeal(AppealChange {
+        id: 42,
+        mine: false,
+        reaction: IhomeReaction::Follow,
+        enabled: true,
+        route: None,
+    });
+    let prepared = backend.prepare("甲", 1, change).await.unwrap();
+    assert!(matches!(
+        backend.submit("甲", 2, prepared.clone()).await,
+        CampusOutcome::Rejected
+    ));
+    assert_eq!(transport.requests().unwrap().len(), 3);
+    assert!(matches!(
+        backend.submit("甲", 1, prepared).await,
+        CampusOutcome::Applied { .. }
+    ));
+    assert_eq!(transport.requests().unwrap().len(), 6);
+    assert_eq!(transport.write_requests().unwrap().len(), 1);
+    transport.assert_exhausted().unwrap();
+}
+
 struct ReceiptReader(RefId);
 
 impl ToolHandler for ReceiptReader {

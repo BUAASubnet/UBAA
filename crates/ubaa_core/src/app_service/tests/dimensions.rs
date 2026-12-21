@@ -116,6 +116,12 @@ fn error_dimensions_require_safe_codes_and_source_locations() {
         "panic",
         Some("crates/ubaa_core/src/facade/read.rs:15"),
     ));
+    for source in [
+        "tools/bhpan_publish/src/main.rs:42",
+        "tools/core_live/src/steps.rs:10",
+    ] {
+        assert!(error(ErrorEvent::Crash, "panic", Some(source)));
+    }
     assert!(error(ErrorEvent::Crash, "StateError", None));
     assert!(!error(ErrorEvent::FeatureFailed, "StateError", None));
     assert!(!error(ErrorEvent::Crash, "StateError<int>", None));
@@ -124,6 +130,7 @@ fn error_dimensions_require_safe_codes_and_source_locations() {
     assert!(!error(ErrorEvent::Crash, &"a".repeat(65), None));
     for source in [
         "https://example.invalid/grades",
+        "tools/core_live/src/../steps.rs:10",
         "/private-evidence/crates/ubaa_core/src/facade/read.rs:15",
         "package:ubaa_app/src/../grades.dart:120",
         "package:ubaa_app/src/grades.dart:１",

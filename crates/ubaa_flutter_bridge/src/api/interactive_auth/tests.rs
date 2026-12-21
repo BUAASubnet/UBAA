@@ -205,7 +205,7 @@ async fn dedicated_frames_and_debug_do_not_expand_ordinary_login_contract() {
         .await
         .unwrap();
     assert_eq!(failed.readiness, BridgeLoginReadiness::NoneReady);
-    assert!(!failed.routes.is_empty());
+    assert_eq!(failed.routes.len(), 2);
     assert!(failed.routes.iter().all(|route| {
         let error = route.error.as_ref().expect("failed route must carry error");
         error.code == "upstream_changed"

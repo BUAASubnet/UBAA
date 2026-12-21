@@ -28,8 +28,8 @@ async fn image_wire_preserves_bytes_and_blocks_key() {
         let request = |text: &str| {
             CompletionRequest::new(super::images::message(text.into(), &images).unwrap())
         };
-        assert!(crate::privacy::outbound(&request(KEY), KEY).is_err());
-        assert!(crate::privacy::outbound(&request("看图"), KEY).is_ok());
+        assert!(assistant.chat_model().call(request(KEY)).await.is_err());
+        assert_eq!(http.requests().len(), 0);
         assistant.chat_model().call(request("看图")).await.unwrap();
         let body: Value = serde_json::from_slice(&http.requests()[0].body).unwrap();
         let (path, expected) = match protocol {
@@ -343,7 +343,7 @@ async fn streaming_text_uses_family_path() {
 async fn authentication_headers_cannot_reappear_in_payloads() {
     use rig_core::http_client::{Bytes, HttpClientExt, Request};
     let http = SequencedHttpClient::new([]);
-    let guard = crate::privacy::guard(http.clone());
+    let guard = crate::privacy::guard(http.clone(), false);
     for name in ["authorization", "x-api-key", "x-goog-api-key"] {
         let header = if name == "authorization" {
             format!("Bearer {KEY}")

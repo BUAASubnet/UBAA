@@ -44,7 +44,7 @@ scraper.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["arbitrary_precision", "raw_value"] }
 sha1.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "fs", "io-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "fs", "io-util", "net"] }
 tracing.workspace = true
 url.workspace = true
 rusqlite.workspace = true

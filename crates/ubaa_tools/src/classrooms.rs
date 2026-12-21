@@ -86,6 +86,7 @@ pub struct Section {
 #[serde(rename_all = "snake_case")]
 pub enum QueryError {
     InvalidRequest,
+    AuthRequired,
     Unavailable,
     Cancelled,
 }
@@ -93,6 +94,7 @@ impl std::fmt::Display for QueryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::InvalidRequest => "请核对自习日期、时段和所需时长",
+            Self::AuthRequired => "请重新登录后查询空教室",
             Self::Unavailable => "无法取得可用的空教室数据",
             Self::Cancelled => "查询已撤销",
         })
@@ -183,16 +185,10 @@ pub async fn search(
     let result = client.classroom_search(campus as i32, query.date()).await;
     account.check().map_err(|_| QueryError::Cancelled)?;
     result
-        .map_err(|failure| {
-            let error = failure.error;
-            if error.is_client_closed()
-                || error.is_shared_account_conflict()
-                || error.is_session_conflict()
-            {
-                QueryError::Cancelled
-            } else {
-                QueryError::Unavailable
-            }
+        .map_err(|failure| match crate::backend::ReadError::from(failure) {
+            crate::backend::ReadError::Stale => QueryError::Cancelled,
+            crate::backend::ReadError::AuthRequired => QueryError::AuthRequired,
+            _ => QueryError::Unavailable,
         })
         .and_then(|response| query.filter(response.data))
 }

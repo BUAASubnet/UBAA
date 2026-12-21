@@ -75,7 +75,7 @@ pub use crate::events::{CoreEvent, CoreEventReceiver};
 pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub use client::UbaaClient;
 mod sensitive;
-pub use sensitive::CgyyLockDisplayLease;
+pub use sensitive::{CgyyLockDisplayLease, contains_credentials_or_local_path};
 pub use types::{CallerPinned, Routed, RoutedError, RoutedResult};
 
 // 逐项列出宿主稳定合同，避免新增领域实现时被通配重导出意外纳入公共 API。

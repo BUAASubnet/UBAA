@@ -1,4 +1,4 @@
-use super::queries::{Open, invalid, unavailable};
+use super::queries::{Open, invalid, read_error, runtime_error, unavailable};
 use rmcp::ErrorData;
 use schemars::JsonSchema;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -172,7 +172,7 @@ pub(super) async fn read(
     };
     let facts = with_command_route_owner(owner, Box::pin(connection.backend.execute(request)))
         .await
-        .map_err(|_| unavailable())?;
+        .map_err(read_error)?;
     if is_file {
         *files = Some(connection);
     }
@@ -189,12 +189,12 @@ async fn connect(
     open: &Open,
     request: &ReadQuery,
 ) -> Result<FileSession, ErrorData> {
-    let client = Arc::new(open(session.root()).map_err(|_| unavailable())?);
+    let client = Arc::new(open(session.root()).map_err(runtime_error)?);
     let lease = session.listen(client.clone(), false);
     let cache = session
         .bind_online(&client, Binding::Read)
         .await
-        .map_err(|_| unavailable())?;
+        .map_err(runtime_error)?;
     let route = match client.default_route_policy() {
         RoutePolicy::Auto => client
             .active_routes()
@@ -215,7 +215,7 @@ async fn connect(
             ..
         })
     ) {
-        Some(session.agenda().map_err(|_| unavailable())?)
+        Some(session.agenda().map_err(runtime_error)?)
     } else {
         None
     };

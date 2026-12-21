@@ -135,7 +135,8 @@ impl fmt::Debug for UbaaError {
             .field("code", &self.code)
             .field("kind", &self.kind)
             .field("retryable", &self.retryable)
-            .field("message", &"[REDACTED]")
+            .field("message", &self.message)
+            .field("diagnostic", &self.diagnostic)
             .finish_non_exhaustive()
     }
 }

@@ -3,7 +3,7 @@
 pub(crate) mod domains;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -90,12 +90,29 @@ pub(crate) struct RouteSelection {
     pub(crate) allow_webvpn_fallback: bool,
 }
 
+struct SyncRefreshGuard {
+    routing: Arc<RoutingEngine>,
+    active: bool,
+}
+
+impl Drop for SyncRefreshGuard {
+    fn drop(&mut self) {
+        if self.active {
+            self.routing
+                .sync_refresh_running
+                .store(false, Ordering::SeqCst);
+        }
+    }
+}
+
 /// 中心化纯 `Auto` 软路由引擎（可选内部 `route_pin` 仅服务于诊断 CLI）。
 pub(crate) struct RoutingEngine {
     hint: RouteHint,
     domain_routes: DomainRoutes,
     probe: Arc<dyn AsyncGatewayProbe>,
     route_pin: std::sync::RwLock<Option<ConnectionMode>>,
+    sync_refresh_running: AtomicBool,
+    sync_refresh_dirty: AtomicBool,
 }
 
 impl RoutingEngine {
@@ -109,6 +126,8 @@ impl RoutingEngine {
             domain_routes: DomainRoutes::new(),
             probe: Arc::new(probe),
             route_pin: std::sync::RwLock::new(route_pin),
+            sync_refresh_running: AtomicBool::new(false),
+            sync_refresh_dirty: AtomicBool::new(false),
         }
     }
 
@@ -146,11 +165,48 @@ impl RoutingEngine {
                 routing.apply_probe_outcome(state);
             });
         } else {
-            // 同步宿主入口可能运行在 Tokio 之外。
-            let _ = std::thread::Builder::new().spawn(move || {
-                let state = routing.probe.probe_sync(GATEWAY_PROBE_BUDGET);
-                routing.apply_probe_outcome(state);
-            });
+            // 同步宿主入口可能运行在 Tokio 之外：按实例合并连发换网事件，既不无限建线程也不伪造 OffCampus。
+            routing.sync_refresh_dirty.store(true, Ordering::SeqCst);
+            if routing
+                .sync_refresh_running
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                return;
+            }
+            let guard = SyncRefreshGuard {
+                routing: Arc::clone(&routing),
+                active: true,
+            };
+            let _ = std::thread::Builder::new()
+                .name("ubaa-route-refresh".into())
+                .spawn(move || {
+                    let mut guard = guard;
+                    loop {
+                        routing.sync_refresh_dirty.store(false, Ordering::SeqCst);
+                        let state = routing.probe.probe_sync(GATEWAY_PROBE_BUDGET);
+                        routing.apply_probe_outcome(state);
+                        if !routing.sync_refresh_dirty.load(Ordering::SeqCst) {
+                            guard.active = false;
+                            routing.sync_refresh_running.store(false, Ordering::SeqCst);
+                            if routing.sync_refresh_dirty.load(Ordering::SeqCst)
+                                && routing
+                                    .sync_refresh_running
+                                    .compare_exchange(
+                                        false,
+                                        true,
+                                        Ordering::SeqCst,
+                                        Ordering::SeqCst,
+                                    )
+                                    .is_ok()
+                            {
+                                guard.active = true;
+                                continue;
+                            }
+                            break;
+                        }
+                    }
+                });
         }
     }
 
@@ -402,5 +458,64 @@ mod tests {
             b"<html><body>ok</body></html>"
         ));
         assert!(!is_campus_network_page(500, CAMPUS_BLOCK_HTML.as_bytes()));
+    }
+
+    #[test]
+    fn background_sync_burst_coalesces_without_poisoning_hint() {
+        use std::sync::atomic::AtomicUsize;
+
+        struct BurstProbe {
+            entered: (std::sync::Mutex<bool>, std::sync::Condvar),
+            release: (std::sync::Mutex<bool>, std::sync::Condvar),
+            calls: AtomicUsize,
+        }
+        impl GatewayProbe for BurstProbe {
+            fn probe(&self, _: Duration) -> NetworkState {
+                if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    *self.entered.0.lock().unwrap() = true;
+                    self.entered.1.notify_all();
+                    let guard = self.release.0.lock().unwrap();
+                    drop(self.release.1.wait_while(guard, |ready| !*ready).unwrap());
+                }
+                NetworkState::Campus
+            }
+        }
+        struct ArcProbe(Arc<BurstProbe>);
+        impl GatewayProbe for ArcProbe {
+            fn probe(&self, budget: Duration) -> NetworkState {
+                self.0.probe(budget)
+            }
+        }
+
+        let inner = Arc::new(BurstProbe {
+            entered: (std::sync::Mutex::new(false), std::sync::Condvar::new()),
+            release: (std::sync::Mutex::new(false), std::sync::Condvar::new()),
+            calls: AtomicUsize::new(0),
+        });
+        let routing = Arc::new(RoutingEngine::production_with_probe(
+            Arc::new(CachingGatewayProbe::new(
+                ArcProbe(Arc::clone(&inner)),
+                Duration::from_secs(3),
+            )),
+            None,
+        ));
+        routing.probe_in_background();
+        {
+            let guard = inner.entered.0.lock().unwrap();
+            drop(inner.entered.1.wait_while(guard, |seen| !*seen).unwrap());
+        }
+        for _ in 0..5 {
+            routing.probe_in_background();
+        }
+        assert_eq!(routing.hint.get(), RouteHintState::PreferDirect);
+        *inner.release.0.lock().unwrap() = true;
+        inner.release.1.notify_all();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while routing.sync_refresh_running.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!routing.sync_refresh_running.load(Ordering::SeqCst));
+        assert_eq!(routing.hint.get(), RouteHintState::PreferDirect);
+        assert_eq!(inner.calls.load(Ordering::SeqCst), 2);
     }
 }

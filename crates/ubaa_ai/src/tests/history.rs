@@ -307,6 +307,107 @@ async fn deletion_clear_and_recipient_changes_reject_late_streams() {
 }
 
 #[test]
+fn empty_v0_recovers_and_incompatible_history_is_backed_up() {
+    let root = test_temp_dir("history_recovery").unwrap();
+    let dir = root.join("ai");
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join(format!("{ALIAS}.sqlite"));
+    std::fs::File::create(&path).unwrap();
+    drop(History::open(&root, ALIAS).unwrap());
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(
+        conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        3
+    );
+    conn.execute_batch("ALTER TABLE turns DROP COLUMN local_meta;")
+        .unwrap();
+    drop(conn);
+    let original = std::fs::read(&path).unwrap();
+    let history = History::open(&root, ALIAS).unwrap();
+    assert!(history.list().unwrap().is_empty());
+    let backup = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(&format!("{ALIAS}.sqlite.corrupt."))
+        })
+        .unwrap()
+        .path();
+    assert_eq!(std::fs::read(&backup).unwrap(), original);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        for file in [path, backup] {
+            assert_eq!(
+                std::fs::metadata(file).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_sidecar_is_rejected_without_touching_target() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let root = test_temp_dir("history_symlink_sidecar").unwrap();
+    let target = root.join("outside.txt");
+    std::fs::write(&target, b"keep").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let dir = root.join("ai");
+    std::fs::create_dir(&dir).unwrap();
+    symlink(&target, dir.join(format!("{ALIAS}.sqlite-journal"))).unwrap();
+    assert!(matches!(History::open(&root, ALIAS), Err(AiError::History)));
+    assert_eq!(
+        std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+}
+
+#[test]
+fn damaged_history_keeps_original_before_rebuild() {
+    let root = test_temp_dir("history_corrupt").unwrap();
+    drop(History::open(&root, ALIAS).unwrap());
+    let path = root.join(format!("ai/{ALIAS}.sqlite"));
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "PRAGMA writable_schema=ON; DELETE FROM sqlite_schema WHERE name='conversation_turns';",
+    )
+    .unwrap();
+    drop(conn);
+    let before = std::fs::read(&path).unwrap();
+    assert_ne!(
+        Connection::open(&path)
+            .unwrap()
+            .query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    drop(History::open(&root, ALIAS).unwrap());
+    assert_eq!(
+        Connection::open(&path)
+            .unwrap()
+            .query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    assert!(
+        std::fs::read_dir(root.join("ai"))
+            .unwrap()
+            .flatten()
+            .any(|entry| entry.path() != path && std::fs::read(entry.path()).unwrap() == before)
+    );
+}
+
+#[test]
 fn unknown_databases_and_foreign_account_files_are_rejected_without_writing() {
     let root = test_temp_dir("ubaa_ai").unwrap();
     for alias in ["", "../bad", "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"] {

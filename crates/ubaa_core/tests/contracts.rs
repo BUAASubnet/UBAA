@@ -162,9 +162,10 @@ fn debug_formatting_redacts_sensitive_request_response_and_domain_values() {
             "COOKIE-VALUE-SENTINEL",
             "DOMAIN-SENTINEL",
             "PATH-SENTINEL",
-            "ERROR-MESSAGE-SENTINEL",
         ],
     );
+    assert!(formatted.contains("ERROR-MESSAGE-SENTINEL"));
+    assert!(formatted.contains("crates/ubaa_core/tests/contracts.rs:"));
 }
 
 fn sensitive_profile() -> UserProfile {

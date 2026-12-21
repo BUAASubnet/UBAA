@@ -122,26 +122,28 @@ impl CampusWriteBackend for CoreCampusBackend {
         prepared: PreparedWrite,
     ) -> WriteFuture<'call, CampusOutcome> {
         Box::pin(async move {
-            let Ok(current) = self
-                .prepare(account, generation, prepared.command.clone())
-                .await
-            else {
-                return CampusOutcome::Rejected;
-            };
-            if current.baseline != prepared.baseline
-                || current.conflicts != prepared.conflicts
-                || current.target != prepared.target
-                || current.consequence != prepared.consequence
-            {
-                return CampusOutcome::Rejected;
+            if let CampusWrite::Agenda(change) = &prepared.command {
+                let Ok(current) = self
+                    .prepare(account, generation, CampusWrite::Agenda(change.clone()))
+                    .await
+                else {
+                    return CampusOutcome::Rejected;
+                };
+                if current.baseline != prepared.baseline
+                    || current.conflicts != prepared.conflicts
+                    || current.target != prepared.target
+                    || current.consequence != prepared.consequence
+                {
+                    return CampusOutcome::Rejected;
+                }
             }
             let Ok(client) = self.0.borrow(account, generation) else {
                 return CampusOutcome::Rejected;
             };
-            match current.command {
+            match prepared.command {
                 CampusWrite::Appeal(change) => client.commit_appeal(change).await,
                 CampusWrite::Agenda(change) => client
-                    .commit_agenda(change, current.baseline.as_deref())
+                    .commit_agenda(change, prepared.baseline.as_deref())
                     .unwrap_or(CampusOutcome::Rejected),
                 CampusWrite::Renew(loan) => client.commit_renewal(&loan).await,
                 CampusWrite::Booking(change) => client.commit_booking(*change).await,

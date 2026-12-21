@@ -71,7 +71,7 @@ impl From<rusqlite::Error> for AiError {
 }
 
 impl History {
-    /// 打开 `config_dir/ai/<alias>.sqlite`。只有新文件可以初始化。
+    /// 打开 `config_dir/ai/<alias>.sqlite`，初始化空库，备份并重建损坏的历史库。
     ///
     /// # Errors
     /// 目录或随机别名无效、数据库不可用、账号或版本不匹配。

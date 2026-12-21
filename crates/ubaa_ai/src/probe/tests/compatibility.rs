@@ -252,7 +252,7 @@ async fn gateway_returning_plain_json_instead_of_sse_can_be_probed() {
 async fn guard_forwards_unkeyed_text_without_inspecting_its_format() {
     use rig_core::http_client::{Bytes, HttpClientExt, Request};
     let http = SequencedHttpClient::new([MockHttpResponse::success("{}")]);
-    let guard = crate::privacy::guard(http.clone());
+    let guard = crate::privacy::guard(http.clone(), false);
     let body = Bytes::from(json!({"messages":[{"content":"验证码是（731092）"}]}).to_string());
     let request = Request::post("https://example.org/v1/chat/completions")
         .body(body.clone())

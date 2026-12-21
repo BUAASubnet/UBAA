@@ -27,7 +27,7 @@ final class ErrorDiagnostic {
             item is String &&
                 item.length <= 200 &&
                 RegExp(
-                  r'^crates/ubaa_[a-z_]+/(?:src|tests)/[A-Za-z0-9_/]+\.rs:\d+$',
+                  r'^(?:crates/ubaa_[a-z_]+|tools/[a-z_]+)/(?:src|tests)/[A-Za-z0-9_/]+\.rs:\d+$',
                 ).hasMatch(item),
           'stage' || 'reason' =>
             item is String && RegExp(r'^[a-z][a-z0-9_]{0,63}$').hasMatch(item),

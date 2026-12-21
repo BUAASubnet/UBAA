@@ -88,8 +88,10 @@ async fn folder(
         .ok_or_else(|| "创建后未读到发布目录".into())
 }
 async fn authenticate(client: &UbaaClient) -> Result<BhpanItem> {
-    let username = env::var("UBAA_TEST_USERNAME")?;
-    let password = SecretValue::new(env::var("UBAA_TEST_PASSWORD")?);
+    let username = env::var("UBAA_TEST_USERNAME").map_err(|_| "无法读取 UBAA_TEST_USERNAME")?;
+    let password = SecretValue::new(
+        env::var("UBAA_TEST_PASSWORD").map_err(|_| "无法读取 UBAA_TEST_PASSWORD")?,
+    );
     let login = client.interactive_login_cancellation().begin(&username)?;
     println!("准备 Direct 登录");
     client.prepare_quiet_login_for(&login).await?;
@@ -98,7 +100,7 @@ async fn authenticate(client: &UbaaClient) -> Result<BhpanItem> {
         .await?;
     println!("进入云盘认证");
     client.bhpan_login().await?;
-    let target = env::var("UBAA_BHPAN_TARGET")?;
+    let target = env::var("UBAA_BHPAN_TARGET").map_err(|_| "无法读取 UBAA_BHPAN_TARGET")?;
     println!("读取个人授权目录");
     let roots = client.bhpan_roots(BhpanRootKind::All).await?;
     let mut parents = roots.items;
@@ -233,14 +235,41 @@ async fn upload_assets(
     }
     Ok(())
 }
+fn failure_message(error: &(dyn std::error::Error + 'static)) -> String {
+    if let Some(core) = error.downcast_ref::<ubaa_core::facade::UbaaError>() {
+        format!(
+            "{:?} ({:?})：{}，诊断：{:?}",
+            core.code,
+            core.kind,
+            core.message,
+            core.diagnostic()
+        )
+    } else {
+        error.to_string()
+    }
+}
+
+#[test]
+fn 发布失败保留本地原因和公开诊断() {
+    let message = failure_message(&ubaa_core::facade::UbaaError::invalid_input("发布目录无效"));
+    for part in [
+        "InvalidInput",
+        "Input",
+        "发布目录无效",
+        "tools/bhpan_publish/src/main.rs:",
+    ] {
+        assert!(message.contains(part));
+    }
+    assert_eq!(
+        failure_message(&std::io::Error::other("文件不可读")),
+        "文件不可读"
+    );
+}
+
 #[tokio::main]
 async fn main() {
     if let Err(error) = run().await {
-        if let Some(core) = error.downcast_ref::<ubaa_core::facade::UbaaError>() {
-            eprintln!("云盘发布失败：{:?}", core.code);
-        } else {
-            eprintln!("云盘发布失败：配置、文件或分发状态需要检查");
-        }
+        eprintln!("云盘发布失败：{}", failure_message(error.as_ref()));
         std::process::exit(1);
     }
 }

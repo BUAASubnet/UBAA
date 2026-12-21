@@ -13,7 +13,7 @@ use ubaa_core::facade::{
 };
 use ubaa_runtime::{Binding, Error, McpGrant, McpScope, Session};
 use ubaa_tools::backend::{
-    AcademicRequest, AgendaChange, CampusInfoRequest, CampusOutcome, SpaceQuery,
+    AcademicRequest, AgendaChange, CampusInfoRequest, CampusOutcome, ReadError, SpaceQuery,
 };
 use ubaa_tools::{
     campus::{self, CampusQuery, CampusTask, CampusTtl},
@@ -104,6 +104,54 @@ pub(super) fn tools(scope: &McpScope) -> Vec<Tool> {
 pub(super) fn unavailable() -> ErrorData {
     ErrorData::internal_error("当前查询不可用", None)
 }
+
+pub(super) fn read_error(error: impl Into<ReadError>) -> ErrorData {
+    let (code, message) = match error.into() {
+        ReadError::AuthRequired => (
+            "auth_required",
+            "登录已失效，请在 UBAA 桌面端重新登录后重试",
+        ),
+        ReadError::Stale => ("stale", "当前会话或查询目标已变化，请重试"),
+        ReadError::Business(_) | ReadError::Unavailable => return unavailable(),
+    };
+    ErrorData::new(
+        rmcp::model::ErrorCode::INVALID_REQUEST,
+        message,
+        Some(serde_json::json!({"code": code})),
+    )
+}
+
+pub(super) fn runtime_error(error: Error) -> ErrorData {
+    match error {
+        Error::Client(error) => read_error(error),
+        Error::Conflict
+        | Error::Cache(
+            ubaa_core::facade::CacheError::Inactive | ubaa_core::facade::CacheError::Superseded,
+        ) => read_error(ReadError::Stale),
+        _ => unavailable(),
+    }
+}
+
+#[test]
+fn 登录失效与会话变更保留结构化错误且不泄露上游消息() {
+    let auth = read_error(ReadError::AuthRequired);
+    assert_eq!(auth.data, Some(serde_json::json!({"code":"auth_required"})));
+    assert_eq!(auth.message, "登录已失效，请在 UBAA 桌面端重新登录后重试");
+    assert_eq!(
+        runtime_error(Error::Client(
+            ubaa_core::facade::UbaaError::authentication_required("上游私有文本")
+        )),
+        auth
+    );
+    assert_eq!(
+        runtime_error(Error::Conflict).data,
+        Some(serde_json::json!({"code":"stale"}))
+    );
+    assert_eq!(
+        read_error(ReadError::Business("上游私有文本".into())),
+        unavailable()
+    );
+}
 pub(super) fn invalid() -> ErrorData {
     ErrorData::invalid_params("工具或查询条件无效", None)
 }
@@ -132,7 +180,7 @@ pub(super) async fn query(
             request.validate().map_err(|_| invalid())?;
             agenda(session, open, request, titles, scope.agenda_write)
                 .await
-                .map_err(|_| unavailable())
+                .map_err(runtime_error)
         }
         "manage_local_agenda" if scope.agenda_write => {
             let change: AgendaChange = serde_json::from_value(args).map_err(|_| invalid())?;
@@ -141,8 +189,10 @@ pub(super) async fn query(
                     current().then(|| change.apply_local(store))
                 })
                 .await
-                .map_err(|_| unavailable())?;
-            let Some(Ok(CampusOutcome::Applied { id, .. })) = result else {
+                .map_err(runtime_error)?;
+            let CampusOutcome::Applied { id, .. } =
+                result.ok_or_else(unavailable)?.map_err(read_error)?
+            else {
                 return Err(unavailable());
             };
             Ok(serde_json::json!({"id":id}))
@@ -154,9 +204,7 @@ pub(super) async fn query(
                 .and_then(super::campus)
                 .ok_or_else(invalid)?;
             let request = serde_json::from_value(args).map_err(|_| invalid())?;
-            rooms(session, open, campus, request)
-                .await
-                .map_err(|_| unavailable())
+            rooms(session, open, campus, request).await
         }
         name => backend::read(session, scope, open, name, args, files).await,
     }
@@ -167,12 +215,18 @@ async fn rooms(
     open: &Open,
     campus: Campus,
     request: StudyRequest,
-) -> Result<Value, Error> {
-    let username = session.username().ok_or(Error::Conflict)?.to_owned();
-    let client = Arc::new(open(session.root())?);
+) -> Result<Value, ErrorData> {
+    let username = session
+        .username()
+        .ok_or_else(|| read_error(ReadError::Stale))?
+        .to_owned();
+    let client = Arc::new(open(session.root()).map_err(runtime_error)?);
     // 仅使用已有登录，不为 MCP 提交保存的密码。
     let _lease = session.listen(client.clone(), false);
-    let _cache = session.bind_online(&client, Binding::Read).await?;
+    let _cache = session
+        .bind_online(&client, Binding::Read)
+        .await
+        .map_err(runtime_error)?;
     let read = classrooms::search(
         &client,
         campus,
@@ -181,8 +235,13 @@ async fn rooms(
     );
     let answer = with_command_route_owner(username, Box::pin(read))
         .await
-        .map_err(|_| Error::Conflict)?;
-    serde_json::to_value(answer).map_err(|_| Error::Material)
+        .map_err(|error| match error {
+            classrooms::QueryError::AuthRequired => read_error(ReadError::AuthRequired),
+            classrooms::QueryError::Cancelled => read_error(ReadError::Stale),
+            classrooms::QueryError::InvalidRequest => invalid(),
+            classrooms::QueryError::Unavailable => unavailable(),
+        })?;
+    serde_json::to_value(answer).map_err(|_| unavailable())
 }
 
 // 使用冷启动相同的本机缓存范围，缺少所选学期时由共享查询报告来源缺失。
@@ -243,9 +302,7 @@ async fn agenda(
         request.to,
         AgendaTime::new(now.fixed_offset()),
     );
-    let data = request
-        .read(&scope, &agenda, cache.as_ref(), account)
-        .map_err(|_| Error::Conflict)?;
+    let data = request.read(&scope, &agenda, cache.as_ref(), account)?;
     // 与 AssistantCampus.inputFor 的资源槽时效一致，个人日程不使用时效。
     let ttl = CampusTtl {
         schedule: 4 * 60,

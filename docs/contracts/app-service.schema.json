@@ -100,7 +100,7 @@
         "source": {
           "type": "string",
           "maxLength": 200,
-          "pattern": "^crates/ubaa_[a-z_]+/(?:src|tests)/[A-Za-z0-9_/]+\\.rs:[0-9]+$"
+          "pattern": "^(?:crates/ubaa_[a-z_]+|tools/[a-z_]+)/(?:src|tests)/[A-Za-z0-9_/]+\\.rs:[0-9]+$"
         },
         "stage": {
           "type": "string",
@@ -314,7 +314,7 @@
         "source": {
           "type": "string",
           "maxLength": 128,
-          "pattern": "^(?:package:ubaa_[a-z_]+/[A-Za-z0-9_/]+\\.dart:\\d+|crates/ubaa_[a-z_]+/src/[A-Za-z0-9_/]+\\.rs:\\d+)$"
+          "pattern": "^(?:package:ubaa_[a-z_]+/[A-Za-z0-9_/]+\\.dart:\\d+|(?:crates/ubaa_[a-z_]+|tools/[a-z_]+)/src/[A-Za-z0-9_/]+\\.rs:\\d+)$"
         },
         "count": {"$ref": "#/$defs/count"}
       },

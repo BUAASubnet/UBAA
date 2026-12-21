@@ -4484,6 +4484,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ubaa-core",
  "ubaa-test-support",
  "ubaa-tools",

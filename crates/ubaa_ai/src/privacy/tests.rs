@@ -54,6 +54,38 @@ async fn active_key_stops_before_the_first_request_across_all_entry_points() {
 }
 
 #[tokio::test]
+async fn loopback_allows_placeholders_but_blocks_real_keys() {
+    for (address, key) in [
+        ("http://localhost:11434", "ollama"),
+        ("http://[::1]:11434", "sk-no-key-required"),
+    ] {
+        let http = SequencedHttpClient::new([text()]);
+        let ai = Assistant::with_http(address, key, key.into(), http.clone()).unwrap();
+        assert!(ask(&page(&ai), key).await.is_ok());
+        assert_eq!(http.requests().len(), 1);
+    }
+    for (address, key) in [
+        ("http://127.0.0.1:11434", "synthetic-long-key"),
+        ("https://example.org", "ollama"),
+    ] {
+        let http = SequencedHttpClient::new([text()]);
+        let ai = Assistant::with_http(address, "demo", key.into(), http.clone()).unwrap();
+        assert_eq!(ask(&page(&ai), key).await, Err(AiError::SensitiveInput));
+        assert_eq!(http.requests().len(), 0);
+    }
+}
+
+#[tokio::test]
+async fn local_model_list_keeps_placeholder_names() {
+    let http = SequencedHttpClient::new([MockHttpResponse::success(
+        r#"{"data":[{"id":"ollama-demo"}]}"#,
+    )]);
+    let ai =
+        Assistant::with_http("http://localhost:11434", "ollama", "ollama".into(), http).unwrap();
+    assert_eq!(ai.provider.list_models().await.unwrap(), ["ollama-demo"]);
+}
+
+#[tokio::test]
 async fn guard_distinguishes_local_refusal_from_provider_errors() {
     let client = SequencedHttpClient::new([MockHttpResponse::error(
         503_u16.try_into().unwrap(),
@@ -78,12 +110,14 @@ fn configuration_only_blocks_the_active_key() {
         ("https://example.org", "demo-fixture-provider-key"),
     ] {
         assert_eq!(
-            super::configuration(address, model, key),
+            super::configuration(address, model, key, false),
             Err(AiError::SensitiveInput)
         );
     }
     for active in [key, ""] {
-        assert!(super::configuration("https://example.org", "password=fixture", active).is_ok());
+        assert!(
+            super::configuration("https://example.org", "password=fixture", active, false).is_ok()
+        );
     }
 }
 
@@ -112,6 +146,16 @@ fn campus_tool_results_pass_outbound() {
         data.to_string(),
     );
     let request = CompletionRequest::new(result);
-    assert!(super::outbound(&request, "fixture-key").is_ok());
-    assert!(super::outbound(&request, "sk-demo").is_err());
+    let body = serde_json::to_vec(&request.chat_history).unwrap();
+    assert!(!super::body_contains_key(&body, "fixture-key"));
+    assert!(super::body_contains_key(&body, "sk-demo"));
+}
+
+#[test]
+fn raw_and_json_escaped_keys_are_detected() {
+    let key = "fixture-\"key\\with\ncontrol";
+    assert!(super::body_contains_key(key.as_bytes(), key));
+    let body = serde_json::to_vec(&[key]).unwrap();
+    assert!(super::body_contains_key(&body, key));
+    assert!(!super::body_contains_key(&body, "fixture-other"));
 }

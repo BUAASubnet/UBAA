@@ -53,10 +53,10 @@ struct AnalyzedMetrics {
     fingerprint: SlideFingerprint,
 }
 
-struct DownloadedItem {
+struct SlideFile {
     index: u32,
     path: PathBuf,
-    bytes: Vec<u8>,
+    byte_len: u64,
 }
 
 struct TempFileGuard {
@@ -159,44 +159,80 @@ fn detect_supported_image_ext(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+#[derive(Debug)]
+enum SlideFailure {
+    Request,
+    ClientStatus,
+    ServerStatus,
+    TooLarge,
+    Empty,
+    UnsupportedFormat,
+    TotalLimit,
+    Io,
+    Decode,
+}
+
 async fn download_one_slide(
     client: &reqwest::Client,
     url: &Url,
-) -> std::result::Result<(Vec<u8>, &'static str), ()> {
-    for attempt in 0..DOWNLOAD_ATTEMPTS {
-        if attempt > 0 {
-            tokio::time::sleep(Duration::from_millis(
-                150 * u64::try_from(attempt).unwrap_or(1),
-            ))
-            .await;
-        }
-        let Ok(resp) = client.get(url.clone()).send().await else {
-            continue;
-        };
-        if !resp.status().is_success() {
-            if resp.status().is_client_error() {
-                return Err(());
-            }
-            continue;
-        }
-        if resp
-            .content_length()
-            .is_some_and(|len| len > u64::try_from(MAX_SINGLE_IMAGE_BYTES).unwrap_or(u64::MAX))
-        {
-            return Err(());
-        }
-        let Ok(body) = resp.bytes().await else {
-            continue;
-        };
-        if body.is_empty() || body.len() > MAX_SINGLE_IMAGE_BYTES {
-            return Err(());
-        }
-        let Some(ext) = detect_supported_image_ext(&body) else {
-            return Err(());
-        };
-        return Ok((body.to_vec(), ext));
+    index: u32,
+    work_dir: &Path,
+    total: &AtomicU64,
+) -> std::result::Result<SlideFile, SlideFailure> {
+    let mut response = client
+        .get(url.clone())
+        .send()
+        .await
+        .map_err(|_| SlideFailure::Request)?;
+    if response.status().is_client_error() {
+        return Err(SlideFailure::ClientStatus);
     }
-    Err(())
+    if !response.status().is_success() {
+        return Err(SlideFailure::ServerStatus);
+    }
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_SINGLE_IMAGE_BYTES as u64)
+    {
+        return Err(SlideFailure::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| SlideFailure::Request)? {
+        if chunk.len() > MAX_SINGLE_IMAGE_BYTES - bytes.len() {
+            return Err(SlideFailure::TooLarge);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    save_slide(index, work_dir, total, bytes).await
+}
+
+async fn save_slide(
+    index: u32,
+    work_dir: &Path,
+    total: &AtomicU64,
+    bytes: Vec<u8>,
+) -> std::result::Result<SlideFile, SlideFailure> {
+    if bytes.is_empty() {
+        return Err(SlideFailure::Empty);
+    }
+    let ext = detect_supported_image_ext(&bytes).ok_or(SlideFailure::UnsupportedFormat)?;
+    let byte_len = bytes.len() as u64;
+    total
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            (current + byte_len <= MAX_TOTAL_IMAGE_BYTES as u64).then_some(current + byte_len)
+        })
+        .map_err(|_| SlideFailure::TotalLimit)?;
+    let path = work_dir.join(format!("{index:04}.{ext}"));
+    tokio::task::spawn_blocking(move || {
+        fs::write(&path, bytes).map_err(|_| SlideFailure::Io)?;
+        Ok(SlideFile {
+            index,
+            path,
+            byte_len,
+        })
+    })
+    .await
+    .map_err(|_| SlideFailure::Io)?
 }
 
 pub(crate) async fn prepare_export(
@@ -227,66 +263,59 @@ fn mark_export_failed(progress: Option<&ClassroomSlideExportControl>) {
 async fn download_slides_with_progress(
     client: reqwest::Client,
     items_input: Vec<(u32, Url)>,
+    work_dir: &Path,
     progress: Option<&ClassroomSlideExportControl>,
-) -> Result<Vec<Option<(Vec<u8>, &'static str)>>> {
-    let count = items_input.len();
+) -> Result<Vec<SlideFile>> {
     if let Some(ctrl) = progress {
         ctrl.set_stage(
             ClassroomSlideExportPhase::Downloading,
             0,
-            u32::try_from(count).unwrap_or(u32::MAX),
+            u32::try_from(items_input.len()).unwrap_or(u32::MAX),
         );
     }
-    let mut ordered_results: Vec<Option<(Vec<u8>, &'static str)>> = vec![None; count];
+    let total = AtomicU64::new(0);
+    let mut ready = Vec::new();
     let mut downloads = stream::iter(items_input)
-        .map(|(idx, url)| {
-            let client = client.clone();
+        .map(|(index, url)| {
+            let (client, total) = (&client, &total);
             async move {
-                let result = download_one_slide(&client, &url).await;
-                (idx, result)
+                for attempt in 1..=DOWNLOAD_ATTEMPTS {
+                    check_export_cancelled(progress)?;
+                    let reason =
+                        match download_one_slide(client, &url, index, work_dir, total).await {
+                            Ok(file) => return Ok(Some(file)),
+                            Err(reason) => reason,
+                        };
+                    tracing::warn!(index, attempt, ?reason, "课堂 PPT 下载失败");
+                    match reason {
+                        SlideFailure::TotalLimit => {
+                            return Err(UbaaError::invalid_input(
+                                "课堂 PPT 总大小超过 512 MiB 上限",
+                            ));
+                        }
+                        SlideFailure::Io => {
+                            return Err(UbaaError::invalid_input("无法写入 PPT 临时图片"));
+                        }
+                        SlideFailure::Request | SlideFailure::ServerStatus
+                            if attempt < DOWNLOAD_ATTEMPTS =>
+                        {
+                            tokio::time::sleep(Duration::from_millis(150 * attempt as u64)).await;
+                        }
+                        _ => break,
+                    }
+                }
+                Ok(None)
             }
         })
         .buffer_unordered(DOWNLOAD_CONCURRENCY);
-
-    while let Some((idx, result)) = downloads.next().await {
+    while let Some(result) = downloads.next().await {
         check_export_cancelled(progress)?;
+        if let Some(file) = result? {
+            ready.push(file);
+        }
         if let Some(ctrl) = progress {
             ctrl.increment_completed();
         }
-        let pos = usize::try_from(idx).unwrap_or(usize::MAX);
-        if let Some(slot) = ordered_results.get_mut(pos) {
-            *slot = result.ok();
-        }
-    }
-    Ok(ordered_results)
-}
-
-async fn write_downloaded_slides(
-    ordered_results: Vec<Option<(Vec<u8>, &'static str)>>,
-    work_dir: &Path,
-    progress: Option<&ClassroomSlideExportControl>,
-) -> Result<Vec<DownloadedItem>> {
-    let mut total_bytes = 0_usize;
-    let mut ready = Vec::new();
-    for (idx, maybe_image) in ordered_results.into_iter().enumerate() {
-        check_export_cancelled(progress)?;
-        let Some((bytes, ext)) = maybe_image else {
-            continue;
-        };
-        let next_total = total_bytes.saturating_add(bytes.len());
-        if next_total > MAX_TOTAL_IMAGE_BYTES {
-            return Err(UbaaError::invalid_input("课堂 PPT 总大小超过 512 MiB 上限"));
-        }
-        total_bytes = next_total;
-        let path = work_dir.join(format!("{idx:04}.{ext}"));
-        tokio::fs::write(&path, &bytes)
-            .await
-            .map_err(|_| UbaaError::invalid_input("无法写入 PPT 临时图片"))?;
-        ready.push(DownloadedItem {
-            index: u32::try_from(idx).unwrap_or(u32::MAX),
-            path,
-            bytes,
-        });
     }
     Ok(ready)
 }
@@ -329,8 +358,7 @@ async fn prepare_export_inner(
         .map(|(i, url)| (u32::try_from(i).unwrap_or(u32::MAX), url))
         .collect();
 
-    let ordered_results = download_slides_with_progress(client, items_input, progress).await?;
-    let ready = write_downloaded_slides(ordered_results, work_dir, progress).await?;
+    let ready = download_slides_with_progress(client, items_input, work_dir, progress).await?;
 
     if ready.is_empty() {
         return Err(UbaaError::new(
@@ -341,25 +369,7 @@ async fn prepare_export_inner(
         ));
     }
 
-    let total_count = urls.len();
-    let progress_owned = progress.cloned();
-    tokio::task::spawn_blocking(move || {
-        check_export_cancelled(progress_owned.as_ref())?;
-        Ok(analyze_ready_slides_with_progress(
-            total_count,
-            &ready,
-            progress_owned.as_ref(),
-        ))
-    })
-    .await
-    .map_err(|_| {
-        UbaaError::new(
-            ErrorCode::InternalError,
-            ErrorKind::Internal,
-            false,
-            "PPT 清洗分析任务被中断",
-        )
-    })?
+    analyze_ready_slides_with_progress(urls.len(), ready, progress).await
 }
 
 fn decode_image_luma(bytes: &[u8]) -> Option<GrayImage> {
@@ -447,50 +457,36 @@ fn is_dark_blank_luma(gray: &GrayImage) -> bool {
     dark_ratio >= DARK_RATIO_THRESHOLD && mean < DARK_MEAN_THRESHOLD
 }
 
-fn analyze_ready_slides_with_progress(
+async fn analyze_ready_slides_with_progress(
     total_count: usize,
-    ready: &[DownloadedItem],
+    ready: Vec<SlideFile>,
     progress: Option<&ClassroomSlideExportControl>,
-) -> ClassroomSlideExportPlan {
+) -> Result<ClassroomSlideExportPlan> {
     let analyze_total = u32::try_from(ready.len()).unwrap_or(u32::MAX);
     if let Some(ctrl) = progress {
         ctrl.set_stage(ClassroomSlideExportPhase::Analyzing, 0, analyze_total);
     }
-    let worker_count = ready.len().clamp(1, ANALYZE_THREADS);
-    let chunk_size = ready.len().div_ceil(worker_count);
-    let metrics_by_slot: Vec<Vec<(usize, Option<AnalyzedMetrics>)>> = std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(worker_count);
-        for (chunk_idx, chunk) in ready.chunks(chunk_size).enumerate() {
-            handles.push(scope.spawn(move || {
-                chunk
-                    .iter()
-                    .enumerate()
-                    .map(|(offset, item)| {
-                        let global_idx = chunk_idx * chunk_size + offset;
-                        let metrics = analyze_single_image(&item.bytes);
-                        if let Some(ctrl) = progress {
-                            ctrl.increment_completed();
-                        }
-                        (global_idx, metrics)
-                    })
-                    .collect::<Vec<_>>()
-            }));
-        }
-        handles
-            .into_iter()
-            .map(|handle| handle.join().unwrap_or_default())
-            .collect()
-    });
-
-    let mut analyzed: Vec<Option<AnalyzedMetrics>> = vec![None; ready.len()];
-    for group in metrics_by_slot {
-        for (slot, result) in group {
-            if let Some(target) = analyzed.get_mut(slot) {
-                *target = result;
+    let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(ANALYZE_THREADS));
+    let mut tasks = tokio::task::JoinSet::new();
+    for item in ready {
+        let permit = permits
+            .clone()
+            .acquire_owned()
+            .await
+            .expect("分析信号量不会关闭");
+        check_export_cancelled(progress)?;
+        let progress = progress.cloned();
+        tasks.spawn_blocking(move || {
+            let _permit = permit;
+            let result = fs::read(&item.path)
+                .map_err(|_| SlideFailure::Io)
+                .and_then(|bytes| analyze_single_image(&bytes).ok_or(SlideFailure::Decode));
+            if let Some(ctrl) = progress {
+                ctrl.increment_completed();
             }
-        }
+            (item, result)
+        });
     }
-
     let mut items: Vec<ClassroomSlideExportItem> = (0..total_count)
         .map(|i| ClassroomSlideExportItem {
             index: u32::try_from(i).unwrap_or(u32::MAX),
@@ -506,10 +502,28 @@ fn analyze_ready_slides_with_progress(
         .collect();
     let mut fingerprints: Vec<Option<SlideFingerprint>> = vec![None; total_count];
 
-    for (item, maybe_metric) in ready.iter().zip(analyzed) {
+    while let Some(task) = tasks.join_next().await {
+        check_export_cancelled(progress)?;
+        let (item, result) = task.map_err(|_| {
+            UbaaError::new(
+                ErrorCode::InternalError,
+                ErrorKind::Internal,
+                false,
+                "PPT 清洗分析任务被中断",
+            )
+        })?;
         let pos = usize::try_from(item.index).unwrap_or(usize::MAX);
-        let Some(metric) = maybe_metric else {
-            continue;
+        let metric = match result {
+            Ok(metric) => metric,
+            Err(reason) => {
+                tracing::warn!(
+                    index = item.index,
+                    attempt = 1,
+                    ?reason,
+                    "课堂 PPT 分析失败"
+                );
+                continue;
+            }
         };
         let Some(slot) = items.get_mut(pos) else {
             continue;
@@ -517,7 +531,7 @@ fn analyze_ready_slides_with_progress(
         slot.local_path = Some(item.path.to_string_lossy().into_owned());
         slot.width = metric.width;
         slot.height = metric.height;
-        slot.byte_len = u64::try_from(item.bytes.len()).unwrap_or(u64::MAX);
+        slot.byte_len = item.byte_len;
         slot.is_iclass_signin = metric.is_iclass_signin;
         slot.has_other_qr = metric.has_other_qr;
         slot.is_dark_blank = metric.is_dark_blank;
@@ -544,10 +558,10 @@ fn analyze_ready_slides_with_progress(
         );
     }
 
-    ClassroomSlideExportPlan {
+    Ok(ClassroomSlideExportPlan {
         items,
         failed_count,
-    }
+    })
 }
 
 pub(crate) async fn export_pdf_with_progress(
