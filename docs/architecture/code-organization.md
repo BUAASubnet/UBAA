@@ -6,15 +6,15 @@
 
 | 位置 | 所有权 |
 |---|---|
-| `crates/ubaa_core` | 协议、认证、自动软路由、会话、缓存、解析和业务资格；宿主只使用 facade |
+| `crates/ubaa_core` | 协议、认证、自动软路由、共享账号绑定与只读恢复、会话、缓存、解析和业务资格；宿主只使用 facade |
 | `crates/ubaa_flutter_bridge` | 单槽 `BridgeClient`、typed FRB 映射、单向事件流和直接写入绑定 |
 | `crates/ubaa_test_support` | 脱敏协议夹具与 Mock transport |
 | `crates/ubaa_tools` | 助手和桌面 MCP 共用的校园后端和本机日程操作，包括时间区间、教室空闲节次、日程冲突、预约核对和成绩统计 |
 | `crates/ubaa_ai` | [Rig 对话与工具](assistant.md)、工具参数、候选引用、确认与执行编排、账号历史与记忆、加密快照 |
-| `crates/ubaa_command` | 公共命令定义、参数、human/JSON 输出与退出码 |
+| `crates/ubaa_cli/src/command` | 公共命令定义、参数、human/JSON 输出与退出码 |
 | `crates/ubaa_cli` | 桌面控制台程序、标准流、信号、命令调度与桌面 MCP |
-| `crates/ubaa_runtime` | GUI 与 CLI 共享账号绑定、恢复许可、只读补跑与交付检查。`desktop` 功能另提供桌面材料和缓存访问 |
-| `crates/ubaa_vault` | 与 GUI 兼容的系统安全存储、材料事务和进程间锁 |
+| `crates/ubaa_runtime` | 桌面 GUI、CLI 和 MCP 共用的账号索引、会话和缓存 |
+| `crates/ubaa_runtime/src/vault` | 与 GUI 兼容的系统安全存储、材料事务和进程间锁 |
 | `tools/core_live` | 独立的只读真实验证程序 |
 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | 官方五平台与 OHOS 薄宿主、原生 runner；官方宿主同时提供桌面命令模式入口 |
 | `packages/ubaa_domain` | 不可变展示、查询、结果和隐私模型 |

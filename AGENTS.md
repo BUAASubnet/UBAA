@@ -80,11 +80,11 @@
 | 位置 | 职责 |
 |---|---|
 | `crates/ubaa_core` | 领域、认证、会话、路线、上游协议、解析、缓存与 facade |
-| `crates/ubaa_runtime`、`crates/ubaa_vault` | 共享运行期、会话与安全存储底座 |
-| `crates/ubaa_ai`、`crates/ubaa_cli` | 校园助手、个人模型接入与独立 CLI / 只读 MCP |
+| `crates/ubaa_runtime` | 桌面共享账号、会话与系统安全存储 |
+| `crates/ubaa_ai`、`crates/ubaa_cli` | 校园助手、个人模型接入、命令定义与执行、独立 CLI / 只读 MCP |
 | `crates/ubaa_flutter_bridge` | facade 与助手能力到 FRB 的 typed 投影 |
 | `crates/ubaa_test_support`、`fixtures/` | 脱敏夹具与确定性 transport |
-| `crates/ubaa_command`、`tools/core_live` | 公共命令定义与执行；只读协议开发工具 |
+| `tools/core_live` | 只读协议开发工具 |
 | `tools/bhpan_publish` | 发布到云盘的服务器端发布程序 |
 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | 官方五平台宿主与 OHOS 宿主 |
 | `packages/ubaa_domain`、`ubaa_app`、`ubaa_host`、`ubaa_test_support` | Dart 模型、会话与槽位存储、共享宿主接线与测试辅助夹具 |

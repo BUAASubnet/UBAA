@@ -1,7 +1,7 @@
 use crate::DesktopAccounts;
+use crate::vault::Vault;
 use std::sync::Arc;
 use ubaa_test_support::test_temp_dir;
-use ubaa_vault::Vault;
 
 #[test]
 fn 清除中断重开续办且不波及其他库() {
@@ -82,7 +82,9 @@ fn 两个配置目录共用一把锁但账号与撤销版本独立() {
         .login(Some(0), "fixture", true, "synthetic-other", true)
         .unwrap();
     assert_ne!(original.id, other.id);
-    let guard = crate::capture_account(&other.directory, other.revision, true).unwrap();
+    let guard =
+        ubaa_core::facade::SharedAccountGuard::capture(&other.directory, other.revision, true)
+            .unwrap();
     first.revoke(Some(1)).unwrap();
     guard.check().unwrap();
     assert!(!other.directory.join("materials.lock").exists());

@@ -188,12 +188,8 @@ HIGH_RISK = (
         'ports/reqwest_object.rs', 'features/libbook/service.rs', 'features/libbook/crypto.rs',
         'facade/mod.rs', 'facade/client.rs', 'facade/client/app_service.rs',
         'facade/client/readonly.rs', 'facade/client/operation_control.rs',
-        'facade/offline.rs', 'facade/offline/grade_baseline.rs', 'facade/offline/refresh.rs',
-        'facade/shared_account/', 'facade/agenda_sync/',
-        'facade/academic_cache.rs', 'facade/bykc_cache.rs', 'facade/cgyy_cache.rs',
-        'facade/home_cache.rs', 'facade/libbook_cache.rs',
-        'facade/ygdk_cache.rs', 'facade/profile_cache/', 'facade/campus/cache.rs',
-        'facade/home_cache/', 'facade/ygdk_cache/',
+        'facade/offline.rs', 'facade/offline/grade_baseline.rs',
+        'facade/shared_account/', 'facade/read_recovery.rs', 'facade/agenda_sync/',
         'facade/sensitive/',
         'facade/cloud_print/mod.rs',
         'facade/bhpan/mod.rs', 'facade/bhpan/state.rs', 'facade/bhpan/write.rs', 'facade/bhpan/object_upload.rs',
@@ -213,9 +209,9 @@ HIGH_RISK = (
     PLATFORM_LIB + 'src/infrastructure/network_monitor.dart',
     'packages/ubaa_ui/lib/src/write', 'packages/ubaa_ui/lib/src/app/shell_write.dart',
     'packages/ubaa_ui/lib/src/app/cache_settings.dart',
-    'crates/ubaa_command/src/execute/', 'crates/ubaa_command/src/backend/',
-    'crates/ubaa_command/src/command/', 'crates/ubaa_command/src/runtime/', 'crates/ubaa_command/src/agenda/',
-    'crates/ubaa_command/src/io/input.rs',
+    'crates/ubaa_cli/src/command/execute/', 'crates/ubaa_cli/src/command/backend/',
+    'crates/ubaa_cli/src/command/args/', 'crates/ubaa_cli/src/command/runtime/', 'crates/ubaa_cli/src/command/agenda/',
+    'crates/ubaa_cli/src/command/io/input.rs',
     'tools/core_live/src/', 'scripts/live/', 'scripts/check/sensitive.py',
     'scripts/lib/environment.py', 'scripts/lib/live-features.sh', 'scripts/release/macos-entitlements.sh',
     'scripts/release/platforms/apple_signing.py', 'scripts/release/platforms/ohos_signing.mjs',
@@ -227,7 +223,7 @@ MANIFESTS = {'pubspec.yaml', 'pubspec.lock', 'Cargo.toml', 'Cargo.lock', 'rust-t
 OHOS = ('apps/ubaa_ohos/', 'packages/ubaa_bindings/ohos/', 'packages/flutter_secure_storage_ohos/',
         'packages/connectivity_plus_ohos/', 'packages/package_info_plus_ohos/')
 NATIVE_RUST_CRATES = ('crates/ubaa_core/', 'crates/ubaa_tools/', 'crates/ubaa_ai/', 'crates/ubaa_flutter_bridge/')
-DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', *NATIVE_RUST_CRATES, *rust_workspace.SHARED_RUNTIME, 'crates/ubaa_command/', *rust_workspace.DESKTOP_CRATES,
+DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', *NATIVE_RUST_CRATES, *rust_workspace.SHARED_RUNTIME, *rust_workspace.DESKTOP_CRATES,
                   'tools/core_live/', 'crates/ubaa_test_support/',
                   *OHOS, *(folder + '/' for folder in PACKAGES.values()))
 SCRIPT_EXTENSIONS = {'.dart', '.py', '.sh', '.cjs', '.js', '.mjs', '.ts', '.pl', '.yml', '.yaml', '.json', '.txt', '.env'}
@@ -376,6 +372,8 @@ def maintenance_input(path):
 
 def risk_input(path):
     # 桌面凭据、账号恢复及命令输入处理沿用存储和命令执行的验收范围。
+    if path.startswith('crates/ubaa_cli/src/command/'):
+        return path.startswith(HIGH_RISK) and not rust_test_input(path)
     if path.startswith((*rust_workspace.DESKTOP_CRATES, *rust_workspace.SHARED_RUNTIME)) and path.endswith('.rs'):
         return not rust_test_input(path)
     if path.startswith(rust_workspace.VAULT_NATIVE):
@@ -427,7 +425,7 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
         for name, matches in PATH_CHECKS.items()
     }
     checks['docs'] |= deleted_or_renamed
-    scripts = ('crates/ubaa_command/src/io/schema.rs' in paths
+    scripts = ('crates/ubaa_cli/src/command/io/schema.rs' in paths
                or any(script_input(path) for path in active_paths if not path.startswith(OHOS)))
     maintenance = any(maintenance_input(path) for path in active_paths)
     full = mode == 'full'

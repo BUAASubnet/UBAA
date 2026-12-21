@@ -6,7 +6,7 @@ GUI、App 命令和日程同步复用 Core 的云盘认证、目录、分享、�
 
 ### 当前 typed 入口
 
-签名、DTO 和版本能力以 [云盘 facade](../../crates/ubaa_core/src/facade/bhpan/)、[云盘领域类型](../../crates/ubaa_core/src/domain/bhpan/)、[Bridge API](../../crates/ubaa_flutter_bridge/src/api/bhpan/)和[命令定义](../../crates/ubaa_command/src/command/bhpan.rs)为准。
+签名、DTO 和版本能力以 [云盘 facade](../../crates/ubaa_core/src/facade/bhpan/)、[云盘领域类型](../../crates/ubaa_core/src/domain/bhpan/)、[Bridge API](../../crates/ubaa_flutter_bridge/src/api/bhpan/)和[命令定义](../../crates/ubaa_cli/src/command/args/bhpan.rs)为准。
 
 ## 不变量
 

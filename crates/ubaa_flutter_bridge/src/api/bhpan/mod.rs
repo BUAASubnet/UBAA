@@ -45,11 +45,11 @@ fn error(e: c::UbaaError) -> BridgeError {
 // 只补跑不依赖旧句柄的账号元数据。依赖句柄或分享口令的查询只校验交付代次。
 async fn metadata<T, F: Future<Output = c::Result<T>> + Send>(
     client: &c::UbaaClient,
-    target: Option<ubaa_runtime::RecoveryTarget>,
+    target: Option<c::RecoveryTarget>,
     call: impl Fn() -> F + Sync,
 ) -> Result<T, BridgeError> {
     let network = client.network_control();
-    ubaa_runtime::read(client, target, || async {
+    c::read_with_recovery(client, target, || async {
         let resolution = client.resolve_bhpan_route()?.resolution;
         let data = network
             .run_read(c::ConnectionMode::Direct, false, Box::pin(call()))
@@ -150,7 +150,7 @@ impl BridgeClient {
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| error(c::UbaaError::invalid_input("云盘读取输入缺失")))
             };
-            let account = Some(ubaa_runtime::RecoveryTarget::Bhpan);
+            let account = Some(c::RecoveryTarget::Bhpan);
             let page = match query.view {
                 BridgeBhpanReadView::PersonalRoot => {
                     metadata(&client, account, || client.bhpan_personal_root()).await?
@@ -213,7 +213,7 @@ impl BridgeClient {
             let shares = match item {
                 Some(item) => metadata(&client, None, || client.bhpan_share_records(&item)).await?,
                 None => {
-                    metadata(&client, Some(ubaa_runtime::RecoveryTarget::Bhpan), || {
+                    metadata(&client, Some(c::RecoveryTarget::Bhpan), || {
                         client.bhpan_share_history()
                     })
                     .await?

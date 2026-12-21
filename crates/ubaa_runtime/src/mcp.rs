@@ -1,11 +1,11 @@
 //! 独立于模型设置的桌面工具许可。绑定当前数据标识，仅签发时的登录代次有效。
 use crate::desktop::{Result, Session};
+use crate::vault::Error;
 use rand::TryRng;
 use serde::{Deserialize, Serialize};
-use ubaa_vault::Error;
 
 pub(super) const GRANT: &str = "mcp-grant.v3";
-pub(super) fn clear(tx: &mut ubaa_vault::Transaction<'_>) -> ubaa_vault::Result<()> {
+pub(super) fn clear(tx: &mut crate::vault::Transaction<'_>) -> crate::vault::Result<()> {
     tx.delete(GRANT)
 }
 

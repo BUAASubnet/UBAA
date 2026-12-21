@@ -4,7 +4,7 @@ use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic, map_route,
 };
 use ubaa_core::facade as domain;
-use ubaa_runtime::{RecoveryTarget, read};
+use ubaa_core::facade::{RecoveryTarget, read_with_recovery};
 #[derive(Clone, Copy, Debug)]
 pub enum BridgeIhomeScope {
     Public,
@@ -252,7 +252,7 @@ impl BridgeClient {
     ) -> Result<BridgeIhomePageResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = read(&client, Some(RecoveryTarget::Ihome), || {
+            let value = read_with_recovery(&client, Some(RecoveryTarget::Ihome), || {
                 client.ihome_page(query.clone().into())
             })
             .await
@@ -278,7 +278,7 @@ impl BridgeClient {
     ) -> Result<BridgeIhomeDetailResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = read(&client, Some(RecoveryTarget::Ihome), || {
+            let value = read_with_recovery(&client, Some(RecoveryTarget::Ihome), || {
                 client.ihome_detail(id, mine)
             })
             .await
@@ -300,7 +300,7 @@ impl BridgeClient {
     pub async fn ihome_config(&self) -> Result<BridgeIhomeConfigResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = read(&client, Some(RecoveryTarget::Ihome), || {
+            let value = read_with_recovery(&client, Some(RecoveryTarget::Ihome), || {
                 client.ihome_config()
             })
             .await
@@ -322,7 +322,7 @@ impl BridgeClient {
     pub async fn ihome_notices(&self) -> Result<BridgeIhomeNoticesResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = read(&client, Some(RecoveryTarget::Ihome), || {
+            let value = read_with_recovery(&client, Some(RecoveryTarget::Ihome), || {
                 client.ihome_notices()
             })
             .await
@@ -344,7 +344,7 @@ impl BridgeClient {
     pub async fn ihome_notice(&self, id: i64) -> Result<BridgeIhomeNoticeResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = read(&client, Some(RecoveryTarget::Ihome), || {
+            let value = read_with_recovery(&client, Some(RecoveryTarget::Ihome), || {
                 client.ihome_notice(id)
             })
             .await

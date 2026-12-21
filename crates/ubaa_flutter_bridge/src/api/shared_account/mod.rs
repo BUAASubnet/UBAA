@@ -40,7 +40,7 @@ impl BridgeSharedAccount {
         retain_session: bool,
     ) -> Result<Self, BridgeError> {
         Ok(Self {
-            guard: ubaa_runtime::capture_account(
+            guard: core::SharedAccountGuard::capture(
                 &std::path::PathBuf::from(directory),
                 generation,
                 retain_session,
@@ -152,7 +152,7 @@ impl BridgeClient {
         // 更换为匿名撤销票据会解绑缓存，先在该票据下关闭旧库的写回栅栏。
         let cache_result = self.deactivate_revoked_cache(scope).await;
         let result =
-            std::panic::AssertUnwindSafe(ubaa_runtime::logout_revoked(&client, &scope.guard))
+            std::panic::AssertUnwindSafe(client.logout_revoked_shared_account(&scope.guard))
                 .catch_unwind()
                 .await;
         client.unbind_repository();
@@ -196,7 +196,8 @@ impl BridgeClient {
         expected_diagnostics_username: Option<String>,
     ) -> Result<(), BridgeError> {
         let client = self.current_client()?;
-        ubaa_runtime::bind_account(&client, &scope.guard, expected_diagnostics_username)
+        client
+            .activate_shared_account(&scope.guard, expected_diagnostics_username)
             .map_err(|error| BridgeError::from_core(error, None))?;
         self.hangzhou_challenges.clear();
         Ok(())

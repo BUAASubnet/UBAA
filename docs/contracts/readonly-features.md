@@ -2,7 +2,7 @@
 
 ## 概念
 
-CLI、Bridge 和界面通过 [Core 只读 facade](../../crates/ubaa_core/src/facade/read/) 访问学校功能。Core 选择路线、解析响应并交付 typed 业务值；命令及参数以[命令定义](../../crates/ubaa_command/src/command/)为准，JSON 格式以 [Schema](cli-json.schema.json) 为准。逐操作协议和发布验证范围分别见[协议依据](../protocol/README.md)和[项目现状](../project/status.md)。
+CLI、Bridge 和界面通过 [Core 只读 facade](../../crates/ubaa_core/src/facade/read/) 访问学校功能。Core 选择路线、解析响应并交付 typed 业务值；命令及参数以[命令定义](../../crates/ubaa_cli/src/command/args/)为准，JSON 格式以 [Schema](cli-json.schema.json) 为准。逐操作协议和发布验证范围分别见[协议依据](../protocol/README.md)和[项目现状](../project/status.md)。
 
 ## 不变量
 

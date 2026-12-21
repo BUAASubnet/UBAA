@@ -726,7 +726,7 @@ async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重�
     let root = root.to_path_buf();
     let result = bridge
         .execute_read(
-            Some(ubaa_runtime::RecoveryTarget::Schedule),
+            Some(ubaa_core::facade::RecoveryTarget::Schedule),
             move |client| {
                 Box::pin(async move {
                     std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
@@ -756,10 +756,10 @@ async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重�
 #[tokio::test]
 async fn 共享运行时读取只恢复一次且无许可或无目标不补跑() {
     use crate::api::shared_account::BridgeSharedAccount;
+    use ubaa_core::facade::RecoveryTarget;
     use ubaa_core::facade::{
         RouteDiagnostic, RoutePolicy, RouteResolution, RoutedError, UbaaError,
     };
-    use ubaa_runtime::RecoveryTarget;
     for (permit, target, expected) in [
         (true, Some(RecoveryTarget::Schedule), 2),
         (true, Some(RecoveryTarget::Finance), 2),

@@ -303,7 +303,7 @@ impl BridgeClient {
         let client = self.current_client()?;
         catch_panic(async move {
             let value =
-                ubaa_runtime::read(&client, Some(ubaa_runtime::RecoveryTarget::Portal), || {
+                domain::read_with_recovery(&client, Some(domain::RecoveryTarget::Portal), || {
                     client.portal_profile()
                 })
                 .await
@@ -320,7 +320,7 @@ impl BridgeClient {
     pub async fn campus_metrics(&self) -> Result<BridgeCampusMetricsResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = ubaa_runtime::read(&client, None, || client.campus_metrics())
+            let value = domain::read_with_recovery(&client, None, || client.campus_metrics())
                 .await
                 .map_err(BridgeError::from_routed)?;
             let cached = client
@@ -348,7 +348,7 @@ impl BridgeClient {
         let client = self.current_client()?;
         catch_panic(async move {
             let value =
-                ubaa_runtime::read(&client, Some(ubaa_runtime::RecoveryTarget::Network), || {
+                domain::read_with_recovery(&client, Some(domain::RecoveryTarget::Network), || {
                     client.network_usage()
                 })
                 .await
@@ -853,7 +853,7 @@ impl BridgeClient {
         let client = self.current_client()?;
         catch_panic(async move {
             let value =
-                ubaa_runtime::read(&client, Some(ubaa_runtime::RecoveryTarget::Library), || {
+                domain::read_with_recovery(&client, Some(domain::RecoveryTarget::Library), || {
                     client.current_library_loans()
                 })
                 .await

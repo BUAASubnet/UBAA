@@ -6,7 +6,7 @@ Core 管理本机事项、重复展开、学校事项投影、本机覆盖、范
 
 ### App 日程命令
 
-查询、修改、清除和范围导出均为本机操作；仅显式同步访问云盘。命令签名以[命令定义](../../crates/ubaa_command/src/command/agenda.rs)为准，机器输出以 [CLI JSON Schema](cli-json.schema.json) 为准。
+查询、修改、清除和范围导出均为本机操作；仅显式同步访问云盘。命令签名以[命令定义](../../crates/ubaa_cli/src/command/args/agenda.rs)为准，机器输出以 [CLI JSON Schema](cli-json.schema.json) 为准。
 
 ## 不变量
 

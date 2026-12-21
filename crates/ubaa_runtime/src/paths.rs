@@ -41,8 +41,8 @@ pub(super) fn open_desktop(explicit: Option<&Path>) -> Result<(PathBuf, Vault)> 
 }
 
 pub(super) fn profile(vault: Vault, root: &Path) -> Result<Vault> {
+    use crate::vault::Error as Failure;
     use rand::TryRng;
-    use ubaa_vault::Error as Failure;
     let id = vault.coordinate(|_| {
         let path = root.join(".ubaa-profile.v1");
         match std::fs::read(&path) {
@@ -80,14 +80,14 @@ fn absolute(root: PathBuf) -> Result<PathBuf> {
 }
 #[cfg(target_os = "macos")]
 fn default_directory() -> Result<PathBuf> {
-    Ok(ubaa_vault::user_data_root()?)
+    Ok(crate::vault::user_data_root()?)
 }
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 fn default_directory() -> Result<PathBuf> {
     let data = if let Some(path) = std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
         absolute(path.into())?
     } else {
-        ubaa_vault::user_data_root()?
+        crate::vault::user_data_root()?
     };
     Ok(linux_directory(&data))
 }

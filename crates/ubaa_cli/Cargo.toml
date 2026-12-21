@@ -15,7 +15,10 @@ name = "account_command_worker"
 required-features = ["ux-sim"]
 
 [dependencies]
+async-trait.workspace = true
 chrono.workspace = true
+clap.workspace = true
+futures-util.workspace = true
 rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
 serde.workspace = true
 schemars.workspace = true
@@ -23,8 +26,9 @@ serde_json.workspace = true
 ubaa-tools = { path = "../ubaa_tools" }
 ubaa-runtime = { path = "../ubaa_runtime" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
-ubaa-command = { path = "../ubaa_command" }
+tracing.workspace = true
 ubaa-core = { path = "../ubaa_core" }
+uuid.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
@@ -34,9 +38,9 @@ rustix = { version = "1.1.6", features = ["termios"] }
 winapi-util = "0.1.11"
 
 [dev-dependencies]
+jsonschema.workspace = true
 rusqlite.workspace = true
-ubaa-vault = { path = "../ubaa_vault", features = ["test-support"] }
-async-trait.workspace = true
+ubaa-runtime = { path = "../ubaa_runtime", features = ["test-support"] }
 ubaa-test-support = { path = "../ubaa_test_support" }
 
 [lints]

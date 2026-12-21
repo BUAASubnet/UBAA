@@ -1,7 +1,7 @@
 use super::{Streams, run_with};
+use crate::command::CommandControl;
 use std::io::{self, Cursor, Write};
 use std::sync::{Arc, Mutex};
-use ubaa_command::CommandControl;
 
 #[derive(Default, Clone)]
 struct Capture(Arc<Mutex<Vec<u8>>>);

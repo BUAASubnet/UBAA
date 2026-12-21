@@ -423,7 +423,9 @@ async fn concurrent_event_starts_leave_one_pump_and_replay_pending_l0b_once() {
     ] {
         std::fs::write(root.join(name), value).unwrap();
     }
-    client.bind_shared_account(Some(ubaa_runtime::capture_account(&root, 1, true).unwrap()));
+    client.bind_shared_account(Some(
+        ubaa_core::facade::SharedAccountGuard::capture(&root, 1, true).unwrap(),
+    ));
     client.enable_interactive_l0b();
     client.remember_account_username("24000001");
     let bridge = BridgeClient::from_core_at(root.to_path_buf(), client);

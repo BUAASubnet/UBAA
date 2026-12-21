@@ -17,7 +17,7 @@ fn json_error(output: &Output, exit: i32, code: &str) -> serde_json::Value {
     assert_eq!(value["error"]["code"], code);
     assert_eq!(
         value["schemaVersion"],
-        ubaa_command::CLI_JSON_SCHEMA_VERSION
+        ubaa_cli::command::CLI_JSON_SCHEMA_VERSION
     );
     value
 }

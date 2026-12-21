@@ -25,8 +25,10 @@ pub use crate::domain::bhpan::{
     BhpanVersionUploadOutcome, BhpanWriteIntent, BhpanWriteReceipt,
 };
 pub use operation_control::{with_command_route_owner, with_operation_control};
+mod read_recovery;
 mod shared_account;
 pub use crate::ports::diagnostics::RawDiagnostics;
+pub use read_recovery::{ReadAttempt, ReadFailure, RecoveryTarget, read_with_recovery};
 pub(crate) use shared_account::SharedAccountPermit;
 pub use shared_account::{ClientCloseControl, SharedAccountGuard};
 mod offline;

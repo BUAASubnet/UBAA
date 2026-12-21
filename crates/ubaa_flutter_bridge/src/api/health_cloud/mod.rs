@@ -1,7 +1,7 @@
 //! 健康云只读成绩页面投影。
 use super::client::{BridgeClient, BridgeError, BridgeRouteDecision, catch_panic, map_route};
 use ubaa_core::facade as core;
-use ubaa_runtime::{RecoveryTarget, read};
+use ubaa_core::facade::{RecoveryTarget, read_with_recovery};
 
 #[derive(Clone, Debug)]
 pub struct BridgeHealthCloudYear {
@@ -67,7 +67,7 @@ impl BridgeClient {
     ) -> Result<BridgeHealthCloudPage, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let result = read(&client, Some(RecoveryTarget::HealthCloud), || {
+            let result = read_with_recovery(&client, Some(RecoveryTarget::HealthCloud), || {
                 client.health_cloud_page(year.as_deref())
             })
             .await

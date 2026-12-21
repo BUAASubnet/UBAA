@@ -3,9 +3,9 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use domain::RecoveryTarget;
 use ubaa_core::facade as domain;
 use ubaa_core::facade::{RoutedResult, UbaaClient};
-use ubaa_runtime::RecoveryTarget;
 
 use super::mappers::{
     map_bykc_catalog, map_bykc_chosen_courses, map_bykc_course, map_bykc_full_detail,
@@ -58,7 +58,7 @@ impl BridgeClient {
     {
         let client = self.current_client()?;
         catch_panic(async move {
-            let routed = ubaa_runtime::read(&client, target, || call.clone()(&client))
+            let routed = domain::read_with_recovery(&client, target, || call.clone()(&client))
                 .await
                 .map_err(BridgeError::from_routed)?;
             Ok((mapper(routed.data), map_route(routed.resolution)))
@@ -84,7 +84,7 @@ impl BridgeClient {
             let pinned = call(&client)
                 .await
                 .map_err(|error| BridgeError::from_core(error, None))?;
-            ubaa_runtime::check_delivery(scope.as_ref())
+            domain::SharedAccountGuard::check_delivery(scope.as_ref())
                 .map_err(|error| BridgeError::from_core(error, Some(pinned.pinned_route.into())))?;
             Ok((mapper(pinned.data), pinned.pinned_route.into()))
         })

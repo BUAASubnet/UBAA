@@ -49,10 +49,11 @@ impl AuthWorkflow {
                     }
                 }
                 InteractivePreparation::Ready(profile) => return Ok(profile),
+                #[cfg(not(feature = "ocr"))]
+                InteractivePreparation::Image(_) if !self.has_captcha_recognizer() => break,
                 InteractivePreparation::Image(page) => page,
             };
-            let frame = fetch_captcha_frame(runtime, &page.id).await?;
-            let answer = self.recognize_captcha(frame).await;
+            let answer = self.recognize_captcha(runtime, &page.id).await?;
             runtime.check_authentication_scope()?;
             let Some(answer) = answer else {
                 preparation = self.prepare_interactive(runtime).await?;
@@ -87,14 +88,29 @@ impl AuthWorkflow {
         }
     }
 
-    async fn recognize_captcha(&self, frame: CaptchaFrame) -> Option<String> {
+    async fn recognize_captcha(
+        &self,
+        runtime: &mut ClientRuntime,
+        id: &str,
+    ) -> Result<Option<String>> {
+        let frame = fetch_captcha_frame(runtime, id).await?;
         #[cfg(feature = "test-contract")]
         if let Some(recognize) = &self.captcha_recognizer {
-            return recognize(&frame);
+            return Ok(recognize(&frame));
         }
-        tokio::task::spawn_blocking(move || super::captcha::recognize(&frame))
-            .await
-            .ok()
-            .flatten()
+        #[cfg(feature = "ocr")]
+        {
+            Ok(
+                tokio::task::spawn_blocking(move || super::captcha::recognize(&frame))
+                    .await
+                    .ok()
+                    .flatten(),
+            )
+        }
+        #[cfg(not(feature = "ocr"))]
+        {
+            let _ = frame;
+            Ok(None)
+        }
     }
 }

@@ -5,7 +5,7 @@ use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic, map_route,
 };
 use ubaa_core::facade as core;
-use ubaa_runtime::{RecoveryTarget, read};
+use ubaa_core::facade::{RecoveryTarget, read_with_recovery};
 #[derive(Clone)]
 pub struct BridgeFinanceIncome {
     pub id: String,
@@ -69,7 +69,7 @@ impl BridgeClient {
     pub async fn finance_incomes(&self) -> Result<BridgeFinanceResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let value = read(&client, Some(RecoveryTarget::Finance), || {
+            let value = read_with_recovery(&client, Some(RecoveryTarget::Finance), || {
                 client.finance_incomes_with_publication()
             })
             .await

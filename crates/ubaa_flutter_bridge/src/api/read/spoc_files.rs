@@ -1,6 +1,6 @@
 use crate::api::client::{BridgeClient, BridgeError, BridgeRouteDecision};
+use ubaa_core::facade::RecoveryTarget;
 use ubaa_core::facade::SpocDownloadTarget;
-use ubaa_runtime::RecoveryTarget;
 
 #[derive(Debug, Clone)]
 pub struct BridgeSpocSubmitAction {

@@ -27,7 +27,6 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
 ubaa-ai = { path = "../ubaa_ai" }
 ubaa-core = { path = "../ubaa_core" }
 ubaa-tools = { path = "../ubaa_tools" }
-ubaa-runtime = { path = "../ubaa_runtime", default-features = false }
 zeroize.workspace = true
 
 [target.'cfg(any(target_os = "macos", windows, all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
@@ -43,7 +42,7 @@ log.workspace = true
 ubaa-test-support = { path = "../ubaa_test_support" }
 
 [target.'cfg(any(target_os = "macos", windows, all(target_os = "linux", not(target_env = "ohos"))))'.dev-dependencies]
-ubaa-vault = { path = "../ubaa_vault", features = ["test-support"] }
+ubaa-runtime = { path = "../ubaa_runtime", features = ["test-support"] }
 
 [lints.rust]
 unsafe_code = "deny"

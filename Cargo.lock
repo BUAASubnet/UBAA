@@ -4508,6 +4508,9 @@ version = "2.3.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "clap",
+ "futures-util",
+ "jsonschema",
  "rmcp",
  "rusqlite",
  "rustix",
@@ -4515,33 +4518,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "ubaa-command",
- "ubaa-core",
- "ubaa-runtime",
- "ubaa-test-support",
- "ubaa-tools",
- "ubaa-vault",
- "winapi-util",
- "zeroize",
-]
-
-[[package]]
-name = "ubaa-command"
-version = "2.3.0"
-dependencies = [
- "async-trait",
- "chrono",
- "clap",
- "futures-util",
- "jsonschema",
- "serde",
- "serde_json",
- "tokio",
  "tracing",
  "ubaa-core",
  "ubaa-runtime",
  "ubaa-test-support",
+ "ubaa-tools",
  "uuid",
+ "winapi-util",
+ "zeroize",
 ]
 
 [[package]]
@@ -4611,14 +4595,23 @@ version = "2.3.0"
 dependencies = [
  "async-trait",
  "base64",
+ "cc",
+ "gio",
+ "glib",
  "hex",
+ "libsecret",
+ "nix",
+ "pkg-config",
  "rand",
+ "security-framework",
+ "security-framework-sys",
  "serde",
  "serde_json",
  "tokio",
  "ubaa-core",
  "ubaa-test-support",
- "ubaa-vault",
+ "uuid",
+ "windows-dpapi",
  "winsafe",
  "zeroize",
 ]
@@ -4652,25 +4645,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ubaa-vault"
-version = "2.3.0"
-dependencies = [
- "cc",
- "gio",
- "glib",
- "libsecret",
- "nix",
- "pkg-config",
- "security-framework",
- "security-framework-sys",
- "serde_json",
- "uuid",
- "windows-dpapi",
- "winsafe",
- "zeroize",
-]
-
-[[package]]
 name = "ubaa_flutter_bridge"
 version = "2.3.0"
 dependencies = [
@@ -4692,7 +4666,6 @@ dependencies = [
  "ubaa-runtime",
  "ubaa-test-support",
  "ubaa-tools",
- "ubaa-vault",
  "uuid",
  "zeroize",
 ]

@@ -3,9 +3,9 @@ use ubaa_test_support::test_temp_dir;
 
 #[tokio::test]
 async fn 图形端和命令共用材料且旧快照不能覆盖助手设置() {
+    use crate::vault::Vault;
     use crate::{AssistantSlot, DesktopAccounts, Session};
     use std::sync::Arc;
-    use ubaa_vault::Vault;
     let root = test_temp_dir("desktop_interop").unwrap();
     let open = || Arc::new(Vault::synthetic(root.path(), root.join("coord")).unwrap());
     let gui = DesktopAccounts::new(root.to_path_buf(), open());
@@ -109,7 +109,7 @@ async fn 授权默认关闭且撤销重授与切号不能复活旧许可() {
     use crate::desktop::{McpScope, Session, materials};
     use std::sync::Arc;
     let root = test_temp_dir("mcp_grants").unwrap();
-    let vault = Arc::new(ubaa_vault::Vault::memory(root.join("coord")).unwrap());
+    let vault = Arc::new(crate::vault::Vault::memory(root.join("coord")).unwrap());
     let register = |username| {
         vault
             .coordinate(|tx| {

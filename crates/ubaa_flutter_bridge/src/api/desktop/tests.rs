@@ -1,7 +1,7 @@
 use super::{BridgeAssistantSlot, BridgeDesktopAccounts, BridgeDesktopCredential, BridgeErrorCode};
+use ubaa_runtime::vault::Vault;
 use ubaa_runtime::{DesktopAccounts, McpScope, Session};
 use ubaa_test_support::test_temp_dir;
-use ubaa_vault::Vault;
 
 #[tokio::test]
 async fn 对账缺少权威索引时保留未完成标记且提示不可恢复() {

@@ -11,12 +11,12 @@ use ubaa_core::facade::{
     self as core, UbaaClient,
     testing::{sso_fixture_response, sso_fixture_ticket},
 };
+use ubaa_runtime::vault::Vault;
 use ubaa_runtime::{Error, Session};
 use ubaa_test_support::{
     FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, TestTempDir,
     from_webvpn_url, test_temp_dir,
 };
-use ubaa_vault::Vault;
 
 const INDEX: &str = "account-state.v1";
 const CREDENTIAL: &str = "credentials.com.buaa.ubaa.credentials.v1";
@@ -364,7 +364,7 @@ async fn 同步未通过路线身份核验时拒绝上传并保留本机待办()
         assert_eq!(exit, 3);
         assert_eq!(
             envelope["schemaVersion"],
-            ubaa_command::CLI_JSON_SCHEMA_VERSION
+            crate::command::CLI_JSON_SCHEMA_VERSION
         );
         assert_eq!(
             envelope["meta"],

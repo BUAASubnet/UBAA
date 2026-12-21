@@ -181,4 +181,4 @@ GUI 的“启用云端同步”沿用首次创建确认流程，确认同一账�
 
 学校缓存按来源分别展示保存与核验时间，并可展开查看各查询范围。核验超过五分钟、最近更新失败、部分结果和最近更新尚未核验分别提示，保留已有缓存事项。所有时间统一使用北京时间。缺少学校学期信息时，导出面板明确提示仅导出本机事项；存在学期信息时，缓存损坏或身份错误继续使导出失败。
 
-保留 `packages/ubaa_app/test/bridge/`（Bridge 适配）、`packages/ubaa_app/test/store/`（槽位与水位同步）、`packages/ubaa_host/test/features/agenda/`（宿主日程接线）以及 `crates/ubaa_command/tests/` 中的命令与 `--route` 缓存来源覆盖。新测试围绕列表、编辑持久化、导航和文件交付的实际行为。检查范围按[检查选择与完成条件](../development/commands.md#检查选择与完成条件)选择。
+保留 `packages/ubaa_app/test/bridge/`（Bridge 适配）、`packages/ubaa_app/test/store/`（槽位与水位同步）、`packages/ubaa_host/test/features/agenda/`（宿主日程接线）以及 `crates/ubaa_cli/tests/` 中的命令与 `--route` 缓存来源覆盖。新测试围绕列表、编辑持久化、导航和文件交付的实际行为。检查范围按[检查选择与完成条件](../development/commands.md#检查选择与完成条件)选择。

@@ -142,7 +142,7 @@ live launcher 合同使用假程序和虚构凭据，不请求学校。
 |---|---|
 | `just source-files` | 列出 Git 跟踪和未被忽略的手写源码，包括 `tools/` 与 `.mjs`。排除 FRB 生成文件和 Cargokit |
 | `just flutter-test ubaa_host test/features/grades` | 固定 SDK 的包内普通测试，不解析依赖或选择设备 |
-| `cargo test --locked -p ubaa-command --all-targets` | 公共命令、输入、JSON/退出码与共享日程回归 |
+| `cargo test --locked -p ubaa-cli --all-targets` | 公共命令、输入、JSON/退出码与共享日程回归 |
 | `cargo test --locked -p ubaa-core-live --all-targets` | Core-live 参数、真实子进程拒绝路径与 facade 分层 |
 | `just command-build host debug` | 单独构建当前平台的 Rust 命令，不需要 Flutter、Dart 或 FRB。打包和输出位置见[桌面命令构建](#桌面命令构建) |
 | `just core-test-contract` | 默认 Core 编译/Rustdoc、启用 test-contract 的全目标测试，以及生产宿主默认不启用 `test-contract` 的边界检查 |

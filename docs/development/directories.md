@@ -13,6 +13,6 @@
 - `packages/ubaa_bindings/cargokit/` 是第三方工具源码。
 - Android 的 `res/drawable-v21`、`res/mipmap-hdpi` 等资源限定目录由框架识别。
 
-Cargo 包名（如 `ubaa-core`、`ubaa-command`）保持原值。历史证据目录及其原始 JSON、哈希清单不改写。
+Cargo 包名（如 `ubaa-core`、`ubaa-cli`）保持原值。历史证据目录及其原始 JSON、哈希清单不改写。
 
 较早的本地 checkout 如果 CocoaPods 仍使用旧构建脚本，在 `apps/ubaa_flutter/macos` 或 `apps/ubaa_flutter/ios` 执行 `pod install --no-repo-update`，然后重新构建。

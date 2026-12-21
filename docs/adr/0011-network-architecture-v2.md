@@ -37,10 +37,10 @@
   - **自驱动扫描器**：SPOC、希冀、评教与 20 周课表导入在 Rust 内部驱动；无本地缓存时首包立返并按 800ms 合并推送，已有缓存时静默攒完一次性原子替换；希冀扫描跨课串行、同课内 `buffer_unordered(4)` 强制禁 `3xx` 自动跟随并沿用分段衰减 TTL（`15m`/`6h`/`7d`），手动刷新与单题详情强制穿透重验。同步修正 `ygdk` 非打卡期空 `term_id`、`spoc` 重复 ID 与 `agenda`/`cgyy` 未访问分页的完整度语义。
 - **直接 `CommandExecutor`（`crates/ubaa_core/src/facade/command_executor.rs`）**：废除 14 项业务的两阶段 `WriteIntent` / `PendingWrite` / `readback_hints` / `OutcomeUnknown`。写前遇 401/SSO 跳转走 `AuthTree` 单飞重放 1 次；非 `DIRECT_ONLY` 写操作遇零字节建连失败或 69 字节拦截页在**命令入口级**切换至 WebVPN 重建执行（重新获取会话绑定 Token，严禁在裸 HTTP 层改写 URL）；POST 发出后严格 `reqwest::retry::never()`；写成功后立即调用 `repo.invalidate` 推进 `control.mutation_seq` 并触发关联重验。保留 4 个真实协议特例的最小专用句柄（`PreparedSigninScan`、`HangzhouCgyy` 滑块挑战、`Evaluation` 问卷与 `AgendaSync` 云盘对账），绝不阻塞全局读。
 
-### 2. Bridge v104 & CLI v23（`crates/ubaa_flutter_bridge`、`crates/ubaa_command`）
+### 2. Bridge v104 & CLI v23（`crates/ubaa_flutter_bridge`、`crates/ubaa_cli/src/command`）
 
 - **`BridgeClient` 单槽无锁投影（合同 v104）**：删除 `ClientPool`、`api/write/{prepare,commit,support,readback,lifecycle}.rs`、`api/read/write_readback.rs` 与旧多路线恢复模块。`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`；登录前使用 `open`，已登录账号通过 `open_account` / `activate_account` 同步携带 `BridgeBootstrapSnapshot`（含今日/本周课表、待办预览、用户资料、`mutation_seq`、`account_epoch`）在进入主页前完成预填；单一 `subscribe_events(StreamSink<BridgeEvent>)` 推送资源更新、L0b 请求、需交互认证与账号失效事件，配合正向 `supply_l0b_credential` / `decline_l0b_credential`、`check_mutation_seq`、`reset_network_routing`、`on_network_changed` 与直接领域写入口。
-- **CLI v23**：`crates/ubaa_command` 移除 `--mode`（`CliConnectionMode`）及两阶段写/回读模板代码，直连 `CommandExecutor` 并推进 `control.mutation_seq`，使 GUI 切回前台即可同步 CLI 写入；`CLI_JSON_SCHEMA_VERSION` 升至 `23`。
+- **CLI v23**：`crates/ubaa_cli/src/command` 移除 `--mode`（`CliConnectionMode`）及两阶段写/回读模板代码，直连 `CommandExecutor` 并推进 `control.mutation_seq`，使 GUI 切回前台即可同步 CLI 写入；`CLI_JSON_SCHEMA_VERSION` 升至 `23`。
 
 ### 3. Dart 应用层、平台与 UI（`packages/ubaa_platform`、`ubaa_app`、`ubaa_host`、`ubaa_ui`）
 
@@ -51,4 +51,4 @@
 ## 取舍与验证
 
 - **不采用局部补丁或双模式过渡垫片**：一次性升级 Bridge v104、CLI v23 与 SQLite v9，代价是同步更新跨语言绑定、测试替身与结构基线，但彻底消除了历史双轨状态机并存的维护成本。
-- **独立证据覆盖**：Rust Core 并发与迁移规则由 `crates/ubaa_core/tests/m1_network_v2.rs` 覆盖；Bridge 与 CLI 合同由 `crates/ubaa_flutter_bridge`、`crates/ubaa_command` 与 `D1-CLI` 守卫覆盖；Dart 会话、SWR、动态槽位回收与 `AsyncPause` 并发交错由 `packages/ubaa_app/test/`、`packages/ubaa_platform/test/` 覆盖；Host 局部重建隔离与 UI 零噪/零闪动由 `packages/ubaa_host/test/`、`packages/ubaa_ui/test/` 覆盖。
+- **独立证据覆盖**：Rust Core 并发与迁移规则由 `crates/ubaa_core/tests/m1_network_v2.rs` 覆盖；Bridge 与 CLI 合同由 `crates/ubaa_flutter_bridge`、`crates/ubaa_cli/src/command` 与 `D1-CLI` 守卫覆盖；Dart 会话、SWR、动态槽位回收与 `AsyncPause` 并发交错由 `packages/ubaa_app/test/`、`packages/ubaa_platform/test/` 覆盖；Host 局部重建隔离与 UI 零噪/零闪动由 `packages/ubaa_host/test/`、`packages/ubaa_ui/test/` 覆盖。

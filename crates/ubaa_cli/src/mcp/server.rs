@@ -79,7 +79,7 @@ impl ServerHandler for Server {
         request: CallToolRequestParams,
         ctx: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let control = ubaa_command::CommandControl::default();
+        let control = crate::command::CommandControl::default();
         let deadline = control.clone();
         let cancel = ctx.ct.clone();
         let _cancel_on_drop = ctx.ct.clone().drop_guard();

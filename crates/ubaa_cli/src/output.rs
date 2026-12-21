@@ -1,13 +1,13 @@
+use crate::command::{
+    Command, CommandControl, CommandPlan, StopReason,
+    agenda::{LocalError, render_agenda_error, sync::AgendaSyncCommandResult},
+    runtime::{OutputReader, OutputWriter, bounded_output},
+};
 use crate::{Delivery, Outcome};
 use std::{
     io::{self, Write},
     sync::{Arc, Mutex},
     time::Duration,
-};
-use ubaa_command::{
-    Command, CommandControl, CommandPlan, StopReason,
-    agenda::{LocalError, render_agenda_error, sync::AgendaSyncCommandResult},
-    runtime::{OutputReader, OutputWriter, bounded_output},
 };
 use ubaa_core::facade::{AgendaSyncError, ErrorCode, SharedAccountGuard, bhpan::BhpanTransfer};
 
@@ -58,7 +58,7 @@ pub(super) async fn with_progress(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
-            .map(|t| ubaa_command::bhpan::progress_line(&t.progress()));
+            .map(|t| crate::command::bhpan::progress_line(&t.progress()));
         if let Some(line) = line
             && previous.as_ref() != Some(&line)
         {
@@ -105,9 +105,9 @@ pub(super) fn render(
         }
         Outcome::Error(error) => {
             let Command::Agenda(args) = &cli.command else {
-                return ubaa_command::render_startup_error(json, cli.feature(), error, out, err);
+                return crate::command::render_startup_error(json, cli.feature(), error, out, err);
             };
-            if matches!(args.command, ubaa_command::AgendaCommand::Sync { .. }) {
+            if matches!(args.command, crate::command::AgendaCommand::Sync { .. }) {
                 return AgendaSyncCommandResult(Err(AgendaSyncError::Remote(error)))
                     .render(json, control, out, err);
             }

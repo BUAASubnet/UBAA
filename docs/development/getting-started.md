@@ -76,7 +76,7 @@ HarmonyOS 使用独立的 OHOS Flutter 和 DevEco 工具链，步骤见 [OHOS �
 
 ```bash
 just flutter-test ubaa_host test/features/grades
-cargo test --locked -p ubaa-command --all-targets
+cargo test --locked -p ubaa-cli --all-targets
 ```
 
 本地提交前运行 `just check-fast`，推送前运行 `just check-fast push`（`just setup` 已启用 `.githooks` 自动兜底，也可随时运行 `just install-hooks`）：

@@ -1,4 +1,5 @@
 //! 只用于撤销旧能力的本机版本检查，不签发学校身份或恢复许可。
+use super::UbaaClient;
 use crate::error::{Result, UbaaError};
 use std::{
     fs::{File, OpenOptions},
@@ -35,7 +36,67 @@ impl Drop for SharedAccountPermit {
         let _ = file.unlock();
     }
 }
+impl UbaaClient {
+    /// # Errors
+    /// 撤销版本已过期或清理本机会话失败时返回错误。
+    pub async fn logout_revoked_shared_account(&self, guard: &SharedAccountGuard) -> Result<()> {
+        struct Restore<'a> {
+            client: &'a UbaaClient,
+            previous: Option<SharedAccountGuard>,
+        }
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.client.bind_shared_account(self.previous.take());
+            }
+        }
+        let _restore = guard.with_current(|| {
+            let previous = self.shared_account_guard();
+            self.bind_shared_account(Some(guard.clone()));
+            Restore {
+                client: self,
+                previous,
+            }
+        })?;
+        self.logout().await
+    }
+
+    /// 宿主取钥前核实持久许可。Core 的一次性请求通道负责消费或拒绝同一编号。
+    #[must_use]
+    pub fn permit_l0b_credential(&self, id: u64) -> bool {
+        if !self.pending_l0b_requests().contains(&id) {
+            return false;
+        }
+        if self
+            .shared_account_guard()
+            .as_ref()
+            .is_some_and(SharedAccountGuard::can_restore)
+        {
+            return true;
+        }
+        let _ = self.decline_l0b_credential(id);
+        false
+    }
+}
+
 impl SharedAccountGuard {
+    /// 只接受宿主在材料事务内核实的版本和会话保留许可，不自行读取或提升权限。
+    /// # Errors
+    /// 目录非法或版本无效时返回本机冲突。
+    pub fn capture(directory: &Path, generation: u64, retain_session: bool) -> Result<Self> {
+        Ok(Self::new(directory, generation)?.with_session_retention(retain_session))
+    }
+
+    /// 检查操作开始时保存的守卫。未登录的显式认证没有旧账号。
+    /// # Errors
+    /// 原账号已撤销时不得交付该操作的结果。
+    pub fn check_delivery(scope: Option<&Self>) -> Result<()> {
+        scope.map_or(Ok(()), Self::check)
+    }
+
+    pub(super) fn can_restore(&self) -> bool {
+        self.retains_session() && self.check().is_ok()
+    }
+
     #[must_use]
     pub fn matches_generation(&self, generation: u64) -> bool {
         self.expected.as_ref() == format!("UBAA1:{generation}")

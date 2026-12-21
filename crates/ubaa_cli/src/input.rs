@@ -1,8 +1,8 @@
-use crate::{output::Destination, runtime::internal, terminal::Echo};
-use std::io::{BufRead, Cursor, Read};
-use ubaa_command::{
+use crate::command::{
     AuthArgs, AuthCommand, Command, CommandControl, CommandPlan, PreparedCommand, prepare_input,
 };
+use crate::{output::Destination, runtime::internal, terminal::Echo};
+use std::io::{BufRead, Cursor, Read};
 use ubaa_core::facade::{Result, UbaaError};
 use zeroize::Zeroizing;
 

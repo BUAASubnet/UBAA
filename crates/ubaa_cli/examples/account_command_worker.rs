@@ -4,10 +4,10 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
 };
+use ubaa_cli::command::CommandControl;
 use ubaa_cli::{Streams, run_with_session};
-use ubaa_command::CommandControl;
 use ubaa_runtime::Session;
-use ubaa_vault::Vault;
+use ubaa_runtime::vault::Vault;
 
 // Core 的 ux-sim 在未配置时可打开普通传输。这里只接受 SimCampusServer 的固定回环格式。
 fn validate_fixture(root: &Path) -> bool {

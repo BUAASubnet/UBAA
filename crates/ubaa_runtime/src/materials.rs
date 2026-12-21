@@ -1,11 +1,11 @@
 #[cfg(test)]
 mod tests;
 use super::index::{AccountState, PendingTransition};
+use crate::vault::{Error, Result, Transaction};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rand::TryRng;
 use serde::Deserialize;
 use std::path::Path;
-use ubaa_vault::{Error, Result, Transaction};
 use zeroize::Zeroizing;
 
 const STATE: &str = "account-state.v1";

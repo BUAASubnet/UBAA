@@ -1,3 +1,4 @@
+use crate::command::CommandControl;
 use crate::{
     Streams,
     app_service::{POLICY, after_output, record},
@@ -11,7 +12,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use ubaa_command::CommandControl;
 use ubaa_core::facade::{
     SharedAccountGuard,
     app_service::{AppService, AppServiceConfig, ConfirmedAccount, Consent, Platform, Surface},
@@ -61,7 +61,7 @@ fn 命令不能沿用旧隐私授权或越过统计开关() {
 fn 账号只在原代次有效时附加且原文不入队() {
     for revoked in [false, true] {
         let root = test_temp_dir("cli_counter").unwrap();
-        let vault = ubaa_vault::Vault::memory(root.join("coord")).unwrap();
+        let vault = ubaa_runtime::vault::Vault::memory(root.join("coord")).unwrap();
         vault
             .coordinate(|tx| tx.publish_account_generation(1))
             .unwrap();

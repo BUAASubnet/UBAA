@@ -47,7 +47,7 @@ class SelectionTest(unittest.TestCase):
             'crates/ubaa_flutter_bridge/src/api/client.rs': ['linux'],
             'packages/ubaa_ui/lib/src/app/shell.dart': ['linux'],
             'crates/ubaa_runtime/src/lib.rs': ['linux'],
-            'crates/ubaa_vault/native/service.cc': ['linux'],
+            'crates/ubaa_runtime/native/service.cc': ['linux'],
             'crates/ubaa_core/src/state_tests.rs': [],
             'crates/ubaa_flutter_bridge/src/api/tests.rs': [],
             'apps/ubaa_flutter/windows/tests/test.cpp': [],
@@ -75,18 +75,18 @@ class SelectionTest(unittest.TestCase):
                 self.assertFalse(any(changes.select([source]).values()))
 
     def test_dev纯桌面Rust不触发Flutter或移动端构建(self):
-        for path in ('crates/ubaa_cli/src/main.rs', 'crates/ubaa_cli/Cargo.toml'):
+        for path in ('crates/ubaa_cli/src/main.rs', 'crates/ubaa_cli/Cargo.toml', 'crates/ubaa_cli/src/command/mod.rs'):
             selected = changes.select([path])
             self.assertTrue(selected['rust'] and selected['desktop_rust_only'])
             self.assertFalse(selected['flutter'] or selected['cargokit'] or selected['build_targets'])
             self.assertFalse(selected['codegen'])
-        for other in ('crates/ubaa_core/src/lib.rs', 'crates/ubaa_command/src/lib.rs',
+        for other in ('crates/ubaa_core/src/lib.rs', 'crates/ubaa_runtime/src/lib.rs',
                       'packages/ubaa_ui/lib/src/app/shell.dart', 'Cargo.lock', 'scripts/check/fast.py'):
             self.assertFalse(changes.select(['crates/ubaa_cli/src/main.rs', other])['desktop_rust_only'])
         self.assertFalse(changes.select(None)['desktop_rust_only'])
 
     def test_回环命令测试入口选择体验测试而不构建图形安装包(self):
-        for path in ('crates/ubaa_cli/examples/account_command_worker.rs', 'crates/ubaa_vault/src/synthetic.rs'):
+        for path in ('crates/ubaa_cli/examples/account_command_worker.rs', 'crates/ubaa_runtime/src/vault/synthetic.rs'):
             with self.subTest(path=path):
                 selected = changes.select([path])
                 self.assertTrue(selected['rust'])

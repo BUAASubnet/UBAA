@@ -1,6 +1,6 @@
 use std::io;
+use ubaa_cli::command::CommandControl;
 use ubaa_cli::{Streams, mcp, run_desktop};
-use ubaa_command::CommandControl;
 
 #[cfg(unix)]
 fn signals() -> io::Result<impl Future<Output = ()>> {

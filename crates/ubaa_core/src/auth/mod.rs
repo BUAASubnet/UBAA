@@ -16,6 +16,7 @@ use crate::upstream::{
 const MAX_REDIRECTS: usize = 10;
 
 pub(crate) mod automatic;
+#[cfg(feature = "ocr")]
 mod captcha;
 pub(crate) mod captcha_image;
 mod gateway;
@@ -109,7 +110,7 @@ pub(crate) struct AuthWorkflow {
 type CaptchaRecognizer = dyn Fn(&crate::domain::CaptchaFrame) -> Option<String> + Send + Sync;
 
 impl AuthWorkflow {
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-contract", not(feature = "ocr")))]
     pub(crate) fn has_captcha_recognizer(&self) -> bool {
         #[cfg(feature = "test-contract")]
         {

@@ -2,8 +2,8 @@ use std::ffi::OsString;
 use std::io::{self, Cursor, Write};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use ubaa_cli::command::{CommandClass, CommandControl};
 use ubaa_cli::{Delivery, Outcome, Request, Streams, run_with};
-use ubaa_command::{CommandClass, CommandControl};
 use ubaa_core::facade::{ErrorCode, ErrorKind, UbaaError};
 
 #[derive(Default, Clone)]
@@ -306,7 +306,10 @@ async fn 进度输出断管撤销同一命令与传输() {
             .unwrap(),
         7
     );
-    assert_eq!(control.check(), Err(ubaa_command::StopReason::Cancelled));
+    assert_eq!(
+        control.check(),
+        Err(ubaa_cli::command::StopReason::Cancelled)
+    );
     assert_eq!(
         transfer.progress().phase,
         ubaa_core::facade::BhpanTransferPhase::Cancelled

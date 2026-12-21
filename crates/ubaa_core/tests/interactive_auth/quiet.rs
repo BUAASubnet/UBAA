@@ -394,6 +394,45 @@ async fn 校园网仅认证直连而校外同时建立两套会话() {
     }
 }
 
+#[cfg(not(feature = "ocr"))]
+#[tokio::test]
+async fn 未启用识别时首张图片直接交给用户() {
+    for policy in [RoutePolicy::Direct, RoutePolicy::WebVpn] {
+        let fixture = Fixture::new(policy);
+        let login = fixture
+            .client
+            .interactive_login_cancellation()
+            .begin(SYNTHETIC_USERNAME)
+            .unwrap();
+        fixture
+            .client
+            .prepare_quiet_login_for(&login)
+            .await
+            .unwrap();
+        fixture.requests.lock().unwrap().clear();
+        let outcome = fixture
+            .client
+            .submit_quiet_login(&login, input())
+            .await
+            .unwrap();
+        let route = outcome
+            .routes
+            .iter()
+            .find(|route| route.state == InteractiveRouteState::CaptchaRequired)
+            .unwrap();
+        assert!(route.frame.is_some() && route.challenge.is_some());
+        let requests = fixture.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(
+            requests
+                .iter()
+                .all(|request| request.method == HttpMethod::Get)
+        );
+        assert!(requests[0].url.contains("/login"));
+        assert!(requests[1].url.contains("/captcha"));
+    }
+}
+
 #[tokio::test]
 async fn 三次失败后交给人工且重复调用不能重置自动次数() {
     let mut fixture = Fixture::new(RoutePolicy::Direct);

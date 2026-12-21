@@ -1,5 +1,6 @@
 //! 桌面命令入口。输入准备完成后才把一次执行交给账号服务。
 mod app_service;
+pub mod command;
 mod dispatch;
 mod input;
 pub mod mcp;

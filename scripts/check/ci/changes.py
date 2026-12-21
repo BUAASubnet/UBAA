@@ -40,7 +40,7 @@ PLATFORM_INPUTS = {
 PLATFORM_INPUTS['android-apk'] = (*PLATFORM_INPUTS['android-apk'], '.github/actions/android_setup/')
 PLATFORM_INPUTS['ohos'] = (*OHOS, 'scripts/bootstrap/ohos.sh', 'scripts/build/ohos.sh', '.github/actions/ohos_setup/')
 SMOKE_INPUTS = (
-    *NATIVE_RUST_CRATES, *SHARED_RUNTIME, 'crates/ubaa_command/', 'Cargo.toml', 'Cargo.lock',
+    *NATIVE_RUST_CRATES, *SHARED_RUNTIME, 'Cargo.toml', 'Cargo.lock',
     'packages/ubaa_bindings/flutter_rust_bridge.yaml', 'pubspec.yaml', 'pubspec.lock',
     *(f'{directory}/{relative}' for name, directory in PACKAGES.items() if name != 'ubaa_test_support'
       for relative in ('lib/', 'assets/', 'pubspec.yaml')),

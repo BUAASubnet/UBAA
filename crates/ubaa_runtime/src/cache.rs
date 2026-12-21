@@ -97,7 +97,7 @@ impl Session {
     }
     fn bind(&self, client: &UbaaClient) -> Result<()> {
         let snapshot = self.bound()?;
-        crate::bind_account(client, &snapshot.guard, self.username().map(str::to_owned))?;
+        client.activate_shared_account(&snapshot.guard, self.username().map(str::to_owned))?;
         Ok(())
     }
     fn ticket(&self, client: &UbaaClient, key: Option<&Key>) -> Result<()> {
@@ -200,7 +200,7 @@ impl super::Logout {
             .session
             .transaction(move |tx, index| {
                 if index.active() != Some(&owner) {
-                    return Err(ubaa_vault::Error::InvalidInput);
+                    return Err(crate::vault::Error::InvalidInput);
                 }
                 materials::logout_key(tx, &owner.data_id)
             })

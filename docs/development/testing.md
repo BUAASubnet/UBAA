@@ -11,7 +11,7 @@
 | 层级 | 入口 | 保护 |
 |---|---|---|
 | Core/Fixture/Mock | Core src、tests、ubaa-test-support | 精确请求、解析、加密、认证、路线、缓存与并发 |
-| 公共命令 | crates/ubaa_command/tests、src/agenda | 参数、schema、退出码、协议 Mock 与共享日程 |
+| 公共命令 | `crates/ubaa_cli/tests`、`crates/ubaa_cli/src/command/agenda` | 参数、schema、退出码、协议 Mock 与共享日程 |
 | 内置助手 | `crates/ubaa_ai`、App 的 `test/services`、UI 的 `test/features/assistant`、Host 的 `test/settings` | 模型请求、工具范围、账号和接收方、真实回执、历史与记忆 |
 | 桌面命令调度 | `crates/ubaa_cli`、`crates/ubaa_runtime` | 输入边界、恢复预算、一次完整重跑、账号变化、断管和关闭 |
 | Core-live | tools/core_live/tests | 独立开发工具的子进程与只读边界 |
@@ -188,11 +188,11 @@ Fixture、Widget 和构建成功不能代替真实原生能力或学校协议证
 
 ## 命令宿主替换后的覆盖
 
-`cli_contract`、`command_boundary` 和 `identity_lifecycle` 迁到公共命令 crate，保留全部协议 Mock、JSON/退出码、输入顺序、照片文件变化和身份能力回归。Core-live 的参数、子进程与源码分层检查迁到 `tools/core_live`。无效 Cgyy 内部验证码输入改在公共准备阶段验证，并继续检查安全 JSON 和敏感字段拒绝。
+`cli_contract`、`command_boundary` 和 `identity_lifecycle` 位于 `crates/ubaa_cli/tests`，保留全部协议 Mock、JSON/退出码、输入顺序、照片文件变化和身份能力回归。Core-live 的参数、子进程与源码分层检查迁到 `tools/core_live`。无效 Cgyy 内部验证码输入改在公共准备阶段验证，并继续检查安全 JSON 和敏感字段拒绝。
 
 | 删除的旧入口或测试 | 保留覆盖 |
 |---|---|
-| Dart 命令入口、FRB 命令适配和输入测试 | `ubaa-cli` 的标准流、信号、超时、库锁忙及版本错误测试，`ubaa-command` 的输入准备、执行与输出队列测试，三端安装包命令分流检查 |
+| Dart 命令入口、FRB 命令适配和输入测试 | `ubaa-cli` 的标准流、信号、超时、库锁忙、版本错误、输入准备、执行与输出队列测试，三端安装包命令分流检查 |
 | 旧 CLI 独立索引、Keychain worker、路径锁与登记测试 | Platform 共享账号/材料事务的进程测试，Core 身份能力测试，Bridge 固定共享代次和生命周期测试 |
 | 旧本机取消适配 | `agenda::tests::本机取消与期限均保留_v13_storage退出码` |
 | 旧原生 Keychain 索引加本机日程读取 | 独立合成材料的 GUI/命令进程互通，实际平台安全材料测试分别报告 |

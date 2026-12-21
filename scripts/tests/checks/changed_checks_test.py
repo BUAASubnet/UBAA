@@ -56,7 +56,7 @@ class ChangedChecksTest(unittest.TestCase):
                 self.assertEqual(gates.commands(self.plan(path)), common + [command])
 
     def test_CLI合同版本改动选择脚本合同(self):
-        commands = gates.commands(self.plan('crates/ubaa_command/src/io/schema.rs'))
+        commands = gates.commands(self.plan('crates/ubaa_cli/src/command/io/schema.rs'))
         self.assertIn(['just', 'script-check', 'scoped'], commands)
 
     def test_maintenance_gate_follows_artifact_and_permission_inputs(self):
@@ -162,7 +162,7 @@ class ChangedChecksTest(unittest.TestCase):
 
     def test_root_documents_and_scripts_have_lightweight_tiers(self):
         for path in ['AGENTS.md', 'SECURITY.md', 'docs/project/roadmap.md', 'crates/ubaa_core/README.md',
-                     'crates/ubaa_ai/README.md', 'crates/ubaa_tools/README.md', 'crates/ubaa_command/README.md',
+                     'crates/ubaa_ai/README.md', 'crates/ubaa_tools/README.md', 'crates/ubaa_cli/README.md',
                      'packages/package_info_plus_ohos/README.md']:
             with self.subTest(path=path):
                 plan = self.plan(path)
@@ -214,7 +214,7 @@ class ChangedChecksTest(unittest.TestCase):
         self.assertNotIn(gates.CODEGEN, plan['extra'])
 
     def test_命令运行时只选Rust消费者和独立命令测试(self):
-        plan = self.plan('crates/ubaa_command/src/runtime/plan.rs')
+        plan = self.plan('crates/ubaa_cli/src/command/runtime/plan.rs')
         self.assertIn('ubaa-cli', plan['rust_crates'])
         self.assertNotIn('ubaa_flutter_bridge', plan['rust_crates'])
         self.assertFalse(plan['native'])
@@ -240,18 +240,16 @@ class ChangedChecksTest(unittest.TestCase):
                     'dependencies': [{'path': str(ROOT / 'crates' / dep)} for dep in dependencies]}
 
         packages = {
-            'ubaa-vault': package('ubaa_vault'),
-            'ubaa-runtime': package('ubaa_runtime', 'ubaa_vault', 'ubaa_core'),
-            'ubaa-cli': package('ubaa_cli', 'ubaa_command', 'ubaa_core'),
-            'ubaa-command': package('ubaa_command', 'ubaa_core'),
+            'ubaa-runtime': package('ubaa_runtime', 'ubaa_core'),
+            'ubaa-cli': package('ubaa_cli', 'ubaa_core'),
             'ubaa-core': package('ubaa_core'),
         }
         cases = {
-            'crates/ubaa_vault/src/materials.rs': ['ubaa-runtime', 'ubaa-vault'],
-            'crates/ubaa_vault/native/service.cc': ['ubaa-runtime', 'ubaa-vault'],
+            'crates/ubaa_runtime/src/vault/materials.rs': ['ubaa-runtime'],
+            'crates/ubaa_runtime/native/service.cc': ['ubaa-runtime'],
             'crates/ubaa_runtime/src/index.rs': ['ubaa-runtime'],
             'crates/ubaa_cli/src/main.rs': ['ubaa-cli'],
-            'crates/ubaa_command/src/io/input.rs': ['ubaa-cli', 'ubaa-command'],
+            'crates/ubaa_cli/src/command/io/input.rs': ['ubaa-cli'],
         }
         with patch.object(gates.rust_workspace, 'members', return_value=packages):
             for path, expected in cases.items():
@@ -260,23 +258,23 @@ class ChangedChecksTest(unittest.TestCase):
                     self.assertFalse(plan['full'])
                     self.assertEqual(plan['rust_crates'], expected)
                     self.assertIn(['just', 'check-risk', *expected], gates.commands(plan))
-                    shared = path.startswith(('crates/ubaa_vault/', 'crates/ubaa_runtime/'))
+                    shared = path.startswith('crates/ubaa_runtime/')
                     self.assertEqual(bool(plan['packages']), shared)
                     self.assertEqual(bool(plan['native']), shared)
                     self.assertFalse(plan['extra'])
-            for name in ('ubaa_vault', 'ubaa_runtime', 'ubaa_cli'):
+            for name in ('ubaa_runtime', 'ubaa_cli'):
                 path = f'crates/{name}/Cargo.toml'
                 plan = self.plan(path)
                 self.assertIn(name.replace('_', '-'), plan['rust_crates'])
                 self.assertEqual(gates.CODEGEN in plan['extra'], name != 'ubaa_cli', path)
                 self.assertFalse(self.plan(f'crates/{name}/README.md')['full'])
             # 新增运行时接线后，依赖图应自动覆盖 CLI，无需修改路径选择表。
-            packages['ubaa-cli'] = package('ubaa_cli', 'ubaa_command', 'ubaa_core', 'ubaa_runtime')
-            self.assertEqual(self.plan('crates/ubaa_vault/build.rs')['rust_crates'],
-                             ['ubaa-cli', 'ubaa-runtime', 'ubaa-vault'])
+            packages['ubaa-cli'] = package('ubaa_cli', 'ubaa_core', 'ubaa_runtime')
+            self.assertEqual(self.plan('crates/ubaa_runtime/build.rs')['rust_crates'],
+                             ['ubaa-cli', 'ubaa-runtime'])
 
     def test_共享材料覆盖图形宿主和命令行(self):
-        for path in ('crates/ubaa_vault/native/service.cc', 'crates/ubaa_vault/native/prompt.h', 'crates/ubaa_runtime/src/index.rs'):
+        for path in ('crates/ubaa_runtime/native/service.cc', 'crates/ubaa_runtime/native/prompt.h', 'crates/ubaa_runtime/src/index.rs'):
             plan = self.plan(path)
             self.assertIn('ubaa_flutter_bridge', plan['rust_crates'])
             self.assertIn('ubaa-cli', plan['rust_crates'])
@@ -285,11 +283,11 @@ class ChangedChecksTest(unittest.TestCase):
             self.assertFalse(plan['full'])
 
     def test_regular_rust_does_not_regenerate_bindings_or_run_flutter(self):
-        plan = self.plan('crates/ubaa_command/src/render/tables.rs')
+        plan = self.plan('crates/ubaa_cli/src/command/io/render.rs')
         self.assertTrue(plan['rust'])
         self.assertEqual(plan['packages'], [])
         self.assertEqual(plan['extra'], [])
-        self.assertTrue(any(command[:2] == ['just', 'check'] and 'ubaa-command' in command
+        self.assertTrue(any(command[:2] == ['just', 'check'] and 'ubaa-cli' in command
                             for command in gates.commands(plan)))
         self.assertNotIn(['just', 'integration-test'], gates.commands(plan))
 
@@ -300,7 +298,7 @@ class ChangedChecksTest(unittest.TestCase):
                      'packages/ubaa_app/lib/src/write/coordinator.dart',
                      'packages/ubaa_ui/lib/src/app/shell_write.dart',
                      'packages/ubaa_ui/lib/src/write_callbacks.dart',
-                     'crates/ubaa_command/src/io/input.rs', 'scripts/lib/environment.py',
+                     'crates/ubaa_cli/src/command/io/input.rs', 'scripts/lib/environment.py',
                      'scripts/release/macos-entitlements.sh',
                      'apps/ubaa_flutter/macos/Runner/Release.entitlements',
                      'packages/ubaa_platform/lib/src/secure_material.dart',
@@ -325,7 +323,7 @@ class ChangedChecksTest(unittest.TestCase):
 
     def test_facade_boundary_paths_use_l1_plus_without_promoting_read_models(self):
         for path in ['client/app_service.rs', 'client/operation_control.rs', 'offline/grade_baseline.rs',
-                     'offline/refresh.rs', 'write/mod.rs']:
+                     'read_recovery.rs', 'write/mod.rs']:
             with self.subTest(path=path):
                 self.assertTrue(self.plan('crates/ubaa_core/src/facade/' + path)['risk'])
         for path in ['types.rs', 'agenda/export.rs', 'read/academic.rs', 'bhpan/pagination.rs']:
@@ -448,7 +446,7 @@ class ChangedChecksTest(unittest.TestCase):
 
     def test_mixed_paths_merge_without_repeating_common_checks(self):
         plan = self.plan('AGENTS.md', 'scripts/check/changed_checks.py',
-                         'crates/ubaa_command/src/render/tables.rs')
+                         'crates/ubaa_cli/src/command/io/render.rs')
         commands = gates.commands(plan)
         self.assertEqual(sum(command[:2] == ['just', 'check'] for command in commands), 1)
         self.assertIn(['just', 'script-check', 'scoped'], commands)
@@ -510,7 +508,7 @@ class ChangedChecksTest(unittest.TestCase):
 
 class RustManifestTierTest(unittest.TestCase):
     def test_manifest_changes_use_default_feature_l1(self):
-        for path in ['Cargo.toml', 'tools/core_live/Cargo.toml', 'crates/ubaa_command/Cargo.toml']:
+        for path in ['Cargo.toml', 'tools/core_live/Cargo.toml', 'crates/ubaa_cli/Cargo.toml']:
             with self.subTest(path=path):
                 plan = gates.select_checks(ROOT, [path])
                 self.assertFalse(plan['full'])

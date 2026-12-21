@@ -44,15 +44,15 @@ impl Session {
     async fn respond(&self, client: &UbaaClient, id: u64, restore: bool) {
         if restore
             && (self.current)()
-            && crate::permit_credential(client, id)
+            && client.permit_l0b_credential(id)
             && let Ok(Some(password)) = self
                 .transaction(|tx, index| {
-                    let account = index.active().ok_or(ubaa_vault::Error::InvalidInput)?;
+                    let account = index.active().ok_or(crate::vault::Error::InvalidInput)?;
                     materials::restore(tx, &account.username)
                 })
                 .await
             && (self.current)()
-            && crate::permit_credential(client, id)
+            && client.permit_l0b_credential(id)
         {
             let _ = client.supply_l0b_credential(id, password);
         } else {

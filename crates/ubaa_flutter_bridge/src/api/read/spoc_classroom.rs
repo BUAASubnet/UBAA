@@ -1,6 +1,6 @@
 use crate::api::client::{BridgeClient, BridgeError, BridgeRouteDecision};
 use ubaa_core::facade as core;
-use ubaa_runtime::RecoveryTarget;
+use ubaa_core::facade::RecoveryTarget;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeClassroomStatus {

@@ -1,7 +1,7 @@
+use crate::vault::{Error, Result};
 use rand::TryRng;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use ubaa_vault::{Error, Result};
 
 #[cfg(test)]
 mod tests;

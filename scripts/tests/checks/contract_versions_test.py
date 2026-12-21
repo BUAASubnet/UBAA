@@ -14,7 +14,7 @@ class ContractVersionsTest(unittest.TestCase):
     def fixture(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         files = {
-            'crates/ubaa_command/src/io/schema.rs':
+            'crates/ubaa_cli/src/command/io/schema.rs':
                 'pub const CLI_JSON_SCHEMA_VERSION: u32 = 18;\n',
             'crates/ubaa_core/src/app_service/mod.rs':
                 'pub const APP_SERVICE_SCHEMA_VERSION: u32 = 1;\n',

@@ -1,13 +1,13 @@
-use crate::{Delivery, Outcome, Request, runtime::internal};
-use chrono::Timelike;
-use core::app_service::ConfirmedAccount;
-use std::{path::Path, sync::Arc};
-use ubaa_command::{
+use crate::command::{
     AgendaCommand, AuthCommand, Command, CommandBackend, CommandClass,
     agenda::{self, LocalError, sync::AgendaSyncCommandResult},
     execute_auth_attempt,
     runtime::execute_school_command,
 };
+use crate::{Delivery, Outcome, Request, runtime::internal};
+use chrono::Timelike;
+use core::app_service::ConfirmedAccount;
+use std::{path::Path, sync::Arc};
 use ubaa_core::facade::{self as core, CacheError, ErrorCode, ErrorKind, UbaaClient, UbaaError};
 use ubaa_runtime::{Binding, Error, Session};
 
@@ -16,7 +16,7 @@ type Open = fn(&Path) -> Result<UbaaClient>;
 
 pub(super) async fn desktop_session(
     root: Option<std::path::PathBuf>,
-    control: ubaa_command::CommandControl,
+    control: crate::command::CommandControl,
 ) -> Result<Session> {
     Session::desktop(root.as_deref(), move || control.check().is_ok()).await
 }
@@ -46,11 +46,11 @@ pub(super) async fn execute(
         Box::pin(online(&request, &mut session, open, confirmed)).await
     };
     let scope = session.guard();
-    if ubaa_runtime::check_delivery(scope.as_ref()).is_err() {
+    if ubaa_core::facade::SharedAccountGuard::check_delivery(scope.as_ref()).is_err() {
         if class == CommandClass::SchoolWrite
             && !matches!(
                 &request.plan.cli().command,
-                Command::Agenda(ubaa_command::AgendaArgs {
+                Command::Agenda(crate::command::AgendaArgs {
                     command: AgendaCommand::Sync { pull: true, .. }
                 })
             )

@@ -664,12 +664,13 @@ impl BridgeClient {
         let client = self.current_client()?;
         let expected = self.expected_identity();
         catch_panic(async move {
-            let result =
-                ubaa_runtime::read(&client, Some(ubaa_runtime::RecoveryTarget::User), || {
-                    client.get_user_info()
-                })
-                .await
-                .map_err(BridgeError::from_routed)?;
+            let result = ubaa_core::facade::read_with_recovery(
+                &client,
+                Some(ubaa_core::facade::RecoveryTarget::User),
+                || client.get_user_info(),
+            )
+            .await
+            .map_err(BridgeError::from_routed)?;
             if let Some(expected) = expected.as_deref() {
                 super::cache::verify_profile_identity(expected, &result.data)?;
             }

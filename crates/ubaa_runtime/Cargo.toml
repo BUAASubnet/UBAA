@@ -1,6 +1,6 @@
 [package]
 name = "ubaa-runtime"
-description = "UBAA 跨平台账号与会话运行时"
+description = "UBAA 桌面共享账号、会话与安全存储"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -9,8 +9,14 @@ version.workspace = true
 
 [features]
 default = ["desktop"]
-ux-sim = ["ubaa-vault?/test-support"]
-desktop = ["dep:base64", "dep:hex", "dep:rand", "dep:serde", "dep:serde_json", "dep:tokio", "dep:ubaa-vault", "dep:winsafe"]
+ux-sim = ["test-support"]
+test-support = ["desktop"]
+desktop = [
+  "dep:base64", "dep:hex", "dep:rand", "dep:serde", "dep:serde_json", "dep:tokio",
+  "dep:ubaa-core", "dep:zeroize",
+  "dep:nix", "dep:security-framework", "dep:security-framework-sys",
+  "dep:libsecret", "dep:glib", "dep:gio", "dep:uuid", "dep:windows-dpapi", "dep:winsafe",
+]
 
 [dependencies]
 base64 = { workspace = true, optional = true }
@@ -19,17 +25,32 @@ rand = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["rt", "sync"], optional = true }
-ubaa-core = { path = "../ubaa_core" }
-zeroize.workspace = true
+ubaa-core = { path = "../ubaa_core", optional = true }
+zeroize = { workspace = true, features = ["serde"], optional = true }
 
-[target.'cfg(any(target_os = "macos", windows, all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
-ubaa-vault = { path = "../ubaa_vault", optional = true }
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
+nix = { version = "0.32.0", features = ["user"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3.7.0", optional = true }
+security-framework-sys = { version = "2.17.0", optional = true }
+
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+libsecret = { version = "0.9.0", optional = true }
+glib = { version = "=0.22.8", optional = true }
+gio = { version = "=0.22.8", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-winsafe = { version = "=0.0.29", features = ["shell"], optional = true }
+uuid = { workspace = true, optional = true }
+windows-dpapi = { version = "=0.2.0", optional = true }
+winsafe = { version = "=0.0.29", features = ["advapi", "shell"], optional = true }
+
+[build-dependencies]
+cc = "1.12.0"
+pkg-config = "0.3.34"
 
 [dev-dependencies]
-ubaa-vault = { path = "../ubaa_vault", features = ["test-support"] }
+uuid.workspace = true
 async-trait.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 ubaa-test-support = { path = "../ubaa_test_support" }

@@ -1,3 +1,7 @@
+use crate::command::{
+    CommandClass, CommandControl, CommandPlan, PreparedCommand, ResultHandle, StopReason,
+    agenda::{LocalError, SharedAgendaResult, sync::AgendaSyncCommandResult},
+};
 use crate::{
     input,
     output::{self, Destination},
@@ -7,10 +11,6 @@ use std::{
     future::Future,
     io::{self, BufRead, Write},
     sync::{Arc, Mutex},
-};
-use ubaa_command::{
-    CommandClass, CommandControl, CommandPlan, PreparedCommand, ResultHandle, StopReason,
-    agenda::{LocalError, SharedAgendaResult, sync::AgendaSyncCommandResult},
 };
 use ubaa_core::facade::{
     ErrorCode, ErrorKind, SharedAccountGuard, UbaaError, bhpan::BhpanTransfer,
@@ -99,14 +99,14 @@ pub async fn run_with<F: Future<Output = Delivery>>(
         .map_or(7, |(code, _)| code)
 }
 
-type Parsed = Result<CommandPlan, (ubaa_command::runtime::ParseFailure, bool)>;
+type Parsed = Result<CommandPlan, (crate::command::runtime::ParseFailure, bool)>;
 
 pub(super) fn parse(mut argv: Vec<OsString>) -> Parsed {
     if argv.len() == 1 {
         argv.push("--help".into());
     }
     let root_help = matches!(argv.as_slice(), [_, flag] if flag == "--help" || flag == "-h");
-    ubaa_command::parse(argv).map_err(|error| (error, root_help))
+    crate::command::parse(argv).map_err(|error| (error, root_help))
 }
 
 // 只有两条标准流均已交付才允许启动安装级收尾，业务退出码 7 与断管必须区分。

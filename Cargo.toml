@@ -5,10 +5,8 @@ members = [
   "crates/ubaa_core",
   "crates/ubaa_ai",
   "crates/ubaa_tools",
-  "crates/ubaa_command",
   "crates/ubaa_cli",
   "crates/ubaa_runtime",
-  "crates/ubaa_vault",
   "crates/ubaa_flutter_bridge",
   "crates/ubaa_test_support",
 ]

@@ -9,8 +9,8 @@ flowchart TD
   GUI[Flutter / OHOS 界面<br/>apps/*] --> Host[宿主接线<br/>HostPhaseHome · ubaa_host]
   Host --> UI[零路线领域界面<br/>ubaa_ui · ValueListenableBuilder]
   UI --> Session[AuthenticatedSession & ResourceStore<br/>ComputedListenable · ubaa_app]
-  CMD[桌面命令入口<br/>ubaa_cli] --> Runtime[账号与恢复<br/>ubaa_runtime]
-  Runtime -->|桌面 GUI、CLI 和 MCP| Vault[系统安全存储与协调锁<br/>ubaa_vault]
+  CMD[桌面命令入口<br/>ubaa_cli] --> Runtime[桌面账号与会话<br/>ubaa_runtime]
+  Runtime -->|桌面 GUI、CLI 和 MCP| Vault[系统安全存储与协调锁<br/>ubaa_runtime::vault]
   Runtime --> Facade
   Host --> Session
   Host --> Platform[平台能力<br/>LocalNetworkMonitor 0ms/800ms · ubaa_platform]
@@ -18,8 +18,8 @@ flowchart TD
   Session --> Adapter[LiveBridgeAdapter<br/>BootstrapSnapshot + StreamSink]
   Adapter --> Bindings[FRB 2.13.0 生成绑定<br/>ubaa_bindings]
   Bindings --> Bridge[单槽 BridgeClient<br/>ubaa_flutter_bridge]
-  CMD --> Commands[公共命令与 CLI JSON<br/>ubaa_command]
-  Bridge --> Runtime
+  CMD --> Commands[公共命令与 CLI JSON<br/>ubaa_cli::command]
+  Bridge -->|仅桌面| Runtime
   Bridge --> AI[内置助手与工具协议<br/>ubaa_ai]
   Bridge --> Tools[共享查询与计算<br/>ubaa_tools]
   AI --> Tools
@@ -29,7 +29,6 @@ flowchart TD
   CMD -->|mcp serve| MCP[桌面 MCP · stdio]
   MCP -->|分域查询和本机日程写入| Tools
   MCP --> Runtime
-  Commands --> Runtime
   Bridge --> Facade[Core facade &UbaaClient]
   Commands --> Facade
   Live[Core-live 只读验证<br/>tools/core_live] --> Facade
@@ -52,12 +51,12 @@ flowchart TD
 
 | 层 | 位置 | 负责 | 不负责 |
 |---|---|---|---|
-| Core | `crates/ubaa_core` | `&self` `TransportHub` 与栈上 `RequestContext`、纯 `Auto` 软路由（15m 内存 `DomainRoutes`）、`AuthTree`（L0a/L0b/L1/L2）、SQLite v9 仓储（`user_state` + `ReadFence` + `scope_watermarks` + 子作用域合并 + `QuerySingleflight`）、自驱动扫描器、`CommandExecutor` 直接写入（`retry::never()`）与独立 `agenda` 存储 | 进程输出、界面状态 |
+| Core | `crates/ubaa_core` | `&self` `TransportHub` 与栈上 `RequestContext`、纯 `Auto` 软路由（15m 内存 `DomainRoutes`）、`AuthTree`（L0a/L0b/L1/L2）、账号代次核对与只读恢复、SQLite v9 仓储（`user_state` + `ReadFence` + `scope_watermarks` + 子作用域合并 + `QuerySingleflight`）、自驱动扫描器、`CommandExecutor` 直接写入（`retry::never()`）与独立 `agenda` 存储 | 进程输出、界面状态 |
 | 查询与计算 | `crates/ubaa_tools` | 复用 Core 公开类型，计算时间区间、筛选候选、汇总成绩 | GUI 内存状态、模型调用、业务写入 |
 | 助手 | `crates/ubaa_ai` | 对话上下文、工具参数、候选引用、确认与回执、本机历史和加密记忆 | 平台凭据、学校协议、系统授权 |
-| 共享运行时 | `crates/ubaa_runtime` | 固定本机账号代次、恢复许可、只读单次补跑和交付检查 | 学校协议、页面状态 |
-| 桌面命令宿主 | `crates/ubaa_cli`、`crates/ubaa_vault` | 终端与管道、取消和期限、共享账号、会话和本机材料 | Flutter 初始化、学校协议 |
-| 公共命令 | `crates/ubaa_command` | 命令参数、执行、human/JSON 输出（见[CLI 合同](../contracts/auth-and-user.md)）与退出码（纯 `Auto`，无 `--mode`） | 协议细节 |
+| 桌面运行时 | `crates/ubaa_runtime` | 账号索引、会话、系统安全存储与进程间锁 | 学校协议、页面状态 |
+| 桌面命令宿主 | `crates/ubaa_cli` | 终端与管道、取消和期限、共享账号、会话和本机材料 | Flutter 初始化、学校协议 |
+| 公共命令 | `crates/ubaa_cli/src/command` | 命令参数、执行、human/JSON 输出（见[CLI 合同](../contracts/auth-and-user.md)）与退出码（纯 `Auto`，无 `--mode`） | 协议细节 |
 | Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | 单槽 `BridgeClient`（无 `ClientPool`，见[Bridge 合同](../contracts/flutter-bridge.md)）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
 | 应用服务与状态 | `packages/ubaa_app`、`packages/ubaa_domain` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、每次登录独立的 `ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime` + `mutation_seq` 前台同步）、`ComputedListenable<T>` | 路线选择、两阶段写协调、上游字段推断 |
 | 宿主与平台 | `apps/*`、`packages/ubaa_host`、`packages/ubaa_platform` | `HostPhaseHome` 顶层阶段接线、`LocalNetworkMonitor`（全平台去重、0ms 断网收敛、800ms 防抖）、安全存储、路径、文件与照片选择 | 业务状态机、全树业务重建 |
@@ -96,7 +95,7 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 |---|---|
 | App 如何启动与阶段隔离 | `apps/ubaa_flutter/lib/main.dart`、`packages/ubaa_host/lib/src/ubaa_app_host.dart`、`phase_home.dart` |
 | 助手的对话、工具与回执 | `crates/ubaa_ai/src/lib.rs`、`crates/ubaa_flutter_bridge/src/api/ai.rs`、`packages/ubaa_app/lib/src/services/assistant.dart` |
-| 桌面命令模式 | `crates/ubaa_cli`、`crates/ubaa_command`、`crates/ubaa_runtime`、`crates/ubaa_vault` |
+| 桌面命令模式 | `crates/ubaa_cli`、`crates/ubaa_runtime` |
 | 会话协调与资源槽位 | `packages/ubaa_app/lib/src/session/app_session.dart`、`store/resource_store.dart`、`store/computed_listenable.dart` |
 | 断网 0ms 收敛与防抖 | `packages/ubaa_platform/lib/src/infrastructure/network_monitor.dart` |
 | Dart 如何调用 Bridge | `packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart`、`crates/ubaa_flutter_bridge/src/api/client.rs` |

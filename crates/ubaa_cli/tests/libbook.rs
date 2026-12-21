@@ -1,10 +1,10 @@
 use std::{sync::Mutex, time::Duration};
-use ubaa_command as command;
+use ubaa_cli::command;
 use ubaa_core::facade::{self as core, CacheKey, CacheLimits, ErrorCode, OfflineCache};
 
 #[tokio::test]
 async fn 带缓存的图书馆命令列表区分异常形状与显式空数组() {
-    use ubaa_command::RoutedCliBackend;
+    use ubaa_cli::command::RoutedCliBackend;
     use ubaa_test_support::{FileSessionStore, GatewayProbe, MockTransport};
 
     struct NoProbe;

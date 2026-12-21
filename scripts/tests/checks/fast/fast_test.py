@@ -15,7 +15,7 @@ SPEC.loader.exec_module(FAST)
 
 class FastCheckPlanTest(unittest.TestCase):
     def setUp(self):
-        names = ('ubaa-core', 'ubaa_flutter_bridge', 'ubaa-cli', 'ubaa-runtime', 'ubaa-vault')
+        names = ('ubaa-core', 'ubaa_flutter_bridge', 'ubaa-cli', 'ubaa-runtime')
         packages = {name: {'manifest_path': REPO_ROOT / 'crates' / name.replace('-', '_') / 'Cargo.toml'}
                     for name in names}
         self.enterContext(patch.object(FAST, 'members', return_value=packages))
@@ -32,9 +32,9 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertNotIn('flutter-analyze', names)
 
     def test_桌面Rust和共享原生输入不漏快检(self):
-        for path in ('crates/ubaa_vault/native/prompt.h', 'crates/ubaa_vault/native/service.cc', 'crates/ubaa_vault/build.rs',
+        for path in ('crates/ubaa_runtime/native/prompt.h', 'crates/ubaa_runtime/native/service.cc', 'crates/ubaa_runtime/build.rs',
                      'crates/ubaa_runtime/Cargo.toml', 'crates/ubaa_cli/src/main.rs',
-                     'crates/ubaa_vault/src/paths.rs'):
+                     'crates/ubaa_runtime/src/vault/paths.rs'):
             with self.subTest(path=path):
                 names = {name for name, _, _ in FAST.build_plan(REPO_ROOT, 'push', [path])}
                 self.assertTrue({'rust-fmt', 'rust-clippy'} <= names)
@@ -51,7 +51,7 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertNotIn('flutter-analyze', commit_names)
 
     def test_快检直接执行对应脚本(self):
-        paths = ['.githooks/pre-push', 'docs/index.md', 'crates/ubaa_command/src/io/schema.rs']
+        paths = ['.githooks/pre-push', 'docs/index.md', 'crates/ubaa_cli/src/command/io/schema.rs']
         commands = {name: args for name, args, _ in FAST.build_plan(REPO_ROOT, 'commit', paths)}
         self.assertEqual(commands['sensitive'], [sys.executable, 'scripts/check/sensitive.py'])
         self.assertEqual(commands['shell-check'], ['bash', 'scripts/check/shell.sh', 'lenient'])
@@ -93,7 +93,7 @@ class FastCheckPlanTest(unittest.TestCase):
     def test_cli_changes_trigger_contract_version_check(self):
         for path in (
             'docs/contracts/cli-json.schema.json',
-            'crates/ubaa_command/src/io/schema.rs',
+            'crates/ubaa_cli/src/command/io/schema.rs',
         ):
             with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
                 names = [name for name, _, _ in FAST.build_plan(Path(tmp), 'commit', [path])]

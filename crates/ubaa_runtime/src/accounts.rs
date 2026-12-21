@@ -1,7 +1,7 @@
 use super::{AccountState, Credential, Error, Result, materials};
+use crate::vault::{Error as Failure, Result as LocalResult, Transaction, Vault};
 use rand::TryRng;
 use std::{path::PathBuf, sync::Arc};
-use ubaa_vault::{Error as Failure, Result as LocalResult, Transaction, Vault};
 use zeroize::Zeroizing;
 
 pub struct DesktopState {

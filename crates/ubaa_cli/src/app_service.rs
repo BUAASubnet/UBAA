@@ -1,11 +1,11 @@
 //! 命令只读取已保存的更新门控。安装级统计和删除重试在完成输出后执行。
+use crate::command::{CommandClass, CommandControl, StopReason};
 use crate::{Streams, dispatch, runtime::run_once};
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use ubaa_command::{CommandClass, CommandControl, StopReason};
 use ubaa_core::facade::app_service::{
     AppService, AppServiceConfig, ConfirmedAccount, CounterDimensions, CounterEvent, CounterResult,
     Feature, Platform, Route, Surface, TelemetryEvent, open_installation,

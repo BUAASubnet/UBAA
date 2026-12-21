@@ -1,9 +1,13 @@
-//! GUI 与命令宿主共用固定账号代次和只读恢复规则。平台材料只由对应宿主提供。
-mod shared;
-pub use shared::{
-    ReadAttempt, ReadFailure, RecoveryTarget, bind_account, capture_account, check_delivery,
-    logout_revoked, permit_credential, read,
-};
+//! 桌面 GUI 与命令宿主共用账号、会话和系统安全存储。
+#[cfg(all(
+    feature = "desktop",
+    any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", not(target_env = "ohos"))
+    )
+))]
+pub mod vault;
 
 #[cfg(all(
     feature = "desktop",

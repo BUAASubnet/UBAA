@@ -132,7 +132,7 @@ impl AuthReplay {
             return true;
         }
         self.last_request = request_id;
-        if !ubaa_runtime::permit_credential(core, request_id) {
+        if !core.permit_l0b_credential(request_id) {
             return true;
         }
         self.cooldown = None;
