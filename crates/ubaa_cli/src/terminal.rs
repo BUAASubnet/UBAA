@@ -29,6 +29,7 @@ mod platform {
         set(&(old & !ENABLE_ECHO_INPUT))?;
         Ok(old)
     }
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     pub fn set(mode: &Mode) -> io::Result<()> {
         console::set_mode(HandleRef::stdin(), *mode)
     }
