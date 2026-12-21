@@ -46,7 +46,7 @@ struct Repository {
 pub struct AgendaStore {
     repository: Arc<Mutex<Repository>>,
     account_alias: Arc<str>,
-    guard: Option<crate::facade::SharedAccountGuard>,
+    guard: Option<crate::facade::AccountFence>,
 }
 impl AgendaStore {
     /// 打开按随机账号别名隔离的私有明文库，首次打开激活，后续保留退出状态。
@@ -70,16 +70,15 @@ impl AgendaStore {
     pub fn open_shared(
         root: &Path,
         account: &str,
-        guard: crate::facade::SharedAccountGuard,
+        guard: crate::facade::AccountFence,
     ) -> CacheResult<Self> {
-        let permit = guard.acquire().map_err(|_| CacheError::Superseded)?;
+        guard.check().map_err(|_| CacheError::Superseded)?;
         let store = Self::open(root, account)?;
-        drop(permit);
-        Ok(store.with_shared_account(guard))
+        Ok(store.with_account_fence(guard))
     }
-    /// 返回绑定固定共享代次的新句柄，原句柄保持原归属。
+    /// 返回绑定固定账号代次的新句柄，原句柄保持原归属。
     #[must_use]
-    pub fn with_shared_account(mut self, guard: crate::facade::SharedAccountGuard) -> Self {
+    pub fn with_account_fence(mut self, guard: crate::facade::AccountFence) -> Self {
         self.guard = Some(guard);
         self
     }
@@ -88,7 +87,7 @@ impl AgendaStore {
         &self.account_alias
     }
     #[must_use]
-    pub fn matches_sync_guard(&self, guard: Option<&crate::facade::SharedAccountGuard>) -> bool {
+    pub fn matches_sync_guard(&self, guard: Option<&crate::facade::AccountFence>) -> bool {
         self.guard
             .as_ref()
             .zip(guard)
@@ -100,16 +99,12 @@ impl AgendaStore {
         write: bool,
         f: impl FnOnce(&mut AgendaData) -> CacheResult<T>,
     ) -> CacheResult<T> {
-        let _permit = self
-            .guard
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()
-            .map_err(|_| CacheError::Superseded)?;
         let mut repository = self
             .repository
             .lock()
             .map_err(|_| CacheError::Unavailable)?;
+        crate::facade::AccountFence::check_delivery(self.guard.as_ref())
+            .map_err(|_| CacheError::Superseded)?;
         let Repository { db, cached } = &mut *repository;
         if !write {
             let data_version: i64 = db.pragma_query_value(None, "data_version", |r| r.get(0))?;

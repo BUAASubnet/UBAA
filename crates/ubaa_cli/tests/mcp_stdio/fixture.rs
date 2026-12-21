@@ -1,6 +1,11 @@
 use async_trait::async_trait;
 use serde_json::json;
 use std::{path::Path, sync::Arc};
+use ubaa_cli::vault::Vault;
+use ubaa_cli::{
+    mcp::McpScope,
+    session::{Error, Session},
+};
 use ubaa_core::facade::testing::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
     RouteSessionSnapshot,
@@ -9,8 +14,6 @@ use ubaa_core::facade::{
     self as core, AgendaContent, AgendaItem, AgendaKind, AgendaTime, UbaaClient,
     testing::{sso_fixture_response, sso_fixture_ticket},
 };
-use ubaa_runtime::vault::Vault;
-use ubaa_runtime::{Error, McpScope, Session};
 use ubaa_test_support::test_temp_dir;
 
 #[derive(Clone)]
@@ -94,17 +97,15 @@ pub async fn run(mode: String) -> i32 {
     let vault = Arc::new(Vault::memory(root.join("coord")).unwrap());
     let account = "00000000000000000000000000000001";
     let index = json!({
-        "version":3,"generation":1,"continuity":1,"activeId":account,"canRestore":true,
-        "accounts":[{"id":account,"username":"fixture-owner","cacheKeyPending":false}]
+        "revision":1,"canRestore":true,"owner":{"dataId":account,"username":"fixture-owner"}
     });
     vault
         .coordinate(|tx| {
-            tx.write("account-index.v1", &index.to_string())?;
+            tx.write("account-state.v1", &index.to_string())?;
             tx.write(
                 &format!("cache-key.{account}"),
                 &format!("{}=", "A".repeat(43)),
-            )?;
-            tx.publish_account_generation(1)
+            )
         })
         .unwrap();
     std::fs::create_dir(root.join("config")).unwrap();

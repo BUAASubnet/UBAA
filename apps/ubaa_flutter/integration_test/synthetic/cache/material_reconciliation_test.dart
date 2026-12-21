@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ubaa_app/ubaa_app.dart' show captureNativeAccount;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
@@ -20,7 +19,7 @@ void main() {
     addTearDown(() => root.delete(recursive: true));
     final directory = Directory('${root.path}/materials');
     final transport = _InterruptBeforeRevocation();
-    MobileAccountStateStore openAccounts() => MobileAccountStateStore(
+    LocalAccountStateStore openAccounts() => LocalAccountStateStore(
       SecureMaterialStore(
         configDirectory: directory.path,
         transport: transport,
@@ -32,13 +31,25 @@ void main() {
     final account = state.account!;
     await old.cacheKey(account);
     final binding = await old.bindSnapshot((await old.capture())!);
-    final scope = await captureNativeAccount(binding);
-    addTearDown(scope.dispose);
-    final live = await BridgeAgendaStore.openShared(
+    final client = await BridgeClient.open(configDir: root.path);
+    addTearDown(client.dispose);
+    await old.materials.coordinate(() async {
+      await binding.validate();
+      client.bindAccountGeneration(
+        generation: binding.generation,
+        retainSession: binding.snapshot.state.canRestore,
+        expectedDiagnosticsUsername: binding.account.username,
+      );
+      old.materials.revokeAuthorization = () async {
+        client.revokeAccountGeneration();
+      };
+    });
+    final opened = await BridgeAgendaStore.open(
       configDir: root.path,
       accountId: account.id,
-      scope: scope,
     );
+    final live = opened.bindClient(client: client);
+    opened.dispose();
     addTearDown(live.dispose);
     expect(await live.unsyncedCount(), 0);
 

@@ -12,7 +12,6 @@ import '../controller/error_mapper.dart';
 import '../controller/diagnostic_calls.dart';
 import 'package:ubaa_platform/ubaa_platform.dart'
     show LocalDiagnostics, DiagnosticOperation;
-import 'account_lifecycle.dart';
 import 'authenticated_session.dart';
 
 /// 将 Core 下发的认证交互原因码映射为面向用户的中文文案。
@@ -98,7 +97,7 @@ Future<SharedAccountBinding?> captureStoredAccount(
   return store.bindSnapshot(snapshot);
 }
 
-/// 绑定共享账号代次、诊断身份与原生会话票据。
+/// 绑定本机账号代次、诊断身份与原生会话票据。
 Future<void> bindSessionSharedAccountAndIbuaa({
   required BridgeSessionClient client,
   required SharedAccountBinding? binding,
@@ -106,21 +105,34 @@ Future<void> bindSessionSharedAccountAndIbuaa({
   List<int>? cacheKey,
   BridgeAppService? appService,
 }) async {
-  if (binding != null && client is LiveBridgeSessionClient) {
-    final native = await captureNativeAccount(binding);
-    try {
-      await client.bindSharedAccount(
-        native,
+  if (binding != null) {
+    final accounts = binding.accounts;
+    if (accounts is LocalAccountStateStore) {
+      await accounts.materials.coordinate(() async {
+        await binding.validate();
+        client.bindAccountGeneration(
+          generation: binding.generation,
+          retainSession: binding.snapshot.state.canRestore,
+          expectedUsername: binding.account.username,
+        );
+        accounts.materials.revokeAuthorization = () async {
+          client.revokeAccountGeneration();
+        };
+      });
+    } else {
+      await binding.validate();
+      client.bindAccountGeneration(
+        generation: binding.generation,
+        retainSession: binding.snapshot.state.canRestore,
         expectedUsername: binding.account.username,
       );
-    } on Object {
-      native.dispose();
-      rethrow;
     }
-    appService?.bindAccount(
-      scope: native,
-      expectedUsername: binding.account.username,
-    );
+    if (client is LiveBridgeSessionClient) {
+      appService?.bindAccount(
+        client: client.agentClient,
+        expectedUsername: binding.account.username,
+      );
+    }
   }
   if (cacheKey == null || username == null) return;
   final keyCopy = Uint8List.fromList(cacheKey);

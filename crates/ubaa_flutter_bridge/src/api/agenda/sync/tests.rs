@@ -2,7 +2,6 @@ use super::*;
 use crate::api::{
     agenda::models::{BridgeAgendaContent, BridgeAgendaDraft, BridgeAgendaKind},
     client::BridgeErrorCode,
-    shared_account::BridgeSharedAccount,
 };
 
 use std::path::Path;
@@ -32,31 +31,19 @@ fn bridge_client(directory: &Path, policy: core::RoutePolicy) -> BridgeClient {
     .unwrap();
     BridgeClient::from_core(client)
 }
-fn shared_owner(root: &Path) -> BridgeSharedAccount {
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), value).unwrap();
-    }
-    BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap()
-}
-
 #[tokio::test]
 async fn gui未登录时保留日程并返回认证错误() {
     let root = root();
     let directory = root.join("core");
     let bridge = bridge_client(&directory, core::RoutePolicy::Direct);
-    let owner = shared_owner(&root);
-    bridge.bind_shared_account(&owner, None).unwrap();
-    let agenda = BridgeAgendaStore::open_shared(
+    bridge.bind_account_generation(1, true, None).unwrap();
+    let local = BridgeAgendaStore::open(
         directory.to_string_lossy().into(),
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
-        &owner,
     )
     .await
     .unwrap();
+    let agenda = local.bind_client(&bridge);
     agenda
         .create(
             BridgeAgendaDraft {
@@ -97,8 +84,12 @@ async fn gui未登录时保留日程并返回认证错误() {
         .await
         .unwrap_err();
     assert_eq!(closed.remote.unwrap().code, BridgeErrorCode::ClientDisposed);
-    assert_eq!(agenda.unsynced_count().await.unwrap(), 1);
-    drop((service, agenda, bridge));
+    assert_eq!(
+        agenda.unsynced_count().await.unwrap_err().failure,
+        BridgeAgendaFailure::Superseded
+    );
+    assert_eq!(local.unsynced_count().await.unwrap(), 1);
+    drop((service, agenda, local, bridge));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -107,20 +98,22 @@ async fn 旧创建作用域在客户端锁后拒绝换路线和同路线重开()
     for policy in [core::RoutePolicy::WebVpn, core::RoutePolicy::Direct] {
         let root = root();
         let directory = root.join("core");
-        let owner = shared_owner(&root);
         let bridge = bridge_client(&directory, core::RoutePolicy::Direct);
-        bridge.bind_shared_account(&owner, None).unwrap();
-        let agenda = BridgeAgendaStore::open_shared(
+        bridge.bind_account_generation(1, true, None).unwrap();
+        let agenda = BridgeAgendaStore::open(
             directory.to_string_lossy().into(),
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
-            &owner,
         )
         .await
-        .unwrap();
+        .unwrap()
+        .bind_client(&bridge);
         let service = BridgeAgendaSyncService::open(&agenda, directory.to_string_lossy().into());
         let scope = bridge.capture_agenda_sync_scope().unwrap();
         let replacement = bridge_client(&root.join("replacement"), policy);
-        replacement.bind_shared_account(&owner, None).unwrap();
+        replacement
+            .current_client()
+            .unwrap()
+            .bind_account_fence(Some(bridge.account_fence()));
         let reopened =
             std::sync::Arc::into_inner(replacement.inner.write().unwrap().take().unwrap()).unwrap();
         bridge.replace_core_for_test(reopened);
@@ -164,8 +157,7 @@ async fn 主客户端读写期间仍可立即捕获创建作用域() {
     let root = root();
     let directory = root.join("core");
     let bridge = bridge_client(&directory, core::RoutePolicy::Direct);
-    let owner = shared_owner(&root);
-    bridge.bind_shared_account(&owner, None).unwrap();
+    bridge.bind_account_generation(1, true, None).unwrap();
     let _client_ref = bridge.current_client().unwrap();
     assert!(bridge.capture_agenda_sync_scope().is_ok());
     drop(bridge);

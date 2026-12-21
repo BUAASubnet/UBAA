@@ -33,17 +33,6 @@ final class RequestCancellation {
   }
 }
 
-/// 业务缓存和本地日程各自独立的变更水位。
-final class StorageWatermark {
-  const StorageWatermark({
-    required this.cacheMutationSeq,
-    required this.agendaChangeFingerprint,
-  });
-
-  final int cacheMutationSeq;
-  final int agendaChangeFingerprint;
-}
-
 /// Core/Bridge 单向推送事件领域投影。
 @immutable
 sealed class AppBridgeEvent {
@@ -118,7 +107,6 @@ final class BootstrapData {
     this.displayProfile,
     this.campusProfile,
     required this.mutationSeq,
-    this.agendaChangeFingerprint = 0,
     required this.accountEpoch,
     this.fetchedAt,
   });
@@ -133,7 +121,6 @@ final class BootstrapData {
   final PortalIdentity? campusProfile;
   final int mutationSeq;
   final int accountEpoch;
-  final int agendaChangeFingerprint;
   final DateTime? fetchedAt;
 
   UserSummary? get effectiveProfile => displayProfile ?? maskedProfile;
@@ -218,7 +205,7 @@ abstract interface class BridgeSessionClient {
     required List<int> cacheKey,
   });
 
-  Future<void> logout({BridgeSharedAccount? sharedScope});
+  Future<void> logout();
 
   Future<void> dispose();
 
@@ -226,12 +213,13 @@ abstract interface class BridgeSessionClient {
 
   Future<void> resetNetworkRouting();
 
-  Future<StorageWatermark> checkStorageWatermark();
-
-  Future<void> bindSharedAccount(
-    BridgeSharedAccount scope, {
+  void bindAccountGeneration({
+    required int generation,
+    required bool retainSession,
     String? expectedUsername,
   });
+
+  void revokeAccountGeneration();
 
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key});
 

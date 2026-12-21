@@ -17,8 +17,6 @@ jobs:
         with:
           ref: ${{ inputs.checkout_ref }}
       - uses: ./.github/actions/toolchain
-        with:
-          linux_vault: true
       - uses: ./.github/actions/rust_cache
       - uses: ./.github/actions/flutter
       - id: tools

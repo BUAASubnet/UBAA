@@ -4,7 +4,7 @@ use super::{
     AppServiceConfig, AppServiceError, AppServiceResult, BatchDisposition, FrozenBatch, Surface,
     TelemetryEvent, config, privacy::TelemetryUser, queue, sqlite::Store,
 };
-use crate::facade::SharedAccountGuard;
+use crate::facade::AccountFence;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use chrono_tz::Asia::Shanghai;
 use std::{
@@ -19,15 +19,15 @@ use uuid::Uuid;
 
 /// 由已确认的账号绑定提供，只在原本机账号代次仍有效时用于登记。
 pub struct ConfirmedAccount {
-    guard: SharedAccountGuard,
+    guard: AccountFence,
     username: String,
 }
 
 impl ConfirmedAccount {
     /// 使用认证成功或会话恢复通过的绑定。离线使用可以沿用仍有效的同一绑定。
-    /// 退出或切换时，宿主应丢弃此对象；共享代次失效后 Core 也会拒绝使用旧账号。
+    /// 退出或切换时，宿主应丢弃此对象；账号代次失效后 Core 也会拒绝使用旧账号。
     #[must_use]
-    pub fn from_bound_account(guard: SharedAccountGuard, expected_username: String) -> Self {
+    pub fn from_bound_account(guard: AccountFence, expected_username: String) -> Self {
         Self {
             guard,
             username: expected_username,
@@ -35,7 +35,7 @@ impl ConfirmedAccount {
     }
 }
 
-/// GUI 与命令模式共用安装状态和冻结队列；句柄的配置与时钟属于本进程。
+/// 安装状态和冻结队列按配置目录隔离，只有显式使用同一目录时 GUI 与 CLI 才会共享。
 pub struct AppService {
     pub(super) store: Store,
     pub(super) config: AppServiceConfig,
@@ -128,22 +128,16 @@ impl AppService {
         if !event.is_valid() {
             return Ok(false);
         }
-        // 先取账号许可，再开 SQLite 事务。撤销的旧绑定不能为新计数登记用户。
-        let bound = account.and_then(|account| {
-            account
-                .guard
-                .try_acquire_current()
-                .ok()
-                .map(|permit| (account, permit))
-        });
         self.store.write(|tx| {
             if !self.permissions(tx)?.can_telemetry() {
                 return Ok(false);
             }
             let now = self.now().with_timezone(&Shanghai).naive_local();
-            let user = bound.as_ref().and_then(|(account, _)| {
-                TelemetryUser::from_confirmed_username(&account.username, now.year())
-            });
+            let user = account
+                .filter(|account| account.guard.check().is_ok())
+                .and_then(|account| {
+                    TelemetryUser::from_confirmed_username(&account.username, now.year())
+                });
             queue::enqueue(tx, now, &config.version, self.surface, event, user.as_ref())
         })
     }

@@ -52,10 +52,10 @@ async fn 直接领域写入通过单阶段执行并推进sqlite写版本号() {
     assert_eq!(result.resolved_route, Some(BridgeConnectionMode::Direct));
     assert_eq!(result.message, "选课成功");
     let seq_after = client
-        .check_storage_watermark()
-        .await
+        .current_client()
         .unwrap()
-        .cache_mutation_seq;
+        .check_mutation_seq()
+        .unwrap();
     assert!(seq_after > seq_before);
     direct.assert_exhausted().unwrap();
 

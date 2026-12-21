@@ -156,7 +156,7 @@ typedef _Rows = ({
 /// 模型配置按本机账号独立保存，列表首项即当前服务。
 final class AiProfileStore {
   AiProfileStore(SecureMaterialStore materials, this.accountId)
-    : _accounts = MobileAccountStateStore(materials);
+    : _accounts = LocalAccountStateStore(materials);
 
   /// 以宿主启动或重认证时已确认的快照为准，不能在首次提问时另认同名登录。
   AiProfileStore.fromSnapshot(this._accounts, LocalAccountSnapshot snapshot)
@@ -188,43 +188,27 @@ final class AiProfileStore {
     }
 
     final accounts = _accounts;
-    return accounts is MobileAccountStateStore
+    return accounts is LocalAccountStateStore
         ? accounts.materials.coordinate(run)
         : run();
   }
 
   String _key(AssistantMaterial slot) => switch (slot) {
-    AssistantMaterial.profiles => MobileAccountStateStore.aiProfilesKey(
+    AssistantMaterial.profiles => LocalAccountStateStore.aiProfilesKey(
       accountId,
     ),
-    AssistantMaterial.enabled => MobileAccountStateStore.aiEnabledKey(
-      accountId,
-    ),
+    AssistantMaterial.enabled => LocalAccountStateStore.aiEnabledKey(accountId),
   };
 
-  Future<String?> _get(LocalAccountSnapshot owner, AssistantMaterial slot) {
-    final accounts = _accounts;
-    if (accounts is DesktopAccountStore) {
-      return accounts.readAssistant(owner, slot);
-    }
-    return (accounts as MobileAccountStateStore).materials.read(_key(slot));
-  }
+  Future<String?> _get(LocalAccountSnapshot owner, AssistantMaterial slot) =>
+      (_accounts as LocalAccountStateStore).materials.read(_key(slot));
 
   Future<void> _put(
     LocalAccountSnapshot owner,
     AssistantMaterial slot,
     String? previous,
     String value,
-  ) {
-    final accounts = _accounts;
-    if (accounts is DesktopAccountStore) {
-      return accounts.writeAssistant(owner, slot, previous, value);
-    }
-    return (accounts as MobileAccountStateStore).materials.write(
-      _key(slot),
-      value,
-    );
-  }
+  ) => (_accounts as LocalAccountStateStore).materials.write(_key(slot), value);
 
   Future<void> validateOwner() => _access((_) async {});
 
@@ -234,11 +218,7 @@ final class AiProfileStore {
   });
 
   Future<void> setAssistantEnabled(bool enabled) => _access((owner) async {
-    const slot = AssistantMaterial.enabled;
-    final previous = _accounts is DesktopAccountStore
-        ? await _get(owner, slot)
-        : null;
-    await _put(owner, slot, previous, enabled ? '1' : '0');
+    await _put(owner, AssistantMaterial.enabled, null, enabled ? '1' : '0');
   });
 
   Future<List<AiProfile>> load() => _access(_read);
@@ -394,11 +374,7 @@ final class AiProfileStore {
 
   // 写入空列表，避免配置删除中断后触发整个账号的重置。
   Future<void> clear() => _access((owner) async {
-    const slot = AssistantMaterial.profiles;
-    final previous = _accounts is DesktopAccountStore
-        ? await _get(owner, slot)
-        : null;
-    await _put(owner, slot, previous, '[]');
+    await _put(owner, AssistantMaterial.profiles, null, '[]');
   });
 
   static int _indexOf(List<AiProfile> profiles, String id) {

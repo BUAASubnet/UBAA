@@ -2,21 +2,16 @@
 use crate::api::{
     bhpan::models::{BridgeBhpanQuery, BridgeBhpanReadView},
     client::{BridgeClient, BridgeErrorCode},
-    shared_account::BridgeSharedAccount,
 };
-use std::{
-    path::PathBuf,
-    sync::{Arc, OnceLock, Weak},
-};
+use std::sync::{Arc, OnceLock, Weak};
 use ubaa_core::facade::Result;
 use ubaa_core::facade::testing::{
     FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
 };
-use ubaa_core::facade::{NetworkState, SharedAccountGuard, UbaaClient, UbaaError};
+use ubaa_core::facade::{AccountFence, NetworkState, UbaaClient, UbaaError};
 
 #[derive(Clone)]
 struct Rebind {
-    root: PathBuf,
     client: Arc<OnceLock<Weak<UbaaClient>>>,
 }
 impl GatewayProbe for Rebind {
@@ -28,8 +23,8 @@ impl GatewayProbe for Rebind {
 impl HttpTransport for Rebind {
     async fn execute(&self, _: HttpRequest) -> Result<HttpResponse> {
         let client = self.client.get().unwrap().upgrade().unwrap();
-        std::fs::write(self.root.join("account-generation.v1"), "UBAA1:2").unwrap();
-        client.bind_shared_account(Some(SharedAccountGuard::new(&self.root, 2).unwrap()));
+        client.account_fence().unwrap().revoke();
+        client.bind_account_fence(Some(AccountFence::new(2)));
         Err(UbaaError::invalid_input("原代次的迟到结果"))
     }
 }
@@ -39,13 +34,6 @@ async fn 专用读取交付前校验原代次() {
     let mut codes = Vec::new();
     for operation in ["财务", "体测", "iHome", "云盘"] {
         let root = ubaa_test_support::test_temp_dir("runtime_services").unwrap();
-        for (name, value) in [
-            ("materials.lock", ""),
-            ("transaction.v1", "UBAA1:C"),
-            ("account-generation.v1", "UBAA1:1"),
-        ] {
-            std::fs::write(root.join(name), value).unwrap();
-        }
         let store = FileSessionStore::new(root.join("core")).unwrap();
         store
             .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
@@ -58,7 +46,6 @@ async fn 专用读取交付前校验原代次() {
             ))
             .unwrap();
         let transport = Rebind {
-            root: root.to_path_buf(),
             client: Arc::default(),
         };
         let core = UbaaClient::with_routing(
@@ -70,8 +57,7 @@ async fn 专用读取交付前校验原代次() {
         )
         .unwrap();
         let bridge = BridgeClient::from_core(core);
-        let scope = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
-        bridge.bind_shared_account(&scope, None).unwrap();
+        bridge.bind_account_generation(1, true, None).unwrap();
         transport
             .client
             .set(Arc::downgrade(&bridge.current_client().unwrap()))
@@ -90,9 +76,13 @@ async fn 专用读取交付前校验原代次() {
             .await
             .err(),
         };
-        assert_eq!(
-            std::fs::read_to_string(root.join("account-generation.v1")).unwrap(),
-            "UBAA1:2",
+        assert!(
+            bridge
+                .current_client()
+                .unwrap()
+                .account_fence()
+                .unwrap()
+                .matches_generation(2),
             "{operation}"
         );
         codes.push(error.unwrap().code);

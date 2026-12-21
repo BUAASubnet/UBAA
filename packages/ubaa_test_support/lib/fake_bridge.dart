@@ -13,7 +13,6 @@ BootstrapData sampleBootstrapData({
   String accountId = 'fixture-user',
   String? displayName = '测试同学',
   int mutationSeq = 1,
-  int agendaChangeFingerprint = 0,
   int accountEpoch = 1,
   DateTime? fetchedAt,
   List<FeatureDetail> todayDetails = const <FeatureDetail>[
@@ -52,7 +51,6 @@ BootstrapData sampleBootstrapData({
       fetchedAt: ts,
     ),
     mutationSeq: mutationSeq,
-    agendaChangeFingerprint: agendaChangeFingerprint,
     accountEpoch: accountEpoch,
     fetchedAt: ts,
   );
@@ -237,15 +235,17 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
 
   bool savedSession = false;
   int mutationSeq = 1;
-  int agendaChangeFingerprint = 0;
   final localImportedSchedules = <String, List<CourseHubWeek>>{};
   final remoteImportedSchedules = <String, List<CourseHubWeek>>{};
   final importedScheduleRequests = <String>[];
   int disposeCalls = 0;
   int logoutCalls = 0;
   int resetNetworkRoutingCalls = 0;
-  int checkMutationSeqCalls = 0;
   int clearBusinessCacheCalls = 0;
+  int? boundGeneration;
+  bool? boundRetainSession;
+  String? boundExpectedUsername;
+  int revokeGenerationCalls = 0;
 
   final List<bool> networkChangedCalls = <bool>[];
   final List<({String requestId, String password})> suppliedL0bCredentials =
@@ -338,14 +338,13 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
         sampleBootstrapData(
           accountId: expectedIdentity,
           mutationSeq: mutationSeq,
-          agendaChangeFingerprint: agendaChangeFingerprint,
         );
     _bootstrapHomeTodos = snapshot.homeTodos;
     return snapshot;
   }
 
   @override
-  Future<void> logout({BridgeSharedAccount? sharedScope}) async {
+  Future<void> logout() async {
     logoutCalls++;
     savedSession = false;
   }
@@ -367,19 +366,20 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
-  Future<StorageWatermark> checkStorageWatermark() async {
-    checkMutationSeqCalls++;
-    return StorageWatermark(
-      cacheMutationSeq: mutationSeq,
-      agendaChangeFingerprint: agendaChangeFingerprint,
-    );
+  void bindAccountGeneration({
+    required int generation,
+    required bool retainSession,
+    String? expectedUsername,
+  }) {
+    boundGeneration = generation;
+    boundRetainSession = retainSession;
+    boundExpectedUsername = expectedUsername;
   }
 
   @override
-  Future<void> bindSharedAccount(
-    BridgeSharedAccount scope, {
-    String? expectedUsername,
-  }) async {}
+  void revokeAccountGeneration() {
+    revokeGenerationCalls++;
+  }
 
   @override
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) async {}

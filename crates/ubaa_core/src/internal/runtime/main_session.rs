@@ -137,16 +137,7 @@ impl ClientRuntime {
             authenticated_at,
             last_activity: now,
         };
-        let shared_account = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let _permit = shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
+        crate::facade::AccountFence::check_delivery(self.account_fence.as_ref())?;
         let mutation = {
             let _store_guard = self
                 .shared
@@ -206,12 +197,9 @@ impl ClientRuntime {
             .is_some_and(|(current, next)| current.eq_ignore_ascii_case(next));
         let matches_bound = current.is_none()
             && verified_account.is_some_and(|account| {
-                self.shared
-                    .shared_account
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                self.account_fence
                     .as_ref()
-                    .and_then(crate::facade::SharedAccountGuard::account_identity)
+                    .and_then(crate::facade::AccountFence::account_identity)
                     .is_some_and(|expected| expected.eq_ignore_ascii_case(account))
             });
         if matches || matches_bound {
@@ -226,16 +214,7 @@ impl ClientRuntime {
         let Some(event) = event else {
             return self.ensure_session_revision();
         };
-        let shared_account = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let _permit = shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
+        crate::facade::AccountFence::check_delivery(self.account_fence.as_ref())?;
         let _store_guard = self
             .shared
             .session_store_lock
@@ -298,15 +277,7 @@ impl ClientRuntime {
         clear_workflow: impl FnOnce(),
     ) -> Result<()> {
         let shared = Arc::clone(&self.shared);
-        let shared_account = shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let _permit = shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
+        crate::facade::AccountFence::check_delivery(self.account_fence.as_ref())?;
         let _store_guard = shared
             .session_store_lock
             .lock()

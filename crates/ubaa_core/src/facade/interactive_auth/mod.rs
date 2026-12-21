@@ -81,7 +81,7 @@ impl UbaaClient {
             inner.current_login = Some(login.clone());
         }
         let changing_account = self.login_changes_account(login.username());
-        let in_place = !changing_account && self.shared_account_guard().is_some();
+        let in_place = !changing_account && self.account_fence().is_some();
         if changing_account {
             self.clear_account_for_login().await?;
         } else if !in_place {

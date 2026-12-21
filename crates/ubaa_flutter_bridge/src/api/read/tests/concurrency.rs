@@ -686,16 +686,8 @@ async fn pure_getters_and_reads_do_not_block_behind_inflight_read() {
 
 #[tokio::test]
 async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重新绑定() {
-    use crate::api::shared_account::BridgeSharedAccount;
     use ubaa_core::facade::{RouteDiagnostic, RoutePolicy, RouteResolution, Routed};
     let root = ubaa_test_support::test_temp_dir("runtime_delivery").unwrap();
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), value).unwrap();
-    }
     let bridge = BridgeClient::from_core(
         UbaaClient::with_routing(
             Transport::default(),
@@ -706,20 +698,17 @@ async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重�
         )
         .unwrap(),
     );
-    let scope = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
     bridge
-        .bind_shared_account(&scope, Some("fixture-user".into()))
+        .bind_account_generation(1, true, Some("fixture-user".into()))
         .unwrap();
-    let root = root.to_path_buf();
+    let rebound = bridge.clone();
     let result = bridge
         .execute_read(
             Some(ubaa_core::facade::RecoveryTarget::Schedule),
-            move |client| {
+            move |_| {
+                let rebound = rebound.clone();
                 Box::pin(async move {
-                    std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
-                    client.bind_shared_account(Some(
-                        ubaa_core::facade::SharedAccountGuard::new(&root, 2).unwrap(),
-                    ));
+                    rebound.bind_account_generation(2, true, None).unwrap();
                     let mode = ConnectionMode::Direct;
                     Ok(Routed {
                         data: 7,
@@ -742,7 +731,6 @@ async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重�
 
 #[tokio::test]
 async fn 共享运行时读取只恢复一次且无许可或无目标不补跑() {
-    use crate::api::shared_account::BridgeSharedAccount;
     use ubaa_core::facade::RecoveryTarget;
     use ubaa_core::facade::{
         RouteDiagnostic, RoutePolicy, RouteResolution, RoutedError, UbaaError,
@@ -757,13 +745,6 @@ async fn 共享运行时读取只恢复一次且无许可或无目标不补跑()
         (true, None, 1),
     ] {
         let root = ubaa_test_support::test_temp_dir("runtime_schedule").unwrap();
-        for (name, value) in [
-            ("materials.lock", ""),
-            ("transaction.v1", "UBAA1:C"),
-            ("account-generation.v1", "UBAA1:1"),
-        ] {
-            std::fs::write(root.join(name), value).unwrap();
-        }
         let store = FileSessionStore::new(root.join("core")).unwrap();
         let mode = ConnectionMode::Direct;
         store
@@ -793,9 +774,8 @@ async fn 共享运行时读取只恢复一次且无许可或无目标不补跑()
             )
             .unwrap(),
         );
-        let scope = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, permit).unwrap();
         bridge
-            .bind_shared_account(&scope, Some("fixture-user".into()))
+            .bind_account_generation(1, permit, Some("fixture-user".into()))
             .unwrap();
         let calls = Arc::new(AtomicU8::new(0));
         let count = calls.clone();

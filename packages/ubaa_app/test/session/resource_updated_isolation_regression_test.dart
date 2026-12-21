@@ -137,48 +137,6 @@ void main() {
       expect(session.store.spocAssignments.value.data, isNull);
     },
   );
-
-  test('AsyncPause 并发交错：换号期间旧账号迟到的 checkMutationSeq 不得污染新账号水位', () async {
-    final seqPause = AsyncPause();
-    final innerA = FakeBridgeSessionClient(accountId: 'user-a')
-      ..mutationSeq = 99;
-    final clientA = _PausedLocalClient(innerA, mutationSeqPause: seqPause);
-    final clientB = FakeBridgeSessionClient(accountId: 'user-b')
-      ..mutationSeq = 1;
-    final adapter = _SwitchingAdapter(
-      clientA: clientA,
-      clientB: clientB,
-      bootstrapByAccount: <String, BootstrapData>{
-        'user-a': sampleBootstrapData(accountId: 'user-a', mutationSeq: 50),
-        'user-b': sampleBootstrapData(accountId: 'user-b', mutationSeq: 1),
-      },
-    );
-    final accounts = MemoryLocalAccountStore(
-      initialAccount: const LocalAccount(id: 'id-a', username: 'user-a'),
-    );
-    final session = AppSession(
-      configDir: '/tmp/ubaa-seq-leak',
-      bridge: adapter,
-      localAccountStore: accounts,
-    );
-    addTearDown(session.dispose);
-
-    await session.bootstrap(triggerStartupRevalidation: false);
-    final resumed = session.onForegroundResumed();
-    await seqPause.reached;
-
-    await session.logout(clearAccount: true);
-    await session.login(
-      const LoginInput(username: 'user-b', password: 'pw-b'),
-      triggerStartupRevalidation: false,
-    );
-    expect(session.store.lastSeenMutationSeq, 1);
-
-    seqPause.release();
-    await resumed;
-
-    expect(session.store.lastSeenMutationSeq, 1);
-  });
 }
 
 final class _SwitchingAdapter implements BridgeAdapter {
@@ -212,11 +170,10 @@ final class _SwitchingAdapter implements BridgeAdapter {
 }
 
 final class _PausedLocalClient implements BridgeSessionClient {
-  _PausedLocalClient(this.inner, {this.localReadPause, this.mutationSeqPause});
+  _PausedLocalClient(this.inner, {this.localReadPause});
 
   final FakeBridgeSessionClient inner;
   final AsyncPause? localReadPause;
-  final AsyncPause? mutationSeqPause;
 
   @override
   Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
@@ -224,14 +181,6 @@ final class _PausedLocalClient implements BridgeSessionClient {
       await localReadPause!.pause();
     }
     return inner.readLocalCoreSlot(id, scopeKey: scopeKey);
-  }
-
-  @override
-  Future<StorageWatermark> checkStorageWatermark() async {
-    if (mutationSeqPause != null) {
-      await mutationSeqPause!.pause();
-    }
-    return inner.checkStorageWatermark();
   }
 
   @override
@@ -256,8 +205,7 @@ final class _PausedLocalClient implements BridgeSessionClient {
     cacheKey: cacheKey,
   );
   @override
-  Future<void> logout({BridgeSharedAccount? sharedScope}) =>
-      inner.logout(sharedScope: sharedScope);
+  Future<void> logout() => inner.logout();
   @override
   Future<void> dispose() => inner.dispose();
   @override
@@ -266,10 +214,17 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   Future<void> resetNetworkRouting() => inner.resetNetworkRouting();
   @override
-  Future<void> bindSharedAccount(
-    BridgeSharedAccount scope, {
+  void bindAccountGeneration({
+    required int generation,
+    required bool retainSession,
     String? expectedUsername,
-  }) => inner.bindSharedAccount(scope, expectedUsername: expectedUsername);
+  }) => inner.bindAccountGeneration(
+    generation: generation,
+    retainSession: retainSession,
+    expectedUsername: expectedUsername,
+  );
+  @override
+  void revokeAccountGeneration() => inner.revokeAccountGeneration();
   @override
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
       inner.bindIbuaaTicketKey(accountId: accountId, key: key);

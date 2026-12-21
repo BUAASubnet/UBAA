@@ -4,15 +4,14 @@ use crate::command::{
     execute_auth_attempt,
     runtime::execute_school_command,
 };
+use crate::session::{Binding, Error, Session};
 use crate::{Delivery, Outcome, Request, runtime::internal};
 use chrono::Timelike;
 use core::app_service::ConfirmedAccount;
 use std::{path::Path, sync::Arc};
 use ubaa_core::facade::{self as core, CacheError, ErrorCode, ErrorKind, UbaaClient, UbaaError};
-use ubaa_runtime::{Binding, Error, Session};
 
 type Result<T> = std::result::Result<T, Error>;
-type Open = fn(&Path) -> Result<UbaaClient>;
 
 pub(super) async fn desktop_session(
     root: Option<std::path::PathBuf>,
@@ -31,7 +30,7 @@ pub(super) fn open_client(root: &Path) -> Result<UbaaClient> {
 pub(super) async fn execute(
     request: Request,
     session: Result<Session>,
-    open: Open,
+    open: impl FnOnce(&Path) -> Result<UbaaClient>,
     confirmed: &mut Option<ConfirmedAccount>,
 ) -> Delivery {
     let class = request.plan.requirements().class;
@@ -46,7 +45,7 @@ pub(super) async fn execute(
         Box::pin(online(&request, &mut session, open, confirmed)).await
     };
     let scope = session.guard();
-    if ubaa_core::facade::SharedAccountGuard::check_delivery(scope.as_ref()).is_err() {
+    if ubaa_core::facade::AccountFence::check_delivery(scope.as_ref()).is_err() {
         if class == CommandClass::SchoolWrite
             && !matches!(
                 &request.plan.cli().command,
@@ -109,7 +108,11 @@ fn failure(error: Error, local: bool) -> Outcome {
         }
     })
 }
-async fn local_agenda(request: &Request, session: &Session, open: Open) -> Result<Outcome> {
+async fn local_agenda(
+    request: &Request,
+    session: &Session,
+    open: impl FnOnce(&Path) -> Result<UbaaClient>,
+) -> Result<Outcome> {
     let store = session.agenda()?;
     let Command::Agenda(args) = &request.plan.cli().command else {
         return Err(Error::Conflict);
@@ -145,7 +148,7 @@ async fn local_agenda(request: &Request, session: &Session, open: Open) -> Resul
 async fn online(
     request: &Request,
     session: &mut Session,
-    open: Open,
+    open: impl FnOnce(&Path) -> Result<UbaaClient>,
     confirmed: &mut Option<ConfirmedAccount>,
 ) -> Result<Outcome> {
     let command = &request.plan.cli().command;
@@ -191,7 +194,7 @@ async fn auth(
     request: &Request,
     session: &mut Session,
     action: &AuthCommand,
-    open: Open,
+    open: impl FnOnce(&Path) -> Result<UbaaClient>,
     confirmed: &mut Option<ConfirmedAccount>,
 ) -> Result<Outcome> {
     // 从未登记时仍允许聚合状态检查；显式退出后其他资料目录中的旧双槽不再授权。

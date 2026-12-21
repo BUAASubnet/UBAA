@@ -324,9 +324,9 @@ void main() {
     expect(store.cgyyOrders.value.data?.isEmpty, isTrue);
   });
 
-  test('checkMutationSeq 发现 CLI 写入推进水位后立即重读受影响的 SqliteBacked 槽位', () async {
+  test('reloadAllLocalAndMarkDynamicStale 立即重读受影响的 SqliteBacked 槽位', () async {
     final clock = DateTime.utc(2026, 9, 21, 9, 0);
-    final client = FakeBridgeSessionClient()..mutationSeq = 5;
+    final client = FakeBridgeSessionClient();
     client.localCoreData[CoreSlotId.cgyyOrders] = const FeatureResult.success(
       summary: '1条预约',
       details: <FeatureDetail>[FeatureDetail(title: '沙河研讨室 201')],
@@ -336,14 +336,7 @@ void main() {
     addTearDown(store.dispose);
     store.seedFromBootstrap(sampleBootstrapData(mutationSeq: 5));
 
-    // 水位未变化时跳过本地重读
-    expect(await store.syncMutationSeq(), isFalse);
-    expect(client.localReadCoreSlots, isEmpty);
-
-    // CLI 完成写操作推进 mutationSeq 到 6
-    client.mutationSeq = 6;
-    expect(await store.syncMutationSeq(), isTrue);
-    expect(store.lastSeenMutationSeq, 6);
+    await store.reloadAllLocalAndMarkDynamicStale();
     expect(client.localReadCoreSlots, contains(CoreSlotId.cgyyOrders));
     expect(store.cgyyOrders.value.data?.details.single.title, '沙河研讨室 201');
   });
@@ -602,9 +595,9 @@ void main() {
     expect(store.spocAssignments.value.activity, SyncActivity.idle);
   });
 
-  test('P0-5 & P1-1: syncMutationSeq 标脏 CLI 删除的缓存槽位', () async {
+  test('P0-5 & P1-1: reloadAllLocalAndMarkDynamicStale 标脏已被清理的缓存槽位', () async {
     final clock = DateTime.utc(2026, 9, 21, 10, 0);
-    final client = FakeBridgeSessionClient(accountId: 'cli-sync');
+    final client = FakeBridgeSessionClient(accountId: 'local-sync');
     final store = ResourceStore(client: client, now: () => clock);
     addTearDown(store.dispose);
 
@@ -627,10 +620,8 @@ void main() {
       stale: false,
     );
 
-    client.mutationSeq = 5;
-    // 本地缓存已被 CLI 删除，readLocalCoreSlot / readLocalDynamicSlot 均返回 null。
-    final changed = await store.syncMutationSeq();
-    expect(changed, isTrue);
+    // 本地缓存为空时，readLocalCoreSlot / readLocalDynamicSlot 均返回 null 并标脏槽位。
+    await store.reloadAllLocalAndMarkDynamicStale();
     expect(store.cgyyOrders.value.stale, isTrue);
     expect(dynSlot.value.stale, isTrue);
 

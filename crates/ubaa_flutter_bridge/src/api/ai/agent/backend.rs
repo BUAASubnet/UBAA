@@ -5,14 +5,14 @@ use ubaa_ai::{
     AiError,
     agent::{runtime::AgentBinding, tools::Campus},
 };
-use ubaa_core::facade::{AgendaStore, ConnectionMode, SharedAccountGuard};
+use ubaa_core::facade::{AccountFence, AgendaStore, ConnectionMode};
 use ubaa_tools::backend::{CampusBackend, CampusClient, ReadError, ReadResult};
 
 struct Source {
     client: BridgeClient,
     agenda: Option<AgendaStore>,
     account: String,
-    guard: SharedAccountGuard,
+    guard: AccountFence,
     campus: Campus,
     route: Option<ConnectionMode>,
     online: bool,
@@ -26,7 +26,7 @@ impl Source {
             return Err(ReadError::Stale);
         }
         let client = self.client.current_client().map_err(|_| ReadError::Stale)?;
-        let guard = client.shared_account_guard().ok_or(ReadError::Stale)?;
+        let guard = client.account_fence().ok_or(ReadError::Stale)?;
         let cache = self.client.local_cache().map_err(|_| ReadError::Stale)?;
         if !guard.same_scope(&self.guard)
             || guard.check().is_err()
@@ -80,8 +80,7 @@ impl Handles<'_> {
         let guard = binding.guard.as_ref().ok_or(AiError::Cancelled)?;
         if let Some(handle) = self.memories {
             let memories = handle.try_read().map_err(|_| AiError::Cancelled)?;
-            if !guard.same_scope(&memories.guard)
-                || memories.guard.check().is_err()
+            if memories.guard.check().is_err()
                 || !memories
                     .inner
                     .account_alias()?

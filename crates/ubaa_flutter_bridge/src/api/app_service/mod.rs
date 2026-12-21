@@ -15,10 +15,7 @@ use std::{
 };
 use ubaa_core::facade::app_service as core;
 
-use super::{
-    client::{BridgeError, BridgeErrorCode, BridgeErrorKind},
-    shared_account::BridgeSharedAccount,
-};
+use super::client::{BridgeClient, BridgeError, BridgeErrorCode, BridgeErrorKind};
 
 pub struct BridgeAppService {
     inner: Arc<Inner>,
@@ -185,12 +182,12 @@ impl BridgeAppService {
             .await
     }
 
-    /// 使用宿主已确认的本机账号绑定；每次入队仍由 Core 复核共享代次。
+    /// 使用宿主已确认的本机账号绑定；每次入队仍由 Core 复核账号代次。
     #[flutter_rust_bridge::frb(sync)]
-    pub fn bind_account(&self, scope: &BridgeSharedAccount, expected_username: String) {
+    pub fn bind_account(&self, client: &BridgeClient, expected_username: String) {
         if let Ok(mut account) = self.inner.account.lock() {
             *account = Some(Arc::new(core::ConfirmedAccount::from_bound_account(
-                scope.guard.clone(),
+                client.account_fence(),
                 expected_username,
             )));
         }

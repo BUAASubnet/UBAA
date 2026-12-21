@@ -4,10 +4,9 @@ from pathlib import Path
 import subprocess
 
 
-SHARED_RUNTIME = ('crates/ubaa_runtime/',)
 DESKTOP_CRATES = ('crates/ubaa_cli/',)
 DESKTOP_MANIFESTS = {prefix + 'Cargo.toml' for prefix in DESKTOP_CRATES}
-VAULT_NATIVE = 'crates/ubaa_runtime/native/'
+VAULT_NATIVE = 'crates/ubaa_cli/native/'
 
 
 def members(root):

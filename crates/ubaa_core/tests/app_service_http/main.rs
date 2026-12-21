@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 use ubaa_core::facade::{
-    ErrorKind, SharedAccountGuard, UbaaClient,
+    AccountFence, ErrorKind, UbaaClient,
     app_service::{
         AppServiceConfig, ConfirmedAccount, Consent, CounterDimensions, CounterEvent,
         CounterResult, EraseAttempt, ErrorDimensions, ErrorEvent, Feature, Platform, Route,
@@ -116,11 +116,8 @@ async fn upload_retry_and_erase_over_http() {
     assert!(old_install.is_some());
 
     // 合成已确认账号归属，所有请求只经过本地应用服务。
-    fs::write(root.join("materials.lock"), "").unwrap();
-    fs::write(root.join("transaction.v1"), "UBAA1:C").unwrap();
-    fs::write(root.join("account-generation.v1"), "UBAA1:1").unwrap();
     let account = ConfirmedAccount::from_bound_account(
-        SharedAccountGuard::new(&root, 1).unwrap(),
+        AccountFence::new(1),
         format!("TQ{:02}-SYNTHETIC", 24),
     );
     let counter = TelemetryEvent::Counter(CounterDimensions {

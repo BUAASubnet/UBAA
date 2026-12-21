@@ -45,7 +45,7 @@ async fn 材料失败保留在线和日程错误信封() {
             |request| async move {
                 super::dispatch::execute(
                     request,
-                    Err(ubaa_runtime::Error::Material),
+                    Err(crate::session::Error::Material),
                     |_| panic!("材料不可用时不得打开客户端"),
                     &mut None,
                 )

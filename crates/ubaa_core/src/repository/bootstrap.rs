@@ -44,7 +44,6 @@ pub struct BootstrapSnapshot {
     pub display_profile: Option<CachedDisplayProfile>,
     pub campus_profile: Option<PortalProfile>,
     pub mutation_seq: u64,
-    pub agenda_change_fingerprint: u64,
     pub account_epoch: u64,
 }
 
@@ -54,7 +53,6 @@ pub(crate) fn load_bootstrap_snapshot(
     now: DateTime<FixedOffset>,
     term_override: Option<&str>,
 ) -> CacheResult<BootstrapSnapshot> {
-    let watermark = repo.storage_watermark()?;
     let fence = repo.begin_fence()?;
     let now = now
         .with_nanosecond(0)
@@ -104,7 +102,6 @@ pub(crate) fn load_bootstrap_snapshot(
                 display_profile: load_display_profile(batch, now_secs)?,
                 campus_profile: load_campus_profile(batch, now_secs)?,
                 mutation_seq: fence.started_seq,
-                agenda_change_fingerprint: watermark.agenda_change_fingerprint,
                 account_epoch: fence.account_epoch,
                 ..BootstrapSnapshot::default()
             },

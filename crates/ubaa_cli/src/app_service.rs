@@ -1,5 +1,6 @@
 //! 命令只读取已保存的更新门控。安装级统计和删除重试在完成输出后执行。
 use crate::command::{CommandClass, CommandControl, StopReason};
+use crate::session::Session;
 use crate::{Streams, dispatch, runtime::run_once};
 use std::{
     ffi::OsString,
@@ -10,7 +11,6 @@ use ubaa_core::facade::app_service::{
     AppService, AppServiceConfig, ConfirmedAccount, CounterDimensions, CounterEvent, CounterResult,
     Feature, Platform, Route, Surface, TelemetryEvent, open_installation,
 };
-use ubaa_runtime::Session;
 
 pub(super) const POLICY: u32 = include!(concat!(env!("OUT_DIR"), "/policy_version.rs"));
 

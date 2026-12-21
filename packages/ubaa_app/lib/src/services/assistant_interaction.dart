@@ -107,40 +107,32 @@ extension _Interaction on _AssistantChat {
     binding = bound.binding;
     generation = owner.service.resources?.sessionGeneration;
     if (!await valid() || !current) return false;
-    final scope = await owner.service.capture(binding);
-    try {
-      if (!current) return false;
-      final db = await owner._database();
-      if (!current) return false;
-      final previous = history;
-      history = await db.beginAgent(
-        scope: scope,
-        account: binding.account.id,
-        service: profile.id,
-        id: id,
-      );
-      previous?.dispose();
-      final accepted =
-          current &&
-          await withHandles(
-            (handles) => session.handoffReauth(
-              client: handles.client!,
-              agenda: handles.agenda,
-              memories: handles.memories,
-              ticket: ticket,
-              scope: scope,
-              access: BridgeAgentAccess(
-                offline: offline,
-                accountId: binding.account.id,
-                authGeneration: BigInt.from(binding.generation),
-              ),
+    final db = await owner._database();
+    if (!current) return false;
+    final previous = history;
+    history = await db.beginAgent(
+      account: binding.account.id,
+      service: profile.id,
+      id: id,
+    );
+    previous?.dispose();
+    final accepted =
+        current &&
+        await withHandles(
+          (handles) => session.handoffReauth(
+            client: handles.client!,
+            agenda: handles.agenda,
+            memories: handles.memories,
+            ticket: ticket,
+            access: BridgeAgentAccess(
+              offline: offline,
+              accountId: binding.account.id,
+              authGeneration: BigInt.from(binding.generation),
             ),
-          );
-      if (accepted && current) owner._agentKey = sessionIdentity;
-      return accepted;
-    } finally {
-      scope.dispose();
-    }
+          ),
+        );
+    if (accepted && current) owner._agentKey = sessionIdentity;
+    return accepted;
   }
 
   AiLedgerReceipt receipt(BridgeAgentReceiptView item) => AiLedgerReceipt(

@@ -1,6 +1,6 @@
 use rusqlite::{Connection, params};
 use std::sync::Arc;
-use ubaa_core::facade::{SharedAccountGuard, Transcript};
+use ubaa_core::facade::{AccountFence, Transcript};
 
 #[derive(Clone, Eq, PartialEq)]
 pub(super) struct Recording {
@@ -12,7 +12,7 @@ pub(super) struct Recording {
 /// 从发起资料读取到检索结果交付，宿主复用同一个账号守卫实例。
 #[derive(Clone)]
 pub(super) struct TranscriptScope {
-    pub(super) account: Arc<SharedAccountGuard>,
+    pub(super) account: Arc<AccountFence>,
     pub(super) recording: Recording,
 }
 

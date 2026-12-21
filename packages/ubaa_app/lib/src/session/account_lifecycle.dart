@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -21,16 +22,7 @@ extension SessionAccountKey on LocalAccountStore {
   Future<Uint8List> sessionKey(
     LocalAccount account,
     LocalAccountSnapshot? snapshot,
-  ) {
-    final accounts = this;
-    if (accounts is DesktopAccountStore) {
-      if (snapshot == null || snapshot.state.account?.id != account.id) {
-        throw const LocalAccountConflict();
-      }
-      return accounts.boundCacheKey(snapshot);
-    }
-    return cacheKey(account);
-  }
+  ) => cacheKey(account);
 }
 
 final class AccountLifecycle {
@@ -61,7 +53,7 @@ final class AccountLifecycle {
     }
     final accounts = store;
     Future<bool> removeMatchingCredential() async {
-      if (accounts is MobileAccountStateStore &&
+      if (accounts is LocalAccountStateStore &&
           (snapshot == null ||
               !await accounts.validate(
                 snapshot,
@@ -82,15 +74,7 @@ final class AccountLifecycle {
     }
 
     try {
-      if (accounts is DesktopAccountStore) {
-        if (snapshot == null || !isCurrent()) return false;
-        return await accounts.clearRejected(
-          snapshot,
-          attempt.username,
-          attempt.password,
-        );
-      }
-      return accounts is MobileAccountStateStore
+      return accounts is LocalAccountStateStore
           ? await accounts.materials.coordinate(removeMatchingCredential)
           : await removeMatchingCredential();
     } on Object {
@@ -110,8 +94,9 @@ final class AccountLifecycle {
     bool captured = false,
   }) async {
     final accounts = store;
-    if (!captured && accounts is AccountStateStore)
+    if (!captured && accounts is AccountStateStore) {
       previous = await accounts.capture();
+    }
     final old = previous?.state.owner;
     final verified = _matchingLoginUsername(profile, input.username);
     if (accounts != null && verified == null) _rejectIdentity(profile);
@@ -119,22 +104,51 @@ final class AccountLifecycle {
         old != null && _matchingLoginUsername(profile, old.username) != null;
     final username = same ? old.username : verified ?? input.username.trim();
     if (old != null && !same && accounts is AccountStateStore) {
-      if (await confirmSwitch?.call() != true)
+      if (await confirmSwitch?.call() != true) {
         throw const AccountSwitchCancelled();
+      }
       final revoked = await accounts.revokeBinding(previous);
       await _clear(old, revoked);
       previous = await accounts.capture();
       if (previous?.state.revision != revoked.generation + 1 ||
-          previous?.state.owner != null)
+          previous?.state.owner != null) {
         throw const LocalAccountConflict();
+      }
       await clearPreferences?.call(old);
     }
-    final account = await _retain(input, username, previous: previous);
+    String? adoptDataId;
+    if (previous == null && accounts is LocalAccountStateStore) {
+      final orphanId = await _findOrphanAgendaDataId();
+      if (orphanId != null) {
+        final ownerAccount = await _readBusinessSessionAccount();
+        final matchesOwner =
+            ownerAccount != null &&
+            (_fold(ownerAccount) == _fold(username) ||
+                _matchingLoginUsername(profile, ownerAccount) != null);
+        if (matchesOwner) {
+          adoptDataId = orphanId;
+        } else {
+          if (await confirmSwitch?.call() != true) {
+            throw const AccountSwitchCancelled();
+          }
+          await deleteAccountSqliteFiles(directory, orphanId);
+          await clearPreferences?.call(
+            LocalAccount(id: orphanId, username: ownerAccount ?? orphanId),
+          );
+        }
+      }
+    }
+    final account = await _retain(
+      input,
+      username,
+      previous: previous,
+      adoptDataId: adoptDataId,
+    );
     final (identity, binding) = account;
     final key =
         await store?.sessionKey(identity, binding?.snapshot) ?? Uint8List(32);
     try {
-      await _setExistingAgendaActive(identity, binding, active: true);
+      await _setExistingAgendaActive(identity, active: true);
       return await activate((account: identity, key: key, binding: binding));
     } finally {
       key.fillRange(0, key.length, 0);
@@ -162,21 +176,11 @@ final class AccountLifecycle {
     LoginInput input,
     String username, {
     LocalAccountSnapshot? previous,
+    String? adoptDataId,
   }) async {
     final accounts = store;
-    if (accounts is DesktopAccountStore) {
-      final binding = await accounts.login(
-        username: username,
-        password: input.password,
-        remember: input.rememberPassword,
-        autoLogin: input.autoLogin,
-        previous: previous,
-        checkPrevious: true,
-      );
-      return (binding.account, binding);
-    }
     Future<(LocalAccount, SharedAccountBinding?)> update() async {
-      if (accounts is MobileAccountStateStore) {
+      if (accounts is LocalAccountStateStore) {
         final current = previous == null
             ? await accounts.capture() == null
             : await accounts.validate(previous, requireRestore: false);
@@ -203,11 +207,13 @@ final class AccountLifecycle {
       }
 
       final LocalAccountState? state;
-      if (accounts is MobileAccountStateStore) {
+      if (accounts is LocalAccountStateStore) {
         state = await accounts.activate(
           username,
           retainSession: input.rememberPassword,
           saveCredential: saveCredential,
+          adoptDataId: adoptDataId,
+          directory: directory,
         );
       } else {
         await saveCredential();
@@ -216,7 +222,7 @@ final class AccountLifecycle {
           retainSession: input.rememberPassword,
         );
       }
-      final binding = accounts is MobileAccountStateStore
+      final binding = accounts is LocalAccountStateStore
           ? await accounts.bindSnapshot(
               (await accounts.capture())!,
               requireRestore: false,
@@ -228,7 +234,7 @@ final class AccountLifecycle {
       );
     }
 
-    return accounts is MobileAccountStateStore
+    return accounts is LocalAccountStateStore
         ? accounts.materials.coordinate(update)
         : update();
   }
@@ -260,7 +266,7 @@ final class AccountLifecycle {
     if (accounts is AccountStateStore) {
       try {
         revoked =
-            accounts is MobileAccountStateStore &&
+            accounts is LocalAccountStateStore &&
                 clearAccount &&
                 onMaterialClearFailure != null
             ? await _revokeForClear(accounts, snapshot, onMaterialClearFailure)
@@ -275,15 +281,14 @@ final class AccountLifecycle {
 
     if (drain != null) await attempt(drain);
     if (account != null) {
-      await attempt(
-        () => _setExistingAgendaActive(account, revoked, active: false),
-      );
+      await attempt(() => _setExistingAgendaActive(account, active: false));
     }
     await attempt(() => logout(revoked));
     if (clearAccount && account != null) {
       final cleared = await attempt(() => _clear(account, revoked));
-      if (!cleared && onMaterialClearFailure != null)
+      if (!cleared && onMaterialClearFailure != null) {
         await attempt(onMaterialClearFailure);
+      }
     }
     if (failure case (final error, final stack)) {
       Error.throwWithStackTrace(error, stack);
@@ -295,13 +300,12 @@ final class AccountLifecycle {
     SharedAccountBinding? revoked,
   ) async {
     final accounts = store;
-    if (accounts is DesktopAccountStore) {
-      await accounts.clearLocal(revoked!, account.id);
-    } else if (accounts is MobileAccountStateStore) {
+    if (accounts is LocalAccountStateStore) {
       await accounts.materials.coordinate(() async {
         await revoked!.validate();
-        if (vault is! PlatformCredentialVault)
+        if (vault is! PlatformCredentialVault) {
           await vault?.clearForAccountTransition();
+        }
         await accounts.clear(
           account.id,
           directory: directory,
@@ -317,7 +321,7 @@ final class AccountLifecycle {
 
   // 索引写入失败也要保留原有的偏好清理能力，但只在锁内仍可核实原账号时执行。
   Future<SharedAccountBinding> _revokeForClear(
-    MobileAccountStateStore accounts,
+    LocalAccountStateStore accounts,
     LocalAccountSnapshot? snapshot,
     Future<void> Function() clearPreferences,
   ) => accounts.materials.coordinate(() async {
@@ -339,64 +343,58 @@ final class AccountLifecycle {
   });
 
   Future<void> _setExistingAgendaActive(
-    LocalAccount account,
-    SharedAccountBinding? binding, {
+    LocalAccount account, {
     required bool active,
   }) async {
     if (!useNativeAgenda ||
         !await File('$directory/agenda/${account.id}.sqlite').exists()) {
       return;
     }
-    final scope = binding == null ? null : await captureNativeAccount(binding);
+    final agenda = await BridgeAgendaStore.open(
+      configDir: directory,
+      accountId: account.id,
+    );
     try {
-      final agenda = scope == null
-          ? await BridgeAgendaStore.open(
-              configDir: directory,
-              accountId: account.id,
-            )
-          : await BridgeAgendaStore.openShared(
-              configDir: directory,
-              accountId: account.id,
-              scope: scope,
-            );
-      try {
-        await (active ? agenda.activate() : agenda.deactivate());
-      } finally {
-        agenda.dispose();
-      }
+      await (active ? agenda.activate() : agenda.deactivate());
     } finally {
-      scope?.dispose();
+      agenda.dispose();
     }
   }
-}
 
-final _mobileGuards = Expando<BridgeSharedAccount>();
-Future<BridgeSharedAccount> captureNativeAccount(
-  SharedAccountBinding binding,
-) async {
-  final accounts = binding.accounts;
-  if (accounts is MobileAccountStateStore) {
-    final materials = accounts.materials;
-    return materials.coordinate(() async {
-      await binding.validate();
-      final guard = _mobileGuards[materials] ??=
-          await BridgeSharedAccount.memory(
-            revision: BigInt.from(binding.generation),
-            retainSession: binding.snapshot.state.canRestore,
-          );
-      materials.revokeAuthorization = () async {
-        await guard.revoke();
-        guard.dispose();
-        _mobileGuards[materials] = null;
-      };
-      return guard.duplicate();
-    });
+  Future<String?> _findOrphanAgendaDataId() async {
+    final agendaDir = Directory('$directory/agenda');
+    if (!await agendaDir.exists()) return null;
+    final pattern = RegExp(r'^([0-9a-f]{32})\.sqlite$');
+    final matches = <String>[];
+    await for (final entity in agendaDir.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final segments = entity.uri.pathSegments;
+      final name = segments.isEmpty ? '' : segments.last;
+      final match = pattern.firstMatch(name);
+      if (match != null) {
+        matches.add(match.group(1)!);
+        if (matches.length > 1) return null;
+      }
+    }
+    return matches.length == 1 ? matches.single : null;
   }
-  return BridgeSharedAccount.capture(
-    directory: binding.directory!,
-    generation: BigInt.from(binding.generation),
-    retainSession: binding.snapshot.state.canRestore,
-  );
+
+  Future<String?> _readBusinessSessionAccount() async {
+    final file = File('$directory/business_session.json');
+    try {
+      if (!await file.exists()) return null;
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is Map &&
+          decoded['schema'] == 2 &&
+          decoded['account'] is String) {
+        final value = (decoded['account'] as String).trim();
+        return value.isEmpty ? null : value;
+      }
+    } on Object {
+      // 会话文件缺失或损坏按归属未知处理，绝不静默接管明文日程库。
+    }
+    return null;
+  }
 }
 
 String? _matchingLoginUsername(UserSummary? profile, String requested) {

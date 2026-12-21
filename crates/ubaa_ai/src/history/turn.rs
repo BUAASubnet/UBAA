@@ -6,7 +6,7 @@ use super::{
 };
 
 use rusqlite::params;
-use ubaa_core::facade::{AgendaItem, AgendaStore, SharedAccountGuard};
+use ubaa_core::facade::{AccountFence, AgendaItem, AgendaStore};
 
 #[derive(Clone)]
 pub struct HistorySession {
@@ -14,7 +14,7 @@ pub struct HistorySession {
     id: String,
     alias: String,
     service: String,
-    guard: SharedAccountGuard,
+    guard: AccountFence,
 }
 
 pub struct HistoryTurn {
@@ -32,7 +32,7 @@ impl HistorySession {
         alias: &str,
         id: &str,
         service: &str,
-        guard: &SharedAccountGuard,
+        guard: &AccountFence,
     ) -> Result<Self, AiError> {
         validate(service, guard)?;
         let owner = db.account_alias()?;
@@ -61,7 +61,7 @@ impl HistorySession {
         })
     }
 }
-fn validate(service: &str, guard: &SharedAccountGuard) -> Result<(), AiError> {
+fn validate(service: &str, guard: &AccountFence) -> Result<(), AiError> {
     guard.check().map_err(|_| AiError::Cancelled)?;
     super::validate_service(service)
 }

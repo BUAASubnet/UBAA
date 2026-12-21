@@ -37,15 +37,15 @@ void main() {
     await tester.pump();
     expect(events.hasListener, isFalse);
     events.add(true);
-    await tester.pump(const Duration(minutes: 1));
+    client.fetchedCoreSlots.clear();
+    await tester.pump(const Duration(hours: 1));
     expect(client.networkChangedCalls, isEmpty);
 
     tester.showApp();
     await accounts.settle(tester);
     await tester.pumpAndSettle();
     expect(events.hasListener, isTrue);
-    final resumedSeqCalls = client.checkMutationSeqCalls;
-    expect(resumedSeqCalls, greaterThan(0));
+    expect(client.fetchedCoreSlots, isNotEmpty);
 
     events.add(false);
     await tester.pump();

@@ -28,9 +28,6 @@ ubaa-core = { path = "../ubaa_core" }
 ubaa-tools = { path = "../ubaa_tools" }
 zeroize.workspace = true
 
-[target.'cfg(any(target_os = "macos", windows, all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
-ubaa-runtime = { path = "../ubaa_runtime", features = ["desktop"], default-features = false }
-
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true
 rustls-platform-verifier.workspace = true
@@ -41,9 +38,6 @@ ubaa-tools = { path = "../ubaa_tools", features = ["test-support"] }
 async-trait.workspace = true
 log.workspace = true
 ubaa-test-support = { path = "../ubaa_test_support" }
-
-[target.'cfg(any(target_os = "macos", windows, all(target_os = "linux", not(target_env = "ohos"))))'.dev-dependencies]
-ubaa-runtime = { path = "../ubaa_runtime", features = ["test-support"] }
 
 [lints.rust]
 unsafe_code = "deny"

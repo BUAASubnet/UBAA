@@ -25,7 +25,6 @@ class AuthSession extends FakeAssistantTurn {
   @override
   Future<bool> handoffReauth({
     required BridgeAgentTicket ticket,
-    required BridgeSharedAccount scope,
     required BridgeClient client,
     BridgeAgendaStore? agenda,
     BridgeAiMemories? memories,

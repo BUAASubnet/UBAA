@@ -486,12 +486,9 @@ impl UbaaClient {
         self.raw_diagnostics.end_local_session();
         self.guard_latest_session_ownership()?;
         let cache_result = self.deactivate_bound_repository();
-        let shared = self.shared_account_guard();
+        let shared = self.account_fence();
         let ticket_result = {
-            let _permit = shared
-                .as_ref()
-                .map(super::SharedAccountGuard::acquire)
-                .transpose()?;
+            super::AccountFence::check_delivery(shared.as_ref())?;
             if let Err(error) = self.sessions.revoke_business_for_logout(
                 crate::session::business_cache::Invalidation::RevokeAll,
             )? {
@@ -514,6 +511,7 @@ impl UbaaClient {
         let _direct_l1_guard = self.auth_tree.l1_gate(ConnectionMode::Direct).lock().await;
         let _webvpn_l1_guard = self.auth_tree.l1_gate(ConnectionMode::WebVpn).lock().await;
         let _l0_guard = self.auth_tree.lock_l0().await;
+        super::AccountFence::check_delivery(shared.as_ref())?;
         self.auth_tree.l1_gate(ConnectionMode::Direct).bump_gen();
         self.auth_tree.l1_gate(ConnectionMode::WebVpn).bump_gen();
         *self
@@ -523,7 +521,9 @@ impl UbaaClient {
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
             let mut rt = self.open_call(route, false);
             let mut wf = self.auth_tree.l1_gate(route).workflow.lock().await;
+            super::AccountFence::check_delivery(shared.as_ref())?;
             let () = wf.remote_logout(&mut rt).await;
+            super::AccountFence::check_delivery(shared.as_ref())?;
             rt.clear_memory();
             wf.clear();
         }

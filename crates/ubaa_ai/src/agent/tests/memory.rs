@@ -3,7 +3,7 @@ use crate::{
     History, PersonalMemories,
     agent::tools::{Campus, register_tools},
 };
-use ubaa_core::facade::SharedAccountGuard;
+use ubaa_core::facade::AccountFence;
 use ubaa_test_support::test_temp_dir;
 
 const ALIAS: &str = "0123456789abcdef0123456789abcdef";
@@ -215,7 +215,7 @@ async fn conversation_search_excludes_current_and_reads_only_visible_turns() {
     let mut owner = binding(1);
     owner.session_id = save("当前数学对话", "数学");
     owner.memories = Some(PersonalMemories::open(&history).unwrap());
-    owner.guard = Some(SharedAccountGuard::memory(1));
+    owner.guard = Some(AccountFence::new(1));
     let db = rusqlite::Connection::open(root.join(format!("ai/{ALIAS}.sqlite"))).unwrap();
     db.execute("UPDATE conversations SET updated=0 WHERE id=?1", [&old])
         .unwrap();

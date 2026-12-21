@@ -8,21 +8,13 @@ use std::sync::Arc;
 
 impl ClientRuntime {
     fn retains_business_session(&self) -> bool {
-        self.shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.account_fence
             .as_ref()
-            .is_none_or(crate::facade::SharedAccountGuard::retains_session)
+            .is_none_or(crate::facade::AccountFence::retains_session)
     }
 
     pub(crate) fn persist_business_session(&mut self) {
-        let shared_account = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let account_fence = self.account_fence.clone();
         let cache = self
             .shared
             .business_sessions
@@ -30,17 +22,17 @@ impl ClientRuntime {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         if let Some(cache) = cache {
-            self.persist_primary_business_session(&cache, shared_account.as_ref());
+            self.persist_primary_business_session(&cache, account_fence.as_ref());
         }
     }
     fn persist_primary_business_session(
         &self,
         cache: &crate::session::business_cache::BusinessSessionCache,
-        shared_account: Option<&crate::facade::SharedAccountGuard>,
+        account_fence: Option<&crate::facade::AccountFence>,
     ) {
         if !self.has_local_session()
             || self.check_authentication_scope().is_err()
-            || shared_account.is_some_and(|scope| scope.check().is_err())
+            || account_fence.is_some_and(|scope| scope.check().is_err())
         {
             return;
         }

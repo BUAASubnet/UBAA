@@ -159,7 +159,7 @@ SECURE_STORAGE = (
     *(CORE + path for path in ('session/file_store.rs', 'session/file_safety.rs', 'session/storage.rs',
                                'cache/crypto.rs')),
     *(PLATFORM_LIB + path for path in ('credentials.dart', 'shared_accounts.dart', 'src/credentials.dart',
-                                       'src/account_state.dart', 'src/mobile_account_state.dart',
+                                       'src/account_state.dart', 'src/local_account_state.dart',
                                        'src/secure_material.dart', 'src/material/')),
 )
 PROTOCOL = tuple(CORE + path for path in (
@@ -173,7 +173,6 @@ PROTOCOL = tuple(CORE + path for path in (
     'facade/agenda_sync/remote.rs',
 ))
 FFI = (
-    *rust_workspace.SHARED_RUNTIME,
     BRIDGE_SRC,
     'packages/ubaa_bindings/lib/ubaa_bindings.dart', 'packages/ubaa_bindings/lib/src/',
     'packages/ubaa_bindings/cargokit/',
@@ -189,7 +188,7 @@ HIGH_RISK = (
         'facade/mod.rs', 'facade/client.rs', 'facade/client/app_service.rs',
         'facade/client/readonly.rs', 'facade/client/operation_control.rs',
         'facade/offline.rs', 'facade/offline/grade_baseline.rs',
-        'facade/shared_account/', 'facade/read_recovery.rs', 'facade/agenda_sync/',
+        'facade/account_fence.rs', 'facade/read_recovery.rs', 'facade/agenda_sync/',
         'facade/sensitive/',
         'facade/cloud_print/mod.rs',
         'facade/bhpan/mod.rs', 'facade/bhpan/state.rs', 'facade/bhpan/write.rs', 'facade/bhpan/object_upload.rs',
@@ -223,7 +222,7 @@ MANIFESTS = {'pubspec.yaml', 'pubspec.lock', 'Cargo.toml', 'Cargo.lock', 'rust-t
 OHOS = ('apps/ubaa_ohos/', 'packages/ubaa_bindings/ohos/', 'packages/flutter_secure_storage_ohos/',
         'packages/connectivity_plus_ohos/', 'packages/package_info_plus_ohos/')
 NATIVE_RUST_CRATES = ('crates/ubaa_core/', 'crates/ubaa_tools/', 'crates/ubaa_ai/', 'crates/ubaa_flutter_bridge/')
-DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', *NATIVE_RUST_CRATES, *rust_workspace.SHARED_RUNTIME, *rust_workspace.DESKTOP_CRATES,
+DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', *NATIVE_RUST_CRATES, *rust_workspace.DESKTOP_CRATES,
                   'tools/core_live/', 'crates/ubaa_test_support/',
                   *OHOS, *(folder + '/' for folder in PACKAGES.values()))
 SCRIPT_EXTENSIONS = {'.dart', '.py', '.sh', '.cjs', '.js', '.mjs', '.ts', '.pl', '.yml', '.yaml', '.json', '.txt', '.env'}
@@ -325,8 +324,7 @@ def script_input(path):
 
 def rust_test_input(path):
     filename = Path(path).name
-    return ('tests' in Path(path).parts or filename == 'tests.rs' or filename.endswith('_tests.rs')
-            or path == 'crates/ubaa_runtime/src/vault/synthetic.rs')
+    return 'tests' in Path(path).parts or filename == 'tests.rs' or filename.endswith('_tests.rs')
 
 
 def generated_binding_input(path):
@@ -367,7 +365,7 @@ def risk_input(path):
     # 桌面凭据、账号恢复及命令输入处理沿用存储和命令执行的验收范围。
     if path.startswith('crates/ubaa_cli/src/command/'):
         return path.startswith(HIGH_RISK) and not rust_test_input(path)
-    if path.startswith((*rust_workspace.DESKTOP_CRATES, *rust_workspace.SHARED_RUNTIME)) and path.endswith('.rs'):
+    if path.startswith(rust_workspace.DESKTOP_CRATES) and path.endswith('.rs'):
         return not rust_test_input(path)
     if path.startswith(rust_workspace.VAULT_NATIVE):
         return True
@@ -440,8 +438,6 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
         native_checks.update(native_suites(path, host_platform))
         if risk_input(path):
             risk_paths.add(path)
-        if path.startswith(rust_workspace.SHARED_RUNTIME) and ffi_input(path):
-            production.add('ubaa_app')
         if path.startswith(rust_workspace.VAULT_NATIVE):
             rust_paths.add(path)
             continue

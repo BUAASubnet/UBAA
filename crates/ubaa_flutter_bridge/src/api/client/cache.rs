@@ -259,7 +259,7 @@ impl BridgeClient {
         local_task(move || {
             let key = core::CacheKey::new(bytes);
             let limits = core::CacheLimits::default();
-            let cache = if let Some(guard) = client.shared_account_guard() {
+            let cache = if let Some(guard) = client.account_fence() {
                 core::OfflineCache::open_shared(
                     &config_dir,
                     &account_id,
@@ -308,7 +308,7 @@ impl BridgeClient {
     /// 读取当前账号 SQLite v9 用量（通过统一 `UbaaClient` 仓储）。
     ///
     /// # Errors
-    /// 客户端已销毁、未绑定仓储、共享代次撤销或存储损坏时返回稳定缓存错误。
+    /// 客户端已销毁、未绑定仓储、账号代次撤销或存储损坏时返回稳定缓存错误。
     pub async fn cache_usage(&self) -> Result<BridgeCacheUsage, BridgeError> {
         let client = self.current_client()?;
         local_task(move || {
@@ -323,7 +323,7 @@ impl BridgeClient {
     /// 清理可淘汰业务缓存（保留 `user_state`：导入课表、成绩基线、希冀覆盖）。
     ///
     /// # Errors
-    /// 客户端已销毁、未绑定仓储、共享代次撤销或存储错误时返回稳定缓存错误。
+    /// 客户端已销毁、未绑定仓储、账号代次撤销或存储错误时返回稳定缓存错误。
     pub async fn clear_cache(&self) -> Result<(), BridgeError> {
         let client = self.current_client()?;
         local_task(move || client.clear_cache().map_err(cache_error)).await

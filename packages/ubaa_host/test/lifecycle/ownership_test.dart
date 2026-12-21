@@ -14,9 +14,7 @@ void main() {
     AppLifecycleState.hidden,
     AppLifecycleState.detached,
   ]) {
-    testWidgets('${background.name} 返回前台复用 Bridge 会话并触发 checkMutationSeq', (
-      tester,
-    ) async {
+    testWidgets('${background.name} 返回前台复用 Bridge 会话并重验可见过期槽位', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -41,22 +39,23 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey<String>('tab-学习')));
       await tester.pumpAndSettle();
-      final seqBefore = client.checkMutationSeqCalls;
+      client.fetchedCoreSlots.clear();
+      await tester.pump(const Duration(hours: 1));
 
       await cycle(tester, background);
       await tester.pumpAndSettle();
       expect(created, 1);
       expect(client.disposeCalls, 0);
-      expect(client.checkMutationSeqCalls, greaterThan(seqBefore));
+      expect(client.fetchedCoreSlots, isNotEmpty);
       expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
         UiDestination.study.index,
       );
 
-      final seqAfter = client.checkMutationSeqCalls;
+      final readsAfter = client.fetchedCoreSlots.length;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      expect(client.checkMutationSeqCalls, seqAfter);
+      expect(client.fetchedCoreSlots.length, readsAfter);
 
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(

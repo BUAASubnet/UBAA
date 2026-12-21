@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use ubaa_core::facade::{
-    SharedAccountGuard,
+    AccountFence,
     app_service::{AppService, AppServiceConfig, ConfirmedAccount, Consent, Platform, Surface},
 };
 use ubaa_test_support::test_temp_dir;
@@ -61,18 +61,12 @@ fn 命令不能沿用旧隐私授权或越过统计开关() {
 fn 账号只在原代次有效时附加且原文不入队() {
     for revoked in [false, true] {
         let root = test_temp_dir("cli_counter").unwrap();
-        let vault = ubaa_runtime::vault::Vault::memory(root.join("coord")).unwrap();
-        vault
-            .coordinate(|tx| tx.publish_account_generation(1))
-            .unwrap();
-        let guard = SharedAccountGuard::new(&root.join("coord"), 1).unwrap();
-        let account = ConfirmedAccount::from_bound_account(guard, "fixture-owner".into());
+        let guard = AccountFence::new(1);
+        let account = ConfirmedAccount::from_bound_account(guard.clone(), "fixture-owner".into());
         service(&root, Surface::Gui, POLICY).agree(POLICY).unwrap();
         let command = service(&root, Surface::Command, POLICY);
         if revoked {
-            vault
-                .coordinate(|tx| tx.publish_account_generation(2))
-                .unwrap();
+            guard.revoke();
         }
         assert!(record(&command, Some(&account)));
         let batch = command.freeze_next().unwrap().unwrap();

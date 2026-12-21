@@ -91,7 +91,7 @@ void main() {
     expect(locationCalls, 0);
     expect(gui.locationProvider.isAvailable, isFalse);
     expect(await gui.credentialVault.read(), saved);
-    final reopened = MobileAccountStateStore(gui.secureMaterials!);
+    final reopened = LocalAccountStateStore(gui.secureMaterials!);
     final after = (await reopened.read())!.account!;
     expect(after.id, before.id);
     expect(after.username, before.username);

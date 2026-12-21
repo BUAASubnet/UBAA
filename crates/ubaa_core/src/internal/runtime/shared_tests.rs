@@ -12,22 +12,15 @@ use std::sync::{
 
 #[derive(Clone)]
 struct SharedRevokingTransport {
-    root: std::path::PathBuf,
+    fence: crate::facade::AccountFence,
     calls: Arc<AtomicU64>,
 }
 #[async_trait]
 impl HttpTransport for SharedRevokingTransport {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        // 首次 poll 模拟交给传输层。发送已交付后，撤销方应能取得材料锁。
         tokio::task::yield_now().await;
-        let lock = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(self.root.join("materials.lock"))
-            .unwrap();
-        assert!(lock.try_lock().is_ok(), "网络期间不得持有材料锁");
-        std::fs::write(self.root.join("account-generation.v1"), "UBAA1:2").unwrap();
+        self.fence.revoke();
         Ok(HttpResponse::new(200, request.url, b"{}".to_vec()))
     }
 }
@@ -35,25 +28,18 @@ impl HttpTransport for SharedRevokingTransport {
 async fn 共享身份在发送后撤销保留结果未知且旧资格不可再次发送() {
     let root = std::env::temp_dir().join(format!("ubaa-shared-write-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), value).unwrap();
-    }
+    let fence = crate::facade::AccountFence::new(1);
     let calls = Arc::new(AtomicU64::new(0));
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
         SharedRevokingTransport {
-            root: root.clone(),
+            fence: fence.clone(),
             calls: calls.clone(),
         },
         FileSessionStore::new(root.join("session")).unwrap(),
     )
     .unwrap();
-    *runtime.shared.shared_account.write().unwrap() =
-        Some(crate::facade::SharedAccountGuard::new(&root, 1).unwrap());
+    runtime.account_fence = Some(fence);
     runtime.begin_non_idempotent_operation();
     let first = runtime
         .request_non_idempotent(HttpRequest::get("https://synthetic.invalid/write"))
@@ -121,138 +107,6 @@ fn counting_transport(calls: Arc<AtomicU64>) -> impl HttpTransport + Clone {
     })
 }
 
-async fn waiting_stop(stop: &'static str) {
-    let root = ubaa_test_support::test_temp_dir("ubaa_core_internal_runtime_shared").unwrap();
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), value).unwrap();
-    }
-    let closed = Arc::new(AtomicBool::new(false));
-    let calls = Arc::new(AtomicU64::new(0));
-    let mut runtime = ClientRuntime::new(
-        ConnectionMode::Direct,
-        counting_transport(calls.clone()),
-        FileSessionStore::new(root.join("session")).unwrap(),
-    )
-    .unwrap();
-    *runtime.shared.consumer_closed.write().unwrap() = closed.clone();
-    let (start, started) = std::sync::mpsc::sync_channel(0);
-    let (locked, wait_locked) = std::sync::mpsc::sync_channel(0);
-    let (release, wait_release) = std::sync::mpsc::sync_channel(0);
-    let lock_path = root.join("materials.lock");
-    let worker = std::thread::spawn(move || {
-        started.recv().unwrap();
-        let lock = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(lock_path)
-            .unwrap();
-        lock.lock().unwrap();
-        locked.send(()).unwrap();
-        wait_release.recv().unwrap();
-        drop(lock);
-    });
-    let mut scope = crate::facade::SharedAccountGuard::new(&root, 1).unwrap();
-    let observed = Arc::new(AtomicBool::new(false));
-    let hook_observed = observed.clone();
-    scope.wait_hook = Some(Arc::new(move || {
-        if !hook_observed.swap(true, Ordering::SeqCst) {
-            closed.store(true, Ordering::SeqCst);
-            release.send(()).unwrap();
-        }
-    }));
-    *runtime.shared.shared_account.write().unwrap() = Some(scope);
-    runtime.begin_non_idempotent_operation();
-    let result = if stop == "读取关闭" {
-        start.send(()).unwrap();
-        wait_locked.recv().unwrap();
-        runtime
-            .request(HttpRequest::get("https://synthetic.invalid/read"))
-            .await
-    } else {
-        let before_permit = std::sync::Once::new();
-        let wait_locked = std::sync::Mutex::new(wait_locked);
-        runtime
-            .request_non_idempotent_with_pre_send_check(
-                HttpRequest::post("https://synthetic.invalid/write", vec![]),
-                |_| {
-                    before_permit.call_once(|| {
-                        start.send(()).unwrap();
-                        wait_locked.lock().unwrap().recv().unwrap();
-                    });
-                    Ok(())
-                },
-            )
-            .await
-    };
-    worker.join().unwrap();
-    let sends = calls.load(Ordering::SeqCst);
-    let crossed = runtime.take_non_idempotent_boundary_crossed();
-    drop(runtime);
-    std::fs::remove_dir_all(root).unwrap();
-    assert!(
-        observed.load(Ordering::SeqCst),
-        "必须实际等待材料锁：{stop}"
-    );
-    assert_eq!(sends, 0, "等待中已停止的请求不得发送：{stop}");
-    assert!(result.is_err(), "停止应返回错误：{stop}");
-    assert!(!crossed, "停止不能标记为已经发送：{stop}");
-}
-
-#[tokio::test]
-async fn 材料锁等待后读取关闭不得跨过发送边界() {
-    waiting_stop("读取关闭").await;
-}
-
-#[tokio::test]
-async fn 材料锁等待后写入关闭不得跨过发送边界() {
-    waiting_stop("写入关闭").await;
-}
-
-#[tokio::test]
-async fn single_http_request_does_not_double_acquire_shared_account_guard() {
-    let root = std::env::temp_dir().join(format!(
-        "ubaa-shared-acquire-count-{}",
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), value).unwrap();
-    }
-    let calls = Arc::new(AtomicU64::new(0));
-    let mut runtime = ClientRuntime::new(
-        ConnectionMode::Direct,
-        counting_transport(calls.clone()),
-        FileSessionStore::new(root.join("session")).unwrap(),
-    )
-    .unwrap();
-    let guard = crate::facade::SharedAccountGuard::new(&root, 1).unwrap();
-    let acquire_calls = guard.acquire_calls.clone();
-    *runtime.shared.shared_account.write().unwrap() = Some(guard);
-    runtime.ensure_session_revision().unwrap();
-    assert_eq!(acquire_calls.load(Ordering::SeqCst), 0);
-    let response = runtime
-        .request(HttpRequest::get("https://synthetic.invalid/read"))
-        .await
-        .unwrap();
-    assert_eq!(response.status, 200);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert!(
-        acquire_calls.load(Ordering::SeqCst) <= 2,
-        "expected at most 1 pre-send + 1 post-send SharedAccountGuard acquire, got {}",
-        acquire_calls.load(Ordering::SeqCst)
-    );
-    drop(runtime);
-    std::fs::remove_dir_all(root).unwrap();
-}
-
 struct DelayedWriteHandoff {
     entered: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Notify>,
@@ -273,7 +127,7 @@ impl HttpTransport for DelayedWriteHandoff {
     ) -> Result<HttpResponse> {
         self.entered.notify_one();
         self.release.notified().await;
-        let _permit = permit()?;
+        permit()?;
         self.execute(request).await
     }
 }
@@ -281,13 +135,6 @@ impl HttpTransport for DelayedWriteHandoff {
 #[tokio::test]
 async fn 写连接池等待期间账号失效时保持零发送() {
     let root = ubaa_test_support::test_temp_dir("write_handoff_account").unwrap();
-    for (name, content) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), content).unwrap();
-    }
     let entered = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
     let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -302,11 +149,14 @@ async fn 写连接池等待期间账号失效时保持零发送() {
         crate::session::FileSessionStore::new(root.join("session")).unwrap(),
     )
     .unwrap();
-    *runtime.shared.shared_account.write().unwrap() =
-        Some(crate::facade::SharedAccountGuard::new(&root, 1).unwrap());
+    let shared = runtime.shared.clone();
+    let fence = crate::facade::AccountFence::new(1);
+    *shared.account_fence.write().unwrap() = Some(fence.clone());
+    runtime = ClientRuntime::from_route_state(shared.clone(), runtime.ctx);
     let revoke = async {
         entered.notified().await;
-        std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+        fence.revoke();
+        *shared.account_fence.write().unwrap() = Some(crate::facade::AccountFence::new(2));
         release.notify_one();
     };
     let ((result, sent), ()) = tokio::join!(

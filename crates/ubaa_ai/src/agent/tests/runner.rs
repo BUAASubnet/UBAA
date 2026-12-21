@@ -205,16 +205,9 @@ async fn finished_can_start_next_turn_with_prior_dialogue() {
 
 #[tokio::test]
 async fn changed_guard_during_confirmation_prevents_submission() {
-    let root = ubaa_test_support::test_temp_dir("agent_guard").unwrap();
-    for (file, data) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(file), data).unwrap();
-    }
+    let fence = ubaa_core::facade::AccountFence::new(1);
     let mut identity = binding(1);
-    identity.guard = Some(ubaa_core::facade::SharedAccountGuard::new(&root, 1).unwrap());
+    identity.guard = Some(fence.clone());
     let http = SequencedHttpClient::new([response(&[call("create")])]);
     let assistant = Assistant::with_http(
         "https://example.org/v1",
@@ -226,7 +219,7 @@ async fn changed_guard_during_confirmation_prevents_submission() {
     let session = AgentSession::new(assistant, identity);
     let turn = automatic(&session, move |need| {
         assert!(matches!(need, AgentNeed::Confirm(_)));
-        std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+        fence.revoke();
         AgentReply::Confirm(true)
     });
     assert_eq!(

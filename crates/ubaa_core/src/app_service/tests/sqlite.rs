@@ -141,7 +141,7 @@ fn failed_migration_leaves_both_databases_intact() {
 #[test]
 fn facade_uses_shared_install_and_discards_revoked_account() {
     use super::BatchDisposition;
-    use crate::facade::{SharedAccountGuard, UbaaClient, app_service::*};
+    use crate::facade::{AccountFence, UbaaClient, app_service::*};
 
     let root = ubaa_test_support::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();
     {
@@ -177,17 +177,8 @@ fn facade_uses_shared_install_and_discards_revoked_account() {
         let install = gui.snapshot().unwrap().install_id;
         assert!(install.is_some() && command.snapshot().unwrap().install_id == install);
 
-        for (name, value) in [
-            ("materials.lock", ""),
-            ("transaction.v1", "UBAA1:C"),
-            ("account-generation.v1", "UBAA1:1"),
-        ] {
-            std::fs::write(root.join(name), value).unwrap();
-        }
-        let bound = ConfirmedAccount::from_bound_account(
-            SharedAccountGuard::new(&root, 1).unwrap(),
-            format!("{}{:04}", 24, 1),
-        );
+        let fence = AccountFence::new(1);
+        let bound = ConfirmedAccount::from_bound_account(fence.clone(), format!("{}{:04}", 24, 1));
         let event = TelemetryEvent::Counter(CounterDimensions {
             event: CounterEvent::FeatureLoaded,
             feature: Feature::Schedule,
@@ -198,11 +189,9 @@ fn facade_uses_shared_install_and_discards_revoked_account() {
         assert!(command.enqueue(&event, Some(&bound)).unwrap());
 
         // 另一端切换账号后，旧绑定不再用于登记，设备计数仍然可用。
-        std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
-        let second = ConfirmedAccount::from_bound_account(
-            SharedAccountGuard::new(&root, 2).unwrap(),
-            format!("{}{:04}", 24, 2),
-        );
+        fence.revoke();
+        let second =
+            ConfirmedAccount::from_bound_account(AccountFence::new(2), format!("{}{:04}", 24, 2));
         assert!(command.enqueue(&event, Some(&bound)).unwrap());
         assert!(command.enqueue(&event, Some(&second)).unwrap());
 
@@ -232,7 +221,7 @@ fn facade_uses_shared_install_and_discards_revoked_account() {
 
 #[test]
 fn 校园午夜后原会话再次登记同一用户和年级() {
-    use crate::facade::{SharedAccountGuard, UbaaClient, app_service::*};
+    use crate::facade::{AccountFence, UbaaClient, app_service::*};
     use chrono::{DateTime, TimeDelta, Utc};
     use std::sync::{Arc, Mutex};
 
@@ -255,17 +244,8 @@ fn 校园午夜后原会话再次登记同一用户和年级() {
                 .unwrap()
                 .with_runtime(move || *gui_clock.lock().unwrap(), false);
         gui.agree(1).unwrap();
-        for (name, value) in [
-            ("materials.lock", ""),
-            ("transaction.v1", "UBAA1:C"),
-            ("account-generation.v1", "UBAA1:1"),
-        ] {
-            std::fs::write(root.join(name), value).unwrap();
-        }
-        let confirmed = ConfirmedAccount::from_bound_account(
-            SharedAccountGuard::new(&root, 1).unwrap(),
-            format!("TQ{}{:04}", 24, 1),
-        );
+        let confirmed =
+            ConfirmedAccount::from_bound_account(AccountFence::new(1), format!("TQ{}{:04}", 24, 1));
         let event = TelemetryEvent::Counter(CounterDimensions {
             event: CounterEvent::FeatureLoaded,
             feature: Feature::Schedule,

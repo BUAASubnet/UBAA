@@ -2,21 +2,10 @@ import 'package:flutter/foundation.dart';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
-
-import '../session/account_lifecycle.dart' show captureNativeAccount;
 
 Future<BridgeAiMemories> openAccountMemories({
-  required SharedAccountBinding binding,
   required BridgeAiHistory history,
-}) async {
-  final scope = await captureNativeAccount(binding);
-  try {
-    return await BridgeAiMemories.open(history: history, scope: scope);
-  } finally {
-    scope.dispose();
-  }
-}
+}) => BridgeAiMemories.open(history: history);
 
 final class AccountMemories extends ChangeNotifier implements AiMemoryService {
   void notifyChanged() => notifyListeners();

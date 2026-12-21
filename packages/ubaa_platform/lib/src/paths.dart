@@ -4,19 +4,9 @@ import 'package:path/path.dart' as paths;
 import 'package:path_provider/path_provider.dart';
 
 final _privateDirectory = PrivateConfigDirectory();
-String? _desktopDirectory;
-void useDesktopConfigDirectory(String directory) {
-  if (!paths.isAbsolute(directory)) {
-    throw const FileSystemException('应用私有目录暂不可用');
-  }
-  _desktopDirectory = directory;
-}
 
-String defaultConfigDirectory() =>
-    _desktopDirectory ?? _privateDirectory.resolve();
-Future<void> initializePrivateDirectory() async {
-  if (_desktopDirectory == null) await _privateDirectory.initialize();
-}
+String defaultConfigDirectory() => _privateDirectory.resolve();
+Future<void> initializePrivateDirectory() => _privateDirectory.initialize();
 
 /// 系统插件取得目录；Android 独立薄通道仅补 noBackupFilesDir。
 final class PrivateConfigDirectory {
@@ -45,15 +35,49 @@ final class PrivateConfigDirectory {
     try {
       final path = switch (operatingSystem) {
         'android' => await channel.invokeMethod<String>('configDirectory'),
-        'ios' || 'ohos' => paths.join((await _supportDirectory()).path, 'UBAA'),
+        'ios' ||
+        'ohos' ||
+        'windows' => paths.join((await _supportDirectory()).path, 'UBAA'),
+        'macos' => await _resolveMacosDirectory(),
+        'linux' => await _resolveLinuxDirectory(),
         _ => throw const FileSystemException(),
       };
-      if (path == null || path.isEmpty || !paths.isAbsolute(path))
+      if (path == null || path.isEmpty || !paths.isAbsolute(path)) {
         throw const FileSystemException();
+      }
       _native = path;
     } on Object {
       throw const FileSystemException('应用私有目录暂不可用');
     }
+  }
+
+  Future<String> _resolveMacosDirectory() async {
+    final support = (await _supportDirectory()).path;
+    final current = paths.join(support, 'UBAA');
+    final home = paths.dirname(paths.dirname(paths.dirname(support)));
+    final legacy = paths.join(
+      home,
+      'Library',
+      'Containers',
+      'cn.edu.ubaa',
+      'Data',
+      'Library',
+      'Application Support',
+      'cn.edu.ubaa',
+      'UBAA',
+    );
+    return !Directory(current).existsSync() && Directory(legacy).existsSync()
+        ? legacy
+        : current;
+  }
+
+  Future<String> _resolveLinuxDirectory() async {
+    final dataHome = paths.dirname((await _supportDirectory()).path);
+    final current = paths.join(dataHome, 'cn.edu.ubaa', 'UBAA');
+    final legacy = paths.join(dataHome, 'ubaa_flutter', 'UBAA');
+    return !Directory(current).existsSync() && Directory(legacy).existsSync()
+        ? legacy
+        : current;
   }
 
   String? get _configured {

@@ -316,16 +316,7 @@ impl IbuaaCoordinator {
             (result, _) => result?,
         };
         check_scope(runtime).map_err(NativeError::Stopped)?;
-        let shared_account = runtime
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let _permit = shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()
+        crate::facade::AccountFence::check_delivery(runtime.account_fence.as_ref())
             .map_err(NativeError::Stopped)?;
         let session = Arc::new(session);
         let mut state = self.state.lock().expect("i 北航会话锁");
@@ -423,12 +414,9 @@ impl IbuaaCoordinator {
         auth: &mut AuthWorkflow,
     ) -> Result<Option<AuthStatus>> {
         let retains_session = runtime
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .account_fence
             .as_ref()
-            .is_some_and(crate::facade::SharedAccountGuard::retains_session);
+            .is_some_and(crate::facade::AccountFence::retains_session);
         if !retains_session {
             return Ok(None);
         }
@@ -495,19 +483,11 @@ impl IbuaaCoordinator {
             if is_terminal(error) {
                 return Err(error.clone());
             }
-            let shared_account = runtime
-                .shared
-                .shared_account
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
+            let account_fence = runtime.account_fence.clone();
             if error.code == ErrorCode::InvalidCredentials
                 && runtime.isolated_login_username().is_none()
             {
-                let _permit = shared_account
-                    .as_ref()
-                    .map(crate::facade::SharedAccountGuard::acquire)
-                    .transpose()?;
+                crate::facade::AccountFence::check_delivery(account_fence.as_ref())?;
                 self.discard_wrong_password(&account);
             }
         }

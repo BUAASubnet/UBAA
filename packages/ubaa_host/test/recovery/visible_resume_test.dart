@@ -192,11 +192,12 @@ void main() {
     await tester.pump();
     expect(events.hasListener, isTrue);
     expect(client.fetchedCoreSlots, isNotEmpty);
+    final readsBeforeResumed = client.fetchedCoreSlots.length;
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await accounts.settle(tester);
     await tester.pump();
-    expect(client.checkMutationSeqCalls, 0);
+    expect(client.fetchedCoreSlots.length, readsBeforeResumed);
     await tester.pumpWidget(const SizedBox());
     await events.close();
   });
@@ -224,12 +225,11 @@ void main() {
     await tester.pump();
     expect(find.byType(UbaaMainShell), findsOneWidget);
     expect(client.fetchedCoreSlots, isNotEmpty);
-    expect(client.checkMutationSeqCalls, 0);
     await tester.pumpWidget(const SizedBox());
   });
 
   for (final hidden in [AppLifecycleState.hidden, AppLifecycleState.paused]) {
-    testWidgets('$hidden 后窗口可见但未获焦点，恢复订阅与同步且获焦点不重复恢复', (tester) async {
+    testWidgets('$hidden 后窗口可见但未获焦点，恢复订阅与重验且获焦点不重复恢复', (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final events = StreamController<bool>.broadcast();
       final accounts = await fixtures.widgetAccounts(tester);
@@ -248,23 +248,25 @@ void main() {
       );
       await accounts.settle(tester);
       await tester.pump();
-      expect(client.checkMutationSeqCalls, 0);
       expect(events.hasListener, isTrue);
 
       tester.hideApp(pause: hidden == AppLifecycleState.paused);
       await Future<void>.microtask(() {});
       expect(events.hasListener, isFalse);
+      client.fetchedCoreSlots.clear();
+      await tester.pump(const Duration(hours: 1));
 
       tester.showApp(resume: false);
       await accounts.settle(tester);
       await tester.pump();
       expect(events.hasListener, isTrue);
-      expect(client.checkMutationSeqCalls, 1);
+      expect(client.fetchedCoreSlots, isNotEmpty);
+      final readsAfterShow = client.fetchedCoreSlots.length;
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await accounts.settle(tester);
       await tester.pump();
-      expect(client.checkMutationSeqCalls, 1);
+      expect(client.fetchedCoreSlots.length, readsAfterShow);
       await tester.pumpWidget(const SizedBox());
       expect(events.hasListener, isFalse);
       await events.close();
@@ -288,23 +290,27 @@ void main() {
     );
     await accounts.settle(tester);
     await tester.pump();
+    client.fetchedCoreSlots.clear();
+    await tester.pump(const Duration(hours: 1));
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await accounts.settle(tester);
     await tester.pump();
-    expect(client.checkMutationSeqCalls, 0);
+    expect(client.fetchedCoreSlots, isEmpty);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
-    expect(client.checkMutationSeqCalls, 1);
+    expect(client.fetchedCoreSlots, isNotEmpty);
 
+    client.fetchedCoreSlots.clear();
+    await tester.pump(const Duration(hours: 1));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await accounts.settle(tester);
     await tester.pump();
-    expect(client.checkMutationSeqCalls, 2);
+    expect(client.fetchedCoreSlots, isNotEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 }

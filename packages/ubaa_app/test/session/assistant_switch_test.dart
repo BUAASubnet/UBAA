@@ -41,10 +41,10 @@ class _SwitchMaterials extends SecureMaterialStore {
 }
 
 void main() {
-  late MobileAccountStateStore accounts;
+  late LocalAccountStateStore accounts;
   late AiProfileStore profiles;
   setUp(() async {
-    accounts = await savedAccounts() as MobileAccountStateStore;
+    accounts = await savedAccounts() as LocalAccountStateStore;
     profiles = AiProfileStore.fromSnapshot(
       accounts,
       (await accounts.capture())!,
@@ -84,7 +84,7 @@ void main() {
     expect(profile.consentConfirmed, isTrue);
     await session.dispose();
     await accounts.materials.write(
-      MobileAccountStateStore.aiProfilesKey(profiles.accountId),
+      LocalAccountStateStore.aiProfilesKey(profiles.accountId),
       'invalid',
     );
     final damaged = await open();
@@ -142,7 +142,7 @@ void main() {
   test('开启取锁慢时关闭不能抢写，重启仍保持关闭', () async {
     final materials = _SwitchMaterials(MemoryMaterials());
     await materials.probe();
-    accounts = MobileAccountStateStore(materials);
+    accounts = LocalAccountStateStore(materials);
     await accounts.retain(_login.username, retainSession: true);
     final session = await open();
     materials.delayNext = true;
@@ -194,10 +194,10 @@ void main() {
         expect(accountId, session.localAccountId);
         return history;
       },
-      openMemories: ({required binding, required history}) async => memories,
+      openMemories: ({required history}) async => memories,
     );
     expect(memories.localClears, 1);
-    expect(memories.released && history.released, isTrue);
+    expect(memories.released && history.revoked && history.released, isTrue);
     expect(await profiles.load(), isEmpty);
     expect(session.assistant, isNull);
     expect(await profiles.assistantEnabled(), isFalse);

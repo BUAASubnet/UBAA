@@ -12,9 +12,9 @@ import 'resource_diagnostics.dart';
 import 'home_todo_coordinator.dart';
 import 'resource_keys.dart';
 import 'resource_slot.dart';
+import 'local_slot_hydrator.dart';
 import 'resource_store_helpers.dart';
 import 'resource_store_slots.dart';
-import 'storage_watermark_sync.dart';
 
 export 'resource_store_helpers.dart' show HomeTodosReadiness;
 
@@ -70,14 +70,13 @@ final class ResourceStore with CoreResourceSlots {
     session: _currentSession,
     refreshCoreSlot: refreshCoreSlot,
   );
-  late final _watermarkSync = StorageWatermarkSync(
+  late final _slotHydrator = LocalSlotHydrator(
     _coreSlots,
     _dynamicRegistry,
     _homeTodos,
     session: _currentSession,
     now: _now,
     onCoreDataUpdated: (id, data) => onCoreDataUpdated?.call(id, data),
-    onExternalAgendaChanged: () => onExternalAgendaChanged?.call(),
     rebuildCourseHubSnapshot: rebuildCourseHubSnapshot,
     refreshCoreSlot: refreshCoreSlot,
     loadDynamicSlot: _loadDynamicEntry,
@@ -90,7 +89,7 @@ final class ResourceStore with CoreResourceSlots {
   final CourseHubState courseHubState = CourseHubState();
   bool _disposed = false;
 
-  int get lastSeenMutationSeq => _watermarkSync.lastSeenMutationSeq;
+  int get lastSeenMutationSeq => _slotHydrator.lastSeenMutationSeq;
   int get accountEpoch => _accountEpoch;
   int get sessionGeneration => _sessionGeneration;
   int get activeDynamicSlotCount => _dynamicRegistry.count;
@@ -144,7 +143,7 @@ final class ResourceStore with CoreResourceSlots {
     BridgeSessionClient client,
     CoreSlotId id,
     int epoch,
-  ) => _watermarkSync.reloadOneLocalSlot(client, id, epoch);
+  ) => _slotHydrator.reloadOneLocalSlot(client, id, epoch);
   bool hasDynamicSlot(DynamicResourceKey key) => _dynamicRegistry.contains(key);
 
   void setYgdkReminderSettings(YgdkReminderSettings settings) =>
@@ -162,7 +161,7 @@ final class ResourceStore with CoreResourceSlots {
   void seedFromBootstrap(BootstrapData snapshot) {
     if (_disposed) return;
     final at = snapshot.fetchedAt ?? _now();
-    _watermarkSync.seedFromBootstrap(snapshot);
+    _slotHydrator.seedFromBootstrap(snapshot);
     _accountEpoch = snapshot.accountEpoch;
     if (snapshot.todaySchedule case final today?) {
       scheduleToday.seed(
@@ -274,8 +273,9 @@ final class ResourceStore with CoreResourceSlots {
     }
   }
 
-  /// 前台恢复核对 SQLite `control.mutation_seq`；若 CLI 推进水位则立即重读本地仓储并标脏被删槽位。
-  Future<bool> syncMutationSeq() => _watermarkSync.syncMutationSeq();
+  /// 进程内助手变更学校缓存后，重读本地 SQLite 槽位并将动态槽位标脏或回填。
+  Future<void> reloadAllLocalAndMarkDynamicStale() =>
+      _slotHydrator.reloadAllLocalAndMarkDynamicStale();
 
   Future<void> reloadSqliteBackedFromLocalCache([
     Iterable<CoreSlotId>? targets,
@@ -283,7 +283,7 @@ final class ResourceStore with CoreResourceSlots {
     bool allowDuringInFlight = false,
     bool markStaleOnMissing = false,
     String? scopeKey,
-  ]) => _watermarkSync.reloadSqliteBackedFromLocalCache(
+  ]) => _slotHydrator.reloadSqliteBackedFromLocalCache(
     targets,
     markStale,
     allowDuringInFlight,
@@ -297,7 +297,7 @@ final class ResourceStore with CoreResourceSlots {
     required int mutationSeq,
     required bool batchFinal,
     String? scopeKey,
-  }) => _watermarkSync.onResourceUpdated(
+  }) => _slotHydrator.onResourceUpdated(
     resource,
     mutationSeq: mutationSeq,
     batchFinal: batchFinal,
@@ -327,7 +327,7 @@ final class ResourceStore with CoreResourceSlots {
       return;
     }
     if (id == CoreSlotId.importedSchedule) {
-      scopeKey = _watermarkSync.selectScheduleImportScope(scopeKey);
+      scopeKey = _slotHydrator.selectScheduleImportScope(scopeKey);
     }
     await _loadCoreSlot(
       id,
@@ -437,7 +437,7 @@ final class ResourceStore with CoreResourceSlots {
     if (!forceRefresh &&
         !slot.value.hasData &&
         key.backing == ResourceBacking.sqliteBacked) {
-      await _watermarkSync.hydrateDynamicIfEmpty(client, key, slot, epoch);
+      await _slotHydrator.hydrateDynamicIfEmpty(client, key, slot, epoch);
     }
     if (_disposed || epoch != _sessionGeneration || slot.isDisposed) return;
     Future<void> loadTyped<T>() => (slot as ResourceSlot<T>).load(
@@ -579,7 +579,7 @@ final class ResourceStore with CoreResourceSlots {
 extension ResourceStoreWrites on ResourceStore {
   /// 撤下受影响的旧操作，并只读核对学校结果。
   Future<void> reconcileAfterWrite(String resource, {int? mutationSeq}) =>
-      _watermarkSync.reconcileAfterWrite(resource, mutationSeq: mutationSeq);
+      _slotHydrator.reconcileAfterWrite(resource, mutationSeq: mutationSeq);
 }
 
 /// 日程页与助手使用同一份当前学期判断。

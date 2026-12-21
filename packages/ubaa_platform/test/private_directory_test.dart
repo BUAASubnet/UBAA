@@ -23,18 +23,110 @@ void main() {
     expect(directory.resolve(), '/data/user/0/synthetic.app/no_backup/UBAA');
   });
 
-  test('桌面未注入 Rust 目录时不能回退插件路径', () async {
-    for (final os in ['macos', 'linux', 'windows']) {
-      final directory = PrivateConfigDirectory(
-        environment: {},
-        operatingSystem: os,
-        supportDirectory: () async => Directory('/synthetic/app-support'),
-      );
-      await expectLater(
-        directory.initialize(),
-        throwsA(isA<FileSystemException>()),
-      );
-    }
+  test('Windows 平台直接使用插件支持目录下的 UBAA 子目录', () async {
+    final root = await Directory.systemTemp.createTemp('ubaa-win-dir-');
+    addTearDown(() => root.delete(recursive: true));
+    final support = Directory('${root.path}/cn.edu.ubaa/UBAA');
+    final directory = PrivateConfigDirectory(
+      environment: {},
+      operatingSystem: 'windows',
+      supportDirectory: () async => support,
+    );
+    await directory.initialize();
+    expect(directory.resolve(), '${support.path}${Platform.pathSeparator}UBAA');
+  });
+
+  test('macOS 在当前目录不存在且旧 Containers 目录存在时沿用旧目录，否则使用当前目录', () async {
+    final home = await Directory.systemTemp.createTemp('ubaa-macos-home-');
+    addTearDown(() => home.delete(recursive: true));
+    final support = Directory(
+      '${home.path}/Library/Application Support/cn.edu.ubaa',
+    );
+    final current = Directory('${support.path}/UBAA');
+    final legacy = Directory(
+      '${home.path}/Library/Containers/cn.edu.ubaa/Data/Library/Application Support/cn.edu.ubaa/UBAA',
+    );
+
+    final fresh = PrivateConfigDirectory(
+      environment: {},
+      operatingSystem: 'macos',
+      supportDirectory: () async => support,
+    );
+    await fresh.initialize();
+    expect(fresh.resolve(), current.path);
+
+    await legacy.create(recursive: true);
+    final migrated = PrivateConfigDirectory(
+      environment: {},
+      operatingSystem: 'macos',
+      supportDirectory: () async => support,
+    );
+    await migrated.initialize();
+    expect(migrated.resolve(), legacy.path);
+
+    await current.create(recursive: true);
+    final preferred = PrivateConfigDirectory(
+      environment: {},
+      operatingSystem: 'macos',
+      supportDirectory: () async => support,
+    );
+    await preferred.initialize();
+    expect(preferred.resolve(), current.path);
+  });
+
+  test('Linux 在当前目录不存在且旧 ubaa_flutter 目录存在时沿用旧目录，否则使用当前目录', () async {
+    final xdgData = await Directory.systemTemp.createTemp('ubaa-linux-data-');
+    addTearDown(() => xdgData.delete(recursive: true));
+    final support = Directory('${xdgData.path}/cn.edu.ubaa');
+    final current = Directory('${support.path}/UBAA');
+    final legacy = Directory('${xdgData.path}/ubaa_flutter/UBAA');
+
+    final fresh = PrivateConfigDirectory(
+      environment: {},
+      operatingSystem: 'linux',
+      supportDirectory: () async => support,
+    );
+    await fresh.initialize();
+    expect(fresh.resolve(), current.path);
+
+    await legacy.create(recursive: true);
+    final migrated = PrivateConfigDirectory(
+      environment: {},
+      operatingSystem: 'linux',
+      supportDirectory: () async => support,
+    );
+    await migrated.initialize();
+    expect(migrated.resolve(), legacy.path);
+
+    await current.create(recursive: true);
+    final preferred = PrivateConfigDirectory(
+      environment: {},
+      operatingSystem: 'linux',
+      supportDirectory: () async => support,
+    );
+    await preferred.initialize();
+    expect(preferred.resolve(), current.path);
+
+    // 即使 path_provider_linux 因旧 ~/.local/share/UBAA 存在而回退到 BINARY_NAME，仍定位到 cn.edu.ubaa/UBAA。
+    final fallbackBinaryDir = PrivateConfigDirectory(
+      environment: {},
+      operatingSystem: 'linux',
+      supportDirectory: () async => Directory('${xdgData.path}/UBAA'),
+    );
+    await fallbackBinaryDir.initialize();
+    expect(fallbackBinaryDir.resolve(), current.path);
+  });
+
+  test('未知平台拒绝启动，不回退公共目录', () async {
+    final directory = PrivateConfigDirectory(
+      environment: {},
+      operatingSystem: 'fuchsia',
+      supportDirectory: () async => Directory('/synthetic/app-support'),
+    );
+    await expectLater(
+      directory.initialize(),
+      throwsA(isA<FileSystemException>()),
+    );
   });
 
   test('iOS 和 OHOS 目录由插件取得，重复初始化只读取一次', () async {

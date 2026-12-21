@@ -334,9 +334,9 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
   );
 
   @override
-  Future<void> logout({BridgeSharedAccount? sharedScope}) async {
+  Future<void> logout() async {
     trace.add('logout');
-    await _inner.logout(sharedScope: sharedScope);
+    await _inner.logout();
   }
 
   @override

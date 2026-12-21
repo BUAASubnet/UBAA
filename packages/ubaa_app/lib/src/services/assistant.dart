@@ -5,7 +5,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/agenda/models.dart';
-import '../session/account_lifecycle.dart' show captureNativeAccount;
 import '../store/resource_store.dart';
 import 'assistant_business.dart';
 import 'assistant_campus.dart';
@@ -26,7 +25,6 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     this.resources,
     this.business,
     this.open = openAssistantTurn,
-    this.capture = captureNativeAccount,
     this.openAgent = openAgentSession,
     this.models = listAssistantModels,
     this.openHistory = BridgeAiHistory.open,
@@ -38,10 +36,7 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   final ResourceStore? resources;
   @override
   final AssistantBusiness? business;
-  final Future<BridgeAiMemories> Function({
-    required SharedAccountBinding binding,
-    required BridgeAiHistory history,
-  })
+  final Future<BridgeAiMemories> Function({required BridgeAiHistory history})
   openMemories;
   @override
   late final AccountMemories memories = AccountMemories(withMemories);
@@ -55,8 +50,6 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   BridgeAiHistory? _history;
   final AiProfileStore _store;
   final AssistantOpen open;
-  @override
-  final Future<BridgeSharedAccount> Function(SharedAccountBinding) capture;
   @override
   final OpenAgent openAgent;
   final AssistantModels models;
@@ -94,6 +87,7 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     _pendingCancelled = true;
     stopAcceptingRequests();
     _cancel();
+    _history?.revoke();
     memories.dispose();
   }
 
@@ -188,9 +182,9 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
       _saved((history) async {
         final revision = _revision;
         try {
-          final binding = await _store.bindOwner();
+          await _store.bindOwner();
           _check(revision);
-          final handle = await openMemories(history: history, binding: binding);
+          final handle = await openMemories(history: history);
           try {
             await _validateOwner(revision);
             return await action(handle);
@@ -267,11 +261,9 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
         backend.openAccountId != _store.accountId ||
         backend.openStore == null)
       throw const AiException('请先打开本账号日历');
-    final scope = await captureNativeAccount(bound.binding);
     BridgeAgentHistoryTurn? history;
     try {
       history = await db.beginAgent(
-        scope: scope,
         account: _store.accountId,
         service: expectedProfile.id,
         id: key.conversationId,
@@ -288,7 +280,6 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
       );
     } finally {
       history?.dispose();
-      scope.dispose();
     }
   });
   @override

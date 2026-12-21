@@ -28,12 +28,11 @@ pub use crate::domain::{
     UndergraduateGradeStatistics, buaa_numeric_gpa, summarize_undergraduate_grades,
 };
 pub use operation_control::{with_command_route_owner, with_operation_control};
+mod account_fence;
 mod read_recovery;
-mod shared_account;
 pub use crate::ports::diagnostics::RawDiagnostics;
+pub use account_fence::{AccountFence, ClientCloseControl};
 pub use read_recovery::{ReadAttempt, ReadFailure, RecoveryTarget, read_with_recovery};
-pub(crate) use shared_account::SharedAccountPermit;
-pub use shared_account::{ClientCloseControl, SharedAccountGuard};
 mod offline;
 #[path = "client/readonly.rs"]
 mod readonly_client;
@@ -134,7 +133,7 @@ pub use crate::cache::{
     CachedEvaluationCourse, CachedEvaluationCourses, CachedGradeScoreBaseline,
     CachedGradeScoreEntry, CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass,
     CachedYgdkItem, CachedYgdkOverview, CommitOutcome, GradeBaselineDegree, OfflineRepository,
-    ReadFence, StorageWatermark, SubscopeFailure,
+    ReadFence, SubscopeFailure,
 };
 
 mod finance;

@@ -100,6 +100,8 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   final ResourceStore store;
   bool autoLoginAllowed;
   LocalAccountSnapshot? sharedSnapshot;
+  bool reauthenticatingInPlace = false;
+  String? deferredInvalidationReason;
 
   StreamSubscription<AppBridgeEvent>? eventSubscription;
   bool _disposed = false;
@@ -175,7 +177,6 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
       resources: previous.resources,
       business: previous.business,
       open: previous.open,
-      capture: previous.capture,
       openAgent: previous.openAgent,
       models: previous.models,
       openHistory: previous.openHistory,

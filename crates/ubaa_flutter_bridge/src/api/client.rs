@@ -1,10 +1,11 @@
 use std::path::PathBuf;
 use std::sync::{
     Arc, RwLock,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
-use ubaa_core::facade::{CacheError, OfflineCache};
+use super::cache::cache_error;
+use ubaa_core::facade::{self as core, AccountFence, OfflineCache};
 use zeroize::Zeroizing;
 
 #[flutter_rust_bridge::frb(ignore)]
@@ -191,15 +192,7 @@ pub struct BridgeBootstrapSnapshot {
     pub display_profile: Option<BridgeUserProfile>,
     pub campus_profile: Option<super::campus::BridgePortalProfile>,
     pub mutation_seq: u64,
-    pub agenda_change_fingerprint: u64,
     pub account_epoch: u64,
-}
-
-/// 业务缓存与本地日程独立变更水位。
-#[derive(Debug)]
-pub struct BridgeStorageWatermark {
-    pub cache_mutation_seq: u64,
-    pub agenda_change_fingerprint: u64,
 }
 
 /// 账号启动结果，携带已绑定仓储的客户端与离线快照。
@@ -245,6 +238,8 @@ pub struct BridgeScheduleImportProgress {
 /// FRB opaque client。内部 Core、Session 和路线 runtime 不对 Dart 可见。
 #[derive(Clone)]
 pub struct BridgeClient {
+    fence_epoch: Arc<AtomicU64>,
+    fence: Arc<std::sync::Mutex<AccountFence>>,
     pub(super) raw_diagnostics: ubaa_core::facade::RawDiagnostics,
     pub(super) close_control: ubaa_core::facade::ClientCloseControl,
     pub(crate) config_dir: PathBuf,
@@ -349,8 +344,15 @@ impl BridgeClient {
 
     pub(crate) fn from_core_at(config_dir: PathBuf, client: ubaa_core::facade::UbaaClient) -> Self {
         let raw_diagnostics = client.raw_diagnostics();
+        let fence = client.account_fence().unwrap_or_else(|| {
+            let fence = AccountFence::new(0);
+            fence.revoke();
+            fence
+        });
         Self {
             raw_diagnostics,
+            fence_epoch: Arc::new(AtomicU64::new(0)),
+            fence: Arc::new(std::sync::Mutex::new(fence)),
             close_control: client.close_control(),
             config_dir,
             auth_control: Arc::new(RwLock::new(client.interactive_login_cancellation())),
@@ -368,14 +370,14 @@ impl BridgeClient {
         if self.is_disposed.load(Ordering::SeqCst) {
             return Err(disposed_error());
         }
-        let guard = self.current_client()?.shared_account_guard();
+        let guard = self.current_client()?.account_fence();
         let cache = self
             .local_cache
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         Ok(match (cache, guard) {
-            (Some(cache), Some(guard)) => Some(cache.with_shared_account(guard)),
+            (Some(cache), Some(guard)) => Some(cache.with_account_fence(guard)),
             (cache, _) => cache,
         })
     }
@@ -483,36 +485,6 @@ impl BridgeClient {
         Ok(())
     }
 
-    /// 读取当前账号业务缓存与日程双水位，供前台切回时同步跨进程 CLI 写入。
-    ///
-    /// # Errors
-    /// 客户端已销毁、未绑定仓储或账号已失效时返回稳定错误。
-    pub async fn check_storage_watermark(&self) -> Result<BridgeStorageWatermark, BridgeError> {
-        let client = self.current_client()?;
-        let event_pump = Arc::clone(&self.event_pump);
-        super::cache::local_task(move || match client.storage_watermark() {
-            Ok(watermark) => Ok(BridgeStorageWatermark {
-                cache_mutation_seq: watermark.cache_mutation_seq,
-                agenda_change_fingerprint: watermark.agenda_change_fingerprint,
-            }),
-            Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
-                event_pump.emit_local(BridgeEvent::account_invalidated(match error {
-                    CacheError::Inactive => "account_inactive".to_owned(),
-                    CacheError::Superseded => "account_superseded".to_owned(),
-                    CacheError::Unavailable
-                    | CacheError::InvalidInput
-                    | CacheError::Corrupt
-                    | CacheError::UnsupportedVersion
-                    | CacheError::Capacity
-                    | CacheError::Busy => "account_invalidated".to_owned(),
-                }));
-                Err(super::cache::cache_error(error))
-            }
-            Err(error) => Err(super::cache::cache_error(error)),
-        })
-        .await
-    }
-
     /// 显式重置网络路由并重新探测校园网关（用于诊断排障操作）。
     ///
     /// # Errors
@@ -581,6 +553,7 @@ impl BridgeClient {
     pub async fn dispose(&self) -> Result<(), BridgeError> {
         self.raw_diagnostics.close();
         self.is_disposed.store(true, Ordering::SeqCst);
+        self.revoke_account_generation();
         self.close_control.close();
         self.cancel_bhpan_transfers();
         self.cancel_interactive_login();
@@ -688,30 +661,70 @@ impl BridgeClient {
     ///
     /// 客户端已销毁或 Core 注销失败时返回安全错误。
     pub async fn logout(&self) -> Result<(), BridgeError> {
+        let client = self.current_client()?;
         self.end_local_session();
         self.cancel_bhpan_transfers();
-        self.cancel_interactive_login();
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let result = client
-                .logout()
-                .await
-                .map_err(|error| BridgeError::from_core(error, None));
-            client.unbind_repository();
-            if let Some(cache) = self
+        let (cleanup, cache) = {
+            let current = self
+                .fence
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let generation = self.invalidate_generation(&current);
+            let cleanup = AccountFence::from_epoch(self.fence_epoch.clone(), generation)
+                .with_session_retention(false);
+            let cache = self
                 .local_cache
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-            {
+                .take();
+            (cleanup, cache)
+        };
+        let cache_result = if let Some(cache) = cache {
+            let cache = cache.with_account_fence(cleanup.clone());
+            tokio::task::spawn_blocking(move || {
+                let result = cache.deactivate();
                 let _ = cache.close();
-            }
+                match result {
+                    Err(core::CacheError::Superseded) => Ok(()),
+                    result => result,
+                }
+            })
+            .await
+            .unwrap_or(Err(core::CacheError::Unavailable))
+        } else {
+            Ok(())
+        };
+        let _cleanup = {
+            let _current = self
+                .fence
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            cleanup
+                .check()
+                .map_err(|error| BridgeError::from_core(error, None))?;
+            let previous = client.account_fence();
+            client.unbind_repository();
+            client.bind_account_fence(Some(cleanup.clone()));
             *self
                 .expected_identity
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            self.hangzhou_challenges.clear();
-            result
+            LogoutFence {
+                owner: self,
+                client: &client,
+                fence: cleanup.clone(),
+                previous,
+            }
+        };
+        catch_panic(async {
+            client
+                .logout()
+                .await
+                .map_err(|error| BridgeError::from_core(error, None))?;
+            cleanup
+                .check()
+                .map_err(|error| BridgeError::from_core(error, None))?;
+            cache_result.map_err(cache_error)
         })
         .await
     }
@@ -820,5 +833,192 @@ impl BridgeError {
     pub(crate) fn from_routed(error: ubaa_core::facade::RoutedError) -> Self {
         let route = error.resolution().map(|resolution| resolution.mode.into());
         Self::from_core(error.error, route)
+    }
+}
+
+struct LogoutFence<'client> {
+    owner: &'client BridgeClient,
+    client: &'client core::UbaaClient,
+    fence: AccountFence,
+    previous: Option<AccountFence>,
+}
+
+impl Drop for LogoutFence<'_> {
+    fn drop(&mut self) {
+        let _current = self
+            .owner
+            .fence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.fence.revoke();
+        if self
+            .client
+            .account_fence()
+            .is_some_and(|current| current.same_scope(&self.fence))
+        {
+            self.client.bind_account_fence(self.previous.take());
+        }
+    }
+}
+
+impl BridgeClient {
+    pub(crate) fn account_fence(&self) -> AccountFence {
+        self.fence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// # Errors
+    /// 代次必须为正数，客户端必须可用。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn bind_account_generation(
+        &self,
+        generation: i64,
+        retain_session: bool,
+        expected_diagnostics_username: Option<String>,
+    ) -> Result<(), BridgeError> {
+        let generation = u64::try_from(generation)
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or_else(|| cache_error(core::CacheError::InvalidInput))?;
+        let mut current = self
+            .fence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let client = self.current_client()?;
+        current.revoke();
+        if self.expected_identity().is_some_and(|identity| {
+            expected_diagnostics_username.as_deref().map_or_else(
+                || client.account_fence().is_some(),
+                |next| !identity.eq_ignore_ascii_case(next.trim()),
+            )
+        }) {
+            client.unbind_repository();
+            self.local_cache
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            self.expected_identity
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+        }
+        self.fence_epoch.store(generation, Ordering::Release);
+        *current = AccountFence::from_epoch(self.fence_epoch.clone(), generation)
+            .with_session_retention(retain_session);
+        client
+            .activate_account_fence(&current, expected_diagnostics_username)
+            .map_err(|error| {
+                current.revoke();
+                BridgeError::from_core(error, None)
+            })?;
+        self.hangzhou_challenges.clear();
+        Ok(())
+    }
+
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn revoke_account_generation(&self) {
+        let current = self
+            .fence
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.invalidate_generation(&current);
+    }
+
+    fn invalidate_generation(&self, current: &AccountFence) -> u64 {
+        const REVOKED_BIT: u64 = 1 << 63;
+        current.revoke();
+        let generation = self.fence_epoch.load(Ordering::Acquire).wrapping_add(1) | REVOKED_BIT;
+        self.fence_epoch.store(generation, Ordering::Release);
+        self.event_pump.emit_local(BridgeEvent::account_invalidated(
+            "account_superseded".into(),
+        ));
+        generation
+    }
+
+    /// 为当前账号绑定平台安全存储提供的密钥。两个参数均为空时解除绑定。
+    ///
+    /// # Errors
+    /// 账号与密钥未成对提供、账号为空、密钥长度非法、账号代次失效或客户端已关闭时拒绝。
+    pub async fn bind_ibuaa_ticket_key(
+        &self,
+        account_id: Option<String>,
+        key: Option<Vec<u8>>,
+    ) -> Result<(), BridgeError> {
+        use std::sync::atomic::Ordering::SeqCst;
+
+        let key = key
+            .map(|mut key| {
+                let bytes = <[u8; 32]>::try_from(key.as_slice());
+                key.fill(0);
+                bytes.map(core::CacheKey::new)
+            })
+            .transpose();
+        if self.is_disposed.load(SeqCst) {
+            return Err(disposed_error());
+        }
+        let invalid = || cache_error(core::CacheError::InvalidInput);
+        let key = key.map_err(|_| invalid())?;
+        if account_id.is_some() != key.is_some()
+            || account_id.as_ref().is_some_and(|id| id.trim().is_empty())
+        {
+            return Err(invalid());
+        }
+        catch_panic(async {
+            let client = self.current_client()?;
+            client
+                .bind_ibuaa_ticket_key(account_id, key)
+                .map_err(|error| BridgeError::from_core(error, None))
+        })
+        .await
+    }
+
+    /// 仅使用账号密码重建当前账号的 i 北航原生会话，不修改已有 CAS 会话。
+    ///
+    /// # Errors
+    /// 输入无效、客户端已销毁或原生重认证失败时返回稳定错误。
+    pub async fn reauthenticate_ibuaa(
+        &self,
+        username: String,
+        password: String,
+    ) -> Result<(), BridgeError> {
+        use std::sync::atomic::Ordering::SeqCst;
+
+        let password = core::SecretValue::new(password);
+        if username.trim().is_empty() || password.expose_secret().is_empty() {
+            return Err(BridgeError::local(
+                BridgeErrorCode::InvalidInput,
+                BridgeErrorKind::Input,
+                false,
+                "用户名和密码不能为空",
+            ));
+        }
+        if self.is_disposed.load(SeqCst) {
+            return Err(disposed_error());
+        }
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let result = client
+                .reauthenticate_ibuaa(core::LoginInput {
+                    username: username.trim().into(),
+                    password,
+                })
+                .await
+                .map_err(|error| BridgeError::from_core(error, None));
+            if self.is_disposed.load(SeqCst) {
+                return Err(disposed_error());
+            }
+            result
+        })
+        .await
+    }
+
+    /// # Errors
+    /// 已关闭或已绑定的客户端拒绝开启候选登录。
+    pub fn begin_login_candidate(&self) -> Result<(), BridgeError> {
+        self.current_client()?
+            .begin_login_candidate()
+            .map_err(|error| BridgeError::from_core(error, None))
     }
 }

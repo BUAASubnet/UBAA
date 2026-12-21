@@ -3,7 +3,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use rig_core::message::{DocumentSourceKind, Image, ImageMediaType, UserContent};
 use serde::Deserialize;
-use ubaa_core::facade::SharedAccountGuard;
+use ubaa_core::facade::AccountFence;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,7 +16,7 @@ impl Assistant {
         &self,
         bytes: &[u8],
         mime: &str,
-        guard: Option<SharedAccountGuard>,
+        guard: Option<AccountFence>,
     ) -> Result<String, AiError> {
         let media = match mime {
             "image/png" => ImageMediaType::PNG,

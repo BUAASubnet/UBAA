@@ -309,22 +309,9 @@ async fn 云盘直接写入在外部退出与换号后均不得发送() {
     for change in ["退出", "换号"] {
         let (bridge, root, write, writes) =
             Box::pin(setup_write_fixture(BridgeBhpanMutationKind::Recycle, None)).await;
-        for (name, value) in [
-            ("materials.lock", ""),
-            ("transaction.v1", "UBAA1:C"),
-            ("account-generation.v1", "UBAA1:1"),
-        ] {
-            std::fs::write(root.join(name), value).unwrap();
-        }
-        let scope = crate::api::shared_account::BridgeSharedAccount::capture(
-            root.to_string_lossy().into(),
-            1,
-            true,
-        )
-        .unwrap();
-        bridge.bind_shared_account(&scope, None).unwrap();
+        bridge.bind_account_generation(1, true, None).unwrap();
         match change {
-            "退出" => std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap(),
+            "退出" => bridge.revoke_account_generation(),
             "换号" => {
                 FileSessionStore::new(&root)
                     .unwrap()
@@ -344,7 +331,7 @@ async fn 云盘直接写入在外部退出与换号后均不得发送() {
         assert_eq!(error.code, BridgeErrorCode::OperationConflict);
         assert_eq!(writes.load(Ordering::SeqCst), 0);
         bridge.dispose().await.unwrap();
-        drop((bridge, scope));
+        drop(bridge);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

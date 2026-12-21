@@ -158,13 +158,6 @@ pub enum CacheWriteMode {
     PreservePreviousIfIncomplete,
 }
 
-/// 缓存业务写入序号与日程文件变更指纹。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct StorageWatermark {
-    pub cache_mutation_seq: u64,
-    pub agenda_change_fingerprint: u64,
-}
-
 /// 在同一次提交中观察到的发布结果、水位和修订号。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[must_use]

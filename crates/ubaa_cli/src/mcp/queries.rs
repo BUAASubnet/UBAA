@@ -1,5 +1,7 @@
 //! 账号、学期和校区由宿主提供；调用者只能传共享工具声明的查询参数。
 use super::backend::{self, Empty, Files, Recording};
+use super::{McpGrant, McpScope};
+use crate::session::{Error, Session};
 use rmcp::{
     ErrorData,
     model::{CallToolRequestParams, JsonObject, Tool, ToolAnnotations},
@@ -7,7 +9,6 @@ use rmcp::{
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
 use ubaa_core::facade::{CampusArea, ConnectionMode, UbaaClient};
-use ubaa_runtime::{Error, McpGrant, McpScope, Session};
 use ubaa_tools::backend::{
     AcademicRequest, AgendaChange, CampusClient, CampusFacts, CampusInfoRequest, CampusOutcome,
     ReadError, ReadQuery, SpaceQuery, Timeline, TimelineQuery,
@@ -97,7 +98,7 @@ pub(super) fn read_error(error: impl Into<ReadError>) -> ErrorData {
     let (code, message) = match error.into() {
         ReadError::AuthRequired => (
             "auth_required",
-            "登录已失效，请在 UBAA 桌面端重新登录后重试",
+            "登录已失效，请通过 ubaa-cli auth login 重新登录后重试",
         ),
         ReadError::Stale => ("stale", "当前会话或查询目标已变化，请重试"),
         ReadError::Business(_) | ReadError::Unavailable => return unavailable(),
@@ -124,7 +125,10 @@ pub(super) fn runtime_error(error: Error) -> ErrorData {
 fn 登录失效与会话变更保留结构化错误且不泄露上游消息() {
     let auth = read_error(ReadError::AuthRequired);
     assert_eq!(auth.data, Some(serde_json::json!({"code":"auth_required"})));
-    assert_eq!(auth.message, "登录已失效，请在 UBAA 桌面端重新登录后重试");
+    assert_eq!(
+        auth.message,
+        "登录已失效，请通过 ubaa-cli auth login 重新登录后重试"
+    );
     assert_eq!(
         runtime_error(Error::Client(
             ubaa_core::facade::UbaaError::authentication_required("上游私有文本")

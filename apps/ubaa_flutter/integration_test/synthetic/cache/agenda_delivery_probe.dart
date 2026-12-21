@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart' show captureNativeAccount;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -49,11 +48,10 @@ Future<void> probeAgendaDelivery(WidgetTester tester, String directory) async {
     ygdkWeekDone: false,
     ygdkTermDone: false,
   );
-  BridgeSharedAccount? scope;
+  BridgeClient? fencedClient;
   try {
-    final binding = await accounts.bindSnapshot((await accounts.capture())!);
-    scope = await captureNativeAccount(binding);
-    backend.bindSharedScope(scope);
+    fencedClient = await openFencedClient(root, accounts);
+    backend.bindFencedClient(fencedClient);
     await service.openAccount(alias);
     final item = await service.create(
       AgendaDraft(
@@ -172,7 +170,7 @@ Future<void> probeAgendaDelivery(WidgetTester tester, String directory) async {
   } finally {
     await tester.pumpWidget(const SizedBox());
     await service.dispose();
-    scope?.dispose();
+    await fencedClient?.dispose();
     await backend.dispose();
   }
 }

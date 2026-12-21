@@ -1,5 +1,6 @@
 use super::{BridgeClient, BridgeError, BridgeErrorCode, BridgeErrorKind, catch_panic};
 
+mod account;
 mod lifecycle;
 
 #[test]

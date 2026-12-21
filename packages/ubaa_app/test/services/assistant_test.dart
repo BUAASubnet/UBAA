@@ -26,7 +26,7 @@ const profile = AiModelProfile(
 );
 
 void main() {
-  late MobileAccountStateStore accounts;
+  late LocalAccountStateStore accounts;
   late AccountAssistant service;
   late FakeAssistantTurn turn;
   late int requests;
@@ -36,33 +36,26 @@ void main() {
   late int memoryOpens;
   bool openFails = false;
   late AiModelProfile selected;
-  SharedAccountBinding? captured;
   setUp(() async {
-    accounts = await savedAccounts() as MobileAccountStateStore;
+    accounts = await savedAccounts() as LocalAccountStateStore;
     final account = (await accounts.read())!.account!;
     turn = FakeAssistantTurn();
     history = FakeAiHistory();
     memories = FakeAiMemories();
     memoryOpens = 0;
     openFails = false;
-    captured = null;
     requests = 0;
     service = AccountAssistant(
       AiProfileStore(accounts.materials, account.id),
       configDir: '/fixture',
-      capture: (binding) async {
-        captured = binding;
-        return FakeAccount();
-      },
-      openAgent: (scope, config, page, handles) async {
+      openAgent: (config, page, handles) async {
         expect(page, same(history.lastPage));
         expect(handles.memories, same(memories));
         configSent = config;
         requests++;
         return turn;
       },
-      openMemories: ({required history, required binding}) async {
-        expect(binding.account.id, account.id);
+      openMemories: ({required history}) async {
         memoryOpens++;
         if (openFails) throw StateError('私有异常');
         return memories;
@@ -70,7 +63,7 @@ void main() {
       openHistory: ({required configDir, required accountId}) async {
         expect(accountId, account.id);
         history.opened = true;
-        history.opening.complete();
+        if (!history.opening.isCompleted) history.opening.complete();
         await history.delayOpen?.future;
         return history;
       },
@@ -82,7 +75,6 @@ void main() {
             required options,
             required SharedAccountBinding binding,
           }) async {
-            captured = binding;
             requests++;
             return turn;
           },
@@ -93,7 +85,7 @@ void main() {
   });
   Future<void> switchOwner() async {
     await accounts.removeAccount((await accounts.read())!.owner!.id);
-    await MobileAccountStateStore(
+    await LocalAccountStateStore(
       accounts.materials,
     ).retain('another-fixture', retainSession: true);
   }
@@ -326,12 +318,19 @@ void main() {
     turn.finish();
     await turn.replies.close();
     await pending;
-    expect(captured?.generation, snapshot.state.generation);
-    expect(captured?.account.id, snapshot.state.account!.id);
+    expect(configSent.authGeneration, BigInt.from(snapshot.state.generation));
+    expect(configSent.accountId, snapshot.state.account!.id);
     await switchOwner();
     await expectLater(
-      captured!.validate(),
-      throwsA(isA<LocalAccountConflict>()),
+      service
+          .chat(
+            '切号后提问',
+            conversationId: '对话',
+            expectedProfile: selected,
+            tools: testChatTools(),
+          )
+          .drain<void>(),
+      throwsA(isA<AiException>()),
     );
   });
   test('共享材料切号后，旧助手不能读取、清空或外发历史', () async {
@@ -378,7 +377,7 @@ void main() {
   test('配置不可解码时仍能管理本账号历史', () async {
     final id = (await accounts.read())!.account!.id;
     await accounts.materials.write(
-      MobileAccountStateStore.aiProfilesKey(id),
+      LocalAccountStateStore.aiProfilesKey(id),
       'invalid',
     );
     await expectLater(service.profiles(), throwsA(isA<AiException>()));
@@ -420,6 +419,7 @@ void main() {
     expect(scope.assistant!.open, same(service.open));
     expect(turn.cancelled, isTrue);
     expect(await pending, isEmpty);
+    expect(history.revoked, isTrue);
     expect(history.released, isTrue);
     await expectLater(
       service
@@ -463,6 +463,7 @@ void main() {
     await service.clearConversations();
     expect(history.clears, 1);
     service.dispose();
+    expect(history.revoked, isTrue);
     expect(history.released, isTrue);
   });
   test('展示后切换服务，续聊不能沿用旧快照请求新接收方', () async {

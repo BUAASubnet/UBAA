@@ -7,7 +7,6 @@ import '../../frb_generated.dart';
 import '../agenda.dart';
 import '../agenda/models.dart';
 import '../ai.dart';
-import '../shared_account.dart';
 import 'agent/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'probe.dart';
@@ -40,7 +39,6 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   /// # Errors
   /// 历史归属或当前账号不匹配，或服务配置无效。
   Future<BridgeAgentHistoryTurn> beginAgent({
-    required BridgeSharedAccount scope,
     required String account,
     required String service,
     required String id,
@@ -79,6 +77,8 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
   /// # Errors
   /// 对话已删除或标题保存失败。
   Future<void> rename({required String id, required String title});
+
+  void revoke();
 
   /// 搜索本账号的普通对话正文，不跨桥传递问答。
   /// # Errors

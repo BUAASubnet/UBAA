@@ -20,14 +20,14 @@ final class LiveAgendaBackend
   LiveAgendaBackend({
     required String configDir,
     required BridgeClient Function() client,
-    BridgeSharedAccount? Function()? nativeAccount,
+    BridgeClient? Function()? boundClient,
   }) : _configDir = configDir,
        _client = client,
-       _nativeAccount = nativeAccount;
+       _boundClient = boundClient;
 
   final String _configDir;
   final BridgeClient Function() _client;
-  final BridgeSharedAccount? Function()? _nativeAccount;
+  final BridgeClient? Function()? _boundClient;
   BridgeAgendaStore? _handle;
   BridgeAgendaSyncService? _syncHandle;
   String? _account;
@@ -59,23 +59,26 @@ final class LiveAgendaBackend
   Future<void> openAccount(String accountId) => _call(() async {
     close();
     final opening = _opening;
-    final native = _nativeAccount?.call();
-    final handle = native == null
-        ? await BridgeAgendaStore.open(
-            configDir: _configDir,
-            accountId: accountId,
-          )
-        : await BridgeAgendaStore.openShared(
-            configDir: _configDir,
-            accountId: accountId,
-            scope: native,
-          );
+    final opened = await BridgeAgendaStore.open(
+      configDir: _configDir,
+      accountId: accountId,
+    );
+    final bound = _boundClient?.call();
+    final BridgeAgendaStore handle;
+    if (bound != null) {
+      handle = opened.bindClient(client: bound);
+      opened.dispose();
+    } else {
+      handle = opened;
+    }
     try {
-      if (opening != _opening)
+      if (opening != _opening) {
         throw const AgendaException(AgendaFailure.superseded);
+      }
       await handle.activate();
-      if (opening != _opening)
+      if (opening != _opening) {
         throw const AgendaException(AgendaFailure.superseded);
+      }
       _handle = handle;
       _account = accountId;
       _opened = true;
@@ -85,15 +88,11 @@ final class LiveAgendaBackend
     }
   });
 
-  Future<void> bindSharedAccount(BridgeSharedAccount scope) async {
+  void bindClient(BridgeClient client) {
     _opening++;
     final handle = _handle;
     if (handle == null) return;
-    final rebound = await handle.withSharedAccount(scope: scope);
-    if (!identical(handle, _handle)) {
-      rebound.dispose();
-      return;
-    }
+    final rebound = handle.bindClient(client: client);
     _handle = rebound;
     _syncHandle?.dispose();
     _syncHandle = null;

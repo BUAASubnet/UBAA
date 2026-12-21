@@ -6,7 +6,7 @@ mod tests {
         CommandControl, parse, prepare_input, runtime::execute_school_command,
     };
     use ubaa_core::facade::{
-        ConnectionMode, ErrorCode, ErrorKind, SharedAccountGuard, UbaaClient, UbaaError,
+        AccountFence, ConnectionMode, ErrorCode, ErrorKind, UbaaClient, UbaaError,
     };
     #[tokio::test]
     async fn 生产后端沿用执行路线账号和原客户端关闭状态() {
@@ -42,15 +42,8 @@ mod tests {
     }
 
     fn 共享版本变化() -> UbaaError {
-        let root = ubaa_test_support::test_temp_dir("ubaa_cli_command_conflict").unwrap();
-        let guard = SharedAccountGuard::new(&root, 1).unwrap();
-        for (name, value) in [
-            ("materials.lock", ""),
-            ("transaction.v1", "UBAA1:C"),
-            ("account-generation.v1", "UBAA1:2"),
-        ] {
-            std::fs::write(root.join(name), value).unwrap();
-        }
+        let guard = AccountFence::new(1);
+        guard.revoke();
         let error = guard.check().unwrap_err();
         assert!(error.is_shared_account_conflict());
         error
@@ -82,16 +75,9 @@ mod tests {
         permit: bool,
     ) -> (ubaa_test_support::TestTempDir, UbaaClient, 合成传输) {
         let (root, client, transport) = 客户端().await;
-        for (name, value) in [
-            ("materials.lock", ""),
-            ("transaction.v1", "UBAA1:C"),
-            ("account-generation.v1", "UBAA1:1"),
-        ] {
-            std::fs::write(root.join(name), value).unwrap();
-        }
-        let guard = ubaa_core::facade::SharedAccountGuard::capture(&root, 1, permit).unwrap();
+        let guard = ubaa_core::facade::AccountFence::new(1).with_session_retention(permit);
         client
-            .activate_shared_account(&guard, Some("fixture-a".into()))
+            .activate_account_fence(&guard, Some("fixture-a".into()))
             .unwrap();
         (root, client, transport)
     }

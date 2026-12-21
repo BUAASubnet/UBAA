@@ -13,7 +13,7 @@ pub use history::{
 pub use history::{PersonalMemories, PersonalMemory};
 pub use provider::ProviderIssue;
 
-use ubaa_core::facade::SharedAccountGuard;
+use ubaa_core::facade::AccountFence;
 
 const CONTEXT_TURNS: u16 = 10;
 /// 不携带模型原文、请求地址、密钥或第三方错误详情。
@@ -69,12 +69,12 @@ impl AiError {
 pub struct Assistant {
     provider: provider::Client,
     model: String,
-    account: Option<SharedAccountGuard>,
+    account: Option<AccountFence>,
 }
 
 impl Assistant {
-    /// 宿主在使用个人数据前绑定本轮的共享账号代次。未绑定仅用于独立 SDK 或无个人数据的测试。
-    pub fn bind_account(&mut self, guard: SharedAccountGuard) {
+    /// 宿主在使用个人数据前绑定本轮的账号代次。未绑定仅用于独立 SDK 或无个人数据的测试。
+    pub fn bind_account(&mut self, guard: AccountFence) {
         self.account = Some(guard);
     }
 

@@ -5,7 +5,6 @@
 
 import '../../frb_generated.dart';
 import '../ai.dart';
-import '../shared_account.dart';
 import 'history.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'probe.dart';
@@ -37,13 +36,10 @@ abstract class BridgeAiMemories implements RustOpaqueInterface {
   /// 打开个人记忆，绑定当前账号代次。
   /// # Errors
   /// 账号失效或数据库不可用。
-  static Future<BridgeAiMemories> open({
-    required BridgeAiHistory history,
-    required BridgeSharedAccount scope,
-  }) => RustLib.instance.api.crateApiAiMemoryBridgeAiMemoriesOpen(
-    history: history,
-    scope: scope,
-  );
+  static Future<BridgeAiMemories> open({required BridgeAiHistory history}) =>
+      RustLib.instance.api.crateApiAiMemoryBridgeAiMemoriesOpen(
+        history: history,
+      );
 
   /// 仅供用户在管理页主动保存，未指定 ID 时新增。
   /// # Errors

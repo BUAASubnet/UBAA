@@ -4,7 +4,7 @@ use ubaa_ai::agent::{protocol::UiCard, runtime::AgentEvent};
 use ubaa_ai::{
     History, HistoryCardKind, HistoryCardView, HistoryRow, HistorySession, RecordingPoint,
 };
-use ubaa_core::facade::SharedAccountGuard;
+use ubaa_core::facade::AccountFence;
 
 #[test]
 fn live_and_saved_cards_keep_only_display_data_and_business_location() {
@@ -12,8 +12,7 @@ fn live_and_saved_cards_keep_only_display_data_and_business_location() {
     let alias = "a".repeat(32);
     let db = History::open(&root, &alias).unwrap();
     let id = db.create("A", "课堂").unwrap();
-    let session =
-        HistorySession::saved(&db, &alias, &id, "A", &SharedAccountGuard::memory(1)).unwrap();
+    let session = HistorySession::saved(&db, &alias, &id, "A", &AccountFence::new(1)).unwrap();
     let turn = BridgeAgentHistoryTurn(std::sync::Mutex::new(Some(session.begin().unwrap())));
     let reasoning = convert::event(1, AgentEvent::ReasoningDelta("仅在本轮显示".into())).unwrap();
     assert!(matches!(

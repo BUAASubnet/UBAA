@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::UbaaClient;
-use crate::{cache::CacheKey, error::Result, facade::SharedAccountGuard};
+use crate::{cache::CacheKey, error::Result, facade::AccountFence};
 
 impl UbaaClient {
     /// 将原生票据绑定到宿主提供的账号和数据密钥。两者齐备时保存当前同账号票据。
@@ -17,14 +17,9 @@ impl UbaaClient {
     ) -> Result<()> {
         let rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
         rt.check_authentication_scope()?;
-        let shared = self.shared_account_guard();
-        let _permit = shared
-            .as_ref()
-            .map(SharedAccountGuard::acquire)
-            .transpose()?;
-        let retain = shared
-            .as_ref()
-            .is_none_or(SharedAccountGuard::retains_session);
+        let shared = self.account_fence();
+        AccountFence::check_delivery(shared.as_ref())?;
+        let retain = shared.as_ref().is_none_or(AccountFence::retains_session);
         self.auth_tree
             .ibuaa
             .bind_ticket_key(account_id, key.filter(|_| retain));
@@ -34,7 +29,7 @@ impl UbaaClient {
     /// 仅使用账号密码重建当前已核实账号的 i 北航原生会话，不修改已有 CAS 会话。
     ///
     /// # Errors
-    /// 输入无效、未登录、路线账号不一致、共享账号代次冲突、操作取消或原生认证失败时返回安全错误。
+    /// 输入无效、未登录、路线账号不一致、账号代次冲突、操作取消或原生认证失败时返回安全错误。
     pub async fn reauthenticate_ibuaa(&self, input: crate::domain::LoginInput) -> Result<()> {
         let _direct_rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
         self.guard_latest_session_ownership()?;

@@ -32,9 +32,16 @@ fn signals() -> io::Result<impl Future<Output = ()>> {
 async fn run(control: CommandControl) -> io::Result<i32> {
     let signal = signals()?;
     let argv: Vec<_> = std::env::args_os().collect();
-    if argv.get(1).is_some_and(|arg| arg == "mcp") {
+    let service = match argv.as_slice() {
+        [_, name, words @ ..] if name == "mcp" => Some((None, words)),
+        [_, flag, root, name, words @ ..] if flag == "--config-dir" && name == "mcp" => {
+            Some((Some(std::path::Path::new(root)), words))
+        }
+        _ => None,
+    };
+    if let Some((root, words)) = service {
         return tokio::select! {
-            result = mcp::run(&argv[2..]) => result,
+            result = mcp::run(words, root) => result,
             () = signal => Ok(7),
         };
     }

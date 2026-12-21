@@ -36,7 +36,6 @@ typedef AgentHandles = ({
 });
 typedef OpenAgent =
     Future<BridgeAgentSession> Function(
-      BridgeSharedAccount,
       BridgeAgentConfig,
       BridgeAgentHistoryTurn,
       AgentHandles,
@@ -45,7 +44,6 @@ typedef OpenAgent =
 abstract interface class AssistantChatOwner implements AiService {
   ResourceStore? get resources;
   AssistantBusiness? get business;
-  Future<BridgeSharedAccount> Function(SharedAccountBinding) get capture;
   OpenAgent get openAgent;
   Future<T> withMemories<T>(Future<T> Function(BridgeAiMemories) action);
 }
@@ -106,12 +104,10 @@ final class AssistantChat {
 }
 
 Future<BridgeAgentSession> openAgentSession(
-  BridgeSharedAccount scope,
   BridgeAgentConfig config,
   BridgeAgentHistoryTurn history,
   AgentHandles handles,
 ) => BridgeAgentSession.openSaved(
-  scope: scope,
   config: config,
   client: handles.client!,
   agenda: handles.agenda,
@@ -338,59 +334,52 @@ final class _AssistantChat {
     final key = connectionKey(saved, saved.baseUrl.trim(), null);
     usesKey = (other) => other == key;
     if (!current) return;
-    final scope = await owner.service.capture(binding);
-    try {
-      if (!current) return;
-      final db = await owner._database();
-      if (!current) return;
-      final turn = history = await db.beginAgent(
-        scope: scope,
-        account: binding.account.id,
-        service: profile.id,
-        id: id,
+    final db = await owner._database();
+    if (!current) return;
+    final turn = history = await db.beginAgent(
+      account: binding.account.id,
+      service: profile.id,
+      id: id,
+    );
+    if (!current) return;
+    final config = BridgeAgentConfig(
+      accountId: binding.account.id,
+      authGeneration: BigInt.from(binding.generation),
+      sessionId: id,
+      baseUrl: saved.baseUrl.trim(),
+      model: saved.model,
+      apiKey: key,
+      options: BridgeAiProviderOptions(
+        protocol: BridgeAiProtocol.values.byName(saved.protocol.name),
+        dialect: BridgeAiDialect.values.byName(saved.dialect.name),
+        nonStreaming: saved.probe?.nonStreaming == true,
+      ),
+      campus: agentCampus(owner.service.resources),
+      academic: agentAcademic(owner.service.resources),
+      appActions: tools.hostActions != null,
+      offline: offline,
+    );
+    final identity = sessionIdentity;
+    if (owner._agentKey != identity ||
+        !identical(owner._chat, this) ||
+        owner._agent == null ||
+        owner._agentProfile?.matchesTask(profile) != true ||
+        owner._agentProfile?.probe != profile.probe ||
+        !owner._agentUsesKey(key)) {
+      final fresh = await withHandles(
+        (handles) => owner.service.openAgent(config, turn, handles),
       );
-      if (!current) return;
-      final config = BridgeAgentConfig(
-        accountId: binding.account.id,
-        authGeneration: BigInt.from(binding.generation),
-        sessionId: id,
-        baseUrl: saved.baseUrl.trim(),
-        model: saved.model,
-        apiKey: key,
-        options: BridgeAiProviderOptions(
-          protocol: BridgeAiProtocol.values.byName(saved.protocol.name),
-          dialect: BridgeAiDialect.values.byName(saved.dialect.name),
-          nonStreaming: saved.probe?.nonStreaming == true,
-        ),
-        campus: agentCampus(owner.service.resources),
-        academic: agentAcademic(owner.service.resources),
-        appActions: tools.hostActions != null,
-        offline: offline,
-      );
-      final identity = sessionIdentity;
-      if (owner._agentKey != identity ||
-          !identical(owner._chat, this) ||
-          owner._agent == null ||
-          owner._agentProfile?.matchesTask(profile) != true ||
-          owner._agentProfile?.probe != profile.probe ||
-          !owner._agentUsesKey(key)) {
-        final fresh = await withHandles(
-          (handles) => owner.service.openAgent(scope, config, turn, handles),
-        );
-        if (!current) {
-          fresh.dispose();
-          return;
-        }
-        owner._agent?.dispose();
-        owner._agent = fresh;
-        owner._agentProfile = profile;
-        owner._agentKey = identity;
-        owner._agentUsesKey = usesKey;
+      if (!current) {
+        fresh.dispose();
+        return;
       }
-      session = owner._agent!;
-    } finally {
-      scope.dispose();
+      owner._agent?.dispose();
+      owner._agent = fresh;
+      owner._agentProfile = profile;
+      owner._agentKey = identity;
+      owner._agentUsesKey = usesKey;
     }
+    session = owner._agent!;
   }
 
   void _changed(List<BridgeDataScope> scopes) {
@@ -406,7 +395,7 @@ final class _AssistantChat {
           );
           store?.notifyAgendaChanged();
         case BridgeDataScope.schoolCache:
-          unawaited(store?.syncMutationSeq());
+          unawaited(store?.reloadAllLocalAndMarkDynamicStale());
       }
     }
   }

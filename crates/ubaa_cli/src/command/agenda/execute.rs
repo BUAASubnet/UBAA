@@ -16,15 +16,15 @@ use std::{
     path::{Path, PathBuf},
 };
 use ubaa_core::facade::{
-    AgendaContent, AgendaExportOptions, AgendaItem, AgendaKind, AgendaQuery, AgendaStore,
-    AgendaTime, OfflineCache, SchoolAgendaKey, SchoolAgendaOverlay, SharedAccountGuard,
+    AccountFence, AgendaContent, AgendaExportOptions, AgendaItem, AgendaKind, AgendaQuery,
+    AgendaStore, AgendaTime, OfflineCache, SchoolAgendaKey, SchoolAgendaOverlay,
 };
 
 pub struct SharedAgendaResult {
     operation: String,
     result: LocalResult<AgendaCommandData>,
     ics: Option<String>,
-    scope: SharedAccountGuard,
+    scope: AccountFence,
     diagnostic: Option<String>,
 }
 impl SharedAgendaResult {
@@ -58,13 +58,13 @@ impl SharedAgendaResult {
         }
     }
 }
-/// 同一输入快照只执行一次，学校缓存句柄由共享账号服务提供。
+/// 同一输入快照只执行一次，学校缓存句柄由 CLI 账号会话提供。
 #[must_use]
 pub fn execute_shared_agenda(
     prepared: &PreparedCommand,
     store: &AgendaStore,
     cache: Option<&OfflineCache>,
-    scope: SharedAccountGuard,
+    scope: AccountFence,
     control: &CommandControl,
 ) -> SharedAgendaResult {
     let Command::Agenda(arguments) = &prepared.plan.cli().command else {
@@ -246,7 +246,7 @@ fn execute(
     json_mode: bool,
     store: &AgendaStore,
     cache: Option<&OfflineCache>,
-    scope: &SharedAccountGuard,
+    scope: &AccountFence,
     control: &CommandControl,
     now: AgendaTime,
     ics: &mut Option<String>,
@@ -520,7 +520,7 @@ fn deliver_file(
     path: &Path,
     bytes: &[u8],
     overwrite: bool,
-    scope: &SharedAccountGuard,
+    scope: &AccountFence,
     control: &CommandControl,
 ) -> LocalResult<()> {
     let parent = path

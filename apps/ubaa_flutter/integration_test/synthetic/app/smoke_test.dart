@@ -223,8 +223,7 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   );
 
   @override
-  Future<void> logout({BridgeSharedAccount? sharedScope}) =>
-      _inner.logout(sharedScope: sharedScope);
+  Future<void> logout() => _inner.logout();
 
   @override
   Future<void> dispose() => _inner.dispose();
@@ -237,14 +236,18 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   Future<void> resetNetworkRouting() => _inner.resetNetworkRouting();
 
   @override
-  Future<StorageWatermark> checkStorageWatermark() =>
-      _inner.checkStorageWatermark();
+  void bindAccountGeneration({
+    required int generation,
+    required bool retainSession,
+    String? expectedUsername,
+  }) => _inner.bindAccountGeneration(
+    generation: generation,
+    retainSession: retainSession,
+    expectedUsername: expectedUsername,
+  );
 
   @override
-  Future<void> bindSharedAccount(
-    BridgeSharedAccount scope, {
-    String? expectedUsername,
-  }) => _inner.bindSharedAccount(scope, expectedUsername: expectedUsername);
+  void revokeAccountGeneration() => _inner.revokeAccountGeneration();
 
   @override
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>

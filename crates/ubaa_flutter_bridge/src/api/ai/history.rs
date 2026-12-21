@@ -1,5 +1,5 @@
 //! 本机历史按账号保存，续聊句柄绑定接收方。
-use super::{BridgeAiError, BridgeSharedAccount, agent::types::BridgeAgentWriteState};
+use super::{BridgeAiError, agent::types::BridgeAgentWriteState};
 use std::path::Path;
 use ubaa_ai::{
     AiError, History, HistoryCard, HistoryCardKey, HistoryCardKind, HistoryCardView,
@@ -39,6 +39,11 @@ pub(super) async fn task<T: Send + 'static>(
 }
 
 impl BridgeAiHistory {
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn revoke(&self) {
+        self.inner.account_fence().revoke();
+    }
+
     /// # Errors
     /// 本机账号标识无效或历史库不可用。
     pub async fn open(config_dir: String, account_id: String) -> Result<Self, BridgeAiError> {
@@ -133,13 +138,18 @@ impl BridgeAiHistory {
     /// 历史归属或当前账号不匹配，或服务配置无效。
     pub fn begin_agent(
         &self,
-        scope: &BridgeSharedAccount,
         account: &str,
         service: &str,
         id: &str,
     ) -> Result<BridgeAgentHistoryTurn, BridgeAiError> {
-        let turn =
-            HistorySession::saved(&self.inner, account, id, service, &scope.guard)?.begin()?;
+        let turn = HistorySession::saved(
+            &self.inner,
+            account,
+            id,
+            service,
+            self.inner.account_fence(),
+        )?
+        .begin()?;
         Ok(BridgeAgentHistoryTurn(std::sync::Mutex::new(Some(turn))))
     }
 }

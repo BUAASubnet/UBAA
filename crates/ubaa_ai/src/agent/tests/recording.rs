@@ -2,8 +2,8 @@ use super::*;
 use crate::HistoryCardKind;
 use crate::agent::tools::{Campus, register_tools};
 use ubaa_core::facade::{
-    ClassChapter, ClassQuestion, ClassSummary, ClassroomCatalog, ClassroomPeriod, ClassroomStatus,
-    SharedAccountGuard, Transcript, TranscriptSegment,
+    AccountFence, ClassChapter, ClassQuestion, ClassSummary, ClassroomCatalog, ClassroomPeriod,
+    ClassroomStatus, Transcript, TranscriptSegment,
 };
 use ubaa_tools::backend::{FilesPage, RecordingFacts, RecordingQuery};
 
@@ -115,7 +115,7 @@ fn slides(timeline: bool) -> RecordingFacts {
 
 fn recording_session() -> AgentSession {
     let mut owner = binding(1);
-    owner.guard = Some(SharedAccountGuard::memory(1));
+    owner.guard = Some(AccountFence::new(1));
     let assistant = Assistant::with_http(
         "https://example.org/v1",
         "demo",

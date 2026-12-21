@@ -6,7 +6,7 @@ use crate::{
     },
     error::{ErrorCode, ErrorKind, UbaaError},
     facade::{
-        NetworkState, SharedAccountGuard,
+        AccountFence, NetworkState,
         testing::{FileSessionStore, GatewayProbe},
     },
 };
@@ -19,14 +19,7 @@ fn now() -> AgendaTime {
 }
 fn fixture() -> (ubaa_test_support::TestTempDir, AgendaStore, UbaaClient) {
     let root = root();
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), value).unwrap();
-    }
-    let owner = SharedAccountGuard::new(&root, 1).unwrap();
+    let owner = AccountFence::new(1);
     let store =
         AgendaStore::open_shared(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", owner.clone()).unwrap();
     let config = Some(crate::facade::ConnectionMode::Direct);
@@ -38,7 +31,7 @@ fn fixture() -> (ubaa_test_support::TestTempDir, AgendaStore, UbaaClient) {
         TestProbe::Never,
     )
     .unwrap();
-    client.bind_shared_account(Some(owner));
+    client.bind_account_fence(Some(owner));
     client.config_dir = Some(root.to_path_buf());
     (root, store, client)
 }
@@ -59,18 +52,16 @@ fn 独立快照使用本身作用域而旧共享条件覆盖能力保持关闭()
     std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
-fn 不同材料域或共享代次不能绑定同一同步库() {
+fn 不同客户端或账号代次不能绑定同一同步库() {
     let root = root();
-    let first = SharedAccountGuard::new(&root, 1).unwrap();
+    let first = AccountFence::new(1);
     let store = AgendaStore::open(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
         .unwrap()
-        .with_shared_account(first.clone());
+        .with_account_fence(first.clone());
     assert!(store.matches_sync_guard(Some(&first)));
     assert!(!store.matches_sync_guard(None));
-    assert!(!store.matches_sync_guard(Some(&SharedAccountGuard::new(&root, 2).unwrap())));
-    assert!(!store.matches_sync_guard(Some(
-        &SharedAccountGuard::new(&root.join("other"), 1).unwrap()
-    )));
+    assert!(!store.matches_sync_guard(Some(&AccountFence::new(2))));
+    assert!(!store.matches_sync_guard(Some(&AccountFence::new(1))));
     drop((store, first));
     std::fs::remove_dir_all(root).unwrap();
 }

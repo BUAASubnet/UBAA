@@ -198,7 +198,7 @@ impl UbaaClient {
             transfer.ensure_active()?;
             pending.deliver(destination, overwrite)
         };
-        if let Some(shared) = self.shared_account_guard() {
+        if let Some(shared) = self.account_fence() {
             shared.with_current(deliver)??;
         } else {
             deliver()?;

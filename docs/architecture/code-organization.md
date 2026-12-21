@@ -6,15 +6,13 @@
 
 | 位置 | 所有权 |
 |---|---|
-| `crates/ubaa_core` | 协议、认证、自动软路由、共享账号绑定与只读恢复、会话、缓存、解析和业务资格；宿主只使用 facade |
+| `crates/ubaa_core` | 协议、认证、自动软路由、进程内账号代次围栏（`AccountFence`）与只读恢复、会话、缓存、解析和业务资格；宿主只使用 facade |
 | `crates/ubaa_flutter_bridge` | 单槽 `BridgeClient`、typed FRB 映射、单向事件流和直接写入绑定 |
 | `crates/ubaa_test_support` | 仅依赖标准库的测试临时目录 |
 | `crates/ubaa_tools` | 助手和桌面 MCP 共用的校园后端和本机日程操作，包括时间区间、教室空闲节次、日程冲突、预约核对和成绩统计 |
 | `crates/ubaa_ai` | [Rig 对话与工具](assistant.md)、工具参数、候选引用、确认与执行编排、账号历史与记忆、加密快照 |
 | `crates/ubaa_cli/src/command` | 公共命令定义、参数、human/JSON 输出与退出码 |
-| `crates/ubaa_cli` | 桌面控制台程序、标准流、信号、命令调度与桌面 MCP |
-| `crates/ubaa_runtime` | 桌面 GUI、CLI 和 MCP 共用的账号索引、会话和缓存 |
-| `crates/ubaa_runtime/src/vault` | 与 GUI 兼容的系统安全存储、材料事务和进程间锁 |
+| `crates/ubaa_cli` | 桌面控制台程序、标准流、信号、命令调度、独立 CLI/MCP 会话与安全存储（`session/`、`vault/`）及桌面 MCP |
 | `tools/core_live` | 独立的只读真实验证程序 |
 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | 官方五平台与 OHOS 薄宿主、原生 runner；官方宿主同时提供桌面命令模式入口 |
 | `packages/ubaa_domain` | 不可变展示、查询、结果和隐私模型 |
@@ -45,7 +43,7 @@ ubaa_app/lib/src/
     dynamic_slot_registry.dart    # 按查询键隔离的动态槽位注册表与淘汰
     course_hub_store.dart         # 课程主页聚合槽位
     home_todo_coordinator.dart    # 首页待办投影协调
-    storage_watermark_sync.dart   # 双进程 mutation_seq 水位同步
+    local_slot_hydrator.dart      # 进程内本地 SQLite 槽位回填与写后核对
   bridge/
     bridge_adapter.dart           # 抽象 Bridge 适配器接口
     live_bridge_adapter.dart      # 生产单槽 BridgeClient 绑定与子域分派

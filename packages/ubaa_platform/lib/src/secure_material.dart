@@ -15,7 +15,7 @@ final class SecureMaterialStore extends core.SecureMaterialStore {
   }) : super(transport: transport ?? const PlatformSecureMaterialTransport());
 }
 
-/// 移动端使用flutter_secure_storage插件合同；OHOS由宿主注册对应插件。
+/// 全平台统一使用 flutter_secure_storage 插件合同；OHOS 由宿主注册对应插件。
 final class PlatformSecureMaterialTransport implements SecureMaterialTransport {
   const PlatformSecureMaterialTransport({this.operatingSystem});
   final String? operatingSystem;
@@ -27,6 +27,10 @@ final class PlatformSecureMaterialTransport implements SecureMaterialTransport {
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
+    mOptions: MacOsOptions(
+      usesDataProtectionKeychain: false,
+      accessibility: null,
+    ),
   );
   // 官方门面尚未识别OHOS；沿其公开平台接口调用同一插件通道，不自建通道。
   static const _ohosOptions = <String, String>{
@@ -36,7 +40,7 @@ final class PlatformSecureMaterialTransport implements SecureMaterialTransport {
   };
   bool get _isOhos => switch (operatingSystem ?? Platform.operatingSystem) {
     'ohos' => true,
-    'android' || 'ios' => false,
+    'android' || 'ios' || 'macos' || 'windows' || 'linux' => false,
     _ => throw const core.SecureMaterialException(),
   };
 

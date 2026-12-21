@@ -26,7 +26,7 @@ impl UbaaClient {
     /// 保留结果类型以兼容调用方；当前绑定不会失败。
     pub fn bind_offline_cache(&self, cache: &OfflineCache) -> CacheResult<()> {
         if let Some(guard) = &cache.guard {
-            self.bind_shared_account_with_diagnostics(
+            self.bind_account_fence_with_diagnostics(
                 Some(guard.clone()),
                 Some(cache.expected_identity.to_string()),
             );
@@ -145,21 +145,13 @@ impl UbaaClient {
             .load_bootstrap_snapshot(agenda_db_path, now, term_override)
     }
 
-    /// 供跨进程轮询或恢复后核对的轻量单调 `control.mutation_seq` 检查。
+    /// 供测试核对缓存写入和失效操作是否推进 `control.mutation_seq`。
     ///
     /// # Errors
     /// 未绑定仓储或账号已退出时返回稳定缓存错误。
     #[cfg(any(test, feature = "test-support"))]
     pub fn check_mutation_seq(&self) -> CacheResult<u64> {
         self.repository.current_mutation_seq()
-    }
-
-    /// 读取当前账号的缓存业务写入序号和日程文件变更指纹。
-    ///
-    /// # Errors
-    /// 未绑定仓储、账号已退出或读取失败时返回缓存错误。
-    pub fn storage_watermark(&self) -> CacheResult<crate::cache::StorageWatermark> {
-        self.repository.storage_watermark()
     }
 
     /// 返回当前已绑定仓储的数值用量（不读取业务正文）。

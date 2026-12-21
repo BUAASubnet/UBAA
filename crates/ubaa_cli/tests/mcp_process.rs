@@ -20,6 +20,24 @@ fn 帮助可发现独立授权和标准流服务() {
 }
 
 #[test]
+fn 配置目录可放在服务命令前后且拒绝重复或相对路径() {
+    let root = ubaa_test_support::test_temp_dir("cli_mcp_config").unwrap();
+    let path = root.to_str().unwrap();
+    for args in [
+        vec!["--config-dir", path, "mcp", "--help"],
+        vec!["mcp", "--help", "--config-dir", path],
+    ] {
+        assert!(cli().args(args).output().unwrap().status.success());
+    }
+    for args in [
+        vec!["mcp", "--help", "--config-dir", "relative"],
+        vec!["--config-dir", path, "mcp", "--config-dir", path, "--help"],
+    ] {
+        assert_eq!(cli().args(args).output().unwrap().status.code(), Some(2));
+    }
+}
+
+#[test]
 fn 管道批准不打开材料() {
     let mut child = cli()
         .args([

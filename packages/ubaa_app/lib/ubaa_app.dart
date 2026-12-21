@@ -3,7 +3,6 @@ library;
 
 export 'src/bridge/bridge_adapter.dart';
 export 'src/bridge/bridge_exceptions.dart';
-export 'src/bridge/desktop_accounts.dart';
 export 'src/bridge/live_bridge_adapter.dart';
 export 'src/contracts/app_service.dart';
 export 'src/controller/error_mapper.dart';
@@ -17,7 +16,6 @@ export 'src/services/classroom_slide_export.dart';
 export 'src/services/spoc_files.dart';
 export 'src/services/ygdk_reminders.dart';
 export 'src/session/authenticated_session.dart';
-export 'src/session/account_lifecycle.dart' show captureNativeAccount;
 export 'src/session/app_session.dart';
 export 'src/session/feature_actions.dart';
 export 'src/store/feature_targets.dart';

@@ -80,7 +80,6 @@
 | 位置 | 职责 |
 |---|---|
 | `crates/ubaa_core` | 领域、认证、会话、路线、上游协议、解析、缓存与 facade |
-| `crates/ubaa_runtime` | 桌面共享账号、会话与系统安全存储 |
 | `crates/ubaa_ai`、`crates/ubaa_cli` | 校园助手、个人模型接入、命令定义与执行、独立 CLI / 只读 MCP |
 | `crates/ubaa_flutter_bridge` | facade 与助手能力到 FRB 的 typed 投影 |
 | `crates/ubaa_test_support`、`fixtures/` | 脱敏夹具与确定性 transport |

@@ -1,15 +1,18 @@
 //! 桌面 MCP 独占标准流，不经过普通命令输入、渲染或整进程期限。
 mod backend;
+pub(crate) mod grant;
+pub use grant::{McpGrant, McpScope};
 mod projection;
 mod queries;
 mod server;
 
+use crate::session::Session;
 pub use server::serve;
 use std::{
     ffi::OsString,
     io::{self, IsTerminal, Write},
+    path::Path,
 };
-use ubaa_runtime::{McpScope, Session};
 
 pub const HELP: &str = "桌面 MCP：ubaa-cli mcp serve（标准流）\n授权与撤销：ubaa-cli mcp --help";
 const USAGE: &str = "ubaa-cli mcp serve
@@ -18,6 +21,7 @@ ubaa-cli mcp grant [--agenda-read] [--include-personal-titles] [--agenda-write]
   [--files] [--recordings] [--all-readonly]
 ubaa-cli mcp status
 ubaa-cli mcp revoke
+可用 --config-dir <绝对路径> 指定 CLI 目录，优先于 UBAA_CONFIG_DIR。
 空间及全部只读授权必须指定校区。全部只读不含个人标题。本机终端确认后替换原范围。";
 
 fn campus(name: &str) -> bool {
@@ -89,7 +93,7 @@ fn confirm(username: &str, scope: &McpScope) -> io::Result<bool> {
     io::stdin().read_line(&mut reply)?;
     Ok(reply.trim_end_matches(['\r', '\n']) == "确认授权")
 }
-async fn execute(args: &[&str]) -> io::Result<i32> {
+async fn execute(args: &[&str], root: Option<&Path>) -> io::Result<i32> {
     let grant = match args {
         [] | ["-h" | "--help"] => {
             writeln!(io::stdout(), "{USAGE}")?;
@@ -111,7 +115,7 @@ async fn execute(args: &[&str]) -> io::Result<i32> {
             return Ok(2);
         }
     };
-    let session = Session::desktop(None, || true)
+    let session = Session::desktop(root, || true)
         .await
         .map_err(|_| io::Error::other("账号材料不可用"))?;
     if args[0] == "serve" {
@@ -119,7 +123,10 @@ async fn execute(args: &[&str]) -> io::Result<i32> {
     }
     if let Some(scope) = grant {
         let Some(username) = session.username().filter(|_| session.can_restore()) else {
-            writeln!(io::stderr(), "请先在桌面登录并允许恢复会话。")?;
+            writeln!(
+                io::stderr(),
+                "请先通过 ubaa-cli auth login 登录并允许恢复会话。"
+            )?;
             return Ok(3);
         };
         let username = username.to_owned();
@@ -157,11 +164,25 @@ async fn execute(args: &[&str]) -> io::Result<i32> {
 /// 参数从 `mcp` 后的第一个词开始，拒绝无效编码，不回显参数。
 /// # Errors
 /// 标准流或本机材料不可用时返回错误。
-pub async fn run(args: &[OsString]) -> io::Result<i32> {
-    let Some(words) = args.iter().map(|s| s.to_str()).collect::<Option<Vec<_>>>() else {
+pub async fn run<'args>(args: &'args [OsString], mut root: Option<&'args Path>) -> io::Result<i32> {
+    let mut words = Vec::new();
+    let mut args = args.iter();
+    while let Some(word) = args.next() {
+        if word == "--config-dir" && root.is_none() {
+            let Some(path) = args.next() else {
+                return Ok(2);
+            };
+            root = Some(Path::new(path));
+        } else if let Some(value) = word.to_str() {
+            words.push(value);
+        } else {
+            return Ok(2);
+        }
+    }
+    if root.is_some_and(Path::is_relative) {
         return Ok(2);
-    };
-    execute(&words).await
+    }
+    execute(&words, root).await
 }
 
 #[cfg(test)]

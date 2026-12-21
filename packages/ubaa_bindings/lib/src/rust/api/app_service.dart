@@ -8,7 +8,6 @@ import 'app_service/models.dart';
 import 'cache.dart';
 import 'client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'shared_account.dart';
 
 // These functions are ignored because they are not marked as `pub`: `change`, `core`, `enqueue`, `local_task`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Inner`
@@ -25,9 +24,9 @@ abstract class BridgeAppService implements RustOpaqueInterface {
   /// 允许已接受当前政策的宿主按共享状态使用应用服务。
   void allowHostPrivacy();
 
-  /// 使用宿主已确认的本机账号绑定；每次入队仍由 Core 复核共享代次。
+  /// 使用宿主已确认的本机账号绑定；每次入队仍由 Core 复核账号代次。
   void bindAccount({
-    required BridgeSharedAccount scope,
+    required BridgeClient client,
     required String expectedUsername,
   });
 

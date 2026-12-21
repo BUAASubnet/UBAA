@@ -18,7 +18,7 @@ pub struct OfflineCache {
     repository: Arc<Mutex<Option<OfflineRepository>>>,
     pub(super) expected_identity: Arc<str>,
     account_alias: Arc<str>,
-    pub(super) guard: Option<super::SharedAccountGuard>,
+    pub(super) guard: Option<super::AccountFence>,
 }
 impl OfflineCache {
     /// 在固定共享身份的短提交边界内打开缓存。
@@ -31,16 +31,15 @@ impl OfflineCache {
         identity: &str,
         key: CacheKey,
         limits: CacheLimits,
-        guard: super::SharedAccountGuard,
+        guard: super::AccountFence,
     ) -> CacheResult<Self> {
-        let permit = guard.acquire().map_err(|_| CacheError::Superseded)?;
+        guard.check().map_err(|_| CacheError::Superseded)?;
         let cache = Self::open(root, account, identity, key, limits)?;
-        drop(permit);
-        Ok(cache.with_shared_account(guard))
+        Ok(cache.with_account_fence(guard))
     }
-    /// 返回绑定固定共享代次的新句柄，原句柄保持原归属。
+    /// 返回绑定固定账号代次的新句柄，原句柄保持原归属。
     #[must_use]
-    pub fn with_shared_account(mut self, guard: super::SharedAccountGuard) -> Self {
+    pub fn with_account_fence(mut self, guard: super::AccountFence) -> Self {
         self.guard = Some(guard);
         self
     }
@@ -134,16 +133,12 @@ impl OfflineCache {
         &self,
         operation: impl FnOnce(&mut OfflineRepository) -> CacheResult<T>,
     ) -> CacheResult<T> {
-        let _permit = self
-            .guard
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()
-            .map_err(|_| CacheError::Superseded)?;
         let mut repository = self
             .repository
             .lock()
             .map_err(|_| CacheError::Unavailable)?;
+        crate::facade::AccountFence::check_delivery(self.guard.as_ref())
+            .map_err(|_| CacheError::Superseded)?;
         operation(repository.as_mut().ok_or(CacheError::Superseded)?)
     }
 

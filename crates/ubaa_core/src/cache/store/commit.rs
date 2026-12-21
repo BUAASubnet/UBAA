@@ -1,16 +1,11 @@
-//! 读取栅栏、缓存提交及供跨进程轮询的水位。
+//! 读取栅栏、缓存提交。
 use super::{
     CacheError, CacheObservation, CachePayload, CacheQuery, CacheRecord, CacheResult, CacheScope,
     Connection, Control, Crypto, OfflineRepository, TransactionBehavior, check_watermarks,
     decrypt_and_validate_record, flush_pending_accessed_in_tx, load_body_for, load_current_control,
     require_active, retention, save_control, write_record,
 };
-use crate::cache::{CacheWriteMode, CommitOutcome, ReadFence, StorageWatermark};
-use std::fs::File;
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{ErrorKind, Read, Seek, SeekFrom};
-use std::path::Path;
-use std::time::UNIX_EPOCH;
+use crate::cache::{CacheWriteMode, CommitOutcome, ReadFence};
 
 mod spoc_selection;
 
@@ -159,27 +154,6 @@ impl OfflineRepository {
         self.read(scope, now)
     }
 
-    /// 读取缓存业务写入序号，并采样当前账号的日程文件状态。
-    ///
-    /// # Errors
-    /// 账号不可用或日程文件读取失败时返回缓存错误。
-    pub fn storage_watermark(&self) -> CacheResult<StorageWatermark> {
-        let cache_mutation_seq = self.mutation_seq()?;
-        let root = self
-            .path
-            .parent()
-            .and_then(Path::parent)
-            .ok_or(CacheError::Unavailable)?;
-        let agenda = root.join("agenda");
-        let db = agenda.join(format!("{}.sqlite", self.account));
-        let wal = agenda.join(format!("{}.sqlite-wal", self.account));
-        let shm = agenda.join(format!("{}.sqlite-shm", self.account));
-        let agenda_change_fingerprint = agenda_fingerprint(&db, &wal, &shm)?;
-        Ok(StorageWatermark {
-            cache_mutation_seq,
-            agenda_change_fingerprint,
-        })
-    }
     /// 读取当前账号库的单调写版本号 `control.mutation_seq`。
     ///
     /// # Errors
@@ -190,7 +164,7 @@ impl OfflineRepository {
         Ok(control.mutation_seq)
     }
 
-    /// 无锁获取读取栅栏，用于后续提交前核对是否被跨进程/本进程写失效超越。
+    /// 无锁获取读取栅栏，用于后续提交前核对是否被并发写入失效。
     ///
     /// # Errors
     /// 账号已退出、旧句柄或存储故障时返回错误。
@@ -281,51 +255,4 @@ fn advance_mutation(control: &mut Control) -> CacheResult<()> {
         .checked_add(1)
         .ok_or(CacheError::Capacity)?;
     Ok(())
-}
-
-fn agenda_fingerprint(db: &Path, wal: &Path, shm: &Path) -> CacheResult<u64> {
-    let mut counter = [0; 4];
-    match File::open(db) {
-        Ok(mut file) => {
-            file.seek(SeekFrom::Start(24))
-                .map_err(|_| CacheError::Unavailable)?;
-            if let Err(error) = file.read_exact(&mut counter) {
-                if error.kind() != ErrorKind::UnexpectedEof {
-                    return Err(CacheError::Unavailable);
-                }
-                counter = [0; 4];
-            }
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(_) => return Err(CacheError::Unavailable),
-    }
-    let counter = u64::from(u32::from_be_bytes(counter));
-    match File::open(wal) {
-        Ok(mut file) => {
-            let meta = file.metadata().map_err(|_| CacheError::Unavailable)?;
-            let mtime = meta.modified().map_err(|_| CacheError::Unavailable)?;
-            let mtime_ns = mtime.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-            let mut hasher = DefaultHasher::new();
-            // WAL 头记录重启序号和 salts，索引头记录每次提交及最后一帧校验值。
-            let wal_header = read_header::<32>(&mut file)?;
-            let index_header = match File::open(shm) {
-                Ok(mut file) => read_header::<48>(&mut file)?,
-                Err(error) if error.kind() == ErrorKind::NotFound => None,
-                Err(_) => return Err(CacheError::Unavailable),
-            };
-            (counter, meta.len(), mtime_ns, wal_header, index_header).hash(&mut hasher);
-            Ok(hasher.finish())
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(counter),
-        Err(_) => Err(CacheError::Unavailable),
-    }
-}
-
-fn read_header<const N: usize>(file: &mut File) -> CacheResult<Option<[u8; N]>> {
-    let mut header = [0; N];
-    match file.read_exact(&mut header) {
-        Ok(()) => Ok(Some(header)),
-        Err(error) if error.kind() == ErrorKind::UnexpectedEof => Ok(None),
-        Err(_) => Err(CacheError::Unavailable),
-    }
 }

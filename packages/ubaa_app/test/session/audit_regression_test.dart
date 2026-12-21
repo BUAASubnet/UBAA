@@ -173,7 +173,7 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final materials = syntheticMaterials(MemoryMaterials());
     await materials.probe();
-    final store = MobileAccountStateStore(materials);
+    final store = LocalAccountStateStore(materials);
     final session = AppSession(
       configDir: dir.path,
       bridge: FakeBridgeAdapter(
@@ -205,7 +205,7 @@ void main() {
 
     final materials = syntheticMaterials(MemoryMaterials());
     await materials.probe();
-    final store = MobileAccountStateStore(materials);
+    final store = LocalAccountStateStore(materials);
     final account = (await store.retain(
       'fixture-a',
       retainSession: true,
@@ -264,7 +264,7 @@ void main() {
     addTearDown(() => root.delete(recursive: true));
     final materials = syntheticMaterials(MemoryMaterials());
     await materials.probe();
-    final store = MobileAccountStateStore(materials);
+    final store = LocalAccountStateStore(materials);
     final vault = PlatformCredentialVault(
       store: MaterialCredentialStore(materials),
     );

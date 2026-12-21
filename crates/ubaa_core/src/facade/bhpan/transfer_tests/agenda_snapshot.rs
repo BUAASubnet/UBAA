@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     agenda::AgendaStore,
     agenda::sync::publication::Publication,
-    facade::{AgendaSyncAction, AgendaSyncService, AgendaSyncStatus, SharedAccountGuard},
+    facade::{AccountFence, AgendaSyncAction, AgendaSyncService, AgendaSyncStatus},
 };
 fn t(value: &str) -> crate::domain::agenda::AgendaTime {
     crate::domain::agenda::AgendaTime::new(value.parse().unwrap())
@@ -27,18 +27,11 @@ fn event() -> crate::domain::agenda::AgendaItem {
     )
 }
 fn store(f: &mut Fixture) -> AgendaStore {
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(f.root.join(name), value).unwrap();
-    }
-    let guard = SharedAccountGuard::new(&f.root, 1).unwrap();
+    let guard = AccountFence::new(1);
     let store =
         AgendaStore::open_shared(&f.root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", guard.clone())
             .unwrap();
-    f.client.bind_shared_account(Some(guard));
+    f.client.bind_account_fence(Some(guard));
     // 共享账号绑定会撤销旧云盘资格，在新的账号代次中恢复夹具的已登录状态。
     let mut bhpan = f.client.lock_bhpan();
     bhpan.binding = Some(f.client.bhpan_binding());

@@ -47,21 +47,12 @@ fn fixture_client(
 fn unnamed_generation_rebind_clears_previous_account_state() {
     use crate::cache::{CacheKey, CacheLimits, OfflineRepository};
     use crate::domain::{ConnectionMode, SecretValue};
-    use crate::facade::SharedAccountGuard;
+    use crate::facade::AccountFence;
 
     let directory = ubaa_test_support::test_temp_dir("shared_rebind").unwrap();
     let client = offline_client(&directory);
-    std::fs::write(directory.join("materials.lock"), "").unwrap();
-    std::fs::write(directory.join("transaction.v1"), "UBAA1:C").unwrap();
-    let guard = |generation| {
-        std::fs::write(
-            directory.join("account-generation.v1"),
-            format!("UBAA1:{generation}"),
-        )
-        .unwrap();
-        SharedAccountGuard::new(&directory, generation).unwrap()
-    };
-    client.bind_shared_account_with_diagnostics(Some(guard(1)), Some("user_a".into()));
+    let guard = AccountFence::new;
+    client.bind_account_fence_with_diagnostics(Some(guard(1)), Some("user_a".into()));
     let mut direct = client.runtime_for(ConnectionMode::Direct);
     direct.refresh_authentication(&mut || {}).unwrap();
     client
@@ -87,7 +78,7 @@ fn unnamed_generation_rebind_clears_previous_account_state() {
         .bind_ibuaa_ticket_key(Some("user_a".into()), Some(CacheKey::new([9; 32])))
         .unwrap();
 
-    client.bind_shared_account_with_diagnostics(Some(guard(2)), Some("user_a".into()));
+    client.bind_account_fence_with_diagnostics(Some(guard(2)), Some("user_a".into()));
     assert!(client.direct_state.has_local_session());
     assert!(client.webvpn_state.has_local_session());
     assert!(client.repository.begin_fence().unwrap().is_some());
@@ -95,12 +86,9 @@ fn unnamed_generation_rebind_clears_previous_account_state() {
     assert!(client.bhpan_token.get(&binding).is_some());
     assert!(client.cloud_print.lock().unwrap().is_some());
 
-    let previous = client.shared_account_guard().unwrap();
-    client.bind_shared_account(Some(guard(3)));
-    assert_eq!(
-        client.shared_account_guard().unwrap().account_identity(),
-        None
-    );
+    let previous = client.account_fence().unwrap();
+    client.bind_account_fence(Some(guard(3)));
+    assert_eq!(client.account_fence().unwrap().account_identity(), None);
     assert!(!client.direct_state.has_local_session());
     assert!(!client.webvpn_state.has_local_session());
     assert_eq!(client.known_account_username(), None);
@@ -110,10 +98,10 @@ fn unnamed_generation_rebind_clears_previous_account_state() {
     assert!(client.cloud_print.lock().unwrap().is_none());
 
     // 恢复守卫时保留守卫原先记载的身份。
-    client.bind_shared_account_with_diagnostics(Some(guard(4)), Some("user_b".into()));
-    client.bind_shared_account(Some(previous));
+    client.bind_account_fence_with_diagnostics(Some(guard(4)), Some("user_b".into()));
+    client.bind_account_fence(Some(previous));
     assert_eq!(
-        client.shared_account_guard().unwrap().account_identity(),
+        client.account_fence().unwrap().account_identity(),
         Some("user_a")
     );
 }

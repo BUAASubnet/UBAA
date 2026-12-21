@@ -1,4 +1,6 @@
+use super::McpGrant;
 use super::queries::{self, Open};
+use crate::session::{Error, Session};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
@@ -9,7 +11,6 @@ use rmcp::{
 };
 use std::{io::Write, path::Path, time::Duration};
 use ubaa_core::facade::UbaaClient;
-use ubaa_runtime::{Error, McpGrant, Session};
 
 struct Server {
     session: Session,

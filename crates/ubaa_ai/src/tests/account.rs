@@ -2,29 +2,8 @@ use super::answer_sse;
 use crate::tests::dialogue::*;
 use crate::{AiError, Assistant, History};
 use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
-use std::{fs, path::Path};
-use ubaa_core::facade::SharedAccountGuard;
-use ubaa_test_support::{TestTempDir, test_temp_dir};
-
-pub(crate) fn account() -> (TestTempDir, SharedAccountGuard) {
-    let root = test_temp_dir("ubaa_ai_account").unwrap();
-    fs::write(root.join("materials.lock"), "").unwrap();
-    fs::write(root.join("transaction.v1"), "UBAA1:C").unwrap();
-    fs::write(root.join("account-generation.v1"), "UBAA1:1").unwrap();
-    let guard = SharedAccountGuard::new(&root, 1).unwrap();
-    (root, guard)
-}
-
-fn switch_account(root: &Path) {
-    let lock = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(root.join("materials.lock"))
-        .unwrap();
-    // 回调期间必须允许另一端独占材料锁，不能互等。
-    lock.try_lock().unwrap();
-    fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
-}
+use ubaa_core::facade::AccountFence;
+use ubaa_test_support::test_temp_dir;
 
 fn assistant() -> (Assistant, SequencedHttpClient) {
     let client = SequencedHttpClient::new(
@@ -42,15 +21,15 @@ fn assistant() -> (Assistant, SequencedHttpClient) {
 
 #[tokio::test]
 async fn switching_after_first_chunk_stops_delivery_and_discarded_turn_is_not_saved() {
-    let (root, guard) = account();
+    let guard = AccountFence::new(1);
     let (mut ai, _) = assistant();
-    ai.bind_account(guard);
+    ai.bind_account(guard.clone());
     let chunks = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let seen = chunks.clone();
     let session = page(&ai);
     let result = answer(&session, "合成问题", move |delta| {
         seen.lock().unwrap().push(delta.to_owned());
-        switch_account(&root);
+        guard.revoke();
     })
     .await;
     assert_eq!(*chunks.lock().unwrap(), ["明天"]);
@@ -59,11 +38,12 @@ async fn switching_after_first_chunk_stops_delivery_and_discarded_turn_is_not_sa
 
 #[tokio::test]
 async fn switching_after_last_chunk_cancels_the_sqlite_append() {
-    let (root, guard) = account();
+    let root = test_temp_dir("ubaa_ai_account").unwrap();
+    let guard = AccountFence::new(1);
     let (mut ai, client) = assistant();
     let db = History::open(&root, "0123456789abcdef0123456789abcdef").unwrap();
     let id = db.create("demo", "示例对话").unwrap();
-    ai.bind_account(guard);
+    ai.bind_account(guard.clone());
     saved(&ai, &db, "demo", &id, "已完成").await.unwrap();
     let task = crate::HistorySession::saved(
         &db,
@@ -77,7 +57,7 @@ async fn switching_after_last_chunk_cancels_the_sqlite_append() {
     .unwrap();
     let result = answer(&page(&ai), "不得保存", move |delta| {
         if delta == "有课" {
-            switch_account(&root);
+            guard.revoke();
         }
     })
     .await;
@@ -89,10 +69,10 @@ async fn switching_after_last_chunk_cancels_the_sqlite_append() {
 
 #[tokio::test]
 async fn revoked_account_does_not_dispatch_chat_or_probe() {
-    let (root, guard) = account();
+    let guard = AccountFence::new(1);
     let (mut ai, client) = assistant();
-    ai.bind_account(guard);
-    switch_account(&root);
+    ai.bind_account(guard.clone());
+    guard.revoke();
     assert_eq!(ask(&page(&ai), "合成问题").await, Err(AiError::Cancelled));
     assert_eq!(
         ai.probe_detailed()

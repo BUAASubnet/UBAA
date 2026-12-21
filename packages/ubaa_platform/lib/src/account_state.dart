@@ -2,10 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
-import 'package:meta/meta.dart';
 
 import 'material/secure_material_core.dart';
-part 'mobile_account_state.dart';
+part 'local_account_state.dart';
 
 /// 随机内部别名与已核实的账号；只保存在系统安全材料层。
 final class LocalAccount {
@@ -73,67 +72,6 @@ abstract class AccountStateStore implements LocalAccountStore {
 
 enum AssistantMaterial { profiles, enabled }
 
-abstract class DesktopAccountStore extends AccountStateStore {
-  @override
-  bool get isAvailable => true;
-
-  @protected
-  LocalAccountSnapshot snapshotOf(LocalAccountState state) =>
-      LocalAccountSnapshot._(this, state);
-
-  @protected
-  SharedAccountBinding bindingOf(
-    LocalAccountSnapshot snapshot,
-    String directory, {
-    bool revoked = false,
-  }) =>
-      SharedAccountBinding._(this, snapshot, directory, isRevocation: revoked);
-
-  @protected
-  int generationOf(LocalAccountSnapshot snapshot) {
-    if (!identical(snapshot._owner, this)) throw const LocalAccountConflict();
-    return snapshot.state.generation;
-  }
-
-  @override
-  Future<void> commitIfCurrent(
-    LocalAccountSnapshot snapshot,
-    void Function() commit, {
-    bool requireRestore = true,
-  }) async {
-    if (!await validate(snapshot, requireRestore: requireRestore)) {
-      throw const LocalAccountConflict();
-    }
-    commit();
-  }
-
-  Future<SharedAccountBinding> login({
-    required String username,
-    required String password,
-    required bool remember,
-    required bool autoLogin,
-    required LocalAccountSnapshot? previous,
-    required bool checkPrevious,
-  });
-  Future<bool> clearRejected(
-    LocalAccountSnapshot snapshot,
-    String username,
-    String password,
-  );
-  Future<void> clearLocal(SharedAccountBinding revoked, String accountId);
-  Future<Uint8List> boundCacheKey(LocalAccountSnapshot snapshot);
-  Future<String?> readAssistant(
-    LocalAccountSnapshot snapshot,
-    AssistantMaterial slot,
-  );
-  Future<void> writeAssistant(
-    LocalAccountSnapshot snapshot,
-    AssistantMaterial slot,
-    String? previous,
-    String value,
-  );
-}
-
 /// 持久代次快照只能由安全索引捕获；不接受文件或命令参数构造身份。
 final class LocalAccountSnapshot {
   LocalAccountSnapshot._(this._owner, this.state);
@@ -148,13 +86,11 @@ final class LocalAccountSnapshot {
 final class SharedAccountBinding {
   SharedAccountBinding._(
     this.accounts,
-    this.snapshot,
-    this.directory, {
+    this.snapshot, {
     this.isRevocation = false,
   });
   final AccountStateStore accounts;
   final LocalAccountSnapshot snapshot;
-  final String? directory;
   final bool isRevocation;
   int get generation => snapshot.state.generation;
   LocalAccount get account => snapshot.state.account!;

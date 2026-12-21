@@ -171,9 +171,9 @@ async fn check_handles(revoke: bool) {
     let root = ubaa_test_support::test_temp_dir("agent_backend").unwrap();
     let account = "0123456789abcdef0123456789abcdef";
     let client = BridgeClient::from_core(UbaaClient::open(&root).unwrap());
-    let scope = BridgeSharedAccount::memory(1, true);
-    assert!(client.bind_shared_account(&scope, None).is_ok());
-    let store = AgendaStore::open_shared(&root, account, scope.guard.clone()).unwrap();
+    client.bind_account_generation(1, true, None).unwrap();
+    let scope = client.account_fence();
+    let store = AgendaStore::open_shared(&root, account, scope.clone()).unwrap();
     store.activate().unwrap();
     let mut binding = AgentBinding {
         campus: ubaa_ai::agent::tools::Campus::Unknown,
@@ -182,7 +182,7 @@ async fn check_handles(revoke: bool) {
         auth_generation: 1,
         recipient_id: "模型".into(),
         session_id: "对话".into(),
-        guard: Some(scope.guard.clone()),
+        guard: Some(scope.clone()),
         backend: None,
         memories: None,
     };
@@ -193,9 +193,9 @@ async fn check_handles(revoke: bool) {
         route: None,
         offline: true,
     };
-    let foreign = BridgeSharedAccount::memory(1, true);
+    let foreign = ubaa_core::facade::AccountFence::new(1);
     assert!(
-        attach(store.clone().with_shared_account(foreign.guard))
+        attach(store.clone().with_account_fence(foreign))
             .attach(&mut binding, Campus::Beijing)
             .is_err()
     );
@@ -227,19 +227,15 @@ async fn check_handles(revoke: bool) {
         backend.read(account, 2, query()).await,
         Err(ReadError::Stale)
     ));
-    assert!(
-        client
-            .bind_shared_account(&BridgeSharedAccount::memory(2, true), None)
-            .is_ok()
-    );
-    assert!(matches!(
-        backend.read(account, 1, query()).await,
-        Err(ReadError::Stale)
-    ));
-    assert!(client.bind_shared_account(&scope, None).is_ok());
-    assert!(backend.read(account, 1, query()).await.is_ok());
     if revoke {
-        scope.guard.revoke();
+        client.revoke_account_generation();
+        assert!(scope.check().is_err());
+        client.bind_account_generation(2, true, None).unwrap();
+        assert!(matches!(
+            backend.read(account, 1, query()).await,
+            Err(ReadError::Stale)
+        ));
+        client.bind_account_generation(1, true, None).unwrap();
     } else {
         assert!(client.dispose().await.is_ok());
     }

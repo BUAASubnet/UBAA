@@ -6,8 +6,6 @@ pub mod history;
 pub mod memory;
 pub mod probe;
 
-use super::shared_account::BridgeSharedAccount;
-
 use tokio::sync::watch;
 use ubaa_ai::{AiError, Assistant};
 
@@ -87,19 +85,16 @@ pub struct BridgeAiTurn {
 }
 
 impl BridgeAiTurn {
-    /// 创建时绑定已核实的共享账号代次，后续请求不能更换身份。
     /// # Errors
     /// 配置不合法或无法创建模型客户端。
     pub fn open(
-        scope: &BridgeSharedAccount,
         base_url: &str,
         model: &str,
         api_key: String,
         options: Option<probe::BridgeAiProviderOptions>,
     ) -> Result<Self, BridgeAiError> {
         let options = options.unwrap_or_default();
-        let mut assistant = Assistant::with_options(base_url, model, api_key, options.into())?;
-        assistant.bind_account(scope.guard.clone());
+        let assistant = Assistant::with_options(base_url, model, api_key, options.into())?;
         Ok(Self {
             assistant,
             cancelled: watch::channel(false).0,
@@ -118,20 +113,8 @@ mod tests {
 
     #[tokio::test]
     async fn cancelled_probe_does_not_start_a_model_request() {
-        let scope = BridgeSharedAccount::capture(
-            std::env::temp_dir().to_string_lossy().into_owned(),
-            1,
-            false,
-        )
-        .unwrap();
-        let turn = BridgeAiTurn::open(
-            &scope,
-            "https://example.invalid",
-            "示例",
-            "demo".into(),
-            None,
-        )
-        .unwrap();
+        let turn =
+            BridgeAiTurn::open("https://example.invalid", "示例", "demo".into(), None).unwrap();
         turn.cancel();
         assert_eq!(
             turn.probe().await.unwrap_err().issue,

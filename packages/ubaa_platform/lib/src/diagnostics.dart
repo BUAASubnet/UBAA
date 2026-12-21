@@ -415,7 +415,6 @@ final _localReasons = <String>{
   'material_transaction_uncertain',
   'material_transaction_unrecoverable',
   'material_transaction_reconciled',
-  'material_coordination_unavailable',
   'agenda_file_save_failed',
   for (final failure in CacheMaintenanceFailure.values) 'cache_${failure.name}',
   for (final failure in AgendaFailure.values) 'agenda_${failure.name}',

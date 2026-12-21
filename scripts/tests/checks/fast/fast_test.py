@@ -15,7 +15,7 @@ SPEC.loader.exec_module(FAST)
 
 class FastCheckPlanTest(unittest.TestCase):
     def setUp(self):
-        names = ('ubaa-core', 'ubaa_flutter_bridge', 'ubaa-cli', 'ubaa-runtime')
+        names = ('ubaa-core', 'ubaa_flutter_bridge', 'ubaa-cli')
         packages = {name: {'manifest_path': REPO_ROOT / 'crates' / name.replace('-', '_') / 'Cargo.toml'}
                     for name in names}
         self.enterContext(patch.object(FAST, 'members', return_value=packages))
@@ -31,14 +31,14 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertNotIn('rust-clippy', names)
             self.assertNotIn('flutter-analyze', names)
 
-    def test_桌面Rust和共享原生输入不漏快检(self):
-        for path in ('crates/ubaa_runtime/native/prompt.h', 'crates/ubaa_runtime/native/service.cc', 'crates/ubaa_runtime/build.rs',
-                     'crates/ubaa_runtime/Cargo.toml', 'crates/ubaa_cli/src/main.rs',
-                     'crates/ubaa_runtime/src/vault/paths.rs'):
+    def test_桌面Rust和独立CLI原生输入不漏快检(self):
+        for path in ('crates/ubaa_cli/native/service.cc', 'crates/ubaa_cli/build.rs',
+                     'crates/ubaa_cli/Cargo.toml', 'crates/ubaa_cli/src/main.rs',
+                     'crates/ubaa_cli/src/vault/paths.rs'):
             with self.subTest(path=path):
                 names = {name for name, _, _ in FAST.build_plan(REPO_ROOT, 'push', [path])}
                 self.assertTrue({'rust-fmt', 'rust-clippy'} <= names)
-                self.assertEqual('flutter-analyze' in names, 'ubaa_cli' not in path)
+                self.assertNotIn('flutter-analyze', names)
 
     def test_rust_commit_and_push_plans(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -62,7 +62,7 @@ static OPEN: LazyLock<Mutex<OpenDatabases>> = LazyLock::new(Mutex::default);
 
 /// 账号专属的本地历史。服务配置 ID 应为稳定的非敏感标识，不能传入 API 密钥。
 #[derive(Clone)]
-pub struct History(Arc<Mutex<Database>>);
+pub struct History(Arc<Mutex<Database>>, ubaa_core::facade::AccountFence);
 
 impl From<rusqlite::Error> for AiError {
     fn from(_: rusqlite::Error) -> Self {
@@ -80,7 +80,7 @@ impl History {
         let path = store::path(config_dir, &alias)?;
         let mut open = OPEN.lock().map_err(|_| AiError::History)?;
         if let Some(db) = open.get(&path).and_then(Weak::upgrade) {
-            return Ok(Self(db));
+            return Ok(Self(db, ubaa_core::facade::AccountFence::new(1)));
         }
         open.retain(|_, db| db.strong_count() > 0);
         let db = Arc::new(Mutex::new(Database {
@@ -89,11 +89,20 @@ impl History {
             drafts: HashMap::new(),
         }));
         open.insert(path, Arc::downgrade(&db));
-        Ok(Self(db))
+        Ok(Self(db, ubaa_core::facade::AccountFence::new(1)))
+    }
+
+    #[must_use]
+    pub fn account_fence(&self) -> &ubaa_core::facade::AccountFence {
+        &self.1
     }
 
     fn db(&self) -> Result<MutexGuard<'_, Database>, AiError> {
-        self.0.lock().map_err(|_| AiError::History)
+        let db = self.0.lock().map_err(|_| AiError::History)?;
+        self.account_fence()
+            .check()
+            .map_err(|_| AiError::Cancelled)?;
+        Ok(db)
     }
 
     /// 预建对话。首轮成功前只在活跃句柄中保留标题，可用同一 ID 重试。

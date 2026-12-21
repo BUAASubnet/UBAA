@@ -107,9 +107,6 @@ BootstrapData mapBootstrapSnapshot(
     displayProfile: display,
     campusProfile: campus,
     mutationSeq: snapshot.mutationSeq.toInt(),
-    agendaChangeFingerprint: snapshot.agendaChangeFingerprint
-        .toSigned(64)
-        .toInt(),
     accountEpoch: snapshot.accountEpoch.toInt(),
     fetchedAt: persistedAt,
   );

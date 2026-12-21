@@ -23,7 +23,7 @@ void main() {
   late Directory root;
   late _Transport transport;
   late SecureMaterialStore materials;
-  late MobileAccountStateStore accounts;
+  late LocalAccountStateStore accounts;
   late LocalAccount account;
   late AiProfileStore store;
   final unavailable = throwsA(isA<SecureMaterialException>());
@@ -37,7 +37,7 @@ void main() {
       configDirectory: root.path,
     );
     await materials.probe();
-    accounts = MobileAccountStateStore(materials);
+    accounts = LocalAccountStateStore(materials);
     account = (await accounts.retain(
       'fixture-a',
       retainSession: true,
@@ -80,7 +80,7 @@ void main() {
     expect(await store.assistantEnabled(), isFalse);
     await store.save(_profile());
     expect(await store.assistantEnabled(), isTrue);
-    final slot = MobileAccountStateStore.aiProfilesKey(account.id);
+    final slot = LocalAccountStateStore.aiProfilesKey(account.id);
     final value = await materials.read(slot);
     await store.setAssistantEnabled(false);
     expect(
@@ -107,7 +107,7 @@ void main() {
   });
 
   test('旧字段不影响连接，重排不代为授权，升级只标记当前服务', () async {
-    final slot = MobileAccountStateStore.aiProfilesKey(account.id);
+    final slot = LocalAccountStateStore.aiProfilesKey(account.id);
     final old = jsonEncode([
       for (final id in ['a', 'b'])
         {
@@ -198,9 +198,9 @@ void main() {
       configDirectory: root.path,
     );
     await peer.probe();
-    final other = MobileAccountStateStore(peer);
+    final other = LocalAccountStateStore(peer);
     await materials.write(
-      MobileAccountStateStore.aiProfilesKey(account.id),
+      LocalAccountStateStore.aiProfilesKey(account.id),
       '{',
     );
     transport.reads.clear();

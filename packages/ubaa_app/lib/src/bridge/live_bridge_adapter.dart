@@ -123,7 +123,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   Future<void> beginLoginCandidate() => _client.beginLoginCandidate();
   final String configDir;
   String? accountId;
-  BridgeSharedAccount? _sharedAccount;
+  bool _accountGenerationBound = false;
   LiveAgendaBackend? _agendaBackend;
   bool _disposed = false;
   late final ClassroomService _classroom = BridgeClassroomService(_client);
@@ -154,7 +154,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   AgendaBackend get agendaBackend => _agendaBackend ??= LiveAgendaBackend(
     configDir: configDir,
     client: () => _client,
-    nativeAccount: () => _sharedAccount,
+    boundClient: () => _accountGenerationBound ? _client : null,
   );
 
   @override
@@ -201,14 +201,10 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   }
 
   @override
-  Future<void> logout({BridgeSharedAccount? sharedScope}) async {
+  Future<void> logout() async {
     try {
       _agendaBackend?.close();
-      if (sharedScope != null) {
-        await _client.logoutWithSharedAccount(scope: sharedScope);
-      } else {
-        await _client.logout();
-      }
+      await _client.logout();
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -218,12 +214,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   Future<void> dispose() async {
     _disposed = true;
     _agendaBackend?.close();
-    try {
-      await _client.dispose();
-    } finally {
-      _sharedAccount?.dispose();
-      _sharedAccount = null;
-    }
+    await _client.dispose();
   }
 
   @override
@@ -245,38 +236,31 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   }
 
   @override
-  Future<StorageWatermark> checkStorageWatermark() async {
+  void bindAccountGeneration({
+    required int generation,
+    required bool retainSession,
+    String? expectedUsername,
+  }) {
     try {
-      final watermark = await _client.checkStorageWatermark();
-      return StorageWatermark(
-        cacheMutationSeq: watermark.cacheMutationSeq.toInt(),
-        agendaChangeFingerprint: watermark.agendaChangeFingerprint
-            .toSigned(64)
-            .toInt(),
+      _client.bindAccountGeneration(
+        generation: generation,
+        retainSession: retainSession,
+        expectedDiagnosticsUsername: expectedUsername,
       );
+      _accountGenerationBound = true;
+      _agendaBackend?.bindClient(_client);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
   }
 
   @override
-  Future<void> bindSharedAccount(
-    BridgeSharedAccount scope, {
-    String? expectedUsername,
-  }) async {
+  void revokeAccountGeneration() {
+    if (_disposed) return;
     try {
-      await _client.bindSharedAccount(
-        scope: scope,
-        expectedDiagnosticsUsername: expectedUsername,
-      );
-      final previous = _sharedAccount;
-      await _agendaBackend?.bindSharedAccount(scope);
-      _sharedAccount = scope;
-      if (previous != null && !identical(previous, scope)) {
-        previous.dispose();
-      }
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
+      _client.revokeAccountGeneration();
+    } on Object {
+      // 销毁或并发关闭期间撤销操作幂等忽略。
     }
   }
 

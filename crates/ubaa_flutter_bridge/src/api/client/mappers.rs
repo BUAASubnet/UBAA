@@ -284,7 +284,6 @@ pub(crate) fn map_bootstrap_snapshot(snapshot: BootstrapSnapshot) -> BridgeBoots
         display_profile,
         campus_profile: snapshot.campus_profile.map(Into::into),
         mutation_seq: snapshot.mutation_seq,
-        agenda_change_fingerprint: snapshot.agenda_change_fingerprint,
         account_epoch: snapshot.account_epoch,
     }
 }

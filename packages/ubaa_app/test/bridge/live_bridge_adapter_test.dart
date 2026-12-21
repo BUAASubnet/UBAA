@@ -12,7 +12,6 @@ void main() {
       homeTodos: const [],
       mutationSeq: BigInt.one,
       accountEpoch: BigInt.one,
-      agendaChangeFingerprint: BigInt.zero,
     );
     expect(mapBootstrapSnapshot(snapshot).todaySchedule, isNull);
   });
@@ -30,7 +29,6 @@ void main() {
         homeTodos: const [],
         mutationSeq: BigInt.zero,
         accountEpoch: BigInt.one,
-        agendaChangeFingerprint: BigInt.zero,
       );
       final schedule = mapBootstrapSnapshot(snapshot).todaySchedule!;
       expect(schedule.isEmpty, complete);
@@ -62,22 +60,10 @@ void main() {
       overlayFailure: BridgeAgendaFailure.unavailable,
       mutationSeq: BigInt.zero,
       accountEpoch: BigInt.one,
-      agendaChangeFingerprint: BigInt.zero,
     );
     final view = mapBootstrapSnapshot(snapshot);
     expect(view.homeTodos, isEmpty);
     expect(view.homeOverlayFailure, AgendaFailure.unavailable);
-  });
-
-  test('mapBootstrapSnapshot 保留 uint64 最大日程指纹的有符号转换', () {
-    final snapshot = BridgeBootstrapSnapshot(
-      agendaChangeFingerprint: (BigInt.one << 64) - BigInt.one,
-      homeSources: const [],
-      homeTodos: const [],
-      mutationSeq: BigInt.from(7),
-      accountEpoch: BigInt.from(3),
-    );
-    expect(mapBootstrapSnapshot(snapshot).agendaChangeFingerprint, -1);
   });
 }
 

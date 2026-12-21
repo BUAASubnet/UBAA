@@ -31,7 +31,7 @@ Future<void> pumpRecoveryUntil(
 Future<LocalAccountStore> savedAccounts() async {
   final materials = syntheticMaterials(MemoryMaterials());
   await materials.probe();
-  final accounts = MobileAccountStateStore(materials);
+  final accounts = LocalAccountStateStore(materials);
   await accounts.retain('fixture-user', retainSession: true);
   return accounts;
 }
@@ -52,7 +52,7 @@ class MemoryMaterials implements SecureMaterialTransport {
 }
 
 /// 在真实 Zone 创建账号操作，保留 Widget 测试的虚拟业务时钟。
-/// 每次调用仍委托 MobileAccountStateStore，覆盖真实账号索引与文件锁。
+/// 每次调用仍委托 LocalAccountStateStore，覆盖真实账号索引。
 Future<WidgetAccounts> widgetAccounts(
   WidgetTester tester, {
   String username = 'fixture-user',
@@ -60,7 +60,7 @@ Future<WidgetAccounts> widgetAccounts(
   final accounts = (await tester.runAsync(() async {
     final materials = syntheticMaterials(MemoryMaterials());
     await materials.probe();
-    final delegate = MobileAccountStateStore(materials);
+    final delegate = LocalAccountStateStore(materials);
     await delegate.retain(username, retainSession: true);
     return WidgetAccounts._(delegate, Zone.current);
   }))!;
@@ -73,7 +73,7 @@ Future<WidgetAccounts> widgetAccounts(
 
 class WidgetAccounts implements LocalAccountStore {
   WidgetAccounts._(this._delegate, this._ioZone);
-  final MobileAccountStateStore _delegate;
+  final LocalAccountStateStore _delegate;
   final Zone _ioZone;
   final _pending = <Future<void>>{};
 

@@ -1,8 +1,7 @@
 use crate::tests::dialogue::*;
 use crate::{AiError, Assistant, History};
 use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
-use std::fs;
-use ubaa_core::facade::SharedAccountGuard;
+use ubaa_core::facade::AccountFence;
 use ubaa_test_support::test_temp_dir;
 
 fn text() -> MockHttpResponse {
@@ -18,13 +17,6 @@ fn bound_assistant() -> (
     SequencedHttpClient,
 ) {
     let root = test_temp_dir("ai_privacy").unwrap();
-    for (path, data) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        fs::write(root.join(path), data).unwrap();
-    }
     let client = SequencedHttpClient::new((0..8).map(|_| text()));
     let mut ai = Assistant::with_http(
         "https://example.org",
@@ -33,7 +25,7 @@ fn bound_assistant() -> (
         client.clone(),
     )
     .unwrap();
-    ai.bind_account(SharedAccountGuard::new(&root, 1).unwrap());
+    ai.bind_account(AccountFence::new(1));
     (root, ai, client)
 }
 

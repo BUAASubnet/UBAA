@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use ubaa_core::facade::{UbaaClient, bhpan::BhpanTransfer, read_with_recovery};
 
 /// 使用同一客户端、输入快照和期限执行学校命令，只返回最终交付结果。
-/// 只读命令的认证恢复和跨进程状态检查共用一次补跑机会，写入在首次尝试后结束。
+/// 只读命令的认证恢复和会话冲突处理共用一次补跑机会，写入在首次尝试后结束。
 pub async fn execute_school_command(
     prepared: &PreparedCommand,
     client: &UbaaClient,

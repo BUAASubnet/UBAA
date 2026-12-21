@@ -23,7 +23,7 @@ void main() {
       await store.write('other-fixture', CampusPreference.beijing);
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = MobileAccountStateStore(materials);
+      final accounts = LocalAccountStateStore(materials);
       final saved = await accounts.retain('fixture-user', retainSession: true);
       final dataId = saved.owner!.dataId;
       await tester.pumpWidget(
@@ -118,7 +118,7 @@ void main() {
       ).write('fixture-school', '合成损坏记录');
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = MobileAccountStateStore(materials);
+      final accounts = LocalAccountStateStore(materials);
       final saved = await accounts.retain('fixture-user', retainSession: true);
       final dataId = saved.owner!.dataId;
       await tester.pumpWidget(
@@ -189,7 +189,7 @@ void main() {
       await store.write('fixture-school', CampusPreference.hangzhou);
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = MobileAccountStateStore(materials);
+      final accounts = LocalAccountStateStore(materials);
       final saved = await accounts.retain('fixture-user', retainSession: true);
       final dataId = saved.owner!.dataId;
       await tester.pumpWidget(

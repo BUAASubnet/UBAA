@@ -4,7 +4,6 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
-import '../session/account_lifecycle.dart' show captureNativeAccount;
 import 'assistant_failure.dart';
 import 'assistant_profiles.dart';
 
@@ -39,18 +38,13 @@ Future<BridgeAiTurn> openAssistantTurn({
   required String apiKey,
   required BridgeAiProviderOptions options,
 }) async {
-  final scope = await captureNativeAccount(binding);
-  try {
-    return await BridgeAiTurn.open(
-      scope: scope,
-      baseUrl: baseUrl,
-      model: model,
-      apiKey: apiKey,
-      options: options,
-    );
-  } finally {
-    scope.dispose();
-  }
+  await binding.validate();
+  return BridgeAiTurn.open(
+    baseUrl: baseUrl,
+    model: model,
+    apiKey: apiKey,
+    options: options,
+  );
 }
 
 // 只在本机比较当前账号已保存的密钥，不向 Bridge 传递其他服务的配置。
@@ -292,16 +286,11 @@ Future<List<String>> listAssistantModels({
   required BridgeAiProviderOptions options,
   required AiRequestCancellation cancellation,
 }) async {
-  final scope = await captureNativeAccount(binding);
-  try {
-    cancellation.check();
-    return await BridgeAiTurn.listModels(
-      scope: scope,
-      baseUrl: baseUrl,
-      apiKey: apiKey,
-      options: options,
-    );
-  } finally {
-    scope.dispose();
-  }
+  await binding.validate();
+  cancellation.check();
+  return BridgeAiTurn.listModels(
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    options: options,
+  );
 }

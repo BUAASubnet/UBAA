@@ -76,19 +76,6 @@ fn 修复三_冲突客户端不再提供内存种子() {
     std::fs::remove_dir_all(path).unwrap();
 }
 
-fn session_only_guard(path: &std::path::Path) -> crate::facade::SharedAccountGuard {
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(path.join(name), value).unwrap();
-    }
-    crate::facade::SharedAccountGuard::new(path, 1)
-        .unwrap()
-        .with_session_retention(false)
-}
-
 fn prepare_identity_read(client: &UbaaClient) {
     client
         .runtime_for(ConnectionMode::Direct)
@@ -416,7 +403,9 @@ fn 仅当前会话的业务材料不写盘() {
     let old: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert!(old["routes"]["direct"]["identity"].is_object());
     let client = UbaaClient::open(&path).unwrap();
-    client.bind_shared_account(Some(session_only_guard(&path)));
+    client.bind_account_fence(Some(
+        crate::facade::AccountFence::new(1).with_session_retention(false),
+    ));
     crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
     client.clear_business_session_cache();
     prepare_identity_read(&client);

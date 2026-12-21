@@ -14,16 +14,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('系统私有目录可首次创建并重开应用服务数据库', (tester) async {
     await initializeRustLibrary();
-    if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
-      final accounts = await BridgeDesktopAccounts.open();
-      try {
-        useDesktopConfigDirectory(await accounts.configDirectory());
-      } finally {
-        accounts.dispose();
-      }
-    } else {
-      await initializePrivateDirectory();
-    }
+    await initializePrivateDirectory();
     final root = Directory(defaultConfigDirectory());
     expect(root.isAbsolute, isTrue);
     expect(root.path.split(Platform.pathSeparator).last, 'UBAA');

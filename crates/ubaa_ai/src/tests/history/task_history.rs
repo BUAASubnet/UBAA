@@ -1,20 +1,10 @@
 use super::*;
 use crate::{HistoryCard, HistoryCardKey, HistoryCardKind, HistoryRow, HistorySession};
-use std::{fs, path::Path};
+use std::fs;
 use ubaa_core::facade::{
-    AgendaContent, AgendaEditScope, AgendaItem, AgendaKind, AgendaStore, SharedAccountGuard,
+    AccountFence, AgendaContent, AgendaEditScope, AgendaItem, AgendaKind, AgendaStore,
 };
 
-fn guard(root: &Path) -> SharedAccountGuard {
-    for (file, data) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        fs::write(root.join(file), data).unwrap();
-    }
-    SharedAccountGuard::new(root, 1).unwrap()
-}
 fn loan() -> HistoryCard {
     HistoryCard::summary(
         HistoryCardKind::Loans,
@@ -29,7 +19,7 @@ fn loan() -> HistoryCard {
 #[test]
 fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
     let root = test_temp_dir("ai_card").unwrap();
-    let account = guard(&root);
+    let account = AccountFence::new(1);
     let db = History::open(&root, ALIAS).unwrap();
     let id = db.create("A", "借阅").unwrap();
     assert!(HistorySession::saved(&db, OTHER, &id, "A", &account).is_err());
@@ -66,7 +56,7 @@ fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
     assert!(next.finish("迟到", "回执", 1, vec![]).is_err());
     let current = session.begin().unwrap();
 
-    fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+    account.revoke();
     assert!(current.check().is_err());
     assert!(current.finish("迟到", "回执", 1, vec![]).is_err());
     assert_eq!(db.messages(&id).unwrap().len(), 4);
@@ -75,7 +65,7 @@ fn saved_cards_are_local_and_refresh_requires_current_account_and_revision() {
 #[test]
 fn completed_todo_reopens_outside_window_and_same_second_edit_breaks_link() {
     let root = test_temp_dir("ai_link").unwrap();
-    let account = guard(&root);
+    let account = AccountFence::new(1);
     let db = History::open(&root, ALIAS).unwrap();
     let id = db.create("A", "待办").unwrap();
     let store = AgendaStore::open_shared(&root, ALIAS, account.clone()).unwrap();

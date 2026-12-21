@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use ubaa_core::facade::{AgendaSyncError, ErrorCode, SharedAccountGuard, bhpan::BhpanTransfer};
+use ubaa_core::facade::{AccountFence, AgendaSyncError, ErrorCode, bhpan::BhpanTransfer};
 
 #[derive(Clone)]
 pub(super) struct Destination(Arc<Mutex<Box<dyn Write + Send>>>);
@@ -126,29 +126,19 @@ pub(super) async fn deliver(
     control: &CommandControl,
     stdout: Destination,
     stderr: Destination,
-    scope: Option<SharedAccountGuard>,
+    scope: Option<AccountFence>,
     local: bool,
     render: impl FnOnce(&mut OutputWriter, &mut OutputWriter) -> i32 + Send + 'static,
 ) -> Result<i32, ()> {
     let (mut out, out_reader) = bounded_output(control.clone());
     let (mut err, err_reader) = bounded_output(control.clone());
-    out.bind_shared_account(scope.clone());
-    err.bind_shared_account(scope.clone());
     let producer = tokio::task::spawn_blocking(move || render(&mut out, &mut err));
     let output = tokio::task::spawn_blocking(move || stdout.drain(out_reader));
     let diag = tokio::task::spawn_blocking(move || stderr.drain(err_reader));
     let done = async {
         match tokio::join!(producer, output, diag) {
             (Ok(code), Ok(Ok(())), Ok(Ok(()))) => {
-                // 空流也会在最后一块确认之后刷新，刷新期间可能有其他进程切号。
-                if let Some(guard) = scope
-                    && !matches!(
-                        tokio::task::spawn_blocking(move || guard.check()).await,
-                        Ok(Ok(()))
-                    )
-                {
-                    return Err(());
-                }
+                AccountFence::check_delivery(scope.as_ref()).map_err(|_| ())?;
                 Ok(code)
             }
             _ => Err(()),

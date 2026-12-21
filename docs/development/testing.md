@@ -13,7 +13,7 @@
 | Core/Fixture/Mock | Core src、tests、fixtures | 精确请求、解析、加密、认证、路线、缓存与并发 |
 | 公共命令 | `crates/ubaa_cli/tests`、`crates/ubaa_cli/src/command/agenda` | 参数、schema、退出码、协议 Mock 与共享日程 |
 | 内置助手 | `crates/ubaa_ai`、App 的 `test/services`、UI 的 `test/features/assistant`、Host 的 `test/settings` | 模型请求、工具范围、账号和接收方、真实回执、历史与记忆 |
-| 桌面命令调度 | `crates/ubaa_cli`、`crates/ubaa_runtime` | 输入边界、恢复预算、一次完整重跑、账号变化、断管和关闭 |
+| 桌面命令调度 | `crates/ubaa_cli` | 输入边界、恢复预算、一次完整重跑、账号变化、断管和关闭 |
 | Core-live | tools/core_live/tests | 独立开发工具的子进程与只读边界 |
 | FRB/Bindings | Rust Bridge、ubaa_bindings/test、codegen checker | typed DTO、错误、版本、句柄与生成零漂移 |
 | App/Domain/Platform | 各包 `test/` 下的领域、session、store、bridge、write | 边界、账号代次、槽位并发和单阶段写入 |
@@ -60,7 +60,6 @@ Host 与 Flutter 宿主需要同时覆盖真实账号集成和虚拟业务时钟
 ```sh
 cargo test --locked -p ubaa-ai --lib
 cargo test --locked -p ubaa_flutter_bridge --lib -- api::ai:: api::write::tests::contract::
-cargo test --locked -p ubaa-runtime --lib
 cargo test --locked -p ubaa-cli --test mcp_stdio
 (cd packages/ubaa_app && flutter test --no-pub test/services/agent test/services/assistant_agenda_test.dart)
 (cd packages/ubaa_app && flutter test --no-pub test/services/assistant_profiles_test.dart test/services/agent)
@@ -186,7 +185,7 @@ Fixture、Widget 和构建成功不能代替真实原生能力或学校协议证
 | 旧原生 Keychain 索引加本机日程读取 | 共享账号生命周期与日程水位集成测试，实际平台安全材料测试分别报告 |
 | 旧宿主自行拥有路线和 Session 的结构断言 | 公共命令使用 facade 的分层检查、固定路线协议 Mock 和受限注销能力测试 |
 
-[共享账号生命周期测试](../../apps/ubaa_flutter/integration_test/synthetic/cache/shared_lifecycle_test.dart)使用合成账号和本机 Rust 库，验证同名账号重新登录后旧代次无法读写助手配置。日程写入只改变日程指纹，清理业务缓存只推进缓存写入序号。[命令进程测试](../../crates/ubaa_cli/tests/process.rs)单独检查 CLI 的输入、输出和退出码。`--config-dir` 只覆盖业务目录，不能用来隔离平台材料。
+[本机账号生命周期测试](../../apps/ubaa_flutter/integration_test/synthetic/cache/shared_lifecycle_test.dart)使用合成账号和本机 Rust 库，验证同名账号重新登录后旧代次无法读写助手配置、显式退出后旧句柄与缓存失效，以及进程内代次撤销对在途日程事务的阻断。[命令进程测试](../../crates/ubaa_cli/tests/process.rs)单独检查 CLI 的输入、输出和退出码。
 
 [桌面安装包测试](../../scripts/tests/platform/desktop_command.py) 分别运行独立命令与 App 的 `--command` 入口，检查帮助、输入错误、标准流和退出码。Linux 另在隔离的 Secret Service 会话中检查材料兼容性。平台安全存储、真实已有材料的连续性与合成进程测试分别验收。
 

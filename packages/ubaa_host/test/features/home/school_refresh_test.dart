@@ -47,12 +47,10 @@ void main() {
       containsAll([CoreSlotId.scheduleToday, CoreSlotId.homeTodos]),
     );
 
-    final seqBefore = client.checkMutationSeqCalls;
     tester.hideApp();
     await tester.pump();
     tester.showApp();
     await tester.pumpAndSettle();
-    expect(client.checkMutationSeqCalls, greaterThan(seqBefore));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

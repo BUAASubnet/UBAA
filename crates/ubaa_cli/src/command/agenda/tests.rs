@@ -1,12 +1,12 @@
 use super::*;
 use crate::command::{CommandControl, parse, prepare_input};
 use std::{io::Cursor, path::PathBuf};
-use ubaa_core::facade::{AgendaStore, SharedAccountGuard};
+use ubaa_core::facade::{AccountFence, AgendaStore};
 
 struct Fixture {
     root: PathBuf,
     store: AgendaStore,
-    scope: SharedAccountGuard,
+    scope: AccountFence,
     _temp: ubaa_test_support::TestTempDir,
 }
 fn fixture_directory() -> ubaa_test_support::TestTempDir {
@@ -38,14 +38,7 @@ impl Fixture {
         let temp = fixture_directory();
         let root = temp.path().to_path_buf();
         std::fs::create_dir_all(root.join("data")).unwrap();
-        for (name, value) in [
-            ("materials.lock", ""),
-            ("transaction.v1", "UBAA1:C"),
-            ("account-generation.v1", "UBAA1:1"),
-        ] {
-            std::fs::write(root.join(name), value).unwrap();
-        }
-        let scope = SharedAccountGuard::new(&root, 1).unwrap();
+        let scope = AccountFence::new(1);
         let store = AgendaStore::open_shared(
             &root.join("data"),
             "0123456789abcdef0123456789abcdef",
@@ -280,7 +273,7 @@ fn 编辑拒绝内部例外映射且撤销后不交付旧正文() {
         fixture.scope.clone(),
         &control,
     );
-    std::fs::write(fixture.root.join("account-generation.v1"), "UBAA1:2").unwrap();
+    fixture.scope.revoke();
     let (mut out, mut err) = (vec![], vec![]);
     assert_eq!(result.render(true, &control, &mut out, &mut err), 3);
     let value: serde_json::Value = serde_json::from_slice(&out).unwrap();

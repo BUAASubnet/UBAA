@@ -285,12 +285,12 @@ jobs:
           ref: ${{ inputs.checkout_ref }}
       - uses: ./.github/actions/toolchain
       - uses: ./.github/actions/ohos_setup
-      - name: 核对 HarmonyOS Bridge 不引入桌面运行时
+      - name: 核对 HarmonyOS Bridge 不引入 Linux 系统库
         shell: bash
         run: |
           tree=$(cargo tree --locked -p ubaa_flutter_bridge --target aarch64-unknown-linux-ohos --prefix none)
-          if grep -E '^(ubaa-runtime|libsecret|glib|gio)(-sys)? v' <<< "$tree"; then
-            echo 'HarmonyOS 依赖树包含桌面运行时或 Linux 系统库' >&2
+          if grep -E '^(libsecret|glib|gio)(-sys)? v' <<< "$tree"; then
+            echo 'HarmonyOS 依赖树包含 Linux 系统库' >&2
             exit 1
           fi
       - name: 验证 Hvigor 签名密码格式

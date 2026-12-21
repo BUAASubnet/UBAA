@@ -86,6 +86,8 @@ final class AppSession {
     localAccountStore: _localAccountStore,
     appService: _appService,
     revalidateStaleVisible: () => store.revalidateStaleVisible(),
+    onDeferredInvalidation: (scope, reason) =>
+        _handleAccountInvalidated(scope, reason, forceClose: true),
   );
 
   ValueListenable<AppPhase> get phase => _phase;
@@ -522,15 +524,7 @@ final class AppSession {
               },
         logout: (revoked) async {
           binding = revoked;
-          final native =
-              revoked == null || scope.client is! LiveBridgeSessionClient
-              ? null
-              : await captureNativeAccount(revoked);
-          try {
-            await scope.client.logout(sharedScope: native);
-          } finally {
-            native?.dispose();
-          }
+          await scope.client.logout();
         },
       );
     } on LocalAccountConflict {
@@ -561,7 +555,7 @@ final class AppSession {
       await clear();
     }
 
-    if (accounts is MobileAccountStateStore) {
+    if (accounts is LocalAccountStateStore) {
       await accounts.materials.coordinate(clearCurrent);
     } else {
       await clearCurrent();
@@ -638,8 +632,26 @@ final class AppSession {
 
   Future<void> _handleAccountInvalidated(
     AuthenticatedSession scope,
-    String reason,
-  ) async {
+    String reason, {
+    bool forceClose = false,
+  }) async {
+    if (_disposed || !scope.isActive) {
+      return;
+    }
+    if (scope.reauthenticatingInPlace) {
+      scope.deferredInvalidationReason ??= reason;
+      return;
+    }
+    if (!forceClose &&
+        reason == 'account_superseded' &&
+        scope.sharedSnapshot != null &&
+        _localAccountStore is AccountStateStore &&
+        await _localAccountStore.validate(
+          scope.sharedSnapshot!,
+          requireRestore: false,
+        )) {
+      return;
+    }
     if (_disposed || !scope.isActive) {
       return;
     }
@@ -664,17 +676,12 @@ final class AppSession {
     unawaited(store.revalidateStaleVisible());
   }
 
-  /// 前台恢复：先轻量比对 `control.mutation_seq` 同步 CLI 改动，再按 SWR `staleTime` 重验可见超期槽位。
+  /// 前台恢复：按 SWR `staleTime` 重验可见超期槽位。
   Future<void> onForegroundResumed() async {
     final scope = _activeScope;
     if (_disposed || scope == null || !scope.isActive) return;
     if (_phase.value != AppPhase.home) return;
-    try {
-      await store.syncMutationSeq();
-    } on Object {
-      // `AccountInvalidated` 事件或下次读取会处理失活态。
-    }
-    if (_disposed || !scope.isActive || _offline.value) return;
+    if (_offline.value) return;
     await store.revalidateStaleVisible();
   }
 

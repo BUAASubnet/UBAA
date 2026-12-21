@@ -394,27 +394,20 @@ async fn 空密码在打开账号材料前失败() {
     );
 }
 
-struct RevokeOnFlush(std::path::PathBuf);
+struct RevokeOnFlush(ubaa_core::facade::AccountFence);
 impl Write for RevokeOnFlush {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         Ok(bytes.len())
     }
     fn flush(&mut self) -> io::Result<()> {
-        std::fs::write(&self.0, "UBAA1:2")
+        self.0.revoke();
+        Ok(())
     }
 }
 #[tokio::test]
 async fn 空流最终刷新时账号被撤销不能交付原退出码() {
-    let root = ubaa_test_support::test_temp_dir("cli_delivery").unwrap();
-    std::fs::File::create(root.join("materials.lock")).unwrap();
-    std::fs::write(root.join("transaction.v1"), "UBAA1:C").unwrap();
-    std::fs::write(root.join("account-generation.v1"), "UBAA1:1").unwrap();
-    let guard = ubaa_core::facade::SharedAccountGuard::new(root.path(), 1).unwrap();
-    let streams = Streams::new(
-        Cursor::new(b""),
-        io::sink(),
-        RevokeOnFlush(root.join("account-generation.v1")),
-    );
+    let guard = ubaa_core::facade::AccountFence::new(1);
+    let streams = Streams::new(Cursor::new(b""), io::sink(), RevokeOnFlush(guard.clone()));
     let code = run_with(
         argv(&["--json", "user", "show"]),
         CommandControl::default(),

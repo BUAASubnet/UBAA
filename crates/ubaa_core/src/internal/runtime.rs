@@ -59,6 +59,7 @@ mod request_batch;
 pub(crate) struct ClientRuntime {
     pub(crate) shared: Arc<RouteSessionState>,
     pub(crate) ctx: RequestContext,
+    pub(crate) account_fence: Option<crate::facade::AccountFence>,
     authentication_generation: uuid::Uuid,
     authentication_revoked: Arc<AtomicBool>,
     isolated_jar: Option<RwLock<CookieJar>>,
@@ -77,7 +78,13 @@ impl ClientRuntime {
                 Arc::clone(&meta.authentication_revoked),
             )
         };
+        let account_fence = shared
+            .account_fence
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         Self {
+            account_fence,
             shared,
             ctx,
             authentication_generation,
@@ -164,6 +171,7 @@ impl ClientRuntime {
         });
         Self {
             shared: Arc::clone(&self.shared),
+            account_fence: self.account_fence.clone(),
             ctx: RequestContext::for_read(self.ctx.use_fast_connect),
             authentication_generation: self.authentication_generation,
             authentication_revoked: Arc::clone(&self.authentication_revoked),
@@ -190,6 +198,7 @@ impl ClientRuntime {
         });
         Self {
             shared: Arc::clone(&self.shared),
+            account_fence: self.account_fence.clone(),
             ctx: RequestContext::for_read(self.ctx.use_fast_connect),
             authentication_generation: self.authentication_generation,
             authentication_revoked: Arc::clone(&self.authentication_revoked),
@@ -376,22 +385,9 @@ impl ClientRuntime {
         self.shared.has_local_session()
     }
 
-    pub(crate) fn ensure_session_revision_with_permit(
-        &self,
-    ) -> Result<Option<crate::facade::SharedAccountPermit>> {
-        self.check_consumer()?;
-        let shared_account = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let permit = shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
-        self.ensure_session_revision()?;
-        Ok(permit)
+    pub(crate) fn check_account_and_session(&self) -> Result<()> {
+        crate::facade::AccountFence::check_delivery(self.account_fence.as_ref())?;
+        self.ensure_session_revision()
     }
 
     pub(crate) fn ensure_session_revision(&self) -> Result<()> {
@@ -576,19 +572,18 @@ impl ClientRuntime {
         self.ensure_session_revision()?;
         pre_send_check(self)?;
         let request_url = request.url.clone();
-        let permit = self.ensure_session_revision_with_permit()?;
+        self.check_account_and_session()?;
         self.check_school_requests_async().await?;
         let prev_crossed = self.ctx.non_idempotent_boundary_crossed;
         self.ctx.non_idempotent_boundary_crossed = true;
         let transport = self.transport();
         let check = || {
-            let permit = self.acquire_write_send_permit()?;
+            self.check_write_delivery()?;
             pre_send_check(self)?;
             sent.store(true, Ordering::Relaxed);
-            Ok(permit)
+            Ok(())
         };
         let pending = transport.execute_write_checked(request, &check);
-        drop(permit);
         let response = match self.capture_transport(pending).await {
             Ok(response) => response,
             Err(mut error) => {
@@ -615,13 +610,7 @@ impl ClientRuntime {
             return Err(UbaaError::campus_network_required(response.status));
         }
         self.check_consumer()?;
-        if let Some(scope) = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-        {
+        if let Some(scope) = self.account_fence.as_ref() {
             scope.check()?;
         }
         if let Err(mut error) =
@@ -633,13 +622,13 @@ impl ClientRuntime {
         Ok(response)
     }
 
-    fn acquire_write_send_permit(&self) -> Result<Option<Box<dyn Send>>> {
-        let permit = self.ensure_session_revision_with_permit()?;
+    fn check_write_delivery(&self) -> Result<()> {
+        self.check_account_and_session()?;
         self.check_operation_controls()?;
         if self.authentication_revoked() {
             return Err(UbaaError::replaced_session());
         }
-        Ok(permit.map(|permit| Box::new(permit) as Box<dyn Send>))
+        Ok(())
     }
 
     pub(crate) fn authentication_generation(&self) -> uuid::Uuid {

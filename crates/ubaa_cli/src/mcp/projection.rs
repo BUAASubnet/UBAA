@@ -1,7 +1,7 @@
+use super::McpScope;
 use super::queries::{invalid, unavailable};
 use rmcp::ErrorData;
 use serde_json::{Value, json};
-use ubaa_runtime::McpScope;
 use ubaa_tools::backend::{CampusFacts, RecordingFacts, Timeline};
 
 pub(super) fn output(

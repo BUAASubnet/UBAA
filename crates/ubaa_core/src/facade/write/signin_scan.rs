@@ -2,9 +2,7 @@
 use std::sync::atomic::Ordering;
 
 use super::super::types::Operation;
-use super::super::{
-    RouteResolution, Routed, RoutedError, RoutedResult, SharedAccountGuard, UbaaClient,
-};
+use super::super::{AccountFence, RouteResolution, Routed, RoutedError, RoutedResult, UbaaClient};
 use crate::cache::CacheInvalidation;
 use crate::{domain::ReadonlyFeature, error::UbaaError, features::signin};
 
@@ -14,7 +12,7 @@ pub struct PreparedSigninScan {
     resolution: RouteResolution,
     route_generation: u64,
     authentication_generation: uuid::Uuid,
-    account: Option<SharedAccountGuard>,
+    account: Option<AccountFence>,
 }
 
 impl std::fmt::Debug for PreparedSigninScan {
@@ -46,7 +44,7 @@ impl UbaaClient {
             resolution,
             authentication_generation,
             route_generation,
-            account: self.shared_account_guard(),
+            account: self.account_fence(),
         };
         Ok(Routed {
             data: prepared,
@@ -68,7 +66,7 @@ impl UbaaClient {
             error: UbaaError::invalid_input("扫码准备已失效，请重新打开扫码"),
             resolution: Some(resolution),
         };
-        let same_account = match (&prepared.account, &self.shared_account_guard()) {
+        let same_account = match (&prepared.account, &self.account_fence()) {
             (None, None) => true,
             (Some(old), Some(current)) => old.same_scope(current),
             _ => false,

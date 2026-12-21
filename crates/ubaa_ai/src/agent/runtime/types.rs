@@ -1,7 +1,7 @@
 use super::Receipt;
 use crate::agent::protocol::UiCard;
 use std::sync::atomic::{AtomicU64, Ordering};
-use ubaa_core::facade::SharedAccountGuard;
+use ubaa_core::facade::AccountFence;
 
 pub(super) fn unique() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -24,7 +24,7 @@ pub struct AgentBinding {
     pub session_id: String,
     pub backend: Option<std::sync::Arc<ubaa_tools::backend::CampusBackend>>,
     pub memories: Option<crate::PersonalMemories>,
-    pub guard: Option<SharedAccountGuard>,
+    pub guard: Option<AccountFence>,
 }
 
 impl AgentBinding {

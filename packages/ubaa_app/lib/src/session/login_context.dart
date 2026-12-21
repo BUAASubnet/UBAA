@@ -48,6 +48,8 @@ final class LoginContext {
     required LocalAccountStore? localAccountStore,
     required BridgeAppService? appService,
     required Future<void> Function() revalidateStaleVisible,
+    required Future<void> Function(AuthenticatedSession, String)
+    onDeferredInvalidation,
   }) : _phase = signals.phase,
        _error = signals.error,
        _needsInteraction = signals.needsInteraction,
@@ -61,7 +63,8 @@ final class LoginContext {
        _lifecycle = lifecycle,
        _localAccountStore = localAccountStore,
        _appService = appService,
-       _revalidateStaleVisible = revalidateStaleVisible;
+       _revalidateStaleVisible = revalidateStaleVisible,
+       _onDeferredInvalidation = onDeferredInvalidation;
 
   final ValueNotifier<AppPhase> _phase;
   final ValueNotifier<UiError?> _error;
@@ -121,6 +124,8 @@ final class LoginContext {
   final LocalAccountStore? _localAccountStore;
   final BridgeAppService? _appService;
   final Future<void> Function() _revalidateStaleVisible;
+  final Future<void> Function(AuthenticatedSession, String)
+  _onDeferredInvalidation;
 
   late final _interactiveLogin = InteractiveLoginFlow(diagnostics);
   int _interactiveAuthGeneration = 0;
@@ -528,6 +533,9 @@ final class LoginContext {
       scope.account,
       scope.sharedSnapshot,
     );
+    scope.reauthenticatingInPlace = true;
+    scope.deferredInvalidationReason = null;
+    var rebound = false;
     try {
       if (!isCurrent()) return;
       final binding = await _lifecycle(scope.client).completeInPlaceReauth(
@@ -546,7 +554,10 @@ final class LoginContext {
       );
       if (isCurrent() && binding != null) {
         await binding.commit(() {
-          if (isCurrent()) scope.rebindAfterReauth(binding, task: task);
+          if (isCurrent()) {
+            scope.rebindAfterReauth(binding, task: task);
+            rebound = true;
+          }
         });
         if (isCurrent()) await scope.restoreAssistant();
       } else {
@@ -554,6 +565,12 @@ final class LoginContext {
       }
     } finally {
       cacheKey?.fillRange(0, cacheKey.length, 0);
+      scope.reauthenticatingInPlace = false;
+      final deferred = scope.deferredInvalidationReason;
+      scope.deferredInvalidationReason = null;
+      if (!rebound && deferred != null && scope.isActive) {
+        unawaited(_onDeferredInvalidation(scope, deferred));
+      }
     }
     if (!isCurrent()) return;
     autoLoginEnabled = input.autoLogin;

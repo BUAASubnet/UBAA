@@ -31,7 +31,7 @@ async fn image_history_retains_only_text_and_count_in_sqlite() {
     let root = test_temp_dir("ubaa_ai").unwrap();
     let history = History::open(&root, ALIAS).unwrap();
     let id = history.create("one", "图片").unwrap();
-    let (_account, guard) = super::account::account();
+    let guard = ubaa_core::facade::AccountFence::new(1);
     let input = crate::agent::runtime::AgentTurnInput::UserMessage {
         text: "识别".into(),
         images: vec![b"\x89PNG\r\n\x1a\n".to_vec()],
@@ -107,7 +107,7 @@ async fn first_answer_is_required_before_persisting_any_conversation() {
     let history = History::open(&root, ALIAS).unwrap();
     let id = history.create("one", "不该出现的标题").unwrap();
     let (ai, client) = mock(2);
-    let (_guard_root, guard) = super::account::account();
+    let guard = ubaa_core::facade::AccountFence::new(1);
     let pending = crate::HistorySession::saved(&history, ALIAS, &id, "one", &guard)
         .unwrap()
         .begin()
@@ -264,7 +264,7 @@ async fn deletion_clear_and_recipient_changes_reject_late_streams() {
             if existing {
                 saved(&ai, &db, "A", &id, "第一轮").await.unwrap();
             }
-            let (_guard_root, guard) = super::account::account();
+            let guard = ubaa_core::facade::AccountFence::new(1);
             let pending = crate::HistorySession::saved(&db, ALIAS, &id, "A", &guard)
                 .unwrap()
                 .begin()
@@ -283,7 +283,7 @@ async fn deletion_clear_and_recipient_changes_reject_late_streams() {
     }
     let id = db.create("A", "跨服务").unwrap();
     saved(&ai, &db, "A", &id, "第一轮").await.unwrap();
-    let (_guard_root, guard) = super::account::account();
+    let guard = ubaa_core::facade::AccountFence::new(1);
     let pending = crate::HistorySession::saved(&db, ALIAS, &id, "A", &guard)
         .unwrap()
         .begin()

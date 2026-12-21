@@ -12,9 +12,7 @@ use std::{
     io::{self, BufRead, Write},
     sync::{Arc, Mutex},
 };
-use ubaa_core::facade::{
-    ErrorCode, ErrorKind, SharedAccountGuard, UbaaError, bhpan::BhpanTransfer,
-};
+use ubaa_core::facade::{AccountFence, ErrorCode, ErrorKind, UbaaError, bhpan::BhpanTransfer};
 
 /// 一次命令的全部执行资源。命令共用同一客户端、控制柄和传输槽。
 pub struct Request {
@@ -36,7 +34,7 @@ pub enum Outcome {
 /// 需要固定账号的输出绑定执行时的守卫，交付时不重新选择账号。
 pub struct Delivery {
     pub outcome: Outcome,
-    pub scope: Option<SharedAccountGuard>,
+    pub scope: Option<AccountFence>,
 }
 impl Delivery {
     #[must_use]

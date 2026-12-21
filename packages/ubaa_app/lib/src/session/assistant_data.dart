@@ -14,10 +14,7 @@ Future<void> clearStoredAssistantData(
       })
       openHistory =
       BridgeAiHistory.open,
-  Future<BridgeAiMemories> Function({
-        required SharedAccountBinding binding,
-        required BridgeAiHistory history,
-      })
+  Future<BridgeAiMemories> Function({required BridgeAiHistory history})
       openMemories =
       openAccountMemories,
 }) async {
@@ -34,7 +31,7 @@ Future<void> clearStoredAssistantData(
   try {
     final binding = await profiles.bindOwner();
     check();
-    final memories = await openMemories(binding: binding, history: history);
+    final memories = await openMemories(history: history);
     try {
       await binding.validate();
       check();
@@ -45,6 +42,7 @@ Future<void> clearStoredAssistantData(
     check();
     await profiles.clear();
   } finally {
+    history.revoke();
     history.dispose();
   }
 }

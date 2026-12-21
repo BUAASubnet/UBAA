@@ -10,7 +10,7 @@ use super::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, Http
 use crate::{
     domain::{ConnectionMode, UserProfile},
     error::Result,
-    facade::SharedAccountGuard,
+    facade::AccountFence,
 };
 use projection::AddressProjection;
 #[cfg(feature = "local-maintainer-diagnostics")]
@@ -97,7 +97,7 @@ struct VerifiedAccount {
 }
 
 struct SharedBinding {
-    guard: SharedAccountGuard,
+    guard: AccountFence,
     username: Option<String>,
 }
 
@@ -432,16 +432,12 @@ impl RawDiagnostics {
     #[must_use]
     pub fn export_json(&self) -> String {
         let binding = self.lock().binding.clone();
-        // 锁内只核对绑定快照。材料事务繁忙时这次导出直接返回空记录。
-        let permit = binding
-            .as_ref()
-            .and_then(|binding| binding.guard.try_acquire_current().ok());
         let (snapshot_items, enabled, started_ms, dropped, sequence, completed, mode, pii) = {
             let journal = self.lock();
             let binding_confirmed = match (&binding, &journal.binding) {
                 (None, None) => true,
                 (Some(captured), Some(current)) => {
-                    permit.is_some()
+                    captured.guard.check().is_ok()
                         && Arc::ptr_eq(captured, current)
                         && journal.expected_account().is_some_and(|expected| {
                             journal
@@ -484,7 +480,6 @@ impl RawDiagnostics {
                     .map_or_else(Vec::new, |account| account.pii_values.clone()),
             )
         };
-        drop(permit);
         let records: Vec<Value> = snapshot_items
             .into_iter()
             .filter_map(|(sequence, item)| match item {
@@ -574,11 +569,7 @@ impl RawDiagnostics {
         Some(generation)
     }
 
-    pub(crate) fn bind_shared_account(
-        &self,
-        guard: Option<SharedAccountGuard>,
-        username: Option<String>,
-    ) {
+    pub(crate) fn bind_account_fence(&self, guard: Option<AccountFence>, username: Option<String>) {
         let mut journal = self.lock();
         if journal.state == SessionState::Closed {
             return;

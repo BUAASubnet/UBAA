@@ -1,8 +1,7 @@
 use super::*;
 #[tokio::test]
 async fn signout_round_trip() {
-    let root = ubaa_test_support::test_temp_dir("catalog-stream").unwrap();
-    let session = open_model(&root, scripted(3, false, true));
+    let session = open_model(scripted(3, false, true));
     let handle = session.clone();
     let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
     session

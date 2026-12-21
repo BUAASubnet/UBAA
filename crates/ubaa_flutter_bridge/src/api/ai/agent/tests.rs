@@ -1,5 +1,4 @@
 use super::{session::BridgeAgentSession, types::*};
-use crate::api::shared_account::BridgeSharedAccount;
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -95,22 +94,13 @@ fn scripted(rounds: usize, campus: bool, catalog: bool) -> String {
     address
 }
 
-fn open(root: &std::path::Path, rounds: usize) -> Arc<BridgeAgentSession> {
-    open_model(root, model(rounds, false))
+fn open(rounds: usize) -> Arc<BridgeAgentSession> {
+    open_model(model(rounds, false))
 }
-fn open_model(root: &std::path::Path, base_url: String) -> Arc<BridgeAgentSession> {
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), value).unwrap();
-    }
-    let scope =
-        BridgeSharedAccount::capture(root.to_string_lossy().into_owned(), 1, false).unwrap();
+fn open_model(base_url: String) -> Arc<BridgeAgentSession> {
     Arc::new(
         BridgeAgentSession::build(
-            &scope,
+            ubaa_core::facade::AccountFence::new(1).with_session_retention(false),
             crate::hangzhou_challenge::ChallengeStore::new(),
             |binding, _| {
                 binding.backend = Some(Arc::new(reads::backend()));
@@ -186,8 +176,7 @@ fn answer(need: &BridgeAgentNeed) -> BridgeAgentReply {
 }
 #[tokio::test]
 async fn typed_stream() {
-    let root = ubaa_test_support::test_temp_dir("agent-stream").unwrap();
-    let session = open(&root, 4);
+    let session = open(4);
     let handle = session.clone();
     let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
     session
@@ -243,8 +232,7 @@ async fn typed_stream() {
 #[tokio::test]
 async fn cancel_and_supersede_invalidate_tickets() {
     for cancel in [true, false] {
-        let root = ubaa_test_support::test_temp_dir("agent-interrupt").unwrap();
-        let session = open(&root, 3);
+        let session = open(3);
         let handle = session.clone();
         let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
         session

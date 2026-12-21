@@ -125,7 +125,7 @@ fn account_scope_prefers_current_route_evidence_to_the_school_id() {
     assert_eq!(scope.academic, Some(StudentKind::Graduate));
 
     client.set_campus_preference(CampusPreference::Beijing);
-    client.bind_shared_account(None);
+    client.bind_account_fence(None);
     assert_eq!(
         client.account_scope().campus_preference,
         CampusPreference::Auto

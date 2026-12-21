@@ -85,6 +85,20 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
           updatedAt.isBefore(current.updatedAt!)) {
         return;
       }
+      if (current.hasData &&
+          current.updatedAt != null &&
+          updatedAt.isAtSameMomentAs(current.updatedAt!)) {
+        value = SlotState<T>(
+          data: data,
+          activity: inFlight && allowDuringInFlight
+              ? value.activity
+              : SyncActivity.idle,
+          updatedAt: updatedAt,
+          stale: stale || current.stale,
+          issue: current.issue,
+        );
+        return;
+      }
     }
     value = SlotState<T>(
       data: data,

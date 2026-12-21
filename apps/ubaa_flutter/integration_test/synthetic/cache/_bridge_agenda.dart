@@ -7,7 +7,7 @@ import 'package:ubaa_platform/shared_accounts.dart';
 final _materials = <String, SecureMaterialStore>{};
 
 /// 使用合成材料打开本地账号域。
-Future<MobileAccountStateStore> openAccounts(Directory root) async {
+Future<LocalAccountStateStore> openAccounts(Directory root) async {
   await root.create(recursive: true);
   final key = await root.resolveSymbolicLinks();
   final materials = _materials.putIfAbsent(
@@ -18,7 +18,27 @@ Future<MobileAccountStateStore> openAccounts(Directory root) async {
     ),
   );
   await materials.probe();
-  return MobileAccountStateStore(materials);
+  return LocalAccountStateStore(materials);
+}
+
+Future<BridgeClient> openFencedClient(
+  Directory root,
+  LocalAccountStateStore accounts,
+) async {
+  final binding = await accounts.bindSnapshot((await accounts.capture())!);
+  final client = await BridgeClient.open(configDir: root.path);
+  await accounts.materials.coordinate(() async {
+    await binding.validate();
+    client.bindAccountGeneration(
+      generation: binding.generation,
+      retainSession: binding.snapshot.state.canRestore,
+      expectedDiagnosticsUsername: binding.account.username,
+    );
+    accounts.materials.revokeAuthorization = () async {
+      client.revokeAccountGeneration();
+    };
+  });
+  return client;
 }
 
 final class _MemoryTransport implements SecureMaterialTransport {
@@ -46,7 +66,7 @@ final class BridgeAgendaBackend
   final String configDir;
   BridgeAgendaStore? _store;
   BridgeClient? _client;
-  BridgeSharedAccount? _sharedScope;
+  BridgeClient? _fencedClient;
 
   BridgeAgendaStore get _requireStore {
     final store = _store;
@@ -54,8 +74,8 @@ final class BridgeAgendaBackend
     return store;
   }
 
-  void bindSharedScope(BridgeSharedAccount scope) {
-    _sharedScope = scope;
+  void bindFencedClient(BridgeClient? client) {
+    _fencedClient = client;
   }
 
   void bindClient(BridgeClient? client) {
@@ -74,17 +94,18 @@ final class BridgeAgendaBackend
   Future<void> openAccount(String accountId) => _guard(() async {
     _store?.dispose();
     _store = null;
-    final scope = _sharedScope;
-    final store = scope == null
-        ? await BridgeAgendaStore.open(
-            configDir: configDir,
-            accountId: accountId,
-          )
-        : await BridgeAgendaStore.openShared(
-            configDir: configDir,
-            accountId: accountId,
-            scope: scope,
-          );
+    final opened = await BridgeAgendaStore.open(
+      configDir: configDir,
+      accountId: accountId,
+    );
+    final fenced = _fencedClient;
+    final BridgeAgendaStore store;
+    if (fenced != null) {
+      store = opened.bindClient(client: fenced);
+      opened.dispose();
+    } else {
+      store = opened;
+    }
     _store = store;
     await store.activate();
   });

@@ -8,7 +8,6 @@ export 'src/rust/api/app_service/models.dart';
 
 export 'src/rust/api/simple.dart';
 export 'src/rust/api/client.dart';
-export 'src/rust/api/desktop.dart';
 export 'src/rust/api/cache.dart';
 export 'src/rust/api/interactive_auth.dart';
 export 'src/rust/api/read.dart';
@@ -43,8 +42,6 @@ export 'src/rust/api/agenda/school.dart';
 export 'src/rust/api/agenda/home.dart';
 export 'src/rust/api/agenda/export.dart';
 export 'src/rust/api/agenda/sync.dart';
-
-export 'src/rust/api/shared_account.dart';
 
 export 'src/rust/api/read/graduate.dart';
 export 'src/rust/api/read/spoc_classroom.dart';

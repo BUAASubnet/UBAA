@@ -30,7 +30,7 @@ void main() {
       await (await request.close()).drain<void>();
     }
 
-    final accounts = await savedAccounts() as MobileAccountStateStore;
+    final accounts = await savedAccounts() as LocalAccountStateStore;
     final snapshot = (await accounts.capture())!;
     final client = FakeBridgeSessionClient()
       ..onFetchDynamicSlot = (key, force, cancellation) async {
@@ -51,12 +51,10 @@ void main() {
       createAssistant: (profiles) => AccountAssistant(
         profiles,
         configDir: '/fixture',
-        capture: (_) async => FakeAccount(),
         openHistory: ({required configDir, required accountId}) async =>
             FakeAiHistory(),
-        openMemories: ({required history, required binding}) async =>
-            FakeAiMemories(),
-        openAgent: (scope, config, history, handles) async {
+        openMemories: ({required history}) async => FakeAiMemories(),
+        openAgent: (config, history, handles) async {
           await hit('/model');
           return turn;
         },

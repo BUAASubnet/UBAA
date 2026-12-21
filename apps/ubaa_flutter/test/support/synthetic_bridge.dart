@@ -277,9 +277,9 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
   }) async => _backend.bootstrapSnapshot(expectedIdentity);
 
   @override
-  Future<void> logout({BridgeSharedAccount? sharedScope}) async {
+  Future<void> logout() async {
     await _backend.logout();
-    await _delegate.logout(sharedScope: sharedScope);
+    await _delegate.logout();
   }
 
   @override
@@ -298,14 +298,18 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
   Future<void> resetNetworkRouting() => _delegate.resetNetworkRouting();
 
   @override
-  Future<StorageWatermark> checkStorageWatermark() =>
-      _delegate.checkStorageWatermark();
+  void bindAccountGeneration({
+    required int generation,
+    required bool retainSession,
+    String? expectedUsername,
+  }) => _delegate.bindAccountGeneration(
+    generation: generation,
+    retainSession: retainSession,
+    expectedUsername: expectedUsername,
+  );
 
   @override
-  Future<void> bindSharedAccount(
-    BridgeSharedAccount scope, {
-    String? expectedUsername,
-  }) => _delegate.bindSharedAccount(scope, expectedUsername: expectedUsername);
+  void revokeAccountGeneration() => _delegate.revokeAccountGeneration();
 
   @override
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>

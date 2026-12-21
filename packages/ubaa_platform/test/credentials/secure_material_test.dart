@@ -1,16 +1,34 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('移动端材料适配拒绝桌面系统，不调用安全存储插件', () {
-    for (final os in ['macos', 'linux', 'windows']) {
+  test('全平台安全材料适配支持六个目标平台并拒绝未知系统', () async {
+    const channel = MethodChannel(
+      'plugins.it_nomads.com/flutter_secure_storage',
+    );
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    for (final os in ['android', 'ios', 'macos', 'windows', 'linux', 'ohos']) {
       final transport = PlatformSecureMaterialTransport(operatingSystem: os);
-      expect(
-        () => transport.read('fixture'),
-        throwsA(isA<SecureMaterialException>()),
-      );
+      await transport.read('fixture-$os');
     }
+    expect(calls, hasLength(6));
+
+    final unknown = PlatformSecureMaterialTransport(operatingSystem: 'fuchsia');
+    expect(
+      () => unknown.read('fixture'),
+      throwsA(isA<SecureMaterialException>()),
+    );
+    expect(calls, hasLength(6));
   });
 
   test('凭据与缓存材料使用独立安全键且不进入错误文本', () async {

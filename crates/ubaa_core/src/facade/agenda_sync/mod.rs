@@ -158,7 +158,7 @@ impl AgendaSyncService {
         tracker.set(AgendaSyncPhase::Connecting);
         let _reset = PhaseResetGuard(self.phase_handle());
         let binding = Binding::capture(client);
-        let guard = client.shared_account_guard();
+        let guard = client.account_fence();
         if !self
             .store_blocking(move |store| Ok(store.matches_sync_guard(guard.as_ref())))
             .await?

@@ -22,7 +22,7 @@ void main() {
         tester: tester,
       );
       await materials.probe();
-      final accounts = MobileAccountStateStore(materials);
+      final accounts = LocalAccountStateStore(materials);
       await accounts.retain('fixture-user', retainSession: true);
       final schedulePause = AsyncPause();
       final client = FakeBridgeSessionClient()
@@ -127,7 +127,7 @@ void main() {
 
   testWidgets('未确认本机账号时安全材料不可用必须显示登录页', (tester) async {
     await tester.runAsync(() async {
-      final accounts = MobileAccountStateStore(
+      final accounts = LocalAccountStateStore(
         syntheticMaterials(recovery.MemoryMaterials(), tester: tester),
       );
       var openedAccounts = 0;

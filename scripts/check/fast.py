@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """本地提交与推送前的快检门禁：只按改动域运行敏感扫描、格式化、合同版本与静态分析，不跑全量单测或原生构建。"""
+from __future__ import annotations
+
 import argparse
 from pathlib import Path
 import subprocess
@@ -8,7 +10,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT
-from rust_workspace import SHARED_RUNTIME, VAULT_NATIVE, members
+from rust_workspace import VAULT_NATIVE, members
 
 RUST_MANIFESTS = {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}
 DART_MANIFESTS = {'pubspec.yaml', 'pubspec.lock', 'analysis_options.yaml'}
@@ -151,7 +153,7 @@ def build_plan(
                 ],
                 {},
             ))
-        if flags['dart'] or any(path.startswith(SHARED_RUNTIME) for path in paths):
+        if flags['dart']:
             steps.append(('flutter-analyze', ['bash', 'scripts/check/flutter-workspace.sh', 'analyze'], {}))
     return steps
 

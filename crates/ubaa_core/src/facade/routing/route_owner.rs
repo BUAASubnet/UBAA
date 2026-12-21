@@ -5,7 +5,7 @@ use crate::error::AuthReason;
 impl UbaaClient {
     pub(in crate::facade) fn expected_route_owner(&self) -> Option<String> {
         let expected = self
-            .shared_account_guard()
+            .account_fence()
             .and_then(|guard| guard.account_identity().map(str::to_owned))
             .or_else(|| {
                 self.repository

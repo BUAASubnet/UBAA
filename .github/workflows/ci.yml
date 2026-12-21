@@ -89,8 +89,8 @@ jobs:
       - name: 构建默认 feature 的验证工具和 Flutter Bridge
         # 明确包列表排除测试辅助 crate，两个宿主复用相同的生产依赖编译结果。
         run: cargo build --locked -p ubaa-core-live -p ubaa_flutter_bridge
-      - name: 独立构建桌面 Runtime 和 CLI，避免合并维护者工具的 feature
-        run: cargo build --locked -p ubaa-runtime -p ubaa-cli
+      - name: 独立构建 CLI，避免合并维护者工具的 feature
+        run: cargo build --locked -p ubaa-cli
       - name: Core 与其余工作区完整测试
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp

@@ -754,7 +754,7 @@ async fn 仅_webvpn_有会话时也能执行原生重认证且未登录时拒绝
 }
 
 #[tokio::test]
-async fn 原生重认证期间共享账号代次变化时拒绝覆盖票据() {
+async fn 原生重认证期间账号代次变化时拒绝覆盖票据() {
     let mut case = Case::new(
         ConnectionMode::Direct,
         true,
@@ -762,21 +762,17 @@ async fn 原生重认证期间共享账号代次变化时拒绝覆盖票据() {
         Submit::Business(r#"{"STATUS":0}"#),
     )
     .await;
-    std::fs::write(case.fixture.root.join("materials.lock"), "").unwrap();
-    std::fs::write(case.fixture.root.join("transaction.v1"), "UBAA1:C").unwrap();
-    std::fs::write(case.fixture.root.join("account-generation.v1"), "UBAA1:1").unwrap();
-    let guard = ubaa_core::facade::SharedAccountGuard::new(&case.fixture.root, 1).unwrap();
-    case.client.bind_shared_account_with_diagnostics(
-        Some(guard),
+    let guard = ubaa_core::facade::AccountFence::new(1);
+    case.client.bind_account_fence_with_diagnostics(
+        Some(guard.clone()),
         Some(super::ibuaa_fixture::ACCOUNT.into()),
     );
     Fixture::bind(&mut case.client);
     let original_ticket = std::fs::read(case.fixture.ticket()).unwrap();
 
-    let root = case.fixture.root.to_path_buf();
     case.fixture.native.hook(move |command| {
         if command == 5006 {
-            std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+            guard.revoke();
         }
     });
 

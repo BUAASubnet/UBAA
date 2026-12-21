@@ -75,7 +75,7 @@ void main() {
         await places.write('fixture-student', legacy);
         final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
         await materials.probe();
-        final accounts = MobileAccountStateStore(materials);
+        final accounts = LocalAccountStateStore(materials);
         final saved = await accounts.retain('fixture', retainSession: true);
         final dataId = saved.owner!.dataId;
 
@@ -140,7 +140,7 @@ void main() {
       await places.write('fixture-student', legacy);
       final materials = syntheticMaterials(MemoryMaterials(), tester: tester);
       await materials.probe();
-      final accounts = MobileAccountStateStore(materials);
+      final accounts = LocalAccountStateStore(materials);
       final saved = await accounts.retain('fixture', retainSession: true);
       final dataId = saved.owner!.dataId;
 

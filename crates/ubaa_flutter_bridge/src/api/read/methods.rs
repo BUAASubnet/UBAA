@@ -80,11 +80,11 @@ impl BridgeClient {
     {
         let client = self.current_client()?;
         catch_panic(async move {
-            let scope = client.shared_account_guard();
+            let scope = client.account_fence();
             let pinned = call(&client)
                 .await
                 .map_err(|error| BridgeError::from_core(error, None))?;
-            domain::SharedAccountGuard::check_delivery(scope.as_ref())
+            domain::AccountFence::check_delivery(scope.as_ref())
                 .map_err(|error| BridgeError::from_core(error, Some(pinned.pinned_route.into())))?;
             Ok((mapper(pinned.data), pinned.pinned_route.into()))
         })

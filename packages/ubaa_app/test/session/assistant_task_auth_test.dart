@@ -19,7 +19,7 @@ import 'captcha_fake_client.dart';
 
 LoginContext _auth(
   AuthenticatedSession scope,
-  MobileAccountStateStore accounts,
+  LocalAccountStateStore accounts,
 ) => LoginContext(
   diagnostics: scope.store.diagnostics,
   signals: (
@@ -51,21 +51,21 @@ LoginContext _auth(
   localAccountStore: accounts,
   appService: null,
   revalidateStaleVisible: () async {},
+  onDeferredInvalidation: (_, _) async {},
 );
 
 void main() {
   for (final outcome in ['成功', '取消', '失败', '身份不符', '业务会话变更', '原任务取消']) {
     test('本轮原位认证经验证码返回：$outcome', () async {
-      final accounts = await savedAccounts() as MobileAccountStateStore;
+      final accounts = await savedAccounts() as LocalAccountStateStore;
       final snapshot = (await accounts.capture())!;
       final account = snapshot.state.account!;
       final client = CaptchaFakeClient(accountId: account.id);
       final store = ResourceStore(client: client, accountId: account.id);
       addTearDown(store.dispose);
       final turn = AuthSession()..need(BridgeAgentNeedKind.reauth, 1);
-      final opened = <int>[];
       final histories = <FakeAiHistory>[];
-      final memoryGenerations = <int>[];
+      var memoryOpens = 0;
       final writes = LoanWrites();
       final scope = AuthenticatedSession(
         accountKey: 'fixture',
@@ -80,20 +80,16 @@ void main() {
           configDir: '/fixture',
           resources: store,
           business: AssistantBusiness(client, writes),
-          capture: (binding) async {
-            opened.add(binding.generation);
-            return FakeAccount();
-          },
           openHistory: ({required configDir, required accountId}) async {
             final history = FakeAiHistory();
             histories.add(history);
             return history;
           },
-          openMemories: ({required history, required binding}) async {
-            memoryGenerations.add(binding.generation);
+          openMemories: ({required history}) async {
+            memoryOpens++;
             return FakeAiMemories();
           },
-          openAgent: (scope, config, history, handles) async {
+          openAgent: (config, history, handles) async {
             expect(config.options!.dialect, BridgeAiDialect.deepSeek);
             expect(config.options!.nonStreaming, isTrue);
             return turn;
@@ -175,8 +171,7 @@ void main() {
           greaterThan(snapshot.state.generation),
         );
         expect(request.continuesWith(scope.assistant!), isTrue);
-        expect(opened, [snapshot.state.generation, current.state.generation]);
-        expect(memoryGenerations, opened);
+        expect(memoryOpens, 2);
         expect(histories, hasLength(2));
         expect(histories.first.lastPage.released, isTrue);
         expect(histories.last.lastPage.savedPrompt, '合成查询');

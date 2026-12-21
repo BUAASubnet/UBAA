@@ -10,7 +10,7 @@ final class MaterialCredentialStore
   final SecureMaterialStore materials;
   Future<void> _revoke(String namespace) async {
     if (namespace != 'com.buaa.ubaa.credentials.v1') return;
-    final accounts = MobileAccountStateStore(materials);
+    final accounts = LocalAccountStateStore(materials);
     if (await accounts.read() != null) await accounts.signOut();
   }
 
@@ -18,7 +18,7 @@ final class MaterialCredentialStore
   @override
   Future<Credential?> readForRestore(LocalAccountSnapshot snapshot) =>
       materials.coordinate(() async {
-        if (!await MobileAccountStateStore(
+        if (!await LocalAccountStateStore(
           materials,
         ).validate(snapshot, authoritative: true)) {
           return null;

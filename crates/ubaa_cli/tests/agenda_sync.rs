@@ -4,22 +4,15 @@ use ubaa_core::facade::UbaaError;
 #[tokio::test]
 async fn 固定webvpn首次创建通过同步服务输出未验证且不启用同步() {
     use ubaa_core::facade::{
-        AgendaStore, AgendaSyncAction, AgendaSyncService, AgendaTime, SharedAccountGuard,
-        UbaaClient, testing::FileSessionStore,
+        AccountFence, AgendaStore, AgendaSyncAction, AgendaSyncService, AgendaTime, UbaaClient,
+        testing::FileSessionStore,
     };
 
     use ubaa_core::facade::testing::PanicTransport;
     use ubaa_core::facade::testing::TestProbe;
 
     let root = ubaa_test_support::test_temp_dir("ubaa_cli_command_agenda_sync").unwrap();
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), value).unwrap();
-    }
-    let owner = SharedAccountGuard::new(&root, 1).unwrap();
+    let owner = AccountFence::new(1);
     let store =
         AgendaStore::open_shared(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", owner.clone()).unwrap();
     let config = Some(ubaa_core::facade::ConnectionMode::WebVpn);
@@ -31,7 +24,7 @@ async fn 固定webvpn首次创建通过同步服务输出未验证且不启用�
         TestProbe::Never,
     )
     .unwrap();
-    client.bind_shared_account(Some(owner));
+    client.bind_account_fence(Some(owner));
     let plan = parse([
         "ubaa-cli",
         "--json",

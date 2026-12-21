@@ -43,16 +43,7 @@ impl IbuaaCoordinator {
         }
 
         check_scope(runtime)?;
-        let shared_account = runtime
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let _permit = shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
+        crate::facade::AccountFence::check_delivery(runtime.account_fence.as_ref())?;
 
         let mut state = self.state.lock().expect("i 北航会话锁");
         if state.revision != revision {

@@ -35,6 +35,17 @@ async fn task<T: Send + 'static>(
         .map_err(|_| error(core::CacheError::Unavailable))?
 }
 impl BridgeAgendaStore {
+    #[must_use]
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn bind_client(&self, client: &BridgeClient) -> BridgeAgendaStore {
+        Self {
+            store: self
+                .store
+                .clone()
+                .with_account_fence(client.account_fence()),
+        }
+    }
+
     /// 按已核实别名打开独立日程文件。
     ///
     /// # Errors

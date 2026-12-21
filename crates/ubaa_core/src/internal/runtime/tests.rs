@@ -54,7 +54,7 @@ fn 非幂等请求越过传输边界后的失败保留真实错误并标记已�
     executor.block_on(async {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
-            "ubaa-runtime-write-boundary-{}-{}",
+            "ubaa-core-write-boundary-{}-{}",
             std::process::id(),
             NEXT_ID.fetch_add(1, Ordering::Relaxed)
         ));
@@ -123,7 +123,7 @@ fn 非幂等请求发送前失败保留原错误且不调用传输() {
     executor.block_on(async {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
-            "ubaa-runtime-write-before-send-{}-{}",
+            "ubaa-core-write-before-send-{}-{}",
             std::process::id(),
             NEXT_ID.fetch_add(1, Ordering::Relaxed)
         ));
@@ -202,7 +202,7 @@ fn 调用方_guard_在_transport_之前同步执行() {
     executor.block_on(async {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
-            "ubaa-runtime-pre-send-guard-{}-{}",
+            "ubaa-core-pre-send-guard-{}-{}",
             std::process::id(),
             NEXT_ID.fetch_add(1, Ordering::Relaxed)
         ));
@@ -240,7 +240,7 @@ fn 调用方_guard_失败时零传输且不跨越非幂等边界() {
     executor.block_on(async {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
-            "ubaa-runtime-pre-send-rejected-{}-{}",
+            "ubaa-core-pre-send-rejected-{}-{}",
             std::process::id(),
             NEXT_ID.fetch_add(1, Ordering::Relaxed)
         ));
@@ -316,7 +316,7 @@ fn 调用方_guard_失败时零传输且不跨越非幂等边界() {
 fn fork_shares_immutable_handles_and_feature_state_but_isolates_cookies() {
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
     let root = std::env::temp_dir().join(format!(
-        "ubaa-runtime-fork-{}-{}",
+        "ubaa-core-fork-{}-{}",
         std::process::id(),
         NEXT_ID.fetch_add(1, Ordering::Relaxed)
     ));

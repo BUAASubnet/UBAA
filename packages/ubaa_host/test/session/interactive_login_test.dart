@@ -279,7 +279,7 @@ void main() {
         tester: tester,
       );
       await materials.probe();
-      final accounts = MobileAccountStateStore(materials);
+      final accounts = LocalAccountStateStore(materials);
       final before = await accounts.retain(
         'synthetic-account',
         retainSession: true,

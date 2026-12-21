@@ -444,7 +444,7 @@ async fn 宿主取消正在下载的传输后不交付文件() {
 }
 
 #[tokio::test]
-async fn 命令等待材料锁跨过绝对期限后不发送云盘写入() {
+async fn 命令跨过绝对期限后不发送云盘写入() {
     use std::time::{Duration, Instant};
     let f = Fixture::new(Transport::with_canned_tree(), "direct");
     let parent = f
@@ -463,43 +463,12 @@ async fn 命令等待材料锁跨过绝对期限后不发送云盘写入() {
         .into_iter()
         .find(|item| item.name == "notes.txt")
         .unwrap();
-    let materials = f.root.join("materials");
-    std::fs::create_dir_all(&materials).unwrap();
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(materials.join(name), value).unwrap();
-    }
-    f.client.bind_shared_account(Some(
-        ubaa_core::facade::SharedAccountGuard::new(&materials, 1).unwrap(),
-    ));
-    let control = CommandControl::new(Instant::now(), Duration::from_secs(1));
-    let wait = control.clone();
-    let (locked, ready) = std::sync::mpsc::sync_channel(0);
-    let worker = std::thread::spawn(move || {
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(materials.join("materials.lock"))
-            .unwrap();
-        file.lock().unwrap();
-        locked.send(()).unwrap();
-        while !wait.remaining().is_zero() {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(wait.check().is_err());
-        drop(file);
-    });
-    ready.recv().unwrap();
-    // 锁释放前期限一定已到达，取消不能仅依赖异步定时器抢占本次轮询。
+    let control = CommandControl::new(Instant::now(), Duration::ZERO);
     let result =
         Box::pin(control.run(f.client.bhpan_execute_write(
             ubaa_core::facade::BhpanWriteIntent::Recycle { item: file.handle },
         )))
         .await;
-    worker.join().unwrap();
     assert!(result.is_err());
     assert!(
         !f.transport

@@ -12,7 +12,7 @@ import 'media/video_playback.dart';
 
 /// 生产宿主的默认平台能力组合。
 ///
-/// 桌面账号由组合根注入，移动端使用平台插件。
+/// 全平台统一使用系统安全存储插件。
 /// 尚未接通的位置能力明确不可用，不向业务层泄露插件细节。
 final class PlatformCapabilities {
   const PlatformCapabilities({
@@ -56,7 +56,7 @@ final class SessionPlatformCapabilities {
       accountStore ??
       (secureMaterials == null
           ? null
-          : MobileAccountStateStore(secureMaterials!));
+          : LocalAccountStateStore(secureMaterials!));
 }
 
 Future<SessionPlatformCapabilities> createDefaultSessionPlatformCapabilities({
@@ -73,7 +73,7 @@ Future<SessionPlatformCapabilities> createDefaultSessionPlatformCapabilities({
   );
   await materials.probe();
   final recovery = materials.isAvailable
-      ? await MobileAccountStateStore(materials).reconcileForStartup()
+      ? await LocalAccountStateStore(materials).reconcileForStartup()
       : null;
   return SessionPlatformCapabilities(
     credentialVault: PlatformCredentialVault(

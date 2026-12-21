@@ -14,7 +14,7 @@ struct Observer {
     operation: Option<crate::facade::operation_control::OperationCheck>,
     transfer: BhpanTransfer,
     closed: Arc<AtomicBool>,
-    shared: Option<crate::facade::SharedAccountGuard>,
+    shared: Option<crate::facade::AccountFence>,
     store: crate::session::CoordinatedRouteSessionStore,
     revision: u64,
 }
@@ -88,12 +88,7 @@ impl ClientRuntime {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let shared = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let shared = self.account_fence.clone();
         Arc::new(Observer {
             operation: crate::facade::operation_control::current(),
             transfer: transfer.clone(),
@@ -135,16 +130,8 @@ impl ClientRuntime {
         self.ensure_session_revision()?;
         transfer.ensure_active()?;
         let observer = self.object_observer(transfer);
-        let shared_account = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let permit = shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
+        let account_fence = self.account_fence.clone();
+        crate::facade::AccountFence::check_delivery(account_fence.as_ref())?;
         self.check_operation_controls()?;
         transfer.ensure_active()?;
         pre_send()?;
@@ -165,7 +152,6 @@ impl ClientRuntime {
                 }
             }
         };
-        drop(permit);
         let response = tokio::select! {
             biased;
             error = transfer.cancelled() => return Err(error),
@@ -181,7 +167,7 @@ impl ClientRuntime {
         {
             return Err(UbaaError::network_error("对象上传分片未完整发送"));
         }
-        if let Some(shared) = &shared_account {
+        if let Some(shared) = &account_fence {
             shared.check()?;
         }
         if !self
@@ -203,27 +189,18 @@ impl ClientRuntime {
         self.ensure_session_revision()?;
         transfer.ensure_active()?;
         let observer = self.object_observer(transfer);
-        let shared_account = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let permit = shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
+        let account_fence = self.account_fence.clone();
+        crate::facade::AccountFence::check_delivery(account_fence.as_ref())?;
         self.check_school_requests_async().await?;
         transfer.ensure_active()?;
         let transport = self.transport();
         let pending = Box::pin(async move { transport.download(request, file, observer).await });
-        drop(permit);
         let response = tokio::select! {
             biased;
             error = transfer.cancelled() => return Err(error),
             response = self.capture_transport(pending) => response,
         }?;
-        self.ensure_session_revision_with_permit()?;
+        self.check_account_and_session()?;
         transfer.ensure_active()?;
         Ok(response)
     }

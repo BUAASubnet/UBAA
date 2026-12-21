@@ -70,7 +70,7 @@ Future<void> bootstrapUbaaHost({
         localAccountStore:
             capabilities.accountStore ??
             (capabilities.secureMaterials?.isAvailable == true
-                ? MobileAccountStateStore(capabilities.secureMaterials!)
+                ? LocalAccountStateStore(capabilities.secureMaterials!)
                 : null),
         media: _platformMedia(capabilities),
         initialThemeMode: themeMode,

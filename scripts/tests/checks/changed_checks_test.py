@@ -239,14 +239,13 @@ class ChangedChecksTest(unittest.TestCase):
                     'dependencies': [{'path': str(ROOT / 'crates' / dep)} for dep in dependencies]}
 
         packages = {
-            'ubaa-runtime': package('ubaa_runtime', 'ubaa_core'),
             'ubaa-cli': package('ubaa_cli', 'ubaa_core'),
             'ubaa-core': package('ubaa_core'),
         }
         cases = {
-            'crates/ubaa_runtime/src/vault/materials.rs': ['ubaa-runtime'],
-            'crates/ubaa_runtime/native/service.cc': ['ubaa-runtime'],
-            'crates/ubaa_runtime/src/index.rs': ['ubaa-runtime'],
+            'crates/ubaa_cli/src/vault/paths.rs': ['ubaa-cli'],
+            'crates/ubaa_cli/native/service.cc': ['ubaa-cli'],
+            'crates/ubaa_cli/src/session/state.rs': ['ubaa-cli'],
             'crates/ubaa_cli/src/main.rs': ['ubaa-cli'],
             'crates/ubaa_cli/src/command/io/input.rs': ['ubaa-cli'],
         }
@@ -257,28 +256,21 @@ class ChangedChecksTest(unittest.TestCase):
                     self.assertFalse(plan['full'])
                     self.assertEqual(plan['rust_crates'], expected)
                     self.assertIn(['just', 'check-risk', *expected], gates.commands(plan))
-                    shared = path.startswith('crates/ubaa_runtime/')
-                    self.assertEqual(bool(plan['packages']), shared)
-                    self.assertEqual(bool(plan['native']), shared)
+                    self.assertFalse(plan['packages'])
+                    self.assertFalse(plan['native'])
                     self.assertFalse(plan['extra'])
-            for name in ('ubaa_runtime', 'ubaa_cli'):
-                path = f'crates/{name}/Cargo.toml'
-                plan = self.plan(path)
-                self.assertIn(name.replace('_', '-'), plan['rust_crates'])
-                self.assertEqual(gates.CODEGEN in plan['extra'], name != 'ubaa_cli', path)
-                self.assertFalse(self.plan(f'crates/{name}/README.md')['full'])
-            # 新增运行时接线后，依赖图应自动覆盖 CLI，无需修改路径选择表。
-            packages['ubaa-cli'] = package('ubaa_cli', 'ubaa_core', 'ubaa_runtime')
-            self.assertEqual(self.plan('crates/ubaa_runtime/build.rs')['rust_crates'],
-                             ['ubaa-cli', 'ubaa-runtime'])
-
-    def test_共享材料覆盖图形宿主和命令行(self):
-        for path in ('crates/ubaa_runtime/native/service.cc', 'crates/ubaa_runtime/native/prompt.h', 'crates/ubaa_runtime/src/index.rs'):
-            plan = self.plan(path)
-            self.assertIn('ubaa_flutter_bridge', plan['rust_crates'])
+            plan = self.plan('crates/ubaa_cli/Cargo.toml')
             self.assertIn('ubaa-cli', plan['rust_crates'])
-            self.assertIn('ubaa_app', plan['packages'])
-            self.assertTrue(plan['native'])
+            self.assertNotIn(gates.CODEGEN, plan['extra'])
+            self.assertFalse(self.plan('crates/ubaa_cli/README.md')['full'])
+
+    def test_独立CLI材料只覆盖命令行不牵动图形宿主(self):
+        for path in ('crates/ubaa_cli/native/service.cc', 'crates/ubaa_cli/src/vault/paths.rs', 'crates/ubaa_cli/src/session/state.rs'):
+            plan = self.plan(path)
+            self.assertEqual(plan['rust_crates'], ['ubaa-cli'])
+            self.assertNotIn('ubaa_flutter_bridge', plan['rust_crates'])
+            self.assertEqual(plan['packages'], [])
+            self.assertEqual(plan['native'], [])
             self.assertFalse(plan['full'])
 
     def test_regular_rust_does_not_regenerate_bindings_or_run_flutter(self):
@@ -302,7 +294,7 @@ class ChangedChecksTest(unittest.TestCase):
                      'apps/ubaa_flutter/macos/Runner/Release.entitlements',
                      'packages/ubaa_platform/lib/src/secure_material.dart',
                      'packages/ubaa_platform/lib/src/account_state.dart',
-                     'packages/ubaa_platform/lib/src/mobile_account_state.dart',
+                     'packages/ubaa_platform/lib/src/local_account_state.dart',
                      'packages/ubaa_bindings/lib/ubaa_bindings.dart']
         for path in high_risk:
             with self.subTest(path=path):

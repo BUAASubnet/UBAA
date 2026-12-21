@@ -2,29 +2,24 @@ use super::index::{Recording, SearchError, TranscriptIndex, TranscriptScope};
 use crate::Assistant;
 use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
 use serde_json::{Value, json};
-use std::{fs, sync::Arc};
+use std::sync::Arc;
 use ubaa_core::facade::{Transcript, TranscriptSegment};
-use ubaa_test_support::TestTempDir;
 
-fn scope() -> (TestTempDir, TranscriptScope) {
-    let (root, guard) = crate::tests::account::account();
+fn scope() -> TranscriptScope {
     let recording = Recording {
         course_id: "course".into(),
         sub_id: "lesson".into(),
         resource_guid: "private-guid".into(),
     };
-    (
-        root,
-        TranscriptScope {
-            account: Arc::new(guard),
-            recording,
-        },
-    )
+    TranscriptScope {
+        account: Arc::new(ubaa_core::facade::AccountFence::new(1)),
+        recording,
+    }
 }
 
 #[test]
 fn transcript_search_preserves_text_but_excludes_resource_guid() {
-    let (_root, mut scope) = scope();
+    let mut scope = scope();
     let line = "https://github.com/sk-demo private-guid 密码：DemoOnly123";
     let transcript = Transcript {
         segments: vec![TranscriptSegment {
@@ -48,8 +43,8 @@ fn transcript_search_preserves_text_but_excludes_resource_guid() {
 
 #[test]
 fn revoked_account_and_other_recordings_cannot_use_an_existing_index() {
-    let (root, scope_a) = scope();
-    let (_other, scope_b) = scope();
+    let scope_a = scope();
+    let scope_b = scope();
     let text = Transcript {
         segments: vec![TranscriptSegment {
             begin_ms: 1,
@@ -75,7 +70,7 @@ fn revoked_account_and_other_recordings_cannot_use_an_existing_index() {
         denied(&other);
     }
     assert_eq!(index.search(&scope_a, "第二段").unwrap().len(), 1);
-    fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+    scope_a.account.revoke();
     denied(&scope_a);
     assert!(matches!(
         TranscriptIndex::build(&scope_a, &text),
@@ -85,7 +80,7 @@ fn revoked_account_and_other_recordings_cannot_use_an_existing_index() {
 
 #[test]
 fn terms_are_literal_and_only_a_bounded_window_of_each_hit_leaves_the_index() {
-    let (_dir, scope) = scope();
+    let scope = scope();
     let text = Transcript {
         segments: (1..=12)
             .map(|i| TranscriptSegment {
@@ -131,7 +126,7 @@ fn turn(delta: &Value, stop: &str) -> MockHttpResponse {
 
 #[tokio::test]
 async fn 识字支持两种图片和带围栏的结果() {
-    let (_dir, scope) = scope();
+    let scope = scope();
     for mime in ["image/png", "image/jpeg"] {
         let client = SequencedHttpClient::new([turn(
             &json!({"role":"assistant","content":" ```json\n{\"text\":\"导数\"}\n``` "}),
@@ -162,7 +157,7 @@ async fn 识字支持两种图片和带围栏的结果() {
 }
 #[tokio::test]
 async fn unsupported_vision_is_not_accepted_as_slide_text_or_retried() {
-    let (dir, scope) = scope();
+    let scope = scope();
     let client = SequencedHttpClient::new([turn(
         &json!({"role":"assistant","content":"无法查看图片"}),
         "stop",
@@ -180,7 +175,7 @@ async fn unsupported_vision_is_not_accepted_as_slide_text_or_retried() {
             .await,
         Err(crate::AiError::InvalidResponse)
     );
-    fs::write(dir.join("account-generation.v1"), "UBAA1:2").unwrap();
+    scope.account.revoke();
     assert_eq!(
         ai.recognize_slide_bytes(&[1, 2, 3], "image/png", None)
             .await,

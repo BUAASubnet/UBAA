@@ -9,7 +9,6 @@ import '../../agenda/models.dart';
 import '../../ai.dart';
 import '../../client.dart';
 import '../../read.dart';
-import '../../shared_account.dart';
 import '../../write.dart';
 import '../history.dart';
 import '../memory.dart';
@@ -27,7 +26,6 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
 
   Future<bool> handoffReauth({
     required BridgeAgentTicket ticket,
-    required BridgeSharedAccount scope,
     required BridgeClient client,
     BridgeAgendaStore? agenda,
     BridgeAiMemories? memories,
@@ -37,14 +35,12 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
   /// # Errors
   /// 当前账号、模型配置或历史归属无效。
   static Future<BridgeAgentSession> open({
-    required BridgeSharedAccount scope,
     required BridgeClient client,
     BridgeAgendaStore? agenda,
     BridgeAiMemories? memories,
     required BridgeAgentConfig config,
     BridgeAgentHistory? history,
   }) => RustLib.instance.api.crateApiAiAgentSessionBridgeAgentSessionOpen(
-    scope: scope,
     client: client,
     agenda: agenda,
     memories: memories,
@@ -55,14 +51,12 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
   /// # Errors
   /// 当前账号或历史版本已变化。
   static Future<BridgeAgentSession> openSaved({
-    required BridgeSharedAccount scope,
     required BridgeClient client,
     BridgeAgendaStore? agenda,
     BridgeAiMemories? memories,
     required BridgeAgentConfig config,
     required BridgeAgentHistoryTurn saved,
   }) => RustLib.instance.api.crateApiAiAgentSessionBridgeAgentSessionOpenSaved(
-    scope: scope,
     client: client,
     agenda: agenda,
     memories: memories,

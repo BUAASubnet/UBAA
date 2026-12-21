@@ -22,8 +22,7 @@ pub(super) fn room(id: &str) -> ubaa_tools::backend::Space {
 
 #[tokio::test]
 async fn two_rooms_then_interrupted_renewal() {
-    let root = ubaa_test_support::test_temp_dir("agent-campus").unwrap();
-    let session = open_model(&root, model(6, true));
+    let session = open_model(model(6, true));
     let handle = session.clone();
     let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
     session

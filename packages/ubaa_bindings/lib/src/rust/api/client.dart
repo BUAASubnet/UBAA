@@ -27,13 +27,13 @@ import 'read/spoc_classroom.dart';
 import 'read/spoc_files.dart';
 import 'read/verification.dart';
 import 'sensitive.dart';
-import 'shared_account.dart';
 import 'write.dart';
 import 'write/signin.dart';
 import 'write/spoc.dart';
 
-// These functions are ignored because they are not marked as `pub`: `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `local_cache`, `local_diagnostic`, `local`, `open_inner`, `with_diagnostic`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `account_fence`, `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `invalidate_generation`, `local_cache`, `local_diagnostic`, `local`, `open_inner`, `with_diagnostic`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `LogoutFence`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>>
 abstract class BridgeClient implements RustOpaqueInterface {
@@ -103,20 +103,19 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 直接执行云盘写操作（新建目录、重命名、移动、复制、删除、还原、分享等），不经过两阶段意图或 `OutcomeUnknown` 包装。
   Future<BridgeBhpanReceipt> bhpanWrite({required BridgeBhpanWrite request});
 
+  /// # Errors
+  /// 代次必须为正数，客户端必须可用。
+  void bindAccountGeneration({
+    required PlatformInt64 generation,
+    required bool retainSession,
+    String? expectedDiagnosticsUsername,
+  });
+
   /// 为当前账号绑定平台安全存储提供的密钥。两个参数均为空时解除绑定。
   ///
   /// # Errors
-  /// 账号与密钥未成对提供、账号为空、密钥长度非法、共享归属失效或客户端已关闭时拒绝。
+  /// 账号与密钥未成对提供、账号为空、密钥长度非法、账号代次失效或客户端已关闭时拒绝。
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key});
-
-  /// 绑定本机版本。账号名用于比对原始诊断归属和首次接纳同账号的原生会话。
-  ///
-  /// # Errors
-  /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。
-  Future<void> bindSharedAccount({
-    required BridgeSharedAccount scope,
-    String? expectedDiagnosticsUsername,
-  });
 
   Future<BridgeRoutedBykcChosenCourses> bykcChosenCourses();
 
@@ -151,7 +150,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 读取当前账号 SQLite v9 用量（通过统一 `UbaaClient` 仓储）。
   ///
   /// # Errors
-  /// 客户端已销毁、未绑定仓储、共享代次撤销或存储损坏时返回稳定缓存错误。
+  /// 客户端已销毁、未绑定仓储、账号代次撤销或存储损坏时返回稳定缓存错误。
   Future<BridgeCacheUsage> cacheUsage();
 
   /// 在线读取五项校园账户指标；单项失败保留在对应项中，并在网络失败时合并本地最近成功缓存。
@@ -207,12 +206,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeConnectionMode expectedRoute,
   });
 
-  /// 读取当前账号业务缓存与日程双水位，供前台切回时同步跨进程 CLI 写入。
-  ///
-  /// # Errors
-  /// 客户端已销毁、未绑定仓储或账号已失效时返回稳定错误。
-  Future<BridgeStorageWatermark> checkStorageWatermark();
-
   Future<BridgeRoutedClassroomQuery> classroomSearch({
     required int campus,
     required String date,
@@ -224,7 +217,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 清理可淘汰业务缓存（保留 `user_state`：导入课表、成绩基线、希冀覆盖）。
   ///
   /// # Errors
-  /// 客户端已销毁、未绑定仓储、共享代次撤销或存储错误时返回稳定缓存错误。
+  /// 客户端已销毁、未绑定仓储、账号代次撤销或存储错误时返回稳定缓存错误。
   Future<void> clearCache();
 
   Future<List<BridgeError?>> cloudPrintDelete({
@@ -485,12 +478,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端已销毁或 Core 注销失败时返回安全错误。
   Future<void> logout();
 
-  /// 仅在此退出调用内使用条件撤销票据，结束后恢复旧归属，不能继承为普通写资格。
-  ///
-  /// # Errors
-  /// 票据已被另一登录取代、客户端已关闭或本地退出失败时返回稳定错误。
-  Future<void> logoutWithSharedAccount({required BridgeSharedAccount scope});
-
   /// 在线读取网络产品流量，保留原始单位。
   Future<BridgeNetworkUsageResult> networkUsage();
 
@@ -720,6 +707,8 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端已销毁时返回 `ClientDisposed`。
   Future<void> resetNetworkRouting();
 
+  void revokeAccountGeneration();
+
   /// 启动 Core 自驱评教扫描并原子更新 SQLite v9。
   Future<BridgeRoutedEvaluation> scanEvaluation();
 
@@ -921,7 +910,6 @@ class BridgeBootstrapSnapshot {
   final BridgeUserProfile? displayProfile;
   final BridgePortalProfile? campusProfile;
   final BigInt mutationSeq;
-  final BigInt agendaChangeFingerprint;
   final BigInt accountEpoch;
 
   const BridgeBootstrapSnapshot({
@@ -936,7 +924,6 @@ class BridgeBootstrapSnapshot {
     this.displayProfile,
     this.campusProfile,
     required this.mutationSeq,
-    required this.agendaChangeFingerprint,
     required this.accountEpoch,
   });
 
@@ -953,7 +940,6 @@ class BridgeBootstrapSnapshot {
       displayProfile.hashCode ^
       campusProfile.hashCode ^
       mutationSeq.hashCode ^
-      agendaChangeFingerprint.hashCode ^
       accountEpoch.hashCode;
 
   @override
@@ -972,7 +958,6 @@ class BridgeBootstrapSnapshot {
           displayProfile == other.displayProfile &&
           campusProfile == other.campusProfile &&
           mutationSeq == other.mutationSeq &&
-          agendaChangeFingerprint == other.agendaChangeFingerprint &&
           accountEpoch == other.accountEpoch;
 }
 
@@ -1372,29 +1357,6 @@ class BridgeScheduleImportProgress {
           term == other.term &&
           completedWeeks == other.completedWeeks &&
           totalWeeks == other.totalWeeks;
-}
-
-/// 业务缓存与本地日程独立变更水位。
-class BridgeStorageWatermark {
-  final BigInt cacheMutationSeq;
-  final BigInt agendaChangeFingerprint;
-
-  const BridgeStorageWatermark({
-    required this.cacheMutationSeq,
-    required this.agendaChangeFingerprint,
-  });
-
-  @override
-  int get hashCode =>
-      cacheMutationSeq.hashCode ^ agendaChangeFingerprint.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeStorageWatermark &&
-          runtimeType == other.runtimeType &&
-          cacheMutationSeq == other.cacheMutationSeq &&
-          agendaChangeFingerprint == other.agendaChangeFingerprint;
 }
 
 /// 用户资料白名单。

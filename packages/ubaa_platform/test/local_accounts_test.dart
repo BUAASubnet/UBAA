@@ -4,39 +4,55 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
-  test('旧事务未完成且索引缺失时保留原件，不创建新账号', () async {
-    final root = await Directory.systemTemp.createTemp('account-pending-');
+  test('无旧缓存密钥时接管孤立 dataId 仅清理旧加密业务缓存并保留日程文件', () async {
+    final root = await Directory.systemTemp.createTemp('account-adopt-');
     addTearDown(() => root.delete(recursive: true));
     final materials = SecureMaterialStore(
       transport: _MemoryTransport(),
       configDirectory: root.path,
     );
     await materials.probe();
-    final marker = await File(
-      '${root.path}/material_coordination_v1/transaction.v1',
+    final existingId = 'b' * 32;
+    final agendaFile = await File(
+      '${root.path}/agenda/$existingId.sqlite',
     ).create(recursive: true);
-    await marker.writeAsString('UBAA1:B:remove');
-    final accounts = MobileAccountStateStore(materials);
-    await expectLater(
-      accounts.reconcileForStartup(),
-      throwsA(isA<MaterialTransactionUnrecoverable>()),
+    await agendaFile.writeAsString('keep-agenda');
+    final staleCache = await File(
+      '${root.path}/business-cache/$existingId.sqlite',
+    ).create(recursive: true);
+    await staleCache.writeAsString('old-encrypted-cache');
+    final staleWal = await File(
+      '${root.path}/business-cache/$existingId.sqlite-wal',
+    ).create(recursive: true);
+    await staleWal.writeAsString('old-wal');
+
+    final accounts = LocalAccountStateStore(materials);
+    final state = await accounts.activate(
+      'fixture-user',
+      retainSession: true,
+      adoptDataId: existingId,
+      directory: root.path,
     );
-    expect(await materials.read('account-state.v1'), isNull);
-    expect(await marker.readAsString(), 'UBAA1:B:remove');
+    expect(state.owner?.id, existingId);
+    expect(await agendaFile.exists(), isTrue);
+    expect(await agendaFile.readAsString(), 'keep-agenda');
+    expect(await staleCache.exists(), isFalse);
+    expect(await staleWal.exists(), isFalse);
+    expect((await accounts.cacheKey(state.owner!)).length, 32);
   });
 
   test('账号索引可重开，缓存密钥与密码分离，退出不会自动恢复', () async {
     final transport = _MemoryTransport();
     final materials = SecureMaterialStore(transport: transport);
     await materials.probe();
-    final accounts = MobileAccountStateStore(materials);
+    final accounts = LocalAccountStateStore(materials);
     expect(await accounts.read(), isNull);
     final saved = await accounts.retain('fixture-user', retainSession: true);
     final key = await accounts.cacheKey(saved.account!);
     expect(key.length, 32);
     expect(saved.canRestore, isTrue);
     expect(saved.toString(), isNot(contains('fixture-user')));
-    final reopened = MobileAccountStateStore(materials);
+    final reopened = LocalAccountStateStore(materials);
     expect((await reopened.read())?.account?.id, saved.account!.id);
     await reopened.signOut();
     final signedOut = await accounts.read();
@@ -77,7 +93,7 @@ void main() {
       '${root.path}/agenda/$id.sqlite',
     ).create(recursive: true);
     await file.writeAsString('synthetic');
-    final accounts = MobileAccountStateStore(materials);
+    final accounts = LocalAccountStateStore(materials);
     final old = (await accounts.capture())!;
     expect(old.state.owner!.dataId, id);
     expect(old.state.canRestore, isFalse);
@@ -92,7 +108,7 @@ void main() {
     );
     expect(await materials.read('cache-key.$id'), base64Encode(key));
     await blocked.delete();
-    await MobileAccountStateStore(materials).reconcileForStartup();
+    await LocalAccountStateStore(materials).reconcileForStartup();
     expect(await file.exists(), isFalse);
     expect((await accounts.read())!.owner, isNull);
     expect(await materials.read(credentials), isNull);
@@ -118,7 +134,7 @@ void main() {
       }),
     );
     await materials.write('cache-key.$first', base64Encode(List.filled(32, 1)));
-    final accounts = MobileAccountStateStore(materials);
+    final accounts = LocalAccountStateStore(materials);
     expect((await accounts.read())!.owner, isNull);
     await expectLater(
       accounts.retain('two', retainSession: true),
@@ -142,7 +158,7 @@ void main() {
   test('串行撤销只允许一个相同版本的操作成功', () async {
     final materials = SecureMaterialStore(transport: _MemoryTransport());
     await materials.probe();
-    final accounts = MobileAccountStateStore(materials);
+    final accounts = LocalAccountStateStore(materials);
     await accounts.retain('fixture', retainSession: true);
     final old = await accounts.capture();
     final first = accounts.revokeBinding(old);

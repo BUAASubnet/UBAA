@@ -240,7 +240,7 @@ void main() {
     () async {
       final materials = syntheticMaterials(offline.MemoryMaterials());
       await materials.probe();
-      final accounts = MobileAccountStateStore(materials);
+      final accounts = LocalAccountStateStore(materials);
       final vault = PlatformCredentialVault(
         store: MaterialCredentialStore(materials),
       );

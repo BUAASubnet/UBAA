@@ -1,4 +1,6 @@
 use super::{Capture, CommandControl, Cursor, Streams, run_with};
+use crate::session::{Error, Session};
+use crate::vault::Vault;
 use async_trait::async_trait;
 use serde_json::Value;
 use std::{
@@ -14,12 +16,10 @@ use ubaa_core::facade::{
     self as core, UbaaClient,
     testing::{sso_fixture_response, sso_fixture_ticket},
 };
-use ubaa_runtime::vault::Vault;
-use ubaa_runtime::{Error, Session};
 use ubaa_test_support::{TestTempDir, test_temp_dir};
 
 const INDEX: &str = "account-state.v1";
-const CREDENTIAL: &str = "credentials.com.buaa.ubaa.credentials.v1";
+const CREDENTIAL: &str = "credential";
 const LOGIN: &[&str] = &["auth", "login", "--username-stdin", "--password-stdin"];
 const WRITE: &[&str] = &["bykc", "select", "--course-id", "42", "--confirm-write"];
 const DRAFT:&[u8]=br#"{"kind":"event","title":"fixture-event","start":"2026-12-01T09:00:00+08:00","end":"2026-12-01T10:00:00+08:00"}"#;
@@ -64,12 +64,11 @@ impl Sandbox {
                 let control = request.control.clone();
                 let session =
                     Session::open(path, self.vault.clone(), move || control.check().is_ok()).await;
-                let open: fn(&Path) -> Result<UbaaClient, Error> =
-                    if args[0] == "agenda" && args[1] != "sync" {
-                        |_| panic!("纯本机日程不得打开学校客户端")
-                    } else {
-                        open_client
-                    };
+                let fence = session.as_ref().ok().and_then(Session::guard);
+                let open = |root: &Path| {
+                    assert!(!(args[0] == "agenda" && args[1] != "sync"));
+                    open_client(root, fence)
+                };
                 let mut account = None;
                 let result = crate::dispatch::execute(request, session, open, &mut account).await;
                 assert_eq!(
@@ -108,14 +107,14 @@ impl Sandbox {
 }
 
 #[derive(Clone)]
-struct Fixture(PathBuf);
+struct Fixture(PathBuf, Option<core::AccountFence>);
 impl GatewayProbe for Fixture {
     fn probe(&self, _: std::time::Duration) -> core::NetworkState {
         panic!("不允许真实探测")
     }
 }
-fn open_client(root: &Path) -> Result<UbaaClient, Error> {
-    let transport = Fixture(root.parent().unwrap().to_owned());
+fn open_client(root: &Path, fence: Option<core::AccountFence>) -> Result<UbaaClient, Error> {
+    let transport = Fixture(root.parent().unwrap().to_owned(), fence);
     let store = FileSessionStore::new(root)?;
     Ok(UbaaClient::with_routing(
         transport.clone(),
@@ -128,7 +127,7 @@ fn open_client(root: &Path) -> Result<UbaaClient, Error> {
 #[async_trait]
 impl HttpTransport for Fixture {
     async fn execute(&self, request: HttpRequest) -> core::Result<HttpResponse> {
-        let lock = File::open(self.0.join("coord/materials.lock")).unwrap();
+        let lock = File::open(self.0.join("coord/vault.lock")).unwrap();
         lock.try_lock_shared().unwrap();
         drop(lock);
         if let Some(response) = sso_fixture_ticket(&request) {
@@ -154,13 +153,7 @@ impl HttpTransport for Fixture {
                 .unwrap();
             if self.0.join("change-owner").exists() {
                 tokio::task::yield_now().await;
-                let lock = File::options()
-                    .read(true)
-                    .write(true)
-                    .open(self.0.join("coord/materials.lock"))
-                    .unwrap();
-                lock.try_lock().unwrap();
-                fs::write(self.0.join("coord/account-generation.v1"), "UBAA1:2").unwrap();
+                self.1.as_ref().unwrap().revoke();
             }
             (503, Vec::new())
         } else if url.ends_with("/login") && url.contains("sso.buaa.edu.cn") {
@@ -210,7 +203,7 @@ async fn 登录后跨命令读写日程并在登出后撤销旧守卫() {
     ];
     assert_eq!(app.run("b", &show, b"").await.0, 0);
     assert_eq!(app.run("a", &["auth", "logout"], b"").await.0, 0);
-    assert!(old.guard().unwrap().check().is_err());
+    assert!(matches!(old.mcp_grant().await, Err(Error::Conflict)));
     assert_eq!(app.slots("a"), (false, false));
     let (code, closed) = app.run("b", &show, b"").await;
     assert_eq!(code, 3);
@@ -227,10 +220,7 @@ async fn 撤销后禁止命令访问保留的离线日程() {
     index["revision"] = 2.into();
 
     app.vault
-        .coordinate(|tx| {
-            tx.write(INDEX, &index.to_string())?;
-            tx.publish_account_generation(2)
-        })
+        .coordinate(|tx| tx.write(INDEX, &index.to_string()))
         .unwrap();
     assert_eq!(app.run("a", &["agenda", "unsynced"], b"").await.0, 3);
     assert_eq!(app.run("a", &["user", "show"], b"").await.0, 3);

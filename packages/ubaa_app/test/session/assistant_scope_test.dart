@@ -24,7 +24,7 @@ void main() {
   test('启动时安全存储尚不可用，原地重认证成功后补建完整助手', () async {
     final materials = _Materials(MemoryMaterials());
     await materials.probe();
-    final accounts = MobileAccountStateStore(materials);
+    final accounts = LocalAccountStateStore(materials);
     await accounts.retain(_login.username, retainSession: true);
     await AiProfileStore.fromSnapshot(
       accounts,

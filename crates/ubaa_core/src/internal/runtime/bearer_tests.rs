@@ -17,15 +17,8 @@ impl HttpTransport for BearerTransport {
     }
 }
 
-async fn stopped_while_waiting(write: bool, transfer_cancel: bool) {
+async fn stopped_before_delivery(write: bool, transfer_cancel: bool) {
     let root = ubaa_test_support::test_temp_dir("ubaa_core_internal_runtime_bearer").unwrap();
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), value).unwrap();
-    }
     let calls = Arc::new(AtomicUsize::new(0));
     let mut runtime = ClientRuntime::new(
         ConnectionMode::Direct,
@@ -37,77 +30,41 @@ async fn stopped_while_waiting(write: bool, transfer_cancel: bool) {
         .set_scoped_cookie("NAV=private; Path=/; Secure", "https://synthetic.invalid")
         .unwrap();
     let transfer = crate::domain::bhpan::transfer::BhpanTransfer::new();
-    let stop_transfer = transfer.clone();
     let closed = runtime.shared.consumer_closed.read().unwrap().clone();
-    let (start, started) = std::sync::mpsc::sync_channel(0);
-    let (locked, wait_locked) = std::sync::mpsc::sync_channel(0);
-    let (release, wait_release) = std::sync::mpsc::sync_channel(1);
-    let fallback = release.clone();
-    let lock_path = root.join("materials.lock");
-    let worker = std::thread::spawn(move || {
-        started.recv().unwrap();
-        let lock = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(lock_path)
-            .unwrap();
-        lock.lock().unwrap();
-        locked.send(()).unwrap();
-        wait_release.recv().unwrap();
-    });
-    let observed = Arc::new(AtomicBool::new(false));
-    let hook = observed.clone();
-    let mut guard = crate::facade::SharedAccountGuard::new(&root, 1).unwrap();
-    guard.wait_hook = Some(Arc::new(move || {
-        if !hook.swap(true, Ordering::SeqCst) {
-            if transfer_cancel {
-                stop_transfer.cancel();
-            } else {
-                closed.store(true, Ordering::SeqCst);
-            }
-            release.send(()).unwrap();
-        }
-    }));
-    *runtime.shared.shared_account.write().unwrap() = Some(guard);
-    let started_once = AtomicBool::new(false);
-    let wait_locked = std::sync::Mutex::new(wait_locked);
+    let first = AtomicBool::new(true);
     let result = runtime
         .request_bearer_only_checked(
             HttpRequest::get("https://synthetic.invalid/bearer"),
             write,
             |_| {
-                if !started_once.swap(true, Ordering::SeqCst) {
-                    start.send(()).unwrap();
-                    wait_locked.lock().unwrap().recv().unwrap();
+                if first.swap(false, Ordering::SeqCst) {
+                    if transfer_cancel {
+                        transfer.cancel();
+                    } else {
+                        closed.store(true, Ordering::SeqCst);
+                    }
+                    return Ok(());
                 }
                 transfer.ensure_active()
             },
         )
         .await;
-    if !observed.load(Ordering::SeqCst) {
-        fallback.send(()).unwrap();
-    }
-    worker.join().unwrap();
     let sent = calls.load(Ordering::SeqCst);
     let crossed = runtime.take_non_idempotent_boundary_crossed();
     drop(runtime);
     std::fs::remove_dir_all(root).unwrap();
-    assert!(
-        observed.load(Ordering::SeqCst),
-        "请求必须在发送前等待材料锁"
-    );
     assert!(result.is_err());
     assert_eq!(sent, 0);
     assert!(!crossed);
 }
 
 #[tokio::test]
-async fn bearer读取等待材料锁后关闭保持零发送() {
-    stopped_while_waiting(false, false).await;
+async fn bearer读取发送前关闭保持零发送() {
+    stopped_before_delivery(false, false).await;
 }
 #[tokio::test]
-async fn bearer写入等待材料锁后关闭保持零发送() {
-    stopped_while_waiting(true, false).await;
+async fn bearer写入发送前关闭保持零发送() {
+    stopped_before_delivery(true, false).await;
 }
 
 #[tokio::test]
@@ -137,6 +94,6 @@ async fn bearer请求隔离导航cookie() {
 }
 
 #[tokio::test]
-async fn bearer等待材料锁时取消文件任务必须在发送前重新核对() {
-    stopped_while_waiting(true, true).await;
+async fn bearer取消文件任务必须在发送前重新核对() {
+    stopped_before_delivery(true, true).await;
 }

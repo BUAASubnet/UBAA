@@ -1,5 +1,5 @@
 //! 能力检测不创建聊天、不注册个人工具，也不把服务返回的原文交给宿主。
-use super::{BridgeAiTurn, BridgeSharedAccount};
+use super::BridgeAiTurn;
 use ubaa_ai::{
     Assistant,
     probe::Support,
@@ -146,17 +146,13 @@ pub struct BridgeAiCapabilities {
 impl BridgeAiTurn {
     /// 仅在用户请求时列出模型，无须先填写模型名。
     /// # Errors
-    /// 共享账号已撤销，或连接和模型列表不可用。
+    /// 连接和模型列表不可用。
     pub async fn list_models(
-        scope: &BridgeSharedAccount,
         base_url: String,
         api_key: String,
         options: BridgeAiProviderOptions,
     ) -> Result<Vec<String>, BridgeAiProviderError> {
-        let check = || scope.guard.check().map_err(|_| ProviderIssue::Cancelled);
-        check()?;
         let models = Assistant::list_models(&base_url, api_key, options.into()).await;
-        check()?;
         Ok(models?)
     }
 

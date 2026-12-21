@@ -144,28 +144,28 @@ impl UbaaClient {
         )
     }
 
-    /// 返回当前客户端绑定的本机共享账号守卫。
+    /// 返回当前客户端绑定的进程内账号栅栏。
     #[must_use]
-    pub fn shared_account_guard(&self) -> Option<super::SharedAccountGuard> {
+    pub fn account_fence(&self) -> Option<super::AccountFence> {
         self.repository
-            .shared_account
+            .account_fence
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
-    /// 将当前客户端绑定到宿主管理的本机共享账号代次（`&self`）。
-    pub fn bind_shared_account(&self, guard: Option<super::SharedAccountGuard>) {
-        self.bind_shared_account_with_diagnostics(guard, None);
+    /// 将当前客户端绑定到宿主管理的进程内账号代次（`&self`）。
+    pub fn bind_account_fence(&self, guard: Option<super::AccountFence>) {
+        self.bind_account_fence_with_diagnostics(guard, None);
     }
 
     /// 同时传入诊断所需的账号名。首次绑定时可保留该账号已核验的原生会话（`&self`）。
-    pub fn bind_shared_account_with_diagnostics(
+    pub fn bind_account_fence_with_diagnostics(
         &self,
-        guard: Option<super::SharedAccountGuard>,
+        guard: Option<super::AccountFence>,
         username: Option<String>,
     ) {
-        let current = self.shared_account_guard();
+        let current = self.account_fence();
         let guard = guard.map(|guard| {
             if username.is_none() && guard.account_identity().is_some() {
                 return guard;
@@ -232,13 +232,13 @@ impl UbaaClient {
         }
         let diagnostic_username = guard
             .as_ref()
-            .and_then(super::SharedAccountGuard::account_identity)
+            .and_then(super::AccountFence::account_identity)
             .map(str::to_owned);
         self.raw_diagnostics
-            .bind_shared_account(guard.clone(), diagnostic_username);
+            .bind_account_fence(guard.clone(), diagnostic_username);
         *self
             .repository
-            .shared_account
+            .account_fence
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = guard;
         if let Some(name) = username {
@@ -439,8 +439,8 @@ impl UbaaClient {
             &business_sessions,
         )?;
 
-        direct_state.shared_account = Arc::clone(&repository.shared_account);
-        webvpn_state.shared_account = Arc::clone(&repository.shared_account);
+        direct_state.account_fence = Arc::clone(&repository.account_fence);
+        webvpn_state.account_fence = Arc::clone(&repository.account_fence);
 
         let network = super::ClientNetworkControl;
         let (direct_state, webvpn_state) = RouteSessionState::pair(direct_state, webvpn_state);

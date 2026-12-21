@@ -6,13 +6,13 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **同链生成与账号边界。** 原生库与 Dart 绑定按同一 FRB 生成链交付（见 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 与 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)），由 `just flutter-codegen-check` 保障零漂移。桌面 GUI 通过 `BridgeDesktopAccounts` 解析目录、对账并读写账号、凭据、缓存密钥和助手设置。阻塞操作在 Rust 工作线程执行，材料锁内核对代次和待替换的助手原值。移动端和 OHOS 使用 `MobileAccountStateStore` 和 `BridgeSharedAccount.memory`。同一授权的副本共享撤销状态，不依赖文件锁。`account-state.v1` 记录归属、恢复许可、版本和待完成操作，旧索引只用于首次继承。SQLite 文件名和加密格式不变。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。缓存格式（SQLite v9）与 CLI 输出版本（v26）各自独立。
+- **同链生成与账号边界。** 原生库与 Dart 绑定按同一 FRB 生成链交付（见 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 与 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)），由 `just flutter-codegen-check` 保障零漂移。全部六个 Flutter 平台统一使用 `LocalAccountStateStore`、`flutter_secure_storage` 与进程内 `AccountFence`（`BridgeClient::bind_account_generation` / `revoke_account_generation`），不依赖跨进程文件锁。`account-state.v1` 记录归属、恢复许可、版本和待完成操作，旧索引只用于首次继承。SQLite 文件名和加密格式不变。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`。发送前路线变化时拒绝提交；回执路线、诉求或状态不符时，结果记为未知，只读核对，不重发。缓存格式（SQLite v9）与 CLI 输出版本（v26）各自独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
-- **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
+- **单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于进程内同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
-- **共享账号与读取恢复（v149）。** 显式登录通过 `beginLoginCandidate` 在内存中认证。核实身份后，异号切换须先确认清除原账号数据，再核对原版本。绑定新授权时才提交候选会话。Core facade 在绑定和交付时核对原账号版本。课表、考试、资料等可重复读取遇到已知路线的主会话过期或同号会话更新时，只有仍有恢复许可才可补跑一次。财务收入、iHome、健康云和云盘元数据等专用读取也使用这一规则。异身份、业务子系统认证失败、指定路线、下载和写入不进入这条补跑路径。L0b 取钥前先核对持久许可，平台读取后在原账号的材料事务内同步回填，其他进程同号重登也会使旧请求失效。
-- **桌面命令。** v115 移除命令解析、执行、登录身份兑换和标准流交付接口。独立的 `ubaa-cli` 通过 `command` 模块调用 Core。图形宿主继续通过 Bridge 使用共享账号、本机日程与安装级应用服务。
-- **双进程水位与路由控制。** `BridgeClient::check_storage_watermark()` 读取 SQLite v9 `control.mutation_seq` 和日程变更指纹，供 GUI 前台切回时同步 CLI 写入；若账号已被清理或取代则触发 `AccountInvalidated`。路由配置入口（`set_default_route_policy` 等）已移除，仅保留 `on_network_changed(online)` 与诊断排障入口 `reset_network_routing()`。
+- **账号代次围栏与读取恢复。** 显式登录通过 `beginLoginCandidate` 在内存中认证。核实身份后，异号切换须先确认清除原账号数据，再核对原版本。绑定新代次（`bindAccountGeneration`）时才提交候选会话；`LocalAccountStateStore` 修改 `account-state.v1` 前通过 `revokeAuthorization` 同步调用 `revokeAccountGeneration` 撤销旧代次。Core facade 在绑定和交付时通过原子 `AccountFence` 核对当前代次。课表、考试、资料等可重复读取遇到已知路线的主会话过期或同号会话更新时，只有仍有恢复许可才可补跑一次。财务收入、iHome、健康云和云盘元数据等专用读取也使用这一规则。异身份、业务子系统认证失败、指定路线、下载和写入不进入这条补跑路径。L0b 取钥前先核对持久许可，平台读取后在原账号的材料事务内同步回填，期间同号重登也会使旧请求失效。
+- **桌面命令。** 独立的 `ubaa-cli` 拥有自己的数据目录和系统安全存储命名空间，通过 `command` 模块直接调用 Core。图形宿主通过 Bridge 与 `ubaa_platform` 独立管理本机账号、本机日程与安装级应用服务。
+- **路由控制。** 路由配置入口（`set_default_route_policy` 等）与跨进程水位查询已移除，仅保留 `on_network_changed(online)` 与诊断排障入口 `reset_network_routing()`；前台恢复直接重验可见过期槽位。
 - **杭州回读、异步诊断导出与扫描落盘。** 保留 `BridgeClient.hangzhouCgyyOrdersOnRoute` 供杭州场馆读取；`BridgeClient.exportRawDiagnostics` 异步执行以避免阻塞主隔离区；`cloudPrintScanToFile` 与 `cloudPrintScanPdfToFile` 直接写入调用方文件，避免大数组跨 FFI 复制。
 - **SPOC 作业显式文件名与课堂 PPT 导出。** `BridgeClient.spocSubmitAssignment`（Rust 侧 [`spoc_submit_assignment`](../../crates/ubaa_flutter_bridge/src/api/write/spoc.rs)）显式接收 `action`、本地 `path`、原始 `name` 与传输句柄，使无扩展名缓存文件也能校验扩展名并直接上传；`prepareClassroomSlideExport` 与 `exportClassroomSlidesPdf` 仅对已返回的可信图片地址执行本地去重打包。
 - **账号作用域、日程与 i 北航票据。** `accountScope` 与 `setCampusPreference` 返回 `BridgeAccountScope`；`BridgeAgendaContent` 保留可空 `course_key`/`course_name`；`i 北航` 原生加密票据由 Core 保管。
@@ -44,7 +44,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 `BridgeAgentConfig` 传入校区 `campus` 和学段 `academic`。`interactiveInput` 的 `question` 请求包含问题、1 至 3 个选项和 `allowCustom`。宿主用 `answer` 回复，跳过时传空值。澄清回答不能代替写入确认。`BridgeHistoryRow` 的 `subtitle` 和 `badge` 分别保存补充说明和状态，日期、时段与剩余次数独立保存。
 
-`BridgeAgentSession.open` 和 `openSaved` 绑定共享账号、客户端、日程和个人记忆。`startTurn(input, limits)` 接受 `BridgeAgentTurnInput`。仅 `userMessage` 接受 `images` 字节数组，限 JPEG、PNG，每轮至多 4 张，单张至多 4 MiB，合计至多 10 MiB，`importNotice` 把通知作为不可信资料，`commitDraft` 按草稿和勾选项引用直接办理。草稿提交不请求模型，历史保存可见摘要、零次请求和逐项回执。
+`BridgeAgentSession.open` 和 `openSaved` 直接从 `BridgeClient` 继承进程内 `AccountFence`，并绑定客户端、日程和个人记忆。`startTurn(input, limits)` 接受 `BridgeAgentTurnInput`。仅 `userMessage` 接受 `images` 字节数组，限 JPEG、PNG，每轮至多 4 张，单张至多 4 MiB，合计至多 10 MiB，`importNotice` 把通知作为不可信资料，`commitDraft` 按草稿和勾选项引用直接办理。草稿提交不请求模型，历史保存可见摘要、零次请求和逐项回执。
 
 | `BridgeAgentEvent.kind` | 宿主处理 |
 |---|---|
@@ -93,13 +93,13 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当前账号的提问和回答中执行一次查询，按字面子串匹配，忽略大小写，返回去重后的会话 ID。标题筛选沿用已加载列表。搜索不读取个人记忆，也不请求模型。
 
-`create(service, title)` 只预建内存草稿。`beginAgent` 仍传入当前 `service`，绑定账号、对话和历史修订号。`BridgeAgentSession.openSaved` 接收 `scope`、`config` 和 `saved`，核对账号、对话 ID 和历史版本，不再传入 `service`。同账号切换已授权服务或续聊导入的对话时直接读取相关问答，新会话不继承旧 `RefStore` 或挂起票据。
+`create(service, title)` 只预建内存草稿。`beginAgent` 仍传入当前 `service`，绑定账号、对话和历史修订号。`BridgeAgentSession.openSaved` 接收 `client`、`config` 和 `saved`，核对账号、对话 ID 和历史版本，不再传入 `service`。同账号切换已授权服务或续聊导入的对话时直接读取相关问答，新会话不继承旧 `RefStore` 或挂起票据。
 
 `BridgeAgentHistoryTurn.finish` 接收 `prompt`、`answer`、`calls`、`outcomes` 和 `reads`，按修订号核对并发修改，将问答和本机逐项状态分开保存，同时更新关联服务 ID。历史卡片不能直接发起写入，已有日程关联可用 `recheck` 复查原事项。
 
 模型配置和 API 密钥按账号保存在系统安全存储中。新服务使用随机 ID，更换地址不沿用旧 ID、密钥和授权。删除、改地址或切换服务都不删除历史。退出并清除本机数据时删除当前账号的配置、密钥、含个人记忆的历史库及附属文件。
 
-`AiProfileStore.loadBound()` 在同一次安全存储操作中读取配置并为本轮签发共享账号绑定。创建会话时通过 `BridgeSharedAccount` 将固定代次交给 Rust。其他进程退出或切换账号后，旧任务不能改绑新账号。对话和通知提取都传入界面展示的 `expectedProfile`。App 在读取密钥时核对当前服务的 ID、名称、地址和模型等配置，不一致时终止操作。
+`AiProfileStore.loadBound()` 在同一次安全存储操作中读取配置并为本轮签发账号绑定。创建会话时由 `BridgeClient` 的 `AccountFence` 和 `BridgeAiHistory.revoke()` 保障进程内代次隔离，退出或切换账号后旧任务不能改绑新账号。对话和通知提取都传入界面展示的 `expectedProfile`。App 在读取密钥时核对当前服务的 ID、名称、地址和模型等配置，不一致时终止操作。
 
 `AiTurnTools.onTask` 接收 `AiToolStep`、交互请求、正文重置和逐项回执等事件。`onCard` 交付可交互的日程草稿。`onEvent` 反映宿主执行进度；只有实际回执能证明操作结果。
 
@@ -119,9 +119,9 @@ v118 新增 `searchMessages(query)`。用户提交搜索后，SQLite 仅在当�
 
 ### 个人记忆
 
-`AiService.memories` 提供本机管理接口，不依赖模型配置。`AccountAssistant.withMemories` 通过 `AiProfileStore.bindOwner()` 核对当前账号代次后打开 `BridgeAiMemories.open(history, scope)`，不再借用缓存密钥。
+`AiService.memories` 提供本机管理接口，不依赖模型配置。`AccountAssistant.withMemories` 通过 `AiProfileStore.bindOwner()` 核对当前账号代次后打开 `BridgeAiMemories.open(history)`，不再借用缓存密钥。
 
-`PersonalMemories` 复用本账号 SQLite v3 历史库中的明文 `personal_memories(id, content, updated)` 表（无加密、无分类、无开关）。打开和每次本机操作都通过 `SharedAccountGuard` 核对代次。`BridgeAiMemories::access` 只接受同步的本机操作，不能跨网络等待持有许可。
+`PersonalMemories` 复用本账号 SQLite v3 历史库中的明文 `personal_memories(id, content, updated)` 表（无加密、无分类、无开关）。打开和每次本机操作都通过历史句柄持有的 `AccountFence` 核对代次。`BridgeAiMemories::access` 只接受同步的本机操作，不能跨网络等待持有许可。
 
 `BridgeAiMemory` 只包含记录 ID、正文 `content` 和更新时间 `updated_at_ms`。`list()` 供本机管理页列出全部记忆；`save(id, content)` 新增或更新单条正文；`delete` 与 `clear` 删除单条或清空全部记忆（不影响历史对话）。`AccountAssistant.clearLocalData()` 取消助手当前请求，通过 `BridgeAiMemories.clearLocalData()` 在同一事务中清空本账号对话和记忆，随后清空模型配置和 API 密钥。
 

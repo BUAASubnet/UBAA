@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeSharedAccount;
 import 'package:ubaa_host/src/local_data.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -24,7 +23,7 @@ void main() {
   test('启动时普通退出保留偏好，外部清除后只移除原数据集的偏好和小组件', () async {
     final materials = syntheticMaterials(_Materials());
     await materials.probe();
-    final store = MobileAccountStateStore(materials);
+    final store = LocalAccountStateStore(materials);
     final saved = await store.retain('fixture-user', retainSession: true);
     final dataId = saved.owner!.id;
     final receipt = AccountPreferences<String>(
@@ -70,7 +69,7 @@ void main() {
   late _Vault vault;
   late MemoryRecentFeatureStore recents;
   late MemoryCgyyReservationDefaultsStore defaults;
-  late MobileAccountStateStore accounts;
+  late LocalAccountStateStore accounts;
   late PreferenceValues preferences;
 
   BootstrapData fixtureBootstrap() {
@@ -98,7 +97,7 @@ void main() {
     materials = _Materials();
     final secure = syntheticMaterials(materials, tester: tester);
     await secure.probe();
-    accounts = MobileAccountStateStore(secure);
+    accounts = LocalAccountStateStore(secure);
     await accounts.retain('fixture-user', retainSession: true);
     preferences = acceptedPrivacyPreferences();
     client = _LogoutClient(accountId: 'fixture-user')
@@ -154,7 +153,7 @@ void main() {
     testWidgets('$stage：退出事务不清理新登录偏好', (tester) async {
       await tester.runAsync(() async {
         final shell = await mount(tester);
-        final cli = MobileAccountStateStore(accounts.materials);
+        final cli = LocalAccountStateStore(accounts.materials);
         late LocalAccountState newer;
         Future<void> login() async {
           if (stage == '撤销前切号')
@@ -249,7 +248,7 @@ void main() {
         await tester.tap(target);
         await tester.pumpAndSettle();
       }
-      await MobileAccountStateStore(
+      await LocalAccountStateStore(
         accounts.materials,
       ).retain('fixture-user', retainSession: true);
       await tester.tap(find.text('退出并清除'));
@@ -267,7 +266,7 @@ void main() {
   testWidgets('账号索引无法核实，旧界面不按别名清理本机偏好', (tester) async {
     await tester.runAsync(() async {
       final shell = await mount(tester);
-      await MobileAccountStateStore(
+      await LocalAccountStateStore(
         accounts.materials,
       ).retain('fixture-user', retainSession: true);
       materials.failRead = true;
@@ -578,7 +577,7 @@ class _Reminders implements YgdkReminderStore {
 
 class _FailingLogoutClient extends FakeBridgeSessionClient {
   @override
-  Future<void> logout({BridgeSharedAccount? sharedScope}) async {
+  Future<void> logout() async {
     throw StateError('合成核心清理错误');
   }
 }
@@ -587,8 +586,8 @@ class _LogoutClient extends FakeBridgeSessionClient {
   _LogoutClient({required super.accountId});
   Future<void> Function()? duringLogout, duringDispose;
   @override
-  Future<void> logout({BridgeSharedAccount? sharedScope}) async {
-    await super.logout(sharedScope: sharedScope);
+  Future<void> logout() async {
+    await super.logout();
     await duringLogout?.call();
   }
 

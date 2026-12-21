@@ -1,5 +1,5 @@
 use super::{
-    AuthStatus, ConnectionMode, ReadonlyFeature, RoutedError, RoutedResult, SharedAccountGuard,
+    AccountFence, AuthStatus, ConnectionMode, ReadonlyFeature, RoutedError, RoutedResult,
     UbaaClient,
 };
 
@@ -72,22 +72,22 @@ pub async fn read_with_recovery<T>(
     target: Option<RecoveryTarget>,
     mut attempt: impl ReadAttempt<T>,
 ) -> RoutedResult<T> {
-    let scope = client.shared_account_guard();
+    let scope = client.account_fence();
     let mut result = attempt.run().await;
     if let Some(target) = target
         && let Some(reason) = result.as_ref().err().and_then(ReadFailure::classify)
-        && scope.as_ref().is_some_and(SharedAccountGuard::can_restore)
+        && scope.as_ref().is_some_and(AccountFence::can_restore)
         && client.l0_cooldown_reason().is_none()
     {
         let recovered = match reason {
             ReadFailure::SharedStateChanged => Box::pin(client.auth_status()).await.is_ok(),
             ReadFailure::AuthExpired(_) => Box::pin(recover_target(client, target)).await.is_ok(),
         };
-        if recovered && SharedAccountGuard::check_delivery(scope.as_ref()).is_ok() {
+        if recovered && AccountFence::check_delivery(scope.as_ref()).is_ok() {
             result = attempt.run().await;
         }
     }
-    SharedAccountGuard::check_delivery(scope.as_ref()).map_err(|error| RoutedError {
+    AccountFence::check_delivery(scope.as_ref()).map_err(|error| RoutedError {
         error,
         resolution: match &result {
             Ok(value) => Some(value.resolution),

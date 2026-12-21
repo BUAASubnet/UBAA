@@ -11,7 +11,6 @@ from changed_checks import (BRIDGE_SRC, CORE, NATIVE_PARTS, NATIVE_RUST_CRATES, 
                             generated_binding_input, git_paths, rust_test_input)
 from plan import codegen_required
 from repo import ROOT
-from rust_workspace import SHARED_RUNTIME
 from source_files import handwritten_paths
 
 
@@ -40,7 +39,7 @@ PLATFORM_INPUTS = {
 PLATFORM_INPUTS['android-apk'] = (*PLATFORM_INPUTS['android-apk'], '.github/actions/android_setup/')
 PLATFORM_INPUTS['ohos'] = (*OHOS, 'scripts/bootstrap/ohos.sh', 'scripts/build/ohos.sh', '.github/actions/ohos_setup/')
 SMOKE_INPUTS = (
-    *NATIVE_RUST_CRATES, *SHARED_RUNTIME, 'Cargo.toml', 'Cargo.lock',
+    *NATIVE_RUST_CRATES, 'Cargo.toml', 'Cargo.lock',
     'packages/ubaa_bindings/flutter_rust_bridge.yaml', 'pubspec.yaml', 'pubspec.lock',
     *(f'{directory}/{relative}' for name, directory in PACKAGES.items() if name != 'ubaa_test_support'
       for relative in ('lib/', 'assets/', 'pubspec.yaml')),
@@ -96,8 +95,6 @@ def flutter_packages(paths, shared):
     seeds = {name for name, directory in PACKAGES.items()
              if any(path.startswith(directory + '/') for path in paths)}
     seeds.update(flutter_guard_packages(paths))
-    if any(path.startswith(SHARED_RUNTIME) for path in paths):
-        seeds.add('ubaa_app')
     try:
         selected = dependents(ROOT, seeds) if seeds else set()
     except (OSError, ValueError):

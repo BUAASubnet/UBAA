@@ -1,10 +1,10 @@
 //! 个人记忆按账号保存在本机历史库中。
 use super::{
-    BridgeAiError, BridgeSharedAccount,
+    BridgeAiError,
     history::{BridgeAiHistory, task},
 };
 use ubaa_ai::{AiError, PersonalMemories, PersonalMemory};
-use ubaa_core::facade::SharedAccountGuard;
+use ubaa_core::facade::AccountFence;
 
 pub struct BridgeAiMemory {
     pub id: String,
@@ -25,19 +25,16 @@ impl From<PersonalMemory> for BridgeAiMemory {
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiMemories {
     pub(super) inner: PersonalMemories,
-    pub(super) guard: SharedAccountGuard,
+    pub(super) guard: AccountFence,
 }
 
 impl BridgeAiMemories {
     /// 打开个人记忆，绑定当前账号代次。
     /// # Errors
     /// 账号失效或数据库不可用。
-    pub async fn open(
-        history: &BridgeAiHistory,
-        scope: &BridgeSharedAccount,
-    ) -> Result<Self, BridgeAiError> {
+    pub async fn open(history: &BridgeAiHistory) -> Result<Self, BridgeAiError> {
         let db = history.inner.clone();
-        let guard = scope.guard.clone();
+        let guard = history.inner.account_fence().clone();
         task(move || {
             let inner = guard
                 .with_current(|| PersonalMemories::open(&db))
@@ -47,7 +44,6 @@ impl BridgeAiMemories {
         .await
     }
 
-    // 只在短本机操作期间持有共享账号许可，不跨网络请求。
     pub(super) async fn access<T: Send + 'static>(
         &self,
         action: impl FnOnce(&PersonalMemories) -> Result<T, AiError> + Send + 'static,
@@ -102,22 +98,13 @@ impl BridgeAiMemories {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     #[tokio::test]
     async fn 明文记忆可保存列出和清空且换号后拒绝访问() {
         let root = ubaa_test_support::test_temp_dir("bridge_memory").unwrap();
-        for (name, value) in [
-            ("materials.lock", ""),
-            ("transaction.v1", "UBAA1:C"),
-            ("account-generation.v1", "UBAA1:1"),
-        ] {
-            fs::write(root.join(name), value).unwrap();
-        }
         let dir = root.to_string_lossy().into_owned();
-        let scope = BridgeSharedAccount::capture(dir.clone(), 1, false).unwrap();
         let history = BridgeAiHistory::open(dir, "b".repeat(32)).await.unwrap();
-        let db = BridgeAiMemories::open(&history, &scope).await.unwrap();
+        let db = BridgeAiMemories::open(&history).await.unwrap();
         db.save(None, "练习题".into()).await.unwrap();
         let item = db.list().await.unwrap().pop().unwrap();
         assert_eq!(item.content, "练习题");
@@ -125,7 +112,9 @@ mod tests {
         assert!(db.list().await.unwrap().is_empty());
         db.save(None, "复习".into()).await.unwrap();
         let item = db.list().await.unwrap().pop().unwrap();
-        fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+        history.revoke();
+        assert!(history.list().await.is_err());
+        assert!(BridgeAiMemories::open(&history).await.is_err());
         assert!(db.list().await.is_err());
         assert!(db.delete(item.id).await.is_err());
     }

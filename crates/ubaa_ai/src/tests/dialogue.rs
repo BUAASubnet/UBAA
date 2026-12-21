@@ -49,7 +49,7 @@ pub(crate) async fn saved(
     id: &str,
     prompt: &str,
 ) -> Result<(), AiError> {
-    let (_root, guard) = super::account::account();
+    let guard = ubaa_core::facade::AccountFence::new(1);
     let account = db.account_alias()?;
     let source = HistorySession::saved(
         db,

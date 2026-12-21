@@ -6,7 +6,6 @@
 import '../frb_generated.dart';
 import 'ai/probe.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'shared_account.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `from`
 
@@ -16,30 +15,25 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
 
   /// 仅在用户请求时列出模型，无须先填写模型名。
   /// # Errors
-  /// 共享账号已撤销，或连接和模型列表不可用。
+  /// 连接和模型列表不可用。
   static Future<List<String>> listModels({
-    required BridgeSharedAccount scope,
     required String baseUrl,
     required String apiKey,
     required BridgeAiProviderOptions options,
   }) => RustLib.instance.api.crateApiAiBridgeAiTurnListModels(
-    scope: scope,
     baseUrl: baseUrl,
     apiKey: apiKey,
     options: options,
   );
 
-  /// 创建时绑定已核实的共享账号代次，后续请求不能更换身份。
   /// # Errors
   /// 配置不合法或无法创建模型客户端。
   static Future<BridgeAiTurn> open({
-    required BridgeSharedAccount scope,
     required String baseUrl,
     required String model,
     required String apiKey,
     BridgeAiProviderOptions? options,
   }) => RustLib.instance.api.crateApiAiBridgeAiTurnOpen(
-    scope: scope,
     baseUrl: baseUrl,
     model: model,
     apiKey: apiKey,

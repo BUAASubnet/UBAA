@@ -6,7 +6,9 @@ mod input;
 pub mod mcp;
 mod output;
 mod runtime;
+pub mod session;
 mod terminal;
+pub mod vault;
 
 pub use runtime::{Delivery, Outcome, Request, Streams, run_with};
 #[cfg(test)]

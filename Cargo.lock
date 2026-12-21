@@ -4509,24 +4509,36 @@ name = "ubaa-cli"
 version = "2.3.0"
 dependencies = [
  "async-trait",
+ "base64",
+ "cc",
  "chrono",
  "clap",
  "futures-util",
+ "gio",
+ "glib",
+ "hex",
  "jsonschema",
+ "libsecret",
+ "nix",
+ "pkg-config",
+ "rand",
  "rmcp",
  "rusqlite",
  "rustix",
  "schemars",
+ "security-framework",
+ "security-framework-sys",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
  "ubaa-core",
- "ubaa-runtime",
  "ubaa-test-support",
  "ubaa-tools",
  "uuid",
  "winapi-util",
+ "windows-dpapi",
+ "winsafe",
  "zeroize",
 ]
 
@@ -4594,33 +4606,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ubaa-runtime"
-version = "2.3.0"
-dependencies = [
- "async-trait",
- "base64",
- "cc",
- "gio",
- "glib",
- "hex",
- "libsecret",
- "nix",
- "pkg-config",
- "rand",
- "security-framework",
- "security-framework-sys",
- "serde",
- "serde_json",
- "tokio",
- "ubaa-core",
- "ubaa-test-support",
- "uuid",
- "windows-dpapi",
- "winsafe",
- "zeroize",
-]
-
-[[package]]
 name = "ubaa-test-support"
 version = "2.3.0"
 
@@ -4658,7 +4643,6 @@ dependencies = [
  "tracing-subscriber",
  "ubaa-ai",
  "ubaa-core",
- "ubaa-runtime",
  "ubaa-test-support",
  "ubaa-tools",
  "uuid",

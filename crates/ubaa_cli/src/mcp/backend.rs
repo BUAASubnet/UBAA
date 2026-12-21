@@ -1,11 +1,12 @@
+use super::McpScope;
 use super::queries::{Open, invalid, read_error, runtime_error, unavailable};
+use crate::session::{Binding, Session};
 use rmcp::ErrorData;
 use schemars::JsonSchema;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::sync::Arc;
 use ubaa_core::facade::{CampusArea, ConnectionMode, RoutePolicy, with_command_route_owner};
-use ubaa_runtime::{Binding, McpScope, Session};
 use ubaa_tools::backend::{
     AcademicRequest, CampusClient, FileEntry, FilesRequest, FilesScope, FilesView, ReadQuery,
     RecordingQuery, SpaceQuery, SpaceScope,
@@ -151,7 +152,7 @@ fn query(
 
 pub(super) struct FileSession {
     backend: CampusClient,
-    _lease: ubaa_runtime::ClientLease,
+    _lease: crate::session::ClientLease,
 }
 
 pub(super) async fn read(

@@ -2,13 +2,6 @@ import 'dart:async';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
-class FakeAccount implements BridgeSharedAccount {
-  @override
-  void dispose() {}
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw StateError('意外调用');
-}
-
 class FakeAiPage implements BridgeAgentHistoryTurn {
   String? savedPrompt;
   String? savedAnswer;
@@ -53,6 +46,7 @@ class FakeAiHistory implements BridgeAiHistory {
   int clears = 0;
   final receivers = <(String, String)>[];
   final created = <String>[];
+  bool revoked = false;
   bool released = false;
   bool opened = false;
   final reading = Completer<void>();
@@ -70,8 +64,9 @@ class FakeAiHistory implements BridgeAiHistory {
   @override
   Future<void> clear() async => clears++;
   @override
+  void revoke() => revoked = true;
+  @override
   Future<BridgeAgentHistoryTurn> beginAgent({
-    required BridgeSharedAccount scope,
     required String account,
     required String id,
     required String service,

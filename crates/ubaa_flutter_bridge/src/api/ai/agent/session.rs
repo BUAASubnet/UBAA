@@ -1,5 +1,5 @@
 use super::{
-    super::{BridgeAiError, BridgeSharedAccount},
+    super::BridgeAiError,
     convert, interaction,
     types::{
         BridgeAgentAcademic, BridgeAgentConfig, BridgeAgentEvent, BridgeAgentHistory,
@@ -49,7 +49,6 @@ impl BridgeAgentSession {
     /// # Errors
     /// 当前账号、模型配置或历史归属无效。
     pub fn open(
-        scope: &BridgeSharedAccount,
         client: &BridgeClient,
         agenda: Option<RustAutoOpaque<BridgeAgendaStore>>,
         memories: Option<RustAutoOpaque<BridgeAiMemories>>,
@@ -57,7 +56,7 @@ impl BridgeAgentSession {
         history: Option<BridgeAgentHistory>,
     ) -> Result<Self, BridgeAiError> {
         Self::build(
-            scope,
+            client.account_fence(),
             client.hangzhou_challenges.clone(),
             move |binding, campus| {
                 Handles {
@@ -77,7 +76,6 @@ impl BridgeAgentSession {
     /// # Errors
     /// 当前账号或历史版本已变化。
     pub fn open_saved(
-        scope: &BridgeSharedAccount,
         client: &BridgeClient,
         agenda: Option<RustAutoOpaque<BridgeAgendaStore>>,
         memories: Option<RustAutoOpaque<BridgeAiMemories>>,
@@ -85,7 +83,7 @@ impl BridgeAgentSession {
         saved: &super::super::history::BridgeAgentHistoryTurn,
     ) -> Result<Self, BridgeAiError> {
         Self::build(
-            scope,
+            client.account_fence(),
             client.hangzhou_challenges.clone(),
             move |binding, campus| {
                 Handles {
@@ -104,7 +102,7 @@ impl BridgeAgentSession {
     }
     #[flutter_rust_bridge::frb(ignore)]
     pub(super) fn build(
-        scope: &BridgeSharedAccount,
+        fence: ubaa_core::facade::AccountFence,
         challenges: crate::hangzhou_challenge::ChallengeStore,
         attach: impl FnOnce(&mut AgentBinding, Campus) -> Result<(), AiError>,
         config: BridgeAgentConfig,
@@ -146,7 +144,7 @@ impl BridgeAgentSession {
             auth_generation: config.auth_generation,
             recipient_id: recipient.clone(),
             session_id: session_id.clone(),
-            guard: Some(scope.guard.clone()),
+            guard: Some(fence),
         };
         attach(&mut binding, campus)?;
         let history = history.map_or_else(
@@ -236,7 +234,6 @@ impl BridgeAgentSession {
     pub fn handoff_reauth(
         &self,
         ticket: BridgeAgentTicket,
-        scope: &BridgeSharedAccount,
         client: &BridgeClient,
         agenda: Option<RustAutoOpaque<BridgeAgendaStore>>,
         memories: Option<RustAutoOpaque<BridgeAiMemories>>,
@@ -249,7 +246,7 @@ impl BridgeAgentSession {
             auth_generation: access.auth_generation,
             recipient_id: self.recipient.clone(),
             session_id: self.session_id.clone(),
-            guard: Some(scope.guard.clone()),
+            guard: Some(client.account_fence()),
             backend: None,
             memories: None,
         };
