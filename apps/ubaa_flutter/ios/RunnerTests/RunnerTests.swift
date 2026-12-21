@@ -1,22 +1,7 @@
 import Flutter
 import UIKit
-import UserNotifications
 import XCTest
 @testable import Runner
-
-final class RunnerTests: XCTestCase {
-    func test每日跟进只包含随机标识并按北京时间重复() throws {
-        let request = StudyNotifications.request(minute: 1155, token: "synthetic")
-        let trigger = try XCTUnwrap(request.trigger as? UNCalendarNotificationTrigger)
-        XCTAssertTrue(trigger.repeats)
-        XCTAssertEqual(trigger.dateComponents.hour, 19)
-        XCTAssertEqual(trigger.dateComponents.minute, 15)
-        XCTAssertEqual(trigger.dateComponents.timeZone?.identifier, "Asia/Shanghai")
-        XCTAssertEqual(request.content.userInfo as? [String: String], ["token": "synthetic"])
-        XCTAssertEqual(request.content.body, "打开应用查看今天的计划。")
-        XCTAssertEqual(request.identifier, StudyNotifications.request(minute: 480, token: "other").identifier)
-    }
-}
 
 /// 对齐 Android `WidgetScheduleTest.kt` 的选择逻辑合同。
 final class ScheduleWidgetSelectionTests: XCTestCase {

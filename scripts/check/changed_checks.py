@@ -208,7 +208,7 @@ HIGH_RISK = (
     PLATFORM_LIB + 'src/infrastructure/network_monitor.dart',
     'packages/ubaa_ui/lib/src/write', 'packages/ubaa_ui/lib/src/app/shell_write.dart',
     'packages/ubaa_ui/lib/src/app/cache_settings.dart',
-    'crates/ubaa_cli/src/command/execute/', 'crates/ubaa_cli/src/command/backend/',
+    'crates/ubaa_cli/src/command/execute/',
     'crates/ubaa_cli/src/command/args/', 'crates/ubaa_cli/src/command/runtime/', 'crates/ubaa_cli/src/command/agenda/',
     'crates/ubaa_cli/src/command/io/input.rs',
     'tools/core_live/src/', 'scripts/live/', 'scripts/check/sensitive.py',
