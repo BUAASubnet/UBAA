@@ -338,14 +338,53 @@ class ToolchainEntryTest(unittest.TestCase):
     def test_配置缺失仍可列出配方且SDK命令明确报错(self):
         result = self.run_entry('--list')
         self.assertEqual(result.returncode, 0, result.stderr)
-        for command, variable in [('dart', 'UBAA_FLUTTER_HOME'), ('flutter', 'UBAA_FLUTTER_HOME'),
-                                  ('flutter-ohos', 'UBAA_OHOS_FLUTTER_HOME')]:
-            for direct in (False, True):
-                with self.subTest(command=command, direct=direct):
-                    result = self.run_entry(command, '--version', direct=direct)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(variable, result.stderr)
-                    self.assertIn('.env', result.stderr)
+        # 隔离 PATH，确认在既无 .env 也无 PATH/mise flutter 时明确报错。
+        isolated = self.root / 'empty-bin'
+        isolated.mkdir()
+        for tool in ('python3', 'just', 'bash', 'env'):
+            found = shutil.which(tool)
+            if found:
+                (isolated / tool).symlink_to(found)
+        saved_path = self.environment['PATH']
+        self.environment['PATH'] = str(isolated)
+        try:
+            for command, variable in [('dart', 'UBAA_FLUTTER_HOME'), ('flutter', 'UBAA_FLUTTER_HOME'),
+                                      ('flutter-ohos', 'UBAA_OHOS_FLUTTER_HOME')]:
+                for direct in (False, True):
+                    with self.subTest(command=command, direct=direct):
+                        result = self.run_entry(command, '--version', direct=direct)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(variable, result.stderr)
+                        self.assertIn('.env', result.stderr)
+        finally:
+            self.environment['PATH'] = saved_path
+
+    def test_未配置UBAA_FLUTTER_HOME时自动发现PATH和mise中的官方SDK(self):
+        isolated = self.root / 'auto-bin'
+        isolated.mkdir()
+        for tool in ('python3', 'bash', 'env', 'git'):
+            found = shutil.which(tool)
+            if found:
+                (isolated / tool).symlink_to(found)
+        # 1) PATH 直接软链发现
+        (isolated / 'flutter').symlink_to(self.sdk / 'bin/flutter')
+        saved_path = self.environment['PATH']
+        self.environment['PATH'] = str(isolated)
+        try:
+            res = self.run_entry('flutter', '--version', direct=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(json.loads(res.stdout), [['--version'], False])
+            # 2) mise shim 回落 `mise where flutter`
+            (isolated / 'flutter').unlink()
+            mise = isolated / 'mise'
+            mise.write_text(f'#!/usr/bin/env python3\nimport sys\nprint({str(self.sdk)!r})\n')
+            mise.chmod(0o755)
+            (isolated / 'flutter').symlink_to(mise)
+            res_mise = self.run_entry('dart', '--version', direct=True)
+            self.assertEqual(res_mise.returncode, 0, res_mise.stderr)
+            self.assertEqual(json.loads(res_mise.stdout), [['--version'], False])
+        finally:
+            self.environment['PATH'] = saved_path
 
     def test_flutter_ohos导出DevEco_SDK且外部环境优先(self):
         shutil.copyfile(ROOT / 'scripts/lib/deveco.sh', self.root / 'scripts/lib/deveco.sh')

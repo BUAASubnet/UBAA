@@ -60,6 +60,37 @@ def sdk_executable(root, tool):
     return Path(root) / 'bin' / (tool + suffix)
 
 
+def resolve_official_flutter_home(environment):
+    """未显式设置 UBAA_FLUTTER_HOME 时，从 PATH 或 mise 自动发现官方 Flutter SDK 根目录。"""
+    configured = environment.get('UBAA_FLUTTER_HOME', '').strip()
+    if configured:
+        return configured
+    search_path = environment.get('PATH', '')
+    found = shutil.which('flutter', path=search_path)
+    if found:
+        try:
+            resolved = Path(found).resolve()
+        except OSError:
+            resolved = Path(found)
+        candidate = resolved.parent.parent if resolved.parent.name == 'bin' else None
+        if (candidate and sdk_executable(candidate, 'flutter').is_file()
+                and sdk_executable(candidate, 'dart').is_file()):
+            return str(candidate)
+    mise = shutil.which('mise', path=search_path)
+    if mise:
+        try:
+            result = subprocess.run([mise, 'where', 'flutter'], env=environment,
+                                    capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            result = None
+        if result and result.returncode == 0:
+            candidate = Path(result.stdout.strip())
+            if (candidate.is_absolute() and sdk_executable(candidate, 'flutter').is_file()
+                    and sdk_executable(candidate, 'dart').is_file()):
+                return str(candidate)
+    return ''
+
+
 def venv_python(root):
     layout = ('Scripts', 'python.exe') if sys.platform == 'win32' else ('bin', 'python')
     return Path(root).joinpath(*layout)
@@ -87,6 +118,11 @@ def load_environment(root=ROOT, *, scope='normal'):
         environment.update(secrets)
     if scope in SIGNING_GROUPS:
         environment.update(signing_environment(root, scope, environment))
+    # 仅在进程未显式将 UBAA_FLUTTER_HOME 置空时自动发现 PATH / mise 中的官方 Flutter。
+    if not environment.get('UBAA_FLUTTER_HOME') and os.environ.get('UBAA_FLUTTER_HOME') != '':
+        discovered = resolve_official_flutter_home(environment)
+        if discovered:
+            environment['UBAA_FLUTTER_HOME'] = discovered
     return environment
 
 
@@ -218,7 +254,8 @@ def main():
     tool = 'flutter' if command == 'flutter-ohos' else command
     executable = sdk_executable(root, tool)
     if not root or not Path(root).is_absolute() or not executable.is_file():
-        raise ValueError(f'请在 .env 中设置 {variable} 为包含 bin/{tool} 的 SDK 绝对路径')
+        hint = '（或通过 mise / PATH 提供官方 flutter）' if command != 'flutter-ohos' else ''
+        raise ValueError(f'请在 .env 中设置 {variable} 为包含 bin/{tool} 的 SDK 绝对路径{hint}')
     if command == 'flutter-ohos':
         environment = deveco_environment(environment)
     hand_off([str(executable), *arguments], sdk_environment(environment))

@@ -36,14 +36,17 @@ printf '%s\n' "$FAKE_COMMIT"
         target.write_text(text)
         target.chmod(0o700)
 
-    def run_checker(self, mode='official', *, commit=None, configured=True):
+    def run_checker(self, mode='official', *, commit=None, configured=True, extra_env=None):
         prefix = 'OHOS_FLUTTER' if mode == 'ohos' else 'FLUTTER'
         locked = VERSIONS[f'{prefix}_COMMIT']
         sdk = str(self.root) if configured else ''
+        env = {'PATH': f'{self.root}{os.pathsep}{os.environ["PATH"]}',
+               'UBAA_FLUTTER_HOME': sdk, 'UBAA_OHOS_FLUTTER_HOME': sdk,
+               'FAKE_SDK': str(self.root), 'FAKE_COMMIT': commit or locked}
+        if extra_env:
+            env.update(extra_env)
         return subprocess.run(['bash', str(CHECKER), mode], cwd=ROOT, text=True, capture_output=True,
-                              env={'PATH': f'{self.root}{os.pathsep}{os.environ["PATH"]}',
-                                   'UBAA_FLUTTER_HOME': sdk, 'UBAA_OHOS_FLUTTER_HOME': sdk,
-                                   'FAKE_SDK': str(self.root), 'FAKE_COMMIT': commit or locked})
+                              env=env)
 
     def test_missing_sdk_reports_each_configuration_key(self):
         for mode, key in (('official', 'UBAA_FLUTTER_HOME'), ('ohos', 'UBAA_OHOS_FLUTTER_HOME')):
@@ -64,6 +67,22 @@ printf '%s\n' "$FAKE_COMMIT"
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('commit 不匹配', result.stderr)
         self.assertFalse((self.root / 'started').exists())
+
+    def test_本地官方Flutter主次版本兼容可放行而CI和OHOS仍严格锁提交(self):
+        minor = '.'.join(VERSIONS['FLUTTER_VERSION'].split('.')[:2])
+        (self.root / 'version').write_text(f'{minor}.99\n')
+        local_ok = self.run_checker('official', commit='0' * 40)
+        self.assertEqual(local_ok.returncode, 0, local_ok.stderr)
+        self.assertIn('本地兼容', local_ok.stdout)
+        self.assertFalse((self.root / 'started').exists())
+
+        ci_fail = self.run_checker('official', commit='0' * 40, extra_env={'CI': 'true'})
+        self.assertNotEqual(ci_fail.returncode, 0)
+        self.assertIn('commit 不匹配', ci_fail.stderr)
+
+        ohos_fail = self.run_checker('ohos', commit='0' * 40)
+        self.assertNotEqual(ohos_fail.returncode, 0)
+        self.assertIn('commit 不匹配', ohos_fail.stderr)
 
 
 class HookSdkTest(unittest.TestCase):
