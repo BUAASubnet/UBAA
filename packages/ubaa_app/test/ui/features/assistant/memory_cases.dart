@@ -29,12 +29,27 @@ class _Memories implements AiMemoryService {
   Future<void> clear() async => items.clear();
 }
 
+Future<void> _mountMemories(
+  WidgetTester tester,
+  _Service service, [
+  ValueNotifier<int>? scope,
+]) async {
+  final generation = scope ?? ValueNotifier(0);
+  if (scope == null) addTearDown(generation.dispose);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: UbaaTheme.light(),
+      home: AiMemoriesPage(service: service.memories, generation: generation),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 void _memoryTests() {
   testWidgets('添加、编辑和撤销编辑保留原 ID，不新增重复记忆', (tester) async {
     final service = _Service();
     final memory = service.memories;
-    await _mount(tester, service);
-    await _tap(tester, find.text('个人记忆'));
+    await _mountMemories(tester, service);
     await _tap(tester, find.text('添加记忆'));
     await _fill(tester, '记忆内容', '  每天上午学高数  ');
     await _tap(tester, find.text('保存'));
@@ -55,8 +70,7 @@ void _memoryTests() {
     final memory = service.memories;
     await memory.save(content: '复习计划：学完 Dart');
     await memory.save(content: '回答风格简短直接');
-    await _mount(tester, service);
-    await _tap(tester, find.text('个人记忆'));
+    await _mountMemories(tester, service);
     await _tap(tester, find.byTooltip('搜索记忆'));
     await tester.enterText(find.byType(TextField), 'dart');
     await tester.pumpAndSettle();
@@ -81,37 +95,26 @@ void _memoryTests() {
     expect(service.tests, isEmpty);
   });
 
-  testWidgets('独立清除本机助手数据需确认，失败不声称成功并可重试', (tester) async {
+  testWidgets('模型服务页不再包含清除本机 AI 数据按钮与个人记忆子入口', (tester) async {
     final service = _Service()..items.add(_first);
     await _mount(tester, service);
-    await _tap(tester, find.text('清除本机 AI 数据'));
-    expect(find.textContaining('不删除日程'), findsOneWidget);
-    await _tap(tester, find.text('取消'));
-    expect(service.localClears, 0);
-    service.clearError = StateError('底层异常');
-    await _tap(tester, find.text('清除本机 AI 数据'));
-    await _tap(tester, find.text('确认清除'));
-    expect(find.textContaining('未全部清除'), findsOneWidget);
-    expect(find.textContaining('底层异常'), findsNothing);
-    service.clearError = null;
-    await _tap(tester, find.text('清除本机 AI 数据'));
-    await _tap(tester, find.text('确认清除'));
-    expect(service.localClears, 2);
-    expect(find.text('还没有模型服务'), findsOneWidget);
-    expect(service.tests, isEmpty);
+    expect(find.text('清除本机 AI 数据'), findsNothing);
+    expect(find.text('个人记忆'), findsNothing);
   });
 
-  testWidgets('记忆读取失败不展示底层错误，可重试；账号更换关闭旧编辑页', (tester) async {
+  testWidgets('记忆读取失败不展示底层错误，可重试；作用域变更关闭旧编辑页', (tester) async {
     final service = _Service();
+    final scope = ValueNotifier(0);
+    addTearDown(scope.dispose);
     service.memories.error = StateError('内部异常');
-    await _mount(tester, service);
-    await _tap(tester, find.text('个人记忆'));
+    await _mountMemories(tester, service, scope);
     expect(find.textContaining('内部异常'), findsNothing);
     service.memories.error = null;
     await _tap(tester, find.text('重试'));
     await _tap(tester, find.text('添加记忆'));
     await _fill(tester, '记忆内容', '旧账号草稿');
-    await _mount(tester, _Service());
+    scope.value++;
+    await tester.pumpAndSettle();
     expect(find.text('旧账号草稿'), findsNothing);
     expect(service.memories.items, isEmpty);
   });

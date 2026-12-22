@@ -28,12 +28,12 @@ Future<void> _open(
 }
 
 void main() {
-  testWidgets('预览、移除和纯图发送', (tester) async {
+  testWidgets('预览、移除和纯图发送不提示隐私且不写成附一张图片', (tester) async {
     final service = ChatTestService();
     await _open(tester, service, () async => _image);
     await pressChatButton(tester, '添加图片');
     expect(find.byType(Image), findsWidgets);
-    expect(find.text('图片将发给所选模型，请确认不含密码或敏感证件'), findsOneWidget);
+    expect(find.textContaining('密码或敏感证件'), findsNothing);
     await pressChatButton(tester, '移除图片 1');
     expect(find.byTooltip('移除图片 1'), findsNothing);
     await pressChatButton(tester, '添加图片');
@@ -42,8 +42,10 @@ void main() {
     expect(service.prompts, ['']);
     expect(service.lastImages, [_image]);
     expect(find.byTooltip('移除图片 1'), findsNothing);
-    await service.output.close();
-    await tester.pumpAndSettle();
+    expect(find.textContaining('附 1 张图片'), findsNothing);
+    expect(find.byType(Image), findsOneWidget);
+    await replyToChat(tester, service, '看清了');
+    expect(service.history.single.title, '图片对话');
   });
 
   testWidgets('不支持视觉的模型阻止图文发送，移除后恢复', (tester) async {

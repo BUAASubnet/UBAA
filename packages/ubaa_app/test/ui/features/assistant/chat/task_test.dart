@@ -29,24 +29,47 @@ Future<void> _end(WidgetTester tester, ChatTestService service) async {
 }
 
 void main() {
-  for (final example in ['下一场考试前会到期的书还有几本？', '查明天的课表和考试']) {
-    testWidgets('首问“$example”只填草稿，确认发送走组合只读入口', (tester) async {
-      final service = ChatTestService()..items = [primaryProfile];
-      await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
-      await tester.pumpAndSettle();
-      await tapChatText(tester, example);
-      expect(service.prompts, isEmpty);
-      expect(tester.widget<TextField>(chatInput).controller!.text, example);
-      await pressChatButton(tester, '发送');
-      final tools = service.lastTools!;
-      expect(service.prompts, [example]);
-      expect(tools.readOnly, isTrue);
-
-      expect(tools.onBusiness, isNull);
-      tools.onTask(const AiTaskFinished(stop: AiTaskStop.finished));
-      await _end(tester, service);
-    });
-  }
+  testWidgets('空对话不提示用户输入什么，普通查询请求只展示文本回复不弹查询卡片', (tester) async {
+    final service = ChatTestService()..items = [primaryProfile];
+    await tester.pumpWidget(MaterialApp(home: AiChatPage(service: service)));
+    await tester.pumpAndSettle();
+    expect(find.text('有什么想问的？'), findsNothing);
+    expect(find.text('下一场考试前会到期的书还有几本？'), findsNothing);
+    expect(find.text('查明天的课表和考试'), findsNothing);
+    expect(tester.widget<TextField>(chatInput).decoration?.hintText, isNull);
+    await askChat(tester, '明天有什么课？');
+    service.lastTools!.onTask(
+      AiReadCard((
+        kind: AiHistoryCardKind.schedule,
+        fetchedAtMs: 123,
+        linked: false,
+        coverage: AiTaskCoverage.complete,
+        rows: const [
+          (
+            title: '高等数学',
+            reference: null,
+            date: '2026-12-23',
+            start: null,
+            end: null,
+            subtitle: '主楼 101',
+            badge: null,
+            notArranged: false,
+            remaining: null,
+            available: null,
+            restriction: null,
+            recording: null,
+          ),
+        ],
+      )),
+    );
+    await replyToChat(tester, service, '明天上午 8:00 有高等数学（主楼 101）。');
+    expect(
+      find.textContaining('明天上午 8:00 有高等数学', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text('去原页查看'), findsNothing);
+    expect(find.text('课表'), findsNothing);
+  });
   testWidgets('确认只消费一次，回执状态更新保留流式说明与实际用量', (tester) async {
     final service = await _ask(tester, '续借一本书');
     final emit = service.lastTools!.onTask;

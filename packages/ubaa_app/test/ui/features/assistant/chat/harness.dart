@@ -20,9 +20,37 @@ const secondaryProfile = AiModelProfile(
   model: 'model-b',
 );
 
-class ChatTestService implements AiService {
+class _FakeChatMemories implements AiMemoryService {
+  final items = <AiMemory>[];
+
   @override
-  AiMemoryService get memories => memory ?? (throw StateError('测试未配置个人记忆'));
+  Future<List<AiMemory>> read() async => List.of(items);
+
+  @override
+  Future<void> save({String? id, required String content}) async {
+    items.removeWhere((item) => item.id == id);
+    items.add(
+      AiMemory(
+        id: id ?? 'mem-${items.length}',
+        content: content,
+        updatedAt: DateTime(2026),
+      ),
+    );
+  }
+
+  @override
+  Future<void> delete(String id) async =>
+      items.removeWhere((item) => item.id == id);
+
+  @override
+  Future<void> clear() async => items.clear();
+}
+
+class ChatTestService implements AiService {
+  final _defaultMemories = _FakeChatMemories();
+
+  @override
+  AiMemoryService get memories => memory ?? _defaultMemories;
   AiMemoryService? memory;
   List<AiModelProfile> items = [primaryProfile, secondaryProfile];
   AiTurnTools? lastTools;

@@ -13,7 +13,6 @@ void _validationTests() {
     await _tap(tester, find.text('保存'));
     expect(service.saves, isEmpty);
     await _fill(tester, '模型名称', 'model-b');
-    await _tap(tester, find.text('高级选项'));
     await _fill(tester, '服务名称', 'fixture-secret-key');
     await _tap(tester, find.text('保存'));
     expect(service.saves, isEmpty);

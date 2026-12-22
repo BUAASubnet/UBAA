@@ -106,14 +106,22 @@ class AiChatMessage extends StatelessWidget {
 }
 
 class AiChatPrompt extends StatelessWidget {
-  const AiChatPrompt(this.text, {this.onAskAgain, super.key});
+  const AiChatPrompt(
+    this.text, {
+    this.images = const [],
+    this.onAskAgain,
+    super.key,
+  });
   final VoidCallback? onAskAgain;
+  final List<AiImageAttachment> images;
   final String text;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final hasText = text.isNotEmpty;
+    final hasImages = images.isNotEmpty;
     return LayoutBuilder(
       builder: (context, constraints) => Padding(
         padding: const EdgeInsets.only(top: 6, bottom: 10),
@@ -132,29 +140,74 @@ class AiChatPrompt extends StatelessWidget {
                   bottomRight: Radius.circular(4),
                 ),
               ),
-              child: SelectionArea(
-                child: Text(
-                  text,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: colors.onPrimaryContainer,
-                  ),
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hasImages)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final image in images)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: images.length == 1
+                                ? ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 200,
+                                      maxHeight: 200,
+                                    ),
+                                    child: Image.memory(
+                                      image.bytes,
+                                      fit: BoxFit.cover,
+                                      cacheWidth: 400,
+                                    ),
+                                  )
+                                : Image.memory(
+                                    image.bytes,
+                                    width: 92,
+                                    height: 92,
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 240,
+                                  ),
+                          ),
+                      ],
+                    ),
+                  if (hasImages && hasText) const SizedBox(height: 8),
+                  if (hasText)
+                    SelectionArea(
+                      child: Text(
+                        text,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          color: colors.onPrimaryContainer,
+                        ),
+                      ),
+                    )
+                  else if (!hasImages)
+                    Icon(
+                      Icons.image_outlined,
+                      size: 20,
+                      color: colors.onPrimaryContainer,
+                    ),
+                ],
               ),
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ChatCopy('提问', () => text),
-                if (onAskAgain != null)
-                  IconButton(
-                    tooltip: '重新提问',
-                    onPressed: onAskAgain,
-                    visualDensity: VisualDensity.compact,
-                    color: colors.onSurfaceVariant,
-                    icon: const Icon(Icons.edit_outlined, size: 15),
-                  ),
-              ],
-            ),
+            if (hasText || onAskAgain != null)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hasText) ChatCopy('提问', () => text),
+                  if (onAskAgain != null)
+                    IconButton(
+                      tooltip: '重新提问',
+                      onPressed: onAskAgain,
+                      visualDensity: VisualDensity.compact,
+                      color: colors.onSurfaceVariant,
+                      icon: const Icon(Icons.edit_outlined, size: 15),
+                    ),
+                ],
+              ),
           ],
         ),
       ),
@@ -162,11 +215,11 @@ class AiChatPrompt extends StatelessWidget {
   }
 }
 
-String aiConversationTitle(String prompt) {
+String aiConversationTitle(String prompt, {int imageCount = 0}) {
   final first = prompt.split(RegExp(r'[。！？!?；;\r\n]')).first.trim();
-  final title = (first.isEmpty ? prompt : first).replaceAll(
-    RegExp(r'\s+'),
-    ' ',
-  );
+  final title = (first.isEmpty ? prompt : first)
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (title.isEmpty) return imageCount > 0 ? '图片对话' : '新对话';
   return title.characters.length > 24 ? '${title.characters.take(24)}…' : title;
 }

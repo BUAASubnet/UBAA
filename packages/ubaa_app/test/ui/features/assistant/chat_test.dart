@@ -266,7 +266,10 @@ void _layoutTests() {
     final service = _Service();
     await _mount(tester, service);
     expect(tester.getSize(find.byType(TextField)).width, lessThan(960));
-    expect(find.textContaining('Enter 发送'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).decoration?.hintText,
+      isNull,
+    );
     final modifier = defaultTargetPlatform == TargetPlatform.macOS
         ? LogicalKeyboardKey.metaLeft
         : LogicalKeyboardKey.controlLeft;

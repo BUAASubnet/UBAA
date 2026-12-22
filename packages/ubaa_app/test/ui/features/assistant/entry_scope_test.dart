@@ -4,6 +4,7 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/assistant/chat.dart';
 import 'package:ubaa_app/src/ui/features/assistant/controls.dart';
 import 'package:ubaa_app/src/ui/features/assistant/entry.dart';
+import 'package:ubaa_app/src/ui/features/assistant/memories.dart';
 import 'package:ubaa_app/src/ui/features/assistant/settings.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
 
@@ -43,16 +44,17 @@ Future<void> _mount(
 
 void main() {
   for (final enabled in [false, true]) {
-    testWidgets('普通设置在助手${enabled ? '开启' : '关闭'}时独立清理本机数据', (tester) async {
+    testWidgets('普通设置在助手${enabled ? '开启' : '关闭'}时不提供清除数据按钮，开启时并列提供模型服务和个人记忆', (
+      tester,
+    ) async {
       final service = ChatTestService();
       const content = Scaffold(body: AssistantSettingsCard());
       await tester.pumpWidget(
         MaterialApp(
           home: AssistantControls(
             enabled: enabled,
-            setEnabled: (_) async => fail('清理不应切换助手'),
+            setEnabled: (_) async => fail('不应切换助手'),
             recipient: () async => fail('不应加载接收方'),
-            clearLocalData: service.clearLocalData,
             child: enabled
                 ? AssistantEntry(service: service, child: content)
                 : content,
@@ -60,19 +62,24 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('清除本机 AI 数据'));
-      await tester.pumpAndSettle();
-      expect(service.clears, 0);
-      await tester.tap(find.text('确认清除'));
-      await tester.pumpAndSettle();
-      expect(service.clears, 1);
-      expect(find.text('本机 AI 数据已清除'), findsOneWidget);
-      if (!enabled) expect(service.reads, 0);
+      expect(find.text('清除本机 AI 数据'), findsNothing);
+      expect(find.text('模型服务'), enabled ? findsOneWidget : findsNothing);
+      expect(find.text('个人记忆'), enabled ? findsOneWidget : findsNothing);
+      if (enabled) {
+        await tapChatText(tester, '个人记忆');
+        expect(find.byType(AiMemoriesPage), findsOneWidget);
+        expect(find.byType(AiSettingsPage), findsNothing);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(AssistantSettingsCard), findsOneWidget);
+      }
     });
   }
 
   for (final phone in [true, false]) {
-    testWidgets('${phone ? '半屏' : '全屏'}重认证保留聊天页和草稿，新提问只用新服务', (tester) async {
+    testWidgets('${phone ? '手机' : '桌面'}全屏进入，重认证保留聊天页和草稿，新提问只用新服务', (
+      tester,
+    ) async {
       if (phone) {
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1;
@@ -84,6 +91,7 @@ void main() {
       await pressChatButton(tester, '打开 UBAA 助手');
       final page = find.byType(AiChatPage);
       final state = tester.state(page);
+      expect(tester.getTopLeft(find.byType(AppBar)).dy, lessThan(30));
       await tester.enterText(chatInput, '未发出的草稿');
       await _mount(tester, next);
       expect(tester.state(page), same(state));
@@ -161,22 +169,32 @@ void main() {
     );
   });
 
-  testWidgets('重认证作废旧的清除确认，模型设置原页换用新服务', (tester) async {
+  testWidgets('重认证关闭旧的删除确认，模型设置原页换用新服务', (tester) async {
     final old = ChatTestService();
     final next = ChatTestService()..items = [secondaryProfile];
     await _mount(tester, old);
     await tapChatText(tester, '模型服务');
     final page = find.byType(AiSettingsPage);
     final state = tester.state(page);
-    await tester.ensureVisible(find.text('清除本机 AI 数据'));
-    await tapChatText(tester, '清除本机 AI 数据');
-    expect(find.text('确认清除'), findsOneWidget);
+    await pressChatButton(tester, '编辑服务');
+    await tester.scrollUntilVisible(
+      find.text('删除服务'),
+      240,
+      scrollable: find
+          .descendant(
+            of: find.byType(Dialog),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.ensureVisible(find.text('删除服务'));
+    await tester.pumpAndSettle();
+    await tapChatText(tester, '删除服务');
+    expect(find.text('确认删除'), findsOneWidget);
     await _mount(tester, next);
-    expect(find.text('确认清除'), findsNothing);
+    expect(find.text('确认删除'), findsNothing);
     expect(tester.state(page), same(state));
     expect(tester.widget<AiSettingsPage>(page).service, same(next));
-    expect(old.clears, 0);
-    expect(next.clears, 0);
   });
 
   testWidgets('作用域终止同时移除聊天、下级设置和确认框，保留无关路由', (tester) async {
@@ -184,9 +202,7 @@ void main() {
     await _mount(tester, old);
     await pressChatButton(tester, '打开 UBAA 助手');
     await pressChatButton(tester, '模型服务');
-    await tester.ensureVisible(find.text('清除本机 AI 数据'));
-    await tapChatText(tester, '清除本机 AI 数据');
-    expect(find.text('确认清除'), findsOneWidget);
+    await pressChatButton(tester, '编辑服务');
     final nav = tester.state<NavigatorState>(find.byType(Navigator));
     nav.push<void>(
       MaterialPageRoute(builder: (_) => const Scaffold(body: Text('普通业务页'))),
@@ -198,16 +214,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('普通首页'), findsOneWidget);
     expect(nav.canPop(), isFalse);
-    expect(old.clears, 0);
   });
 
-  testWidgets('换号或同名重登移除旧弹窗和聊天页，不向新账号交付旧页面', (tester) async {
+  testWidgets('换号或同名重登移除旧记忆页和聊天页，不向新账号交付旧页面', (tester) async {
     final old = ChatTestService();
     await _mount(tester, old);
     await pressChatButton(tester, '打开 UBAA 助手');
-    await pressChatButton(tester, '工具能力');
+    await pressChatButton(tester, '个人记忆');
+    expect(find.byType(AiMemoriesPage), findsOneWidget);
+    expect(find.byType(AiSettingsPage, skipOffstage: false), findsNothing);
     expect(find.byType(AiChatPage, skipOffstage: false), findsOneWidget);
     await _mount(tester, ChatTestService(), generation: 2);
+    expect(find.byType(AiMemoriesPage, skipOffstage: false), findsNothing);
     expect(find.byType(AiChatPage, skipOffstage: false), findsNothing);
     expect(find.byTooltip('打开 UBAA 助手'), findsOneWidget);
   });

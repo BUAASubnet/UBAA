@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:ubaa_app/ai_endpoint.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/form_page.dart';
-import '../../shared/dialogs/scope_boundary.dart';
 import 'consent.dart';
 import 'settings_models.dart';
 
@@ -34,18 +34,24 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   late final _address = TextEditingController(text: widget.profile?.baseUrl);
   late final _model = TextEditingController(text: widget.profile?.model);
   final _secret = TextEditingController();
+  final _modelFilter = TextEditingController();
   final _addressFocus = FocusNode();
   final _errors = <TextEditingController, String>{};
   final _details = GlobalKey();
   final _fields = GlobalKey();
+  final _modelListKey = GlobalKey();
   late AiProtocol _protocol = widget.profile?.protocol ?? AiProtocol.openAiChat;
   AiDialect? _explicitDialect;
   late AiProbeRecord? _savedProbe = widget.profile?.probe;
   late final int _generation;
   AiRequestCancellation? _request;
   AiCapabilities? _report;
+  List<String>? _fetchedModels;
   String? _keyRecipient, _error;
-  bool _showKey = false, _writing = false, _listing = false;
+  bool _showKey = false,
+      _writing = false,
+      _listing = false,
+      _showModels = false;
 
   String get _url => _address.text.trim();
   AiProviderPreset get _preset =>
@@ -95,6 +101,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     _address.dispose();
     _model.dispose();
     _secret.dispose();
+    _modelFilter.dispose();
     super.dispose();
   }
 
@@ -107,6 +114,11 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     _cancel();
     _report = null;
     _error = null;
+    if (field != _model && field != _name) {
+      _fetchedModels = null;
+      _showModels = false;
+      _modelFilter.clear();
+    }
     if (field == null) {
       _errors.clear();
     } else {
@@ -146,7 +158,28 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   void _setModel(String id) => setState(() {
     _changed(_model);
     _model.text = id;
+    _showModels = false;
   });
+
+  Future<void> _pasteKey() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted || !_current || _writing) return;
+    final text = data?.text?.trim() ?? '';
+    if (text.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('剪贴板没有可粘贴的文本')));
+      return;
+    }
+    setState(() {
+      _changed(_secret);
+      _secret.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      _keyRecipient = validAiEndpoint(_url) ? _url : null;
+    });
+  }
 
   String get _suggestedName {
     if (!validAiEndpoint(_url)) return '';
@@ -243,19 +276,19 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     }
     if (models == null || token.isCancelled || !mounted || !_current) return;
     if (models.isEmpty) {
-      setState(() => _error = '服务没有返回模型，可手动填写模型名称。');
+      setState(() {
+        _fetchedModels = null;
+        _showModels = false;
+        _error = '服务没有返回模型，可手动填写模型名称。';
+      });
       return;
     }
-    final choices = models;
-    final id = await showUiPage<String>(
-      context,
-      fixedHeight: true,
-      builder: (_) => UiScopeBoundary(
-        generation: widget.generation,
-        child: AiModelPicker(models: choices),
-      ),
-    );
-    if (id != null && mounted && _current) _setModel(id);
+    setState(() {
+      _fetchedModels = models;
+      _showModels = true;
+      _modelFilter.clear();
+    });
+    _reveal(_modelListKey);
   }
 
   Future<void> _write({bool delete = false}) async {
@@ -388,7 +421,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       if (widget.firstQuestion)
         const Padding(
           padding: EdgeInsets.only(bottom: 16),
-          child: Text('选择服务商或填写兼容地址。示例模型仅供参考，请以账号或本机可用的模型为准。'),
+          child: Text('选择服务商或填写兼容地址，本机模型可以免密钥。'),
         ),
       _section('连接配置', [
         DropdownButtonFormField<AiProviderPreset>(
@@ -405,6 +438,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           ],
           onChanged: _writing ? null : _selectPreset,
         ),
+        const SizedBox(height: 16),
+        _nameField(),
         const SizedBox(height: 16),
         TextField(
           controller: _address,
@@ -430,6 +465,10 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
         _modelField(),
         const SizedBox(height: 12),
         _models(),
+        if (_showModels && _fetchedModels != null) ...[
+          const SizedBox(height: 12),
+          _inlineModelPicker(_fetchedModels!),
+        ],
         const SizedBox(height: 8),
         Text(
           '测试可跳过直接保存；测试仅发送合成请求，不发送校园数据。',
@@ -439,6 +478,22 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
         ),
       ]),
     ],
+  );
+
+  Widget _nameField() => TextField(
+    controller: _name,
+    enabled: !_writing,
+    textInputAction: TextInputAction.next,
+    onChanged: (_) => setState(() {
+      _errors.remove(_name);
+      _error = null;
+    }),
+    decoration: InputDecoration(
+      labelText: '服务名称',
+      hintText: _suggestedName.isEmpty ? '留空使用服务商名称或主机名' : _suggestedName,
+      errorText: _errors[_name],
+      errorMaxLines: 2,
+    ),
   );
 
   Widget _keyField() {
@@ -467,16 +522,26 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
             : null,
         errorText: _errors[_secret],
         errorMaxLines: 2,
-        suffixIcon: IconButton(
-          tooltip: _showKey ? '隐藏密钥' : '显示密钥',
-          onPressed: _writing
-              ? null
-              : () => setState(() => _showKey = !_showKey),
-          icon: Icon(
-            _showKey
-                ? Icons.visibility_off_outlined
-                : Icons.visibility_outlined,
-          ),
+        suffixIcon: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: '粘贴密钥',
+              onPressed: _writing ? null : _pasteKey,
+              icon: const Icon(Icons.content_paste_outlined),
+            ),
+            IconButton(
+              tooltip: _showKey ? '隐藏密钥' : '显示密钥',
+              onPressed: _writing
+                  ? null
+                  : () => setState(() => _showKey = !_showKey),
+              icon: Icon(
+                _showKey
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -498,8 +563,10 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
 
   Widget _models() {
     final preset = _preset;
+    final fetched = _fetchedModels;
     return Wrap(
       spacing: 8,
+      runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         OutlinedButton.icon(
@@ -510,45 +577,28 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           ),
           onPressed: _busy ? null : () => _inspectConnection(listOnly: true),
           icon: const Icon(Icons.list_alt),
-          label: Text(_request != null && _listing ? '正在获取模型列表…' : '获取模型列表'),
+          label: Text(
+            _request != null && _listing
+                ? '正在获取模型列表…'
+                : fetched == null
+                ? '获取模型列表'
+                : '刷新模型列表',
+          ),
         ),
-        if (preset.suggestedModels.isNotEmpty)
-          PopupMenuButton<String>(
-            enabled: !_writing,
-            onSelected: _setModel,
-            tooltip: '填写建议',
-            itemBuilder: (_) => [
-              for (final id in preset.suggestedModels)
-                PopupMenuItem(value: id, child: Text(id)),
-            ],
-            borderRadius: BorderRadius.circular(24),
-            child: Ink(
-              decoration: ShapeDecoration(
-                shape: StadiumBorder(
-                  side: BorderSide(
-                    color: Theme.of(context).colorScheme.outline,
-                  ),
-                ),
-              ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '示例模型',
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                      const Icon(Icons.keyboard_arrow_down, size: 18),
-                    ],
-                  ),
-                ),
-              ),
+        if (fetched != null)
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              shape: const StadiumBorder(),
             ),
+            onPressed: _writing
+                ? null
+                : () => setState(() => _showModels = !_showModels),
+            icon: Icon(
+              _showModels ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+            ),
+            label: Text(_showModels ? '收起列表' : '选择模型（${fetched.length}）'),
           ),
         if (!preset.modelListDocumented && validAiEndpoint(_url))
           Text(
@@ -556,6 +606,88 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
             style: Theme.of(context).textTheme.bodySmall,
           ),
       ],
+    );
+  }
+
+  Widget _inlineModelPicker(List<String> models) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final query = _modelFilter.text.trim().toLowerCase();
+    final visible = query.isEmpty
+        ? models
+        : models.where((id) => id.toLowerCase().contains(query)).toList();
+    final current = _model.text.trim();
+    return Material(
+      key: _modelListKey,
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (models.length > 6)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+              child: TextField(
+                controller: _modelFilter,
+                enabled: !_writing,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  hintText: '筛选模型名称',
+                  suffixIcon: query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清除筛选',
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () => setState(_modelFilter.clear),
+                        ),
+                ),
+              ),
+            ),
+          if (visible.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                '没有匹配的模型，可直接在上方手动填写',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 240),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: visible.length,
+                separatorBuilder: (_, _) => Divider(
+                  height: 1,
+                  color: colors.outlineVariant.withValues(alpha: .5),
+                ),
+                itemBuilder: (context, index) {
+                  final id = visible[index];
+                  final selected = id == current;
+                  return ListTile(
+                    dense: true,
+                    selected: selected,
+                    title: Text(id),
+                    trailing: selected
+                        ? Icon(Icons.check, size: 18, color: colors.primary)
+                        : null,
+                    onTap: _writing ? null : () => _setModel(id),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -580,56 +712,49 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           },
   );
 
-  Widget _advanced() => Card.filled(
-    margin: const EdgeInsets.only(bottom: 12),
-    color: Theme.of(context).colorScheme.surfaceContainerLow,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-    clipBehavior: Clip.antiAlias,
-    child: ExpansionTile(
-      shape: const Border(),
-      collapsedShape: const Border(),
-      maintainState: true,
-      title: const Text('高级选项'),
-      subtitle: _errors[_name] == null ? null : Text(_errors[_name]!),
-      childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      children: [
-        TextField(
-          controller: _name,
-          enabled: !_writing,
-          onChanged: (_) => setState(() {
-            _errors.remove(_name);
-            _error = null;
-          }),
-          decoration: InputDecoration(
-            labelText: '服务名称',
-            hintText: _suggestedName.isEmpty ? '留空使用服务商名称或主机名' : _suggestedName,
-            errorText: _errors[_name],
-            errorMaxLines: 2,
-          ),
+  Widget _advanced() {
+    final fields = <Widget>[
+      if (!_showProtocol) _protocolField(),
+      if (_protocol == AiProtocol.openAiChat)
+        DropdownButtonFormField<AiDialect>(
+          isExpanded: true,
+          initialValue: _dialect,
+          decoration: const InputDecoration(labelText: '接口方言'),
+          items: [
+            for (final value in AiDialect.values)
+              DropdownMenuItem(value: value, child: Text(value.label)),
+          ],
+          onChanged: _writing
+              ? null
+              : (value) {
+                  if (value != null && value != _dialect) {
+                    setState(() {
+                      _changed();
+                      _explicitDialect = value;
+                    });
+                  }
+                },
         ),
-        if (!_showProtocol) ...[const SizedBox(height: 16), _protocolField()],
-        if (_protocol == AiProtocol.openAiChat) const SizedBox(height: 16),
-        if (_protocol == AiProtocol.openAiChat)
-          DropdownButtonFormField<AiDialect>(
-            isExpanded: true,
-            initialValue: _dialect,
-            decoration: const InputDecoration(labelText: '接口方言'),
-            items: [
-              for (final value in AiDialect.values)
-                DropdownMenuItem(value: value, child: Text(value.label)),
-            ],
-            onChanged: _writing
-                ? null
-                : (value) {
-                    if (value != null && value != _dialect) {
-                      setState(() {
-                        _changed();
-                        _explicitDialect = value;
-                      });
-                    }
-                  },
-          ),
-      ],
-    ),
-  );
+    ];
+    if (fields.isEmpty) return const SizedBox.shrink();
+    return Card.filled(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        shape: const Border(),
+        collapsedShape: const Border(),
+        maintainState: true,
+        title: const Text('高级选项'),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        children: [
+          for (final (index, field) in fields.indexed) ...[
+            if (index > 0) const SizedBox(height: 16),
+            field,
+          ],
+        ],
+      ),
+    );
+  }
 }

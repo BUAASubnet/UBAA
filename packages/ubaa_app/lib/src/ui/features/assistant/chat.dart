@@ -23,6 +23,7 @@ import 'consent.dart';
 import 'assistant_shell.dart';
 import 'host_actions.dart';
 import 'history.dart';
+import 'memories.dart';
 import 'page_scope.dart';
 import 'settings.dart';
 
@@ -35,7 +36,6 @@ class AiChatPage extends StatefulWidget {
     required this.service,
     this.pages,
     this.initialDraft = '',
-    this.allowHalfScreen = false,
     this.device,
     this.pickImage,
     this.scan,
@@ -48,7 +48,6 @@ class AiChatPage extends StatefulWidget {
   });
   final String initialDraft;
   final AiImagePicker? pickImage;
-  final bool allowHalfScreen;
   final AiBusinessScan? scan;
   final void Function(BuildContext, AiTaskAuthentication)? onTaskLogin;
   final Future<CgyyReservationDefaults?> Function()? loadCgyyDefaults;
@@ -66,7 +65,6 @@ class AiChatPage extends StatefulWidget {
 class _AiChatPageState extends State<AiChatPage> {
   final _input = TextEditingController();
   final _images = ChatImages();
-  String? _exampleDraft;
   final _scroll = ScrollController();
   final _turns = <AiChatTurn>[];
   final _scope = ValueNotifier(0);
@@ -82,7 +80,6 @@ class _AiChatPageState extends State<AiChatPage> {
   bool _loading = true;
   final _chunks = ValueNotifier(0);
   final _away = ValueNotifier(false);
-  bool _expanded = false;
   String? _conversationId;
   String? _title;
   AiPreview? _preview;
@@ -145,7 +142,6 @@ class _AiChatPageState extends State<AiChatPage> {
     _indices.clear();
     _agendaSession = Object();
     _turns.clear();
-    _exampleDraft = null;
     _input.text = draft;
     _away.value = false;
   }
@@ -205,18 +201,10 @@ class _AiChatPageState extends State<AiChatPage> {
     setState(() {});
   }
 
-  Future<void> _settings([bool memories = false]) async {
+  Future<void> _settings() async {
     final chatRoute = ModalRoute.of(context);
     final openedWith = widget.service;
-    Widget settings(AiService service) => AiSettingsPage(
-      showMemories: memories,
-      service: service,
-      onClearing: () {
-        if (mounted && identical(service, widget.service)) {
-          setState(() => _reset());
-        }
-      },
-    );
+    Widget settings(AiService service) => AiSettingsPage(service: service);
     final pages = widget.pages;
     if (pages == null) {
       await _open<void>(settings(widget.service));
@@ -233,6 +221,27 @@ class _AiChatPageState extends State<AiChatPage> {
             : identical(pages, widget.pages))) {
       await _loadProfiles();
     }
+  }
+
+  Future<void> _memories() async {
+    final pages = widget.pages;
+    if (pages == null) {
+      await _open<void>(
+        AiMemoriesPage(service: widget.service.memories, generation: _scope),
+      );
+      return;
+    }
+    _prepareOpen();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => pages.page(
+          (service) => AiMemoriesPage(
+            service: service.memories,
+            generation: pages.lifetime,
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _history() async {
@@ -316,12 +325,18 @@ class _AiChatPageState extends State<AiChatPage> {
     });
   }
 
-  Widget _prompt(String text) => AiChatPrompt(
-    text,
-    onAskAgain: !_busy && _profile != null && _profileError == null
-        ? () => _askAgain(text)
-        : null,
-  );
+  Widget _prompt(String text, {List<AiImageAttachment> images = const []}) =>
+      AiChatPrompt(
+        text,
+        images: images,
+        onAskAgain:
+            !_busy &&
+                _profile != null &&
+                _profileError == null &&
+                text.isNotEmpty
+            ? () => _askAgain(text)
+            : null,
+      );
 
   void _onTask(AiChatTurn turn, AiTaskEvent event) {
     if (!mounted || _active != turn) return;
@@ -393,16 +408,13 @@ class _AiChatPageState extends State<AiChatPage> {
     void event(AiActivity activity, AiPhase phase) =>
         _activity(turn, activity, phase);
 
-    final example = turn.prompt == _exampleDraft;
-    final general = !example;
     return AiTurnTools(
       onEvent: event,
-      readOnly: example,
-      onBusiness: general ? () => _interaction(turn, service) : null,
+      onBusiness: () => _interaction(turn, service),
       onTask: (event) => _onTask(turn, event),
       control: turn.control,
       agenda: AiAgendaTurn(session: _agendaSession, number: ++_number),
-      hostActions: general ? _hostActions(turn, service, active, event) : null,
+      hostActions: _hostActions(turn, service, active, event),
       onCard: (card) {
         if (mounted && _active == turn) {
           setState(() {
@@ -434,7 +446,10 @@ class _AiChatPageState extends State<AiChatPage> {
       try {
         final preserved = activeTurn.control.supersede();
         if (preserved) {
-          _title ??= aiConversationTitle(activeTurn.prompt);
+          _title ??= aiConversationTitle(
+            activeTurn.prompt,
+            imageCount: activeTurn.images.length,
+          );
         }
         await _stop();
       } on Object {
@@ -476,13 +491,13 @@ class _AiChatPageState extends State<AiChatPage> {
     final service = widget.service;
     final route = ModalRoute.of(context);
     final turn = AiChatTurn(
-      AiImageAttachment.history(prompt, images.length),
+      prompt,
       profile,
       AiToolProgress(),
+      images: List.unmodifiable(images),
       dedicated: images.isNotEmpty,
     );
     final tools = _turnTools(turn, route, service);
-    _exampleDraft = null;
     _input.clear();
     if (images.isNotEmpty) _images.clear();
     setState(() {
@@ -493,7 +508,10 @@ class _AiChatPageState extends State<AiChatPage> {
     });
     try {
       if (_conversationId == null) {
-        final title = aiConversationTitle(turn.prompt);
+        final title = aiConversationTitle(
+          turn.prompt,
+          imageCount: turn.images.length,
+        );
         final id = await service.createConversation(
           title,
           serviceId: profile.id,
@@ -540,7 +558,10 @@ class _AiChatPageState extends State<AiChatPage> {
       } else if (!turn.delivered) {
         turn.error = turn.blocksReplay ? '请先核对业务结果，不要重复提交。' : '没有收到回答，请重新提问';
       } else if (task == null || task.finish?.historySaved == true) {
-        _title ??= aiConversationTitle(turn.prompt);
+        _title ??= aiConversationTitle(
+          turn.prompt,
+          imageCount: turn.images.length,
+        );
       }
       if (_title == null) _conversationId = null;
     });
@@ -580,46 +601,8 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (!widget.allowHalfScreen) {
-      return PopScope(canPop: !_busy, child: _page());
-    }
-    final size = MediaQuery.sizeOf(context);
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final canShrink = size.height >= 640 && keyboard == 0;
-    final half = canShrink && !_expanded;
-    return PopScope(
-      canPop: !_busy,
-      child: Stack(
-        alignment: Alignment.bottomCenter,
-        children: [
-          if (half && !_busy && uiIsTouchPlatform(context))
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  if (!_busy) Navigator.maybePop(context);
-                },
-              ),
-            ),
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut,
-            top: half ? size.height * .42 : 0,
-            left: 0,
-            right: 0,
-            bottom: keyboard,
-            child: ClipRRect(
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(half ? 24 : 0),
-              ),
-              child: _page(canShrink: canShrink),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      PopScope(canPop: !_busy, child: _page());
 
   void _toBottom() {
     if (_scroll.hasClients) {
@@ -631,11 +614,9 @@ class _AiChatPageState extends State<AiChatPage> {
     }
   }
 
-  void _toggleSize() => setState(() => _expanded = !_expanded);
-
   void _newChat() => setState(_reset);
 
-  Widget _page({bool canShrink = false}) {
+  Widget _page() {
     final touch = uiIsTouchPlatform(context);
     final bar = AppBar(
       automaticallyImplyLeading: !_busy,
@@ -655,15 +636,14 @@ class _AiChatPageState extends State<AiChatPage> {
             onPressed: _busy ? null : _history,
           ),
         ],
-        _more(canShrink),
+        _more(),
       ],
     );
     return GestureDetector(
       excludeFromSemantics: true,
       onTap: touch ? () => FocusScope.of(context).unfocus() : null,
       child: Scaffold(
-        resizeToAvoidBottomInset: !widget.allowHalfScreen,
-        appBar: canShrink && !_expanded ? AiHalfScreenBar(bar) : bar,
+        appBar: bar,
         body: SafeArea(
           top: false,
           child: Center(
@@ -682,15 +662,6 @@ class _AiChatPageState extends State<AiChatPage> {
       ? ScrollViewKeyboardDismissBehavior.onDrag
       : null;
 
-  void _showTools(AiModelProfile profile) {
-    final turns = _turns.where((turn) => turn.profile.matchesTask(profile));
-    showToolEvidence(
-      context,
-      _scope,
-      observed: turns.any((turn) => turn.hasToolActivity),
-    );
-  }
-
   Widget _composer(AiModelProfile profile) => AiChatComposer(
     images: _images,
     pickImage: widget.pickImage,
@@ -698,10 +669,9 @@ class _AiChatPageState extends State<AiChatPage> {
     waiting: _active?.task?.pending != null,
     // 在 Scaffold 外读取键盘高度，正文内的 MediaQuery 已扣除键盘区域。
     compact:
-        (widget.allowHalfScreen && !_expanded) ||
         MediaQuery.sizeOf(context).height -
-                MediaQuery.viewInsetsOf(context).bottom <
-            420,
+            MediaQuery.viewInsetsOf(context).bottom <
+        420,
     modelLabel: '${profile.name} · ${profile.model}',
     profiles: _profiles,
     generation: _scope,

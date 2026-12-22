@@ -1,23 +1,21 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
+import '../../shared/feedback.dart';
 import 'entry.dart';
 
-/// 普通设置持有账号级操作，即使没有安装助手入口仍可开启和清理。
+/// 普通设置持有账号级操作，即使没有安装助手入口仍可开启。
 class AssistantControls extends InheritedWidget {
   const AssistantControls({
     required this.enabled,
     required this.setEnabled,
     required this.recipient,
-    required this.clearLocalData,
     required super.child,
     super.key,
   });
   final bool enabled;
   final Future<void> Function(bool) setEnabled;
   final Future<String?> Function() recipient;
-  final Future<void> Function() clearLocalData;
 
   static AssistantControls? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AssistantControls>();
@@ -36,7 +34,6 @@ class AssistantSettingsCard extends StatefulWidget {
 class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
   final _scope = ValueNotifier(0);
   bool _busy = false;
-  String? _status;
 
   @override
   void dispose() {
@@ -47,14 +44,13 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
 
   Future<void> _run(Future<void> Function() action, String error) async {
     if (_busy) return;
-    setState(() {
-      _busy = true;
-      _status = null;
-    });
+    setState(() => _busy = true);
     try {
       await action();
     } on Object {
-      if (mounted) _status = error;
+      if (mounted) {
+        UbaaFeedback.show(context, error, kind: UbaaFeedbackKind.error);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -105,23 +101,6 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
         });
       }, enabled ? '未能开启助手，请检查本机安全存储后重试。' : '未能保存关闭状态，请重试。');
 
-  Future<void> _clear(AssistantControls controls) => _run(() async {
-    final agreed = await uiConfirmIrreversible(
-      context,
-      generation: _scope,
-      title: '清除本机 AI 数据？',
-      message: '删除当前账号在本机的对话、个人记忆、模型配置和 API 密钥。保留日程。此操作无法撤销。',
-      danger: true,
-      action: '确认清除',
-    );
-    if (!mounted || !agreed) return;
-    await controls.clearLocalData();
-    if (mounted && controls.enabled) {
-      await AssistantEntry.refreshAvailability(context);
-    }
-    if (mounted) _status = '本机 AI 数据已清除';
-  }, '本机 AI 数据未全部清除，请检查账号和安全存储后重试。');
-
   @override
   Widget build(BuildContext context) {
     final controls = AssistantControls.maybeOf(context)!;
@@ -145,14 +124,15 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
               trailing: const Icon(Icons.chevron_right),
               onTap: _busy ? null : () => AssistantEntry.openSettings(context),
             ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.bookmarks_outlined),
+              title: const Text('个人记忆'),
+              subtitle: const Text('查看和管理助手记住的个人偏好'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _busy ? null : () => AssistantEntry.openMemories(context),
+            ),
           ],
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.delete_sweep_outlined),
-            title: const Text('清除本机 AI 数据'),
-            subtitle: Text(_status ?? '仅清除当前账号的模型配置、对话和记忆'),
-            onTap: _busy ? null : () => _clear(controls),
-          ),
         ],
       ),
     );

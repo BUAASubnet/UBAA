@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:ubaa_app/domain.dart';
 
@@ -10,6 +11,8 @@ final class AssistantPageScope {
 
   final ValueNotifier<AiService> _service;
   final _lifetime = ValueNotifier(0);
+
+  ValueListenable<int> get lifetime => _lifetime;
 
   void rebind(AiService service) => _service.value = service;
 

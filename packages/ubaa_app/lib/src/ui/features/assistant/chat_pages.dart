@@ -43,32 +43,6 @@ extension on _AiChatPageState {
     }
   }
 
-  Widget _examples() => ValueListenableBuilder(
-    valueListenable: _input,
-    builder: (_, value, _) => value.text.isNotEmpty
-        ? const SizedBox.shrink()
-        : Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            alignment: WrapAlignment.center,
-            children: [
-              for (final example in ['下一场考试前会到期的书还有几本？', '查明天的课表和考试'])
-                ActionChip(
-                  label: Text(example),
-                  onPressed: () {
-                    _exampleDraft = example;
-                    _input.value = TextEditingValue(
-                      text: example,
-                      selection: TextSelection.collapsed(
-                        offset: example.length,
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
-  );
-
   Future<T?> _open<T>(Widget page) {
     _prepareOpen();
     return Navigator.of(context).push<T>(
@@ -106,20 +80,11 @@ extension on _AiChatPageState {
     }
   }
 
-  Widget _more(bool canShrink) {
+  Widget _more() {
     final service = widget.service;
-    final profile = _profileError == null ? _profile : null;
     final actions = <(String, IconData, VoidCallback)>[
-      ('个人记忆', Icons.bookmarks_outlined, () => _settings(true)),
+      ('个人记忆', Icons.bookmarks_outlined, _memories),
       ('模型服务', Icons.tune_outlined, _settings),
-      if (profile != null)
-        ('工具能力', Icons.info_outline, () => _showTools(profile)),
-      if (canShrink)
-        (
-          _expanded ? '切换半屏' : '展开全屏',
-          _expanded ? Icons.fullscreen_exit : Icons.fullscreen,
-          _toggleSize,
-        ),
     ];
     return PopupMenuButton<VoidCallback>(
       tooltip: '更多操作',
@@ -223,14 +188,7 @@ extension on _AiChatPageState {
     children: [
       Expanded(
         child: _turns.isEmpty && _restored.isEmpty
-            ? _notice(
-                icon: Icons.auto_awesome_outlined,
-                title: widget.initialDraft.isNotEmpty && _input.text.isNotEmpty
-                    ? '可先修改问题再发送'
-                    : '有什么想问的？',
-                description: '对话保存在本机，助手会自动参考个人记忆和过往对话。',
-                action: profile == null ? null : _examples(),
-              )
+            ? const SizedBox.shrink()
             : _timeline(),
       ),
       if (profile != null)

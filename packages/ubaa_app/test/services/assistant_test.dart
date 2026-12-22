@@ -143,7 +143,7 @@ void main() {
     expect(requests, 0);
   });
 
-  test('图片只交给当前轮，历史仅保存文字和张数', () async {
+  test('图片只交给当前轮，历史保存原始文字不拼接附图片标签', () async {
     final bytes = base64Decode('iVBORw0KGgo=');
     final result = service
         .chat(
@@ -160,7 +160,7 @@ void main() {
     turn.finish('回答');
     await turn.replies.close();
     await result;
-    expect(history.lastPage.savedPrompt, '读图\n[附 1 张图片]');
+    expect(history.lastPage.savedPrompt, '读图');
   });
 
   for (final answer in ['沙河', null]) {

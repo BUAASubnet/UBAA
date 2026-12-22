@@ -1,58 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
-class AiModelPicker extends StatefulWidget {
-  const AiModelPicker({required this.models, super.key});
-  final List<String> models;
-
-  @override
-  State<AiModelPicker> createState() => _AiModelPickerState();
-}
-
-class _AiModelPickerState extends State<AiModelPicker> {
-  String _query = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final visible = _query.isEmpty
-        ? widget.models
-        : widget.models
-              .where((id) => id.toLowerCase().contains(_query))
-              .toList();
-    return Scaffold(
-      appBar: AppBar(title: const Text('选择模型')),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: TextField(
-                onChanged: (text) =>
-                    setState(() => _query = text.trim().toLowerCase()),
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
-                  hintText: '搜索模型名称',
-                ),
-              ),
-            ),
-            Expanded(
-              child: visible.isEmpty
-                  ? const Center(child: Text('没有匹配的模型，可返回手动填写'))
-                  : ListView.builder(
-                      itemCount: visible.length,
-                      itemBuilder: (context, i) => ListTile(
-                        title: Text(visible[i]),
-                        onTap: () => Navigator.pop(context, visible[i]),
-                      ),
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class AiModelTag extends StatelessWidget {
   const AiModelTag(this.label, {this.icon, this.color, super.key});
   final String label;

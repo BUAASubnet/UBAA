@@ -37,10 +37,20 @@ Future<ChatTestService> _openPhoneChat(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('手机点击入口直接全屏进入，右上角菜单不含展开全屏与工具能力', (tester) async {
+    await _openPhoneChat(tester);
+    expect(tester.getTopLeft(find.byType(AppBar)).dy, lessThan(30));
+    await pressChatButton(tester, '更多操作');
+    expect(find.text('个人记忆'), findsOneWidget);
+    expect(find.text('模型服务'), findsOneWidget);
+    expect(find.text('展开全屏'), findsNothing);
+    expect(find.text('切换半屏'), findsNothing);
+    expect(find.text('工具能力'), findsNothing);
+  });
+
   testWidgets('手机选择卡支持点选、自填发送、键盘提交和跳过', (tester) async {
     final service = await _openPhoneChat(tester);
     expect(find.byTooltip('新会话').hitTestable(), findsOneWidget);
-    await pressChatButton(tester, '展开全屏');
     await askChat(tester, '安排复习');
     final answers = <String?>[];
     for (final action in ['今天', '发送自填答案', '回车', '跳过']) {
@@ -72,14 +82,11 @@ void main() {
     await service.output.close();
     await tester.pumpAndSettle();
   });
-  testWidgets('手机助手半屏和全屏共用同一草稿和对话，弹键盘不遮输入框', (tester) async {
+
+  testWidgets('手机助手弹键盘保留草稿且不遮挡输入框', (tester) async {
     final service = await _openPhoneChat(tester);
     final input = chatInput;
-    expect(tester.getTopLeft(find.byType(AppBar)).dy, greaterThan(280));
     await tester.enterText(input, '手机草稿');
-    await pressChatButton(tester, '展开全屏');
-    expect(tester.getTopLeft(find.byType(AppBar)).dy, lessThan(30));
-    await pressChatButton(tester, '切换半屏');
     tester.view.viewInsets = const FakeViewPadding(bottom: 320);
     await tester.pumpAndSettle();
     expect(tester.getBottomLeft(input).dy, lessThan(524));
@@ -97,60 +104,17 @@ void main() {
     expect(service.prompts, ['查成绩']);
     expect(tester.testTextInput.isVisible, isFalse);
     await tester.enterText(chatInput, '下一条');
-    await replyToChat(tester, service, '本机卡片已显示');
+    await replyToChat(tester, service, '纯文本回复');
     expect(tester.testTextInput.isVisible, isTrue);
     expect(find.text('下一条'), findsOneWidget);
   });
 
-  testWidgets('半屏下拉不打断任务，点击遮罩不提交待办', (tester) async {
-    final service = await _openPhoneChat(tester);
-    final title = find.text('UBAA 助手');
-    await pressChatButton(tester, '展开全屏');
-    await tester.drag(title, const Offset(0, 160));
-    await tester.pumpAndSettle();
-    await pressChatButton(tester, '切换半屏');
-    await askChat(tester, '完成复习');
-    bool? review;
-    service.lastTools!.onTask(
-      AiTaskApproval(
-        '完成复习',
-        '复习',
-        (value) => review = value,
-        accept: '确认标为已完成',
-        reject: '拒绝',
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('确认标为已完成'), findsOneWidget);
-    await tester.tapAt(tester.getCenter(find.text('下层操作')));
-    await tester.pumpAndSettle();
-    expect(review, isNull);
-    await tester.tap(find.text('拒绝'));
-    await tester.pump();
-    expect(review, isFalse);
-    expect(service.output.hasListener, isTrue);
-    await tester.drag(title, const Offset(0, -100));
-    await tester.pump();
-    expect(find.byType(AiChatPage), findsOneWidget);
-    await tester.drag(title, const Offset(0, 160));
-    await tester.pumpAndSettle();
-    expect(service.output.hasListener, isTrue);
-    await pressChatButton(tester, '停止生成');
-    await tester.drag(title, const Offset(0, 160));
-    await tester.pumpAndSettle();
-    expect(find.byType(AiChatPage), findsNothing);
-    expect(service.output.hasListener, isFalse);
-    expect(service.prompts, ['完成复习']);
-  });
-
-  testWidgets('半屏待确认时遮罩、标题下拉和系统返回均不丢失当前步骤', (tester) async {
+  testWidgets('待确认时系统返回不丢失当前步骤', (tester) async {
     final service = await _openPhoneChat(tester);
     await askChat(tester, '创建待办');
     final answers = <bool>[];
     service.lastTools!.onTask(AiTaskApproval('创建待办', '期末复习', answers.add));
     await tester.pumpAndSettle();
-    await tester.tapAt(tester.getCenter(find.text('下层操作')));
-    await tester.drag(find.text('UBAA 助手'), const Offset(0, 160));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(AiChatPage), findsOneWidget);

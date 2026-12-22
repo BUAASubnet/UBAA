@@ -8,7 +8,7 @@ extension on _AiChatPageState {
     }
     if (command == 'history') return _history;
     if (command == 'models') return _settings;
-    if (command == 'memories') return () => _settings(true);
+    if (command == 'memories') return _memories;
     return null;
   }
 

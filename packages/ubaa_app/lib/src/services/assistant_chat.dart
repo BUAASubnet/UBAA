@@ -265,16 +265,13 @@ final class _AssistantChat {
     for (final card in reads.reversed) {
       if (card.rows.any((row) => row.recording != null)) return [card];
     }
-    for (final card in reads.reversed) {
-      if (card.rows.isNotEmpty) return [card];
-    }
-    return [reads.last];
+    return const [];
   }
 
   Future<bool> save() async {
     try {
       await history!.finish(
-        prompt: AiImageAttachment.history(prompt, images.length),
+        prompt: prompt,
         answer: answer.isEmpty ? '已在本机展示结果。' : answer.toString(),
         calls: usage!.requests,
         outcomes: outcomes.values.toList(),

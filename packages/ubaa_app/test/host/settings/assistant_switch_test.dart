@@ -11,7 +11,7 @@ import '../support/host_harness.dart';
 
 void main() {
   _firstQuestionTests();
-  testWidgets('普通设置独立提供助手开关和清理，首次启用需确认，启停保留原外壳', (tester) async {
+  testWidgets('普通设置独立提供助手开关，首次启用需确认，启停保留原外壳', (tester) async {
     await tester.runAsync(() async {
       await tester.pumpWidget(
         buildTestHost(
@@ -31,11 +31,8 @@ void main() {
       expect(find.text('校园助手'), findsOneWidget);
       expect(find.byType(AssistantEntry), findsNothing);
       expect(find.text('模型服务'), findsNothing);
-      await tester.tap(find.text('清除本机 AI 数据'));
-      await tester.pumpAndSettle();
-      expect(find.text('确认清除'), findsOneWidget);
-      await tester.tap(find.text('取消'));
-      await tester.pumpAndSettle();
+      expect(find.text('个人记忆'), findsNothing);
+      expect(find.text('清除本机 AI 数据'), findsNothing);
       expect(session.assistant, isNull);
       await tester.tap(toggle);
       await pumpRecoveryUntil(
@@ -54,6 +51,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(await session.assistant!.profiles(), isEmpty);
       expect(find.byType(AssistantEntry), findsOneWidget);
+      expect(find.text('模型服务'), findsOneWidget);
+      expect(find.text('个人记忆'), findsOneWidget);
+      expect(find.text('清除本机 AI 数据'), findsNothing);
       expect(tester.state(shell), same(initial));
       await tester.tap(toggle);
       await pumpRecoveryUntil(
@@ -64,7 +64,8 @@ void main() {
       expect(session.activeClient, same(client));
       expect(tester.state(shell), same(initial));
       expect(find.text('模型服务'), findsNothing);
-      expect(find.text('清除本机 AI 数据'), findsOneWidget);
+      expect(find.text('个人记忆'), findsNothing);
+      expect(find.text('清除本机 AI 数据'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -162,8 +163,13 @@ void _firstQuestionTests() {
       expect(await offline.profiles(), isEmpty);
       await _tap(tester, find.text('保存'));
       await _tap(tester, find.text('同意并启用'));
-      final example = find.text('下一场考试前会到期的书还有几本？');
-      await _tap(tester, example);
+      await pumpRecoveryUntil(
+        tester,
+        () => find.byType(TextField).evaluate().isNotEmpty,
+      );
+      expect(find.text('下一场考试前会到期的书还有几本？'), findsNothing);
+      await tester.enterText(find.byType(TextField), '明天有什么课？');
+      await tester.pump();
       expect(offline.questions, isEmpty);
       expect(find.text('合成密钥'), findsNothing);
       await _tap(tester, find.byTooltip('发送'));
@@ -172,8 +178,8 @@ void _firstQuestionTests() {
         () => find.text('已收到首问').evaluate().isNotEmpty,
       );
       final (prompt, profile, readOnly) = offline.questions.single;
-      expect(readOnly, isTrue);
-      expect(prompt, '下一场考试前会到期的书还有几本？');
+      expect(readOnly, isFalse);
+      expect(prompt, '明天有什么课？');
       expect(profile.id, isNotEmpty);
       expect(profile.baseUrl, preset.baseUrl);
       expect(profile.model, preset.suggestedModels.first);

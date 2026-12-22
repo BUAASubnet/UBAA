@@ -79,29 +79,33 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
     }
   }
 
-  Widget _searchBar() => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-    child: Row(
-      children: [
-        Expanded(
-          child: UiSearchField(
-            controller: _search,
-            hintText: '搜标题，提交后也搜消息',
-            enabled: !_busy,
-            onChanged: (_) => setState(_resetSearch),
-            onSubmitted: (_) => _searchMessages(),
+  Widget _searchBar() {
+    final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: UiSearchField(
+              controller: _search,
+              hintText: '搜标题，提交后也搜消息',
+              enabled: !_busy,
+              onChanged: (_) => setState(_resetSearch),
+              onSubmitted: (_) => _searchMessages(),
+            ),
           ),
-        ),
-        IconButton(
-          tooltip: '搜索消息正文',
-          icon: const Icon(Icons.manage_search),
-          onPressed: _query.isEmpty || _busy || _searching
-              ? null
-              : _searchMessages,
-        ),
-      ],
-    ),
-  );
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: '搜索消息正文',
+            icon: const Icon(Icons.manage_search),
+            onPressed: _query.isEmpty || _busy || _searching
+                ? null
+                : _searchMessages,
+          ),
+        ],
+      ),
+    );
+  }
 
   final _date = DateFormat('yyyy-MM-dd HH:mm');
   List<AiConversation>? _items;
@@ -283,7 +287,27 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
               child: Column(
                 children: [
                   if (_showSearch) _searchBar(),
-                  if (_searchError case final warning?) Text(warning),
+                  if (_searchError case final warning?)
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: UbaaTheme.pagePadding(
+                          MediaQuery.sizeOf(context).width,
+                        ),
+                        vertical: 4,
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          warning,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                      ),
+                    ),
                   if (_busy || _searching)
                     const LoadingPlaceholder(compact: true),
                   if (_error case final message?) _failure(message),
@@ -308,7 +332,7 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
                           ),
                         ),
                         itemCount: items.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (_, index) => _tile(items[index]),
                       ),
                     ),
@@ -345,37 +369,103 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
     ),
   );
 
-  Widget _tile(AiConversation item) => ListTile(
-    selected: item.id == widget.currentId,
-    leading: const Icon(Icons.chat_bubble_outline),
-    title: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-    subtitle: Text(
-      [
-        _date.format(item.updatedAt.toLocal()),
-        if (item.serviceId.isEmpty)
-          '未绑定服务'
-        else
-          widget.services[item.serviceId] ?? '原服务不可用',
-      ].join(' · '),
-    ),
-    onTap: _busy ? null : () => _open(item),
-    trailing: PopupMenuButton<_Menu>(
-      enabled: !_busy,
-      tooltip: '会话操作',
-      onSelected: (choice) => switch (choice) {
-        _Menu.rename => _rename(item),
-        _Menu.delete => _delete(item),
-      },
-      itemBuilder: (context) => [
-        for (final action in _Menu.values)
-          PopupMenuItem(
-            value: action,
-            child: UiScopeBoundary(
-              generation: widget.generation,
-              child: Text(action == _Menu.rename ? '重命名' : '删除'),
-            ),
+  Widget _tile(AiConversation item) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final selected = item.id == widget.currentId;
+    final subtitle = [
+      _date.format(item.updatedAt.toLocal()),
+      if (item.serviceId.isEmpty)
+        '未绑定服务'
+      else
+        widget.services[item.serviceId] ?? '原服务不可用',
+    ].join(' · ');
+    return Card.outlined(
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: selected ? colors.primary : colors.outlineVariant,
+        ),
+      ),
+      color: selected
+          ? Color.alphaBlend(
+              colors.primary.withValues(alpha: .06),
+              colors.surface,
+            )
+          : colors.surfaceContainerLow,
+      child: InkWell(
+        onTap: _busy ? null : () => _open(item),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.chat_bubble_outline,
+                size: 20,
+                color: selected ? colors.primary : colors.onSurfaceVariant,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: selected ? colors.primary : colors.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuButton<_Menu>(
+                enabled: !_busy,
+                tooltip: '会话操作',
+                onSelected: (choice) => switch (choice) {
+                  _Menu.rename => _rename(item),
+                  _Menu.delete => _delete(item),
+                },
+                itemBuilder: (context) => [
+                  for (final action in _Menu.values)
+                    PopupMenuItem(
+                      value: action,
+                      child: UiScopeBoundary(
+                        generation: widget.generation,
+                        child: Row(
+                          children: [
+                            Icon(
+                              action == _Menu.rename
+                                  ? Icons.edit_outlined
+                                  : Icons.delete_outline,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 12),
+                            Text(action == _Menu.rename ? '重命名' : '删除'),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ),
-      ],
-    ),
-  );
+        ),
+      ),
+    );
+  }
 }

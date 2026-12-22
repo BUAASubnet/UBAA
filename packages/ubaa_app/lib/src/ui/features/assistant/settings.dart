@@ -2,13 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../common/section.dart';
-import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/form_page.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/feedback.dart';
 import '../../shared/loading.dart';
 import '../../theme.dart';
-import 'memories.dart';
 import 'settings_editor.dart';
 import 'settings_models.dart';
 
@@ -49,14 +47,7 @@ class _AiSetupPageState extends State<AiSetupPage> {
 }
 
 class AiSettingsPage extends StatefulWidget {
-  const AiSettingsPage({
-    required this.service,
-    this.onClearing,
-    this.showMemories = false,
-    super.key,
-  });
-  final bool showMemories;
-  final VoidCallback? onClearing;
+  const AiSettingsPage({required this.service, super.key});
   final AiService service;
 
   @override
@@ -67,23 +58,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   final _scope = ValueNotifier(0);
   late Future<List<AiModelProfile>> _profiles = widget.service.profiles();
   String? _selecting;
-  bool _clearing = false;
-  String? _clearStatus;
-
-  @override
-  void initState() {
-    super.initState();
-    final service = widget.service;
-    if (!widget.showMemories) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          !identical(widget.service, service) ||
-          ModalRoute.isCurrentOf(context) != true) {
-        return;
-      }
-      _memories();
-    });
-  }
 
   @override
   void didUpdateWidget(AiSettingsPage oldWidget) {
@@ -91,8 +65,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     if (oldWidget.service != widget.service) {
       _scope.value++;
       _selecting = null;
-      _clearing = false;
-      _clearStatus = null;
       _profiles = widget.service.profiles();
     }
   }
@@ -109,83 +81,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     setState(() {
       _profiles = profiles;
     });
-  }
-
-  Future<void> _clearLocalData() async {
-    final service = widget.service;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => UiScopeBoundary(
-        generation: _scope,
-        child: AlertDialog(
-          title: const Text('清除本机 AI 数据？'),
-          scrollable: true,
-          content: const Text(
-            '将删除当前账号在此设备上的全部对话、个人记忆、模型服务配置和 API 密钥。此操作无法撤销。\n\n不退出账号，不删除日程或服务商已收到的数据。',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              style: uiDangerButtonStyle(context),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('确认清除'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (confirmed != true ||
-        !mounted ||
-        service != widget.service ||
-        ModalRoute.isCurrentOf(context) != true) {
-      return;
-    }
-    setState(() {
-      _clearing = true;
-      _clearStatus = null;
-    });
-    widget.onClearing?.call();
-    try {
-      await service.clearLocalData();
-      if (mounted && service == widget.service) _clearStatus = '本机 AI 数据已清除';
-    } on Object {
-      if (mounted && service == widget.service) {
-        _clearStatus = '本机 AI 数据未全部清除，请检查账号和安全存储后重试。';
-      }
-    } finally {
-      if (mounted && service == widget.service) {
-        _clearing = false;
-        _reload();
-      }
-    }
-  }
-
-  Widget _clearTile() => Card.outlined(
-    margin: const EdgeInsets.only(top: 12),
-    child: ListTile(
-      leading: Icon(
-        Icons.delete_sweep_outlined,
-        color: Theme.of(context).colorScheme.error,
-      ),
-      title: const Text('清除本机 AI 数据'),
-      subtitle: Text(_clearStatus ?? '仅清除当前账号的模型配置、对话和记忆'),
-      onTap: _selecting == null ? _clearLocalData : null,
-    ),
-  );
-
-  void _memories() {
-    final memories = widget.service.memories;
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => UiScopeBoundary(
-          generation: _scope,
-          child: AiMemoriesPage(service: memories, generation: _scope),
-        ),
-      ),
-    );
   }
 
   Future<void> _edit([AiModelProfile? profile]) async {
@@ -231,50 +126,36 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_clearing,
-    child: Scaffold(
-      appBar: AppBar(
-        title: const Text('模型服务'),
-        actions: [
-          TextButton.icon(
-            onPressed: _clearing ? null : _memories,
-            icon: const Icon(Icons.bookmarks_outlined),
-            label: const Text('个人记忆'),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 840),
-            child: FutureBuilder<List<AiModelProfile>>(
-              future: _profiles,
-              builder: (context, snapshot) {
-                if (_clearing ||
-                    snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: LoadingPlaceholder());
-                }
-                if (snapshot.error case final error?) {
-                  return ListView(
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.error_outline),
-                        title: Text(
-                          error is AiException ? error.message : '无法读取模型服务',
-                        ),
-                        trailing: TextButton(
-                          onPressed: _reload,
-                          child: const Text('重试'),
-                        ),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('模型服务')),
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 840),
+          child: FutureBuilder<List<AiModelProfile>>(
+            future: _profiles,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: LoadingPlaceholder());
+              }
+              if (snapshot.error case final error?) {
+                return ListView(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.error_outline),
+                      title: Text(
+                        error is AiException ? error.message : '无法读取模型服务',
                       ),
-                      _clearTile(),
-                    ],
-                  );
-                }
-                return _list(snapshot.requireData);
-              },
-            ),
+                      trailing: TextButton(
+                        onPressed: _reload,
+                        child: const Text('重试'),
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return _list(snapshot.requireData);
+            },
           ),
         ),
       ),
@@ -301,7 +182,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         if (index > 0) const SizedBox(height: 10),
         _tile(item, index == 0),
       ],
-      _clearTile(),
     ],
   );
 

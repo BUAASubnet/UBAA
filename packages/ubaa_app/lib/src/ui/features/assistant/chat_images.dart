@@ -101,7 +101,6 @@ class ChatImageStrip extends StatelessWidget {
             ],
           ),
         ),
-        Text('图片将发给所选模型，请确认不含密码或敏感证件', style: theme.textTheme.bodySmall),
         if (unsupported)
           Text(
             '当前模型不支持图片输入，请切换支持视觉的模型或移除图片',

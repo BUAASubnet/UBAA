@@ -96,11 +96,6 @@ class AiChatComposer extends StatelessWidget {
   }
 
   Widget _input(BuildContext context) {
-    final hint = switch (Theme.of(context).platform) {
-      TargetPlatform.macOS => '输入消息，⌘ + Enter 发送',
-      TargetPlatform.linux || TargetPlatform.windows => '输入消息，Ctrl + Enter 发送',
-      _ => '输入消息',
-    };
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.enter, control: true): onSend,
@@ -117,7 +112,7 @@ class AiChatComposer extends StatelessWidget {
           filled: false,
           isDense: true,
           contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-          hintText: waiting ? '发送新消息将取消当前步骤' : hint,
+          hintText: waiting ? '发送新消息将取消当前步骤' : null,
         ),
       ),
     );

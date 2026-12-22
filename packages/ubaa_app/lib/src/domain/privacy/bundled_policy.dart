@@ -283,12 +283,6 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
           '在个人记忆管理页编辑或删除单条记忆后，为便于撤销，页面会在内存中暂存修改前的内容。离开该页、保存下一次修改或清空记忆后，不能再撤销。清空全部记忆不能撤销。',
     ),
     PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.paragraph,
-      level: 0,
-      text:
-          '在“模型服务”中选择“清除本机 AI 数据”，会清除当前账号在本机的全部对话、个人记忆、模型配置和 API 密钥。登录状态和日程不受影响。',
-    ),
-    PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
       level: 2,
       text: '桌面命令与外部客户端',

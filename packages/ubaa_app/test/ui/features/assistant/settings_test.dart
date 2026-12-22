@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ai_endpoint.dart';
 import 'package:ubaa_app/src/ui/features/assistant/controls.dart';
 import 'package:ubaa_app/src/ui/features/assistant/entry.dart';
+import 'package:ubaa_app/src/ui/features/assistant/memories.dart';
 import 'package:ubaa_app/src/ui/features/assistant/settings.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
 

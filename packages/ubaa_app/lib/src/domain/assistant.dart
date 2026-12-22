@@ -25,9 +25,6 @@ final class AiImageAttachment {
   final int width, height;
   String get mimeType => 'image/png';
 
-  static String history(String prompt, int count) =>
-      count == 0 ? prompt : '$prompt\n[附 $count 张图片]'.trim();
-
   @override
   String toString() => 'AiImageAttachment($mimeType, $width×$height)';
 }

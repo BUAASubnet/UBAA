@@ -41,7 +41,7 @@ void _experienceTests() {
     service.searching!.complete(['1']);
     await tester.pumpAndSettle();
     expect(find.text('旧话题'), findsNothing);
-    expect(find.widgetWithText(ListTile, '新话题'), findsOneWidget);
+    expect(find.widgetWithText(Card, '新话题'), findsOneWidget);
     expect(service.prompts, isEmpty);
   });
 
@@ -95,9 +95,6 @@ void _experienceTests() {
     );
     await _reply(tester, service, '已返回');
     expect(find.textContaining('数据范围见本轮卡片'), findsOneWidget);
-    await _press(tester, '工具能力');
-    expect(find.textContaining('已收到工具事件'), findsOneWidget);
-    await _tapText(tester, '知道了');
     await _press(tester, '重新提问');
     expect(service.prompts, hasLength(1));
     expect(find.text('本轮校园查询'), findsNothing);
@@ -108,18 +105,16 @@ void _experienceTests() {
     expect(find.text('合成日程'), findsOneWidget);
   });
 
-  testWidgets('设置清除本机数据后返回不再展示旧对话', (tester) async {
+  testWidgets('聊天页点个人记忆直接进入且一步返回，菜单不展示工具能力', (tester) async {
     final service = _Service();
     await _mount(tester, service);
-    await _ask(tester, '旧问题');
-    await _reply(tester, service, '旧回答');
-    await _press(tester, '模型服务');
-    await _tapText(tester, '清除本机 AI 数据');
-    await _tapText(tester, '确认清除');
+    await _press(tester, '更多操作');
+    expect(find.text('工具能力'), findsNothing);
+    await _tapText(tester, '个人记忆');
+    expect(find.text('本机记忆'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(service.clears, 1);
-    expect(find.text('旧问题'), findsNothing);
-    expect(find.text('旧回答'), findsNothing);
+    expect(find.text('UBAA 助手'), findsOneWidget);
+    expect(find.text('选择服务'), findsNothing);
   });
 }

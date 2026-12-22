@@ -5,6 +5,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../write_callbacks.dart' show YgdkPhotoPicker;
 import 'chat.dart';
 import 'assistant_shell.dart';
+import 'memories.dart';
 import 'page_scope.dart';
 import 'settings.dart';
 
@@ -83,6 +84,9 @@ class AssistantEntry extends StatefulWidget {
       .findAncestorStateOfType<_AssistantEntryState>()
       ?.open(settings: true);
 
+  static void openMemories(BuildContext context) =>
+      context.findAncestorStateOfType<_AssistantEntryState>()?._openMemories();
+
   static void openSetup(BuildContext context) =>
       context.findAncestorStateOfType<_AssistantEntryState>()?._setup();
 
@@ -149,8 +153,20 @@ class _AssistantEntryState extends State<AssistantEntry> {
     if (current() && _available) await open();
   }
 
+  Future<void> _openMemories() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _pages.page(
+          (service) => AiMemoriesPage(
+            service: service.memories,
+            generation: _pages.lifetime,
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> open({bool settings = false, String draft = ''}) async {
-    final phone = !settings && MediaQuery.sizeOf(context).shortestSide < 600;
     final page = _pages.page(
       (service) => settings
           ? AiSettingsPage(service: service)
@@ -166,23 +182,10 @@ class _AssistantEntryState extends State<AssistantEntry> {
               saveCgyyDefaults: widget.saveCgyyDefaults,
               pickSportPhoto: widget.pickSportPhoto,
               captureSportPhoto: widget.captureSportPhoto,
-              allowHalfScreen: phone,
             ),
     );
     final link = await Navigator.of(context).push<AssistantLink>(
-      phone
-          ? PageRouteBuilder<AssistantLink>(
-              opaque: false,
-              barrierColor: Colors.black38,
-              barrierDismissible: false,
-              barrierLabel: MaterialLocalizations.of(
-                context,
-              ).modalBarrierDismissLabel,
-              pageBuilder: (_, _, _) => page,
-              transitionsBuilder: (_, animation, _, child) =>
-                  FadeTransition(opacity: animation, child: child),
-            )
-          : MaterialPageRoute<AssistantLink>(builder: (_) => page),
+      MaterialPageRoute<AssistantLink>(builder: (_) => page),
     );
     if (mounted) {
       if (ModalRoute.isCurrentOf(context) == true) link?.open();

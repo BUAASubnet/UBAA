@@ -151,8 +151,9 @@ extension _Timeline on _AiChatPageState {
   Widget _line(AiChatTurn turn) {
     final live = _active == turn;
     final task = turn.task;
-    Widget prompt(String text) =>
-        turn.replayable ? _prompt(text) : AiChatPrompt(text);
+    Widget prompt(String text) => turn.replayable
+        ? _prompt(text, images: turn.images)
+        : AiChatPrompt(text, images: turn.images);
     final promotedRead = task?.promotedReadCard;
     return Column(
       key: ObjectKey(turn),

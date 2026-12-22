@@ -10,7 +10,6 @@ Future<void> _mountSwitch(WidgetTester tester, _Service service) async {
         builder: (_, rebuild) => AssistantControls(
           enabled: enabled,
           recipient: () async => service.items.firstOrNull?.name,
-          clearLocalData: service.clearLocalData,
           setEnabled: (value) async => rebuild(() => enabled = value),
           child: enabled
               ? AssistantEntry(service: service, child: shell)

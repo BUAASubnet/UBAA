@@ -28,6 +28,42 @@ void _connectionTests() {
     expect(service.saves.single.$1.probe, service.result.record);
   });
 
+  testWidgets('密钥支持一键粘贴，服务名称直接可见，获取模型列表页内展开选择且无示例模型按钮', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.getData') {
+            return const <String, dynamic>{'text': '  pasted-secret-key  '};
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final service = _Service();
+    await _mount(tester, service);
+    await _tap(tester, find.text('添加服务'));
+    await _preset(tester, AiProviderPreset.deepSeek);
+    expect(find.text('示例模型'), findsNothing);
+    expect(_field('服务名称'), findsOneWidget);
+    await _tap(tester, find.byTooltip('粘贴密钥'));
+    expect(
+      tester.widget<TextField>(_field('API 密钥')).controller!.text,
+      'pasted-secret-key',
+    );
+    await _tap(tester, find.text('获取模型列表'));
+    expect(find.text('选择模型'), findsNothing);
+    expect(find.text('small-local'), findsOneWidget);
+    expect(find.text('long-model-name'), findsOneWidget);
+    await _tap(tester, find.text('long-model-name'));
+    expect(
+      tester.widget<TextField>(_field('模型名称')).controller!.text,
+      'long-model-name',
+    );
+    expect(find.text('small-local'), findsNothing);
+    expect(find.text('选择模型（2）'), findsOneWidget);
+  });
+
   _modelRequestTests();
   _failureRecoveryTests();
 }

@@ -285,10 +285,6 @@ final class HostFeatureAccess {
         _auth.checkCurrent();
         await _session.setAssistantEnabled(enabled);
       },
-      clearLocalData: () {
-        _auth.checkCurrent();
-        return _session.clearAssistantLocalData();
-      },
       child: assistant == null
           ? shell
           : AssistantEntry(

@@ -22,7 +22,6 @@ import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
 import '../store/resource_store_helpers.dart';
 import 'account_lifecycle.dart';
-import 'assistant_data.dart';
 import 'authenticated_session.dart';
 import 'app_session_helpers.dart';
 import 'login_context.dart';
@@ -126,23 +125,6 @@ final class AppSession {
   Future<String?> assistantRecipient() async {
     final profiles = _requireActiveScope().profiles;
     return (await profiles.load()).firstOrNull?.name;
-  }
-
-  /// 关闭时只借用本机存储句柄，不创建助手或模型会话。
-  Future<void> clearAssistantLocalData() async {
-    final scope = _requireActiveScope();
-    final service = scope.assistant;
-    if (service != null) return service.clearLocalData();
-    final profiles = scope.profiles;
-    await clearStoredAssistantData(
-      profiles,
-      configDir: _configDir,
-      current: () =>
-          scope.isActive &&
-          identical(scope, _activeScope) &&
-          identical(profiles, scope.profiles) &&
-          scope.assistant == null,
-    );
   }
 
   void _setActiveScope(AuthenticatedSession? scope) {

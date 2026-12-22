@@ -95,9 +95,9 @@ void main() {
       );
       await pumpRecoveryUntil(
         tester,
-        () => find.text('有什么想问的？').evaluate().isNotEmpty,
+        () => find.byTooltip('发送').evaluate().isNotEmpty,
       );
-      expect(ModalRoute.of(tester.element(find.text('有什么想问的？'))), same(route));
+      expect(ModalRoute.of(tester.element(find.byTooltip('发送'))), same(route));
       expect(session.assistant, isNot(same(previous)));
       expect(
         tester.widget<AssistantEntry>(entry).service,

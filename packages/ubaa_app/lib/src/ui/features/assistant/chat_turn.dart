@@ -2,8 +2,15 @@ part of 'chat_message.dart';
 
 /// 模型说明和本机回执分开存放。业务表单仅收集参数，不切换任务回复的类型。
 final class AiChatTurn {
-  AiChatTurn(this.prompt, this.profile, this.tools, {required this.dedicated});
+  AiChatTurn(
+    this.prompt,
+    this.profile,
+    this.tools, {
+    this.images = const [],
+    required this.dedicated,
+  });
   final String prompt;
+  final List<AiImageAttachment> images;
   final AiModelProfile profile;
   final AiToolProgress tools;
   final bool dedicated;
@@ -98,7 +105,7 @@ final class ChatTaskView {
     trace.removeWhere((entry) => entry is AiTraceReasoning);
   }
 
-  /// 纯查询轮次主屏最多展示 1 张聚合结果卡；写操作或交互轮次主屏不弹读卡片（均收纳在顶部过程行内）。
+  /// 普通查询只做文本回复，不在主屏弹查询卡片；仅保留含课堂录播时间点跳转的引文卡片。
   AiHistoryCard? get promotedReadCard {
     if (reads.isEmpty) return null;
     if (actionGroups.isNotEmpty || ledger.isNotEmpty || pending != null) {
@@ -107,10 +114,7 @@ final class ChatTaskView {
     for (final card in reads.reversed) {
       if (card.rows.any((row) => row.recording != null)) return card;
     }
-    for (final card in reads.reversed) {
-      if (card.rows.isNotEmpty) return card;
-    }
-    return reads.last;
+    return null;
   }
 
   bool get delivered =>
