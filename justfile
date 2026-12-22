@@ -260,6 +260,43 @@ quality-tools-bootstrap:
 flutter-build *args:
     python3 scripts/lib/recipe.py flutter-build "$@"
 
+# 通过 adb install -r 覆盖安装 Android APK，保留设备上的应用数据（避免 flutter install 先卸载清数据）。
+[script]
+android-install device="" apk="apps/ubaa_flutter/build/app/outputs/flutter-apk/app-release.apk":
+    if [ ! -f "{{apk}}" ]; then
+      echo "APK 不存在：{{apk}}" >&2
+      exit 1
+    fi
+    adb_bin="$(command -v adb || true)"
+    for candidate in \
+      "${ANDROID_HOME:-}/platform-tools/adb" \
+      "${ANDROID_SDK_ROOT:-}/platform-tools/adb" \
+      "$HOME/Library/Android/sdk/platform-tools/adb" \
+      "$HOME/Android/Sdk/platform-tools/adb"; do
+      if [ -z "$adb_bin" ] && [ -x "$candidate" ]; then
+        adb_bin="$candidate"
+      fi
+    done
+    if [ -z "$adb_bin" ]; then
+      echo "未找到 adb，请将其加入 PATH 或设置 ANDROID_HOME / ANDROID_SDK_ROOT" >&2
+      exit 1
+    fi
+    if [ -n "{{device}}" ]; then
+      "$adb_bin" -s "{{device}}" install -r "{{apk}}"
+    else
+      "$adb_bin" install -r "{{apk}}"
+    fi
+
+# 本地快速构建 arm64 Release 测试包（thin LTO + 16 codegen units）并覆盖安装，保留应用数据。
+[script]
+android-dev-install device="":
+    CARGO_PROFILE_RELEASE_LTO=thin \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+    ANDROID_TARGET=android-arm64 \
+    ANDROID_ABI=arm64-v8a \
+    just flutter-build android-apk release
+    just android-install "{{device}}"
+
 # 构建桌面命令入口，Linux 产物不依赖图形会话。
 command-build platform="host" mode="release":
     python3 scripts/build/command.py {{platform}} {{mode}}
