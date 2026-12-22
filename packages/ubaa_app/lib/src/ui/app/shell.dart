@@ -423,6 +423,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   final _navRevision = ValueNotifier<int>(0);
   final _bottomBarVisible = ValueNotifier<bool>(true);
   final _rootCanPop = ValueNotifier<bool>(true);
+  bool _navSyncScheduled = false;
   int _envRevision = 0;
   final _appBarSlot = ValueNotifier<Map<FeatureId, Widget>>(const {});
   late final _places = <String, String>{..._host.placePreferences};
@@ -490,6 +491,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     super.initState();
     _selectedIndex = widget.initialDestination.index;
     _visitedTabs = {widget.initialDestination};
+    _rootCanPop.value = _selectedIndex == UiDestination.home.index;
     _initNavContainers();
     _reportedMeVisible = _selectedIndex == UiDestination.me.index;
     _reportedHubVisible = _selectedIndex == UiDestination.study.index;

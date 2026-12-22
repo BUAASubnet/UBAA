@@ -422,4 +422,37 @@ void main() {
       isTrue,
     );
   });
+
+  testWidgets('助手跨标签跳转到未访问的功能页和根标签页后，系统返回逐级回到首页而不退出应用', (tester) async {
+    await mount(tester);
+    final shellState = tester.state<WidgetNavigationState>(
+      find.byType(UbaaMainShell),
+    );
+    shellState.assistantDevice()!.destination('grades')!.open();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PopScope<void>>(find.byType(PopScope<void>).first).canPop,
+      isFalse,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      UiDestination.study.index,
+    );
+    expect(
+      tester.widget<PopScope<void>>(find.byType(PopScope<void>).first).canPop,
+      isFalse,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      UiDestination.home.index,
+    );
+    expect(
+      tester.widget<PopScope<void>>(find.byType(PopScope<void>).first).canPop,
+      isTrue,
+    );
+  });
 }

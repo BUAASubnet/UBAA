@@ -36,24 +36,34 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     });
   }
 
-  void _updateNotifier<T>(ValueNotifier<T> notifier, T value) {
-    if (WidgetsBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && notifier.value != value) notifier.value = value;
-      });
-    } else if (notifier.value != value) {
-      notifier.value = value;
+  void _applyNavNotifiers() {
+    final nextBottomBar = !_wideAbout && _activeObserver.depth.value <= 1;
+    final canReturnToHome =
+        _wideAbout || _selectedIndex != UiDestination.home.index;
+    final nextCanPop =
+        !_writeBusy && !_activeObserver.canPop && !canReturnToHome;
+    if (_bottomBarVisible.value != nextBottomBar) {
+      _bottomBarVisible.value = nextBottomBar;
     }
+    if (_rootCanPop.value != nextCanPop) {
+      _rootCanPop.value = nextCanPop;
+    }
+    _navRevision.value = _navRevision.value + 1;
+    _syncActiveRouteEffects();
   }
 
   void _syncNavNotifiers() {
-    final nextBottomBar = !_wideAbout && _activeObserver.depth.value <= 1;
-    final nextCanPop = !_writeBusy && !_activeObserver.canPop;
-    _updateNotifier(_bottomBarVisible, nextBottomBar);
-    _updateNotifier(_rootCanPop, nextCanPop);
-    _updateNotifier(_navRevision, _navRevision.value + 1);
-    _syncActiveRouteEffects();
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (_navSyncScheduled) return;
+      _navSyncScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _navSyncScheduled = false;
+        if (mounted) _applyNavNotifiers();
+      });
+      return;
+    }
+    _applyNavNotifiers();
   }
 
   void _onRouteStackChanged() {
@@ -108,6 +118,14 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     final navigator = _activeNavigator;
     if (navigator != null && navigator.canPop()) {
       unawaited(navigator.maybePop());
+      return;
+    }
+    if (_wideAbout) {
+      _updateShell(() => _wideAbout = false);
+      return;
+    }
+    if (_selectedIndex != UiDestination.home.index) {
+      _selectTab(UiDestination.home.index);
     }
   }
 
