@@ -12,7 +12,7 @@ const agendaWeekdays = ['一', '二', '三', '四', '五', '六', '日'];
 
 AgendaTime agendaTime(DateTime value) => AgendaTime(
   rfc3339:
-      '${agendaDate(value)}T${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}:00+08:00',
+      '${agendaDate(value)}T${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}:${value.second.toString().padLeft(2, '0')}+08:00',
   timezone: 'Asia/Shanghai',
 );
 DateTime? agendaValue(AgendaTime? value) =>

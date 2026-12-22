@@ -67,6 +67,16 @@ void main() {
     expect(backend.active, isFalse);
     expect(service.accountId, isNull);
   });
+
+  test('agendaTime 保留秒精度，避免同分钟操作晚于写入却早于 updatedAt', () {
+    final value = agendaTime(DateTime.utc(2026, 12, 22, 16, 24, 35, 999));
+    expect(value.rfc3339, '2026-12-22T16:24:35+08:00');
+    expect(value.timezone, 'Asia/Shanghai');
+    expect(
+      agendaTime(DateTime.utc(2026, 12, 22, 16, 24, 0)).rfc3339,
+      '2026-12-22T16:24:00+08:00',
+    );
+  });
 }
 
 class _Backend implements AgendaBackend {
