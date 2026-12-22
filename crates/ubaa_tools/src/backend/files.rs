@@ -5,9 +5,19 @@ use super::{
 };
 use std::{io::Read, path::PathBuf};
 use ubaa_core::facade::{
-    BhpanItemKind, BhpanListRange, BhpanScope, ClassroomStatus, SpocDownloadTarget,
-    bhpan::BhpanTransfer,
+    BhpanItemKind, BhpanListRange, BhpanPermission, BhpanScope, ClassroomStatus,
+    SpocDownloadTarget, bhpan::BhpanTransfer,
 };
+fn permission_name(perm: BhpanPermission) -> String {
+    match perm {
+        BhpanPermission::Display => "display",
+        BhpanPermission::Preview => "preview",
+        BhpanPermission::Download => "download",
+        BhpanPermission::Create => "create",
+        BhpanPermission::Modify => "modify",
+    }
+    .into()
+}
 fn entry(view: FilesView, id: String, name: String, kind: &str) -> FileEntry {
     FileEntry {
         view,
@@ -23,6 +33,10 @@ fn entry(view: FilesView, id: String, name: String, kind: &str) -> FileEntry {
         course: None,
         share_link: None,
         extract_code: None,
+        expires_at: None,
+        limited_times: None,
+        permissions: None,
+        has_extract_code: None,
         available: true,
     }
 }
@@ -92,10 +106,20 @@ impl CampusClient {
                         None => "share",
                     };
                     let delivery = self.client.bhpan_share_delivery(&row.handle).await.ok();
+                    let permissions: Vec<String> = row
+                        .permissions
+                        .iter()
+                        .copied()
+                        .map(permission_name)
+                        .collect();
                     rows.push(FileEntry {
                         folder,
                         share_link: delivery.as_ref().map(|d| d.link.clone()),
                         extract_code: delivery.and_then(|d| d.extract_code),
+                        expires_at: (!row.expires_at.is_empty()).then_some(row.expires_at),
+                        limited_times: Some(row.limited_times),
+                        permissions: (!permissions.is_empty()).then_some(permissions),
+                        has_extract_code: Some(row.password_required),
                         ..entry(view, row.handle, row.title, kind)
                     });
                 }

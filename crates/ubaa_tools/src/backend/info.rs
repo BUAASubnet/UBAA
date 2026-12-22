@@ -199,6 +199,17 @@ impl CampusClient {
         page.partial = !data.complete;
         page.stale = data.retained_counts;
         let info = data.summary;
+        let items: Vec<String> = data
+            .items
+            .into_iter()
+            .filter(|item| {
+                item.submit_eligibility == ubaa_core::facade::ActionEligibility::Allowed
+                    && item.submit_target.is_some()
+                    && !item.name.trim().is_empty()
+            })
+            .map(|item| item.name)
+            .collect();
+        page.exercise_items = (!items.is_empty()).then_some(items);
         page.exercise_progress = Some(
             [
                 (

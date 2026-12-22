@@ -108,7 +108,28 @@ async fn 默认分享和显式相同设置只提交一次() {
     });
     let tools = registry(Campus::Beijing);
     let rows = invoke(&tools, &turn, "list_files", json!({"scope":"bhpan"})).await;
-    let mut args = json!({"target_ref":rows["data"]["items"][0]["ref"],"action":"create_share"});
+    let source_ref = rows["data"]["items"][0]["ref"].clone();
+    // create_share 必须显式指定 permissions，不允许静默走隐式只读默认。
+    let missing_perms = invoke(
+        &tools,
+        &turn,
+        "manage_files",
+        json!({"target_ref":source_ref,"action":"create_share"}),
+    )
+    .await;
+    assert_eq!(missing_perms["status"], "error", "{missing_perms}");
+    assert!(
+        missing_perms["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("permissions")
+    );
+
+    let mut args = json!({
+        "target_ref": source_ref,
+        "action": "create_share",
+        "share": {"permissions": ["display", "preview", "download"]}
+    });
     let result = invoke(&tools, &turn, "manage_files", args.clone()).await;
     assert_eq!(result["status"], "ok", "{result}");
     assert_eq!(
@@ -130,9 +151,20 @@ async fn 默认分享和显式相同设置只提交一次() {
     );
     assert_eq!(folder_shares["data"]["items"][0]["kind"], "file_share");
     assert_eq!(folder_shares["data"]["items"][0]["folder"], false);
+    assert_eq!(folder_shares["data"]["items"][0]["has_extract_code"], false);
     assert_eq!(folder_shares["data"]["items"][1]["kind"], "folder_share");
     assert_eq!(folder_shares["data"]["items"][1]["folder"], true);
     assert_eq!(folder_shares["data"]["items"][1]["extract_code"], "a1b2");
+    assert_eq!(folder_shares["data"]["items"][1]["has_extract_code"], true);
+    assert_eq!(
+        folder_shares["data"]["items"][1]["expires_at"],
+        "2027-01-03T00:00:00+08:00"
+    );
+    assert_eq!(folder_shares["data"]["items"][1]["limited_times"], -1);
+    assert_eq!(
+        folder_shares["data"]["items"][1]["permissions"],
+        json!(["display", "preview", "download"])
+    );
     let settings = log.lock().unwrap()[0]["settings"].clone();
     assert_eq!(settings["title"], "数学");
     assert_eq!(settings["limited_times"], -1);
@@ -149,12 +181,154 @@ async fn 默认分享和显式相同设置只提交一次() {
             .abs()
             < 5
     );
-    args["share"] = json!({"expires_at":settings["expires_at"]});
+    args["share"] = json!({
+        "expires_at": settings["expires_at"],
+        "permissions": ["display", "preview", "download"]
+    });
     assert_eq!(
         invoke(&tools, &turn, "manage_files", args).await["status"],
         "error"
     );
     assert_eq!(log.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn 更新分享支持局部修改并保留未改动字段() {
+    let (session, _) = session([]);
+    let log = Arc::new(Mutex::new(vec![]));
+    let sink = log.clone();
+    writes(&session, catalog, move |value| {
+        sink.lock().unwrap().push(value);
+        true
+    });
+    let turn = automatic(&session, |_| AgentReply::confirm(true));
+    let tools = registry(Campus::Beijing);
+    let shares = invoke(
+        &tools,
+        &turn,
+        "list_files",
+        json!({"scope":"bhpan","view":"shares"}),
+    )
+    .await;
+    let share_ref = shares["data"]["items"][1]["ref"].clone();
+    let patch_res = invoke(
+        &tools,
+        &turn,
+        "manage_files",
+        json!({
+            "action": "update_share",
+            "target_ref": share_ref,
+            "share": {"permissions": ["create"]}
+        }),
+    )
+    .await;
+    assert_eq!(patch_res["status"], "ok", "{patch_res}");
+    let patched = log.lock().unwrap()[0]["settings"].clone();
+    assert_eq!(patched["title"], "乙");
+    assert_eq!(patched["expires_at"], "2027-01-03T00:00:00+08:00");
+    assert_eq!(patched["limited_times"], -1);
+    assert_eq!(patched["permissions"], json!(["create"]));
+    assert_eq!(patched["keep_password"], true);
+
+    let code_res = invoke(
+        &tools,
+        &turn,
+        "manage_files",
+        json!({
+            "action": "update_share",
+            "target_ref": share_ref,
+            "share": {"extract_code": "8899"}
+        }),
+    )
+    .await;
+    assert_eq!(code_res["status"], "ok", "{code_res}");
+    let updated_code = log.lock().unwrap()[1]["settings"].clone();
+    assert_eq!(updated_code["title"], "乙");
+    assert_eq!(updated_code["keep_password"], false);
+    assert_eq!(updated_code["has_password"], true);
+}
+
+#[test]
+fn tool_schemas_are_self_describing_and_consistent_with_validation() {
+    let tools = registry(Campus::Beijing);
+    let defs = tools.definitions();
+    let schema = |name: &str| {
+        defs.iter()
+            .find(|def| def.name.as_str() == name)
+            .unwrap()
+            .parameters
+            .clone()
+    };
+    let file_actions = schema("manage_files")["properties"]["action"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert!(!file_actions.contains(&"upload".to_owned()));
+    assert!(!file_actions.contains(&"download".to_owned()));
+    assert!(!file_actions.contains(&"copy_link".to_owned()));
+    assert!(
+        schema("manage_files")["properties"]["share"]["properties"]
+            .get("extract_code")
+            .is_some()
+    );
+    let space_required = schema("get_spaces")["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert!(space_required.contains(&"date".to_owned()));
+    assert!(
+        schema("manage_agenda")["properties"]
+            .get("location")
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn boya_checkin_status_evaluation_eligible_and_clear_wrong_ref_errors() {
+    let (session, _) = session([]);
+    writes(&session, catalog, |_| true);
+    let turn = automatic(&session, |_| AgentReply::confirm(true));
+    let tools = registry(Campus::Beijing);
+
+    let enrolled = invoke(
+        &tools,
+        &turn,
+        "get_academic_info",
+        json!({"scope":"boya_enrolled"}),
+    )
+    .await;
+    let boya_row = &enrolled["data"]["items"][0];
+    assert_eq!(boya_row["checkin_status"], "已上课、未下课");
+    assert!(boya_row.get("checkin").is_none());
+
+    let evals = invoke(
+        &tools,
+        &turn,
+        "get_academic_info",
+        json!({"scope":"evaluations"}),
+    )
+    .await;
+    assert_eq!(evals["data"]["items"][0]["eligible"], true);
+
+    // 拿 boya_enrolled 的 ref 去执行 boya_select，应返回明确 scope 指引而非笼统 invalid。
+    let wrong = invoke(
+        &tools,
+        &turn,
+        "run_academic_action",
+        json!({"action":"boya_select","target_ref":boya_row["ref"]}),
+    )
+    .await;
+    assert_eq!(wrong["status"], "error");
+    assert!(
+        wrong["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("boya_available")
+    );
 }
 fn row(id: i64, content: &str) -> IhomeAppeal {
     from_value(json!({"id":id,"content":content,"status":"已回复","category":"服务","published_at":"今天","departments":["后勤"],"is_mine":false,"is_followed":false,"is_supported":false,"replies":[{"content":"已经修好","department":"后勤","created_at":"今天"}],"evaluations":[],"history":[{"content":"转交后勤","created_at":"昨天"}]})).unwrap()

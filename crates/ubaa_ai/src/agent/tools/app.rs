@@ -94,6 +94,8 @@ const SETTINGS: &[(&str, &[&str])] = &[
         &["resetRoute", "resetRecent", "resetBoya", "clearCache"],
     ),
 ];
+const PAGE_GUIDE: &str = "常用页面对照：home=首页、study=学业、agenda=日程、campus=校园、me=我的、settings=设置、models=模型服务、history=对话历史、memories=个人记忆、policy=隐私与授权、sources=日程来源与同步、schedule=课表、exam=考试、grades=成绩、boya=博雅、classroom=课堂回放、spoc=SPOC作业与课件、judge=Judge作业、libbook=图书馆座位预约、signin=课堂签到、venues=当前校区场馆预约、beijingRooms=北京研讨室、hangzhouSpaces=杭州空间预约、ygdk=阳光打卡、evaluation=教学评价、drive=北航云盘、printing=云打印、health=体测、finance=财务收入、loans=图书馆借阅、diagnostics=诊断、feedback=反馈、userGroup=用户群";
+const SETTING_GUIDE: &str = "maintenance 可选含义：resetRoute=重置网络路线、resetRecent=清空近期状态、resetBoya=重置博雅缓存、clearCache=清空缓存";
 struct AppAction;
 #[test]
 fn setting_choices_are_specific_to_the_setting() {
@@ -127,9 +129,24 @@ impl ToolHandler for AppAction {
         ToolDefinition::new(
             "run_app_action".try_into().unwrap(),
             format!(
-                "打开业务页（page）、修改设置（setting 和 value）、导出日程（可同时传 start_date 和 end_date，格式 YYYY-MM-DD）或按课程名称 name 打开直播回放（value 为 live 或 replay）。仅修改设置和导出日程需要用户确认。setting 与 value 的对应关系：{choices}。"
+                "打开业务页（page）、修改设置（setting 和 value）、导出日程（可同时传 start_date 和 end_date，格式 YYYY-MM-DD）或按课程名称 name 打开直播回放（value 为 live 或 replay）。仅修改设置和导出日程需要用户确认。setting 与 value 的对应关系：{choices}。{SETTING_GUIDE}。"
             ),
-            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"name":{"type":"string"},"page":{"type":"string","enum":PAGES},"setting":{"type":"string","enum":settings},"value":{"type":"string","enum":values,"description":choices},"start_date":{"type":"string"},"end_date":{"type":"string"},"session":{"type":"string"},"include_completed":{"type":"boolean"}}}),
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["action"],
+                "properties": {
+                    "action": {"type": "string", "enum": ACTIONS},
+                    "name": {"type": "string", "description": "open_live_or_replay 必填，课程名称"},
+                    "page": {"type": "string", "enum": PAGES, "description": PAGE_GUIDE},
+                    "setting": {"type": "string", "enum": settings},
+                    "value": {"type": "string", "enum": values, "description": format!("{choices}；open_live_or_replay 用 live 或 replay")},
+                    "start_date": {"type": "string", "format": "date", "description": "export_ics 可选开始日期 YYYY-MM-DD（须与 end_date 成对）"},
+                    "end_date": {"type": "string", "format": "date", "description": "export_ics 可选结束日期 YYYY-MM-DD（须与 start_date 成对）"},
+                    "session": {"type": "string", "description": "open_live_or_replay 可选，指定课节名称或时间"},
+                    "include_completed": {"type": "boolean", "description": "export_ics 可选，是否包含已完成待办"}
+                }
+            }),
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {

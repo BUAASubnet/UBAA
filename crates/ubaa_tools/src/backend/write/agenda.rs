@@ -40,6 +40,7 @@ pub struct AgendaChange {
     pub occurrence_start: Option<String>,
     pub school_source: Option<String>,
     pub hidden: Option<bool>,
+    pub location: Option<String>,
     pub note: Option<String>,
     pub course_key: Option<String>,
     pub course_name: Option<String>,
@@ -119,6 +120,7 @@ impl AgendaChange {
             occurrence_start: None,
             school_source: None,
             hidden: None,
+            location: None,
             note: None,
             course_key: None,
             course_name: None,
@@ -224,6 +226,9 @@ impl AgendaChange {
         });
         if let Some(title) = &self.title {
             content.title.clone_from(title);
+        }
+        if let Some(location) = &self.location {
+            content.location = (!location.trim().is_empty()).then(|| location.trim().to_owned());
         }
         if let Some(note) = &self.note
             && !matches!(
@@ -385,6 +390,7 @@ impl AgendaChange {
             || self.end.is_some()
             || self.all_day.is_some()
             || self.rrule.is_some()
+            || self.location.is_some()
             || self.course_key.is_some()
             || self.course_name.is_some()
             || (!matches!(

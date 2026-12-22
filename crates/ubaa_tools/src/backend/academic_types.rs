@@ -109,6 +109,8 @@ pub struct BoyaFact {
     pub state: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checkin: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkin_status: Option<String>,
 }
 #[derive(Serialize)]
 pub struct BoyaProgress {
@@ -125,6 +127,8 @@ pub struct EvaluationFact {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub teacher: Option<String>,
     pub evaluated: bool,
+    #[serde(default)]
+    pub eligible: bool,
 }
 #[derive(Serialize, Default)]
 pub struct AcademicPage {

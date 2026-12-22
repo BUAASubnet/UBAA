@@ -107,6 +107,10 @@ impl CampusClient {
             course: None,
             share_link: None,
             extract_code: None,
+            expires_at: None,
+            limited_times: None,
+            permissions: None,
+            has_extract_code: None,
         })
     }
     async fn check_file(&self, row: &FileEntry) -> ReadResult<()> {
@@ -303,10 +307,13 @@ fn display_name(entry: &FileEntry) -> &str {
 
 fn share_consequence(action: FileAction, settings: &BhpanShareSettings) -> String {
     use ubaa_core::facade::BhpanPermission;
-    let policy = if action == CreateShare {
-        "创建分享，持有链接者无需提取码即可访问"
-    } else {
-        "更新分享，保留原提取码设置"
+    let has_password = !settings.password.expose_secret().trim().is_empty();
+    let policy = match (action, settings.keep_password, has_password) {
+        (CreateShare, _, true) => "创建分享，需凭提取码访问",
+        (CreateShare, _, false) => "创建分享，持有链接者无需提取码即可访问",
+        (_, true, _) => "更新分享，保留原提取码设置",
+        (_, false, true) => "更新分享，设置新提取码",
+        (_, false, false) => "更新分享，清除提取码（持有链接者无需提取码即可访问）",
     };
     let expires = chrono::DateTime::parse_from_rfc3339(&settings.expires_at).map_or_else(
         |_| settings.expires_at.clone(),
@@ -377,6 +384,10 @@ fn 个人根目录展示为个人云盘不暴露姓名学号() {
         course: None,
         share_link: None,
         extract_code: None,
+        expires_at: None,
+        limited_times: None,
+        permissions: None,
+        has_extract_code: None,
     };
     assert_eq!(display_name(&root), "个人云盘");
     let child = FileEntry {

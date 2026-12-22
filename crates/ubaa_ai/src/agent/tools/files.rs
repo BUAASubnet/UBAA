@@ -32,7 +32,7 @@ impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "list_files".try_into().unwrap(),
-            "查询云盘文件与课程课件、资料（scope=spoc_files）。云盘 view 为 directory、shares、trash；view=shares 返回已有分享，含目标类型（folder、kind 为 folder_share/file_share）、分享链接（share_link）与提取码（extract_code，如有），也可传文件或文件夹的 target_ref 查询该项的分享记录；云打印 documents、scans；SPOC courses、assignments。录播请用 list_recordings。用 target_ref 进入目录。",
+            "查询云盘文件与课程课件、资料（scope=spoc_files）。云盘 view 为 directory、shares、trash；view=shares 返回已有分享，含目标类型（folder、kind 为 folder_share/file_share）、权限（permissions）、有效期（expires_at）、访问次数限制（limited_times）、是否有提取码（has_extract_code）、分享链接（share_link）与提取码（extract_code，如有），也可传文件或文件夹的 target_ref 查询该项的分享记录；云打印 documents、scans；SPOC courses、assignments。录播请用 list_recordings。用 target_ref 进入目录。",
             json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"view":{"type":"string","enum":["directory","shares","trash","documents","scans","courses","assignments"]},"target_ref":{"type":"string"}}}),
         )
     }
@@ -96,6 +96,10 @@ impl ToolHandler for Read {
                 "view",
                 "share_link",
                 "extract_code",
+                "expires_at",
+                "limited_times",
+                "permissions",
+                "has_extract_code",
             ];
             let entries = data.items.into_iter().map(|entry| {
                 let key = json!([entry.view, entry.parent, entry.id]).to_string();
@@ -147,40 +151,91 @@ struct ShareOptions {
     expires_at: Option<String>,
     limited_times: Option<i64>,
     permissions: Option<Vec<ubaa_core::facade::BhpanPermission>>,
+    extract_code: Option<String>,
 }
 impl ShareOptions {
-    fn complete(&self) -> bool {
+    fn has_any(&self) -> bool {
         self.title.is_some()
-            && self.expires_at.is_some()
-            && self.limited_times.is_some()
-            && self.permissions.is_some()
+            || self.expires_at.is_some()
+            || self.limited_times.is_some()
+            || self.permissions.is_some()
+            || self.extract_code.is_some()
     }
-    fn settings(self, name: Option<&str>, update: bool) -> ubaa_core::facade::BhpanShareSettings {
-        use ubaa_core::facade::{BhpanPermission, BhpanShareSettings, SecretValue};
-        BhpanShareSettings {
-            title: self.title.unwrap_or_else(|| {
-                name.filter(|value| !value.trim().is_empty())
-                    .unwrap_or("文件分享")
-                    .into()
-            }),
-            expires_at: self.expires_at.unwrap_or_else(|| {
-                (chrono::Utc::now() + chrono::Duration::days(7))
-                    .with_timezone(&chrono_tz::Asia::Shanghai)
-                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
-            }),
-            limited_times: self
-                .limited_times
+    fn parse_existing_permissions(
+        raw: &[String],
+    ) -> Option<Vec<ubaa_core::facade::BhpanPermission>> {
+        use ubaa_core::facade::BhpanPermission;
+        raw.iter()
+            .map(|value| match value.as_str() {
+                "display" => Some(BhpanPermission::Display),
+                "preview" => Some(BhpanPermission::Preview),
+                "download" => Some(BhpanPermission::Download),
+                "create" => Some(BhpanPermission::Create),
+                "modify" => Some(BhpanPermission::Modify),
+                _ => None,
+            })
+            .collect()
+    }
+    fn settings(
+        self,
+        target: Option<&FileEntry>,
+        update: bool,
+    ) -> Result<ubaa_core::facade::BhpanShareSettings, ToolError> {
+        use ubaa_core::facade::{BhpanShareSettings, SecretValue};
+        let title = match self.title {
+            Some(title) => title,
+            None => target
+                .map(|entry| entry.name.as_str())
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or("文件分享")
+                .into(),
+        };
+        let expires_at = match self.expires_at {
+            Some(value) => value,
+            None if update => target
+                .and_then(|entry| entry.expires_at.clone())
+                .ok_or_else(|| {
+                    super::invalid_arg("原分享缺少有效期信息，请提供 share.expires_at")
+                })?,
+            None => (chrono::Utc::now() + chrono::Duration::days(7))
+                .with_timezone(&chrono_tz::Asia::Shanghai)
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+        };
+        let limited_times = match self.limited_times {
+            Some(value) => value,
+            None if update => target
+                .and_then(|entry| entry.limited_times)
                 .unwrap_or(BhpanShareSettings::UNLIMITED_TIMES),
-            permissions: self.permissions.unwrap_or_else(|| {
-                vec![
-                    BhpanPermission::Display,
-                    BhpanPermission::Preview,
-                    BhpanPermission::Download,
-                ]
-            }),
-            password: SecretValue::new(""),
-            keep_password: update,
-        }
+            None => BhpanShareSettings::UNLIMITED_TIMES,
+        };
+        let permissions = match self.permissions {
+            Some(perms) if !perms.is_empty() => perms,
+            Some(_) => return Err(super::invalid_arg("share.permissions 不能为空")),
+            None if update => target
+                .and_then(|entry| entry.permissions.as_deref())
+                .and_then(Self::parse_existing_permissions)
+                .filter(|perms| !perms.is_empty())
+                .ok_or_else(|| {
+                    super::invalid_arg("原分享缺少权限信息，请提供 share.permissions")
+                })?,
+            None => {
+                return Err(super::invalid_arg(
+                    "create_share 必须在 share.permissions 中显式指定权限",
+                ));
+            }
+        };
+        let (password, keep_password) = match self.extract_code {
+            Some(code) => (SecretValue::new(code.trim()), false),
+            None => (SecretValue::new(""), update),
+        };
+        Ok(BhpanShareSettings {
+            title,
+            expires_at,
+            limited_times,
+            permissions,
+            password,
+            keep_password,
+        })
     }
 }
 #[derive(Deserialize)]
@@ -193,12 +248,6 @@ struct FilesCommand {
     name: Option<String>,
 }
 const ACTIONS: &[&str] = &[
-    "download",
-    "download_submission",
-    "upload",
-    "submit_assignment",
-    "preview",
-    "open",
     "create_folder",
     "rename",
     "move",
@@ -209,35 +258,97 @@ const ACTIONS: &[&str] = &[
     "create_share",
     "update_share",
     "cancel_share",
-    "copy_link",
-    "save_received",
-    "download_received",
-    "print_submit",
     "print_cancel",
-    "export_ppt",
     "delete_scan",
 ];
+fn unsupported_page_message(action: &str) -> Option<&'static str> {
+    match action {
+        "submit_assignment" | "download_submission" => {
+            Some("请前往 SPOC 作业页选择文件、下载或提交作业。")
+        }
+        "print_submit" => Some("请前往图书馆云打印页选择文件并提交打印。"),
+        "export_ppt" => Some("请前往课堂回放页导出课件。"),
+        "copy_link" => Some(
+            "请调用 list_files(scope=bhpan, view=shares)（可传对应文件或文件夹 target_ref）直接获取分享链接。",
+        ),
+        "upload" | "save_received" | "download_received" => {
+            Some("请前往北航云盘页上传文件或管理分享。")
+        }
+        "download" | "preview" | "open" => {
+            Some("请前往北航云盘、图书馆云打印或课程作业页打开或下载文件。")
+        }
+        _ => None,
+    }
+}
 struct Write;
 impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "manage_files".try_into().unwrap(),
-            "按文件引用办理。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建，指定子目录须传文件夹引用；改名用 name；create_share 可省略 share 或部分字段，默认以文件名创建 7 天有效、不限次数、可预览和下载、无需提取码的公开链接，成功后回执返回 share_link；update_share 须提供完整 share，保留原提取码并在回执返回 share_link 与 extract_code（如有）。查看已有分享链接与提取码请调用 list_files(scope=bhpan, view=shares)。上传、下载、打印提交和作业提交请引导用户前往对应业务页；不接受本地路径参数。",
-            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"share":{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"expires_at":{"type":"string","format":"date-time"},"limited_times":{"type":"integer","description":"正整数或 -1（不限）"},"permissions":{"type":"array","items":{"enum":["display","preview","download","create","modify"]}}}},"target_ref":{"type":"string"},"destination_ref":{"type":"string"},"name":{"type":"string"}}}),
+            "按文件引用办理云盘与云打印写操作（上传、下载、预览、提交作业、打印提交与导出课件请引导用户前往对应业务页）。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建；改名用 name；create_share 须提供 share.permissions，其余 share 字段可选（默认文件名作标题、7 天有效、不限次数、无提取码），成功后回执返回 share_link 与 extract_code（如有）；update_share 只需传 share 中要变更的字段，未传字段沿用原分享设置（extract_code 不传保留原提取码、传空串清除、传非空则修改）。",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["action"],
+                "properties": {
+                    "action": {"type": "string", "enum": ACTIONS},
+                    "share": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "title": {"type": "string", "description": "分享标题，新建时默认文件名，更新时不传则沿用原标题"},
+                            "expires_at": {"type": "string", "format": "date-time", "description": "RFC 3339 到期时间（如 2027-01-31T23:59:59+08:00），新建默认 7 天后，更新时不传沿用原值"},
+                            "limited_times": {"type": "integer", "description": "访问次数上限：正整数或 -1（不限）"},
+                            "permissions": {
+                                "type": "array",
+                                "minItems": 1,
+                                "description": "分享权限列表（create_share 必填）：display=展示/列出文件或目录，preview=在线预览，download=下载，create=向文件夹上传/新建，modify=修改/重命名/替换",
+                                "items": {"enum": ["display", "preview", "download", "create", "modify"]}
+                            },
+                            "extract_code": {"type": "string", "description": "可选提取码：新建不传或空串表示无提取码；更新不传表示保留原提取码，传空串清除提取码，传非空设置新提取码"}
+                        }
+                    },
+                    "target_ref": {"type": "string"},
+                    "destination_ref": {"type": "string"},
+                    "name": {"type": "string"}
+                }
+            }),
         )
     }
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let input: FilesCommand = parse(&args)?;
         let action = input.action.as_str();
-        if !ACTIONS.contains(&action)
-            || input.share.is_some() && !matches!(action, "create_share" | "update_share")
-            || action == "update_share" && !input.share.as_ref().is_some_and(ShareOptions::complete)
-            || !matches!(action, "upload" | "create_folder")
-                && input.target_ref.is_some()
-                    == matches!(
-                        action,
-                        "print_submit" | "save_received" | "download_received"
-                    )
+        if let Some(message) = unsupported_page_message(action) {
+            return Err(ToolError::new(ErrorCode::Unsupported, message));
+        }
+        if !ACTIONS.contains(&action) {
+            return Err(super::invalid_detail(format!(
+                "action 可选：{}",
+                ACTIONS.join("、")
+            )));
+        }
+        if input.share.is_some() && !matches!(action, "create_share" | "update_share") {
+            return Err(super::invalid_arg(
+                "share 仅用于 create_share 或 update_share",
+            ));
+        }
+        if action == "create_share"
+            && input
+                .share
+                .as_ref()
+                .and_then(|s| s.permissions.as_ref())
+                .is_none_or(Vec::is_empty)
+        {
+            return Err(super::invalid_arg(
+                "create_share 必须在 share.permissions 中显式指定非空权限列表（display/preview/download/create/modify）",
+            ));
+        }
+        if action == "update_share" && !input.share.as_ref().is_some_and(ShareOptions::has_any) {
+            return Err(super::invalid_arg(
+                "update_share 须在 share 中至少提供一项要修改的字段（title/expires_at/limited_times/permissions/extract_code）",
+            ));
+        }
+        if action != "create_folder" && input.target_ref.is_none()
             || input.destination_ref.is_some() != matches!(action, "copy" | "move")
             || input.name.is_some() != matches!(action, "create_folder" | "rename")
             || input
@@ -246,26 +357,6 @@ impl ToolHandler for Write {
                 .is_some_and(|text| text.trim().is_empty() || text.contains(['/', '\\']))
         {
             return Err(invalid());
-        }
-        let page = match action {
-            "submit_assignment" | "download_submission" => {
-                Some("请前往 SPOC 作业页选择文件、下载或提交作业。")
-            }
-            "print_submit" => Some("请前往图书馆云打印页选择文件并提交打印。"),
-            "export_ppt" => Some("请前往课堂回放页导出课件。"),
-            "copy_link" => Some(
-                "请调用 list_files(scope=bhpan, view=shares)（可传对应文件或文件夹 target_ref）直接获取分享链接。",
-            ),
-            "upload" | "save_received" | "download_received" => {
-                Some("请前往北航云盘页上传文件或管理分享。")
-            }
-            "download" | "preview" | "open" => {
-                Some("请前往北航云盘、图书馆云打印或课程作业页打开或下载文件。")
-            }
-            _ => None,
-        };
-        if let Some(message) = page {
-            return Err(ToolError::new(ErrorCode::Unsupported, message));
         }
         let mut result = plan(
             args,
@@ -301,10 +392,12 @@ impl ToolHandler for Write {
                 settings: None,
             });
             if matches!(input.action.as_str(), "create_share" | "update_share") {
-                change.settings = Some(input.share.unwrap_or_default().settings(
-                    change.target.as_ref().map(|file| file.name.as_str()),
-                    input.action == "update_share",
-                ));
+                change.settings = Some(
+                    input
+                        .share
+                        .unwrap_or_default()
+                        .settings(change.target.as_ref(), input.action == "update_share")?,
+                );
             }
             let settings = change.settings.as_ref().map(|settings| {
                 json!([
@@ -312,7 +405,8 @@ impl ToolHandler for Write {
                     settings.expires_at,
                     settings.limited_times,
                     settings.permissions,
-                    settings.keep_password
+                    settings.keep_password,
+                    !settings.password.expose_secret().is_empty()
                 ])
             });
             let mut prepared = call

@@ -31,6 +31,7 @@ struct Args {
     course_ref: Option<RefId>,
     completed: Option<bool>,
     hidden: Option<bool>,
+    location: Option<String>,
     note: Option<String>,
     all_day: Option<bool>,
     rrule: Option<String>,
@@ -62,20 +63,27 @@ pub(super) fn validate_day(
     Ok(())
 }
 
+impl Args {
+    fn has_content(&self) -> bool {
+        self.title.is_some()
+            || self.kind.is_some()
+            || self.course_ref.is_some()
+            || self.all_day.is_some()
+            || self.rrule.is_some()
+            || self.due.is_some()
+            || self.start.is_some()
+            || self.end.is_some()
+            || self.anchor_ref.is_some()
+            || self.offset_days.is_some()
+            || self.offset_minutes.is_some()
+            || self.location.is_some()
+            || self.note.is_some()
+    }
+}
+
 fn arguments(value: &Value) -> Result<Args, ToolError> {
     let args: Args = parse(value)?;
-    let empty = args.title.is_none()
-        && args.kind.is_none()
-        && args.course_ref.is_none()
-        && args.all_day.is_none()
-        && args.rrule.is_none()
-        && args.due.is_none()
-        && args.start.is_none()
-        && args.end.is_none()
-        && args.anchor_ref.is_none()
-        && args.offset_days.is_none()
-        && args.offset_minutes.is_none()
-        && args.note.is_none();
+    let empty = !args.has_content();
     let anchor = args.anchor_ref.is_some();
     let offset = args.offset_days.is_some() || args.offset_minutes.is_some();
     let overlay_only = args.hidden.is_some();
@@ -141,6 +149,7 @@ fn arguments(value: &Value) -> Result<Args, ToolError> {
                 || args.due.is_some()
                 || args.start.is_some()
                 || args.end.is_some()
+                || args.location.is_some()
                 || anchor
                 || offset;
             args.target_ref.is_some() && !non_overlay && (has_overlay || args.completed.is_some())
@@ -230,6 +239,7 @@ fn request(args: Args, records: &[RefRecord]) -> Result<AgendaChange, ToolError>
     change.all_day = args.all_day;
     change.rrule = args.rrule;
     change.scope = args.scope;
+    change.location = args.location;
     change.note = args.note;
     if let Some(course_id) = &args.course_ref {
         let record = find_record(records, course_id)?;
@@ -271,10 +281,15 @@ fn request(args: Args, records: &[RefRecord]) -> Result<AgendaChange, ToolError>
             return Err(ToolError::stale());
         }
         change.id = Some(local.id.clone().ok_or_else(ToolError::stale)?);
-        if args.action != AgendaAction::SetCompletion
-            && local.rrule.is_some() != args.scope.is_some()
-        {
-            return Err(invalid());
+        if args.action != AgendaAction::SetCompletion {
+            if local.rrule.is_some() && args.scope.is_none() {
+                return Err(super::invalid_arg(
+                    "修改或删除重复日程必须指定 scope（this、this_and_future 或 all）",
+                ));
+            }
+            if local.rrule.is_none() && args.scope.is_some() {
+                return Err(super::invalid_arg("该项不是重复日程，不能传 scope"));
+            }
         }
         change.occurrence_start.clone_from(&local.occurrence_start);
     }
@@ -313,7 +328,8 @@ impl ToolHandler for Agenda {
             "start": {"type": "string", "description": "日程开始时间，北京时间 YYYY-MM-DDTHH:MM:SS"},
             "end": {"type": "string", "description": "日程结束时间，北京时间 YYYY-MM-DDTHH:MM:SS"},
             "course_ref": {"type": "string", "description": "可选，来自 get_academic_info(scope=courses) 的课程引用，将待办或日程关联到对应课程"},
-            "note": {"type": "string"},
+            "location": {"type": "string", "description": "可选地点，更新时传空串可清除"},
+            "note": {"type": "string", "description": "可选备注，更新或 set_overlay 时传空串可清除"},
             "anchor_ref": {"type": "string"},
             "offset_days": {"type": "integer"},
             "offset_minutes": {"type": "integer"}
@@ -430,6 +446,7 @@ impl ToolHandler for Agenda {
                     local.rrule,
                     local.scope,
                     local.hidden,
+                    local.location,
                     local.note,
                     local.course_key,
                     local.course_name

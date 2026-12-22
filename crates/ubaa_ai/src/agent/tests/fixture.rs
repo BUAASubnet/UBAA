@@ -78,7 +78,14 @@ pub fn write_stub(
                                 .then(|| "a1b2".into());
                         let mut value = json!(change);
                         if let Some(settings) = change.settings {
-                            value["settings"] = json!({"title":settings.title,"limited_times":settings.limited_times,"permissions":settings.permissions,"expires_at":settings.expires_at});
+                            value["settings"] = json!({
+                                "title": settings.title,
+                                "limited_times": settings.limited_times,
+                                "permissions": settings.permissions,
+                                "expires_at": settings.expires_at,
+                                "keep_password": settings.keep_password,
+                                "has_password": !settings.password.expose_secret().is_empty()
+                            });
                         }
                         (value, None, share_link, extract_code)
                     }

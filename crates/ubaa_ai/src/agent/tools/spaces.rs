@@ -182,7 +182,7 @@ fn key(row: &Space, kind: &str) -> String {
     }
 }
 fn view(row: &Space) -> Value {
-    json!({"title":row.title,"building":row.building,"campus":row.campus,"start":row.start,"end":row.end,"status":row.status,"eligible":row.eligible})
+    json!({"provider":row.provider,"title":row.title,"building":row.building,"campus":row.campus,"start":row.start,"end":row.end,"status":row.status,"eligible":row.eligible})
 }
 fn listed(row: &Space, kind: &str) -> super::Listed {
     let record = RefRecord::new(
@@ -243,7 +243,7 @@ impl ToolHandler for Spaces {
         ToolDefinition::new(
             "get_spaces".try_into().unwrap(),
             "查询空教室、可约场馆、图书馆座位。campus 可用北京/beijing（含学院路、沙河等）、杭州/hangzhou，或精确校区名如学院路、沙河。须给日期 YYYY-MM-DD。时间 HH:MM，精确时长和最短时长二选一。",
-            json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"enum":["free_classrooms","venues","library_seats"]},"date":text,"campus":text,"building":text,"query":text,"start_time":text,"end_time":text,"duration_minutes":positive,"min_duration_minutes":positive,"page":positive,"limit":positive}}),
+            json!({"type":"object","additionalProperties":false,"required":["scope","date"],"properties":{"scope":{"enum":["free_classrooms","venues","library_seats"]},"date":{"type":"string","format":"date"},"campus":text,"building":text,"query":text,"start_time":text,"end_time":text,"duration_minutes":positive,"min_duration_minutes":positive,"page":positive,"limit":positive}}),
         )
     }
     fn plan(&self, mut args: Value) -> Result<CallPlan, ToolError> {
@@ -387,7 +387,7 @@ impl ToolHandler for Book {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "book_or_cancel_space".try_into().unwrap(),
-            "预约可约场次或取消已有预约，每笔单独确认。",
+            "预约可约场次或取消已有预约，每笔单独确认。action=reserve 须传 get_spaces 返回的 eligible=true 引用（研讨室与杭州场馆预约会由用户填写表单/完成验证）；action=cancel 须传 get_my_bookings 返回的 eligible=true 引用。",
             json!({"type":"object","additionalProperties":false,"required":["action","target_ref"],"properties":{"action":{"enum":["reserve","cancel"]},"target_ref":{"type":"string"}}}),
         )
     }
@@ -413,7 +413,11 @@ impl ToolHandler for Book {
                 return Err(ToolError::stale());
             };
             if record.kind != RefKind::Object(if cancel { "booking" } else { "space" }.into()) {
-                return Err(ToolError::stale());
+                return Err(super::invalid_arg(if cancel {
+                    "cancel 需要 get_my_bookings 返回的预约引用"
+                } else {
+                    "reserve 需要 get_spaces 返回的可约场次引用"
+                }));
             }
             if !row.eligible {
                 return Err(ToolError::stale());

@@ -22,6 +22,11 @@ fn files(view: FilesView) -> Vec<FileEntry> {
         share_link: (view == FilesView::Shares)
             .then(|| format!("https://bhpan.buaa.edu.cn/link/{id}")),
         extract_code: (view == FilesView::Shares && folder).then(|| "a1b2".into()),
+        expires_at: (view == FilesView::Shares).then(|| "2027-01-03T00:00:00+08:00".into()),
+        limited_times: (view == FilesView::Shares).then_some(-1),
+        permissions: (view == FilesView::Shares)
+            .then(|| vec!["display".into(), "preview".into(), "download".into()]),
+        has_extract_code: (view == FilesView::Shares).then_some(folder),
         kind: if view == FilesView::Shares {
             if folder { "folder_share" } else { "file_share" }
         } else if folder {
@@ -60,6 +65,8 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
             }]),
             boya: Some(vec![BoyaFact {
                 title: "数学".into(),
+                checkin: Some(5),
+                checkin_status: Some("已上课、未下课".into()),
                 target: AcademicTarget {
                     course_id: "42".into(),
                     key: "source".into(),
@@ -84,6 +91,7 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
                         course: "数学".into(),
                         teacher: None,
                         evaluated: false,
+                        eligible: true,
                     })
                     .into(),
             ),

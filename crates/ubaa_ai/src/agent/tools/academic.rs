@@ -156,7 +156,7 @@ impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "run_academic_action".try_into().unwrap(),
-            "按查询引用办理博雅选退课、签到签退或评教。批量评教使用 target_refs。",
+            "按查询引用办理博雅选退课、签到签退或一键评教。boya_select 须传 get_academic_info(scope=boya_available) 的引用；boya_drop/boya_signin/boya_signout 须传 scope=boya_enrolled 的引用；submit_evaluation 须传 scope=evaluations 且 eligible=true 的引用（批量评教用 target_refs），按应用默认好评方案直接提交且不可撤回，不支持自定义分数或评语。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"target_ref":{"type":"string"},"target_refs":{"type":"array","minItems":1,"items":{"type":"string"}}}}),
         )
     }
@@ -218,7 +218,9 @@ impl ToolHandler for Write {
                     _ => "boya_enrolled",
                 };
                 if scope != expected {
-                    return Err(invalid());
+                    return Err(super::invalid_detail(format!(
+                        "{action} 需要 get_academic_info(scope={expected}) 返回的引用，当前引用来自 {scope}"
+                    )));
                 }
                 let key = target.key.clone();
                 let mut item = call
@@ -246,8 +248,19 @@ fn academic_fields(scope: &str) -> Result<(&'static str, &'static [&'static str]
         "boya_available" | "boya_enrolled" => (
             "查询博雅课程",
             [
-                "title", "category", "start", "end", "campus", "location", "status", "capacity",
-                "selected", "state", "checkin",
+                "title",
+                "category",
+                "start",
+                "end",
+                "campus",
+                "location",
+                "status",
+                "capacity",
+                "selected",
+                "selectable",
+                "already_selected",
+                "state",
+                "checkin_status",
             ]
             .as_slice(),
         ),
@@ -255,7 +268,10 @@ fn academic_fields(scope: &str) -> Result<(&'static str, &'static [&'static str]
             "查询博雅进度",
             ["category", "completed", "required"].as_slice(),
         ),
-        "evaluations" => ("查询评教", ["course", "teacher", "evaluated"].as_slice()),
+        "evaluations" => (
+            "查询评教",
+            ["course", "teacher", "evaluated", "eligible"].as_slice(),
+        ),
         _ => return Err(invalid()),
     })
 }

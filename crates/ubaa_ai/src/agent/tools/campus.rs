@@ -132,6 +132,21 @@ impl ToolHandler for Read {
                     info.state = super::CoverageState::Complete;
                 }
             }
+            if scope == "exercise_progress"
+                && let Some(items) = data.get("exercise_items")
+                && items.as_array().is_some_and(|rows| !rows.is_empty())
+            {
+                result
+                    .model_view
+                    .data
+                    .as_mut()
+                    .ok_or_else(ToolError::unavailable)?["exercise_items"] = items.clone();
+                if let Some(info) = &mut result.model_view.coverage
+                    && info.state == super::CoverageState::Empty
+                {
+                    info.state = super::CoverageState::Complete;
+                }
+            }
             Ok(result)
         })
     }
@@ -236,6 +251,13 @@ async fn batch(call: &Invocation<'_>, scopes: &[Value]) -> Result<ToolProjection
         }
         stale |= data["stale"] == true;
         snapshots[scope] = value;
+        if scope == "exercise_progress"
+            && let Some(items) = data.get("exercise_items")
+            && items.as_array().is_some_and(|rows| !rows.is_empty())
+            && crate::agent::protocol::safe(items)
+        {
+            snapshots["exercise_items"] = items.clone();
+        }
     }
     let mut output = ToolOutput::ok(snapshots);
     output.coverage = Some(super::coverage(false, missing, stale, false));

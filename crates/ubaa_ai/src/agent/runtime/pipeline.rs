@@ -75,7 +75,7 @@ impl ToolRegistry {
         self.0
             .insert(handler.definition().name.to_string(), Box::new(handler));
     }
-    pub(super) fn definitions(&self) -> Vec<ToolDefinition> {
+    pub(in crate::agent) fn definitions(&self) -> Vec<ToolDefinition> {
         self.0
             .values()
             .map(|handler| handler.definition())

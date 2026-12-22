@@ -119,6 +119,7 @@ fn read(query: ReadQuery) -> CampusFacts {
                 selected: None,
                 state: "enrolled".into(),
                 checkin: None,
+                checkin_status: None,
             }]),
             partial: false,
             stale: false,

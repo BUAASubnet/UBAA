@@ -32,6 +32,8 @@ pub struct TimelineRow {
     pub title: String,
     pub course: Option<String>,
     pub location: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     pub start: Option<String>,
     pub end: Option<String>,
     pub due: Option<String>,
@@ -422,6 +424,7 @@ fn project(
         }
         let mut row = TimelineRow {
             title: entry.title().into(),
+            note: entry.note.clone().filter(|text| !text.trim().is_empty()),
             ..Default::default()
         };
         match &entry.item {

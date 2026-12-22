@@ -119,6 +119,8 @@ pub struct CampusInfoPage {
     pub unread_count: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exercise_progress: Option<Vec<ExerciseProgress>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exercise_items: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub campus_guide: Option<Vec<GuideTopic>>,
     #[serde(skip_serializing_if = "Option::is_none")]

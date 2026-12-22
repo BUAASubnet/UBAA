@@ -129,9 +129,9 @@ impl CampusBackend {
             BackendInner::Stub(stub) => return (stub.submit)(account, generation, prepared).await,
         };
         if let CampusWrite::Agenda(change) = &prepared.command {
-            let Ok(current) = self
-                .prepare(account, generation, CampusWrite::Agenda(change.clone()))
-                .await
+            let Ok(current) =
+                Box::pin(self.prepare(account, generation, CampusWrite::Agenda(change.clone())))
+                    .await
             else {
                 return CampusOutcome::Rejected;
             };
@@ -146,18 +146,23 @@ impl CampusBackend {
         let Ok(client) = source(account, generation) else {
             return CampusOutcome::Rejected;
         };
-        match prepared.command {
-            CampusWrite::Appeal(change) => client.commit_appeal(change).await,
-            CampusWrite::Agenda(change) => client
-                .commit_agenda(change, prepared.baseline.as_deref())
-                .unwrap_or(CampusOutcome::Rejected),
-            CampusWrite::Renew(loan) => client.commit_renewal(&loan).await,
-            CampusWrite::Booking(change) => client.commit_booking(*change).await,
-            CampusWrite::Exercise(input) => client.commit_exercise(&input).await,
-            CampusWrite::ExerciseAuto(_) => CampusOutcome::Rejected,
-            CampusWrite::Scan(input) => client.commit_scan(&input).await,
-            CampusWrite::Files(change) => client.commit_file(*change).await,
-            CampusWrite::Academic(action, target) => client.commit_academic(action, &target).await,
-        }
+        Box::pin(async move {
+            match prepared.command {
+                CampusWrite::Appeal(change) => client.commit_appeal(change).await,
+                CampusWrite::Agenda(change) => client
+                    .commit_agenda(change, prepared.baseline.as_deref())
+                    .unwrap_or(CampusOutcome::Rejected),
+                CampusWrite::Renew(loan) => client.commit_renewal(&loan).await,
+                CampusWrite::Booking(change) => client.commit_booking(*change).await,
+                CampusWrite::Exercise(input) => client.commit_exercise(&input).await,
+                CampusWrite::ExerciseAuto(_) => CampusOutcome::Rejected,
+                CampusWrite::Scan(input) => client.commit_scan(&input).await,
+                CampusWrite::Files(change) => client.commit_file(*change).await,
+                CampusWrite::Academic(action, target) => {
+                    client.commit_academic(action, &target).await
+                }
+            }
+        })
+        .await
     }
 }

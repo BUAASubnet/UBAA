@@ -213,7 +213,7 @@ impl ToolHandler for Schedule {
                     continue;
                 }
                 let record = record(&row)?;
-                items.push(json!({"ref":record.ref_id,"all_day":row.all_day,"rrule":row.rrule,"source":row.source,"title":row.title,"course":row.course,"location":row.location,"start":row.start,"end":row.end,"due":row.due,"status":row.status}));
+                items.push(json!({"ref":record.ref_id,"all_day":row.all_day,"rrule":row.rrule,"source":row.source,"title":row.title,"course":row.course,"location":row.location,"note":row.note,"start":row.start,"end":row.end,"due":row.due,"status":row.status}));
                 records.push(record);
             }
             let mut output = ToolOutput::ok(json!({"items":items}));

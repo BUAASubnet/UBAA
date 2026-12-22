@@ -131,6 +131,7 @@ impl CampusClient {
                             location: row.course_position,
                             state: "enrolled".into(),
                             checkin: row.checkin,
+                            checkin_status: checkin_label(row.checkin),
                             ..Default::default()
                         })
                         .collect(),
@@ -196,6 +197,7 @@ impl CampusClient {
                     selectable: Some(true),
                     already_selected: row.selected,
                     checkin: None,
+                    checkin_status: None,
                 };
                 rows.push(fact);
             }
@@ -295,6 +297,9 @@ impl CampusClient {
                 .into_iter()
                 .map(|row| {
                     let selection = row.submit_target.as_ref().map(selection);
+                    let eligible = !row.is_evaluated
+                        && row.submit_eligibility == ubaa_core::facade::ActionEligibility::Allowed
+                        && selection.is_some();
                     let key = format!("evaluation:{}", selection.as_ref().unwrap_or(&row.id));
                     EvaluationFact {
                         target: AcademicTarget {
@@ -308,6 +313,7 @@ impl CampusClient {
                         course: row.kcmc,
                         teacher: Some(row.bpmc),
                         evaluated: row.is_evaluated,
+                        eligible,
                     }
                 })
                 .collect(),
@@ -389,6 +395,25 @@ async fn fit_free(
         .map(|(_, _, row)| row)
         .collect())
 }
+fn checkin_label(code: Option<i32>) -> Option<String> {
+    let label = match code? {
+        0 => "待考勤",
+        1 => "考勤通过",
+        2 => "迟到",
+        3 => "早退",
+        4 => "缺勤",
+        5 => "已上课、未下课",
+        6 => "已上课(异常)、未下课",
+        7 => "未上课、已下课",
+        8 => "未上课、已下课(异常)",
+        9 => "已上课(异常)、已下课",
+        10 => "已上课、已下课(异常)",
+        11 => "已上课(异常)、已下课(异常)",
+        other => return Some(format!("考勤状态 {other}")),
+    };
+    Some(label.into())
+}
+
 #[test]
 fn one_timeline_filters_multiple_courses_in_beijing_time() {
     use futures_util::FutureExt;

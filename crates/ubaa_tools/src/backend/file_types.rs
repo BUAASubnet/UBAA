@@ -41,6 +41,14 @@ pub struct FileEntry {
     pub share_link: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extract_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited_times: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_extract_code: Option<bool>,
     pub available: bool,
 }
 pub struct FilesRequest {

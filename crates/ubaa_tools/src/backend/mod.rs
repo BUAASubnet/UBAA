@@ -153,7 +153,7 @@ impl CampusBackend {
             BackendInner::Stub(stub) => return (stub.read)(account, generation, query).await,
         };
         let current = source(account, generation)?;
-        let result = current.execute(query).await;
+        let result = Box::pin(current.execute(query)).await;
         let after = source(account, generation)?;
         if !Arc::ptr_eq(&current.client, &after.client) {
             return Err(ReadError::Stale);
