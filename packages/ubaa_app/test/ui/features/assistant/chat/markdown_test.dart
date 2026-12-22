@@ -45,21 +45,15 @@ Future<void> _message(WidgetTester tester, String source) async {
   await tester.pumpAndSettle();
 }
 
-void _noLinks(InlineSpan span) {
-  if (span is TextSpan) {
-    expect(span.recognizer, isNull);
-    span.children?.forEach(_noLinks);
-  }
-}
-
 void main() {
-  testWidgets('宽表仅横向滚动，嵌套链接、自动链接和图片均为本机文字', (tester) async {
+  testWidgets('宽表仅横向滚动，图片均为本机文字，点击 http/https 链接仅复制链接不跳转', (tester) async {
+    final copied = _clipboard(tester);
     const source = '''
 | **课程名称** | 上课日期及教学周 | [地点](https://example.org) | 备注 |
 |---|---|---|---|
 | 编译原理与程序设计实践 | 2026-12-13 周日 | 第三教学楼 | ![表格图片](https://example.org/a.png) |
 
-[**说明**](https://example.org/doc) <https://example.org> [![嵌套](https://example.org/i)](https://example.org)
+[**说明**](https://example.org/doc) <https://example.org/auto> [![嵌套](https://example.org/i)](https://example.org/img)
 
 ![本机图片](file:///not-used.png) ![内嵌图片](data:image/png;base64,AA==)
 ''';
@@ -85,19 +79,19 @@ void main() {
     for (final alt in ['表格图片', '嵌套', '本机图片', '内嵌图片']) {
       expect(find.textContaining(alt, findRichText: true), findsWidgets);
     }
-    for (final text in tester.widgetList<RichText>(
-      find.descendant(of: body, matching: find.byType(RichText)),
-    )) {
-      _noLinks(text.text);
-    }
+    final link = find.textContaining('说明', findRichText: true);
+    await tester.tapAt(tester.getTopLeft(link.first) + const Offset(8, 8));
+    await tester.pump();
+    expect(copied, ['https://example.org/doc']);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('行内代码不加按钮，代码块分别复制，保留缩进和内部空行，整条仍复制原文', (tester) async {
+  testWidgets('行内代码不加按钮，代码块展示语言标签并分别复制，保留缩进和内部空行，整条仍复制原文', (tester) async {
     final copied = _clipboard(tester);
     const source =
         '行内 `x`\n\n```dart\n  a < b && c\n\n  d();\n```\n\n~~~\n第二块\n~~~';
     await _message(tester, source);
+    expect(find.text('dart'), findsOneWidget);
     final buttons = find.byTooltip('复制代码');
     expect(buttons, findsNWidgets(2));
     expect(copied, isEmpty);
