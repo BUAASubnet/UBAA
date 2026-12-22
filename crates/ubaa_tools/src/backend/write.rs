@@ -40,10 +40,22 @@ pub enum CampusOutcome {
     Applied {
         id: String,
         date: Option<chrono::NaiveDate>,
+        share_link: Option<String>,
     },
     Rejected,
     Pending,
     Uncertain,
+}
+
+impl CampusOutcome {
+    #[must_use]
+    pub fn applied(id: impl Into<String>, date: Option<chrono::NaiveDate>) -> Self {
+        Self::Applied {
+            id: id.into(),
+            date,
+            share_link: None,
+        }
+    }
 }
 
 pub(super) const fn write_error_outcome(code: ubaa_core::facade::ErrorCode) -> CampusOutcome {

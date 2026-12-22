@@ -521,6 +521,6 @@ impl AgendaChange {
                 key.upstream_id
             }
         };
-        Ok(CampusOutcome::Applied { id, date: None })
+        Ok(CampusOutcome::applied(id, None))
     }
 }

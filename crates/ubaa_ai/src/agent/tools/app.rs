@@ -275,6 +275,7 @@ impl ToolHandler for AppAction {
                     end: None,
                     date: None,
                     agenda: None,
+                    share_link: None,
                 }),
                 Ok(AppActionResult::Rejected) => WriteOutcome::Rejected("操作未执行".into()),
                 Ok(AppActionResult::Unknown | AppActionResult::Prepared(_)) | Err(_) => {

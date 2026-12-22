@@ -273,10 +273,7 @@ impl CampusClient {
             return CampusOutcome::Uncertain;
         }
         match evidence.outcome(cancel, true) {
-            OrderResult::Verified => CampusOutcome::Applied {
-                id: actual.id,
-                date: None,
-            },
+            OrderResult::Verified => CampusOutcome::applied(actual.id, None),
             OrderResult::Rejected => CampusOutcome::Rejected,
             OrderResult::Pending => CampusOutcome::Pending,
             OrderResult::Unknown => CampusOutcome::Uncertain,

@@ -71,10 +71,7 @@ impl CampusClient {
                 due_date: Some(date),
             } = request.verify_readback(&after.data)
         {
-            CampusOutcome::Applied {
-                id: loan.id.clone(),
-                date: Some(date),
-            }
+            CampusOutcome::applied(loan.id.clone(), Some(date))
         } else {
             CampusOutcome::Uncertain
         }

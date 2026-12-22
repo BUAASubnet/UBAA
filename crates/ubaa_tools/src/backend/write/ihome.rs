@@ -66,10 +66,7 @@ impl CampusClient {
             .ihome_set_reaction(change.id, change.reaction, change.enabled, route)
             .await
         {
-            Ok(_) => CampusOutcome::Applied {
-                id: change.id.to_string(),
-                date: None,
-            },
+            Ok(_) => CampusOutcome::applied(change.id.to_string(), None),
             Err(error) => write_error_outcome(error.error.code),
         }
     }

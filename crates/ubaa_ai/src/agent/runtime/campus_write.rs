@@ -170,12 +170,17 @@ impl TurnContext {
                 WriteOutcome::Rejected("目标已变化或操作未获接受，请重新查询".into())
             }
             CampusOutcome::Uncertain => WriteOutcome::Unknown("请只读核对操作结果".into()),
-            CampusOutcome::Applied { id, date } => {
+            CampusOutcome::Applied {
+                id,
+                date,
+                share_link,
+            } => {
                 let mut receipt = Receipt {
                     start: None,
                     end: None,
                     date: date.and_then(|day| day.to_string().try_into().ok()),
                     agenda: None,
+                    share_link,
                 };
                 match command {
                     CampusWrite::Agenda(change) => {

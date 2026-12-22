@@ -177,10 +177,7 @@ impl CampusClient {
                         .any(|row| row.record_id == record && row.item_id == Some(target.item_id))
             })
         {
-            CampusOutcome::Applied {
-                id: record.to_string(),
-                date: None,
-            }
+            CampusOutcome::applied(record.to_string(), None)
         } else {
             CampusOutcome::Uncertain
         }
@@ -237,10 +234,7 @@ impl CampusClient {
                     .iter()
                     .any(|row| row.course_id == input.course_id && row.sign_status == Some(1))
         }) {
-            CampusOutcome::Applied {
-                id: input.course_id.clone(),
-                date: None,
-            }
+            CampusOutcome::applied(input.course_id.clone(), None)
         } else {
             CampusOutcome::Uncertain
         }

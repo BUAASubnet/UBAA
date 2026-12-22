@@ -19,6 +19,8 @@ fn files(view: FilesView) -> Vec<FileEntry> {
         available: true,
         route: None,
         course: None,
+        share_link: (view == FilesView::Shares)
+            .then(|| format!("https://bhpan.buaa.edu.cn/link/{id}")),
         kind: "file".into(),
         directory: None,
         size: None,

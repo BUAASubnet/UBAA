@@ -21,6 +21,7 @@ fn entry(view: FilesView, id: String, name: String, kind: &str) -> FileEntry {
         size: None,
         updated_at: None,
         course: None,
+        share_link: None,
         available: true,
     }
 }
@@ -72,13 +73,25 @@ impl CampusClient {
                     })
                     .collect()
             }
-            FilesView::Shares => self
-                .client
-                .bhpan_share_history()
-                .await?
-                .into_iter()
-                .map(|row| entry(view, row.handle, row.title, "share"))
-                .collect(),
+            FilesView::Shares => {
+                let shares = if let Some(target) = query.target {
+                    if target.view != FilesView::Directory {
+                        return Err(ReadError::Stale);
+                    }
+                    self.client.bhpan_share_records(&target.id).await?
+                } else {
+                    self.client.bhpan_share_history().await?
+                };
+                let mut rows = Vec::with_capacity(shares.len());
+                for row in shares {
+                    let share_link = self.client.bhpan_share_link(&row.handle).await.ok();
+                    rows.push(FileEntry {
+                        share_link,
+                        ..entry(view, row.handle, row.title, "share")
+                    });
+                }
+                rows
+            }
             FilesView::Directory | FilesView::Trash => {
                 return self.drive(view, query.target).await;
             }

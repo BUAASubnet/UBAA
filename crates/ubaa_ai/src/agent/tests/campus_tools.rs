@@ -111,6 +111,23 @@ async fn 默认分享和显式相同设置只提交一次() {
     let mut args = json!({"target_ref":rows["data"]["items"][0]["ref"],"action":"create_share"});
     let result = invoke(&tools, &turn, "manage_files", args.clone()).await;
     assert_eq!(result["status"], "ok", "{result}");
+    assert_eq!(
+        result["data"]["items"][0]["share_link"],
+        "https://bhpan.buaa.edu.cn/link/fixture-share"
+    );
+    let folder = &rows["data"]["items"][1]["ref"];
+    let folder_shares = invoke(
+        &tools,
+        &turn,
+        "list_files",
+        json!({"scope":"bhpan","view":"shares","target_ref":folder}),
+    )
+    .await;
+    assert_eq!(folder_shares["status"], "ok", "{folder_shares}");
+    assert_eq!(
+        folder_shares["data"]["items"][0]["share_link"],
+        "https://bhpan.buaa.edu.cn/link/source"
+    );
     let settings = log.lock().unwrap()[0]["settings"].clone();
     assert_eq!(settings["title"], "数学");
     assert_eq!(settings["limited_times"], -1);

@@ -35,6 +35,7 @@ pub struct ReceiptView {
     pub target: String,
     pub state: WriteState,
     pub agenda_id: Option<String>,
+    pub share_link: Option<String>,
 }
 
 impl ReceiptView {
@@ -48,6 +49,9 @@ impl ReceiptView {
         let mut fact = json!({"operation":self.operation,"state":state,"tool":self.tool});
         if let WriteState::Succeeded { receipt_ref } = &self.state {
             fact["receipt_ref"] = json!(receipt_ref);
+            if let Some(link) = &self.share_link {
+                fact["share_link"] = json!(link);
+            }
         } else if self.state == WriteState::Declined {
             fact["message"] = json!("用户取消了确认，未执行写入");
         }
@@ -125,6 +129,7 @@ impl WriteLog {
                     reason: "未发送".into(),
                 },
                 agenda_id: None,
+                share_link: None,
             }));
         Ok(first..self.entries.len())
     }

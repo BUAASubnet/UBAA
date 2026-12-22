@@ -119,24 +119,32 @@ fn share_from(item: parse::ShareItem, s: BhpanShareSettings, password: &str) -> 
     }
 }
 
+fn item_label(a: &Authority) -> &str {
+    if a.scope == BhpanScope::Personal && a.item.id == a.root_id {
+        "个人云盘"
+    } else {
+        &a.item.name
+    }
+}
+
 fn summary(state: &super::state::BhpanState, intent: &BhpanWriteIntent) -> Result<String> {
     let result = match &intent {
         BhpanWriteIntent::CreateFolder { parent, name } => {
-            format!("在「{}」中新建「{name}」", state.item(parent)?.item.name)
+            format!("在「{}」中新建「{name}」", item_label(&state.item(parent)?))
         }
         BhpanWriteIntent::Rename { item, name } => {
-            format!("将「{}」重命名为「{name}」", state.item(item)?.item.name)
+            format!("将「{}」重命名为「{name}」", item_label(&state.item(item)?))
         }
         BhpanWriteIntent::Move { item, destination }
         | BhpanWriteIntent::Copy { item, destination } => format!(
             "「{}」→「{}」",
-            state.item(item)?.item.name,
-            state.item(destination)?.item.name
+            item_label(&state.item(item)?),
+            item_label(&state.item(destination)?)
         ),
         BhpanWriteIntent::Recycle { item }
         | BhpanWriteIntent::Restore { item }
         | BhpanWriteIntent::DeleteForever { item }
-        | BhpanWriteIntent::CreateShare { item, .. } => state.item(item)?.item.name,
+        | BhpanWriteIntent::CreateShare { item, .. } => item_label(&state.item(item)?).to_owned(),
         BhpanWriteIntent::UpdateShare { share, .. } | BhpanWriteIntent::CancelShare { share } => {
             state.share(share)?.0.title
         }

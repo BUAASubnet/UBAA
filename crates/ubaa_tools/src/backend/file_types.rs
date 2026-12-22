@@ -37,6 +37,8 @@ pub struct FileEntry {
     pub view: FilesView,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub course: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_link: Option<String>,
     pub available: bool,
 }
 pub struct FilesRequest {

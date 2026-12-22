@@ -33,10 +33,7 @@ pub(super) fn backend() -> CampusBackend {
                 if matches!(prepared.command,CampusWrite::Renew(ref loan) if loan.title=="书2") {
                     return CampusOutcome::Uncertain;
                 }
-                CampusOutcome::Applied {
-                    id: "本机编号".into(),
-                    date: None,
-                }
+                CampusOutcome::applied("本机编号", None)
             })
         }),
         read: Box::new(|account, generation, query| {

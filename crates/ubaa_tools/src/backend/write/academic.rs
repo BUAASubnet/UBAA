@@ -233,10 +233,7 @@ impl CampusClient {
             })
         };
         if verified {
-            CampusOutcome::Applied {
-                id: target.key.clone(),
-                date: None,
-            }
+            CampusOutcome::applied(target.key.clone(), None)
         } else {
             CampusOutcome::Uncertain
         }
