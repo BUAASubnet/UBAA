@@ -26,9 +26,9 @@
 3. **保持简单**：只实现当前明确需要的功能；不为假想需求增加抽象、扩展点、兼容层、配置开关和防御性代码。
 4. **统一业务规则**：同一业务事实只有一个权威来源，各层不重复计算或推断其他层负责的状态。
 5. **主动清理**：新实现替代旧实现并验收后，及时删除失去用途的代码、接口、参数、依赖、测试和文档。
-6. **只写有价值的测试**：验证用户行为、业务规则、公开约定和安全底线，不绑定无关内部实现或写字段拷贝镜像测试。
+6. **只写有价值的测试**：验证用户行为、业务规则、公开约定和安全底线，不绑定无关内部实现、不写字段拷贝镜像测试，也不写靠正则/文本扫描源码约束内部实现的测试。
 7. **解决根因**：在责任层修复问题，不用补丁、固定延时、无条件重试、吞掉异常或伪造默认值掩盖错误。
-8. **合理处理边界**：优先处理真实使用可达且有实际影响的问题；数据安全、隐私、跨账号隔离和不可逆操作底线不放宽。
+8. **合理处理边界**：优先处理真实使用可达且有实际影响的问题；数据安全、隐私、跨账号隔离和不可逆操作底线不放宽；安全脱敏放在跨进程、落盘、日志和网络出口，不在同进程可信边界内制造防空气抽象、重复克隆 DTO 或参数透传袋。
 9. **保证核心功能可用**：局部失败不影响无关功能，合理保留已有数据，准确区分加载、空数据、失败和过期状态。
 10. **以实际收益决定优化**：优先解决真实瓶颈和明显浪费，不为理论收益或形式优雅增加维护成本。
 11. **控制工程成本**：改动围绕当前目标展开，不顺手无关重构，不为一次性问题增加永久守卫或专项文档。
@@ -71,7 +71,7 @@
 | `crates/ubaa_core` | 领域、认证、会话、自动软路由、上游协议、解析、统一 BUAA GPA（`domain/gpa.rs`）、SQLite v9 缓存、可选 `ocr` feature（默认开启）与 facade |
 | `crates/ubaa_ai`、`crates/ubaa_tools` | 校园助手（Rig、记忆与历史）、跨助手/MCP 共享查询与计算 |
 | `crates/ubaa_cli` | 独立桌面 CLI / 只读 MCP / `ubaa-cli schema`（自有数据目录与系统安全存储） |
-| `crates/ubaa_flutter_bridge` | Core 与助手到 FRB 的 typed 投影（182 个 `#[frb(mirror)]`、`SanitizingHandler`、`BridgeReadMode`） |
+| `crates/ubaa_flutter_bridge` | Core 与助手到 FRB 的 typed 投影（`#[frb(mirror)]`、`SanitizingHandler`、`BridgeReadMode`） |
 | `crates/ubaa_test_support`、`fixtures/` | 测试临时目录、脱敏夹具与确定性 transport |
 | `tools/core_live`、`tools/bhpan_publish` | 只读协议开发工具；服务器端北航云盘发布程序（关闭 `ocr` feature） |
 | `packages/ubaa_app` | 单一 Dart 核心包（`lib/src/{domain,platform,bridge,session,store,services,controller,presentation,contracts,write,host,ui}/`） |

@@ -2,7 +2,7 @@
 
 ## 概念
 
-Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade。Bridge 投影 Core 的结果、单向事件流与少量真实协议句柄，不自己实现学校协议。接口、类型及字段以 [Rust Bridge API](../../crates/ubaa_flutter_bridge/src/api/)、`mirrors.rs`（182 个 `#[frb(mirror(...))]` 显式投影）和[已生成的 Dart 绑定](../../packages/ubaa_bindings/lib/)为准。学校请求依据见[协议对照](../protocol/README.md)。
+Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade。Bridge 投影 Core 的结果、单向事件流与少量真实协议句柄，不自己实现学校协议。接口、类型及字段以 [Rust Bridge API](../../crates/ubaa_flutter_bridge/src/api/)、`mirrors.rs`（`#[frb(mirror(...))]` 显式投影）和[已生成的 Dart 绑定](../../packages/ubaa_bindings/lib/)为准。学校请求依据见[协议对照](../protocol/README.md)。
 
 ## 不变量
 

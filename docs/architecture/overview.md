@@ -54,7 +54,7 @@ flowchart TD
 | 助手 | `crates/ubaa_ai` | 对话上下文、工具参数、候选引用、确认与回执、本机历史和加密记忆 | 平台凭据、学校协议、系统授权 |
 | 桌面命令宿主 | `crates/ubaa_cli` | 终端与管道、取消和期限、独立 CLI/MCP 账号、会话与系统安全存储 | Flutter 初始化、学校协议 |
 | 公共命令 | `crates/ubaa_cli/src/command` | 命令参数、执行、human/JSON 输出（见[认证与用户合同](../contracts/core-and-session.md#认证与用户)）与退出码（纯 `Auto`，无 `--mode`） | 协议细节 |
-| Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | 单槽 `BridgeClient`（182 个 `#[frb(mirror)]`、`SanitizingHandler`、`BridgeReadMode`，见[Bridge 合同](../contracts/flutter-bridge.md)）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
+| Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | 单槽 `BridgeClient`（`#[frb(mirror)]`、`SanitizingHandler`、`BridgeReadMode`，见[Bridge 合同](../contracts/flutter-bridge.md)）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
 | Dart 核心包（`packages/ubaa_app`） | `lib/src/{domain,platform,bridge,session,store,services,host,ui}/` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、`ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime`）、`LocalNetworkMonitor`（0ms 断网收敛、800ms 防抖）、`HostPhaseHome` 与零路线 Material 3 界面（标准嵌套 `Navigator` + `IndexedStack` + `ShellUtility`） | 路线选择、两阶段写协调、上游字段推断 |
 | 薄宿主 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | SDK/FRB 初始化、平台能力注入与 `runApp` | 业务状态机、全树业务重建 |
 

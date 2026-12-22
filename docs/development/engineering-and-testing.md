@@ -11,7 +11,7 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 | Rust Core | `crates/ubaa_core` | domain、ports、connection、session、auth、routing、repository、features | 唯一协议/业务权威、统一 BUAA GPA（`domain/gpa.rs`）、SQLite v9 缓存、可选 `ocr` feature（默认开）；对外仅暴露 facade 与稳定 DTO |
 | 工具与助手 | `crates/ubaa_tools`、`crates/ubaa_ai` | Core facade 与公开类型 | 共享查询/计算（助手与 MCP 共用）、Rig 对话/工具/记忆/历史 |
 | 桌面命令 | `crates/ubaa_cli` | Core facade、`ubaa_tools` | 独立 CLI、只读 MCP、`ubaa-cli schema`、自有会话与安全存储命名空间 |
-| FRB Bridge | `crates/ubaa_flutter_bridge` | Core facade、`ubaa_ai`、`ubaa_tools` | 182 个 `#[frb(mirror)]` 投影、`SanitizingHandler`、`BridgeReadMode`、单向事件流；公开 DTO 零 `@freezed` / 零公开 `BigInt` |
+| FRB Bridge | `crates/ubaa_flutter_bridge` | Core facade、`ubaa_ai`、`ubaa_tools` | `#[frb(mirror)]` 投影、`SanitizingHandler`、`BridgeReadMode`、单向事件流；公开 DTO 零 `@freezed` / 零公开 `BigInt` |
 | 辅助工具 | `tools/core_live`、`tools/bhpan_publish` | Core facade（`bhpan_publish` 关闭 `ocr`） | 只读协议验证工具；服务器端云盘发布程序 |
 | Dart 核心包 | `packages/ubaa_app` | `ubaa_bindings` | 单一 Dart 核心包，内含 `domain`、`platform`、`bridge`、`session`、`store`、`services`、`controller`、`presentation`、`contracts`、`write`、`host`、`ui` |
 | 绑定与测试夹具 | `packages/ubaa_bindings`、`packages/ubaa_test_support` | 无 / `ubaa_app`、`ubaa_bindings` | FRB 2.13.0 生成输出与 Cargokit；统一测试替身（`FakeBridgeAdapter`、`DelegatingBridgeSessionClient`、标准 `navigation.dart`） |
