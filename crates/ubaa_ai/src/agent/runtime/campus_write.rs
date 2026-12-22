@@ -1,5 +1,6 @@
 use super::{
-    AgentEvent, Confirmation, DataScope, PreparedAction, Receipt, TurnContext, WriteOutcome,
+    AgentEvent, Confirmation, ConfirmationAgenda, DataScope, PreparedAction, Receipt, TurnContext,
+    WriteOutcome,
 };
 use crate::agent::protocol::{ErrorCode, ToolError};
 use serde_json::json;
@@ -17,6 +18,9 @@ impl PreparedAction {
                 target: title.into(),
                 conflicts: vec![],
                 consequence: "未提交".into(),
+                tool: String::new(),
+                is_local: true,
+                agenda: None,
             },
         }
     }
@@ -79,6 +83,30 @@ impl TurnContext {
             CampusWrite::Academic(_, target) => target.route.clone(),
             CampusWrite::Renew(loan) => loan.route.clone(),
         };
+        let is_local = matches!(prepared.command, CampusWrite::Agenda(_));
+        let agenda = match &prepared.command {
+            CampusWrite::Agenda(change) => {
+                let action = match change.action {
+                    ubaa_tools::backend::AgendaAction::Create => "create",
+                    ubaa_tools::backend::AgendaAction::Update => "update",
+                    ubaa_tools::backend::AgendaAction::Delete => "delete",
+                    ubaa_tools::backend::AgendaAction::SetCompletion => "set_completion",
+                    ubaa_tools::backend::AgendaAction::SetOverlay => "set_overlay",
+                    ubaa_tools::backend::AgendaAction::ClearOverlay => "clear_overlay",
+                };
+                Some(ConfirmationAgenda {
+                    action: action.into(),
+                    is_task: change.end.is_none(),
+                    title: change.title.clone().unwrap_or_default(),
+                    start: change.start.clone(),
+                    end: change.end.clone(),
+                    all_day: change.all_day.unwrap_or(false),
+                    course_name: change.course_name.clone(),
+                    note: change.note.clone(),
+                })
+            }
+            _ => None,
+        };
         Ok(PreparedAction {
             canonical_object_key,
             effect_key: String::new(),
@@ -88,6 +116,9 @@ impl TurnContext {
                 target: prepared.target.clone(),
                 conflicts: prepared.conflicts.clone(),
                 consequence: prepared.consequence.clone(),
+                tool: String::new(),
+                is_local,
+                agenda,
             },
             campus: Some(Box::new(prepared)),
         })

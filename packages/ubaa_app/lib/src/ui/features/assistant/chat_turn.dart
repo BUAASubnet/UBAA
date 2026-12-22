@@ -33,26 +33,51 @@ final class AiChatTurn {
     task?.login = null;
   }
 
-  Iterable<Widget> resultCards({
-    AiToolCard? availablePlan,
-    VoidCallback? onAdjust,
-    ValueChanged<AiDraftSelection>? onSelect,
-  }) sync* {
+  Iterable<Widget> resultCards() sync* {
     for (final card in cards) {
-      yield AiResultCard(
-        card,
-        onAdjust: card == availablePlan ? onAdjust : null,
-        onSelect: card == availablePlan ? onSelect : null,
-      );
+      yield AiResultCard(card);
     }
   }
+}
+
+sealed class AiTraceEntry {}
+
+final class AiTraceReasoning extends AiTraceEntry {
+  final text = StringBuffer();
+}
+
+final class AiTraceTool extends AiTraceEntry {
+  AiTraceTool(this.step);
+  AiToolStep step;
+  final reads = <AiHistoryCard>[];
+}
+
+enum AiActionGroupStage { pending, submitting, cancelled, settled }
+
+final class AiActionGroup {
+  AiActionGroup.fromApproval(this.approval)
+    : stage = AiActionGroupStage.pending;
+
+  AiActionGroup.fromReceipt(AiLedgerReceipt receipt)
+    : approval = null,
+      stage = AiActionGroupStage.settled {
+    receipts[receipt.operation] = receipt;
+  }
+
+  final AiTaskApproval? approval;
+  AiActionGroupStage stage;
+  final receipts = <int, AiLedgerReceipt>{};
+  final edits = <int, AiApprovalEdit>{};
+  final undoneAgendaIds = <String>{};
 }
 
 /// 每条消息独占一份展示状态。只保留当前需要回答的事件，不复制业务执行状态。
 final class ChatTaskView {
   final reasoning = StringBuffer();
+  final trace = <AiTraceEntry>[];
   final reads = <AiHistoryCard>[];
   final ledger = <int, AiLedgerReceipt>{};
+  final actionGroups = <AiActionGroup>[];
   AiTaskPhase phase = AiTaskPhase.running;
   AiTaskEvent? pending;
   AiTaskAuthentication? login;
@@ -62,9 +87,36 @@ final class ChatTaskView {
   bool inFlight = false;
   String? loginError;
 
+  bool get hasTrace =>
+      trace.isNotEmpty ||
+      reasoning.isNotEmpty ||
+      steps.isNotEmpty ||
+      usage != null;
+
+  void clearReasoning() {
+    reasoning.clear();
+    trace.removeWhere((entry) => entry is AiTraceReasoning);
+  }
+
+  /// 纯查询轮次主屏最多展示 1 张聚合结果卡；写操作或交互轮次主屏不弹读卡片（均收纳在顶部过程行内）。
+  AiHistoryCard? get promotedReadCard {
+    if (reads.isEmpty) return null;
+    if (actionGroups.isNotEmpty || ledger.isNotEmpty || pending != null) {
+      return null;
+    }
+    for (final card in reads.reversed) {
+      if (card.rows.any((row) => row.recording != null)) return card;
+    }
+    for (final card in reads.reversed) {
+      if (card.rows.isNotEmpty) return card;
+    }
+    return reads.last;
+  }
+
   bool get delivered =>
       reads.isNotEmpty ||
       ledger.isNotEmpty ||
+      actionGroups.any((g) => g.stage == AiActionGroupStage.settled) ||
       finish != null ||
       loginError != null;
   bool get blocksReplay =>
@@ -83,29 +135,108 @@ final class ChatTaskView {
     switch (event) {
       case AiReasoningDelta():
         reasoning.write(event.text);
+        if (trace.isNotEmpty && trace.last is AiTraceReasoning) {
+          (trace.last as AiTraceReasoning).text.write(event.text);
+        } else {
+          final segment = AiTraceReasoning()..text.write(event.text);
+          trace.add(segment);
+        }
       case AiReadCard():
         reads.add(event.card);
+        for (var i = trace.length - 1; i >= 0; i--) {
+          if (trace[i] case final AiTraceTool tool) {
+            tool.reads.add(event.card);
+            break;
+          }
+        }
       case AiTextReset():
         break;
       case AiLedgerReceipt():
         ledger[event.operation] = event;
         inFlight = false;
+        _attachReceipt(event);
       case AiTaskProgress():
         phase = event.phase;
         if (phase == AiTaskPhase.executing || phase == AiTaskPhase.checking) {
           inFlight = true;
         }
-      case AiTaskQuestion() || AiTaskApproval() || AiTaskAuthentication():
-        if (event is AiTaskAuthentication) reasoning.clear();
+      case AiTaskApproval():
+        pending = event;
+        // 同轮若存在尚未提交的旧确认组，先移除避免残留死卡
+        actionGroups.removeWhere((g) => g.stage == AiActionGroupStage.pending);
+        actionGroups.add(AiActionGroup.fromApproval(event));
+      case AiTaskQuestion() || AiTaskAuthentication():
+        if (event is AiTaskAuthentication) clearReasoning();
         pending = event;
       case AiToolStep():
         steps[event.stepId] = event;
+        final existing = trace
+            .whereType<AiTraceTool>()
+            .where((item) => item.step.stepId == event.stepId)
+            .firstOrNull;
+        if (existing != null) {
+          existing.step = event;
+        } else {
+          trace.add(AiTraceTool(event));
+        }
       case AiTaskUsage():
         usage = event;
       case AiTaskFinished():
-        if (event.stop == AiTaskStop.cancelled) reasoning.clear();
+        if (event.stop == AiTaskStop.cancelled) clearReasoning();
         finish = event;
         pending = null;
+        actionGroups.removeWhere((g) => g.stage == AiActionGroupStage.pending);
+    }
+  }
+
+  void _attachReceipt(AiLedgerReceipt receipt) {
+    // 优先更新已有同 operation 的动作组
+    for (final group in actionGroups.reversed) {
+      if (group.receipts.containsKey(receipt.operation)) {
+        group.receipts[receipt.operation] = receipt;
+        group.stage = AiActionGroupStage.settled;
+        return;
+      }
+    }
+    // 其次绑定到最近一次提交中的动作组（原位变态）
+    for (final group in actionGroups.reversed) {
+      if (group.stage == AiActionGroupStage.submitting ||
+          group.stage == AiActionGroupStage.cancelled) {
+        group.receipts[receipt.operation] = receipt;
+        group.stage = AiActionGroupStage.settled;
+        return;
+      }
+    }
+    // 若最近一个 settled 组来自同一次多项审批且尚未收满回执，则并入同一张动作卡
+    if (actionGroups.isNotEmpty) {
+      final last = actionGroups.last;
+      final expected = last.approval?.items.length ?? 0;
+      if (last.stage == AiActionGroupStage.settled &&
+          expected > 1 &&
+          last.receipts.length < expected) {
+        last.receipts[receipt.operation] = receipt;
+        return;
+      }
+    }
+    // 独立回执（如表单直提或无前置审批）
+    actionGroups.add(AiActionGroup.fromReceipt(receipt));
+  }
+
+  void settleApproval(
+    AiTaskApproval approval, {
+    required bool approved,
+    Map<int, AiApprovalEdit> edits = const {},
+  }) {
+    for (final group in actionGroups.reversed) {
+      if (identical(group.approval, approval)) {
+        group.edits
+          ..clear()
+          ..addAll(edits);
+        group.stage = approved
+            ? AiActionGroupStage.submitting
+            : AiActionGroupStage.cancelled;
+        return;
+      }
     }
   }
 

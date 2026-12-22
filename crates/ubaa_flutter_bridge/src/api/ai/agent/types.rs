@@ -2,14 +2,11 @@ use super::super::{BridgeAiFailure, probe::BridgeAiProviderOptions};
 
 pub enum BridgeAgentTurnKind {
     UserMessage,
-    CommitDraft,
 }
 pub struct BridgeAgentTurnInput {
     pub images: Option<Vec<Vec<u8>>>,
     pub kind: BridgeAgentTurnKind,
     pub text: Option<String>,
-    pub draft_ref: Option<String>,
-    pub selected_item_refs: Option<Vec<String>>,
 }
 pub enum BridgeDataScope {
     Agenda,
@@ -103,23 +100,12 @@ pub struct BridgeAgentEvent {
 }
 pub enum BridgeAgentCardKind {
     Read,
-    Draft,
     Receipt,
-}
-pub struct BridgeAgentDraftItem {
-    pub all_day: bool,
-    pub item_ref: String,
-    pub conflicts: Vec<String>,
-    pub title: String,
-    pub start: String,
-    pub end: String,
 }
 pub struct BridgeAgentCard {
     pub read: Option<super::super::history::BridgeAiHistoryCard>,
     pub kind: BridgeAgentCardKind,
     pub title: String,
-    pub draft_ref: Option<String>,
-    pub items: Vec<BridgeAgentDraftItem>,
     pub receipt: Option<BridgeAgentReceiptView>,
 }
 pub enum BridgeAgentWriteState {
@@ -135,6 +121,7 @@ pub struct BridgeAgentReceiptView {
     pub state: BridgeAgentWriteState,
     pub receipt_ref: Option<String>,
     pub reason: Option<String>,
+    pub agenda_id: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -143,10 +130,32 @@ pub struct BridgeAgentTicket {
     pub ticket_id: i64,
     pub auth_generation: i64,
 }
+pub struct BridgeAgentConfirmationAgenda {
+    pub action: String,
+    pub is_task: bool,
+    pub title: String,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub all_day: bool,
+    pub course_name: Option<String>,
+    pub note: Option<String>,
+}
 pub struct BridgeAgentConfirmation {
     pub target: String,
     pub conflicts: Vec<String>,
     pub consequence: String,
+    pub tool: String,
+    pub is_local: bool,
+    pub agenda: Option<BridgeAgentConfirmationAgenda>,
+}
+pub struct BridgeAgentConfirmationEdit {
+    pub index: u32,
+    pub title: Option<String>,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub all_day: Option<bool>,
+    pub clear_course: bool,
+    pub note: Option<String>,
 }
 pub enum BridgeAgentNeedKind {
     Confirm,
@@ -209,6 +218,8 @@ pub struct BridgeAgentReply {
     pub answer: Option<String>,
     pub kind: BridgeAgentReplyKind,
     pub approved: Option<bool>,
+    pub selected_indices: Option<Vec<u32>>,
+    pub edits: Option<Vec<BridgeAgentConfirmationEdit>>,
     pub result: Option<BridgeAppResult>,
     pub impact: Option<String>,
     pub beijing: Option<crate::api::write::BridgeCgyySubmitReservationRequest>,

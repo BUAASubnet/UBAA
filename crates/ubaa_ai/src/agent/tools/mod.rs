@@ -7,7 +7,6 @@ mod campus;
 mod cards;
 mod conversations;
 mod detail;
-mod draft;
 mod exercise;
 mod files;
 mod free_slots;

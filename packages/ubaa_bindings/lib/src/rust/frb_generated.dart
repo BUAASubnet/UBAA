@@ -10684,6 +10684,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeAgentConfirmationAgenda
+  dco_decode_box_autoadd_bridge_agent_confirmation_agenda(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_agent_confirmation_agenda(raw);
+  }
+
+  @protected
   BridgeAgentHistory dco_decode_box_autoadd_bridge_agent_history(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_bridge_agent_history(raw);
@@ -11908,15 +11915,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentCard dco_decode_bridge_agent_card(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeAgentCard(
       read: dco_decode_opt_box_autoadd_bridge_ai_history_card(arr[0]),
       kind: dco_decode_bridge_agent_card_kind(arr[1]),
       title: dco_decode_String(arr[2]),
-      draftRef: dco_decode_opt_String(arr[3]),
-      items: dco_decode_list_bridge_agent_draft_item(arr[4]),
-      receipt: dco_decode_opt_box_autoadd_bridge_agent_receipt_view(arr[5]),
+      receipt: dco_decode_opt_box_autoadd_bridge_agent_receipt_view(arr[3]),
     );
   }
 
@@ -11952,28 +11957,56 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentConfirmation dco_decode_bridge_agent_confirmation(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return BridgeAgentConfirmation(
       target: dco_decode_String(arr[0]),
       conflicts: dco_decode_list_String(arr[1]),
       consequence: dco_decode_String(arr[2]),
+      tool: dco_decode_String(arr[3]),
+      isLocal: dco_decode_bool(arr[4]),
+      agenda: dco_decode_opt_box_autoadd_bridge_agent_confirmation_agenda(
+        arr[5],
+      ),
     );
   }
 
   @protected
-  BridgeAgentDraftItem dco_decode_bridge_agent_draft_item(dynamic raw) {
+  BridgeAgentConfirmationAgenda dco_decode_bridge_agent_confirmation_agenda(
+    dynamic raw,
+  ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
-    return BridgeAgentDraftItem(
-      allDay: dco_decode_bool(arr[0]),
-      itemRef: dco_decode_String(arr[1]),
-      conflicts: dco_decode_list_String(arr[2]),
-      title: dco_decode_String(arr[3]),
-      start: dco_decode_String(arr[4]),
-      end: dco_decode_String(arr[5]),
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return BridgeAgentConfirmationAgenda(
+      action: dco_decode_String(arr[0]),
+      isTask: dco_decode_bool(arr[1]),
+      title: dco_decode_String(arr[2]),
+      start: dco_decode_opt_String(arr[3]),
+      end: dco_decode_opt_String(arr[4]),
+      allDay: dco_decode_bool(arr[5]),
+      courseName: dco_decode_opt_String(arr[6]),
+      note: dco_decode_opt_String(arr[7]),
+    );
+  }
+
+  @protected
+  BridgeAgentConfirmationEdit dco_decode_bridge_agent_confirmation_edit(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return BridgeAgentConfirmationEdit(
+      index: dco_decode_u_32(arr[0]),
+      title: dco_decode_opt_String(arr[1]),
+      start: dco_decode_opt_String(arr[2]),
+      end: dco_decode_opt_String(arr[3]),
+      allDay: dco_decode_opt_box_autoadd_bool(arr[4]),
+      clearCourse: dco_decode_bool(arr[5]),
+      note: dco_decode_opt_String(arr[6]),
     );
   }
 
@@ -12069,8 +12102,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentReceiptView dco_decode_bridge_agent_receipt_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return BridgeAgentReceiptView(
       tool: dco_decode_String(arr[0]),
       operation: dco_decode_i_64(arr[1]),
@@ -12078,6 +12111,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       state: dco_decode_bridge_agent_write_state(arr[3]),
       receiptRef: dco_decode_opt_String(arr[4]),
       reason: dco_decode_opt_String(arr[5]),
+      agendaId: dco_decode_opt_String(arr[6]),
     );
   }
 
@@ -12085,27 +12119,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentReply dco_decode_bridge_agent_reply(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
     return BridgeAgentReply(
       answer: dco_decode_opt_String(arr[0]),
       kind: dco_decode_bridge_agent_reply_kind(arr[1]),
       approved: dco_decode_opt_box_autoadd_bool(arr[2]),
-      result: dco_decode_opt_box_autoadd_bridge_app_result(arr[3]),
-      impact: dco_decode_opt_String(arr[4]),
+      selectedIndices: dco_decode_opt_list_prim_u_32_strict(arr[3]),
+      edits: dco_decode_opt_list_bridge_agent_confirmation_edit(arr[4]),
+      result: dco_decode_opt_box_autoadd_bridge_app_result(arr[5]),
+      impact: dco_decode_opt_String(arr[6]),
       beijing:
           dco_decode_opt_box_autoadd_bridge_cgyy_submit_reservation_request(
-            arr[5],
+            arr[7],
           ),
       hangzhou:
           dco_decode_opt_box_autoadd_bridge_hangzhou_cgyy_reservation_request(
-            arr[6],
+            arr[8],
           ),
-      reason: dco_decode_opt_String(arr[7]),
-      exercise: dco_decode_opt_box_autoadd_ygdk_clockin_submit_request(arr[8]),
-      qr: dco_decode_opt_String(arr[9]),
-      courseId: dco_decode_opt_String(arr[10]),
-      route: dco_decode_opt_box_autoadd_connection_mode(arr[11]),
+      reason: dco_decode_opt_String(arr[9]),
+      exercise: dco_decode_opt_box_autoadd_ygdk_clockin_submit_request(arr[10]),
+      qr: dco_decode_opt_String(arr[11]),
+      courseId: dco_decode_opt_String(arr[12]),
+      route: dco_decode_opt_box_autoadd_connection_mode(arr[13]),
     );
   }
 
@@ -12179,14 +12215,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentTurnInput dco_decode_bridge_agent_turn_input(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return BridgeAgentTurnInput(
       images: dco_decode_opt_list_list_prim_u_8_strict(arr[0]),
       kind: dco_decode_bridge_agent_turn_kind(arr[1]),
       text: dco_decode_opt_String(arr[2]),
-      draftRef: dco_decode_opt_String(arr[3]),
-      selectedItemRefs: dco_decode_opt_list_String(arr[4]),
     );
   }
 
@@ -15167,12 +15201,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<BridgeAgentDraftItem> dco_decode_list_bridge_agent_draft_item(
-    dynamic raw,
-  ) {
+  List<BridgeAgentConfirmationEdit>
+  dco_decode_list_bridge_agent_confirmation_edit(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>)
-        .map(dco_decode_bridge_agent_draft_item)
+        .map(dco_decode_bridge_agent_confirmation_edit)
         .toList();
   }
 
@@ -15678,6 +15711,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Uint32List dco_decode_list_prim_u_32_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as Uint32List;
+  }
+
+  @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as List<int>;
@@ -15986,6 +16025,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentCard? dco_decode_opt_box_autoadd_bridge_agent_card(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_bridge_agent_card(raw);
+  }
+
+  @protected
+  BridgeAgentConfirmationAgenda?
+  dco_decode_opt_box_autoadd_bridge_agent_confirmation_agenda(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bridge_agent_confirmation_agenda(raw);
   }
 
   @protected
@@ -16736,9 +16784,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<String>? dco_decode_opt_list_String(dynamic raw) {
+  List<BridgeAgentConfirmationEdit>?
+  dco_decode_opt_list_bridge_agent_confirmation_edit(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_list_String(raw);
+    return raw == null
+        ? null
+        : dco_decode_list_bridge_agent_confirmation_edit(raw);
   }
 
   @protected
@@ -16751,6 +16802,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<Uint8List>? dco_decode_opt_list_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_list_list_prim_u_8_strict(raw);
+  }
+
+  @protected
+  Uint32List? dco_decode_opt_list_prim_u_32_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_list_prim_u_32_strict(raw);
   }
 
   @protected
@@ -19336,6 +19393,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeAgentConfirmationAgenda
+  sse_decode_box_autoadd_bridge_agent_confirmation_agenda(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_agent_confirmation_agenda(deserializer));
+  }
+
+  @protected
   BridgeAgentHistory sse_decode_box_autoadd_bridge_agent_history(
     SseDeserializer deserializer,
   ) {
@@ -20857,8 +20923,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
     var var_kind = sse_decode_bridge_agent_card_kind(deserializer);
     var var_title = sse_decode_String(deserializer);
-    var var_draftRef = sse_decode_opt_String(deserializer);
-    var var_items = sse_decode_list_bridge_agent_draft_item(deserializer);
     var var_receipt = sse_decode_opt_box_autoadd_bridge_agent_receipt_view(
       deserializer,
     );
@@ -20866,8 +20930,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       read: var_read,
       kind: var_kind,
       title: var_title,
-      draftRef: var_draftRef,
-      items: var_items,
       receipt: var_receipt,
     );
   }
@@ -20926,31 +20988,67 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_target = sse_decode_String(deserializer);
     var var_conflicts = sse_decode_list_String(deserializer);
     var var_consequence = sse_decode_String(deserializer);
+    var var_tool = sse_decode_String(deserializer);
+    var var_isLocal = sse_decode_bool(deserializer);
+    var var_agenda =
+        sse_decode_opt_box_autoadd_bridge_agent_confirmation_agenda(
+          deserializer,
+        );
     return BridgeAgentConfirmation(
       target: var_target,
       conflicts: var_conflicts,
       consequence: var_consequence,
+      tool: var_tool,
+      isLocal: var_isLocal,
+      agenda: var_agenda,
     );
   }
 
   @protected
-  BridgeAgentDraftItem sse_decode_bridge_agent_draft_item(
+  BridgeAgentConfirmationAgenda sse_decode_bridge_agent_confirmation_agenda(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_allDay = sse_decode_bool(deserializer);
-    var var_itemRef = sse_decode_String(deserializer);
-    var var_conflicts = sse_decode_list_String(deserializer);
+    var var_action = sse_decode_String(deserializer);
+    var var_isTask = sse_decode_bool(deserializer);
     var var_title = sse_decode_String(deserializer);
-    var var_start = sse_decode_String(deserializer);
-    var var_end = sse_decode_String(deserializer);
-    return BridgeAgentDraftItem(
-      allDay: var_allDay,
-      itemRef: var_itemRef,
-      conflicts: var_conflicts,
+    var var_start = sse_decode_opt_String(deserializer);
+    var var_end = sse_decode_opt_String(deserializer);
+    var var_allDay = sse_decode_bool(deserializer);
+    var var_courseName = sse_decode_opt_String(deserializer);
+    var var_note = sse_decode_opt_String(deserializer);
+    return BridgeAgentConfirmationAgenda(
+      action: var_action,
+      isTask: var_isTask,
       title: var_title,
       start: var_start,
       end: var_end,
+      allDay: var_allDay,
+      courseName: var_courseName,
+      note: var_note,
+    );
+  }
+
+  @protected
+  BridgeAgentConfirmationEdit sse_decode_bridge_agent_confirmation_edit(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_index = sse_decode_u_32(deserializer);
+    var var_title = sse_decode_opt_String(deserializer);
+    var var_start = sse_decode_opt_String(deserializer);
+    var var_end = sse_decode_opt_String(deserializer);
+    var var_allDay = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_clearCourse = sse_decode_bool(deserializer);
+    var var_note = sse_decode_opt_String(deserializer);
+    return BridgeAgentConfirmationEdit(
+      index: var_index,
+      title: var_title,
+      start: var_start,
+      end: var_end,
+      allDay: var_allDay,
+      clearCourse: var_clearCourse,
+      note: var_note,
     );
   }
 
@@ -21078,6 +21176,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_state = sse_decode_bridge_agent_write_state(deserializer);
     var var_receiptRef = sse_decode_opt_String(deserializer);
     var var_reason = sse_decode_opt_String(deserializer);
+    var var_agendaId = sse_decode_opt_String(deserializer);
     return BridgeAgentReceiptView(
       tool: var_tool,
       operation: var_operation,
@@ -21085,6 +21184,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       state: var_state,
       receiptRef: var_receiptRef,
       reason: var_reason,
+      agendaId: var_agendaId,
     );
   }
 
@@ -21094,6 +21194,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_answer = sse_decode_opt_String(deserializer);
     var var_kind = sse_decode_bridge_agent_reply_kind(deserializer);
     var var_approved = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_selectedIndices = sse_decode_opt_list_prim_u_32_strict(
+      deserializer,
+    );
+    var var_edits = sse_decode_opt_list_bridge_agent_confirmation_edit(
+      deserializer,
+    );
     var var_result = sse_decode_opt_box_autoadd_bridge_app_result(deserializer);
     var var_impact = sse_decode_opt_String(deserializer);
     var var_beijing =
@@ -21115,6 +21221,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       answer: var_answer,
       kind: var_kind,
       approved: var_approved,
+      selectedIndices: var_selectedIndices,
+      edits: var_edits,
       result: var_result,
       impact: var_impact,
       beijing: var_beijing,
@@ -21222,14 +21330,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_images = sse_decode_opt_list_list_prim_u_8_strict(deserializer);
     var var_kind = sse_decode_bridge_agent_turn_kind(deserializer);
     var var_text = sse_decode_opt_String(deserializer);
-    var var_draftRef = sse_decode_opt_String(deserializer);
-    var var_selectedItemRefs = sse_decode_opt_list_String(deserializer);
     return BridgeAgentTurnInput(
       images: var_images,
       kind: var_kind,
       text: var_text,
-      draftRef: var_draftRef,
-      selectedItemRefs: var_selectedItemRefs,
     );
   }
 
@@ -24891,15 +24995,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<BridgeAgentDraftItem> sse_decode_list_bridge_agent_draft_item(
-    SseDeserializer deserializer,
-  ) {
+  List<BridgeAgentConfirmationEdit>
+  sse_decode_list_bridge_agent_confirmation_edit(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <BridgeAgentDraftItem>[];
+    var ans_ = <BridgeAgentConfirmationEdit>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_bridge_agent_draft_item(deserializer));
+      ans_.add(sse_decode_bridge_agent_confirmation_edit(deserializer));
     }
     return ans_;
   }
@@ -25882,6 +25985,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint32List(len_);
+  }
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -26375,6 +26485,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_bridge_agent_card(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  BridgeAgentConfirmationAgenda?
+  sse_decode_opt_box_autoadd_bridge_agent_confirmation_agenda(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_agent_confirmation_agenda(
+        deserializer,
+      ));
     } else {
       return null;
     }
@@ -27573,11 +27699,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer) {
+  List<BridgeAgentConfirmationEdit>?
+  sse_decode_opt_list_bridge_agent_confirmation_edit(
+    SseDeserializer deserializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
-      return (sse_decode_list_String(deserializer));
+      return (sse_decode_list_bridge_agent_confirmation_edit(deserializer));
     } else {
       return null;
     }
@@ -27604,6 +27733,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_list_list_prim_u_8_strict(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  Uint32List? sse_decode_opt_list_prim_u_32_strict(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_list_prim_u_32_strict(deserializer));
     } else {
       return null;
     }
@@ -30162,6 +30304,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_bridge_agent_confirmation_agenda(
+    BridgeAgentConfirmationAgenda self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_agent_confirmation_agenda(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_bridge_agent_history(
     BridgeAgentHistory self,
     SseSerializer serializer,
@@ -31589,8 +31740,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_bridge_ai_history_card(self.read, serializer);
     sse_encode_bridge_agent_card_kind(self.kind, serializer);
     sse_encode_String(self.title, serializer);
-    sse_encode_opt_String(self.draftRef, serializer);
-    sse_encode_list_bridge_agent_draft_item(self.items, serializer);
     sse_encode_opt_box_autoadd_bridge_agent_receipt_view(
       self.receipt,
       serializer,
@@ -31638,20 +31787,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.target, serializer);
     sse_encode_list_String(self.conflicts, serializer);
     sse_encode_String(self.consequence, serializer);
+    sse_encode_String(self.tool, serializer);
+    sse_encode_bool(self.isLocal, serializer);
+    sse_encode_opt_box_autoadd_bridge_agent_confirmation_agenda(
+      self.agenda,
+      serializer,
+    );
   }
 
   @protected
-  void sse_encode_bridge_agent_draft_item(
-    BridgeAgentDraftItem self,
+  void sse_encode_bridge_agent_confirmation_agenda(
+    BridgeAgentConfirmationAgenda self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_bool(self.allDay, serializer);
-    sse_encode_String(self.itemRef, serializer);
-    sse_encode_list_String(self.conflicts, serializer);
+    sse_encode_String(self.action, serializer);
+    sse_encode_bool(self.isTask, serializer);
     sse_encode_String(self.title, serializer);
-    sse_encode_String(self.start, serializer);
-    sse_encode_String(self.end, serializer);
+    sse_encode_opt_String(self.start, serializer);
+    sse_encode_opt_String(self.end, serializer);
+    sse_encode_bool(self.allDay, serializer);
+    sse_encode_opt_String(self.courseName, serializer);
+    sse_encode_opt_String(self.note, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_agent_confirmation_edit(
+    BridgeAgentConfirmationEdit self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.index, serializer);
+    sse_encode_opt_String(self.title, serializer);
+    sse_encode_opt_String(self.start, serializer);
+    sse_encode_opt_String(self.end, serializer);
+    sse_encode_opt_box_autoadd_bool(self.allDay, serializer);
+    sse_encode_bool(self.clearCourse, serializer);
+    sse_encode_opt_String(self.note, serializer);
   }
 
   @protected
@@ -31754,6 +31926,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bridge_agent_write_state(self.state, serializer);
     sse_encode_opt_String(self.receiptRef, serializer);
     sse_encode_opt_String(self.reason, serializer);
+    sse_encode_opt_String(self.agendaId, serializer);
   }
 
   @protected
@@ -31765,6 +31938,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.answer, serializer);
     sse_encode_bridge_agent_reply_kind(self.kind, serializer);
     sse_encode_opt_box_autoadd_bool(self.approved, serializer);
+    sse_encode_opt_list_prim_u_32_strict(self.selectedIndices, serializer);
+    sse_encode_opt_list_bridge_agent_confirmation_edit(self.edits, serializer);
     sse_encode_opt_box_autoadd_bridge_app_result(self.result, serializer);
     sse_encode_opt_String(self.impact, serializer);
     sse_encode_opt_box_autoadd_bridge_cgyy_submit_reservation_request(
@@ -31858,8 +32033,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_list_list_prim_u_8_strict(self.images, serializer);
     sse_encode_bridge_agent_turn_kind(self.kind, serializer);
     sse_encode_opt_String(self.text, serializer);
-    sse_encode_opt_String(self.draftRef, serializer);
-    sse_encode_opt_list_String(self.selectedItemRefs, serializer);
   }
 
   @protected
@@ -34591,14 +34764,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_list_bridge_agent_draft_item(
-    List<BridgeAgentDraftItem> self,
+  void sse_encode_list_bridge_agent_confirmation_edit(
+    List<BridgeAgentConfirmationEdit> self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
-      sse_encode_bridge_agent_draft_item(item, serializer);
+      sse_encode_bridge_agent_confirmation_edit(item, serializer);
     }
   }
 
@@ -35449,6 +35622,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_prim_u_32_strict(
+    Uint32List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint32List(self);
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_loose(
     List<int> self,
     SseSerializer serializer,
@@ -35928,6 +36111,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_bridge_agent_card(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_agent_confirmation_agenda(
+    BridgeAgentConfirmationAgenda? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_agent_confirmation_agenda(self, serializer);
     }
   }
 
@@ -37102,15 +37298,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_opt_list_String(
-    List<String>? self,
+  void sse_encode_opt_list_bridge_agent_confirmation_edit(
+    List<BridgeAgentConfirmationEdit>? self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     sse_encode_bool(self != null, serializer);
     if (self != null) {
-      sse_encode_list_String(self, serializer);
+      sse_encode_list_bridge_agent_confirmation_edit(self, serializer);
     }
   }
 
@@ -37137,6 +37333,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_list_list_prim_u_8_strict(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_list_prim_u_32_strict(
+    Uint32List? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_list_prim_u_32_strict(self, serializer);
     }
   }
 
@@ -40110,7 +40319,7 @@ class BridgeClientImpl extends RustOpaque implements BridgeClient {
     linked: linked,
   );
 
-  /// 开启或关闭本客户端会话期间的脱敏 HTTP 诊断采集（默认关闭，不落盘）。
+  /// 开启或关闭本客户端会话期间的脱敏 HTTP 诊断采集（默认开启，仅内存缓冲、不落盘）。
   void setRawDiagnosticsEnabled({required bool enabled}) =>
       RustLib.instance.api.crateApiClientBridgeClientSetRawDiagnosticsEnabled(
         that: this,

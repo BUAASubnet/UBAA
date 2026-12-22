@@ -44,18 +44,6 @@ final class AgentReceiptCardEvent extends DecodedAgentEvent {
   final BridgeAgentReceiptView item;
 }
 
-final class AgentDraftCardEvent extends DecodedAgentEvent {
-  const AgentDraftCardEvent(
-    super.turnId, {
-    required this.title,
-    this.draftRef,
-    required this.items,
-  });
-  final String title;
-  final String? draftRef;
-  final List<BridgeAgentDraftItem> items;
-}
-
 final class AgentNeedEvent extends DecodedAgentEvent {
   const AgentNeedEvent(super.turnId, this.ticket, this.need);
   final BridgeAgentTicket ticket;
@@ -246,12 +234,6 @@ DecodedAgentEvent _decodeCard(int turnId, BridgeAgentCard card) =>
         final receipt? => AgentReceiptCardEvent(turnId, receipt),
         null => throw _protocolFailure,
       },
-      BridgeAgentCardKind.draft => AgentDraftCardEvent(
-        turnId,
-        title: card.title,
-        draftRef: card.draftRef,
-        items: card.items,
-      ),
     };
 
 DecodedAgentNeed decodeAgentNeed(BridgeAgentNeed need) => switch (need.kind) {

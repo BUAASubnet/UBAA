@@ -3,7 +3,9 @@ use super::types::{
     BridgeInteractiveRequest,
 };
 use crate::api::write::map_hangzhou_cgyy_request;
-use ubaa_ai::agent::runtime::{AgentReply, InteractiveInput, InteractiveRequest};
+use ubaa_ai::agent::runtime::{
+    AgentReply, ConfirmDecision, ConfirmationEdit, InteractiveInput, InteractiveRequest,
+};
 use ubaa_tools::backend::{BookingInput, ExerciseInput, ScanInput};
 
 pub(super) fn request(input: InteractiveRequest) -> Option<BridgeInteractiveRequest> {
@@ -43,7 +45,26 @@ pub(super) fn reply(
 ) -> Option<AgentReply> {
     use BridgeAgentReplyKind as Kind;
     match data.kind {
-        Kind::Confirm => Some(AgentReply::Confirm(data.approved?)),
+        Kind::Confirm => Some(AgentReply::Confirm(ConfirmDecision {
+            approved: data.approved?,
+            selected_indices: data
+                .selected_indices
+                .map(|list| list.into_iter().map(|i| i as usize).collect()),
+            edits: data
+                .edits
+                .unwrap_or_default()
+                .into_iter()
+                .map(|e| ConfirmationEdit {
+                    index: e.index as usize,
+                    title: e.title,
+                    start: e.start,
+                    end: e.end,
+                    all_day: e.all_day,
+                    clear_course: e.clear_course,
+                    note: e.note,
+                })
+                .collect(),
+        })),
         Kind::AppAction => {
             use ubaa_ai::agent::runtime::AppActionResult;
             Some(AgentReply::AppAction(match data.result? {

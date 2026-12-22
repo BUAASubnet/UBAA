@@ -82,6 +82,36 @@ fn bounds(targets: &[AgendaContent]) -> ReadResult<(chrono::NaiveDate, chrono::N
         .date_naive();
     Ok((start_date, end_date))
 }
+fn preview_targets(
+    change: &AgendaChange,
+    previous: Option<&AgendaItem>,
+    content: AgendaContent,
+    anchor: ubaa_core::facade::AgendaTime,
+    conflicts: &mut std::collections::BTreeSet<String>,
+) -> ReadResult<Vec<AgendaContent>> {
+    if change.rrule.is_none() || change.scope == Some(AgendaScope::This) {
+        return Ok(vec![content]);
+    }
+    let series = if let Some(item) = previous {
+        item.preview_edit(change.scope(), change.at()?, content, change.rrule.clone())
+            .map_err(|_| ReadError::Stale)?
+    } else {
+        let mut item = AgendaItem::new(content, anchor);
+        item.rrule.clone_from(&change.rrule);
+        item
+    };
+    let to = anchor
+        .datetime
+        .date_naive()
+        .checked_add_days(chrono::Days::new(183))
+        .ok_or(ReadError::Stale)?;
+    let (rows, incomplete) = series.preview_series(to).map_err(|_| ReadError::Stale)?;
+    if incomplete {
+        conflicts.insert("仅核对了半年内的发生项".to_owned());
+    }
+    Ok(rows.into_iter().map(|row| row.content).collect())
+}
+
 impl CampusClient {
     pub(super) async fn agenda_conflicts(
         &self,
@@ -94,40 +124,25 @@ impl CampusClient {
         }
         let anchor = content.anchor().ok_or(ReadError::Stale)?;
         let mut conflicts = std::collections::BTreeSet::new();
-        let targets = if change.rrule.is_some() && change.scope != Some(AgendaScope::This) {
-            let series = if let Some(item) = previous {
-                item.preview_edit(change.scope(), change.at()?, content, change.rrule.clone())
-                    .map_err(|_| ReadError::Stale)?
-            } else {
-                let mut item = AgendaItem::new(content, anchor);
-                item.rrule.clone_from(&change.rrule);
-                item
-            };
-            let to = anchor
-                .datetime
-                .date_naive()
-                .checked_add_days(chrono::Days::new(183))
-                .ok_or(ReadError::Stale)?;
-            let (rows, incomplete) = series.preview_series(to).map_err(|_| ReadError::Stale)?;
-            if incomplete {
-                conflicts.insert("仅核对了半年内的发生项".to_owned());
-            }
-            rows.into_iter().map(|row| row.content).collect()
-        } else {
-            vec![content]
-        };
+        let targets = preview_targets(change, previous, content, anchor, &mut conflicts)?;
         let (start_date, end_date) = bounds(&targets)?;
+        let is_task = targets.iter().all(|row| row.end.is_none());
+        let sources: Vec<String> = if is_task {
+            vec!["agenda".into()]
+        } else {
+            ["agenda", "courses", "exams", "bookings", "boya"]
+                .map(String::from)
+                .into()
+        };
         let timeline = self
             .timeline(TimelineQuery {
                 start_date,
                 end_date,
-                sources: ["agenda", "courses", "exams", "bookings", "boya"]
-                    .map(String::from)
-                    .into(),
+                sources,
                 hidden_only: None,
             })
             .await?;
-        if timeline.stale || !timeline.missing_sources.is_empty() {
+        if !is_task && (timeline.stale || !timeline.missing_sources.is_empty()) {
             conflicts.insert("部分学校日程未核实".into());
         }
         let rows: Vec<_> = timeline

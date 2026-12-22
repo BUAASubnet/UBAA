@@ -27,15 +27,19 @@ fn files(view: FilesView) -> Vec<FileEntry> {
     .into_iter()
     .collect::<Vec<_>>()
 }
+fn sample_course() -> CourseFact {
+    CourseFact {
+        key: Some("code:MATH101".into()),
+        name: "数学".into(),
+        teacher: Some("甲".into()),
+        term: None,
+        credits: None,
+    }
+}
 pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
     match query {
         ReadQuery::Academic(_) => CampusFacts::Academic(Box::new(AcademicPage {
-            courses: Some(vec![CourseFact {
-                name: "数学".into(),
-                teacher: Some("甲".into()),
-                term: None,
-                credits: None,
-            }]),
+            courses: Some(vec![sample_course()]),
             grades: Some(vec![GradeFact {
                 course: Some("数学".into()),
                 credit: Some(2.0),

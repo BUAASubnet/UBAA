@@ -255,6 +255,9 @@ impl ToolHandler for AppAction {
                     target: target.into(),
                     consequence: impact,
                     conflicts: vec![],
+                    tool: "run_app_action".into(),
+                    is_local: true,
+                    agenda: None,
                 },
             }])
         })

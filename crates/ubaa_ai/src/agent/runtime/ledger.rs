@@ -34,6 +34,7 @@ pub struct ReceiptView {
     pub operation: u64,
     pub target: String,
     pub state: WriteState,
+    pub agenda_id: Option<String>,
 }
 
 impl ReceiptView {
@@ -123,6 +124,7 @@ impl WriteLog {
                 state: WriteState::Failed {
                     reason: "未发送".into(),
                 },
+                agenda_id: None,
             }));
         Ok(first..self.entries.len())
     }

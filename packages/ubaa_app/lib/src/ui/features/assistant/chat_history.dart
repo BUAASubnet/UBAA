@@ -48,7 +48,6 @@ class ChatHistoryCard extends StatefulWidget {
 class _ChatHistoryCardState extends State<ChatHistoryCard>
     with AutomaticKeepAliveClientMixin {
   bool _loading = false;
-  bool _expanded = false;
   String? _message;
 
   @override
@@ -149,7 +148,7 @@ class _ChatHistoryCardState extends State<ChatHistoryCard>
     final source = '获取于 ${_fetched(card.fetchedAtMs)}';
     final rows = card.rows;
     final loan = command == 'loans';
-    final visible = _expanded ? rows : rows.take(3);
+    final visible = rows.take(3);
     return Card.outlined(
       margin: const EdgeInsets.only(bottom: 12),
       color: colors.surfaceContainerLow,
@@ -198,14 +197,14 @@ class _ChatHistoryCardState extends State<ChatHistoryCard>
                 children: [
                   if (rows.length > 3)
                     TextButton.icon(
-                      onPressed: () => setState(() => _expanded = !_expanded),
-                      icon: Icon(
-                        _expanded ? Icons.expand_less : Icons.expand_more,
-                        size: 18,
+                      onPressed: () => showReadCardsSheet(
+                        context,
+                        [card],
+                        openOriginal: widget.openOriginal,
+                        onRecording: widget.onRecording,
                       ),
-                      label: Text(
-                        _expanded ? '收起' : '展开其余 ${rows.length - 3} 条',
-                      ),
+                      icon: const Icon(Icons.list_alt_outlined, size: 18),
+                      label: Text('查看全部 ${rows.length} 条'),
                     ),
                   if (allowed && card.linked)
                     TextButton.icon(

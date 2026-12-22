@@ -27,12 +27,14 @@ final class AiLedgerReceipt extends AiTaskEvent {
     this.tool,
     this.target,
     this.state,
-    this.reason,
-  );
+    this.reason, {
+    this.agendaId,
+  });
   final int operation;
   final String tool, target;
   final AiLedgerState state;
   final String? reason;
+  final String? agendaId;
   bool get attention => state == AiLedgerState.uncertain;
 }
 
@@ -80,17 +82,99 @@ final class AiTaskQuestion extends AiTaskEvent {
   final void Function(String? answer) respond;
 }
 
+final class AiAgendaProposal {
+  const AiAgendaProposal({
+    required this.action,
+    required this.isTask,
+    required this.title,
+    this.start,
+    this.end,
+    this.allDay = false,
+    this.courseName,
+    this.note,
+  });
+  final String action;
+  final bool isTask;
+  final String title;
+  final String? start;
+  final String? end;
+  final bool allDay;
+  final String? courseName;
+  final String? note;
+
+  bool get editable => action == 'create' || action == 'update';
+}
+
+final class AiApprovalItem {
+  const AiApprovalItem({
+    required this.target,
+    required this.consequence,
+    this.conflicts = const [],
+    this.tool = '',
+    this.isLocal = false,
+    this.agenda,
+  });
+  final String target;
+  final String consequence;
+  final List<String> conflicts;
+  final String tool;
+  final bool isLocal;
+  final AiAgendaProposal? agenda;
+}
+
+final class AiApprovalEdit {
+  const AiApprovalEdit({
+    required this.index,
+    this.title,
+    this.start,
+    this.end,
+    this.allDay,
+    this.clearCourse = false,
+    this.note,
+  });
+  final int index;
+  final String? title;
+  final String? start;
+  final String? end;
+  final bool? allDay;
+  final bool clearCourse;
+  final String? note;
+}
+
+final class AiApprovalDecision {
+  const AiApprovalDecision({
+    required this.approved,
+    this.selectedIndices,
+    this.edits = const [],
+  });
+  final bool approved;
+  final List<int>? selectedIndices;
+  final List<AiApprovalEdit> edits;
+}
+
 final class AiTaskApproval extends AiTaskEvent {
-  const AiTaskApproval(
+  AiTaskApproval(
     this.operation,
     this.target,
-    this.respond, {
+    void Function(bool accepted) respond, {
     this.accept = '确认办理',
     this.reject = '不办理',
+    this.items = const [],
+  }) : respondDecision = ((decision) => respond(decision.approved));
+
+  const AiTaskApproval.structured({
+    required this.operation,
+    required this.items,
+    required this.respondDecision,
+    this.target = '',
+    this.accept = '确认办理',
+    this.reject = '取消',
   });
+
   final String accept, reject;
   final String operation, target;
-  final void Function(bool accepted) respond;
+  final List<AiApprovalItem> items;
+  final void Function(AiApprovalDecision decision) respondDecision;
 }
 
 final class AiTaskAuthentication extends AiTaskEvent {

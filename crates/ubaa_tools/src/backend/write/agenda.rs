@@ -41,6 +41,8 @@ pub struct AgendaChange {
     pub school_source: Option<String>,
     pub hidden: Option<bool>,
     pub note: Option<String>,
+    pub course_key: Option<String>,
+    pub course_name: Option<String>,
     #[serde(skip)]
     preview: Vec<Span>,
     #[serde(skip)]
@@ -118,6 +120,8 @@ impl AgendaChange {
             school_source: None,
             hidden: None,
             note: None,
+            course_key: None,
+            course_name: None,
             preview: Vec::new(),
             created: AgendaBatch::default(),
         }
@@ -221,6 +225,22 @@ impl AgendaChange {
         if let Some(title) = &self.title {
             content.title.clone_from(title);
         }
+        if let Some(note) = &self.note
+            && !matches!(
+                self.action,
+                AgendaAction::SetOverlay | AgendaAction::ClearOverlay
+            )
+        {
+            content.notes = (!note.trim().is_empty()).then(|| note.trim().to_owned());
+        }
+        if let Some(course_key) = &self.course_key {
+            content.course_key =
+                (!course_key.trim().is_empty()).then(|| course_key.trim().to_owned());
+        }
+        if let Some(course_name) = &self.course_name {
+            content.course_name =
+                (!course_name.trim().is_empty()).then(|| course_name.trim().to_owned());
+        }
         content.all_day = self.all_day.unwrap_or(content.all_day);
         content.start = end.map(|_| start);
         content.due = end.is_none().then_some(start);
@@ -284,11 +304,33 @@ impl CampusClient {
         change.start = content.anchor().map(stamp);
         change.end = content.end.map(stamp);
         change.all_day = Some(content.all_day);
+        change.note.clone_from(&content.notes);
+        change.course_key.clone_from(&content.course_key);
+        change.course_name.clone_from(&content.course_name);
         change.rrule = change.rrule.or_else(|| previous?.rrule.clone());
+        let task = content.kind == AgendaKind::Task;
         let effect = match change.action {
-            AgendaAction::Create => "创建日程",
-            AgendaAction::Update => "修改日程",
-            AgendaAction::Delete => "删除日程",
+            AgendaAction::Create => {
+                if task {
+                    "创建待办"
+                } else {
+                    "创建日程"
+                }
+            }
+            AgendaAction::Update => {
+                if task {
+                    "修改待办"
+                } else {
+                    "修改日程"
+                }
+            }
+            AgendaAction::Delete => {
+                if task {
+                    "删除待办"
+                } else {
+                    "删除日程"
+                }
+            }
             AgendaAction::SetCompletion => {
                 if change.completed.ok_or(ReadError::Stale)? {
                     "标为已完成"
@@ -342,8 +384,18 @@ impl AgendaChange {
             || self.start.is_some()
             || self.end.is_some()
             || self.all_day.is_some()
-            || self.rrule.is_some();
-        let overlay = self.hidden.is_some() || self.note.is_some();
+            || self.rrule.is_some()
+            || self.course_key.is_some()
+            || self.course_name.is_some()
+            || (!matches!(
+                self.action,
+                AgendaAction::SetOverlay | AgendaAction::ClearOverlay
+            ) && self.note.is_some());
+        let overlay = self.hidden.is_some()
+            || (matches!(
+                self.action,
+                AgendaAction::SetOverlay | AgendaAction::ClearOverlay
+            ) && self.note.is_some());
         let valid = match self.action {
             AgendaAction::Create => {
                 self.id.is_none()

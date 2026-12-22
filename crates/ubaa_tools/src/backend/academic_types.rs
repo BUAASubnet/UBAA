@@ -38,6 +38,8 @@ pub struct AcademicRequest {
 }
 #[derive(Serialize)]
 pub struct CourseFact {
+    #[serde(skip)]
+    pub key: Option<String>,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<String>,

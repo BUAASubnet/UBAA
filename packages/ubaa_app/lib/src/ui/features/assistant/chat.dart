@@ -75,7 +75,6 @@ class _AiChatPageState extends State<AiChatPage> {
   bool _replacing = false;
   bool get _busy => _active != null || _replacing;
   Object _agendaSession = Object();
-  AiToolCard? _availablePlan;
   int _number = 0;
   AiModelProfile? _profile;
   List<AiModelProfile> _profiles = const [];
@@ -102,7 +101,7 @@ class _AiChatPageState extends State<AiChatPage> {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.service, widget.service)) return;
     _images.clear();
-    _turns.lastOrNull?.task?.reasoning.clear();
+    _turns.lastOrNull?.task?.clearReasoning();
     _scope.value++;
     _replacing = false;
     if (widget.pages != null && identical(widget.pages, oldWidget.pages)) {
@@ -116,7 +115,6 @@ class _AiChatPageState extends State<AiChatPage> {
         _stop();
         _agendaSession = Object();
       }
-      _availablePlan = null;
     } else {
       _reset();
       _profile = null;
@@ -146,7 +144,6 @@ class _AiChatPageState extends State<AiChatPage> {
     _preview = null;
     _indices.clear();
     _agendaSession = Object();
-    _availablePlan = null;
     _turns.clear();
     _exampleDraft = null;
     _input.text = draft;
@@ -187,7 +184,6 @@ class _AiChatPageState extends State<AiChatPage> {
       if (!mounted || !identical(service, widget.service)) return;
       _profiles = profiles;
       final next = profiles.firstOrNull;
-      _availablePlan = null;
       _profile = next;
       if (entering && next != null && !next.consentConfirmed) {
         _setLoading(false);
@@ -373,7 +369,7 @@ class _AiChatPageState extends State<AiChatPage> {
   void _activity(AiChatTurn turn, AiActivity activity, AiPhase phase) {
     if (!mounted || _active != turn) return;
     if (activity == AiActivity.assistant) {
-      if (phase == AiPhase.cancelled) turn.task?.reasoning.clear();
+      if (phase == AiPhase.cancelled) turn.task?.clearReasoning();
       return;
     }
     setState(() {
@@ -392,25 +388,20 @@ class _AiChatPageState extends State<AiChatPage> {
     AiChatTurn turn,
     ModalRoute<dynamic>? route,
     AiService service,
-    AiDraftSelection? selection,
   ) {
     bool active() => mounted && _active == turn && route?.isCurrent == true;
     void event(AiActivity activity, AiPhase phase) =>
         _activity(turn, activity, phase);
 
     final example = turn.prompt == _exampleDraft;
-    final general = !example && selection == null;
+    final general = !example;
     return AiTurnTools(
       onEvent: event,
       readOnly: example,
       onBusiness: general ? () => _interaction(turn, service) : null,
       onTask: (event) => _onTask(turn, event),
       control: turn.control,
-      agenda: AiAgendaTurn(
-        session: _agendaSession,
-        number: ++_number,
-        selection: selection,
-      ),
+      agenda: AiAgendaTurn(session: _agendaSession, number: ++_number),
       hostActions: general ? _hostActions(turn, service, active, event) : null,
       onCard: (card) {
         if (mounted && _active == turn) {
@@ -423,17 +414,10 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
-  Future<void> _send(
-    AiModelProfile profile, {
-    AiDraftSelection? selection,
-  }) async {
-    final prompt = selection == null
-        ? _input.text.trim()
-        : '把日程草稿第 ${selection.numbers.join('、')} 项加入日程';
+  Future<void> _send(AiModelProfile profile) async {
+    final prompt = _input.text.trim();
     final route = ModalRoute.of(context);
-    final images = selection == null
-        ? _images.items
-        : const <AiImageAttachment>[];
+    final images = _images.items;
     if (_replacing ||
         _loading ||
         _images.picking ||
@@ -446,7 +430,6 @@ class _AiChatPageState extends State<AiChatPage> {
     }
     final service = widget.service;
     if (_active case final activeTurn?) {
-      if (selection != null) return;
       _replacing = true;
       try {
         final preserved = activeTurn.control.supersede();
@@ -479,16 +462,15 @@ class _AiChatPageState extends State<AiChatPage> {
       profile = upgraded;
     }
     if (uiIsTouchPlatform(context)) FocusScope.of(context).unfocus();
-    if (selection == null && !identical(images, _images.items)) {
+    if (!identical(images, _images.items)) {
       return;
     }
-    await _startTurn(profile, prompt, selection, images);
+    await _startTurn(profile, prompt, images);
   }
 
   Future<void> _startTurn(
     AiModelProfile profile,
     String prompt,
-    AiDraftSelection? selection,
     List<AiImageAttachment> images,
   ) async {
     final service = widget.service;
@@ -497,15 +479,14 @@ class _AiChatPageState extends State<AiChatPage> {
       AiImageAttachment.history(prompt, images.length),
       profile,
       AiToolProgress(),
-      dedicated: selection != null || images.isNotEmpty,
+      dedicated: images.isNotEmpty,
     );
-    final tools = _turnTools(turn, route, service, selection);
+    final tools = _turnTools(turn, route, service);
     _exampleDraft = null;
-    _availablePlan = null;
-    if (selection == null) _input.clear();
+    _input.clear();
     if (images.isNotEmpty) _images.clear();
     setState(() {
-      _turns.lastOrNull?.task?.reasoning.clear();
+      _turns.lastOrNull?.task?.clearReasoning();
       _active = turn;
       _turns.add(turn);
       _toBottom();
@@ -561,11 +542,6 @@ class _AiChatPageState extends State<AiChatPage> {
       } else if (task == null || task.finish?.historySaved == true) {
         _title ??= aiConversationTitle(turn.prompt);
       }
-      if (turn.error == null) {
-        _availablePlan = turn.cards
-            .where((card) => card.draftId != null)
-            .lastOrNull;
-      }
       if (_title == null) _conversationId = null;
     });
     final destination = turn.destination;
@@ -586,7 +562,7 @@ class _AiChatPageState extends State<AiChatPage> {
   Future<void>? _cancel() {
     if (_title == null) _conversationId = null;
     final subscription = _subscription;
-    _active?.task?.reasoning.clear();
+    _active?.task?.clearReasoning();
     _active?.close();
     _active = null;
     _subscription = null;

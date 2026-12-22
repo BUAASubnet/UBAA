@@ -177,6 +177,9 @@ pub fn action(key: &str, effect: &str) -> PreparedAction {
             target: format!("本机目标{key}"),
             conflicts: vec!["冲突".into()],
             consequence: "修改".into(),
+            tool: "example".into(),
+            is_local: true,
+            agenda: None,
         },
         form_approved: None,
     }

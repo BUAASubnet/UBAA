@@ -43,7 +43,6 @@ void main() {
       expect(tools.readOnly, isTrue);
 
       expect(tools.onBusiness, isNull);
-      expect(tools.agenda?.selection, isNull);
       tools.onTask(const AiTaskFinished(stop: AiTaskStop.finished));
       await _end(tester, service);
     });
@@ -91,14 +90,15 @@ void main() {
     expect(find.textContaining('本轮未保存到历史'), findsOneWidget);
     expect(find.textContaining('这里是本轮说明', findRichText: true), findsOneWidget);
     expect(find.byTooltip('重新提问'), findsNothing);
-    await tapChatText(tester, '本轮用量');
+    await tester.tap(find.textContaining('本轮详情'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('模型请求 2 次 · 工具调用 3 次'), findsOneWidget);
     expect(find.textContaining('输入 42 Token'), findsOneWidget);
     expect(find.textContaining('输出 0 Token'), findsNothing);
     expect(service.prompts, hasLength(1));
   });
 
-  testWidgets('并行步骤按编号更新，重置只清正文，工具完成后自动收起且回执保留', (tester) async {
+  testWidgets('并行步骤与思考合并至统一过程条，重置只清正文，工具完成后自动收起且回执保留', (tester) async {
     final service = await _ask(tester, '查课表与借阅');
     final emit = service.lastTools!.onTask;
     void step(int id, AiToolStepState state, [String? detail]) => emit(
@@ -110,6 +110,7 @@ void main() {
         detail: detail,
       ),
     );
+    emit(const AiReasoningDelta('先核对本周课表与借阅'));
     service.output.add('临时说明');
     step(1, AiToolStepState.running);
     step(2, AiToolStepState.running);
@@ -120,6 +121,7 @@ void main() {
     await tester.pump();
     expect(find.byIcon(Icons.pending_outlined), findsNWidgets(2));
     expect(find.text('本周'), findsOneWidget);
+    expect(find.textContaining('先核对本周课表与借阅'), findsOneWidget);
     emit(const AiTextReset());
     step(2, AiToolStepState.failed, '暂不可用');
     await tester.pump();
@@ -130,7 +132,8 @@ void main() {
     emit(AiTaskApproval('续借', '图书', (_) {}));
     await tester.pumpAndSettle();
     expect(find.text('确认办理'), findsOneWidget);
-    await tapChatText(tester, '不办理');
+    await tester.tap(find.text('不办理'));
+    await tester.pump();
     for (final state in [
       AiLedgerState.failed,
       AiLedgerState.declined,
@@ -143,8 +146,10 @@ void main() {
     expect(find.textContaining('执行回执'), findsNWidgets(3));
     expect(find.text('执行回执 · 已取消办理'), findsOneWidget);
     expect(find.textContaining('共 3 门课'), findsNothing);
-    await tester.ensureVisible(find.text('已调用 2 个工具（1 项失败）'));
-    await tapChatText(tester, '已调用 2 个工具（1 项失败）');
+    final traceHeader = find.textContaining('已调用 2 个工具（1 项失败）');
+    await tester.ensureVisible(traceHeader);
+    await tester.tap(traceHeader);
+    await tester.pumpAndSettle();
     expect(find.textContaining('共 3 门课'), findsOneWidget);
     expect(find.textContaining('暂不可用'), findsOneWidget);
     expect(find.text('查询借阅'), findsOneWidget);

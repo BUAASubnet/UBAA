@@ -120,14 +120,7 @@ pub enum AppActionResult {
 }
 
 pub enum AgentTurnInput {
-    UserMessage {
-        text: String,
-        images: Vec<Vec<u8>>,
-    },
-    CommitDraft {
-        draft_ref: crate::agent::protocol::RefId,
-        selected_item_refs: Vec<crate::agent::protocol::RefId>,
-    },
+    UserMessage { text: String, images: Vec<Vec<u8>> },
 }
 
 impl AgentTurnInput {
@@ -139,7 +132,6 @@ impl AgentTurnInput {
                     .to_owned()
             }
             Self::UserMessage { text, .. } => text.clone(),
-            Self::CommitDraft { .. } => "将勾选项加入日程".into(),
         }
     }
 }
@@ -181,11 +173,64 @@ impl AgentNeed {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfirmationAgenda {
+    pub action: String,
+    pub is_task: bool,
+    pub title: String,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub all_day: bool,
+    pub course_name: Option<String>,
+    pub note: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Confirmation {
     pub target: String,
     pub conflicts: Vec<String>,
     pub consequence: String,
+    pub tool: String,
+    pub is_local: bool,
+    pub agenda: Option<ConfirmationAgenda>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConfirmationEdit {
+    pub index: usize,
+    pub title: Option<String>,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub all_day: Option<bool>,
+    pub clear_course: bool,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfirmDecision {
+    pub approved: bool,
+    pub selected_indices: Option<Vec<usize>>,
+    pub edits: Vec<ConfirmationEdit>,
+}
+
+impl ConfirmDecision {
+    #[must_use]
+    pub const fn accept_all() -> Self {
+        Self {
+            approved: true,
+            selected_indices: None,
+            edits: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn decline() -> Self {
+        Self {
+            approved: false,
+            selected_indices: None,
+            edits: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -207,9 +252,20 @@ pub enum WriteOutcome {
 }
 
 pub enum AgentReply {
-    Confirm(bool),
+    Confirm(ConfirmDecision),
     InteractiveInput(Option<InteractiveInput>),
     AppAction(AppActionResult),
 
     Reauth(AgentBinding),
+}
+
+impl AgentReply {
+    #[must_use]
+    pub const fn confirm(approved: bool) -> Self {
+        Self::Confirm(if approved {
+            ConfirmDecision::accept_all()
+        } else {
+            ConfirmDecision::decline()
+        })
+    }
 }

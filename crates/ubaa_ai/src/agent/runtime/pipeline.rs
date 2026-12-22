@@ -204,7 +204,7 @@ impl TurnContext {
                 projection.attach_read_cards(name, &call.arguments);
                 call.publish(projection)
             }
-            ExecutionMode::Mutating => call.write(name, handler).await,
+            ExecutionMode::Mutating => Box::pin(call.write(name, handler)).await,
         }
     }
 

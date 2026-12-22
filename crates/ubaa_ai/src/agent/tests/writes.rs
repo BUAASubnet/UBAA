@@ -207,7 +207,7 @@ async fn ledger_forwards_states_without_local_receipt_text() {
 
 fn approve(need: &AgentNeed) -> AgentReply {
     match need {
-        AgentNeed::Confirm(_) => AgentReply::Confirm(true),
+        AgentNeed::Confirm(_) => AgentReply::confirm(true),
         AgentNeed::AppAction(_) | AgentNeed::InteractiveInput(_) | AgentNeed::Reauth => panic!(),
     }
 }
@@ -229,7 +229,7 @@ async fn exact_effect_dedup_and_one_shot_tickets() {
             move |event| {
                 if let AgentEvent::Need(ticket, need) = event {
                     assert!(handle.reply(ticket, approve(&need)));
-                    assert!(!handle.reply(ticket, AgentReply::Confirm(true)));
+                    assert!(!handle.reply(ticket, AgentReply::confirm(true)));
                 }
             },
         )
@@ -320,10 +320,10 @@ async fn declined_and_not_sent_allow_handoff_and_independent_submission() {
     let count = AtomicUsize::new(0);
     automatic(&session, move |need| match need {
         AgentNeed::Confirm(_) if count.fetch_add(1, Ordering::Relaxed) == 0 => {
-            AgentReply::Confirm(false)
+            AgentReply::confirm(false)
         }
         AgentNeed::Reauth => AgentReply::Reauth(binding(2)),
-        AgentNeed::Confirm(_) => AgentReply::Confirm(true),
+        AgentNeed::Confirm(_) => AgentReply::confirm(true),
         AgentNeed::AppAction(_) | AgentNeed::InteractiveInput(_) => panic!(),
     })
     .run_message("执行", &Example::default().registry())

@@ -220,7 +220,7 @@ async fn changed_guard_during_confirmation_prevents_submission() {
     let turn = automatic(&session, move |need| {
         assert!(matches!(need, AgentNeed::Confirm(_)));
         fence.revoke();
-        AgentReply::Confirm(true)
+        AgentReply::confirm(true)
     });
     assert_eq!(
         turn.run_message("办理", &Example::default().registry())
@@ -258,7 +258,7 @@ async fn cancellation_wakes_pending_user_interaction() {
     let id = ticket.lock().unwrap().unwrap();
     assert!(!session.reply(id, AgentReply::InteractiveInput(None)));
     session.cancel(id.turn_id);
-    assert!(!session.reply(id, AgentReply::Confirm(true)));
+    assert!(!session.reply(id, AgentReply::confirm(true)));
     assert_eq!(future.await, Err(AiError::Cancelled));
     assert!(matches!(
         session.receipts()[0].state,
@@ -301,7 +301,7 @@ async fn streaming_summary_after_submission_uses_ledger_only() {
                 AgentEvent::Finished(_) => seen.lock().unwrap().push("结束".into()),
                 AgentEvent::Need(ticket, need) => {
                     assert!(matches!(need, AgentNeed::Confirm(_)));
-                    let reply = AgentReply::Confirm(true);
+                    let reply = AgentReply::confirm(true);
                     assert!(handle.reply(ticket, reply));
                 }
             },

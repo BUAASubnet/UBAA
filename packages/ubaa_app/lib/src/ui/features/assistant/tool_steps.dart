@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import 'chat_message.dart';
+import 'chat_task.dart' show showReadCardsSheet;
+
 class ChatDisclosure extends StatefulWidget {
   const ChatDisclosure({
     required this.label,
@@ -22,7 +25,7 @@ class _ChatDisclosureState extends State<ChatDisclosure> {
     final muted = theme.colorScheme.onSurfaceVariant;
     const duration = Duration(milliseconds: 180);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: theme.colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
@@ -40,7 +43,7 @@ class _ChatDisclosureState extends State<ChatDisclosure> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 11,
+                      vertical: 9,
                     ),
                     child: Row(
                       children: [
@@ -88,47 +91,225 @@ class _ChatDisclosureState extends State<ChatDisclosure> {
   }
 }
 
-class ToolSteps extends StatelessWidget {
-  const ToolSteps({required this.steps, required this.active, super.key});
+/// 顶部统一执行过程条：按真实发生时序合并思考片段、工具步骤、过程查询证据与本轮用量。
+class ActivityTraceBar extends StatefulWidget {
+  const ActivityTraceBar({
+    required this.task,
+    required this.active,
+    required this.hasAnswer,
+    required this.elapsed,
+    required this.model,
+    required this.openOriginal,
+    this.onRecording,
+    super.key,
+  });
 
-  final Iterable<AiToolStep> steps;
+  final ChatTaskView task;
   final bool active;
+  final bool hasAnswer;
+  final Duration elapsed;
+  final String model;
+  final VoidCallback? Function(String) openOriginal;
+  final ValueChanged<AiRecordingPoint>? onRecording;
+
+  @override
+  State<ActivityTraceBar> createState() => _ActivityTraceBarState();
+}
+
+class _ActivityTraceBarState extends State<ActivityTraceBar> {
+  bool _open = false;
+
+  @override
+  void didUpdateWidget(ActivityTraceBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 正文开始流式输出或整轮结束时自动收起过程条，把屏幕留给正文与交付卡
+    if ((!oldWidget.hasAnswer && widget.hasAnswer) ||
+        (oldWidget.active && !widget.active)) {
+      _open = false;
+    }
+  }
+
+  String _summaryLabel() {
+    final task = widget.task;
+    final steps = task.steps.values.toList(growable: false);
+    final running = steps.where((s) => s.state == AiToolStepState.running);
+    final failed = steps.where((s) => s.state == AiToolStepState.failed).length;
+    final hasReasoning = task.trace.any(
+      (e) => e is AiTraceReasoning && e.text.isNotEmpty,
+    );
+    final busy =
+        widget.active &&
+        task.pending == null &&
+        (running.isNotEmpty || !widget.hasAnswer);
+    if (busy) {
+      if (running.isNotEmpty) return '正在${running.first.title}…';
+      if (hasReasoning) return '思考中…';
+      if (steps.isNotEmpty) return '正在整理结果…';
+      return '正在处理…';
+    }
+    final parts = <String>[];
+    if (hasReasoning) parts.add('已思考');
+    if (steps.length == 1) {
+      final only = steps.single;
+      parts.add(
+        only.state == AiToolStepState.failed ? '未完成：${only.title}' : only.title,
+      );
+    } else if (steps.length > 1) {
+      parts.add(
+        failed > 0
+            ? '已调用 ${steps.length} 个工具（$failed 项失败）'
+            : '已调用 ${steps.length} 个工具',
+      );
+    }
+    final secs = (widget.elapsed.inMilliseconds / 1000).toStringAsFixed(1);
+    if (!widget.active && (parts.isNotEmpty || task.usage != null)) {
+      if (parts.isEmpty) {
+        parts.add('本轮详情');
+      }
+      parts.add('${secs}s');
+    }
+    return parts.isEmpty ? '执行过程' : parts.join(' · ');
+  }
 
   @override
   Widget build(BuildContext context) {
-    final list = steps.toList(growable: false);
-    final running = list.where((step) => step.state == AiToolStepState.running);
-    final failed = list
-        .where((step) => step.state == AiToolStepState.failed)
-        .length;
-    final busy = active && running.isNotEmpty;
-    final label = busy
-        ? '正在${running.first.title}…'
-        : list.length == 1
-        ? '${failed > 0 ? '未完成' : '已完成'}：${list.first.title}'
-        : failed > 0
-        ? '已调用 ${list.length} 个工具（$failed 项失败）'
-        : '已调用 ${list.length} 个工具';
-    return ChatDisclosure(
-      label: label,
-      leading: busy
-          ? const SizedBox.square(
-              dimension: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Icon(
-              failed > 0 ? Icons.error_outline : Icons.check_rounded,
-              color: failed > 0 ? Theme.of(context).colorScheme.error : null,
+    final task = widget.task;
+    final steps = task.steps.values;
+    final running = steps.where((s) => s.state == AiToolStepState.running);
+    final failed = steps.where((s) => s.state == AiToolStepState.failed).length;
+    final busy =
+        widget.active &&
+        task.pending == null &&
+        (running.isNotEmpty || !widget.hasAnswer);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = colors.onSurfaceVariant;
+    const duration = Duration(milliseconds: 180);
+
+    final Widget leading = busy
+        ? SizedBox.square(
+            dimension: 13,
+            child: CircularProgressIndicator(
+              strokeWidth: 1.8,
+              color: colors.primary,
             ),
-      content: Column(children: [for (final step in list) _row(context, step)]),
+          )
+        : Icon(
+            failed > 0
+                ? Icons.error_outline
+                : task.trace.any((e) => e is AiTraceReasoning)
+                ? Icons.auto_awesome_outlined
+                : Icons.check_rounded,
+            size: 15,
+            color: failed > 0 ? colors.error : muted,
+          );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: colors.surfaceContainerLow.withValues(alpha: .72),
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              expanded: _open,
+              button: true,
+              child: InkWell(
+                onTap: () => setState(() => _open = !_open),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  child: Row(
+                    children: [
+                      leading,
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          _summaryLabel(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: muted,
+                          ),
+                        ),
+                      ),
+                      AnimatedRotation(
+                        turns: _open ? 0.5 : 0,
+                        duration: duration,
+                        child: Icon(
+                          Icons.keyboard_arrow_down,
+                          size: 16,
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            AnimatedSize(
+              duration: duration,
+              alignment: Alignment.topCenter,
+              child: _open
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final entry in task.trace)
+                            switch (entry) {
+                              AiTraceReasoning() when entry.text.isNotEmpty =>
+                                _reasoningBlock(context, entry.text.toString()),
+                              AiTraceTool() => _toolRow(context, entry),
+                              _ => const SizedBox.shrink(),
+                            },
+                          if (!widget.active && task.usage != null)
+                            _usageFooter(context, task.usage!),
+                        ],
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _row(BuildContext context, AiToolStep step) {
+  Widget _reasoningBlock(BuildContext context, String text) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(
+            color: colors.outlineVariant.withValues(alpha: .75),
+            width: 2,
+          ),
+        ),
+      ),
+      child: SelectableText(
+        text.trim(),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: colors.onSurfaceVariant,
+          height: 1.45,
+        ),
+      ),
+    );
+  }
+
+  Widget _toolRow(BuildContext context, AiTraceTool entry) {
+    final step = entry.step;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final (icon, status, color) = switch (step.state) {
-      AiToolStepState.running when active => (
+      AiToolStepState.running when widget.active => (
         Icons.pending_outlined,
         '执行中',
         colors.primary,
@@ -149,15 +330,19 @@ class ToolSteps extends StatelessWidget {
       step.summary,
       step.detail,
     ].nonNulls.where((text) => text.isNotEmpty).join(' · ');
+    final evidenceRows = entry.reads.fold<int>(
+      0,
+      (sum, card) => sum + card.rows.length,
+    );
     return Padding(
       key: ValueKey(step.stepId),
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: Icon(icon, color: color, size: 16, semanticLabel: status),
+            child: Icon(icon, color: color, size: 15, semanticLabel: status),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -172,7 +357,7 @@ class ToolSteps extends StatelessWidget {
                   ),
                 ),
                 if (details.isNotEmpty) ...[
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 1),
                   Text(
                     details,
                     style: theme.textTheme.labelSmall?.copyWith(
@@ -180,10 +365,70 @@ class ToolSteps extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (entry.reads.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => showReadCardsSheet(
+                        context,
+                        entry.reads,
+                        openOriginal: widget.openOriginal,
+                        onRecording: widget.onRecording,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.article_outlined,
+                              size: 13,
+                              color: colors.primary,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              evidenceRows > 0
+                                  ? '查看查到的 $evidenceRows 条资料'
+                                  : '查看查询明细',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _usageFooter(BuildContext context, AiTaskUsage usage) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final parts = [
+      widget.model,
+      '模型请求 ${usage.requests} 次',
+      '工具调用 ${usage.tools} 次',
+      if (usage.inputTokens case final count?) '输入 $count Token',
+      if (usage.outputTokens case final count?) '输出 $count Token',
+      '${(widget.elapsed.inMilliseconds / 1000).toStringAsFixed(1)} 秒',
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        parts.join(' · '),
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: colors.onSurfaceVariant.withValues(alpha: .8),
+        ),
       ),
     );
   }

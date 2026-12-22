@@ -4,6 +4,7 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/src/ui/features/assistant/assistant_shell.dart';
 import 'package:ubaa_app/src/ui/features/assistant/chat.dart';
+import 'package:ubaa_app/src/ui/features/assistant/tool_steps.dart';
 import 'package:ubaa_app/src/ui/features/spoc_classroom/player_page.dart';
 
 import '../../spoc_classroom/fixture.dart';
@@ -44,21 +45,23 @@ void main() {
     await tester.pumpAndSettle();
     await askChat(tester, '查课表');
     final emit = service.lastTools!.onTask;
-    expect(find.text('思考过程'), findsNothing);
+    expect(find.byType(ActivityTraceBar), findsNothing);
     emit(const AiReasoningDelta('核对'));
     await tester.pump();
+    expect(find.byType(ActivityTraceBar), findsOneWidget);
     expect(find.text('核对'), findsNothing);
-    await tapChatText(tester, '思考过程');
+    await tester.tap(find.byType(ActivityTraceBar));
+    await tester.pump();
     emit(const AiReasoningDelta('时间'));
     await tester.pump();
     expect(find.text('核对时间'), findsOneWidget);
     emit(AiTaskAuthentication(cancel: () {}, continuesWith: (_) => false));
     await tester.pump();
-    expect(find.text('思考过程'), findsNothing);
+    expect(find.byType(ActivityTraceBar), findsNothing);
     emit(const AiReasoningDelta('新内容'));
     await tester.pump();
     await pressChatButton(tester, '停止生成');
-    expect(find.text('思考过程'), findsNothing);
+    expect(find.byType(ActivityTraceBar), findsNothing);
   });
 
   for (final history in [false, true]) {

@@ -3,10 +3,8 @@ import 'chat_markdown.dart';
 import 'package:ubaa_app/domain.dart';
 
 class AiResultCard extends StatelessWidget {
-  const AiResultCard(this.card, {this.onSelect, this.onAdjust, super.key});
-  final ValueChanged<AiDraftSelection>? onSelect;
+  const AiResultCard(this.card, {super.key});
   final AiToolCard card;
-  final VoidCallback? onAdjust;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -34,24 +32,19 @@ class AiResultCard extends StatelessWidget {
             ),
             if (card.range.isNotEmpty)
               Text(card.range, style: theme.textTheme.bodySmall),
-            if (onSelect != null && card.draftId != null)
-              _DraftChoices(card, onSelect!, key: ValueKey(card.draftId))
-            else
-              for (final row in card.rows) ...[
-                const Divider(height: 20),
-                Text(
-                  [if (row.source != null) row.source!, row.title].join(' · '),
-                  style: theme.textTheme.labelLarge,
-                ),
-                Text(
-                  [
-                    row.timing,
-                    if (row.location?.isNotEmpty == true) row.location!,
-                  ].join(' · '),
-                ),
-              ],
-            if (onAdjust != null && card.draftId != null)
-              TextButton(onPressed: onAdjust, child: const Text('调整草稿')),
+            for (final row in card.rows) ...[
+              const Divider(height: 20),
+              Text(
+                [if (row.source != null) row.source!, row.title].join(' · '),
+                style: theme.textTheme.labelLarge,
+              ),
+              Text(
+                [
+                  row.timing,
+                  if (row.location?.isNotEmpty == true) row.location!,
+                ].join(' · '),
+              ),
+            ],
             if (card.rows.isEmpty && card.note == null)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
@@ -75,51 +68,4 @@ class AiResultCard extends StatelessWidget {
       ),
     );
   }
-}
-
-class _DraftChoices extends StatefulWidget {
-  const _DraftChoices(this.card, this.submit, {super.key});
-  final AiToolCard card;
-  final ValueChanged<AiDraftSelection> submit;
-  @override
-  State<_DraftChoices> createState() => _DraftChoicesState();
-}
-
-class _DraftChoicesState extends State<_DraftChoices> {
-  final selected = <int>{};
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (final (index, row) in widget.card.rows.indexed)
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(row.title),
-          subtitle: Text(row.timing),
-          value: selected.contains(index + 1),
-          onChanged: (on) => setState(() {
-            if (on == true) {
-              selected.add(index + 1);
-            } else {
-              selected.remove(index + 1);
-            }
-          }),
-        ),
-      const Text('只添加勾选项。也可以直接发消息调整时间或内容。'),
-      const SizedBox(height: 8),
-      FilledButton.tonal(
-        onPressed: selected.isEmpty
-            ? null
-            : () => widget.submit((
-                cardId: widget.card.draftId!,
-                itemRefs: [
-                  for (final index in selected.toList()..sort())
-                    widget.card.itemRefs[index - 1],
-                ],
-                numbers: selected.toList()..sort(),
-              )),
-        child: Text('加入日程（${selected.length}）'),
-      ),
-    ],
-  );
 }

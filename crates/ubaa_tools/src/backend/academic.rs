@@ -230,12 +230,10 @@ impl CampusClient {
             let mut seen = std::collections::HashSet::new();
             for (_, week) in schedule {
                 for row in week.arranged_list {
-                    if seen.insert((
-                        row.course_code,
-                        row.course_serial_no,
-                        row.course_name.clone(),
-                    )) {
+                    let code = row.course_code.trim().to_owned();
+                    if seen.insert((code.clone(), row.course_serial_no, row.course_name.clone())) {
                         courses.push(CourseFact {
+                            key: (!code.is_empty()).then(|| format!("code:{code}")),
                             name: row.course_name,
                             term: term.clone(),
                             teacher: row.weeks_and_teachers,
@@ -251,7 +249,18 @@ impl CampusClient {
                 Ok(result) => {
                     for row in result.data {
                         if !courses.iter().any(|course| course.name == row.name) {
+                            let key = row
+                                .course_code
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|value| !value.is_empty())
+                                .map(|code| format!("code:{code}"))
+                                .or_else(|| {
+                                    let id = row.course_id.trim();
+                                    (!id.is_empty()).then(|| format!("kcid:{id}"))
+                                });
                             courses.push(CourseFact {
+                                key,
                                 name: row.name,
                                 term: None,
                                 teacher: row.teacher,

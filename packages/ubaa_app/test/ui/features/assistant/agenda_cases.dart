@@ -45,54 +45,113 @@ void _agendaTests() {
     expect(find.textContaining('可前往原页或通过查询确认'), findsOneWidget);
     expect(service.prompts, hasLength(1));
   });
-  testWidgets('校园查询解释复习建议范围，按卡片选中编号提交，不能重放或拿文本当授权', (tester) async {
+  testWidgets('结构化待办与多项日程单卡默认全选、支持勾选微调且屏蔽中间读卡片', (tester) async {
     final service = _Service();
     await _mount(tester, service);
-    await _ask(tester, '下周考前尽早复习两次');
-    final first = service.lastTools!;
-    first.onCard(
-      const AiToolCard(
-        draftId: '本机卡片',
-        itemRefs: ['item_1', 'item_2'],
-        title: '复习计划',
-        range: '下次考试：周三',
-        rows: [
-          (title: '第 1 项', timing: '周一 09:00', location: null, source: null),
-          (title: '第 2 项', timing: '周二 09:00', location: null, source: null),
-        ],
-        coverage: ['课表：完整', '考试：完整'],
-        unknown: false,
+    await _ask(tester, '记一下，下周一之前要交开源导论的作业');
+    final tools = service.lastTools!;
+    tools.onTask(
+      const AiToolStep(
+        stepId: 1,
+        title: '查询课程',
+        summary: '开源',
+        state: AiToolStepState.done,
       ),
     );
-    await _reply(tester, service, '请在卡片选择。');
-    expect(service.prompts.length, 1);
-    expect(find.byType(CheckboxListTile), findsNWidgets(2));
-    await tester.ensureVisible(find.text('周二 09:00'));
-    await tester.tap(find.text('周二 09:00'));
+    tools.onTask(
+      AiReadCard((
+        kind: AiHistoryCardKind.academic,
+        fetchedAtMs: DateTime.utc(2026, 12, 22, 5, 0).millisecondsSinceEpoch,
+        rows: const [
+          (
+            title: '开源软件开发导论',
+            subtitle: '李老师',
+            badge: null,
+            recording: null,
+            reference: null,
+            date: null,
+            start: null,
+            end: null,
+            notArranged: false,
+            remaining: null,
+            available: null,
+            restriction: null,
+          ),
+        ],
+        coverage: AiTaskCoverage.complete,
+        linked: false,
+      )),
+    );
+    AiApprovalDecision? decided;
+    tools.onTask(
+      AiTaskApproval.structured(
+        operation: '新建待办',
+        accept: '添加待办',
+        reject: '取消',
+        items: const [
+          AiApprovalItem(
+            target: '交开源导论作业 · 2026-12-29 00:00 截止',
+            consequence: '创建待办',
+            tool: 'manage_agenda',
+            isLocal: true,
+            agenda: AiAgendaProposal(
+              action: 'create',
+              isTask: true,
+              title: '交开源导论作业',
+              start: '2026-12-29T00:00:00',
+              courseName: '开源软件开发导论',
+            ),
+          ),
+        ],
+        respondDecision: (value) => decided = value,
+      ),
+    );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('加入日程（1）'));
+    // 写入轮次主屏不展示课程读卡片大卡（仅在过程折叠栏中查看）
+    expect(find.text('课程信息'), findsNothing);
+    // 单条待办不出现复选框，显示课程标签与人类可读截止时间（无原始 ISO 串）
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.text('待办'), findsOneWidget);
+    expect(find.text('开源软件开发导论'), findsOneWidget);
+    expect(find.textContaining('2026-12-29T'), findsNothing);
+    expect(find.textContaining('24:00'), findsOneWidget);
+    // 就地微调标题，无需重跑模型
+    await tester.tap(find.text('修改'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('加入日程（1）'));
+    await tester.enterText(
+      find.widgetWithText(TextField, '交开源导论作业'),
+      '交开源导论大作业',
+    );
+    await tester.tap(find.text('应用修改'));
+    await tester.pumpAndSettle();
+    expect(find.text('交开源导论大作业'), findsOneWidget);
+    // 点一次“添加待办”直接提交，无二次确认卡
+    await tester.tap(find.text('添加待办'));
     await tester.pump();
-    final next = service.lastTools!;
-    expect(next.agenda!.session, same(first.agenda!.session));
-    expect(next.agenda!.selection!.numbers, [2]);
-    expect(next.agenda!.selection!.itemRefs, ['item_2']);
-    expect(next.agenda!.selection!.cardId, '本机卡片');
-    expect(next.onBusiness, isNull);
-    expect(service.prompts.last, '把日程草稿第 2 项加入日程');
-    next.onTask(
+    expect(decided?.approved, isTrue);
+    expect(decided?.edits.single.title, '交开源导论大作业');
+    tools.onTask(
+      const AiLedgerReceipt(
+        1,
+        'manage_agenda',
+        '交开源导论大作业 · 12-28 24:00 截止',
+        AiLedgerState.succeeded,
+        null,
+        agendaId: 'agenda-1',
+      ),
+    );
+    tools.onTask(
       const AiTaskFinished(
         stop: AiTaskStop.finished,
-        localStatus: AiTaskLocalStatus.applied,
         historySaved: true,
+        hasMessage: true,
       ),
     );
-    await _reply(tester, service, '已创建日程「复习」。');
-    expect(find.byType(CheckboxListTile), findsNothing);
-    await _ask(tester, '取消刚才');
-    expect(service.lastTools!.agenda!.selection, isNull);
-    await _reply(tester, service, '已删除。');
+    await _reply(tester, service, '已为你添加待办。');
+    // 原位收拢为紧凑成功条，不残留待确认按钮
+    expect(find.text('添加待办'), findsNothing);
+    expect(find.textContaining('已核实生效'), findsOneWidget);
+    expect(find.textContaining('交开源导论大作业'), findsOneWidget);
   });
   testWidgets('普通对话展示实际前后时间，拒绝后显示本机回执，切换临时会话隔离目标', (tester) async {
     final service = _Service();

@@ -5,7 +5,6 @@ import 'package:ubaa_app/domain.dart';
 import '../spoc_classroom/classroom_format.dart' show mediaClock;
 import 'chat_markdown.dart';
 import 'chat_message.dart';
-import 'tool_steps.dart';
 
 part 'chat_choices.dart';
 part 'chat_cards.dart';
@@ -20,12 +19,16 @@ class ChatTaskPanel extends StatelessWidget {
     required this.active,
     required this.onAnswer,
     required this.onLogin,
+    required this.openOriginal,
+    this.onUndoAgenda,
   });
 
   final AiChatTurn turn;
   final bool active;
   final void Function(AiTaskEvent, VoidCallback) onAnswer;
   final ValueChanged<AiTaskAuthentication> onLogin;
+  final VoidCallback? Function(String) openOriginal;
+  final Future<bool> Function(String agendaId)? onUndoAgenda;
 
   @override
   Widget build(BuildContext context) {
@@ -33,8 +36,22 @@ class ChatTaskPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final item in task.ledger.values)
-          LedgerCard(item, key: ValueKey(item.operation)),
+        for (final group in task.actionGroups)
+          _StatefulActionCard(
+            key: ObjectKey(group),
+            group: group,
+            active: active,
+            openOriginal: openOriginal,
+            onUndoAgenda: onUndoAgenda,
+            onDecide: (approval, decision, edits) => onAnswer(approval, () {
+              task.settleApproval(
+                approval,
+                approved: decision.approved,
+                edits: edits,
+              );
+              approval.respondDecision(decision);
+            }),
+          ),
         if (task.loginError case final message?)
           ChatNotice(message, error: true),
         if (task.endLabel case final message?)
@@ -48,12 +65,12 @@ class ChatTaskPanel extends StatelessWidget {
         if (turn.stopped) ChatNotice(_stopped(task)),
         if (task.finish?.historySaved == false)
           const ChatNotice('本轮未保存到历史，请保留需要的结果。'),
-        if (task.usage case final usage? when !active)
-          _meter(usage, turn.elapsed.elapsed),
-        if (active && task.pending != null)
+        if (active && task.pending != null && task.pending is! AiTaskApproval)
           _question(context, turn, task.pending!)
         else if (active &&
+            task.pending == null &&
             task.finish == null &&
+            !task.hasTrace &&
             !task.steps.values.any(
               (step) => step.state == AiToolStepState.running,
             ))

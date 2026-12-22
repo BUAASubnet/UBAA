@@ -19,7 +19,7 @@ async fn 自动打卡须人工确认且结果未知不重发() {
         );
         let turn = automatic(&session, move |need| {
             assert!(matches!(need, AgentNeed::Confirm(_)));
-            AgentReply::Confirm(approved)
+            AgentReply::confirm(approved)
         });
         let tools = registry(Campus::Beijing);
         let name = "submit_exercise_checkin";
@@ -104,7 +104,7 @@ async fn 默认分享和显式相同设置只提交一次() {
     });
     let turn = automatic(&session, |need| {
         assert!(matches!(need, AgentNeed::Confirm(_)));
-        AgentReply::Confirm(true)
+        AgentReply::confirm(true)
     });
     let tools = registry(Campus::Beijing);
     let rows = invoke(&tools, &turn, "list_files", json!({"scope":"bhpan"})).await;
@@ -171,7 +171,7 @@ async fn 诉求保留联系方式并沿引用查询回复和确认附议() {
     });
     let turn = automatic(&session, |need| {
         assert!(matches!(need, AgentNeed::Confirm(_)));
-        AgentReply::Confirm(true)
+        AgentReply::confirm(true)
     });
     let tools = registry(Campus::Beijing);
     let rows = invoke(
@@ -364,7 +364,7 @@ fn host(need: AgentNeed, log: &Mutex<Vec<Value>>) -> AgentReply {
                     .map(|item| &item.consequence)
                     .collect::<Vec<_>>()
             ));
-            AgentReply::Confirm(true)
+            AgentReply::confirm(true)
         }
         AgentNeed::Reauth => panic!(),
     }
@@ -497,7 +497,7 @@ async fn app_dates_and_pages() {
 }
 
 #[tokio::test]
-async fn draft_requires_a_range_and_direct_create_accepts_todos() {
+async fn event_requires_a_range_and_task_create_accepts_due() {
     let (session, _) = session([]);
     let tools = registry(Campus::Beijing);
     writes(
@@ -511,16 +511,16 @@ async fn draft_requires_a_range_and_direct_create_accepts_todos() {
     );
     let turn = automatic(&session, |need| {
         assert!(matches!(need, AgentNeed::Confirm(_)));
-        AgentReply::Confirm(true)
+        AgentReply::confirm(true)
     });
     let result = invoke(
         &tools,
         &turn,
         "manage_agenda",
-        json!({"action":"draft","items":[{"title":"复习","start":"2026-12-15T12:00:00"}]}),
+        json!({"action":"create","kind":"event","title":"复习","start":"2026-12-15T12:00:00"}),
     )
     .await;
-    for word in ["start", "end", "create"] {
+    for word in ["start", "end"] {
         assert!(
             result["error"]["message"].as_str().unwrap().contains(word),
             "{result}"
@@ -530,7 +530,7 @@ async fn draft_requires_a_range_and_direct_create_accepts_todos() {
         &tools,
         &turn,
         "manage_agenda",
-        json!({"action":"create","items":[{"title":"复习","start":"2026-12-15T12:00:00"}]}),
+        json!({"action":"create","kind":"task","title":"复习","due":"2026-12-15T12:00:00"}),
     )
     .await;
     assert_eq!(created["status"], "ok");

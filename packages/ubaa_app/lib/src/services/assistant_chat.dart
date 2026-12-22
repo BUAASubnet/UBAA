@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data' show Uint32List;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/shared_accounts.dart';
@@ -253,19 +254,21 @@ final class _AssistantChat {
     }
   }
 
-  BridgeAgentTurnInput get turnInput {
-    if (tools.agenda?.selection case final selection?) {
-      return BridgeAgentTurnInput(
-        kind: BridgeAgentTurnKind.commitDraft,
-        draftRef: selection.cardId,
-        selectedItemRefs: selection.itemRefs,
-      );
+  BridgeAgentTurnInput get turnInput => BridgeAgentTurnInput(
+    kind: BridgeAgentTurnKind.userMessage,
+    text: prompt,
+    images: images.isEmpty ? null : [for (final image in images) image.bytes],
+  );
+
+  List<BridgeAiHistoryCard> _savedReads() {
+    if (outcomes.isNotEmpty || reads.isEmpty) return const [];
+    for (final card in reads.reversed) {
+      if (card.rows.any((row) => row.recording != null)) return [card];
     }
-    return BridgeAgentTurnInput(
-      kind: BridgeAgentTurnKind.userMessage,
-      text: prompt,
-      images: images.isEmpty ? null : [for (final image in images) image.bytes],
-    );
+    for (final card in reads.reversed) {
+      if (card.rows.isNotEmpty) return [card];
+    }
+    return [reads.last];
   }
 
   Future<bool> save() async {
@@ -275,7 +278,7 @@ final class _AssistantChat {
         answer: answer.isEmpty ? '已在本机展示结果。' : answer.toString(),
         calls: usage!.requests,
         outcomes: outcomes.values.toList(),
-        reads: reads,
+        reads: _savedReads(),
       );
       return true;
     } on BridgeAiError {
@@ -435,32 +438,6 @@ final class _AssistantChat {
           state: item.state,
         );
         tools.onTask(receipt(item));
-      case AgentDraftCardEvent(:final title, :final draftRef, :final items):
-        tools.onCard(
-          AiToolCard(
-            title: title,
-            range: '',
-            draftId: draftRef,
-            itemRefs: [for (final item in items) item.itemRef],
-            rows: [
-              for (final item in items)
-                (
-                  title: item.title,
-                  timing: [
-                    if (item.allDay) '全天',
-                    item.start,
-                    '至',
-                    item.end,
-                    ...item.conflicts,
-                  ].join(' '),
-                  location: null,
-                  source: null,
-                ),
-            ],
-            coverage: const [],
-            unknown: false,
-          ),
-        );
       case AgentFinishedEvent(
         :final usage,
         :final failure,

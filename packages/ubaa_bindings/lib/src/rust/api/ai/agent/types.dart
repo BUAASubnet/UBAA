@@ -54,27 +54,18 @@ class BridgeAgentCard {
   final BridgeAiHistoryCard? read;
   final BridgeAgentCardKind kind;
   final String title;
-  final String? draftRef;
-  final List<BridgeAgentDraftItem> items;
   final BridgeAgentReceiptView? receipt;
 
   const BridgeAgentCard({
     this.read,
     required this.kind,
     required this.title,
-    this.draftRef,
-    required this.items,
     this.receipt,
   });
 
   @override
   int get hashCode =>
-      read.hashCode ^
-      kind.hashCode ^
-      title.hashCode ^
-      draftRef.hashCode ^
-      items.hashCode ^
-      receipt.hashCode;
+      read.hashCode ^ kind.hashCode ^ title.hashCode ^ receipt.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -84,12 +75,10 @@ class BridgeAgentCard {
           read == other.read &&
           kind == other.kind &&
           title == other.title &&
-          draftRef == other.draftRef &&
-          items == other.items &&
           receipt == other.receipt;
 }
 
-enum BridgeAgentCardKind { read, draft, receipt }
+enum BridgeAgentCardKind { read, receipt }
 
 class BridgeAgentConfig {
   final ConnectionMode? route;
@@ -158,16 +147,27 @@ class BridgeAgentConfirmation {
   final String target;
   final List<String> conflicts;
   final String consequence;
+  final String tool;
+  final bool isLocal;
+  final BridgeAgentConfirmationAgenda? agenda;
 
   const BridgeAgentConfirmation({
     required this.target,
     required this.conflicts,
     required this.consequence,
+    required this.tool,
+    required this.isLocal,
+    this.agenda,
   });
 
   @override
   int get hashCode =>
-      target.hashCode ^ conflicts.hashCode ^ consequence.hashCode;
+      target.hashCode ^
+      conflicts.hashCode ^
+      consequence.hashCode ^
+      tool.hashCode ^
+      isLocal.hashCode ^
+      agenda.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -176,46 +176,100 @@ class BridgeAgentConfirmation {
           runtimeType == other.runtimeType &&
           target == other.target &&
           conflicts == other.conflicts &&
-          consequence == other.consequence;
+          consequence == other.consequence &&
+          tool == other.tool &&
+          isLocal == other.isLocal &&
+          agenda == other.agenda;
 }
 
-class BridgeAgentDraftItem {
-  final bool allDay;
-  final String itemRef;
-  final List<String> conflicts;
+class BridgeAgentConfirmationAgenda {
+  final String action;
+  final bool isTask;
   final String title;
-  final String start;
-  final String end;
+  final String? start;
+  final String? end;
+  final bool allDay;
+  final String? courseName;
+  final String? note;
 
-  const BridgeAgentDraftItem({
-    required this.allDay,
-    required this.itemRef,
-    required this.conflicts,
+  const BridgeAgentConfirmationAgenda({
+    required this.action,
+    required this.isTask,
     required this.title,
-    required this.start,
-    required this.end,
+    this.start,
+    this.end,
+    required this.allDay,
+    this.courseName,
+    this.note,
   });
 
   @override
   int get hashCode =>
-      allDay.hashCode ^
-      itemRef.hashCode ^
-      conflicts.hashCode ^
+      action.hashCode ^
+      isTask.hashCode ^
       title.hashCode ^
       start.hashCode ^
-      end.hashCode;
+      end.hashCode ^
+      allDay.hashCode ^
+      courseName.hashCode ^
+      note.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is BridgeAgentDraftItem &&
+      other is BridgeAgentConfirmationAgenda &&
           runtimeType == other.runtimeType &&
-          allDay == other.allDay &&
-          itemRef == other.itemRef &&
-          conflicts == other.conflicts &&
+          action == other.action &&
+          isTask == other.isTask &&
           title == other.title &&
           start == other.start &&
-          end == other.end;
+          end == other.end &&
+          allDay == other.allDay &&
+          courseName == other.courseName &&
+          note == other.note;
+}
+
+class BridgeAgentConfirmationEdit {
+  final int index;
+  final String? title;
+  final String? start;
+  final String? end;
+  final bool? allDay;
+  final bool clearCourse;
+  final String? note;
+
+  const BridgeAgentConfirmationEdit({
+    required this.index,
+    this.title,
+    this.start,
+    this.end,
+    this.allDay,
+    required this.clearCourse,
+    this.note,
+  });
+
+  @override
+  int get hashCode =>
+      index.hashCode ^
+      title.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
+      allDay.hashCode ^
+      clearCourse.hashCode ^
+      note.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAgentConfirmationEdit &&
+          runtimeType == other.runtimeType &&
+          index == other.index &&
+          title == other.title &&
+          start == other.start &&
+          end == other.end &&
+          allDay == other.allDay &&
+          clearCourse == other.clearCourse &&
+          note == other.note;
 }
 
 class BridgeAgentEvent {
@@ -385,6 +439,7 @@ class BridgeAgentReceiptView {
   final BridgeAgentWriteState state;
   final String? receiptRef;
   final String? reason;
+  final String? agendaId;
 
   const BridgeAgentReceiptView({
     required this.tool,
@@ -393,6 +448,7 @@ class BridgeAgentReceiptView {
     required this.state,
     this.receiptRef,
     this.reason,
+    this.agendaId,
   });
 
   @override
@@ -402,7 +458,8 @@ class BridgeAgentReceiptView {
       target.hashCode ^
       state.hashCode ^
       receiptRef.hashCode ^
-      reason.hashCode;
+      reason.hashCode ^
+      agendaId.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -414,13 +471,16 @@ class BridgeAgentReceiptView {
           target == other.target &&
           state == other.state &&
           receiptRef == other.receiptRef &&
-          reason == other.reason;
+          reason == other.reason &&
+          agendaId == other.agendaId;
 }
 
 class BridgeAgentReply {
   final String? answer;
   final BridgeAgentReplyKind kind;
   final bool? approved;
+  final Uint32List? selectedIndices;
+  final List<BridgeAgentConfirmationEdit>? edits;
   final BridgeAppResult? result;
   final String? impact;
   final BridgeCgyySubmitReservationRequest? beijing;
@@ -435,6 +495,8 @@ class BridgeAgentReply {
     this.answer,
     required this.kind,
     this.approved,
+    this.selectedIndices,
+    this.edits,
     this.result,
     this.impact,
     this.beijing,
@@ -451,6 +513,8 @@ class BridgeAgentReply {
       answer.hashCode ^
       kind.hashCode ^
       approved.hashCode ^
+      selectedIndices.hashCode ^
+      edits.hashCode ^
       result.hashCode ^
       impact.hashCode ^
       beijing.hashCode ^
@@ -469,6 +533,8 @@ class BridgeAgentReply {
           answer == other.answer &&
           kind == other.kind &&
           approved == other.approved &&
+          selectedIndices == other.selectedIndices &&
+          edits == other.edits &&
           result == other.result &&
           impact == other.impact &&
           beijing == other.beijing &&
@@ -619,24 +685,11 @@ class BridgeAgentTurnInput {
   final List<Uint8List>? images;
   final BridgeAgentTurnKind kind;
   final String? text;
-  final String? draftRef;
-  final List<String>? selectedItemRefs;
 
-  const BridgeAgentTurnInput({
-    this.images,
-    required this.kind,
-    this.text,
-    this.draftRef,
-    this.selectedItemRefs,
-  });
+  const BridgeAgentTurnInput({this.images, required this.kind, this.text});
 
   @override
-  int get hashCode =>
-      images.hashCode ^
-      kind.hashCode ^
-      text.hashCode ^
-      draftRef.hashCode ^
-      selectedItemRefs.hashCode;
+  int get hashCode => images.hashCode ^ kind.hashCode ^ text.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -645,12 +698,10 @@ class BridgeAgentTurnInput {
           runtimeType == other.runtimeType &&
           images == other.images &&
           kind == other.kind &&
-          text == other.text &&
-          draftRef == other.draftRef &&
-          selectedItemRefs == other.selectedItemRefs;
+          text == other.text;
 }
 
-enum BridgeAgentTurnKind { userMessage, commitDraft }
+enum BridgeAgentTurnKind { userMessage }
 
 class BridgeAgentUsage {
   final int rounds;

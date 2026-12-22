@@ -2,10 +2,10 @@ use super::{
     super::BridgeAiError,
     interaction,
     types::{
-        BridgeAgentCard, BridgeAgentCardKind, BridgeAgentConfirmation, BridgeAgentDraftItem,
-        BridgeAgentEvent, BridgeAgentEventKind, BridgeAgentNeed, BridgeAgentNeedKind,
-        BridgeAgentReceiptView, BridgeAgentTicket, BridgeAgentToolStep, BridgeAgentToolStepState,
-        BridgeAgentUsage, BridgeAgentWriteState,
+        BridgeAgentCard, BridgeAgentCardKind, BridgeAgentConfirmation,
+        BridgeAgentConfirmationAgenda, BridgeAgentEvent, BridgeAgentEventKind, BridgeAgentNeed,
+        BridgeAgentNeedKind, BridgeAgentReceiptView, BridgeAgentTicket, BridgeAgentToolStep,
+        BridgeAgentToolStepState, BridgeAgentUsage, BridgeAgentWriteState,
     },
 };
 use ubaa_ai::agent::{
@@ -18,28 +18,9 @@ impl TryFrom<super::types::BridgeAgentTurnInput> for ubaa_ai::agent::runtime::Ag
     fn try_from(input: super::types::BridgeAgentTurnInput) -> Result<Self, Self::Error> {
         use super::types::BridgeAgentTurnKind as Kind;
         let images = input.images.unwrap_or_default();
-        if !images.is_empty() && !matches!(input.kind, Kind::UserMessage) {
-            return Err(ubaa_ai::AiError::Configuration);
-        }
-        let invalid = |_| ubaa_ai::AiError::Configuration;
-        match (
-            input.kind,
-            input.text,
-            input.draft_ref,
-            input.selected_item_refs,
-        ) {
-            (Kind::UserMessage, Some(text), None, None) => Ok(Self::UserMessage { text, images }),
-            (Kind::CommitDraft, None, Some(id), Some(items)) if !items.is_empty() => {
-                Ok(Self::CommitDraft {
-                    draft_ref: id.try_into().map_err(invalid)?,
-                    selected_item_refs: items
-                        .into_iter()
-                        .map(TryInto::try_into)
-                        .collect::<Result<_, _>>()
-                        .map_err(invalid)?,
-                })
-            }
-            (Kind::UserMessage | Kind::CommitDraft, ..) => Err(ubaa_ai::AiError::Configuration),
+        match (input.kind, input.text) {
+            (Kind::UserMessage, Some(text)) => Ok(Self::UserMessage { text, images }),
+            (Kind::UserMessage, None) => Err(ubaa_ai::AiError::Configuration),
         }
     }
 }
@@ -77,6 +58,18 @@ fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed
                     target: item.target,
                     conflicts: item.conflicts,
                     consequence: item.consequence,
+                    tool: item.tool,
+                    is_local: item.is_local,
+                    agenda: item.agenda.map(|a| BridgeAgentConfirmationAgenda {
+                        action: a.action,
+                        is_task: a.is_task,
+                        title: a.title,
+                        start: a.start,
+                        end: a.end,
+                        all_day: a.all_day,
+                        course_name: a.course_name,
+                        note: a.note,
+                    }),
                 })
                 .collect();
             Kind::Confirm
@@ -109,15 +102,14 @@ fn receipt(view: ReceiptView) -> BridgeAgentReceiptView {
         state,
         receipt_ref: receipt_ref.map(|id| id.as_str().into()),
         reason,
+        agenda_id: view.agenda_id,
     }
 }
 fn card(value: UiCard) -> BridgeAgentCard {
     use BridgeAgentCardKind as Kind;
     let mut data = BridgeAgentCard {
-        kind: Kind::Draft,
+        kind: Kind::Read,
         title: String::new(),
-        draft_ref: None,
-        items: vec![],
         receipt: None,
         read: None,
     };
@@ -125,21 +117,6 @@ fn card(value: UiCard) -> BridgeAgentCard {
         UiCard::Read(view) => {
             data.kind = Kind::Read;
             data.read = Some(view.into());
-        }
-        UiCard::Draft { draft_ref, items } => {
-            data.title = "日程草稿".into();
-            data.draft_ref = Some(draft_ref.as_str().into());
-            data.items = items
-                .into_iter()
-                .map(|item| BridgeAgentDraftItem {
-                    all_day: item.all_day,
-                    item_ref: item.item_ref.as_str().into(),
-                    conflicts: item.conflicts,
-                    title: item.title,
-                    start: item.start.as_str().into(),
-                    end: item.end.as_str().into(),
-                })
-                .collect();
         }
         UiCard::Receipt(view) => {
             data.kind = Kind::Receipt;

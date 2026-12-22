@@ -1,5 +1,5 @@
-use super::{RefId, ToolError, ToolOutput};
-use crate::agent::runtime::{DraftItem, ReceiptView, RefRecord};
+use super::{ToolError, ToolOutput};
+use crate::agent::runtime::{ReceiptView, RefRecord};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -20,10 +20,6 @@ impl UntrustedContent {
 
 pub enum UiCard {
     Read(crate::HistoryCardView),
-    Draft {
-        draft_ref: RefId,
-        items: Vec<DraftItem>,
-    },
     Receipt(ReceiptView),
 }
 

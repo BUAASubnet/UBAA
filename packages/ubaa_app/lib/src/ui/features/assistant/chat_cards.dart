@@ -12,6 +12,191 @@ String _timeRange(AgendaTime? start, AgendaTime? end) {
   return '$from–${from.substring(0, 5) == to.substring(0, 5) ? to.substring(6) : to}';
 }
 
+const _weekdays = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+DateTime? _parseBeijingStamp(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final normalized = raw.trim().replaceFirst(' ', 'T');
+  return DateTime.tryParse(normalized);
+}
+
+String _formatDateLabel(DateTime dt) {
+  final month = dt.month.toString().padLeft(2, '0');
+  final day = dt.day.toString().padLeft(2, '0');
+  final weekday = _weekdays[dt.weekday];
+  return '$month-$day $weekday';
+}
+
+String _formatClock(DateTime dt) =>
+    '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+
+/// 将待办/日程提案格式化为人类可读的中文时间，绝不暴露原始 ISO 字符串。
+String formatAgendaProposalTime(AiAgendaProposal proposal) {
+  final start = _parseBeijingStamp(proposal.start);
+  final end = _parseBeijingStamp(proposal.end);
+  if (proposal.isTask) {
+    if (start == null) return '';
+    if (start.hour == 0 && start.minute == 0) {
+      final prev = start.subtract(const Duration(days: 1));
+      return '截止 ${_formatDateLabel(prev)} 24:00（${_formatDateLabel(start)} 00:00）';
+    }
+    return '截止 ${_formatDateLabel(start)} ${_formatClock(start)}';
+  }
+  if (proposal.allDay && start != null) {
+    if (end != null) {
+      final last = end.subtract(const Duration(days: 1));
+      if (last.year == start.year &&
+          last.month == start.month &&
+          last.day == start.day) {
+        return '${_formatDateLabel(start)} 全天';
+      }
+      return '${_formatDateLabel(start)} 至 ${_formatDateLabel(last)} 全天';
+    }
+    return '${_formatDateLabel(start)} 全天';
+  }
+  if (start == null) return '';
+  if (end == null) return '${_formatDateLabel(start)} ${_formatClock(start)}';
+  final sameDay =
+      start.year == end.year &&
+      start.month == end.month &&
+      start.day == end.day;
+  if (sameDay) {
+    return '${_formatDateLabel(start)} ${_formatClock(start)}–${_formatClock(end)}';
+  }
+  return '${_formatDateLabel(start)} ${_formatClock(start)} 至 ${_formatDateLabel(end)} ${_formatClock(end)}';
+}
+
+String formatBeijingStamp(DateTime dt) {
+  final y = dt.year.toString().padLeft(4, '0');
+  final m = dt.month.toString().padLeft(2, '0');
+  final d = dt.day.toString().padLeft(2, '0');
+  final hh = dt.hour.toString().padLeft(2, '0');
+  final mm = dt.minute.toString().padLeft(2, '0');
+  final ss = dt.second.toString().padLeft(2, '0');
+  return '$y-$m-${d}T$hh:$mm:$ss';
+}
+
+void showReadCardsSheet(
+  BuildContext context,
+  List<AiHistoryCard> cards, {
+  required VoidCallback? Function(String) openOriginal,
+  ValueChanged<AiRecordingPoint>? onRecording,
+}) {
+  if (cards.isEmpty) return;
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) {
+      final theme = Theme.of(sheetContext);
+      final colors = theme.colorScheme;
+      final maxHeight = MediaQuery.of(sheetContext).size.height * 0.72;
+      return SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            children: [
+              for (final card in cards) ...[
+                Builder(
+                  builder: (context) {
+                    final (title, command) = _historyPage(card.kind);
+                    final open = command == null ? null : openOriginal(command);
+                    final loan = command == 'loans';
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              _domainIcon(card.kind),
+                              size: 18,
+                              color: colors.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Wrap(
+                                spacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    title,
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                  _tag(context, '${card.rows.length} 条'),
+                                  if (card.coverage != null &&
+                                      card.coverage != AiTaskCoverage.complete)
+                                    _tag(context, _coverage(card.coverage!)),
+                                ],
+                              ),
+                            ),
+                            if (open != null)
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.pop(sheetContext);
+                                  open();
+                                },
+                                child: const Text('去原页查看'),
+                              ),
+                          ],
+                        ),
+                        Text(
+                          '获取于 ${_fetched(card.fetchedAtMs)}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        if (card.rows.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              _rowSummary(card.rows, loan, card.coverage),
+                            ),
+                          ),
+                        for (final (idx, row) in card.rows.indexed) ...[
+                          if (idx > 0)
+                            Divider(
+                              height: 1,
+                              thickness: .6,
+                              color: colors.outlineVariant.withValues(
+                                alpha: .55,
+                              ),
+                            ),
+                          _entry(
+                            context,
+                            row,
+                            loan: loan,
+                            open: open == null
+                                ? null
+                                : () {
+                                    Navigator.pop(sheetContext);
+                                    open();
+                                  },
+                            onRecording: onRecording == null
+                                ? null
+                                : (point) {
+                                    Navigator.pop(sheetContext);
+                                    onRecording(point);
+                                  },
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
 String _agendaDetails(AgendaContent item) => [
   item.title,
   if (item.due case final due?) '截止 ${_at(due)}',
@@ -132,7 +317,7 @@ Widget _entry(
   return InkWell(
     onTap: open,
     child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -160,7 +345,7 @@ Widget _entry(
             ],
           ),
           if (details.isNotEmpty) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               details,
               style: theme.textTheme.bodySmall?.copyWith(

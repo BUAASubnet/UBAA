@@ -102,7 +102,7 @@ fn setup(session: &AgentSession, log: Arc<Mutex<Vec<Value>>>) -> (ToolRegistry, 
     let turn = automatic(session, move |need| match need {
         AgentNeed::Confirm(items) => {
             log.lock().unwrap().push(json!(items.len()));
-            AgentReply::Confirm(true)
+            AgentReply::confirm(true)
         }
         AgentNeed::InteractiveInput(InteractiveRequest::Venue { .. }) => {
             AgentReply::InteractiveInput(Some(InteractiveInput::Booking(Box::new(

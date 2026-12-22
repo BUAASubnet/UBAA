@@ -132,6 +132,8 @@ fn empty_reply() -> BridgeAgentReply {
         kind: BridgeAgentReplyKind::Confirm,
         answer: None,
         approved: None,
+        selected_indices: None,
+        edits: None,
         result: None,
         impact: None,
         beijing: None,
@@ -260,40 +262,38 @@ async fn cancel_and_supersede_invalidate_tickets() {
 }
 
 #[test]
-fn typed_timeline_draft_and_batch() {
-    use ubaa_ai::agent::{
-        protocol::UiCard,
-        runtime::{AgentEvent, AgentNeed, Confirmation, DraftItem, InteractionTicket},
+fn typed_confirmation_and_batch() {
+    use ubaa_ai::agent::runtime::{
+        AgentEvent, AgentNeed, Confirmation, ConfirmationAgenda, InteractionTicket,
     };
-    let item = DraftItem {
-        all_day: false,
-        item_ref: "item_1".to_owned().try_into().unwrap(),
-        title: "组会".into(),
-        start: "2026-12-15T09:00:00".to_owned().try_into().unwrap(),
-        end: "2026-12-15T10:00:00".to_owned().try_into().unwrap(),
-        conflicts: vec!["物理".into()],
-    };
-    let draft = UiCard::Draft {
-        draft_ref: "draft_1".to_owned().try_into().unwrap(),
-        items: vec![item],
-    };
-    let card = super::convert::event(1, AgentEvent::Card(draft))
-        .unwrap()
-        .card
-        .unwrap();
-    assert!(matches!(card.kind, BridgeAgentCardKind::Draft));
-    assert_eq!(card.items[0].conflicts, ["物理"]);
-    let items = ["组会", "健身"];
-    let confirm = AgentNeed::Confirm(
-        items
-            .into_iter()
-            .map(|row| Confirmation {
-                target: row.into(),
-                conflicts: vec![],
-                consequence: "创建".into(),
-            })
-            .collect(),
-    );
+    let items = [
+        Confirmation {
+            target: "交开源导论作业 · 2026-12-29 00:00 截止".into(),
+            conflicts: vec![],
+            consequence: "创建待办".into(),
+            tool: "manage_agenda".into(),
+            is_local: true,
+            agenda: Some(ConfirmationAgenda {
+                action: "create".into(),
+                is_task: true,
+                title: "交开源导论作业".into(),
+                start: Some("2026-12-29T00:00:00".into()),
+                end: None,
+                all_day: false,
+                course_name: Some("开源软件开发导论".into()),
+                note: None,
+            }),
+        },
+        Confirmation {
+            target: "健身".into(),
+            conflicts: vec![],
+            consequence: "创建日程".into(),
+            tool: "manage_agenda".into(),
+            is_local: true,
+            agenda: None,
+        },
+    ];
+    let confirm = AgentNeed::Confirm(items.into());
     let ticket = InteractionTicket {
         turn_id: 1,
         ticket_id: 2,
@@ -304,5 +304,15 @@ fn typed_timeline_draft_and_batch() {
         .need
         .unwrap();
     assert_eq!(need.confirmations.len(), 2);
+    assert!(need.confirmations[0].is_local);
+    assert_eq!(
+        need.confirmations[0]
+            .agenda
+            .as_ref()
+            .unwrap()
+            .course_name
+            .as_deref(),
+        Some("开源软件开发导论")
+    );
     assert_eq!(need.confirmations[1].target, "健身");
 }

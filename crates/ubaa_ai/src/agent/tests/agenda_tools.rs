@@ -36,7 +36,7 @@ fn assignment_turn(session: &AgentSession) -> AgentTurn {
     );
     automatic(session, |need| {
         assert!(matches!(need, AgentNeed::Confirm(_)));
-        AgentReply::Confirm(true)
+        AgentReply::confirm(true)
     })
 }
 
@@ -224,15 +224,14 @@ fn timeline() -> Value {
     json!({"items":[{"id":"内部","source":"courses","title":"物理","start":"2026-12-15T09:00:00","end":"2026-12-15T10:00:00","status":"scheduled"}],"missing_sources":[],"stale":false})
 }
 
-fn draft() -> Value {
-    json!({"action":"draft","items":(9..12).map(|hour| json!({"title":format!("计划{hour}"),"start":format!("2026-12-15T{hour:02}:00:00"),"end":format!("2026-12-15T{:02}:00:00",hour+1)})).collect::<Vec<_>>()})
+fn batch_events() -> Value {
+    json!({"action":"create","items":(9..12).map(|hour| json!({"kind":"event","title":format!("计划{hour}"),"start":format!("2026-12-15T{hour:02}:00:00"),"end":format!("2026-12-15T{:02}:00:00",hour+1)})).collect::<Vec<_>>()})
 }
 #[derive(Default)]
 struct Seen {
     conflicts: Vec<Vec<String>>,
     confirms: Vec<usize>,
     submitted: Vec<Value>,
-    drafts: usize,
     reads: usize,
 }
 fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>) -> AgentTurn {
@@ -251,6 +250,18 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>) -> AgentTurn {
             missing_sources: vec!["judge".into()],
             stale: true,
         }),
+        ReadQuery::Academic(_) => {
+            CampusFacts::Academic(Box::new(ubaa_tools::backend::AcademicPage {
+                courses: Some(vec![ubaa_tools::backend::CourseFact {
+                    key: Some("code:OS001".into()),
+                    name: "开源软件开发导论".into(),
+                    term: Some("2026-2027-1".into()),
+                    teacher: None,
+                    credits: Some(2.0),
+                }]),
+                ..Default::default()
+            }))
+        }
         _ => panic!(),
     };
     let handle = session.clone();
@@ -269,10 +280,6 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>) -> AgentTurn {
     );
     let respond = move |event| {
         let _keep_database = &root;
-        if let AgentEvent::Card(UiCard::Draft { items, .. }) = &event {
-            assert_eq!(items[0].conflicts, ["物理"]);
-            seen.lock().unwrap().drafts += 1;
-        }
         let AgentEvent::Need(ticket, need) = event else {
             return;
         };
@@ -283,7 +290,7 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>) -> AgentTurn {
         log.confirms.push(items.len());
         log.conflicts
             .extend(items.into_iter().map(|item| item.conflicts));
-        let answer = AgentReply::Confirm(true);
+        let answer = AgentReply::confirm(true);
         drop(log);
         assert!(handle.reply(ticket, answer));
     };
@@ -334,7 +341,7 @@ async fn moved_occurrence_and_school_key_stay_local_and_require_matching_actions
     );
     let turn = automatic(&session, |need| {
         assert!(matches!(need, AgentNeed::Confirm(_)));
-        AgentReply::Confirm(true)
+        AgentReply::confirm(true)
     });
     let tools = registry(Campus::Beijing);
     let mut query = date();
@@ -361,25 +368,17 @@ async fn moved_occurrence_and_school_key_stay_local_and_require_matching_actions
 }
 
 #[tokio::test]
-async fn all_day_draft_requires_exclusive_midnight_and_keeps_flag() {
+async fn all_day_create_requires_exclusive_midnight_and_keeps_flag() {
     let (session, _) = session([]);
     let seen = Arc::new(Mutex::new(Seen::default()));
     let turn = start(&session, seen.clone());
     let tools = registry(Campus::Beijing);
     let run = |args| tools.batch(&turn.ctx, vec![tool("manage_agenda", args)]);
-    let mut args = json!({"action":"draft","items":[{"title":"全天","all_day":true,"start":"2026-12-15T00:00:00","end":"2026-12-16T00:00:00"}]});
-    let output = json!(run(args.clone()).await);
-    assert_eq!(output[0]["data"]["items"][0]["all_day"], true);
-    assert_eq!(
-        run(json!({"action":"create","draft_ref":output[0]["data"]["draft_ref"]})).await[0].status,
-        Status::Ok
-    );
+    let mut args = json!({"action":"create","items":[{"kind":"event","title":"全天","all_day":true,"start":"2026-12-15T00:00:00","end":"2026-12-16T00:00:00"}]});
+    assert_eq!(run(args.clone()).await[0].status, Status::Ok);
     assert_eq!(seen.lock().unwrap().submitted[0]["all_day"], true);
     args["items"][0]["end"] = json!("2026-12-15T23:59:59");
-    for action in ["draft", "create"] {
-        args["action"] = json!(action);
-        assert!(run(args.clone()).await[0].error.is_some());
-    }
+    assert!(run(args).await[0].error.is_some());
 }
 
 #[tokio::test]
@@ -387,8 +386,7 @@ async fn confirmation_includes_overlapping_but_not_adjacent_batch_items() {
     let (session, _) = session([]);
     let seen = Arc::new(Mutex::new(Seen::default()));
     let turn = start(&session, seen.clone());
-    let mut args = draft();
-    args["action"] = json!("create");
+    let mut args = batch_events();
     args["items"][1]["start"] = json!("2026-12-15T09:30:00");
     let result = registry(Campus::Beijing)
         .batch(&turn.ctx, vec![tool("manage_agenda", args)])
@@ -417,12 +415,9 @@ async fn planning_and_batch() {
         ],
         "",
     );
-    let create = json!({"action":"create","draft_ref":"draft_1"});
     let (session, http) = session([
         first,
-        named_frame("manage_agenda", &[draft()], ""),
-        response(&[]),
-        named_frame("manage_agenda", &[create], ""),
+        named_frame("manage_agenda", &[batch_events()], ""),
         response(&[]),
     ]);
     let seen = Arc::new(Mutex::new(Seen::default()));
@@ -439,45 +434,46 @@ async fn planning_and_batch() {
     assert_eq!(outputs[0]["coverage"]["state"], "partial");
     assert!(!json!(outputs).to_string().contains("内部"));
     assert_eq!(outputs[2]["data"]["items"][0]["content"]["untrusted"], true);
-    let data = &results(&http, 2)[3]["data"];
-    assert_eq!(data["draft_ref"], "draft_1");
-    assert_eq!(data["items"][2]["item_ref"], "item_3");
-    assert_eq!(data["items"][0]["conflicts"], json!(["物理"]));
-    assert_eq!(seen.lock().unwrap().drafts, 1);
-    assert_eq!(seen.lock().unwrap().confirms, [] as [usize; 0]);
-    start(&session, seen.clone())
-        .run_message("确认加入日程", &tools)
-        .await
-        .unwrap();
     let log = seen.lock().unwrap();
     assert_eq!(log.confirms, [3]);
     assert_eq!(log.submitted[2]["start"], "2026-12-15T11:00:00");
     assert_eq!(log.submitted[2]["end"], "2026-12-15T12:00:00");
-    assert_eq!(log.reads, 3);
+    assert_eq!(log.reads, 2);
     assert!(session.receipts().iter().all(|row|matches!(&row.state,WriteState::Succeeded{receipt_ref} if receipt_ref.as_str().starts_with("rcpt_"))));
 }
+
 #[tokio::test]
-async fn revise_and_select_only_current_draft_items() {
+async fn course_linked_task_creates_with_due_and_course_key() {
     let (session, _) = session([]);
     let seen = Arc::new(Mutex::new(Seen::default()));
     let turn = start(&session, seen.clone());
     let tools = registry(Campus::Beijing);
-    let run = |args| tools.batch(&turn.ctx, vec![tool("manage_agenda", args)]);
-    let first = json!(run(draft()).await);
-    assert!(run(json!({"action":"draft","draft_ref":first[0]["data"]["draft_ref"],"remove_refs":["item_2"]})).await[0].error.is_some());
-    let mut change = draft();
-    change["items"][1]["title"] = json!("阅读");
-    change["items"][2]["title"] = json!("讨论");
-    let revised = json!(run(change).await);
-    let data = &revised[0]["data"];
-    assert_eq!(data["items"][1]["title"], "阅读");
-    assert_eq!(data["items"][2]["title"], "讨论");
-    let mut create =
-        json!({"action":"create","draft_ref":data["draft_ref"],"selected_item_refs":["item_2"]});
-    assert!(run(create.clone()).await[0].error.is_some());
-    create["selected_item_refs"] = json!([data["items"][1]["item_ref"]]);
-    assert_eq!(run(create).await[0].status, Status::Ok);
+    let courses = invoke(
+        &tools,
+        &turn,
+        "get_academic_info",
+        json!({"scope":"courses","query":"开源"}),
+    )
+    .await;
+    let course_ref = courses["data"]["items"][0]["ref"].as_str().unwrap();
+    let create = json!({
+        "action":"create",
+        "kind":"task",
+        "title":"交开源导论作业",
+        "due":"2026-12-29T00:00:00",
+        "course_ref": course_ref,
+        "note": "额外提交"
+    });
+    let res = tools
+        .batch(&turn.ctx, vec![tool("manage_agenda", create)])
+        .await;
+    assert_eq!(res[0].status, Status::Ok);
     let log = seen.lock().unwrap();
-    assert_eq!(log.confirms, [1]);
-    assert_eq!(log.submitted[0]["title"], "阅读");
+    assert_eq!(log.submitted.len(), 1);
+    assert_eq!(log.submitted[0]["title"], "交开源导论作业");
+    assert_eq!(log.submitted[0]["start"], "2026-12-29T00:00:00");
+    assert!(log.submitted[0]["end"].is_null());
+    assert_eq!(log.submitted[0]["course_key"], "code:OS001");
+    assert_eq!(log.submitted[0]["course_name"], "开源软件开发导论");
+    assert_eq!(log.submitted[0]["note"], "额外提交");
 }

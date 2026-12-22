@@ -101,7 +101,17 @@ impl ToolHandler for Read {
                     .courses
                     .ok_or_else(ToolError::unavailable)?
                     .into_iter()
-                    .map(|row| projection::info(scope, json!(row)))
+                    .map(|row| {
+                        let key = row.key.clone();
+                        let name = row.name.clone();
+                        let canonical = key.clone().unwrap_or_else(|| format!("course:{name}"));
+                        let record = RefRecord::new(
+                            RefKind::Object(scope.into()),
+                            canonical,
+                            OpaqueLocal::Object(LocalObject::Course { key, name }),
+                        );
+                        (json!(row), Some(record))
+                    })
                     .collect(),
                 "evaluations" => data
                     .evaluations

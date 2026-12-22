@@ -125,30 +125,51 @@ extension _Timeline on _AiChatPageState {
     );
   }
 
+  Future<bool> _undoAgenda(String agendaId) async {
+    final access = widget.device?.call()?.agendaAccess;
+    final service = access?.service;
+    if (service == null) return false;
+    try {
+      await service.delete(
+        agendaId,
+        AgendaEditScope.all,
+        null,
+        agendaTime(campusDate(DateTime.now())),
+      );
+      access?.onChanged?.call();
+      return true;
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('撤销失败，请在日程页手动删除。')));
+      }
+      return false;
+    }
+  }
+
   Widget _line(AiChatTurn turn) {
     final live = _active == turn;
     final task = turn.task;
     Widget prompt(String text) =>
         turn.replayable ? _prompt(text) : AiChatPrompt(text);
+    final promotedRead = task?.promotedReadCard;
     return Column(
       key: ObjectKey(turn),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         prompt(turn.prompt),
-        if (task != null && task.reasoning.isNotEmpty)
-          ChatDisclosure(
-            key: ObjectKey(task.reasoning),
-            leading: const Icon(Icons.psychology_outlined),
-            label: '思考过程',
-            content: SelectableText(
-              task.reasoning.toString(),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
+        if (task != null && task.hasTrace)
+          ActivityTraceBar(
+            key: ValueKey((turn, 'trace')),
+            task: task,
+            active: live,
+            hasAnswer: turn.explanation.isNotEmpty,
+            elapsed: turn.elapsed.elapsed,
+            model: turn.model,
+            openOriginal: _openOriginal,
+            onRecording: _recording,
           ),
-        if (task != null && task.steps.isNotEmpty)
-          ToolSteps(steps: task.steps.values, active: live),
         if (task == null) ?turn.tools.status(context, live),
         if (task == null || turn.explanation.isNotEmpty)
           AiChatMessage(
@@ -161,29 +182,26 @@ extension _Timeline on _AiChatPageState {
             stopped: turn.stopped,
             error: task == null ? turn.error : null,
           ),
-        if (task != null)
-          for (final card in task.reads)
-            ChatHistoryCard(
-              key: ObjectKey(card),
-              card: card,
-              service: widget.service,
-              profile: null,
-              openOriginal: _openOriginal,
-              onRecording: _recording,
-            ),
-        ...turn.resultCards(
-          availablePlan: _availablePlan,
-          onAdjust: _busy ? null : () => _askAgain('把刚才的日程草稿调整为：'),
-          onSelect: _profile == null || _busy
-              ? null
-              : (selection) => _send(_profile!, selection: selection),
-        ),
+        if (promotedRead != null)
+          ChatHistoryCard(
+            key: ObjectKey(promotedRead),
+            card: promotedRead,
+            service: widget.service,
+            profile: null,
+            openOriginal: _openOriginal,
+            onRecording: _recording,
+          ),
+        ...turn.resultCards(),
         if (task != null)
           ChatTaskPanel(
             turn: turn,
             active: live,
             onAnswer: (event, respond) => _consume(turn, event, respond),
             onLogin: (event) => _login(turn, event),
+            openOriginal: _openOriginal,
+            onUndoAgenda: widget.device?.call()?.agendaAccess.service == null
+                ? null
+                : _undoAgenda,
           ),
         if (!_busy && _profile != null) ...[
           ?_nextPage(turn),

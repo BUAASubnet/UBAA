@@ -5,31 +5,68 @@ extension _Interaction on _AssistantChat {
     if (!current) throw const AiException('步骤已失效');
     switch (need) {
       case NeedConfirm(:final confirmations):
-        final accepted = Completer<bool>();
+        final decision = Completer<AiApprovalDecision>();
         if (confirmations.isEmpty || tools.readOnly) {
           return const BridgeAgentReply(
             kind: BridgeAgentReplyKind.confirm,
             approved: false,
           );
         }
-        final rows = [
-          for (final (index, item) in confirmations.indexed)
-            [
-              '${index + 1}. ${item.target}',
-              for (final conflict in item.conflicts) '冲突：$conflict',
-              '后果：${item.consequence}',
-            ].join('\n'),
+        final items = [
+          for (final item in confirmations)
+            AiApprovalItem(
+              target: item.target,
+              consequence: item.consequence,
+              conflicts: item.conflicts,
+              tool: item.tool,
+              isLocal: item.isLocal,
+              agenda: item.agenda == null
+                  ? null
+                  : AiAgendaProposal(
+                      action: item.agenda!.action,
+                      isTask: item.agenda!.isTask,
+                      title: item.agenda!.title,
+                      start: item.agenda!.start,
+                      end: item.agenda!.end,
+                      allDay: item.agenda!.allDay,
+                      courseName: item.agenda!.courseName,
+                      note: item.agenda!.note,
+                    ),
+            ),
         ];
+        final (operation, accept, reject) = _approvalLabels(items);
         tools.onTask(
-          AiTaskApproval('办理 ${confirmations.length} 项', rows.join('\n\n'), (
-            value,
-          ) {
-            if (current && !accepted.isCompleted) accepted.complete(value);
-          }),
+          AiTaskApproval.structured(
+            operation: operation,
+            items: items,
+            accept: accept,
+            reject: reject,
+            respondDecision: (value) {
+              if (current && !decision.isCompleted) decision.complete(value);
+            },
+          ),
         );
+        final resolved = await decision.future;
         return BridgeAgentReply(
           kind: BridgeAgentReplyKind.confirm,
-          approved: await accepted.future,
+          approved: resolved.approved,
+          selectedIndices: resolved.selectedIndices == null
+              ? null
+              : Uint32List.fromList(resolved.selectedIndices!),
+          edits: resolved.edits.isEmpty
+              ? null
+              : [
+                  for (final edit in resolved.edits)
+                    BridgeAgentConfirmationEdit(
+                      index: edit.index,
+                      title: edit.title,
+                      start: edit.start,
+                      end: edit.end,
+                      allDay: edit.allDay,
+                      clearCourse: edit.clearCourse,
+                      note: edit.note,
+                    ),
+                ],
         );
       case NeedInteractiveInput(:final request):
         switch (request) {
@@ -153,5 +190,35 @@ extension _Interaction on _AssistantChat {
     item.target,
     AiLedgerState.values.byName(item.state.name),
     item.reason,
+    agendaId: item.agendaId,
   );
+}
+
+(String, String, String) _approvalLabels(List<AiApprovalItem> items) {
+  final count = items.length;
+  final allAgenda = items.every((item) => item.agenda != null);
+  if (allAgenda) {
+    final allCreate = items.every((item) => item.agenda!.action == 'create');
+    if (allCreate) {
+      final allTask = items.every((item) => item.agenda!.isTask);
+      final allEvent = items.every((item) => !item.agenda!.isTask);
+      if (allTask) {
+        return (count == 1 ? '新建待办' : '新建 $count 项待办', '添加待办', '取消');
+      }
+      if (allEvent) {
+        return (count == 1 ? '新建日程' : '新建 $count 项日程', '加入日程', '取消');
+      }
+      return ('新建 $count 项日程与待办', '全部添加', '取消');
+    }
+    if (count == 1) {
+      final label = items.single.consequence.trim();
+      return (label.isEmpty ? '更新日程' : label, '确认', '取消');
+    }
+    return ('更新 $count 项日程', '确认更新', '取消');
+  }
+  if (count == 1) {
+    final label = items.single.consequence.trim();
+    return (label.isEmpty ? '办理' : label, '确认办理', '不办理');
+  }
+  return ('办理 $count 项', '确认办理', '不办理');
 }

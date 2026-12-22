@@ -561,6 +561,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAgentConfig dco_decode_box_autoadd_bridge_agent_config(dynamic raw);
 
   @protected
+  BridgeAgentConfirmationAgenda
+  dco_decode_box_autoadd_bridge_agent_confirmation_agenda(dynamic raw);
+
+  @protected
   BridgeAgentHistory dco_decode_box_autoadd_bridge_agent_history(dynamic raw);
 
   @protected
@@ -1114,7 +1118,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAgentConfirmation dco_decode_bridge_agent_confirmation(dynamic raw);
 
   @protected
-  BridgeAgentDraftItem dco_decode_bridge_agent_draft_item(dynamic raw);
+  BridgeAgentConfirmationAgenda dco_decode_bridge_agent_confirmation_agenda(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeAgentConfirmationEdit dco_decode_bridge_agent_confirmation_edit(
+    dynamic raw,
+  );
 
   @protected
   BridgeAgentEvent dco_decode_bridge_agent_event(dynamic raw);
@@ -1906,9 +1917,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<BridgeAgentDraftItem> dco_decode_list_bridge_agent_draft_item(
-    dynamic raw,
-  );
+  List<BridgeAgentConfirmationEdit>
+  dco_decode_list_bridge_agent_confirmation_edit(dynamic raw);
 
   @protected
   List<BridgeAgentHistoryExchange>
@@ -2151,6 +2161,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PlaybackSource> dco_decode_list_playback_source(dynamic raw);
 
   @protected
+  Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
+
+  @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
 
   @protected
@@ -2294,6 +2307,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgentCard? dco_decode_opt_box_autoadd_bridge_agent_card(dynamic raw);
+
+  @protected
+  BridgeAgentConfirmationAgenda?
+  dco_decode_opt_box_autoadd_bridge_agent_confirmation_agenda(dynamic raw);
 
   @protected
   BridgeAgentHistory? dco_decode_opt_box_autoadd_bridge_agent_history(
@@ -2660,13 +2677,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   YgdkSubmitTarget? dco_decode_opt_box_autoadd_ygdk_submit_target(dynamic raw);
 
   @protected
-  List<String>? dco_decode_opt_list_String(dynamic raw);
+  List<BridgeAgentConfirmationEdit>?
+  dco_decode_opt_list_bridge_agent_confirmation_edit(dynamic raw);
 
   @protected
   List<BridgeDataScope>? dco_decode_opt_list_bridge_data_scope(dynamic raw);
 
   @protected
   List<Uint8List>? dco_decode_opt_list_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  Uint32List? dco_decode_opt_list_prim_u_32_strict(dynamic raw);
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
@@ -3589,6 +3610,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeAgentConfirmationAgenda
+  sse_decode_box_autoadd_bridge_agent_confirmation_agenda(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAgentHistory sse_decode_box_autoadd_bridge_agent_history(
     SseDeserializer deserializer,
   );
@@ -4330,7 +4357,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeAgentDraftItem sse_decode_bridge_agent_draft_item(
+  BridgeAgentConfirmationAgenda sse_decode_bridge_agent_confirmation_agenda(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAgentConfirmationEdit sse_decode_bridge_agent_confirmation_edit(
     SseDeserializer deserializer,
   );
 
@@ -5332,9 +5364,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<BridgeAgentDraftItem> sse_decode_list_bridge_agent_draft_item(
-    SseDeserializer deserializer,
-  );
+  List<BridgeAgentConfirmationEdit>
+  sse_decode_list_bridge_agent_confirmation_edit(SseDeserializer deserializer);
 
   @protected
   List<BridgeAgentHistoryExchange>
@@ -5669,6 +5700,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
 
   @protected
@@ -5834,6 +5868,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgentCard? sse_decode_opt_box_autoadd_bridge_agent_card(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAgentConfirmationAgenda?
+  sse_decode_opt_box_autoadd_bridge_agent_confirmation_agenda(
     SseDeserializer deserializer,
   );
 
@@ -6288,7 +6328,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
+  List<BridgeAgentConfirmationEdit>?
+  sse_decode_opt_list_bridge_agent_confirmation_edit(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<BridgeDataScope>? sse_decode_opt_list_bridge_data_scope(
@@ -6297,6 +6340,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Uint8List>? sse_decode_opt_list_list_prim_u_8_strict(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Uint32List? sse_decode_opt_list_prim_u_32_strict(
     SseDeserializer deserializer,
   );
 
@@ -7423,6 +7471,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_agent_confirmation_agenda(
+    BridgeAgentConfirmationAgenda self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_agent_history(
     BridgeAgentHistory self,
     SseSerializer serializer,
@@ -8298,8 +8352,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_agent_draft_item(
-    BridgeAgentDraftItem self,
+  void sse_encode_bridge_agent_confirmation_agenda(
+    BridgeAgentConfirmationAgenda self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_agent_confirmation_edit(
+    BridgeAgentConfirmationEdit self,
     SseSerializer serializer,
   );
 
@@ -9618,8 +9678,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_bridge_agent_draft_item(
-    List<BridgeAgentDraftItem> self,
+  void sse_encode_list_bridge_agent_confirmation_edit(
+    List<BridgeAgentConfirmationEdit> self,
     SseSerializer serializer,
   );
 
@@ -10044,6 +10104,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_prim_u_32_strict(
+    Uint32List self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
@@ -10255,6 +10321,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_agent_card(
     BridgeAgentCard? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_agent_confirmation_agenda(
+    BridgeAgentConfirmationAgenda? self,
     SseSerializer serializer,
   );
 
@@ -10759,7 +10831,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
+  void sse_encode_opt_list_bridge_agent_confirmation_edit(
+    List<BridgeAgentConfirmationEdit>? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_list_bridge_data_scope(
@@ -10770,6 +10845,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_list_list_prim_u_8_strict(
     List<Uint8List>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_list_prim_u_32_strict(
+    Uint32List? self,
     SseSerializer serializer,
   );
 

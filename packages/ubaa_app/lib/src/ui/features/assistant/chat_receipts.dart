@@ -87,19 +87,6 @@ class LedgerCard extends StatelessWidget {
   }
 }
 
-Widget _meter(AiTaskUsage usage, Duration elapsed) => ChatDisclosure(
-  label: '本轮用量',
-  leading: const Icon(Icons.data_usage_outlined),
-  content: Text(
-    [
-      '模型请求 ${usage.requests} 次 · 工具调用 ${usage.tools} 次',
-      if (usage.inputTokens case final count?) '输入 $count Token',
-      if (usage.outputTokens case final count?) '输出 $count Token',
-      '本轮用时 ${(elapsed.inMilliseconds / 1000).toStringAsFixed(1)} 秒（含等待操作）',
-    ].join('\n'),
-  ),
-);
-
 String _progress(ChatTaskView task) => switch (task.phase) {
   AiTaskPhase.running => '正在处理…',
   AiTaskPhase.user => '正在准备选项…',
