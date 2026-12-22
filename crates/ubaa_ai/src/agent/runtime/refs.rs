@@ -17,6 +17,7 @@ pub struct Receipt {
     pub date: Option<IsoDate>,
     pub agenda: Option<Box<TimelineRow>>,
     pub share_link: Option<String>,
+    pub extract_code: Option<String>,
 }
 
 #[derive(Clone)]

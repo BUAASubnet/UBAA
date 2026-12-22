@@ -21,7 +21,15 @@ fn files(view: FilesView) -> Vec<FileEntry> {
         course: None,
         share_link: (view == FilesView::Shares)
             .then(|| format!("https://bhpan.buaa.edu.cn/link/{id}")),
-        kind: "file".into(),
+        extract_code: (view == FilesView::Shares && folder).then(|| "a1b2".into()),
+        kind: if view == FilesView::Shares {
+            if folder { "folder_share" } else { "file_share" }
+        } else if folder {
+            "folder"
+        } else {
+            "file"
+        }
+        .into(),
         directory: None,
         size: None,
         updated_at: None,

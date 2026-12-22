@@ -54,14 +54,15 @@ impl Invocation<'_> {
                     .as_ref()
                     .is_none_or(|keep| keep.contains(&item_idx));
             let view = if !selected {
-                self.record(index, WriteState::Declined, None, None)?
+                self.record(index, WriteState::Declined, None, None, None)?
             } else if stopped {
-                self.record(index, WriteState::stopped(), None, None)?
+                self.record(index, WriteState::stopped(), None, None, None)?
             } else {
                 if let Some(edit) = decision.edits.iter().find(|e| e.index == item_idx)
                     && let Err(reason) = self.apply_local_edit(index, &mut action, edit).await
                 {
-                    let view = self.record(index, WriteState::Failed { reason }, None, None)?;
+                    let view =
+                        self.record(index, WriteState::Failed { reason }, None, None, None)?;
                     views.push(view);
                     continue;
                 }
@@ -154,6 +155,7 @@ impl Invocation<'_> {
                 },
                 None,
                 None,
+                None,
             )?;
             if error.code == crate::agent::protocol::ErrorCode::AuthRequired {
                 ctx.reauth().await?;
@@ -190,12 +192,14 @@ impl Invocation<'_> {
     ) -> Result<ReceiptView, ToolError> {
         let mut agenda_id = None;
         let mut share_link = None;
+        let mut extract_code = None;
         let state = match outcome {
             WriteOutcome::Verified(receipt) => {
                 if is_agenda_create {
                     agenda_id = receipt.agenda.as_ref().and_then(|row| row.id.clone());
                 }
                 share_link.clone_from(&receipt.share_link);
+                extract_code.clone_from(&receipt.extract_code);
                 let record = RefRecord::new(RefKind::Receipt, key, OpaqueLocal::Receipt(receipt));
                 let receipt_ref = record.ref_id.clone();
                 let mut state = self.context.state()?;
@@ -212,7 +216,7 @@ impl Invocation<'_> {
             WriteOutcome::Rejected(reason) => WriteState::Failed { reason },
             WriteOutcome::Unknown(hint) => WriteState::Uncertain { hint },
         };
-        self.record(index, state, agenda_id, share_link)
+        self.record(index, state, agenda_id, share_link, extract_code)
     }
 
     fn record(
@@ -221,6 +225,7 @@ impl Invocation<'_> {
         state: WriteState,
         agenda_id: Option<String>,
         share_link: Option<String>,
+        extract_code: Option<String>,
     ) -> Result<ReceiptView, ToolError> {
         let view = {
             let mut session = self.context.state()?;
@@ -229,6 +234,7 @@ impl Invocation<'_> {
             entry.state = state;
             entry.agenda_id = agenda_id;
             entry.share_link = share_link;
+            entry.extract_code = extract_code;
             entry.clone()
         };
         self.context

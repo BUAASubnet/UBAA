@@ -55,17 +55,17 @@ pub fn write_stub(
                     signal.0.notify_one();
                     signal.1.notified().await;
                 }
-                let (value, date, share_link) = match prepared.command {
+                let (value, date, share_link, extract_code) = match prepared.command {
                     CampusWrite::Academic(action, target) => {
-                        (json!({"action":action,"target":target}), None, None)
+                        (json!({"action":action,"target":target}), None, None, None)
                     }
-                    CampusWrite::Booking(change) => (json!(change.space), None, None),
-                    CampusWrite::Scan(_) => (json!("scan"), None, None),
+                    CampusWrite::Booking(change) => (json!(change.space), None, None, None),
+                    CampusWrite::Scan(_) => (json!("scan"), None, None, None),
                     CampusWrite::Appeal(change) => {
-                        (json!([change.reaction, change.enabled]), None, None)
+                        (json!([change.reaction, change.enabled]), None, None, None)
                     }
                     CampusWrite::ExerciseAuto(_) => panic!(),
-                    CampusWrite::Exercise(_) => (json!("exercise"), None, None),
+                    CampusWrite::Exercise(_) => (json!("exercise"), None, None, None),
                     CampusWrite::Files(change) => {
                         let share_link = matches!(
                             change.action,
@@ -73,16 +73,20 @@ pub fn write_stub(
                                 | ubaa_tools::backend::FileAction::UpdateShare
                         )
                         .then(|| "https://bhpan.buaa.edu.cn/link/fixture-share".into());
+                        let extract_code =
+                            matches!(change.action, ubaa_tools::backend::FileAction::UpdateShare)
+                                .then(|| "a1b2".into());
                         let mut value = json!(change);
                         if let Some(settings) = change.settings {
                             value["settings"] = json!({"title":settings.title,"limited_times":settings.limited_times,"permissions":settings.permissions,"expires_at":settings.expires_at});
                         }
-                        (value, None, share_link)
+                        (value, None, share_link, extract_code)
                     }
-                    CampusWrite::Agenda(row) => (json!(row), None, None),
+                    CampusWrite::Agenda(row) => (json!(row), None, None, None),
                     CampusWrite::Renew(loan) => (
                         json!({"loan":loan}),
                         Some("2027-01-20".parse().unwrap()),
+                        None,
                         None,
                     ),
                 };
@@ -91,6 +95,7 @@ pub fn write_stub(
                         id: "本机事项".into(),
                         date,
                         share_link,
+                        extract_code,
                     }
                 } else {
                     CampusOutcome::Uncertain
@@ -176,6 +181,7 @@ pub fn receipt() -> Receipt {
         date: Some(from_value(json!("2026-12-14")).unwrap()),
         agenda: None,
         share_link: None,
+        extract_code: None,
     }
 }
 

@@ -77,8 +77,10 @@ class Files implements BhpanService {
   @override
   Future<List<BhpanShare>> shares({String? item}) async => [];
   @override
-  Future<String> shareLink(String share) async =>
-      'https://bhpan.buaa.edu.cn/link/synthetic';
+  Future<BhpanShareDelivery> shareDelivery(String share) async =>
+      const BhpanShareDelivery(
+        link: 'https://bhpan.buaa.edu.cn/link/synthetic',
+      );
   @override
   Future<BhpanReceipt> execute(BhpanMutation request) async =>
       throw UnimplementedError();

@@ -22,6 +22,7 @@ export 'package:ubaa_bindings/ubaa_bindings.dart'
         BhpanRootKind,
         BhpanScope,
         BhpanShare,
+        BhpanShareDelivery,
         BhpanSize,
         BhpanTransferPhase,
         BhpanTransferProgress;

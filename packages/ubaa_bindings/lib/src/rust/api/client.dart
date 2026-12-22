@@ -86,6 +86,8 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   Future<BhpanPage> bhpanRead({required BridgeBhpanQuery query});
 
+  Future<BhpanShareDelivery> bhpanShareDelivery({required String share});
+
   Future<String> bhpanShareLink({required String share});
 
   Future<List<BhpanShare>> bhpanShares({String? item});

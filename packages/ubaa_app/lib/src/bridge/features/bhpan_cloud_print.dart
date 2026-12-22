@@ -104,8 +104,8 @@ final class LiveBhpanService implements BhpanService {
   );
 
   @override
-  Future<String> shareLink(String share) =>
-      _run(() => _client.bhpanShareLink(share: share));
+  Future<BhpanShareDelivery> shareDelivery(String share) =>
+      _run(() => _client.bhpanShareDelivery(share: share));
 
   @override
   Future<BhpanReceipt> execute(BhpanMutation request) => _run(() async {

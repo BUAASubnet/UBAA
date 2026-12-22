@@ -215,6 +215,7 @@ enum BhpanScope { personal, receivedShare, recycle }
 class BhpanShare {
   final String handle;
   final String title;
+  final BhpanItemKind? itemKind;
   final String expiresAt;
   final bool passwordRequired;
   final PlatformInt64 limitedTimes;
@@ -224,6 +225,7 @@ class BhpanShare {
   const BhpanShare({
     required this.handle,
     required this.title,
+    this.itemKind,
     required this.expiresAt,
     required this.passwordRequired,
     required this.limitedTimes,
@@ -235,6 +237,7 @@ class BhpanShare {
   int get hashCode =>
       handle.hashCode ^
       title.hashCode ^
+      itemKind.hashCode ^
       expiresAt.hashCode ^
       passwordRequired.hashCode ^
       limitedTimes.hashCode ^
@@ -248,11 +251,30 @@ class BhpanShare {
           runtimeType == other.runtimeType &&
           handle == other.handle &&
           title == other.title &&
+          itemKind == other.itemKind &&
           expiresAt == other.expiresAt &&
           passwordRequired == other.passwordRequired &&
           limitedTimes == other.limitedTimes &&
           permissions == other.permissions &&
           canUpdate == other.canUpdate;
+}
+
+class BhpanShareDelivery {
+  final String link;
+  final String? extractCode;
+
+  const BhpanShareDelivery({required this.link, this.extractCode});
+
+  @override
+  int get hashCode => link.hashCode ^ extractCode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BhpanShareDelivery &&
+          runtimeType == other.runtimeType &&
+          link == other.link &&
+          extractCode == other.extractCode;
 }
 
 class BhpanSize {

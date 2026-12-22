@@ -174,6 +174,7 @@ impl TurnContext {
                 id,
                 date,
                 share_link,
+                extract_code,
             } => {
                 let mut receipt = Receipt {
                     start: None,
@@ -181,6 +182,7 @@ impl TurnContext {
                     date: date.and_then(|day| day.to_string().try_into().ok()),
                     agenda: None,
                     share_link,
+                    extract_code,
                 };
                 match command {
                     CampusWrite::Agenda(change) => {

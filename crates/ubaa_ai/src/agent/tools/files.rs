@@ -32,7 +32,7 @@ impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "list_files".try_into().unwrap(),
-            "查询云盘文件与课程课件、资料（scope=spoc_files）。云盘 view 为 directory、shares、trash；view=shares 返回已有分享及链接（share_link），也可传文件或文件夹的 target_ref 查询该项的分享链接；云打印 documents、scans；SPOC courses、assignments。录播请用 list_recordings。用 target_ref 进入目录。",
+            "查询云盘文件与课程课件、资料（scope=spoc_files）。云盘 view 为 directory、shares、trash；view=shares 返回已有分享，含目标类型（folder、kind 为 folder_share/file_share）、分享链接（share_link）与提取码（extract_code，如有），也可传文件或文件夹的 target_ref 查询该项的分享记录；云打印 documents、scans；SPOC courses、assignments。录播请用 list_recordings。用 target_ref 进入目录。",
             json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"view":{"type":"string","enum":["directory","shares","trash","documents","scans","courses","assignments"]},"target_ref":{"type":"string"}}}),
         )
     }
@@ -95,6 +95,7 @@ impl ToolHandler for Read {
                 "kind",
                 "view",
                 "share_link",
+                "extract_code",
             ];
             let entries = data.items.into_iter().map(|entry| {
                 let key = json!([entry.view, entry.parent, entry.id]).to_string();
@@ -221,7 +222,7 @@ impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "manage_files".try_into().unwrap(),
-            "按文件引用办理。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建，指定子目录须传文件夹引用；改名用 name；create_share 可省略 share 或部分字段，默认以文件名创建 7 天有效、不限次数、可预览和下载、无需提取码的公开链接，成功后回执返回 share_link。update_share 须提供完整 share，保留原提取码并返回 share_link。查看已有分享链接请调用 list_files(scope=bhpan, view=shares)。上传、下载、打印提交和作业提交请引导用户前往对应业务页。不得提供路径或提取码。",
+            "按文件引用办理。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建，指定子目录须传文件夹引用；改名用 name；create_share 可省略 share 或部分字段，默认以文件名创建 7 天有效、不限次数、可预览和下载、无需提取码的公开链接，成功后回执返回 share_link；update_share 须提供完整 share，保留原提取码并在回执返回 share_link 与 extract_code（如有）。查看已有分享链接与提取码请调用 list_files(scope=bhpan, view=shares)。上传、下载、打印提交和作业提交请引导用户前往对应业务页；不接受本地路径参数。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"share":{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"expires_at":{"type":"string","format":"date-time"},"limited_times":{"type":"integer","description":"正整数或 -1（不限）"},"permissions":{"type":"array","items":{"enum":["display","preview","download","create","modify"]}}}},"target_ref":{"type":"string"},"destination_ref":{"type":"string"},"name":{"type":"string"}}}),
         )
     }

@@ -49,13 +49,14 @@ fn 分享历史保留显式doc关联并支持更新_缺关联的单项记录拒�
     executor().block_on(async {
   let script=Script::default();let (mut client,root)=client(script.clone());
   script.add(HttpMethod::Get,"/api/doc-share/v1/docs-shared-with-anyone",None,br#"{"entries":[{"doc":{"id":"gns://fixture/target","type":"folder"},"link_configs":[{"id":"history-share","title":"old","allow":["display"],"expires_at":"1970-01-01T08:00:00+08:00","password":"","limited_times":-1}]}]}"#);
-  let share=client.bhpan_share_history().await.unwrap().remove(0);assert!(share.can_update);
+  let share=client.bhpan_share_history().await.unwrap().remove(0);assert!(share.can_update);assert_eq!(share.item_kind, Some(BhpanItemKind::Folder));
+  let delivery = client.bhpan_share_delivery(&share.handle).await.unwrap();assert_eq!(delivery.extract_code, None);assert!(delivery.link.ends_with("/link/history-share"));
   let settings=BhpanShareSettings {title:"new".into(),expires_at:share.expires_at.clone(),password:SecretValue::new(""),keep_password:false,limited_times:-1,permissions:vec![BhpanPermission::Display]};
   script.add(HttpMethod::Put,"/api/shared-link/v1/document/anonymous/history-share",Some(json!({"item":{"id":"gns://fixture/target","type":"folder","allow":["display"]},"title":"new","expires_at":"1970-01-01T08:00:00+08:00","password":"","limited_times":-1})),b"");
   let p=client.bhpan_prepare_write(BhpanWriteIntent::UpdateShare {share:share.handle,settings:settings.clone()}).await.unwrap();client.bhpan_commit_write(&p.handle).await.unwrap();
   let item=item(&mut client,BhpanScope::Personal);
   script.add(HttpMethod::Get,"/api/shared-link/v1/document/folder/gns%3A%2F%2Ffixture%2Ftarget?type=anonymous",None,br#"[{"id":"record-share","title":"old","item":{"allow":["display"]},"expires_at":"1970-01-01T08:00:00+08:00","password":"","limited_times":-1}]"#);
-  let share=client.bhpan_share_records(&item.handle).await.unwrap().remove(0);assert!(!share.can_update);
+  let share=client.bhpan_share_records(&item.handle).await.unwrap().remove(0);assert!(!share.can_update);assert_eq!(share.item_kind, Some(BhpanItemKind::Folder));
   assert!(client.bhpan_prepare_write(BhpanWriteIntent::UpdateShare {share:share.handle,settings}).await.is_err());script.done();drop(client);std::fs::remove_dir_all(root).unwrap();
  });
 }
@@ -73,6 +74,13 @@ fn update_share_keeps_history_password_without_public_projection() {
         );
         let share = client.bhpan_share_history().await.unwrap().remove(0);
         assert!(share.password_required);
+        assert_eq!(share.item_kind, Some(BhpanItemKind::Folder));
+        let delivery = client.bhpan_share_delivery(&share.handle).await.unwrap();
+        assert_eq!(
+            delivery.extract_code.as_deref(),
+            Some("fixture-original-password")
+        );
+        assert!(delivery.link.ends_with("/link/protected-share"));
 
         let settings = BhpanShareSettings {
             title: "new".into(),

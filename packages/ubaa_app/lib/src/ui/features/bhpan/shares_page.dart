@@ -37,6 +37,12 @@ String bhpanShareRules(BhpanShare s) => [
   s.limitedTimes == -1 ? '不限次数' : '限 ${s.limitedTimes} 次',
 ].join(' · ');
 
+String bhpanShareCopyText(BhpanShareDelivery delivery) {
+  final code = delivery.extractCode?.trim();
+  if (code == null || code.isEmpty) return delivery.link;
+  return '链接：${delivery.link}\n提取码：$code';
+}
+
 /// 分享管理：全部分享，或某个条目的分享记录。
 class BhpanSharesPage extends StatefulWidget {
   const BhpanSharesPage({
@@ -264,9 +270,8 @@ class _ShareSheet extends StatefulWidget {
 }
 
 class _ShareSheetState extends State<_ShareSheet> {
-  late final Future<String> _link = widget.service.shareLink(
-    widget.share.handle,
-  );
+  late final Future<BhpanShareDelivery> _delivery = widget.service
+      .shareDelivery(widget.share.handle);
 
   @override
   Widget build(BuildContext context) {
@@ -283,10 +288,10 @@ class _ShareSheetState extends State<_ShareSheet> {
           color: expired ? colors.error : null,
         ),
         const SizedBox(height: 10),
-        FutureBuilder<String>(
-          future: _link,
+        FutureBuilder<BhpanShareDelivery>(
+          future: _delivery,
           builder: (context, snap) =>
-              _LinkBox(link: snap.data, failed: snap.hasError),
+              _LinkBox(delivery: snap.data, failed: snap.hasError),
         ),
       ],
       actions: [
@@ -310,16 +315,18 @@ class _ShareSheetState extends State<_ShareSheet> {
   }
 }
 
-/// 链接框：读取中显示加载，读到后可选中，右侧按钮复制。
+/// 链接框：读取中显示加载，读到后可选中，有提取码时一并展示并支持整体复制。
 class _LinkBox extends StatelessWidget {
-  const _LinkBox({required this.link, this.failed = false});
-  final String? link;
+  const _LinkBox({required this.delivery, this.failed = false});
+  final BhpanShareDelivery? delivery;
   final bool failed;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final link = this.link;
+    final delivery = this.delivery;
+    final code = delivery?.extractCode?.trim();
+    final hasCode = code != null && code.isNotEmpty;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
       decoration: BoxDecoration(
@@ -329,8 +336,27 @@ class _LinkBox extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: link != null
-                ? SelectableText(link, style: theme.textTheme.bodyMedium)
+            child: delivery != null
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SelectableText(
+                        delivery.link,
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      if (hasCode) ...[
+                        const SizedBox(height: 6),
+                        SelectableText(
+                          '提取码：$code',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
+                  )
                 : failed
                 ? Text('分享链接读取失败', style: TextStyle(color: colors.error))
                 : const Align(
@@ -339,17 +365,20 @@ class _LinkBox extends StatelessWidget {
                   ),
           ),
           IconButton(
-            tooltip: '复制链接',
-            onPressed: link == null
+            tooltip: hasCode ? '复制链接和提取码' : '复制链接',
+            onPressed: delivery == null
                 ? null
                 : () async {
-                    await Clipboard.setData(ClipboardData(text: link));
-                    if (context.mounted)
+                    await Clipboard.setData(
+                      ClipboardData(text: bhpanShareCopyText(delivery)),
+                    );
+                    if (context.mounted) {
                       UbaaFeedback.show(
                         context,
-                        '已复制分享链接',
+                        hasCode ? '已复制分享链接和提取码' : '已复制分享链接',
                         kind: UbaaFeedbackKind.success,
                       );
+                    }
                   },
             icon: const Icon(Icons.copy),
           ),
@@ -368,26 +397,43 @@ Future<void> bhpanShowShareLink(
   required bool Function() isCurrent,
 }) async {
   try {
-    final link = await service.shareLink(share.handle);
+    final delivery = await service.shareDelivery(share.handle);
     if (!isCurrent() || !context.mounted) return;
+    final code = delivery.extractCode?.trim();
+    final hasCode = code != null && code.isNotEmpty;
     await showUiSheet<void>(
       context,
       builder: (c) => boundary(
         UiSheetBody(
           title: share.title,
-          children: [SelectableText(link)],
+          children: [
+            SelectableText(delivery.link),
+            if (hasCode) ...[
+              const SizedBox(height: 8),
+              SelectableText(
+                '提取码：$code',
+                style: Theme.of(c).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(c).colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
           primaryAction: FilledButton(
             onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: link));
+              await Clipboard.setData(
+                ClipboardData(text: bhpanShareCopyText(delivery)),
+              );
               if (c.mounted) Navigator.pop(c);
-              if (context.mounted)
+              if (context.mounted) {
                 UbaaFeedback.show(
                   context,
-                  '已复制分享链接',
+                  hasCode ? '已复制分享链接和提取码' : '已复制分享链接',
                   kind: UbaaFeedbackKind.success,
                 );
+              }
             },
-            child: const Text('复制分享链接'),
+            child: Text(hasCode ? '复制链接和提取码' : '复制分享链接'),
           ),
         ),
       ),

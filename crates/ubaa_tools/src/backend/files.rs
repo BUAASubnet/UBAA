@@ -22,6 +22,7 @@ fn entry(view: FilesView, id: String, name: String, kind: &str) -> FileEntry {
         updated_at: None,
         course: None,
         share_link: None,
+        extract_code: None,
         available: true,
     }
 }
@@ -84,10 +85,18 @@ impl CampusClient {
                 };
                 let mut rows = Vec::with_capacity(shares.len());
                 for row in shares {
-                    let share_link = self.client.bhpan_share_link(&row.handle).await.ok();
+                    let folder = row.item_kind == Some(BhpanItemKind::Folder);
+                    let kind = match row.item_kind {
+                        Some(BhpanItemKind::Folder) => "folder_share",
+                        Some(BhpanItemKind::File) => "file_share",
+                        None => "share",
+                    };
+                    let delivery = self.client.bhpan_share_delivery(&row.handle).await.ok();
                     rows.push(FileEntry {
-                        share_link,
-                        ..entry(view, row.handle, row.title, "share")
+                        folder,
+                        share_link: delivery.as_ref().map(|d| d.link.clone()),
+                        extract_code: delivery.and_then(|d| d.extract_code),
+                        ..entry(view, row.handle, row.title, kind)
                     });
                 }
                 rows

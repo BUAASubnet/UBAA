@@ -228,9 +228,9 @@ final class _Pan implements BhpanService {
     () => service.shares(item: item),
   );
   @override
-  Future<String> shareLink(String share) => scope.run(
+  Future<BhpanShareDelivery> shareDelivery(String share) => scope.run(
     DiagnosticOperation.bhpanShareLink,
-    () => service.shareLink(share),
+    () => service.shareDelivery(share),
   );
   @override
   Future<BhpanReceipt> execute(BhpanMutation request) => scope.write(

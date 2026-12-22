@@ -478,6 +478,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BhpanShare dco_decode_bhpan_share(dynamic raw);
 
   @protected
+  BhpanShareDelivery dco_decode_bhpan_share_delivery(dynamic raw);
+
+  @protected
   BhpanSize dco_decode_bhpan_size(dynamic raw);
 
   @protected
@@ -500,6 +503,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BhpanItem dco_decode_box_autoadd_bhpan_item(dynamic raw);
+
+  @protected
+  BhpanItemKind dco_decode_box_autoadd_bhpan_item_kind(dynamic raw);
 
   @protected
   BhpanRootKind dco_decode_box_autoadd_bhpan_root_kind(dynamic raw);
@@ -2262,6 +2268,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BhpanItem? dco_decode_opt_box_autoadd_bhpan_item(dynamic raw);
 
   @protected
+  BhpanItemKind? dco_decode_opt_box_autoadd_bhpan_item_kind(dynamic raw);
+
+  @protected
   BhpanRootKind? dco_decode_opt_box_autoadd_bhpan_root_kind(dynamic raw);
 
   @protected
@@ -3499,6 +3508,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BhpanShare sse_decode_bhpan_share(SseDeserializer deserializer);
 
   @protected
+  BhpanShareDelivery sse_decode_bhpan_share_delivery(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BhpanSize sse_decode_bhpan_size(SseDeserializer deserializer);
 
   @protected
@@ -3527,6 +3541,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BhpanItem sse_decode_box_autoadd_bhpan_item(SseDeserializer deserializer);
+
+  @protected
+  BhpanItemKind sse_decode_box_autoadd_bhpan_item_kind(
+    SseDeserializer deserializer,
+  );
 
   @protected
   BhpanRootKind sse_decode_box_autoadd_bhpan_root_kind(
@@ -5813,6 +5832,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BhpanItemKind? sse_decode_opt_box_autoadd_bhpan_item_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BhpanRootKind? sse_decode_opt_box_autoadd_bhpan_root_kind(
     SseDeserializer deserializer,
   );
@@ -7335,6 +7359,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bhpan_share(BhpanShare self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bhpan_share_delivery(
+    BhpanShareDelivery self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bhpan_size(BhpanSize self, SseSerializer serializer);
 
   @protected
@@ -7368,6 +7398,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bhpan_item(
     BhpanItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bhpan_item_kind(
+    BhpanItemKind self,
     SseSerializer serializer,
   );
 
@@ -10252,6 +10288,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bhpan_item(
     BhpanItem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bhpan_item_kind(
+    BhpanItemKind? self,
     SseSerializer serializer,
   );
 

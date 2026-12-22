@@ -101,16 +101,26 @@ impl BhpanShareSettings {
     pub const UNLIMITED_TIMES: i64 = -1;
 }
 
-/// 分享的安全投影。链接只由显式交付方法取得。
+/// 分享的安全投影。链接与提取码只由显式交付方法取得。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanShare {
     pub handle: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_kind: Option<BhpanItemKind>,
     pub expires_at: String,
     pub password_required: bool,
     pub limited_times: i64,
     pub permissions: Vec<BhpanPermission>,
     pub can_update: bool,
+}
+
+/// 分享的显式交付内容（链接与可选提取码），不进入常规日志与列表序列化。
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BhpanShareDelivery {
+    pub link: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extract_code: Option<String>,
 }
 
 /// 一次性写入意图，输入只引用 Core 签发的对象句柄。

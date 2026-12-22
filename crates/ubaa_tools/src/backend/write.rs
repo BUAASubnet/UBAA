@@ -41,6 +41,7 @@ pub enum CampusOutcome {
         id: String,
         date: Option<chrono::NaiveDate>,
         share_link: Option<String>,
+        extract_code: Option<String>,
     },
     Rejected,
     Pending,
@@ -54,6 +55,7 @@ impl CampusOutcome {
             id: id.into(),
             date,
             share_link: None,
+            extract_code: None,
         }
     }
 }

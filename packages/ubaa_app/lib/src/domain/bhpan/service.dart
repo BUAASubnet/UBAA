@@ -20,6 +20,6 @@ abstract interface class BhpanService {
   Future<BhpanSize> size(String item);
   Future<String> suggestName(String parent, String name);
   Future<List<BhpanShare>> shares({String? item});
-  Future<String> shareLink(String share);
+  Future<BhpanShareDelivery> shareDelivery(String share);
   Future<BhpanReceipt> execute(BhpanMutation request);
 }

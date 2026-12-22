@@ -10,11 +10,11 @@ pub use ubaa_core::facade::app_service::{
 pub use ubaa_core::facade::{
     AccountScope, ActionEligibility, BhpanCapabilities, BhpanCapability, BhpanDownloadPreparation,
     BhpanDownloadReceipt, BhpanItem, BhpanItemKind, BhpanListRange, BhpanPage, BhpanPermission,
-    BhpanRootKind, BhpanScope, BhpanShare, BhpanSize, BhpanTransferPhase, BhpanTransferProgress,
-    BhpanWriteReceipt, BykcChosenCourse, BykcCourse, BykcCourseAttendanceDisplay,
-    BykcCourseCatalogItem, BykcCourseCatalogPage, BykcCourseCategory, BykcCourseFullDetail,
-    BykcCourseStatus, BykcCourseSubCategory, BykcSignConfig, BykcSignPoint, BykcSignRequest,
-    BykcStatistic, BykcStatistics, BykcUserProfile, CachedGradeScoreBaseline,
+    BhpanRootKind, BhpanScope, BhpanShare, BhpanShareDelivery, BhpanSize, BhpanTransferPhase,
+    BhpanTransferProgress, BhpanWriteReceipt, BykcChosenCourse, BykcCourse,
+    BykcCourseAttendanceDisplay, BykcCourseCatalogItem, BykcCourseCatalogPage, BykcCourseCategory,
+    BykcCourseFullDetail, BykcCourseStatus, BykcCourseSubCategory, BykcSignConfig, BykcSignPoint,
+    BykcSignRequest, BykcStatistic, BykcStatistics, BykcUserProfile, CachedGradeScoreBaseline,
     CachedGradeScoreEntry, CampusAmount, CampusArea, CampusPreference, CgyyCancelOrderRequest,
     CgyyCancelOrderTarget, CgyyDayInfo, CgyyOrder, CgyyOrderState, CgyyOrdersPage,
     CgyyPurposeSource, CgyyPurposeType, CgyyPurposeTypes, CgyyReservationPreflight,
@@ -1523,11 +1523,18 @@ pub struct _BhpanSize {
 pub struct _BhpanShare {
     pub handle: String,
     pub title: String,
+    pub item_kind: Option<BhpanItemKind>,
     pub expires_at: String,
     pub password_required: bool,
     pub limited_times: i64,
     pub permissions: Vec<BhpanPermission>,
     pub can_update: bool,
+}
+
+#[frb(mirror(BhpanShareDelivery))]
+pub struct _BhpanShareDelivery {
+    pub link: String,
+    pub extract_code: Option<String>,
 }
 
 #[frb(mirror(BhpanWriteReceipt))]

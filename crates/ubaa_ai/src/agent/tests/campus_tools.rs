@@ -128,6 +128,11 @@ async fn 默认分享和显式相同设置只提交一次() {
         folder_shares["data"]["items"][0]["share_link"],
         "https://bhpan.buaa.edu.cn/link/source"
     );
+    assert_eq!(folder_shares["data"]["items"][0]["kind"], "file_share");
+    assert_eq!(folder_shares["data"]["items"][0]["folder"], false);
+    assert_eq!(folder_shares["data"]["items"][1]["kind"], "folder_share");
+    assert_eq!(folder_shares["data"]["items"][1]["folder"], true);
+    assert_eq!(folder_shares["data"]["items"][1]["extract_code"], "a1b2");
     let settings = log.lock().unwrap()[0]["settings"].clone();
     assert_eq!(settings["title"], "数学");
     assert_eq!(settings["limited_times"], -1);

@@ -1,8 +1,8 @@
 //! 云盘操作借用现有主客户端锁，退出和路线重开会撤销 Core 句柄。
 #![allow(clippy::missing_errors_doc)]
 use crate::api::mirrors::{
-    BhpanCapabilities, BhpanDownloadPreparation, BhpanPage, BhpanShare, BhpanSize,
-    BhpanTransferProgress, BhpanWriteReceipt,
+    BhpanCapabilities, BhpanDownloadPreparation, BhpanPage, BhpanShare, BhpanShareDelivery,
+    BhpanSize, BhpanTransferProgress, BhpanWriteReceipt,
 };
 pub(crate) mod convert;
 pub mod models;
@@ -185,6 +185,16 @@ impl BridgeClient {
             }
         };
         Ok(shares)
+    }
+    pub async fn bhpan_share_delivery(
+        &self,
+        share: String,
+    ) -> Result<BhpanShareDelivery, BridgeError> {
+        let client = self.current_client()?;
+        Box::pin(
+            async move { metadata(&client, None, || client.bhpan_share_delivery(&share)).await },
+        )
+        .await
     }
     pub async fn bhpan_share_link(&self, share: String) -> Result<String, BridgeError> {
         let client = self.current_client()?;

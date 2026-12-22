@@ -106,6 +106,7 @@ impl CampusClient {
             updated_at: None,
             course: None,
             share_link: None,
+            extract_code: None,
         })
     }
     async fn check_file(&self, row: &FileEntry) -> ReadResult<()> {
@@ -222,6 +223,7 @@ impl CampusClient {
         };
         let id = file.id.clone();
         let mut share_link = None;
+        let mut extract_code = None;
         if matches!(change.action, PrintCancel | DeleteScan) {
             let scans = change.action == DeleteScan;
             let Ok(result) = self
@@ -253,8 +255,10 @@ impl CampusClient {
             };
             if let Some(share) = receipt.share
                 && matches!(change.action, CreateShare | UpdateShare)
+                && let Ok(delivery) = self.client.bhpan_share_delivery(&share.handle).await
             {
-                share_link = self.client.bhpan_share_link(&share.handle).await.ok();
+                share_link = Some(delivery.link);
+                extract_code = delivery.extract_code;
             }
             if let Some(folder) = change.destination {
                 let Some(item) = receipt.item else {
@@ -284,6 +288,7 @@ impl CampusClient {
             id,
             date: None,
             share_link,
+            extract_code,
         }
     }
 }
@@ -371,6 +376,7 @@ fn 个人根目录展示为个人云盘不暴露姓名学号() {
         updated_at: None,
         course: None,
         share_link: None,
+        extract_code: None,
     };
     assert_eq!(display_name(&root), "个人云盘");
     let child = FileEntry {

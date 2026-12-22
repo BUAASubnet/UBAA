@@ -21,9 +21,9 @@ pub(crate) mod operation_control;
 pub use crate::domain::bhpan::{
     BhpanCapabilities, BhpanCapability, BhpanDownloadPreparation, BhpanDownloadReceipt,
     BhpanFileVersion, BhpanItem, BhpanItemKind, BhpanListRange, BhpanPage, BhpanPathLookup,
-    BhpanPermission, BhpanPreparedWrite, BhpanRootKind, BhpanScope, BhpanShare, BhpanShareSettings,
-    BhpanSize, BhpanTransferPhase, BhpanTransferProgress, BhpanVersionDownloadReceipt,
-    BhpanVersionUploadOutcome, BhpanWriteIntent, BhpanWriteReceipt,
+    BhpanPermission, BhpanPreparedWrite, BhpanRootKind, BhpanScope, BhpanShare, BhpanShareDelivery,
+    BhpanShareSettings, BhpanSize, BhpanTransferPhase, BhpanTransferProgress,
+    BhpanVersionDownloadReceipt, BhpanVersionUploadOutcome, BhpanWriteIntent, BhpanWriteReceipt,
 };
 pub use crate::domain::{
     UndergraduateGradeStatistics, buaa_numeric_gpa, summarize_undergraduate_grades,
