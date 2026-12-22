@@ -177,4 +177,23 @@ void _failureRecoveryTests() {
     expect(service.saves, isEmpty);
     expect(service.questions, isEmpty);
   });
+
+  testWidgets('可在模型配置中设置低中高思考强度并在列表展示非默认标签', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _tap(tester, find.text('添加服务'));
+    await _preset(tester, AiProviderPreset.deepSeek);
+    await _fill(tester, 'API 密钥', '示例密钥甲');
+    await _tap(tester, find.text('高'));
+    await _tap(tester, find.text('保存'));
+    await _tap(tester, find.text('同意并启用'));
+    expect(service.saves.single.$1.reasoningEffort, AiReasoningEffort.high);
+    expect(find.text('思考 · 高'), findsOneWidget);
+
+    await _tap(tester, find.byTooltip('编辑服务'));
+    await _tap(tester, find.text('默认'));
+    await _tap(tester, find.text('保存'));
+    expect(service.saves.last.$1.reasoningEffort, AiReasoningEffort.auto);
+    expect(find.text('思考 · 高'), findsNothing);
+  });
 }

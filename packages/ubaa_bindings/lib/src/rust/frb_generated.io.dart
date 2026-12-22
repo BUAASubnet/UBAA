@@ -1223,6 +1223,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAiProviderOptions dco_decode_bridge_ai_provider_options(dynamic raw);
 
   @protected
+  BridgeAiReasoningEffort dco_decode_bridge_ai_reasoning_effort(dynamic raw);
+
+  @protected
   BridgeAiSummary dco_decode_bridge_ai_summary(dynamic raw);
 
   @protected
@@ -4507,6 +4510,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiProviderOptions sse_decode_bridge_ai_provider_options(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAiReasoningEffort sse_decode_bridge_ai_reasoning_effort(
     SseDeserializer deserializer,
   );
 
@@ -8567,6 +8575,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ai_provider_options(
     BridgeAiProviderOptions self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_ai_reasoning_effort(
+    BridgeAiReasoningEffort self,
     SseSerializer serializer,
   );
 

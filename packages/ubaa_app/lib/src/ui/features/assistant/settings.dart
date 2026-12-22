@@ -259,6 +259,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                     ),
                   ),
                   AiModelTag(item.protocol.label),
+                  if (item.reasoningEffort != AiReasoningEffort.auto)
+                    AiModelTag('思考 · ${item.reasoningEffort.label}'),
                 ],
               ),
               if (item.probe case final probe?) ...[

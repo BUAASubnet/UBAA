@@ -356,3 +356,49 @@ async fn ollama_and_openrouter_use_their_native_options() {
     assert_eq!(body["reasoning"]["max_tokens"], 128);
     assert_eq!(body["max_tokens"], 512);
 }
+
+#[tokio::test]
+async fn reasoning_effort_sends_supported_levels_and_skips_unsupported_level() {
+    let (ai, http) = configured(
+        ProviderOptions {
+            dialect: Dialect::OpenAi,
+            reasoning: Some(Reasoning::Effort(Effort::Medium)),
+            ..ProviderOptions::default()
+        },
+        [text()],
+    );
+    crate::tests::dialogue::ask(&crate::tests::dialogue::page(&ai), "问题")
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&http.requests()[0].body).unwrap();
+    assert_eq!(body["reasoning_effort"], "medium");
+
+    let (ai, http) = configured(
+        ProviderOptions {
+            dialect: Dialect::DeepSeek,
+            reasoning: Some(Reasoning::Effort(Effort::High)),
+            ..ProviderOptions::default()
+        },
+        [text()],
+    );
+    crate::tests::dialogue::ask(&crate::tests::dialogue::page(&ai), "问题")
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&http.requests()[0].body).unwrap();
+    assert_eq!(body["reasoning_effort"], "high");
+
+    // DeepSeek 仅支持 low / high / max；选 medium 时应自动忽略而不是阻断对话。
+    let (ai, http) = configured(
+        ProviderOptions {
+            dialect: Dialect::DeepSeek,
+            reasoning: Some(Reasoning::Effort(Effort::Medium)),
+            ..ProviderOptions::default()
+        },
+        [text()],
+    );
+    crate::tests::dialogue::ask(&crate::tests::dialogue::page(&ai), "问题")
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&http.requests()[0].body).unwrap();
+    assert!(body.get("reasoning_effort").is_none());
+}

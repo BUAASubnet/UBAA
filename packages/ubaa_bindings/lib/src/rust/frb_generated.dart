@@ -96,7 +96,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -131776788;
+  int get rustContentHash => -5775978;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -1281,6 +1281,9 @@ abstract class RustLibApi extends BaseApi {
   Future<BridgeTeachingWeekRule> crateApiAgendaAgendaTeachingWeekRule({
     required BridgeTeachingWeekInput input,
   });
+
+  Future<BridgeAiReasoningEffort>
+  crateApiAiProbeBridgeAiReasoningEffortDefault();
 
   String crateApiSimpleBridgeHello();
 
@@ -9648,6 +9651,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<BridgeAiReasoningEffort>
+  crateApiAiProbeBridgeAiReasoningEffortDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 206,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bridge_ai_reasoning_effort,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiAiProbeBridgeAiReasoningEffortDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAiProbeBridgeAiReasoningEffortDefaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "bridge_ai_reasoning_effort_default",
+        argNames: [],
+      );
+
+  @override
   String crateApiSimpleBridgeHello() {
     return handler.executeSync(
       SyncTask(
@@ -9656,7 +9690,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 206,
+            funcId: 207,
           )!;
         },
         codec: SseCodec(
@@ -9687,7 +9721,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 207,
+            funcId: 208,
           )!;
         },
         codec: SseCodec(
@@ -9715,7 +9749,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 208,
+            funcId: 209,
             port: port_,
           );
         },
@@ -12437,13 +12471,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAiProviderOptions dco_decode_bridge_ai_provider_options(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeAiProviderOptions(
       protocol: dco_decode_protocol_family(arr[0]),
       dialect: dco_decode_dialect(arr[1]),
       nonStreaming: dco_decode_bool(arr[2]),
+      reasoningEffort: dco_decode_bridge_ai_reasoning_effort(arr[3]),
     );
+  }
+
+  @protected
+  BridgeAiReasoningEffort dco_decode_bridge_ai_reasoning_effort(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeAiReasoningEffort.values[raw as int];
   }
 
   @protected
@@ -21606,11 +21647,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_protocol = sse_decode_protocol_family(deserializer);
     var var_dialect = sse_decode_dialect(deserializer);
     var var_nonStreaming = sse_decode_bool(deserializer);
+    var var_reasoningEffort = sse_decode_bridge_ai_reasoning_effort(
+      deserializer,
+    );
     return BridgeAiProviderOptions(
       protocol: var_protocol,
       dialect: var_dialect,
       nonStreaming: var_nonStreaming,
+      reasoningEffort: var_reasoningEffort,
     );
+  }
+
+  @protected
+  BridgeAiReasoningEffort sse_decode_bridge_ai_reasoning_effort(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeAiReasoningEffort.values[inner];
   }
 
   @protected
@@ -32309,6 +32363,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_protocol_family(self.protocol, serializer);
     sse_encode_dialect(self.dialect, serializer);
     sse_encode_bool(self.nonStreaming, serializer);
+    sse_encode_bridge_ai_reasoning_effort(self.reasoningEffort, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_ai_reasoning_effort(
+    BridgeAiReasoningEffort self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

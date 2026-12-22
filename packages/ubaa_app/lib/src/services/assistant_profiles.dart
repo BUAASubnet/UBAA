@@ -11,6 +11,7 @@ AiModelProfile displayProfile(AiProfile p) => AiModelProfile(
   consentConfirmed: p.consentConfirmed,
   protocol: p.protocol,
   dialect: p.dialect,
+  reasoningEffort: p.reasoningEffort,
   probe: p.probe,
 );
 
@@ -23,6 +24,7 @@ AiProfile storedProfile(AiModelProfile profile, String? apiKey) => AiProfile(
   consentConfirmed: profile.consentConfirmed,
   protocol: profile.protocol,
   dialect: profile.dialectSetting,
+  reasoningEffort: profile.reasoningEffort,
   probe: profile.probe,
 );
 

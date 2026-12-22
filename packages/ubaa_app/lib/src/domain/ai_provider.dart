@@ -30,6 +30,17 @@ enum AiDialect {
   final String label;
 }
 
+/// 思考强度设置。`auto` 沿用模型服务默认值；不支持所选档位的模型会自动忽略该参数。
+enum AiReasoningEffort {
+  auto('默认'),
+  low('低'),
+  medium('中'),
+  high('高');
+
+  const AiReasoningEffort(this.label);
+  final String label;
+}
+
 /// 新建配置的填表建议。接收方和密钥要求始终以用户实际填写的地址为准。
 enum AiProviderPreset {
   deepSeek(

@@ -121,7 +121,8 @@ impl BridgeAgentSession {
             config.model,
             options.protocol as u8,
             options.dialect as u8,
-            options.non_streaming
+            options.non_streaming,
+            options.reasoning_effort as u8
         ])
         .to_string();
         let session_id = config.session_id;

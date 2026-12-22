@@ -18,6 +18,7 @@ final class AiProfile {
     this.consentConfirmed = false,
     AiDialect? dialect,
     this.protocol = AiProtocol.openAiChat,
+    this.reasoningEffort = AiReasoningEffort.auto,
     this.probe,
   }) : dialectSetting = dialect;
 
@@ -30,6 +31,7 @@ final class AiProfile {
   final bool consentConfirmed;
   final AiDialect? dialectSetting;
   AiDialect get dialect => dialectSetting ?? AiDialect.auto;
+  final AiReasoningEffort reasoningEffort;
   final AiProbeRecord? probe;
 
   /// 保存与试连采用同一规则。只有原接收方可沿用原密钥，本机可不提供密钥。
@@ -78,6 +80,8 @@ final class AiProfile {
     'apiKey': apiKey,
     'protocol': protocol.name,
     'dialect': dialect.name,
+    if (reasoningEffort != AiReasoningEffort.auto)
+      'reasoningEffort': reasoningEffort.name,
     if (consentConfirmed) 'consentConfirmed': true,
     if ((tested ?? probe) case final result?)
       'probe': {
@@ -108,9 +112,17 @@ final class AiProfile {
                 .where((item) => item.name == rawDialect)
                 .firstOrNull;
       if (dialect == null) throw const SecureMaterialException();
+      final rawReasoning = value['reasoningEffort'];
+      final reasoningEffort = rawReasoning == null
+          ? AiReasoningEffort.auto
+          : AiReasoningEffort.values
+                .where((item) => item.name == rawReasoning)
+                .firstOrNull;
+      if (reasoningEffort == null) throw const SecureMaterialException();
       return AiProfile(
         protocol: protocol,
         dialect: dialect,
+        reasoningEffort: reasoningEffort,
         consentConfirmed: value['consentConfirmed'] == true,
         probe: _probe(value['probe']),
         id: id,
@@ -347,6 +359,7 @@ final class AiProfileStore {
       protocol: profile.protocol,
       apiKey: key,
       dialect: dialect,
+      reasoningEffort: profile.reasoningEffort,
       consentConfirmed: profile.consentConfirmed,
       probe: resetProbe ? null : profile.probe ?? old?.probe,
     ).._validate();

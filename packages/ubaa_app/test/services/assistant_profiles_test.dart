@@ -179,6 +179,25 @@ void main() {
     expect((await current()).probe, isNull);
   });
 
+  test('思考强度随配置持久化，修改不清空探测与授权，且会触发会话刷新', () async {
+    await service.save(
+      _draft.copyWith(probe: _probe, reasoningEffort: AiReasoningEffort.high),
+      'fixture-a',
+    );
+    final saved = await current();
+    expect(saved.reasoningEffort, AiReasoningEffort.high);
+    expect(saved.probe, _probe);
+
+    final updated = saved.copyWith(reasoningEffort: AiReasoningEffort.low);
+    expect(updated.requiresConfirmation(saved), isFalse);
+    expect(saved.matchesTask(updated), isFalse);
+    await service.save(updated, null);
+    final reloaded = await current();
+    expect(reloaded.id, saved.id);
+    expect(reloaded.reasoningEffort, AiReasoningEffort.low);
+    expect(reloaded.probe, _probe);
+  });
+
   test('探测回写不覆盖另一实例的授权，也不写入已轮换密钥的连接', () async {
     await service.save(_draft.copyWith(consentConfirmed: false), 'fixture-a');
     final saved = (await store.load()).single;

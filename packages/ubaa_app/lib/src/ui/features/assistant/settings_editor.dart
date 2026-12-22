@@ -42,6 +42,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   final _modelListKey = GlobalKey();
   late AiProtocol _protocol = widget.profile?.protocol ?? AiProtocol.openAiChat;
   AiDialect? _explicitDialect;
+  late AiReasoningEffort _reasoningEffort =
+      widget.profile?.reasoningEffort ?? AiReasoningEffort.auto;
   late AiProbeRecord? _savedProbe = widget.profile?.probe;
   late final int _generation;
   AiRequestCancellation? _request;
@@ -195,6 +197,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     model: listOnly ? '' : _model.text.trim(),
     protocol: _protocol,
     dialect: _dialect,
+    reasoningEffort: _reasoningEffort,
     consentConfirmed: _moved || (widget.profile?.consentConfirmed ?? true),
     probe: widget.profile == null ? _probe : null,
   );
@@ -469,7 +472,9 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           const SizedBox(height: 12),
           _inlineModelPicker(_fetchedModels!),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 16),
+        _reasoningEffortField(),
+        const SizedBox(height: 12),
         Text(
           '测试可跳过直接保存；测试仅发送合成请求，不发送校园数据。',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -688,6 +693,46 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _reasoningEffortField() {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('思考强度', style: theme.textTheme.labelLarge),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<AiReasoningEffort>(
+            key: const ValueKey('ai-reasoning-effort'),
+            showSelectedIcon: false,
+            segments: [
+              for (final effort in AiReasoningEffort.values)
+                ButtonSegment(value: effort, label: Text(effort.label)),
+            ],
+            selected: {_reasoningEffort},
+            onSelectionChanged: _writing
+                ? null
+                : (values) {
+                    final next = values.first;
+                    if (next == _reasoningEffort) return;
+                    setState(() {
+                      _reasoningEffort = next;
+                      _error = null;
+                    });
+                  },
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '仅对支持思考强度的模型生效；不支持的档位将自动沿用模型默认。',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 

@@ -1,6 +1,7 @@
 import '../../ai_endpoint.dart';
 
-export '../../ai_endpoint.dart' show AiDialect, AiProtocol, AiSupport;
+export '../../ai_endpoint.dart'
+    show AiDialect, AiProtocol, AiReasoningEffort, AiSupport;
 
 /// 普通模式仅根据实际降级记录选择。只观察到一段文字，并不表示流式失败。
 typedef AiProbeRecord = ({
@@ -21,6 +22,7 @@ final class AiModelProfile {
     this.consentConfirmed = false,
     AiDialect? dialect,
     this.protocol = AiProtocol.openAiChat,
+    this.reasoningEffort = AiReasoningEffort.auto,
     this.probe,
   }) : dialectSetting = dialect;
   final String id, name, baseUrl, model;
@@ -29,6 +31,7 @@ final class AiModelProfile {
   final bool consentConfirmed;
   final AiDialect? dialectSetting;
   AiDialect get dialect => dialectSetting ?? AiDialect.auto;
+  final AiReasoningEffort reasoningEffort;
   final AiProbeRecord? probe;
 
   bool requiresConfirmation(AiModelProfile? previous) =>
@@ -46,6 +49,7 @@ final class AiModelProfile {
       protocol == expected.protocol &&
       sameAiEndpoint(baseUrl, expected.baseUrl, protocol: protocol) &&
       dialect == expected.dialect &&
+      reasoningEffort == expected.reasoningEffort &&
       consentConfirmed == expected.consentConfirmed;
 
   AiModelProfile copyWith({
@@ -54,6 +58,7 @@ final class AiModelProfile {
     String? baseUrl,
     String? model,
     AiDialect? dialect,
+    AiReasoningEffort? reasoningEffort,
     bool? consentConfirmed,
     AiProbeRecord? probe,
   }) {
@@ -72,6 +77,7 @@ final class AiModelProfile {
       baseUrl: baseUrl ?? this.baseUrl,
       model: model ?? this.model,
       dialect: dialect ?? dialectSetting,
+      reasoningEffort: reasoningEffort ?? this.reasoningEffort,
       consentConfirmed: !moved && (consentConfirmed ?? this.consentConfirmed),
       probe: probe ?? (sameModel ? this.probe : null),
     );

@@ -80,6 +80,7 @@ class _Service implements AiService {
           model: profile.model,
           protocol: profile.protocol,
           dialect: profile.dialect,
+          reasoningEffort: profile.reasoningEffort,
           consentConfirmed: profile.consentConfirmed,
           probe: profile.probe,
         ),

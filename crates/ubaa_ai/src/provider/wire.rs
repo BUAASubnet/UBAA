@@ -2,7 +2,7 @@
 use super::ProviderOptions;
 use rig_core::{DynModel, Model, wire::Body};
 use rig_core::{
-    completion::CompletionRequest,
+    completion::{CompletionRequest, OnUnsupported},
     error::EncodeError,
     message::ToolChoice,
     operation::Completion,
@@ -64,7 +64,15 @@ impl<Inner: Wire<Op = Completion, Payload = Encoded, Frame = WireFrame>> Wire fo
             }
         }
         request.max_tokens = request.max_tokens.or(self.options.output_limit());
-        request.options.reasoning = request.options.reasoning.or(self.options.reasoning);
+        if request.options.reasoning.is_none()
+            && let Some(reasoning) = self.options.reasoning
+        {
+            request.options.reasoning = Some(reasoning);
+            request.options.on_unsupported = request
+                .options
+                .on_unsupported
+                .or(Some(OnUnsupported::Ignore));
+        }
         // 即使宿主订阅事件，整包模式也发普通 HTTP 请求。Rig 从整包生成同一套工具、文本和结束事件。
         let mut encoded = self
             .inner

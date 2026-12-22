@@ -345,6 +345,9 @@ final class _AssistantChat {
         protocol: ProtocolFamily.values.byName(saved.protocol.name),
         dialect: Dialect.values.byName(saved.dialect.name),
         nonStreaming: saved.probe?.nonStreaming == true,
+        reasoningEffort: BridgeAiReasoningEffort.values.byName(
+          saved.reasoningEffort.name,
+        ),
       ),
       campus: agentCampus(owner.service.resources),
       academic: agentAcademic(owner.service.resources),

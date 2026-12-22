@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import '../mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`, `fmt`, `fmt`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `default`
 
 class BridgeAiCapabilities {
@@ -75,16 +75,21 @@ class BridgeAiProviderOptions {
   final ProtocolFamily protocol;
   final Dialect dialect;
   final bool nonStreaming;
+  final BridgeAiReasoningEffort reasoningEffort;
 
   const BridgeAiProviderOptions({
     required this.protocol,
     required this.dialect,
     required this.nonStreaming,
+    required this.reasoningEffort,
   });
 
   @override
   int get hashCode =>
-      protocol.hashCode ^ dialect.hashCode ^ nonStreaming.hashCode;
+      protocol.hashCode ^
+      dialect.hashCode ^
+      nonStreaming.hashCode ^
+      reasoningEffort.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -93,5 +98,16 @@ class BridgeAiProviderOptions {
           runtimeType == other.runtimeType &&
           protocol == other.protocol &&
           dialect == other.dialect &&
-          nonStreaming == other.nonStreaming;
+          nonStreaming == other.nonStreaming &&
+          reasoningEffort == other.reasoningEffort;
+}
+
+enum BridgeAiReasoningEffort {
+  auto,
+  low,
+  medium,
+  high;
+
+  static Future<BridgeAiReasoningEffort> default_() =>
+      RustLib.instance.api.crateApiAiProbeBridgeAiReasoningEffortDefault();
 }

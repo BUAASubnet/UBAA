@@ -3,13 +3,22 @@ use super::BridgeAiTurn;
 use crate::api::mirrors::{Dialect, ProtocolFamily, ProviderIssue, Support};
 use ubaa_ai::{
     Assistant,
-    provider::{ProviderOptions, StreamMode},
+    provider::{Effort, ProviderOptions, Reasoning, StreamMode},
 };
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BridgeAiReasoningEffort {
+    #[default]
+    Auto,
+    Low,
+    Medium,
+    High,
+}
 #[derive(Clone, Copy)]
 pub struct BridgeAiProviderOptions {
     pub protocol: ProtocolFamily,
     pub dialect: Dialect,
     pub non_streaming: bool,
+    pub reasoning_effort: BridgeAiReasoningEffort,
 }
 #[flutter_rust_bridge::frb(ignore)]
 impl Default for BridgeAiProviderOptions {
@@ -18,6 +27,7 @@ impl Default for BridgeAiProviderOptions {
             protocol: ProtocolFamily::OpenAiChat,
             dialect: Dialect::Auto,
             non_streaming: false,
+            reasoning_effort: BridgeAiReasoningEffort::Auto,
         }
     }
 }
@@ -30,6 +40,12 @@ impl From<BridgeAiProviderOptions> for ProviderOptions {
                 StreamMode::NonStreaming
             } else {
                 StreamMode::Auto
+            },
+            reasoning: match value.reasoning_effort {
+                BridgeAiReasoningEffort::Auto => None,
+                BridgeAiReasoningEffort::Low => Some(Reasoning::Effort(Effort::Low)),
+                BridgeAiReasoningEffort::Medium => Some(Reasoning::Effort(Effort::Medium)),
+                BridgeAiReasoningEffort::High => Some(Reasoning::Effort(Effort::High)),
             },
             ..Self::default()
         }
@@ -108,12 +124,15 @@ mod tests {
     fn 仅显式降级时使用普通模式() {
         let auto = ProviderOptions::from(BridgeAiProviderOptions::default());
         assert_eq!(auto.stream, StreamMode::Auto);
+        assert_eq!(auto.reasoning, None);
         let plain = ProviderOptions::from(BridgeAiProviderOptions {
             protocol: ProtocolFamily::OpenAiChat,
             dialect: Dialect::Moonshot,
             non_streaming: true,
+            reasoning_effort: BridgeAiReasoningEffort::High,
         });
         assert_eq!(plain.dialect, Dialect::Moonshot);
         assert_eq!(plain.stream, StreamMode::NonStreaming);
+        assert_eq!(plain.reasoning, Some(Reasoning::Effort(Effort::High)));
     }
 }

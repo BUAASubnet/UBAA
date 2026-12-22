@@ -107,6 +107,9 @@ final class AssistantConnections {
         protocol: ProtocolFamily.values.byName(saved.protocol.name),
         dialect: Dialect.values.byName(saved.dialect.name),
         nonStreaming: saved.probe?.nonStreaming == true,
+        reasoningEffort: BridgeAiReasoningEffort.values.byName(
+          saved.reasoningEffort.name,
+        ),
       ),
     );
     try {
@@ -264,6 +267,7 @@ final class _ModelRequest {
     protocol: ProtocolFamily.values.byName(profile.protocol.name),
     dialect: dialect,
     nonStreaming: false,
+    reasoningEffort: BridgeAiReasoningEffort.auto,
   );
   final AiRequestCancellation cancel;
 }
