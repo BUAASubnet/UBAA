@@ -15,9 +15,9 @@ import 'chat_business.dart';
 import 'chat_composer.dart';
 import 'chat_images.dart';
 import 'chat_message.dart';
+import 'chat_session.dart';
 import 'chat_task.dart';
 import 'chat_toolbar.dart';
-import 'chat_tools.dart';
 import 'tool_steps.dart';
 import 'consent.dart';
 import 'assistant_shell.dart';
@@ -62,63 +62,84 @@ class AiChatPage extends StatefulWidget {
   State<AiChatPage> createState() => _AiChatPageState();
 }
 
-class _AiChatPageState extends State<AiChatPage> {
+class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
   final _input = TextEditingController();
   final _images = ChatImages();
   final _scroll = ScrollController();
-  final _turns = <AiChatTurn>[];
   final _scope = ValueNotifier(0);
-  StreamSubscription<String>? _subscription;
-  AiChatTurn? _active;
-  bool _replacing = false;
-  bool get _busy => _active != null || _replacing;
-  bool get _blockExit =>
-      _replacing ||
-      _active?.task?.pending != null ||
-      _active?.task?.inFlight == true;
-  Object _agendaSession = Object();
-  int _number = 0;
+  final _away = ValueNotifier(false);
+  late AssistantChatSession _session;
+  AssistantChatSession? _localSession;
   AiModelProfile? _profile;
   List<AiModelProfile> _profiles = const [];
   String? _profileError;
   bool _loading = true;
-  final _chunks = ValueNotifier(0);
-  final _away = ValueNotifier(false);
-  String? _conversationId;
-  String? _title;
-  AiPreview? _preview;
-  int _sessionKey = 0;
-  final _indices = <int, int>{};
-  List<AiMessage> get _restored => _preview?.messages ?? const [];
+
+  List<AiChatTurn> get _turns => _session.turns;
+  AiChatTurn? get _active => _session.active;
+  bool get _replacing => _session.replacing;
+  bool get _busy => _session.busy;
+  bool get _blockExit => _session.blockExit;
+  ValueNotifier<int> get _chunks => _session.chunks;
+  String? get _conversationId => _session.conversationId;
+  String? get _title => _session.title;
+  AiPreview? get _preview => _session.preview;
+  int get _sessionKey => _session.sessionKey;
+  Map<int, int> get _indices => _session.indices;
+  List<AiMessage> get _restored => _session.restored;
+
+  @override
+  bool get hasDevice => widget.device != null;
+
+  void _onSessionChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _syncDraft() {
+    _session.draft = _input.text;
+  }
 
   @override
   void initState() {
     super.initState();
-    _input.text = widget.initialDraft;
+    _session =
+        widget.pages?.session ??
+        (_localSession = AssistantChatSession(widget.service));
+    _session
+      ..attach(this)
+      ..addListener(_onSessionChanged);
+    _input.text = widget.initialDraft.isNotEmpty
+        ? widget.initialDraft
+        : _session.draft;
+    _input.addListener(_syncDraft);
     _loadProfiles(entering: true);
   }
 
   @override
   void didUpdateWidget(AiChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.pages, widget.pages)) {
+      _session
+        ..removeListener(_onSessionChanged)
+        ..detach(this);
+      _localSession?.dispose();
+      _localSession = null;
+      _session =
+          widget.pages?.session ??
+          (_localSession = AssistantChatSession(widget.service));
+      _session
+        ..attach(this)
+        ..addListener(_onSessionChanged);
+    }
     if (identical(oldWidget.service, widget.service)) return;
     _images.clear();
-    _turns.lastOrNull?.task?.clearReasoning();
     _scope.value++;
-    _replacing = false;
     if (widget.pages != null && identical(widget.pages, oldWidget.pages)) {
-      final task = _active?.task;
-      final login = task?.login;
-      if (task != null &&
-          login != null &&
-          login.continuesWith(widget.service)) {
-        task.login = null;
-      } else {
-        _stop();
-        _agendaSession = Object();
-      }
+      _session.rebind(widget.service);
     } else {
-      _reset();
+      _session.replaceService(widget.service);
+      _input.clear();
+      _away.value = false;
       _profile = null;
       _profiles = const [];
     }
@@ -127,53 +148,28 @@ class _AiChatPageState extends State<AiChatPage> {
 
   @override
   void dispose() {
-    _cancel();
+    _input.removeListener(_syncDraft);
+    _session
+      ..removeListener(_onSessionChanged)
+      ..detach(this);
+    _localSession?.dispose();
     _scope.value++;
     _scope.dispose();
     _input.dispose();
     _images.dispose();
     _scroll.dispose();
-    _chunks.dispose();
     _away.dispose();
     super.dispose();
   }
 
   void _reset({String draft = ''}) {
     _images.clear();
-    _cancel();
-    _sessionKey++;
-    _conversationId = null;
-    _title = null;
-    _preview = null;
-    _indices.clear();
-    _agendaSession = Object();
-    _turns.clear();
-    _input.text = draft;
     _away.value = false;
+    _session.reset(draft: draft);
+    _input.text = draft;
   }
 
   void _setLoading(bool loading) => setState(() => _loading = loading);
-
-  Future<void> _switchProfile(String id) async {
-    final service = widget.service;
-    if (_busy ||
-        _loading ||
-        _profile?.id == id ||
-        !_profiles.any((p) => p.id == id)) {
-      return;
-    }
-    _setLoading(true);
-    try {
-      await service.select(id);
-    } on Object catch (error) {
-      if (!mounted || !identical(service, widget.service)) return;
-      final message = error is AiException ? error.message : '无法切换模型服务';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
-    }
-    if (mounted && identical(service, widget.service)) await _loadProfiles();
-  }
 
   Future<void> _loadProfiles({bool entering = false}) async {
     final service = widget.service;
@@ -261,13 +257,11 @@ class _AiChatPageState extends State<AiChatPage> {
         currentId: _conversationId,
         onCurrentChanged: (item) {
           if (!mounted || !identical(service, widget.service)) return;
-          setState(() {
-            if (item == null) {
-              _reset();
-            } else {
-              _title = item.title;
-            }
-          });
+          if (item == null) {
+            _reset();
+          } else {
+            _session.applyHistoryUpdate(item);
+          }
         },
       ),
     );
@@ -277,19 +271,23 @@ class _AiChatPageState extends State<AiChatPage> {
         !identical(service, widget.service)) {
       return;
     }
-    setState(() {
-      final item = result.conversation;
-      _reset();
-      _conversationId = item.id;
-      _title = item.title;
-      _preview = result.preview;
-      for (final (index, message) in _restored.indexed) {
-        if (!message.fromUser) _indices[index] = _indices.length;
-      }
-    });
+    _images.clear();
+    _input.clear();
+    _away.value = false;
+    _session.restoreHistory(result.conversation, result.preview);
   }
 
-  AiBusinessInteraction _interaction(AiChatTurn turn, AiService service) {
+  @override
+  AiBusinessInteraction? buildBusinessInteraction(
+    AiChatTurn turn,
+    AiService service,
+  ) {
+    if (!mounted ||
+        _active != turn ||
+        !identical(widget.service, service) ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return null;
+    }
     bool active() =>
         mounted && _active == turn && identical(widget.service, service);
     return businessInteraction(
@@ -302,6 +300,49 @@ class _AiChatPageState extends State<AiChatPage> {
       pickSportPhoto: widget.pickSportPhoto,
       captureSportPhoto: widget.captureSportPhoto,
     );
+  }
+
+  @override
+  AssistantHostActions? buildHostActions(
+    AiChatTurn turn,
+    AiService service,
+    bool Function() active,
+    AiEventSink event,
+  ) {
+    if (!mounted ||
+        !identical(widget.service, service) ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return null;
+    }
+    final route = ModalRoute.of(context);
+    return _hostActions(
+      turn,
+      service,
+      () => mounted && active() && route?.isCurrent == true,
+      event,
+    );
+  }
+
+  @override
+  void onTurnNavigation(AiChatTurn turn, VoidCallback destination) {
+    if (!mounted) return;
+    unawaited(
+      _finishNavigation(
+        context,
+        widget.service,
+        turn.profile,
+        () => mounted && _active == null && _turns.lastOrNull == turn,
+        destination,
+      ),
+    );
+  }
+
+  @override
+  void onSupersedeFailed() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('未能停止上一轮，请先核对状态。')));
   }
 
   Future<void> _askAgain(String prompt) async {
@@ -344,40 +385,9 @@ class _AiChatPageState extends State<AiChatPage> {
             : null,
       );
 
-  void _onTask(AiChatTurn turn, AiTaskEvent event) {
-    if (!mounted || _active != turn) return;
-    final task = turn.task ??= ChatTaskView();
-    if (task.finish != null) return;
-    setState(() {
-      if (event is AiTextReset) {
-        turn.explanation.clear();
-        _chunks.value++;
-      }
-      task.receive(event);
-      if (event is AiTaskAuthentication && widget.onTaskLogin == null) {
-        task.pending = null;
-        task.loginError = '请返回账号页重新登录，再核对已有结果。';
-      }
-    });
-    if (event is AiTaskAuthentication && widget.onTaskLogin == null) {
-      event.cancel();
-    }
-  }
-
   void _consume(AiChatTurn turn, AiTaskEvent step, VoidCallback respond) {
-    final task = turn.task;
-    if (!mounted ||
-        _active != turn ||
-        task == null ||
-        !identical(task.pending, step) ||
-        ModalRoute.isCurrentOf(context) != true) {
-      return;
-    }
-    setState(() {
-      task.pending = null;
-      task.phase = AiTaskPhase.running;
-    });
-    respond();
+    if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+    _session.consumePending(turn, step, respond);
   }
 
   void _login(AiChatTurn turn, AiTaskAuthentication event) {
@@ -385,51 +395,6 @@ class _AiChatPageState extends State<AiChatPage> {
     task.login = event;
     task.phase = AiTaskPhase.authentication;
     widget.onTaskLogin!(context, event);
-  }
-
-  void _activity(AiChatTurn turn, AiActivity activity, AiPhase phase) {
-    if (!mounted || _active != turn) return;
-    if (activity == AiActivity.assistant) {
-      if (phase == AiPhase.cancelled) turn.task?.clearReasoning();
-      return;
-    }
-    setState(() {
-      turn.tools.record(activity, phase);
-      if (phase == AiPhase.submitting ||
-          phase == AiPhase.applied ||
-          phase == AiPhase.unknown ||
-          phase == AiPhase.saved ||
-          phase == AiPhase.forgotten) {
-        turn.effectStarted = true;
-      }
-    });
-  }
-
-  AiTurnTools _turnTools(
-    AiChatTurn turn,
-    ModalRoute<dynamic>? route,
-    AiService service,
-  ) {
-    bool active() => mounted && _active == turn && route?.isCurrent == true;
-    void event(AiActivity activity, AiPhase phase) =>
-        _activity(turn, activity, phase);
-
-    return AiTurnTools(
-      onEvent: event,
-      onBusiness: () => _interaction(turn, service),
-      onTask: (event) => _onTask(turn, event),
-      control: turn.control,
-      agenda: AiAgendaTurn(session: _agendaSession, number: ++_number),
-      hostActions: _hostActions(turn, service, active, event),
-      onCard: (card) {
-        if (mounted && _active == turn) {
-          setState(() {
-            turn.tools.receivedCard = true;
-            turn.cards.add(card);
-          });
-        }
-      },
-    );
   }
 
   Future<void> _send(AiModelProfile profile) async {
@@ -447,29 +412,8 @@ class _AiChatPageState extends State<AiChatPage> {
       return;
     }
     final service = widget.service;
-    if (_active case final activeTurn?) {
-      _replacing = true;
-      try {
-        final preserved = activeTurn.control.supersede();
-        if (preserved) {
-          _title ??= aiConversationTitle(
-            activeTurn.prompt,
-            imageCount: activeTurn.images.length,
-          );
-        }
-        await _stop();
-      } on Object {
-        if (mounted && identical(service, widget.service)) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('未能停止上一轮，请先核对状态。')));
-        }
-        return;
-      } finally {
-        if (mounted && identical(service, widget.service)) {
-          setState(() => _replacing = false);
-        }
-      }
+    if (_active != null) {
+      if (!await _session.supersedeActive()) return;
       if (!mounted ||
           !identical(service, widget.service) ||
           route?.isCurrent != true ||
@@ -486,125 +430,18 @@ class _AiChatPageState extends State<AiChatPage> {
     if (!identical(images, _images.items)) {
       return;
     }
-    await _startTurn(profile, prompt, images);
-  }
-
-  Future<void> _startTurn(
-    AiModelProfile profile,
-    String prompt,
-    List<AiImageAttachment> images,
-  ) async {
-    final service = widget.service;
-    final route = ModalRoute.of(context);
-    final turn = AiChatTurn(
-      prompt,
-      profile,
-      AiToolProgress(),
-      images: List.unmodifiable(images),
-      dedicated: images.isNotEmpty,
-    );
-    final tools = _turnTools(turn, route, service);
     _input.clear();
     if (images.isNotEmpty) _images.clear();
-    setState(() {
-      _turns.lastOrNull?.task?.clearReasoning();
-      _active = turn;
-      _turns.add(turn);
-      _toBottom();
-    });
-    try {
-      if (_conversationId == null) {
-        final title = aiConversationTitle(
-          turn.prompt,
-          imageCount: turn.images.length,
-        );
-        final id = await service.createConversation(
-          title,
-          serviceId: profile.id,
-        );
-        if (!mounted || _active != turn || route?.isCurrent != true) return;
-        _conversationId = id;
-      }
-      _subscription = service
-          .chat(
-            prompt,
-            images: images,
-            expectedProfile: profile,
-            conversationId: _conversationId!,
-            tools: tools,
-          )
-          .listen(
-            (chunk) {
-              if (!mounted || _active != turn) return;
-              turn.explanation.write(chunk);
-              _chunks.value++;
-            },
-            onError: (Object error) => _finish(turn, error),
-            onDone: () => _finish(turn),
-            cancelOnError: true,
-          );
-    } on Object catch (error) {
-      _finish(turn, error);
-    }
+    _toBottom();
+    await _session.startTurn(
+      profile,
+      prompt,
+      images,
+      hasTaskLogin: widget.onTaskLogin != null,
+    );
   }
 
-  void _finish(AiChatTurn turn, [Object? error]) {
-    if (!mounted || _active != turn) return;
-    final task = turn.task;
-    turn.close();
-    setState(() {
-      _active = null;
-      _subscription = null;
-      if (error != null) {
-        turn.error = turn.blocksReplay
-            ? '连接中断，请核对业务结果，不要重复提交。'
-            : error is AiException
-            ? error.message
-            : '回答中断。';
-      } else if (!turn.delivered) {
-        turn.error = turn.blocksReplay ? '请先核对业务结果，不要重复提交。' : '没有收到回答，请重新提问';
-      } else if (task == null || task.finish?.historySaved == true) {
-        _title ??= aiConversationTitle(
-          turn.prompt,
-          imageCount: turn.images.length,
-        );
-      }
-      if (_title == null) _conversationId = null;
-    });
-    final destination = turn.destination;
-    turn.destination = null;
-    if (destination != null && turn.error == null) {
-      unawaited(
-        _finishNavigation(
-          context,
-          widget.service,
-          turn.profile,
-          () => mounted && _active == null && _turns.lastOrNull == turn,
-          destination,
-        ),
-      );
-    }
-  }
-
-  Future<void>? _cancel() {
-    if (_title == null) _conversationId = null;
-    final subscription = _subscription;
-    _active?.task?.clearReasoning();
-    _active?.close();
-    _active = null;
-    _subscription = null;
-    return subscription?.cancel();
-  }
-
-  Future<void> _stop() async {
-    final turn = _active;
-    if (turn == null) return;
-    final cancelled = _cancel();
-    setState(() {
-      turn.stopped = true;
-    });
-    await cancelled;
-  }
+  Future<void> _stop() => _session.stop();
 
   void _showExitBlockedHint() {
     if (!mounted) return;
@@ -694,10 +531,7 @@ class _AiChatPageState extends State<AiChatPage> {
         MediaQuery.sizeOf(context).height -
             MediaQuery.viewInsetsOf(context).bottom <
         420,
-    modelLabel: profile.model,
-    profiles: _profiles,
-    generation: _scope,
-    onSelect: _switchProfile,
+    visionUnsupported: profile.probe?.vision == AiSupport.unsupported,
     onSend: () => _send(profile),
     onStop: _active == null ? null : _stop,
   );

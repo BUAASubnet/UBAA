@@ -127,16 +127,64 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('普通生成期间左上角返回按钮始终可见，点击可直接返回并停止生成', (tester) async {
+  testWidgets('普通生成期间左上角返回按钮始终可见，返回首页后继续在后台生成，再次进入可续接完整回复', (tester) async {
     final service = await _openPhoneChat(tester);
     await askChat(tester, '查课表');
-    service.output.add('正在回答');
+    service.output.add('前半段');
     await tester.pump();
     expect(find.byType(BackButton), findsOneWidget);
-    expect(find.text('model-a'), findsOneWidget); // 仅输入框胶囊显示，对话正文中不重复显示
+    expect(find.text('model-a'), findsNothing);
+    expect(find.textContaining('常用服务'), findsNothing);
     await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
     expect(find.byType(AiChatPage), findsNothing);
-    expect(service.output.hasListener, isFalse);
+    expect(service.output.hasListener, isTrue);
+    expect(find.text('UBAA 助手正在回复…'), findsOneWidget);
+
+    service.output.add('后半段');
+    await service.output.close();
+    await tester.pumpAndSettle();
+    expect(find.text('问问 UBAA 助手'), findsOneWidget);
+
+    await pressChatButton(tester, '打开 UBAA 助手');
+    expect(find.text('查课表'), findsWidgets);
+    expect(find.textContaining('前半段后半段', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('后台运行时收到确认步骤会挂起等待，首页提示并在返回对话后继续完成', (tester) async {
+    final service = await _openPhoneChat(tester);
+    await askChat(tester, '创建待办');
+    await tester.tap(find.byType(BackButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(find.byType(AiChatPage), findsNothing);
+
+    final answers = <bool>[];
+    service.lastTools!.onTask(AiTaskApproval('创建待办', '期末复习', answers.add));
+    await tester.pumpAndSettle();
+    expect(find.text('UBAA 助手等待确认'), findsOneWidget);
+
+    await pressChatButton(tester, '打开 UBAA 助手');
+    expect(find.text('确认办理'), findsOneWidget);
+    await tester.tap(find.text('确认办理'));
+    await tester.pump();
+    expect(answers, [true]);
+    service.lastTools!.onTask(
+      AiLedgerReceipt(
+        1,
+        'manage_agenda',
+        '期末复习',
+        AiLedgerState.succeeded,
+        null,
+      ),
+    );
+    service.lastTools!.onTask(
+      const AiTaskFinished(stop: AiTaskStop.finished, historySaved: true),
+    );
+    await replyToChat(tester, service, '已创建待办');
+    expect(find.textContaining('已创建待办', findRichText: true), findsOneWidget);
   });
 }

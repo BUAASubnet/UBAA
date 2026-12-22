@@ -38,39 +38,64 @@ class AssistantEntry extends StatefulWidget {
   static Widget home(BuildContext context) {
     final entry = context.findAncestorStateOfType<_AssistantEntryState>();
     if (entry == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SearchBar(
-                elevation: const WidgetStatePropertyAll(0),
-                backgroundColor: WidgetStatePropertyAll(
-                  Theme.of(context).colorScheme.surfaceContainerHigh,
-                ),
-                leading: const Padding(
-                  padding: EdgeInsets.only(left: 8),
-                  child: Icon(Icons.auto_awesome_outlined),
-                ),
-                hintText: '问问 UBAA 助手',
-                readOnly: true,
-                onTap: entry.open,
-                trailing: [
-                  IconButton(
-                    tooltip: '打开 UBAA 助手',
-                    onPressed: entry.open,
-                    icon: const Icon(Icons.arrow_forward),
+    return ListenableBuilder(
+      listenable: entry._pages.session,
+      builder: (context, _) {
+        final session = entry._pages.session;
+        final waiting = session.waitingForUser;
+        final running = session.busy;
+        final hint = waiting
+            ? 'UBAA 助手等待确认'
+            : running
+            ? 'UBAA 助手正在回复…'
+            : '问问 UBAA 助手';
+        final leading = waiting
+            ? Icon(
+                Icons.notifications_active_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              )
+            : running
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.auto_awesome_outlined);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SearchBar(
+                    elevation: const WidgetStatePropertyAll(0),
+                    backgroundColor: WidgetStatePropertyAll(
+                      Theme.of(context).colorScheme.surfaceContainerHigh,
+                    ),
+                    leading: Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: leading,
+                    ),
+                    hintText: hint,
+                    readOnly: true,
+                    onTap: entry.open,
+                    trailing: [
+                      IconButton(
+                        tooltip: '打开 UBAA 助手',
+                        onPressed: entry.open,
+                        icon: const Icon(Icons.arrow_forward),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 

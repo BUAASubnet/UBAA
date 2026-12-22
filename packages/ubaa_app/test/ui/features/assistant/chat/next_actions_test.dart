@@ -43,23 +43,27 @@ Future<void> _open(
 }
 
 void main() {
-  testWidgets('切换模型时不能向旧服务发送，切换完成保留待发草稿', (tester) async {
+  testWidgets('通过模型服务切换模型时保留待发草稿，对话框不展示模型或供应商名称', (tester) async {
     final service = _SwitchingService();
     await _open(tester, service);
+    expect(find.text('model-a'), findsNothing);
+    expect(find.textContaining('常用服务'), findsNothing);
     await tester.enterText(chatInput, '保留这条草稿');
-    await pressChatButton(tester, '切换模型');
-    await tester.tap(find.text('model-b'));
+    await pressChatButton(tester, '更多操作');
+    await tapChatText(tester, '模型服务');
+    await tester.tap(find.text('备用服务'));
     await tester.pump();
-    await tester.pump(kThemeAnimationDuration);
-    expect(find.byTooltip('发送').hitTestable(), findsNothing);
     service.selecting.complete();
     await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     expect(find.text('保留这条草稿'), findsOneWidget);
-    expect(find.text('model-b'), findsOneWidget);
+    expect(find.text('model-b'), findsNothing);
     expect(find.textContaining('备用服务'), findsNothing);
     expect(service.prompts, isEmpty);
     await pressChatButton(tester, '发送');
     expect(service.prompts, ['保留这条草稿']);
+    expect(service.recipients, [secondaryProfile.id]);
     await replyToChat(tester, service, '已收到');
   });
 

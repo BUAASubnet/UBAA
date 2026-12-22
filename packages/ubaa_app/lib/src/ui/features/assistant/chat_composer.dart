@@ -1,9 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_app/domain.dart';
 
-import '../../shared/dialogs/scope_boundary.dart';
 import 'chat_images.dart';
 
 class AiChatComposer extends StatelessWidget {
@@ -13,10 +11,7 @@ class AiChatComposer extends StatelessWidget {
     required this.pickImage,
     required this.waiting,
     required this.compact,
-    required this.modelLabel,
-    required this.profiles,
-    required this.generation,
-    required this.onSelect,
+    required this.visionUnsupported,
     required this.onSend,
     required this.onStop,
     super.key,
@@ -25,18 +20,13 @@ class AiChatComposer extends StatelessWidget {
   final TextEditingController controller;
   final ChatImages images;
   final AiImagePicker? pickImage;
-  bool get _blocked =>
-      images.items.isNotEmpty &&
-      profiles.first.probe?.vision == AiSupport.unsupported;
   final bool waiting;
   final bool compact;
-  final String modelLabel;
-  final List<AiModelProfile> profiles;
-  final ValueListenable<int> generation;
-  final ValueChanged<String> onSelect;
+  final bool visionUnsupported;
   final VoidCallback onSend;
   final VoidCallback? onStop;
 
+  bool get _blocked => images.items.isNotEmpty && visionUnsupported;
   bool get _generating => onStop != null;
 
   @override
@@ -58,10 +48,10 @@ class AiChatComposer extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (images.items.isNotEmpty) ChatImageStrip(images, _blocked),
-          _input(context),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+            padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 if (pickImage case final picker?)
                   IconButton(
@@ -73,20 +63,19 @@ class AiChatComposer extends StatelessWidget {
                         ? null
                         : () => images.pick(context, picker),
                   ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: _modelInfo(context),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                if (_generating)
+                Expanded(child: _input(context)),
+                if (_generating) ...[
+                  const SizedBox(width: 4),
                   IconButton.filledTonal(
                     tooltip: '停止生成',
                     onPressed: onStop,
                     icon: const Icon(Icons.stop_rounded),
                   ),
-                if (!_generating || waiting) _sendButton(),
+                ],
+                if (!_generating || waiting) ...[
+                  const SizedBox(width: 4),
+                  _sendButton(),
+                ],
               ],
             ),
           ),
@@ -111,7 +100,12 @@ class AiChatComposer extends StatelessWidget {
           border: InputBorder.none,
           filled: false,
           isDense: true,
-          contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+          contentPadding: EdgeInsets.fromLTRB(
+            pickImage == null ? 14 : 4,
+            12,
+            4,
+            12,
+          ),
           hintText: waiting ? '发送新消息将取消当前步骤' : null,
         ),
       ),
@@ -131,63 +125,6 @@ class AiChatComposer extends StatelessWidget {
             : onSend,
         icon: const Icon(Icons.arrow_upward_rounded),
       ),
-    );
-  }
-
-  Widget _modelInfo(BuildContext context) {
-    final theme = Theme.of(context);
-    final selectable = profiles.length >= 2;
-    final pill = Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.auto_awesome_outlined, size: 15),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              modelLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          if (selectable) const Icon(Icons.keyboard_arrow_down, size: 18),
-        ],
-      ),
-    );
-    if (!selectable) return pill;
-    final counts = <String, int>{};
-    for (final profile in profiles) {
-      counts[profile.model] = (counts[profile.model] ?? 0) + 1;
-    }
-    return PopupMenuButton<String>(
-      tooltip: '切换模型',
-      enabled: !_generating,
-      initialValue: profiles.first.id,
-      onSelected: onSelect,
-      itemBuilder: (_) => [
-        for (final profile in profiles)
-          PopupMenuItem(
-            value: profile.id,
-            child: UiScopeBoundary(
-              generation: generation,
-              child: Text(
-                (counts[profile.model] ?? 0) > 1
-                    ? '${profile.model} · ${profile.name}'
-                    : profile.model,
-              ),
-            ),
-          ),
-      ],
-      borderRadius: BorderRadius.circular(20),
-      child: pill,
     );
   }
 }

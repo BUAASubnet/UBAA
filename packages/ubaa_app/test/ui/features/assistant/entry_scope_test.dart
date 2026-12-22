@@ -216,6 +216,23 @@ void main() {
     expect(nav.canPop(), isFalse);
   });
 
+  testWidgets('换号或同名重登移除旧记忆页和聊天页，同时取消后台运行中的旧会话', (tester) async {
+    final old = ChatTestService();
+    await _mount(tester, old);
+    await pressChatButton(tester, '打开 UBAA 助手');
+    await askChat(tester, '后台查课表');
+    await tester.tap(find.byType(BackButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(old.output.hasListener, isTrue);
+    await _mount(tester, ChatTestService(), generation: 2);
+    expect(old.output.hasListener, isFalse);
+    expect(find.byType(AiChatPage, skipOffstage: false), findsNothing);
+    expect(find.byTooltip('打开 UBAA 助手'), findsOneWidget);
+    expect(find.text('问问 UBAA 助手'), findsOneWidget);
+  });
+
   testWidgets('换号或同名重登移除旧记忆页和聊天页，不向新账号交付旧页面', (tester) async {
     final old = ChatTestService();
     await _mount(tester, old);

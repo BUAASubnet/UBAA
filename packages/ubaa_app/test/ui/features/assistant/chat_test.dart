@@ -120,7 +120,7 @@ void _profileTests() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('未配置时引导设置，返回后更新，切换服务后显示新的首项', (tester) async {
+  testWidgets('未配置时引导设置，返回后可直接提问且输入框不展示模型名', (tester) async {
     final service = _Service()..items = [];
     await _mount(tester, service);
     expect(find.text('UBAA 助手'), findsOneWidget);
@@ -132,13 +132,13 @@ void _profileTests() {
     service.items = [_one, _two];
     Navigator.pop(tester.element(find.byType(AiSetupPage)), true);
     await tester.pumpAndSettle();
-    expect(find.text('model-a'), findsOneWidget);
-    expect(find.textContaining('常用服务'), findsNothing);
-    await _press(tester, '切换模型');
-    await _tapText(tester, 'model-b');
-    expect(find.text('model-b'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
     expect(find.text('model-a'), findsNothing);
+    expect(find.textContaining('常用服务'), findsNothing);
     expect(service.prompts, isEmpty);
+    await _ask(tester, '查课表');
+    expect(service.recipients, [_one.id]);
+    await _reply(tester, service, '已收到');
   });
 
   testWidgets('读取失败可重试，空白输入不发请求', (tester) async {
