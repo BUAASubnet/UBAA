@@ -48,6 +48,7 @@
 | 按需复现 CI | 仅在维护者要求或诊断具体 CI 失败时使用 `just check-plan` / `just check-changed`（统一路由器 `scripts/check/ci/changes.py`）；`mode=full` 仅在维护者明确要求时运行 |
 
 - 报告时将代码检查、设备验证、真实账号验证、远端 CI 分开说明，未运行或未完成的 CI 如实标明。
+- **本地 Release 测试包加速**：本地构建非正式发布的 Release 测试包（如装真机验证）时，默认用环境变量覆盖 `CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`（Android 单架构可再加 `ANDROID_TARGET=android-arm64 ANDROID_ABI=arm64-v8a`），避免触发 Fat LTO + 单核代码生成；不要为此修改 `Cargo.toml`，正式发版与体积评估不使用该覆盖。
 - **批量诊断、同域清零**：多文件改动时先不短路跑完受影响静态检查与测试，集中修复同类问题再统一终验。
 - **跨层重构全链核对**：涉及 Core、Bridge、Store、Host、UI 跨层改动或替换数据链路时，合并前覆盖受影响层级测试并核对核心业务入口接线。
 

@@ -175,7 +175,7 @@ Linux 需 `pkg-config`、`g++`、`libsecret-1-dev`、`libglib2.0-dev`；Windows 
 | `just app-service-dashboard` / `just app-service-diagnostics-dashboard` | 生成使用情况与维护者错误诊断 Grafana 看板 JSON（`dist/app_service_dashboard/`） |
 | `just docs-download-sync <tag> <构建号>` | 读取公开 `release.json` 校验后同步 `docs/site/download.json` |
 
-`ios-simulator` 探测到 Xcode 27.2 的 `lipo -verify_arch` 参数解析错误时，自动按本机架构回退 `FLUTTER_XCODE_ARCHS`（显式值优先）。发布、签名与回退细节见[发布手册](../runbooks/flutter-release.md)。
+`ios-simulator` 探测到 Xcode 27.2 的 `lipo -verify_arch` 参数解析错误时，自动按本机架构回退 `FLUTTER_XCODE_ARCHS`（显式值优先）。本地构建非正式发布的 Release 测试包时，可叠加 `CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`（Android 单架构可配合 `ANDROID_TARGET=android-arm64 ANDROID_ABI=arm64-v8a`）跳过 Fat LTO 与单核代码生成，避免修改 `Cargo.toml`。发布、签名与回退细节见[发布手册](../runbooks/flutter-release.md)。
 
 ## 来源对照与真实验证
 
