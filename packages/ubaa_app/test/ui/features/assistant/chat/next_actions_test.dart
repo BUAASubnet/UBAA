@@ -48,14 +48,15 @@ void main() {
     await _open(tester, service);
     await tester.enterText(chatInput, '保留这条草稿');
     await pressChatButton(tester, '切换模型');
-    await tester.tap(find.text('备用服务 · model-b'));
+    await tester.tap(find.text('model-b'));
     await tester.pump();
     await tester.pump(kThemeAnimationDuration);
     expect(find.byTooltip('发送').hitTestable(), findsNothing);
     service.selecting.complete();
     await tester.pumpAndSettle();
     expect(find.text('保留这条草稿'), findsOneWidget);
-    expect(find.text('备用服务 · model-b'), findsOneWidget);
+    expect(find.text('model-b'), findsOneWidget);
+    expect(find.textContaining('备用服务'), findsNothing);
     expect(service.prompts, isEmpty);
     await pressChatButton(tester, '发送');
     expect(service.prompts, ['保留这条草稿']);

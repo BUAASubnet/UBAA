@@ -126,41 +126,48 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('模型服务')),
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 840),
-          child: FutureBuilder<List<AiModelProfile>>(
-            future: _profiles,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: LoadingPlaceholder());
-              }
-              if (snapshot.error case final error?) {
-                return ListView(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.error_outline),
-                      title: Text(
-                        error is AiException ? error.message : '无法读取模型服务',
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    return Scaffold(
+      appBar: AppBar(
+        toolbarHeight: UbaaTheme.appBarHeight(wide),
+        titleSpacing: 4,
+        title: const Text('模型服务'),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 840),
+            child: FutureBuilder<List<AiModelProfile>>(
+              future: _profiles,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: LoadingPlaceholder());
+                }
+                if (snapshot.error case final error?) {
+                  return ListView(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.error_outline),
+                        title: Text(
+                          error is AiException ? error.message : '无法读取模型服务',
+                        ),
+                        trailing: TextButton(
+                          onPressed: _reload,
+                          child: const Text('重试'),
+                        ),
                       ),
-                      trailing: TextButton(
-                        onPressed: _reload,
-                        child: const Text('重试'),
-                      ),
-                    ),
-                  ],
-                );
-              }
-              return _list(snapshot.requireData);
-            },
+                    ],
+                  );
+                }
+                return _list(snapshot.requireData);
+              },
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _list(List<AiModelProfile> items) => ListView(
     padding: EdgeInsets.all(

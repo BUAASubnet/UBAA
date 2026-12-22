@@ -171,8 +171,11 @@ class _AiMemoriesPageState extends State<AiMemoriesPage> {
   @override
   Widget build(BuildContext context) {
     final items = _items;
+    final wide = MediaQuery.sizeOf(context).width >= 600;
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: UbaaTheme.appBarHeight(wide),
+        titleSpacing: 4,
         title: const Text('个人记忆'),
         actions: [
           if (_showSearch || items?.isNotEmpty == true)

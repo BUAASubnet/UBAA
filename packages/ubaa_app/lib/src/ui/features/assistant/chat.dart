@@ -72,6 +72,10 @@ class _AiChatPageState extends State<AiChatPage> {
   AiChatTurn? _active;
   bool _replacing = false;
   bool get _busy => _active != null || _replacing;
+  bool get _blockExit =>
+      _replacing ||
+      _active?.task?.pending != null ||
+      _active?.task?.inFlight == true;
   Object _agendaSession = Object();
   int _number = 0;
   AiModelProfile? _profile;
@@ -83,6 +87,7 @@ class _AiChatPageState extends State<AiChatPage> {
   String? _conversationId;
   String? _title;
   AiPreview? _preview;
+  int _sessionKey = 0;
   final _indices = <int, int>{};
   List<AiMessage> get _restored => _preview?.messages ?? const [];
 
@@ -136,6 +141,7 @@ class _AiChatPageState extends State<AiChatPage> {
   void _reset({String draft = ''}) {
     _images.clear();
     _cancel();
+    _sessionKey++;
     _conversationId = null;
     _title = null;
     _preview = null;
@@ -600,9 +606,24 @@ class _AiChatPageState extends State<AiChatPage> {
     await cancelled;
   }
 
+  void _showExitBlockedHint() {
+    if (!mounted) return;
+    final message = _active?.task?.inFlight == true
+        ? '正在提交操作，请稍候'
+        : '请先处理当前确认步骤';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
-  Widget build(BuildContext context) =>
-      PopScope(canPop: !_busy, child: _page());
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_blockExit,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && _blockExit) _showExitBlockedHint();
+    },
+    child: _page(),
+  );
 
   void _toBottom() {
     if (_scroll.hasClients) {
@@ -618,11 +639,12 @@ class _AiChatPageState extends State<AiChatPage> {
 
   Widget _page() {
     final touch = uiIsTouchPlatform(context);
+    final wide = MediaQuery.sizeOf(context).width >= 600;
     final bar = AppBar(
-      automaticallyImplyLeading: !_busy,
+      toolbarHeight: UbaaTheme.appBarHeight(wide),
       title: AiChatTitle(_title ?? 'UBAA 助手'),
       centerTitle: false,
-      titleSpacing: 8,
+      titleSpacing: 4,
       actions: [
         if (!_loading) ...[
           IconButton(
@@ -672,7 +694,7 @@ class _AiChatPageState extends State<AiChatPage> {
         MediaQuery.sizeOf(context).height -
             MediaQuery.viewInsetsOf(context).bottom <
         420,
-    modelLabel: '${profile.name} · ${profile.model}',
+    modelLabel: profile.model,
     profiles: _profiles,
     generation: _scope,
     onSelect: _switchProfile,

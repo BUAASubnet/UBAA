@@ -253,10 +253,13 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
                     (_hits?.contains(item.id) ?? false),
               )
               .toList();
+    final wide = MediaQuery.sizeOf(context).width >= 600;
     return PopScope(
       canPop: !_writing,
       child: Scaffold(
         appBar: AppBar(
+          toolbarHeight: UbaaTheme.appBarHeight(wide),
+          titleSpacing: 4,
           automaticallyImplyLeading: !_writing,
           title: const Text('历史对话'),
           actions: [
@@ -308,9 +311,9 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
                         ),
                       ),
                     ),
-                  if (_busy || _searching)
-                    const LoadingPlaceholder(compact: true),
                   if (_error case final message?) _failure(message),
+                  if (items == null && (_busy || _searching))
+                    const Expanded(child: Center(child: LoadingPlaceholder())),
                   if (items != null && items.isEmpty && !_searching)
                     Expanded(
                       child: Center(
@@ -325,15 +328,27 @@ class _AiHistoryPageState extends State<AiHistoryPage> {
                     ),
                   if (items != null && items.isNotEmpty)
                     Expanded(
-                      child: ListView.separated(
-                        padding: EdgeInsets.all(
-                          UbaaTheme.pagePadding(
-                            MediaQuery.sizeOf(context).width,
+                      child: Stack(
+                        children: [
+                          ListView.separated(
+                            padding: EdgeInsets.all(
+                              UbaaTheme.pagePadding(
+                                MediaQuery.sizeOf(context).width,
+                              ),
+                            ),
+                            itemCount: items.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (_, index) => _tile(items[index]),
                           ),
-                        ),
-                        itemCount: items.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (_, index) => _tile(items[index]),
+                          if (_busy || _searching)
+                            const Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              child: LinearProgressIndicator(minHeight: 2),
+                            ),
+                        ],
                       ),
                     ),
                 ],

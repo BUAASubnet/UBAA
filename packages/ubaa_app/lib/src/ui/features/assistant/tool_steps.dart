@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
@@ -117,7 +119,25 @@ class ActivityTraceBar extends StatefulWidget {
 }
 
 class _ActivityTraceBarState extends State<ActivityTraceBar> {
+  static const _minToolDisplay = Duration(milliseconds: 750);
+
   bool _open = false;
+  String? _heldLabel;
+  DateTime? _heldUntil;
+  String? _queuedLabel;
+  Timer? _holdTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncLabel();
+  }
+
+  @override
+  void dispose() {
+    _holdTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(ActivityTraceBar oldWidget) {
@@ -127,6 +147,74 @@ class _ActivityTraceBarState extends State<ActivityTraceBar> {
         (oldWidget.active && !widget.active)) {
       _open = false;
     }
+    _syncLabel();
+  }
+
+  bool get _isBusy {
+    final task = widget.task;
+    final running = task.steps.values.any(
+      (s) => s.state == AiToolStepState.running,
+    );
+    return widget.active &&
+        task.pending == null &&
+        (running || !widget.hasAnswer);
+  }
+
+  bool _isToolLabel(String label) =>
+      label.startsWith('正在') && label != '正在整理结果…' && label != '正在处理…';
+
+  void _syncLabel() {
+    final next = _summaryLabel();
+    if (!_isBusy) {
+      _holdTimer?.cancel();
+      _holdTimer = null;
+      _heldLabel = next;
+      _heldUntil = null;
+      _queuedLabel = null;
+      return;
+    }
+    final now = DateTime.now();
+    final current = _heldLabel;
+    if (current == null || current == next) {
+      _heldLabel = next;
+      if (_isToolLabel(next) && _heldUntil == null) {
+        _heldUntil = now.add(_minToolDisplay);
+      }
+      _queuedLabel = null;
+      return;
+    }
+    // 从通用思考文案切到具体工具调用时立即展示，避免错过工具名。
+    if (!_isToolLabel(current) && _isToolLabel(next)) {
+      _holdTimer?.cancel();
+      _holdTimer = null;
+      _heldLabel = next;
+      _heldUntil = now.add(_minToolDisplay);
+      _queuedLabel = null;
+      return;
+    }
+    final until = _heldUntil;
+    if (until != null && now.isBefore(until)) {
+      _queuedLabel = next;
+      _holdTimer ??= Timer(until.difference(now), () {
+        _holdTimer = null;
+        if (!mounted) return;
+        final queued = _queuedLabel;
+        _queuedLabel = null;
+        final resolved = queued ?? _summaryLabel();
+        setState(() {
+          _heldLabel = resolved;
+          _heldUntil = _isBusy && _isToolLabel(resolved)
+              ? DateTime.now().add(_minToolDisplay)
+              : null;
+        });
+      });
+      return;
+    }
+    _holdTimer?.cancel();
+    _holdTimer = null;
+    _heldLabel = next;
+    _heldUntil = _isToolLabel(next) ? now.add(_minToolDisplay) : null;
+    _queuedLabel = null;
   }
 
   String _summaryLabel() {
@@ -228,12 +316,21 @@ class _ActivityTraceBarState extends State<ActivityTraceBar> {
                       leading,
                       const SizedBox(width: 7),
                       Expanded(
-                        child: Text(
-                          _summaryLabel(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: muted,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 160),
+                          layoutBuilder: (currentChild, previousChildren) =>
+                              Stack(
+                                alignment: Alignment.centerLeft,
+                                children: [...previousChildren, ?currentChild],
+                              ),
+                          child: Text(
+                            _heldLabel ?? _summaryLabel(),
+                            key: ValueKey(_heldLabel ?? _summaryLabel()),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: muted,
+                            ),
                           ),
                         ),
                       ),

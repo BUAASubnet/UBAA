@@ -163,6 +163,10 @@ class AiChatComposer extends StatelessWidget {
       ),
     );
     if (!selectable) return pill;
+    final counts = <String, int>{};
+    for (final profile in profiles) {
+      counts[profile.model] = (counts[profile.model] ?? 0) + 1;
+    }
     return PopupMenuButton<String>(
       tooltip: '切换模型',
       enabled: !_generating,
@@ -174,7 +178,11 @@ class AiChatComposer extends StatelessWidget {
             value: profile.id,
             child: UiScopeBoundary(
               generation: generation,
-              child: Text('${profile.name} · ${profile.model}'),
+              child: Text(
+                (counts[profile.model] ?? 0) > 1
+                    ? '${profile.model} · ${profile.name}'
+                    : profile.model,
+              ),
             ),
           ),
       ],

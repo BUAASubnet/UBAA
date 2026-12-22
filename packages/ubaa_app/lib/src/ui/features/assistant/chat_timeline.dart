@@ -42,6 +42,7 @@ extension _Timeline on _AiChatPageState {
               return false;
             },
             child: ListView.builder(
+              key: ValueKey(_sessionKey),
               controller: _scroll,
               reverse: true,
               keyboardDismissBehavior: _dismissKeyboard,

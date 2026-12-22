@@ -126,4 +126,17 @@ void main() {
     await service.output.close();
     await tester.pumpAndSettle();
   });
+
+  testWidgets('普通生成期间左上角返回按钮始终可见，点击可直接返回并停止生成', (tester) async {
+    final service = await _openPhoneChat(tester);
+    await askChat(tester, '查课表');
+    service.output.add('正在回答');
+    await tester.pump();
+    expect(find.byType(BackButton), findsOneWidget);
+    expect(find.text('model-a'), findsOneWidget); // 仅输入框胶囊显示，对话正文中不重复显示
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(AiChatPage), findsNothing);
+    expect(service.output.hasListener, isFalse);
+  });
 }

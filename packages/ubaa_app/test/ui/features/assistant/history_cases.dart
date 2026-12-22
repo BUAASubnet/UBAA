@@ -120,7 +120,7 @@ void _persistenceTests() {
     }
 
     await switchTo('备用服务');
-    expect(find.text('备用服务 · model-b'), findsOneWidget);
+    expect(find.text('model-b'), findsOneWidget);
     await _ask(tester, '第二问');
     await _reply(tester, service, '第二答');
     await switchTo('常用服务');

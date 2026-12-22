@@ -132,11 +132,12 @@ void _profileTests() {
     service.items = [_one, _two];
     Navigator.pop(tester.element(find.byType(AiSetupPage)), true);
     await tester.pumpAndSettle();
-    expect(find.textContaining('model-a'), findsOneWidget);
+    expect(find.text('model-a'), findsOneWidget);
+    expect(find.textContaining('常用服务'), findsNothing);
     await _press(tester, '切换模型');
-    await _tapText(tester, '备用服务 · model-b');
-    expect(find.textContaining('model-b'), findsOneWidget);
-    expect(find.textContaining('model-a'), findsNothing);
+    await _tapText(tester, 'model-b');
+    expect(find.text('model-b'), findsOneWidget);
+    expect(find.text('model-a'), findsNothing);
     expect(service.prompts, isEmpty);
   });
 

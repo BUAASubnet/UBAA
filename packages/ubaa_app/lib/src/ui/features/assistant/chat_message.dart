@@ -68,36 +68,25 @@ class AiChatMessage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.auto_awesome_outlined,
-                size: 15,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  model,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: caption,
-                ),
-              ),
-              if (generating && answer.isNotEmpty) Text('生成中…', style: caption),
-              if (stopped) Text('已停止生成', style: caption),
-            ],
-          ),
-          const SizedBox(height: 8),
           if (answer.isNotEmpty)
             SelectionArea(child: ChatMarkdown(answer))
           else if (generating)
             const ChatThinking(),
           if (error case final message?) ChatNotice(message, error: true),
-          if (answer.isNotEmpty && !generating)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ChatCopy('回答', () => answer),
+          if ((answer.isNotEmpty && !generating) || stopped)
+            Row(
+              children: [
+                if (answer.isNotEmpty && !generating)
+                  ChatCopy('回答', () => answer),
+                if (stopped)
+                  Padding(
+                    padding: EdgeInsets.only(
+                      left: answer.isNotEmpty && !generating ? 6 : 0,
+                      top: answer.isNotEmpty && !generating ? 0 : 4,
+                    ),
+                    child: Text('已停止生成', style: caption),
+                  ),
+              ],
             ),
         ],
       ),
