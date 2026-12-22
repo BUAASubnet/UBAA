@@ -154,7 +154,6 @@ extension _Timeline on _AiChatPageState {
     Widget prompt(String text) => turn.replayable
         ? _prompt(text, images: turn.images)
         : AiChatPrompt(text, images: turn.images);
-    final promotedRead = task?.promotedReadCard;
     return Column(
       key: ObjectKey(turn),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -182,15 +181,6 @@ extension _Timeline on _AiChatPageState {
                 (turn.explanation.isNotEmpty || turn.cards.isEmpty),
             stopped: turn.stopped,
             error: task == null ? turn.error : null,
-          ),
-        if (promotedRead != null)
-          ChatHistoryCard(
-            key: ObjectKey(promotedRead),
-            card: promotedRead,
-            service: widget.service,
-            profile: null,
-            openOriginal: _openOriginal,
-            onRecording: _recording,
           ),
         ...turn.resultCards(),
         if (task != null)

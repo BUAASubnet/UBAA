@@ -90,18 +90,37 @@ void main() {
         ];
         await pressChatButton(tester, '历史对话');
         await tapChatText(tester, '复习');
+        expect(find.text('课堂录播'), findsOneWidget);
+        expect(find.text('字幕 · 导数的定义'), findsOneWidget);
+        await tapChatText(tester, '01:05');
+        expect(fixture.sessionCalls, isEmpty);
+        expect(find.textContaining('无法打开录播'), findsOneWidget);
+        current = true;
+        await tapChatText(tester, '01:05');
       } else {
         await askChat(tester, '讲了什么');
+        service.lastTools!.onTask(
+          const AiToolStep(
+            stepId: 1,
+            title: '读取课堂录播',
+            state: AiToolStepState.done,
+          ),
+        );
         service.lastTools!.onTask(AiReadCard(card));
         await replyToChat(tester, service, '摘要');
+        expect(find.text('课堂录播'), findsNothing);
+        await tester.tap(find.byType(ActivityTraceBar));
+        await tester.pumpAndSettle();
+        await tapChatText(tester, '查看查到的 1 条资料');
+        expect(find.text('课堂录播'), findsOneWidget);
+        expect(find.text('字幕 · 导数的定义'), findsOneWidget);
+        await tapChatText(tester, '01:05');
+        expect(fixture.sessionCalls, isEmpty);
+        expect(find.textContaining('无法打开录播'), findsOneWidget);
+        current = true;
+        await tapChatText(tester, '查看查到的 1 条资料');
+        await tapChatText(tester, '01:05');
       }
-      expect(find.text('课堂录播'), findsOneWidget);
-      expect(find.text('字幕 · 导数的定义'), findsOneWidget);
-      await tapChatText(tester, '01:05');
-      expect(fixture.sessionCalls, isEmpty);
-      expect(find.textContaining('无法打开录播'), findsOneWidget);
-      current = true;
-      await tapChatText(tester, '01:05');
       expect(fixture.catalogCalls, [fixture.kcid]);
       expect(find.byType(ClassroomPlayerPage), findsOneWidget);
       expect(

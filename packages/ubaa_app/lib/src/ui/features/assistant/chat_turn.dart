@@ -105,18 +105,6 @@ final class ChatTaskView {
     trace.removeWhere((entry) => entry is AiTraceReasoning);
   }
 
-  /// 普通查询只做文本回复，不在主屏弹查询卡片；仅保留含课堂录播时间点跳转的引文卡片。
-  AiHistoryCard? get promotedReadCard {
-    if (reads.isEmpty) return null;
-    if (actionGroups.isNotEmpty || ledger.isNotEmpty || pending != null) {
-      return null;
-    }
-    for (final card in reads.reversed) {
-      if (card.rows.any((row) => row.recording != null)) return card;
-    }
-    return null;
-  }
-
   bool get delivered =>
       reads.isNotEmpty ||
       ledger.isNotEmpty ||

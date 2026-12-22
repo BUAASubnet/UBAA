@@ -150,7 +150,6 @@ final class _AssistantChat {
   bool stopped = false, finished = false;
   final answer = StringBuffer();
   final outcomes = <int, BridgeAgentOutcome>{};
-  final reads = <BridgeAiHistoryCard>[];
   BridgeAgentUsage? usage;
   bool get current =>
       !stopped &&
@@ -260,14 +259,6 @@ final class _AssistantChat {
     images: images.isEmpty ? null : [for (final image in images) image.bytes],
   );
 
-  List<BridgeAiHistoryCard> _savedReads() {
-    if (outcomes.isNotEmpty || reads.isEmpty) return const [];
-    for (final card in reads.reversed) {
-      if (card.rows.any((row) => row.recording != null)) return [card];
-    }
-    return const [];
-  }
-
   Future<bool> save() async {
     try {
       await history!.finish(
@@ -275,7 +266,7 @@ final class _AssistantChat {
         answer: answer.isEmpty ? '已在本机展示结果。' : answer.toString(),
         calls: usage!.requests,
         outcomes: outcomes.values.toList(),
-        reads: _savedReads(),
+        reads: const [],
       );
       return true;
     } on BridgeAiError {
@@ -427,7 +418,6 @@ final class _AssistantChat {
           ),
         );
       case AgentReadCardEvent(:final readCard):
-        reads.add(readCard);
         tools.onTask(AiReadCard(projectHistoryCard(readCard)));
       case AgentReceiptCardEvent(:final item):
         outcomes[item.operation] = BridgeAgentOutcome(
