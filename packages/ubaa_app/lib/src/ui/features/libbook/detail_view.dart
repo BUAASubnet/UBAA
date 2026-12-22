@@ -4,6 +4,7 @@ import '../../common/detail_paging.dart';
 import '../../common/feature_detail.dart';
 import '../../write_callbacks.dart';
 import '../../common/feature_feed_controller.dart' show FeatureReadPage;
+import '../../shared/app_bar_slot.dart' show UiAppBarSlot;
 import 'detail_list.dart';
 import 'reservation_flow.dart'
     show LibbookReservationFlow, LibbookReservationFlowState;
@@ -69,17 +70,21 @@ class _LibbookDetailViewState extends FeatureDetailViewState {
       FeatureQueryView.libbookBookings;
 
   @override
-  Widget wrapDetails(Widget child) => _isReservation
-      ? LibbookReservationFlow(
-          key: _flowKey,
-          snapshot: widget.snapshot,
-          query: widget.query ?? const FeatureQuery(),
-          cacheEpoch: widget.readCacheEpoch,
-          fallback: child,
-          onReserve: _page.onReserve,
-          onQuery: widget.onQuery,
-        )
-      : child;
+  Widget wrapDetails(Widget child) {
+    if (_isReservation) {
+      return LibbookReservationFlow(
+        key: _flowKey,
+        snapshot: widget.snapshot,
+        query: widget.query ?? const FeatureQuery(),
+        cacheEpoch: widget.readCacheEpoch,
+        fallback: child,
+        onReserve: _page.onReserve,
+        onQuery: widget.onQuery,
+      );
+    }
+    UiAppBarSlot.publish(context, FeatureId.libbook, null);
+    return child;
+  }
 
   @override
   Widget buildDetails(BuildContext context) => LibbookDetailList(

@@ -492,8 +492,8 @@ void main() {
       ),
     );
     expect(find.byType(LoadingPlaceholder), findsNothing);
-    await tester.tap(find.text('其他课程（1）'));
-    await tester.pumpAndSettle();
+    expect(find.text('正在关联课表'), findsOneWidget);
+    expect(find.text('其他课程（1）'), findsNothing);
     expect(find.text('仅SPOC课程'), findsOneWidget);
 
     await landing(

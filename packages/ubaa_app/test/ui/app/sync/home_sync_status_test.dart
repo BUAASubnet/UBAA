@@ -231,7 +231,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await mount(cache: true, failed: true, busy: true);
-      expect(statusText('更新中'), findsOneWidget);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('shell-sync-progress')), findsOneWidget);
+      expect(statusText('更新中'), findsNothing);
       await mount(incomplete: true);
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pump();

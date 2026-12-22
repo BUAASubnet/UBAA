@@ -124,6 +124,7 @@ extension LibbookReservationSchedule on LibbookReservationFlowState {
       _generation++;
     });
     if (_scheduleSlots.isNotEmpty) _slotId = _scheduleSlots.first.id;
+    _saveToStorage();
     if (_selectedSlot != null && _bookingNotice == null)
       unawaited(_read(_seatDraft));
   }
@@ -135,6 +136,7 @@ extension LibbookReservationSchedule on LibbookReservationFlowState {
       _hideSeats = true;
       _generation++;
     });
+    _saveToStorage();
     if (_selectedSlot != null && _bookingNotice == null)
       unawaited(_read(_seatDraft));
   }

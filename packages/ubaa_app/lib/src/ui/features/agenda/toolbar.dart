@@ -22,9 +22,6 @@ extension _AgendaToolbar on AgendaViewState {
         child: Row(
           children: [
             Expanded(child: _buildPeriodTitle(Theme.of(context))),
-            // 与外壳标题栏同一“更新中”状态，首次读取也在这里显示；
-            // 下拉期间已有下拉指示器，不重复显示。
-            UiSyncStatus(busy: loading && !pulling),
             IconButton(
               tooltip: '搜索日程',
               isSelected: searchVisible,
@@ -259,8 +256,18 @@ extension _AgendaToolbar on AgendaViewState {
         ),
       if (available) statusLine(),
       ...notices(),
-      // 读取进度统一显示在标题栏右上角，内容区不再画进度条。
-      const SizedBox(height: 8),
+      // 读取进度统一使用线性进度条，下拉期间已有下拉指示器不重复显示。
+      if (loading && !pulling)
+        const Padding(
+          padding: EdgeInsets.only(top: 2, bottom: 3),
+          child: LinearProgressIndicator(
+            key: ValueKey('agenda-sync-progress'),
+            minHeight: 3,
+            backgroundColor: Colors.transparent,
+          ),
+        )
+      else
+        const SizedBox(height: 8),
     ],
   );
 }

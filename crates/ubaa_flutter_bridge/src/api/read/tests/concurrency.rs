@@ -643,7 +643,7 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
 }
 
 #[tokio::test]
-async fn 原始诊断默认关闭且开启后关闭会立即清空记录() {
+async fn 脱敏诊断默认开启且关闭会立即清空记录() {
     let root = ubaa_test_support::test_temp_dir("ubaa_raw_diag_opt_in").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
@@ -666,32 +666,20 @@ async fn 原始诊断默认关闭且开启后关闭会立即清空记录() {
         )
         .unwrap(),
     );
-    assert!(!bridge.raw_diagnostics_enabled());
+    assert!(bridge.raw_diagnostics_enabled());
     let initial: serde_json::Value =
         serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
-    assert_eq!(initial["enabled"], false);
+    assert_eq!(initial["enabled"], true);
     assert_eq!(initial["records"], serde_json::json!([]));
     assert_eq!(initial["max_bytes"], 4 * 1024 * 1024);
 
-    // 默认关闭时发起请求不会写入诊断缓冲。
+    // 默认开启时发起请求即写入脱敏诊断缓冲。
     bridge
         .current_client()
         .unwrap()
         .auth_status()
         .await
         .unwrap();
-    bridge
-        .schedule_today(crate::api::read::BridgeReadMode::Auto)
-        .await
-        .unwrap();
-    let still_empty: serde_json::Value =
-        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
-    assert_eq!(still_empty["enabled"], false);
-    assert_eq!(still_empty["records"], serde_json::json!([]));
-
-    // 手动开启后记录脱敏请求，关闭后立即清空记录。
-    bridge.set_raw_diagnostics_enabled(true);
-    assert!(bridge.raw_diagnostics_enabled());
     bridge
         .schedule_today(crate::api::read::BridgeReadMode::Auto)
         .await
@@ -705,12 +693,25 @@ async fn 原始诊断默认关闭且开启后关闭会立即清空记录() {
             .is_some_and(|rows| !rows.is_empty())
     );
 
+    // 手动关闭后立即清空记录且不再采集。
     bridge.set_raw_diagnostics_enabled(false);
     assert!(!bridge.raw_diagnostics_enabled());
     let cleared: serde_json::Value =
         serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
     assert_eq!(cleared["enabled"], false);
     assert_eq!(cleared["records"], serde_json::json!([]));
+    bridge
+        .schedule_today(crate::api::read::BridgeReadMode::Auto)
+        .await
+        .unwrap();
+    let still_empty: serde_json::Value =
+        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
+    assert_eq!(still_empty["enabled"], false);
+    assert_eq!(still_empty["records"], serde_json::json!([]));
+
+    // 重新开启后恢复采集。
+    bridge.set_raw_diagnostics_enabled(true);
+    assert!(bridge.raw_diagnostics_enabled());
     bridge.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }

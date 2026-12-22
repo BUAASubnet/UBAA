@@ -312,6 +312,15 @@ final class HostSessionBindings {
       DynamicResourceKey() => _store.dynamicSlot<FeatureResult>(target),
       CoreSlotId() => _store.coreSlot(target) as ResourceSlot<FeatureResult>,
     };
+    // 对 SQLite 支撑的动态槽位（如按周课表），先在本地毫秒级回填再发布初始快照，
+    // 避免切换周次时先闪一帧空 idle/LoadingPlaceholder。
+    if (target is DynamicResourceKey &&
+        target.backing == ResourceBacking.sqliteBacked &&
+        !slot.value.hasData &&
+        !query.fullRefresh) {
+      await _store.hydrateDynamicIfEmpty<FeatureResult>(target);
+      if (_disposed) return;
+    }
     _bindFeatureSlot(
       binding,
       slot,
@@ -489,9 +498,21 @@ final class HostSessionBindings {
     agendaRevision.value++;
     _bykcFetchedGenerations.clear();
     for (final binding in _features.values) {
-      if (binding.activeTarget case final DynamicResourceKey key
-          when !identical(binding.activeSlot, binding.landingSlot)) {
-        _refreshReboundSlot(binding, key);
+      if (binding.activeTarget case final DynamicResourceKey key) {
+        if (!identical(binding.activeSlot, binding.landingSlot)) {
+          _refreshReboundSlot(binding, key);
+        } else if ((key is LibbookKey &&
+                key is! LibbookLibrariesKey &&
+                key is! LibbookBookingsKey) ||
+            key is CgyyDayKey) {
+          binding.activeTarget = binding.landingCoreId;
+          binding.activeQuery = null;
+          binding.requestRevision++;
+          binding.notifier.value = _projectBindingSnapshot(
+            binding.feature,
+            binding,
+          );
+        }
       }
     }
   }

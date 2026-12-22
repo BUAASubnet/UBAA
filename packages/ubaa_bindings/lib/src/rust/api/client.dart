@@ -616,7 +616,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required bool linked,
   });
 
-  /// 开启或关闭本客户端会话期间的脱敏 HTTP 诊断采集（默认关闭，不落盘）。
+  /// 开启或关闭本客户端会话期间的脱敏 HTTP 诊断采集（默认开启，仅内存缓冲、不落盘）。
   void setRawDiagnosticsEnabled({required bool enabled});
 
   Future<(SigninQr, BridgeReadMeta)> signinQr({

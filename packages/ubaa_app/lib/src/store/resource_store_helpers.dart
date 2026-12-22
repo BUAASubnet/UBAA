@@ -10,6 +10,7 @@ export '../presentation/course_hub.dart'
 const List<CoreSlotId> kHomeStartupSlots = <CoreSlotId>[
   CoreSlotId.campusProfile,
   CoreSlotId.scheduleToday,
+  CoreSlotId.scheduleTerms,
   CoreSlotId.scheduleWeeks,
   CoreSlotId.scheduleWeek,
   CoreSlotId.exams,
@@ -25,6 +26,7 @@ const List<CoreSlotId> kHomeStartupSlots = <CoreSlotId>[
 const List<CoreSlotId> kHomeLocalHydrationSlots = <CoreSlotId>[
   CoreSlotId.scheduleTerms,
   CoreSlotId.scheduleWeeks,
+  CoreSlotId.importedSchedule,
   CoreSlotId.examTerms,
   CoreSlotId.exams,
   CoreSlotId.spocAssignments,

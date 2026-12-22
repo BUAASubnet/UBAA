@@ -358,7 +358,7 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
                           (_controller?.query?.view ??
                                   FeatureQueryView.summary) ==
                               FeatureQueryView.summary
-                      ? _controller?.snapshot
+                      ? (_controller?.feed.snapshot ?? _controller?.snapshot)
                       : null;
                   shell._pushFeatureRoute(
                     target.feature,

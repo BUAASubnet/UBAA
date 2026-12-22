@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -56,7 +57,8 @@ import 'app_service/settings.dart' show AppServiceControls;
 import 'bykc_preferences.dart';
 import 'home.dart'
     show FeatureGridView, HomeView, HomeViewState, uiBuildCampusTab;
-import 'navigation/bottom_bar.dart' show uiShellBottomBar;
+import 'navigation/bottom_bar.dart'
+    show uiShellBottomBar, uiShellBottomBarHeight;
 import 'navigation/content.dart' show uiShellPane;
 import 'navigation/header.dart' show UiShellHeaderSpec;
 import 'navigation/rail.dart' show uiShellRail;
@@ -548,6 +550,15 @@ class _UbaaMainShellState extends WidgetNavigationState {
     if (contentChanged) {
       _refreshes.clear();
       _bykcWriter.cancel();
+      if (!accountChanged) {
+        for (final feature in const [
+          FeatureId.libbook,
+          FeatureId.cgyy,
+          FeatureId.hangzhouCgyy,
+        ]) {
+          _featureMemory.of(feature).activeQuery = null;
+        }
+      }
     }
     if (oldWidget.host.localPreferencesRevision !=
         _host.localPreferencesRevision) {
@@ -632,55 +643,71 @@ class _UbaaMainShellState extends WidgetNavigationState {
       });
     }
     final touchRefresh = uiIsTouchPlatform(context);
-    final shellBody = _ShellEnvScope(
-      revision: _envRevision,
-      child: Row(
-        children: [
-          if (wide)
-            homeRailScroll(
-              context,
-              ListenableBuilder(
-                listenable: _navRevision,
-                builder: (context, _) => _buildRailContent(context),
-              ),
-            ),
-          Expanded(
-            key: const ValueKey<String>('feature-pages'),
-            child: Stack(
-              fit: StackFit.expand,
+    final outerMedia = MediaQuery.of(context);
+    final shellBody = Builder(
+      builder: (bodyContext) {
+        final bodyMedia = MediaQuery.of(bodyContext);
+        final restoredBottom = math.max(
+          0.0,
+          outerMedia.padding.bottom - outerMedia.viewInsets.bottom,
+        );
+        final restoredMedia = bodyMedia.copyWith(
+          padding: bodyMedia.padding.copyWith(bottom: restoredBottom),
+        );
+        return MediaQuery(
+          data: restoredMedia,
+          child: _ShellEnvScope(
+            revision: _envRevision,
+            child: Row(
               children: [
-                Offstage(
-                  offstage: wide && _wideAbout,
-                  child: TickerMode(
-                    enabled: !(wide && _wideAbout),
-                    child: IndexedStack(
-                      key: ValueKey<int>(_navEpoch),
-                      index: _selectedIndex,
-                      children: [
-                        for (final tab in _tabs)
-                          TabNavigatorSlot(
-                            key: ValueKey<UiDestination>(tab),
-                            tab: tab,
-                            active:
-                                tab.index == _selectedIndex &&
-                                !(wide && _wideAbout),
-                            visited: _visitedTabs.contains(tab),
-                            navigatorKey: _tabNavKeys[tab]!,
-                            observer: _tabObservers[tab]!,
-                            rootBuilder: (routeContext) =>
-                                _buildTabRootPane(routeContext, tab),
-                          ),
-                      ],
+                if (wide)
+                  homeRailScroll(
+                    context,
+                    ListenableBuilder(
+                      listenable: _navRevision,
+                      builder: (context, _) => _buildRailContent(context),
                     ),
                   ),
+                Expanded(
+                  key: const ValueKey<String>('feature-pages'),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Offstage(
+                        offstage: wide && _wideAbout,
+                        child: TickerMode(
+                          enabled: !(wide && _wideAbout),
+                          child: IndexedStack(
+                            key: ValueKey<int>(_navEpoch),
+                            index: _selectedIndex,
+                            children: [
+                              for (final tab in _tabs)
+                                TabNavigatorSlot(
+                                  key: ValueKey<UiDestination>(tab),
+                                  tab: tab,
+                                  active:
+                                      tab.index == _selectedIndex &&
+                                      !(wide && _wideAbout),
+                                  visited: _visitedTabs.contains(tab),
+                                  navigatorKey: _tabNavKeys[tab]!,
+                                  observer: _tabObservers[tab]!,
+                                  rootBuilder: (routeContext) =>
+                                      _buildTabRootPane(routeContext, tab),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (wide && _wideAbout)
+                        _buildWideAboutPane(context, wide: wide),
+                    ],
+                  ),
                 ),
-                if (wide && _wideAbout)
-                  _buildWideAboutPane(context, wide: wide),
               ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
     final shell = ValueListenableBuilder<bool>(
       valueListenable: _rootCanPop,
@@ -702,16 +729,21 @@ class _UbaaMainShellState extends WidgetNavigationState {
             child: ValueListenableBuilder<bool>(
               valueListenable: _bottomBarVisible,
               builder: (context, showBar, body) => Scaffold(
+                extendBody: true,
                 floatingActionButton: createButton,
                 body: body,
+                // 可见底栏画在各 Tab 根路由内，确保 Android 预测性返回拖动时背景就带着底栏；
+                // 此处仅保留同高度不可交互占位，供 FAB 与 SnackBar 避让底栏且不挤压 body。
                 bottomNavigationBar:
                     !wide &&
                         (showBar ||
                             (_wideAbout && _activeObserver.depth.value <= 1))
-                    ? uiShellBottomBar(
-                        context,
-                        selectedIndex: _selectedIndex,
-                        onSelectTab: _selectTab,
+                    ? IgnorePointer(
+                        child: ExcludeSemantics(
+                          child: SizedBox(
+                            height: uiShellBottomBarHeight(context),
+                          ),
+                        ),
                       )
                     : null,
               ),
@@ -732,6 +764,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   }
 
   final _refreshes = <Object, Future<void>>{};
+  bool _confirmingLogout = false;
 }
 
 /// 同步通知嵌套导航器内的二级路由读取最新宿主状态，同时不惊动未订阅的离屏根页面。

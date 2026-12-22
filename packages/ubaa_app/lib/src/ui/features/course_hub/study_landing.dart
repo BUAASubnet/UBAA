@@ -45,6 +45,8 @@ class CourseHubLanding extends StatelessWidget {
       for (final course in hub.courses)
         if (!course.scheduleLinked) course,
     ];
+    final schedulePending = _schedulePending(hub);
+    final showUnlinkedFlat = linked.isEmpty && schedulePending;
     return PullToRefresh(
       onRefresh: onRefresh,
       child: ListView(
@@ -66,6 +68,8 @@ class CourseHubLanding extends StatelessWidget {
             const LoadingPlaceholder(compact: true)
           else if (hub.courses.isEmpty)
             const _EmptyCourses()
+          else if (showUnlinkedFlat)
+            _courseList(unlinked, now)
           else ...[
             if (linked.isNotEmpty) _courseList(linked, now),
             if (unlinked.isNotEmpty)
@@ -119,18 +123,24 @@ class CourseHubLanding extends StatelessWidget {
   }
 
   Widget _coursesHeader(CourseHubSnapshot hub, ThemeData theme) {
+    final scheduleUpdating = hub.courses.isNotEmpty && _schedulePending(hub);
     final judgeUpdating =
         hub.courses.isNotEmpty &&
         hub.sources[CourseHubSource.judgeAssignments]?.state ==
             CourseHubSourceState.loading;
+    final statusLabel = scheduleUpdating
+        ? '正在关联课表'
+        : judgeUpdating
+        ? '正在更新希冀作业'
+        : null;
     return UiSectionHeader(
       title: '本学期课程',
       subtitle: hub.termName,
-      trailing: judgeUpdating
+      trailing: statusLabel != null
           ? Semantics(
               liveRegion: true,
               child: Text(
-                '正在更新希冀作业',
+                statusLabel,
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -138,6 +148,13 @@ class CourseHubLanding extends StatelessWidget {
             )
           : null,
     );
+  }
+
+  static bool _schedulePending(CourseHubSnapshot hub) {
+    if (hub.graduate == true) return false;
+    final state = hub.sources[CourseHubSource.schedule]?.state;
+    return state == CourseHubSourceState.notLoaded ||
+        state == CourseHubSourceState.loading;
   }
 
   Widget _courseList(List<CourseHubCourse> courses, DateTime now) =>
@@ -163,8 +180,7 @@ class CourseHubLanding extends StatelessWidget {
       });
 
   static bool _assignmentsComplete(CourseHubSnapshot hub) =>
-      [
-        CourseHubSource.spocCourses,
+      const [
         CourseHubSource.spocAssignments,
         CourseHubSource.judgeAssignments,
       ].every(
@@ -179,23 +195,20 @@ class CourseHubLanding extends StatelessWidget {
         },
       );
 
-  /// 跨课程的待交总数；来源不全时返回 null，入口上不显示数字。
+  /// 跨课程的待交总数；作业来源未齐时返回 null，入口上不显示数字。
   static int? _pendingTotal(CourseHubSnapshot hub, DateTime now) {
     if (!_assignmentsComplete(hub)) return null;
-    var count = 0;
-    for (final course in hub.courses) {
-      count += course.assignments
-          .where(
-            (a) => courseHubAssignmentBucket(a, now) == CourseHubBucket.pending,
-          )
-          .length;
-      count += course.localTodos
-          .where(
-            (e) => courseHubLocalTodoBucket(e, now) == CourseHubBucket.pending,
-          )
-          .length;
-    }
-    return count;
+    final assignments = hub.allAssignments
+        .where(
+          (a) => courseHubAssignmentBucket(a, now) == CourseHubBucket.pending,
+        )
+        .length;
+    final localTodos = hub.allLocalTodos
+        .where(
+          (e) => courseHubLocalTodoBucket(e, now) == CourseHubBucket.pending,
+        )
+        .length;
+    return assignments + localTodos;
   }
 
   List<Widget> _warnings(BuildContext context, CourseHubSnapshot hub) {

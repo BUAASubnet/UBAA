@@ -4,8 +4,7 @@ import 'package:clock/clock.dart' show clock;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart' show SyncActivity;
-import 'loading.dart'
-    show LoadingGlyph, UiBodyLoadingScope, UiBodyLoadingTracker;
+import 'loading.dart' show UiBodyLoadingScope, UiBodyLoadingTracker;
 
 /// 触屏平台用下拉刷新；鸿蒙版 Flutter 的平台枚举值为 `ohos`，官方 SDK 没有该常量，按名称识别。
 bool uiIsTouchPlatform(BuildContext context) =>
@@ -16,8 +15,8 @@ bool uiIsTouchPlatform(BuildContext context) =>
 bool uiIsTouchPlatformName(String platform) =>
     platform == 'iOS' || platform == 'android' || platform == 'ohos';
 
-/// 标题栏右侧的统一刷新状态：仅在首次加载或用户主动刷新时转圈并显示“更新中”；
-/// 后台静默重验证 (`silentRevalidating`) 不转圈；内容较旧时显示“更新于”时间，刚更新过则留空。
+/// 标题栏右侧的统一刷新状态：仅在首次加载或用户主动刷新时上报给面板顶部的线性进度条；
+/// 后台静默重验证 (`silentRevalidating`) 不打扰界面；内容较旧时显示“更新于”时间，刚更新过则留空。
 class UiSyncStatus extends StatefulWidget {
   const UiSyncStatus({
     super.key,
@@ -89,6 +88,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
     super.didChangeDependencies();
     final tracker = UiBodyLoadingScope.maybeOf(context);
     if (tracker != _bodyTracker) {
+      _bodyTracker?.setHeaderBusy(this, false);
       _bodyTracker?.removeListener(_onBodyLoadingChanged);
       _bodyTracker = tracker;
       _bodyTracker?.addListener(_onBodyLoadingChanged);
@@ -216,6 +216,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
 
   @override
   void dispose() {
+    _bodyTracker?.setHeaderBusy(this, false);
     _bodyTracker?.removeListener(_onBodyLoadingChanged);
     _delayTimer?.cancel();
     _minShowTimer?.cancel();
@@ -231,20 +232,26 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
     final color = theme.colorScheme.onSurfaceVariant;
     final style = theme.textTheme.labelMedium?.copyWith(color: color);
     final updatedAt = widget.updatedAt;
-    final Widget label;
-    if (_showBusy &&
+    final isBusy =
+        _showBusy &&
         !_bodyLoading &&
         _tickerEnabled &&
-        (ModalRoute.of(context)?.isCurrent ?? true)) {
-      label = Row(
-        key: const ValueKey('sync-busy'),
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          LoadingGlyph(dimension: 14, color: color),
-          const SizedBox(width: 6),
-          Text('更新中', style: style),
-        ],
-      );
+        (ModalRoute.of(context)?.isCurrent ?? true);
+    _bodyTracker?.setHeaderBusy(this, isBusy);
+    final Widget label;
+    if (isBusy) {
+      // 有面板宿主时统一由标题栏下沿的线性进度条展示，不再在右上角转圈；
+      // 独立挂载无面板宿主时退回紧凑线性进度条。
+      label = _bodyTracker != null
+          ? const SizedBox.shrink(key: ValueKey('sync-busy'))
+          : SizedBox(
+              key: const ValueKey('sync-busy'),
+              width: 48,
+              child: LinearProgressIndicator(
+                minHeight: 3,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            );
     } else if (widget.notice case final notice?) {
       label = Tooltip(
         message: updatedAt == null || notice.startsWith('更新于 ')
@@ -256,6 +263,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
         ),
       );
     } else if (updatedAt != null &&
+        widget.activity != SyncActivity.silentRevalidating &&
         clock.now().difference(updatedAt) >= _staleAfter) {
       label = GestureDetector(
         onTap: widget.onShowDetails,

@@ -59,6 +59,7 @@ extension LibbookReservationRefresh on LibbookReservationFlowState {
         _libraryId = _storeyId = _areaId = null;
         _clearAreaSelection();
       });
+      _saveToStorage();
       return;
     }
     final selection = _pickLibraryAndFloor();
@@ -80,6 +81,7 @@ extension LibbookReservationRefresh on LibbookReservationFlowState {
         _areaId = null;
         _clearAreaSelection();
       });
+      _saveToStorage();
       return;
     }
     if (!await read(

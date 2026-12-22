@@ -146,7 +146,7 @@ Future<void> closeQueryPanel(WidgetTester tester) async {
 Future<void> openUtility(WidgetTester tester, String title) async {
   await _returnToRootIfMobile(tester);
   final mobile = find.byType(NavigationBar).evaluate().isNotEmpty;
-  if (mobile || title == '我的资料' || title == '我的') {
+  if (mobile || title == '我的') {
     final target = mobile
         ? find.byKey(const ValueKey('tab-我的'))
         : find.byType(Image).first;
@@ -154,9 +154,7 @@ Future<void> openUtility(WidgetTester tester, String title) async {
     await tester.pumpAndSettle();
     if (title == '我的') return;
   }
-  final scrollTarget = title == '我的资料'
-      ? find.byKey(const ValueKey('me-profile'))
-      : find.byTooltip(title).evaluate().isNotEmpty
+  final scrollTarget = find.byTooltip(title).evaluate().isNotEmpty
       ? find.byTooltip(title)
       : find.text(title);
   // 懒加载列表里目标可能尚未构建；`.last` 在空结果上会直接抛错，滚动时先用原查找。

@@ -286,6 +286,11 @@ final class AppSession {
       now: _now,
     )..seedFromBootstrap(snapshot);
     resources.onCoreDataUpdated = _onCoreDataUpdated;
+    resources.onAccountScopeUpdated = (resolved) {
+      if (!_disposed && _activeScope?.isActive == true) {
+        _accountScope.value = resolved;
+      }
+    };
     resources.onUpdateRequired = reportSchoolError;
     resources.onLoadCourseHub = ({required forceRefresh}) =>
         resources.ensureCourseHubLoaded(

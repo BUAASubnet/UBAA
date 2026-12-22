@@ -15,7 +15,6 @@ class MeView extends StatelessWidget {
     required this.user,
     this.overview,
     this.showShortcuts = true,
-    this.onOpenProfile,
     this.onOpenSettings,
     this.onOpenAbout,
     this.onLogout,
@@ -28,12 +27,13 @@ class MeView extends StatelessWidget {
 
   /// 窄屏没有侧边栏，在页尾提供设置、关于和退出。
   final bool showShortcuts;
-  final VoidCallback? onOpenProfile, onOpenSettings, onOpenAbout, onLogout;
+  final VoidCallback? onOpenSettings, onOpenAbout, onLogout;
   final VoidCallback? onOpenBhpan, onOpenLibraryLoans;
 
   @override
   Widget build(BuildContext context) {
     final overview = this.overview ?? const CampusAccountOverview();
+    final profileNotice = uiNonBlank(user?.profileNotice);
     return ListView(
       key: const PageStorageKey<String>('me-page'),
       padding: UbaaTheme.pageInsets(context, top: 8),
@@ -42,15 +42,18 @@ class MeView extends StatelessWidget {
           key: const ValueKey('me-profile'),
           user: user,
           identity: overview.identity,
-          onTap: onOpenProfile,
         ),
+        if (profileNotice != null) ...[
+          const SizedBox(height: 8),
+          _InlineNotice(profileNotice, stale: true),
+        ],
         if (overview.identity.issue case final issue?)
           ListTile(
             title: Text(issue.message),
             onTap: uiErrorDetailsAction(context, issue),
             trailing: const Icon(Icons.info_outline),
           ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
         const UiSectionTitle('校园账户'),
         _MetricsPanel(
           section: overview.metrics,
@@ -85,13 +88,9 @@ class _IdentityHeader extends StatelessWidget {
     super.key,
     required this.user,
     required this.identity,
-    this.onTap,
   });
   final UserSummary? user;
   final CampusSection<PortalIdentity> identity;
-
-  /// 打开“我的资料”；卡片末尾的箭头提示可以点开。
-  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -100,81 +99,82 @@ class _IdentityHeader extends StatelessWidget {
     final user = this.user;
     final name = uiNonBlank(user?.preferredName) ?? '未登录';
     final studentId = uiNonBlank(user?.schoolId) ?? uiNonBlank(user?.username);
+    final username = uiNonBlank(user?.username);
     final portal = identity.data;
+    final identityLabel = uiNonBlank(portal?.identity);
     final department =
         uiNonBlank(portal?.department) ?? uiNonBlank(user?.department);
-    final tags = <String>[?uiNonBlank(portal?.identity), ?department];
-    Widget tag(String text) => DecoratedBox(
-      decoration: BoxDecoration(
-        color: scheme.surface.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-        child: Text(
-          text,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurface),
-        ),
-      ),
-    );
-    return Card(
+    final subtitleParts = <String>[
+      if (studentId != null && studentId != name) studentId,
+      if (username != null && username != studentId && username != name)
+        username,
+      if (department != null) department,
+    ];
+    return Card.outlined(
       margin: EdgeInsets.zero,
-      color: scheme.primaryContainer,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Row(
-            children: [
-              // 已登录显示姓氏头像；未登录时退回应用图标。
-              UiUserAvatar(user: user, size: 60),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: scheme.onPrimaryContainer,
-                      ),
-                    ),
-                    if (studentId != null && studentId != name) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        studentId,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: scheme.onPrimaryContainer.withValues(
-                            alpha: 0.8,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            UiUserAvatar(user: user, size: 44),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
+                      if (identityLabel != null) ...[
+                        const SizedBox(width: 8),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: scheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            child: Text(
+                              identityLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSecondaryContainer,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
-                    // 身份与学院横排在学号下方，长学院名换行而不挤压姓名。
-                    if (tags.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [for (final text in tags) tag(text)],
+                  ),
+                  if (subtitleParts.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitleParts.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
                       ),
-                    ],
+                    ),
                   ],
-                ),
+                ],
               ),
-              if (onTap != null) ...[
-                const SizedBox(width: 8),
-                Icon(Icons.chevron_right, color: scheme.onPrimaryContainer),
-              ],
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -520,7 +520,7 @@ class _MetricTile extends StatelessWidget {
         message,
         style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error),
       ),
-      // 读取进度只在标题栏右上角显示，卡片内保持中性的占位。
+      // 读取进度由页面顶部线性进度条统一呈现，卡片内保持中性占位。
       _TilePending() => Text(
         '—',
         style: valueStyle?.copyWith(color: scheme.outline),
@@ -614,7 +614,7 @@ class _NetworkPanel extends StatelessWidget {
                 Expanded(
                   child: Text(
                     section.loading
-                        ? '—'
+                        ? '正在获取校园网流量…'
                         : usage != null
                         ? '当前账号没有网络产品'
                         : '暂无流量数据',

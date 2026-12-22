@@ -41,6 +41,8 @@ class LibbookReservationFlow extends StatefulWidget {
 }
 
 class LibbookReservationFlowState extends State<LibbookReservationFlow> {
+  static const _storageKey = 'libbook_reservation_flow';
+
   List<LibbookLibraryRecord> _libraries = [];
   List<FeatureDetail> _areas = [];
   LibbookAreaScheduleRecord? _areaSchedule;
@@ -62,9 +64,62 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
   BuildContext? _seatSheetContext;
   String? _lastBookingNotice;
 
+  void _restoreFromStorage() {
+    final saved = PageStorage.maybeOf(
+      context,
+    )?.readState(context, identifier: _storageKey);
+    if (saved is! _LibbookFlowMemory || saved.cacheEpoch != widget.cacheEpoch) {
+      return;
+    }
+    final query = widget.query;
+    final incomingDay = query.date == null ? null : _date(query.date!);
+    if (const {
+          FeatureQueryView.summary,
+          FeatureQueryView.libbookAreas,
+        }.contains(query.view) &&
+        saved.day != null &&
+        incomingDay != null &&
+        saved.day != incomingDay) {
+      return;
+    }
+    _libraries = List<LibbookLibraryRecord>.of(saved.libraries);
+    _areas = List<FeatureDetail>.of(saved.areas);
+    _libraryId = saved.libraryId;
+    _storeyId = saved.storeyId;
+    _areaId = saved.areaId;
+    _day = saved.day;
+    if (query.areaId == null || saved.areaSchedule?.id == query.areaId) {
+      _areaSchedule = saved.areaSchedule;
+      _reservationDay = saved.reservationDay;
+      _slotId = saved.slotId;
+    }
+  }
+
+  void _saveToStorage() {
+    final bucket = PageStorage.maybeOf(context);
+    if (bucket == null) return;
+    bucket.writeState(
+      context,
+      _LibbookFlowMemory(
+        cacheEpoch: widget.cacheEpoch,
+        libraries: List<LibbookLibraryRecord>.unmodifiable(_libraries),
+        areas: List<FeatureDetail>.unmodifiable(_areas),
+        areaSchedule: _areaSchedule,
+        libraryId: _libraryId,
+        storeyId: _storeyId,
+        areaId: _areaId,
+        day: _day,
+        reservationDay: _reservationDay,
+        slotId: _slotId,
+      ),
+      identifier: _storageKey,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
+    _restoreFromStorage();
     _consume();
     _lastBookingNotice = _bookingNotice;
     _windowTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -140,6 +195,7 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
     _libraryId = _storeyId = _areaId = _day = _selectedSeat = null;
     _consumed = null;
     _pending = false;
+    _saveToStorage();
   }
 
   void _consume() {
@@ -221,6 +277,7 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
         widget.query.view == FeatureQueryView.libbookSeats) {
       _areaId = widget.query.areaId;
     }
+    _saveToStorage();
   }
 
   void _schedule(Future<void> Function() action) {
@@ -260,6 +317,7 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
   }
 
   Future<void> _chooseLibrary(LibbookLibraryRecord library) async {
+    if (!mounted) return;
     final date = _parsedDay(library.queryDate);
     if (date == null) return;
     final floors = library.storeys.where(
@@ -283,6 +341,7 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
     _clearAreaSelection();
     _areas = [];
     _day = library.queryDate;
+    _saveToStorage();
     return _read(
       FeatureQuery(
         view: FeatureQueryView.libbookAreas,
@@ -294,6 +353,7 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
   }
 
   Future<void> _chooseFloor(LibbookStoreyPresentation floor) async {
+    if (!mounted) return;
     final date = _parsedDay(_day ?? '');
     if (date == null || _libraryId == null) return;
     _storeyId = floor.id;
@@ -301,6 +361,7 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
     UiPlaceMemory.write(context, UiPlaceKeys.libbookStorey, floor.id);
     _clearAreaSelection();
     _areas = [];
+    _saveToStorage();
     return _read(
       FeatureQuery(
         view: FeatureQueryView.libbookAreas,
@@ -312,11 +373,13 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
   }
 
   Future<void> _chooseArea(LibbookAreaRecord area) async {
+    if (!mounted) return;
     final date = _parsedDay(area.queryDate);
     if (date == null || !_validArea(area)) return;
     _areaId = area.id;
     UiPlaceMemory.write(context, UiPlaceKeys.libbookArea, area.id);
     _clearAreaSelection();
+    _saveToStorage();
     return _read(
       FeatureQuery(
         view: FeatureQueryView.libbookAreaDetail,
@@ -441,4 +504,30 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
         title: '暂无可显示的结果',
       ),
   ];
+}
+
+final class _LibbookFlowMemory {
+  const _LibbookFlowMemory({
+    required this.cacheEpoch,
+    required this.libraries,
+    required this.areas,
+    required this.areaSchedule,
+    required this.libraryId,
+    required this.storeyId,
+    required this.areaId,
+    required this.day,
+    required this.reservationDay,
+    required this.slotId,
+  });
+
+  final int cacheEpoch;
+  final List<LibbookLibraryRecord> libraries;
+  final List<FeatureDetail> areas;
+  final LibbookAreaScheduleRecord? areaSchedule;
+  final String? libraryId;
+  final String? storeyId;
+  final String? areaId;
+  final String? day;
+  final String? reservationDay;
+  final String? slotId;
 }

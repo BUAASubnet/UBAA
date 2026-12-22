@@ -2,15 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:ubaa_app/src/ui/theme.dart';
 
-/// 追踪当前面板正文区活跃的 [LoadingPlaceholder] 数量，避免顶栏同时转圈。
+/// 追踪当前面板正文区活跃的 [LoadingPlaceholder] 数量与顶栏同步进度，
+/// 统一由面板顶部线性进度条呈现，避免正文进度条与顶栏进度同时出现。
 class UiBodyLoadingTracker extends ChangeNotifier {
   int _count = 0;
   bool _active = false;
+  final Set<Object> _headerTokens = <Object>{};
+  bool _headerActive = false;
   bool _scheduled = false;
   bool _disposed = false;
 
   bool get active => _active;
   bool get hasActive => _count > 0;
+  bool get headerBusy => _headerActive;
+
+  /// 正文没有线性占位条且同步处于忙碌时，在标题栏下沿显示统一的线性进度条。
+  bool get showTopProgressBar => _headerActive && !_active;
 
   void _increment() {
     _count++;
@@ -22,16 +29,31 @@ class UiBodyLoadingTracker extends ChangeNotifier {
     _scheduleSync();
   }
 
+  void setHeaderBusy(Object token, bool busy) {
+    final changed = busy
+        ? _headerTokens.add(token)
+        : _headerTokens.remove(token);
+    if (changed) _scheduleSync();
+  }
+
   void _scheduleSync() {
-    if (_disposed || _scheduled || (_count > 0) == _active) return;
+    final nextBody = _count > 0;
+    final nextHeader = _headerTokens.isNotEmpty;
+    if (_disposed ||
+        _scheduled ||
+        (nextBody == _active && nextHeader == _headerActive)) {
+      return;
+    }
     _scheduled = true;
     SchedulerBinding.instance
       ..addPostFrameCallback((_) {
         _scheduled = false;
         if (_disposed) return;
-        final next = _count > 0;
-        if (next == _active) return;
-        _active = next;
+        final body = _count > 0;
+        final header = _headerTokens.isNotEmpty;
+        if (body == _active && header == _headerActive) return;
+        _active = body;
+        _headerActive = header;
         notifyListeners();
       })
       ..ensureVisualUpdate();
@@ -40,6 +62,7 @@ class UiBodyLoadingTracker extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _headerTokens.clear();
     super.dispose();
   }
 }

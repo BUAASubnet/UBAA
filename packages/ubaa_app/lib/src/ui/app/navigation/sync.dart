@@ -253,13 +253,16 @@ Widget _buildCampusSyncStatus({
     final loading =
         o != null &&
         (o.identity.loading || o.metrics.loading || o.network.loading);
-    final hasData =
-        o?.identity.data != null || metrics != null || o?.network.data != null;
+    final initialLoading =
+        o != null &&
+        ((o.identity.loading && o.identity.data == null) ||
+            (o.metrics.loading && o.metrics.data == null) ||
+            (o.network.loading && o.network.data == null));
     final activity = (!loading || pulling)
         ? SyncActivity.idle
-        : (hasData
-              ? SyncActivity.silentRevalidating
-              : SyncActivity.initialLoading);
+        : (initialLoading
+              ? SyncActivity.initialLoading
+              : SyncActivity.silentRevalidating);
     return status(
       'me',
       activity,

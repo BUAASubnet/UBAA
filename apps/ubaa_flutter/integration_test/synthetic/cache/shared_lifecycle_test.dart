@@ -185,10 +185,7 @@ void main() {
       await session.bootstrap(triggerStartupRevalidation: false);
       final client = adapter.clients.single;
       final initial = jsonDecode(await client.exportRawDiagnostics()) as Map;
-      expect(initial['enabled'], isFalse);
-      client.setRawDiagnosticsEnabled(true);
-      final before = jsonDecode(await client.exportRawDiagnostics()) as Map;
-      expect(before['enabled'], isTrue);
+      expect(initial['enabled'], isTrue);
 
       await session.logout();
       expect(client.logoutCalls, 1);

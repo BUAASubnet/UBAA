@@ -9,7 +9,6 @@ import 'app_service/settings.dart' show AppServiceControls, AppServiceSettings;
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'cache_settings.dart' show CacheSettings;
 import 'account/campus_settings.dart' show CampusSettings;
-import 'profile_details.dart' show ProfileIdentityCard;
 import '../common/error_card.dart' show uiShowDiagnosticsDialog;
 import '../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
 
@@ -98,7 +97,6 @@ class ProfileView extends StatelessWidget {
   Widget build(BuildContext context) => ListView(
     padding: UbaaTheme.pageInsets(context, top: 8),
     children: [
-      if (!settingsOnly && !dataOnly) ProfileIdentityCard(user: user),
       if (settingsOnly) ...[
         if (AssistantControls.maybeOf(context) != null) ...[
           const UiSectionTitle('校园助手'),

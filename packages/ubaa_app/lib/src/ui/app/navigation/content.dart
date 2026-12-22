@@ -82,23 +82,43 @@ class _UiShellPaneState extends State<_UiShellPane> {
                       child: widget.body,
                     ),
                   ),
-                  if (header != null && _scrolled)
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: SizedBox(
-                        height: 1,
-                        child: ColoredBox(
-                          key: const ValueKey<String>(
-                            'shell-header-scrolled-divider',
-                          ),
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.outlineVariant.withValues(alpha: 0.65),
-                        ),
-                      ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: ListenableBuilder(
+                      listenable: _bodyLoading,
+                      builder: (context, _) {
+                        if (_bodyLoading.showTopProgressBar) {
+                          return Semantics(
+                            label: '正在更新',
+                            liveRegion: true,
+                            excludeSemantics: true,
+                            child: const LinearProgressIndicator(
+                              key: ValueKey<String>('shell-sync-progress'),
+                              minHeight: 3,
+                              backgroundColor: Colors.transparent,
+                            ),
+                          );
+                        }
+                        if (header != null && _scrolled) {
+                          return SizedBox(
+                            height: 1,
+                            child: ColoredBox(
+                              key: const ValueKey<String>(
+                                'shell-header-scrolled-divider',
+                              ),
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .outlineVariant
+                                  .withValues(alpha: 0.65),
+                            ),
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      },
                     ),
+                  ),
                 ],
               ),
             ),

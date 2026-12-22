@@ -254,6 +254,10 @@ Future<FeatureResult> _fetchDynamicBykcChosenDetail(
   final (chosenData, chosenMeta) = bridgeRequireOnlineRead(
     await client.bykcChosenCourses(mode: BridgeReadMode.auto),
   );
+  // 退选后课程已不在已选列表中，跳过多余的课程详情请求。
+  if (chosenData.every((item) => item.courseId != key.courseId)) {
+    return bridgeProjectBykcChosen(chosenData, chosenMeta.route);
+  }
   final (fullData, _) = await client.bykcCourseFullDetail(id: key.courseId);
   final fullPresentation = bridgeBykcCoursePresentation(
     fullData.course.course,

@@ -43,8 +43,9 @@ void main() {
       displayName: '线上合成姓名',
     );
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, '我的资料'), findsOneWidget);
-    expect(find.text('fixture-user'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, '我的'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, '我的资料'), findsNothing);
+    expect(find.textContaining('fixture-user'), findsOneWidget);
   });
 
   testWidgets('清除时账号已变更，提示清除未完成并重新核实，不能直接建议重试', (tester) async {
@@ -86,21 +87,21 @@ void main() {
     expect(clears, 0);
     expect(find.byType(AlertDialog), findsNothing);
   });
-  testWidgets('资料只显示姓名、学号与院系，不显示上游打码手机号和邮箱，返回再进入不触发读取', (tester) async {
+  testWidgets('我的页面只显示姓名、学号与院系，不显示上游打码手机号和邮箱，不进入多余资料页且不触发读取', (tester) async {
     final profile = ValueNotifier<UserSummary?>(_profile);
     addTearDown(profile.dispose);
     final reads = <String>[];
     await _mount(tester, profile, reads);
-    expect(find.text('school-fixture'), findsOneWidget);
+    expect(find.textContaining('school-fixture'), findsOneWidget);
     expect(find.text(_profile.email!), findsNothing);
     expect(find.text(_profile.phone!), findsNothing);
     expect(find.text('手机号'), findsNothing);
     expect(find.text('邮箱'), findsNothing);
     expect(reads, isEmpty);
-    await tester.tap(find.byTooltip('返回'));
+    await tester.tap(find.byKey(const ValueKey('me-profile')));
     await tester.pumpAndSettle();
-    await openUtility(tester, '我的资料');
-    expect(find.text('school-fixture'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, '我的资料'), findsNothing);
+    expect(find.textContaining('school-fixture'), findsOneWidget);
     expect(reads, isEmpty);
   });
 
@@ -113,16 +114,37 @@ void main() {
       department: '新学院',
     );
     await tester.pumpAndSettle();
-    expect(find.text('新学院'), findsOneWidget);
+    expect(find.textContaining('新学院'), findsOneWidget);
     profile.value = const UserSummary(username: 'other-fixture');
     await tester.pumpAndSettle();
-    expect(find.text('新学院'), findsNothing);
-    await openUtility(tester, '我的资料');
-    expect(find.text('other-fixture'), findsOneWidget);
+    expect(find.textContaining('新学院'), findsNothing);
+    await openUtility(tester, '我的');
+    expect(find.textContaining('other-fixture'), findsOneWidget);
     profile.value = null;
     await tester.pumpAndSettle();
-    expect(find.text('other-fixture'), findsNothing);
+    expect(find.textContaining('other-fixture'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('退出登录先弹出确认对话框，取消不退出，确认后才执行', (tester) async {
+    final profile = ValueNotifier<UserSummary?>(_profile);
+    addTearDown(profile.dispose);
+    var logouts = 0;
+    await _mount(tester, profile, [], onLogout: () async => logouts++);
+    await _tap(tester, '退出登录');
+    expect(find.text('退出登录？'), findsOneWidget);
+    await _tap(tester, '取消');
+    expect(logouts, 0);
+    await _tap(tester, '退出登录');
+    expect(find.text('退出登录？'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('退出登录'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(logouts, 1);
   });
 }
 
@@ -139,6 +161,7 @@ Future<void> _mount(
   ValueNotifier<UserSummary?> profile,
   List<String> reads, {
   Future<void> Function()? onClear,
+  Future<void> Function()? onLogout,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 1100);
@@ -155,11 +178,12 @@ Future<void> _mount(
           onRefresh: () async => reads.add('refresh'),
           onRetryFeature: (_) async => reads.add('retry'),
           onFeatureQuery: (_, _) async => reads.add('query'),
+          onLogout: onLogout ?? () async {},
           onLogoutAndClearAccount: onClear ?? () async {},
         ).build(),
       ),
     ),
   );
   await tester.pumpAndSettle();
-  await openUtility(tester, '我的资料');
+  await openUtility(tester, '我的');
 }

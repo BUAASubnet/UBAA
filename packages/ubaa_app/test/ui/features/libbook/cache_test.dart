@@ -41,6 +41,212 @@ void main() {
     expect(find.text('预约此座位'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('图书馆座位退出再进后仍可选择校区、楼层与分区，切到预约记录清除楼馆选择', (tester) async {
+    final notifier = ValueNotifier<FeatureSnapshot>(
+      const FeatureSnapshot(feature: FeatureId.libbook),
+    );
+    addTearDown(notifier.dispose);
+    var revision = 0;
+    final queries = <FeatureQuery>[];
+
+    void respond(FeatureQuery query, {bool recordQuery = true}) {
+      queries.add(query);
+      revision++;
+      final details = switch (query.view) {
+        FeatureQueryView.summary => [
+          const FeatureDetail(
+            title: '学院路校区图书馆',
+            space: LibbookLibraryRecord(
+              id: 'lib1',
+              name: '学院路校区图书馆',
+              queryDate: '2026-12-22',
+              freeNum: 2,
+              totalNum: 4,
+              storeys: [
+                LibbookStoreyPresentation(
+                  id: 'f1',
+                  name: '一层',
+                  freeNum: 1,
+                  totalNum: 2,
+                ),
+                LibbookStoreyPresentation(
+                  id: 'f2',
+                  name: '二层',
+                  freeNum: 1,
+                  totalNum: 2,
+                ),
+              ],
+            ),
+          ),
+          const FeatureDetail(
+            title: '沙河校区图书馆',
+            space: LibbookLibraryRecord(
+              id: 'lib2',
+              name: '沙河校区图书馆',
+              queryDate: '2026-12-22',
+              freeNum: 3,
+              totalNum: 5,
+              storeys: [
+                LibbookStoreyPresentation(
+                  id: 'sf1',
+                  name: '东区一层',
+                  freeNum: 3,
+                  totalNum: 5,
+                ),
+              ],
+            ),
+          ),
+        ],
+        FeatureQueryView.libbookAreas => [
+          FeatureDetail(
+            title: '${query.premisesId}-${query.storeyId}-区A',
+            space: LibbookAreaRecord(
+              id: 'area-${query.premisesId}-${query.storeyId}',
+              name: '自习区',
+              areaName: '自习区',
+              premisesId: query.premisesId ?? 'lib1',
+              storeyId: query.storeyId ?? 'f1',
+              queryDate: '2026-12-22',
+              freeNum: 1,
+              totalNum: 2,
+            ),
+          ),
+        ],
+        FeatureQueryView.libbookAreaDetail => [
+          FeatureDetail(
+            title: '自习区',
+            space: LibbookAreaScheduleRecord(
+              id: query.areaId ?? 'area-lib1-f1',
+              name: '自习区',
+              days: const [
+                LibbookDaySchedulePresentation(
+                  bookStart: '00:00',
+                  bookEnd: '23:59',
+                  bookClose: '23:59',
+                  day: '2026-12-22',
+                  timeSlots: [
+                    LibbookTimeSlotPresentation(
+                      id: 'slot1',
+                      start: '08:00',
+                      end: '22:00',
+                      label: '全天',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+        FeatureQueryView.libbookSeats => [
+          FeatureDetail(
+            title: '001',
+            space: LibbookSeatRecord(
+              id: 'seat-1',
+              name: '001',
+              number: '001',
+              status: 1,
+              statusName: '空闲',
+              areaId: query.areaId ?? 'area-lib1-f1',
+              queryDate: '2026-12-22',
+              segment: query.segment ?? 'slot1',
+              startTime: query.startTime ?? '08:00',
+              endTime: query.endTime ?? '22:00',
+            ),
+          ),
+        ],
+        FeatureQueryView.libbookBookings => const <FeatureDetail>[],
+        _ => const <FeatureDetail>[],
+      };
+      notifier.value = FeatureSnapshot(
+        feature: FeatureId.libbook,
+        status: details.isEmpty
+            ? FeatureLoadStatus.empty
+            : FeatureLoadStatus.success,
+        readContext: FeatureReadContext(
+          requestRevision: revision,
+          query: recordQuery ? query : null,
+        ),
+        details: details,
+      );
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShellFixture(
+          initialDestination: UiDestination.campus,
+          snapshots: resolvedHomeSnapshots({FeatureId.libbook: notifier.value}),
+          snapshotListenables: {FeatureId.libbook: notifier},
+          onRetryFeature: (feature) async {
+            if (feature == FeatureId.libbook) {
+              respond(const FeatureQuery(), recordQuery: false);
+            }
+          },
+          onFeatureQuery: (feature, query) async {
+            if (feature == FeatureId.libbook) respond(query);
+          },
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 首次进入并加载完整级联链：summary -> areas -> areaDetail -> seats。
+    await openFeature(tester, FeatureId.libbook);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('libbook-library')), findsOneWidget);
+    expect(find.text('一层 · 空 1/2'), findsOneWidget);
+    expect(find.text('二层 · 空 1/2'), findsOneWidget);
+    expect(find.text('自习区 · 空 1/2'), findsOneWidget);
+    expect(find.text('001'), findsOneWidget);
+
+    // 退出后再次进入，校区、楼层、分区与座位应全部可用。
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    await openFeature(tester, FeatureId.libbook);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('libbook-library')), findsOneWidget);
+    expect(find.text('一层 · 空 1/2'), findsOneWidget);
+    expect(find.text('二层 · 空 1/2'), findsOneWidget);
+    expect(find.text('自习区 · 空 1/2'), findsOneWidget);
+    expect(find.text('001'), findsOneWidget);
+
+    // 再次进入后切换楼层。
+    queries.clear();
+    await tester.tap(find.text('二层 · 空 1/2'));
+    await tester.pumpAndSettle();
+    expect(
+      queries.any(
+        (q) =>
+            q.view == FeatureQueryView.libbookAreas &&
+            q.premisesId == 'lib1' &&
+            q.storeyId == 'f2',
+      ),
+      isTrue,
+    );
+
+    // 再次进入后切换顶栏校区。
+    queries.clear();
+    await tester.tap(find.byKey(const ValueKey('libbook-library')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, '沙河'));
+    await tester.pumpAndSettle();
+    expect(
+      queries.any(
+        (q) =>
+            q.view == FeatureQueryView.libbookAreas &&
+            q.premisesId == 'lib2' &&
+            q.storeyId == 'sf1',
+      ),
+      isTrue,
+    );
+    expect(find.text('东区一层 · 空 3/5'), findsOneWidget);
+
+    // 切到“我的预约”时顶栏不再残留楼馆选择。
+    await tester.tap(find.text('我的预约'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('libbook-library')), findsNothing);
+  });
 }
 
 Widget _schedulePage(FeatureLoadStatus status, List<FeatureQuery> queries) {

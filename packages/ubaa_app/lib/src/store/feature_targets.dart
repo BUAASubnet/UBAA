@@ -1,5 +1,6 @@
 import 'package:ubaa_app/domain.dart';
 
+import 'course_hub_store.dart';
 import 'resource_keys.dart';
 import 'resource_store.dart';
 
@@ -70,6 +71,11 @@ final class FeatureTargets {
     if (query.view == FeatureQueryView.scheduleWeeks) {
       final term = query.term?.trim();
       if (term != null && term.isNotEmpty) {
+        final active = _store.activeTermCode;
+        final shared = _store.scheduleWeeks.value;
+        if (active == term && (shared.hasData || shared.isBusy)) {
+          return CoreSlotId.scheduleWeeks;
+        }
         return ScheduleWeeksKey(term);
       }
       return CoreSlotId.scheduleWeeks;

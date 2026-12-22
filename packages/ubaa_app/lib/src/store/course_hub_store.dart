@@ -220,29 +220,41 @@ extension CourseHubResourceStore on ResourceStore {
     final isGrad = effectiveGraduate == true;
     final academicTasks = <Future<void>>[];
     if (!isGrad) {
-      await _ensureCourseHubSlot(
-        CoreSlotId.scheduleTerms,
-        forceRefresh: forceRefresh,
-      );
-      if (isDisposed || epoch != sessionGeneration) return;
-      final selectedTerms = scheduleTerms.value.data?.details
-          .map((d) => d.presentation)
-          .whereType<TermPresentation>()
-          .where((t) => t.selected)
-          .toList(growable: false);
-      final hasUniqueTerm = selectedTerms != null && selectedTerms.length == 1;
-      if (hasUniqueTerm) {
-        academicTasks.add(
-          _ensureCourseHubSlot(
-            CoreSlotId.scheduleWeeks,
-            forceRefresh: forceRefresh,
-          ),
+      final knownTerm = activeTermCode;
+      if (knownTerm != null && !forceRefresh) {
+        // 学期已就绪时直接并发拉取整学期课表与课程数据，不串行卡在 scheduleTerms 后。
+        academicTasks.addAll([
+          _ensureCourseHubSlot(CoreSlotId.scheduleTerms, forceRefresh: false),
+          _ensureCourseHubSlot(CoreSlotId.scheduleWeeks, forceRefresh: false),
+          for (final id in kCourseHubAcademicDataSlots)
+            _ensureCourseHubSlot(id, forceRefresh: false),
+        ]);
+      } else {
+        await _ensureCourseHubSlot(
+          CoreSlotId.scheduleTerms,
+          forceRefresh: forceRefresh,
         );
+        if (isDisposed || epoch != sessionGeneration) return;
+        final selectedTerms = scheduleTerms.value.data?.details
+            .map((d) => d.presentation)
+            .whereType<TermPresentation>()
+            .where((t) => t.selected)
+            .toList(growable: false);
+        final hasUniqueTerm =
+            selectedTerms != null && selectedTerms.length == 1;
+        if (hasUniqueTerm) {
+          academicTasks.add(
+            _ensureCourseHubSlot(
+              CoreSlotId.scheduleWeeks,
+              forceRefresh: forceRefresh,
+            ),
+          );
+        }
+        academicTasks.addAll([
+          for (final id in kCourseHubAcademicDataSlots)
+            _ensureCourseHubSlot(id, forceRefresh: forceRefresh),
+        ]);
       }
-      academicTasks.addAll([
-        for (final id in kCourseHubAcademicDataSlots)
-          _ensureCourseHubSlot(id, forceRefresh: forceRefresh),
-      ]);
     }
     rebuildCourseHubSnapshot();
     await Future.wait<void>([...independentTasks, ...academicTasks]);

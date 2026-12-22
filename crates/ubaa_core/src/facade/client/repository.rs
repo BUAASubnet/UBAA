@@ -179,13 +179,28 @@ impl UbaaClient {
         query: crate::cache::CacheQuery,
     ) -> CacheResult<Option<crate::cache::CacheRecord>> {
         let now_secs = chrono::Utc::now().timestamp();
-        self.repository.read_cache(
-            &crate::cache::CacheScope {
-                route: ConnectionMode::Direct,
-                query,
-            },
-            now_secs,
-        )
+        let scope = crate::cache::CacheScope {
+            route: ConnectionMode::Direct,
+            query,
+        };
+        if !matches!(
+            scope.query,
+            CacheQuery::ScheduleTerms
+                | CacheQuery::ScheduleWeeks { .. }
+                | CacheQuery::ScheduleWeek { .. }
+        ) {
+            return self.repository.read_cache(&scope, now_secs);
+        }
+        self.repository.with_sqlite(|repo| {
+            let direct = repo.read(&scope, now_secs)?;
+            let imported = repo.read_imported_schedule(scope.route, scope.query, now_secs)?;
+            Ok(match (direct, imported) {
+                (Some(a), Some(b)) => Some(if b.revision > a.revision { b } else { a }),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            })
+        })
     }
 
     /// 单次解密 `ImportedSchedules` 并返回完整的导入周次课表（任一周缺失则返回空）。

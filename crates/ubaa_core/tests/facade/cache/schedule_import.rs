@@ -675,13 +675,25 @@ fn 完整导入可恢复学期索引_保留原取得修订且较新普通索引�
     runtime
         .block_on(client.scan_schedule_import("2025-2026-1"))
         .unwrap();
-    let terms = cache
-        .read_imported_schedule(ConnectionMode::Direct, query.clone())
-        .unwrap()
-        .unwrap();
+    let terms = client.read_cached_query(query.clone()).unwrap().unwrap();
     assert!(
         matches!(&terms.payload, CachePayload::Terms(items) if items.iter().any(|term| term.item_code == "2025-2026-1"))
     );
+    let weeks = client
+        .read_cached_query(CacheQuery::ScheduleWeeks {
+            term: "2025-2026-1".into(),
+        })
+        .unwrap()
+        .unwrap();
+    assert!(matches!(&weeks.payload, CachePayload::Weeks(items) if !items.is_empty()));
+    let week = client
+        .read_cached_query(CacheQuery::ScheduleWeek {
+            term: "2025-2026-1".into(),
+            week: 1,
+        })
+        .unwrap()
+        .unwrap();
+    assert!(matches!(&week.payload, CachePayload::Week(_)));
     let fence = repo.begin_fence().unwrap();
     let _ = repo
         .commit_with_fence(

@@ -52,7 +52,7 @@ void main() {
 
     final toggleFinder = find.widgetWithText(SwitchListTile, '记录本次运行请求（脱敏）');
     expect(toggleFinder, findsOneWidget);
-    expect(find.text('默认关闭，仅在需要排查网络问题时临时开启'), findsOneWidget);
+    expect(find.text('默认开启，仅存于本次运行内存、不落盘；关闭后立即清空记录'), findsOneWidget);
     expect(tester.widget<SwitchListTile>(toggleFinder).value, isFalse);
 
     await tester.tap(toggleFinder);

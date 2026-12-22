@@ -30,6 +30,7 @@ pub(crate) struct RouteFeatureState {
     pub(crate) byxt_gate: tokio::sync::Mutex<()>,
     pub(crate) detected_campus: std::sync::Mutex<Option<(u64, CampusArea)>>,
     pub(crate) bykc: BykcState,
+    pub(crate) bykc_semester: std::sync::Mutex<Option<(u64, String, String)>>,
     pub(crate) cgyy: CgyyState,
     /// 杭州校区空间预约（hzsm）的业务令牌；与北京研讨室令牌分开保存。
     pub(crate) hz_cgyy: CgyyState,
@@ -79,6 +80,22 @@ impl RouteFeatureState {
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             area.map(|area| (*generation, area));
     }
+    pub(crate) fn cached_bykc_semester(&self) -> Option<(String, String)> {
+        let generation = self.lifecycle_lock();
+        self.bykc_semester
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .filter(|(stored, _, _)| *stored == *generation)
+            .map(|(_, start, end)| (start.clone(), end.clone()))
+    }
+    pub(crate) fn seed_bykc_semester(&self, start: String, end: String) {
+        let generation = self.lifecycle_lock();
+        *self
+            .bykc_semester
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((*generation, start, end));
+    }
     pub(crate) fn clear(&self) {
         self.clear_locked(&mut self.lifecycle_lock());
     }
@@ -100,6 +117,10 @@ impl RouteFeatureState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.bykc.clear();
+        *self
+            .bykc_semester
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.cgyy.clear();
         self.hz_cgyy.clear();
         self.libbook.clear();

@@ -58,14 +58,6 @@ void main() {
       session: session,
     );
 
-    expect(access.rawCaptureEnabled!(), isFalse);
-    final disabledPreview = await access.prepareFull!();
-    expect(
-      disabledPreview.coverage,
-      '当前未开启请求记录，本次仅含错误摘要（0 条）。如需附带脱敏请求，请先在诊断信息中开启开关并复现问题。',
-    );
-
-    access.setRawCaptureEnabled!(true);
     expect(access.rawCaptureEnabled!(), isTrue);
     expect(client.rawDiagnosticsEnabled(), isTrue);
     final enabledEmptyPreview = await access.prepareFull!();
@@ -74,6 +66,15 @@ void main() {
     access.setRawCaptureEnabled!(false);
     expect(access.rawCaptureEnabled!(), isFalse);
     expect(client.rawDiagnosticsEnabled(), isFalse);
+    final disabledPreview = await access.prepareFull!();
+    expect(
+      disabledPreview.coverage,
+      '当前已关闭请求记录，本次仅含错误摘要（0 条）。如需附带脱敏请求，请先在诊断信息中开启开关并复现问题。',
+    );
+
+    access.setRawCaptureEnabled!(true);
+    expect(access.rawCaptureEnabled!(), isTrue);
+    expect(client.rawDiagnosticsEnabled(), isTrue);
   });
 }
 

@@ -157,7 +157,7 @@ void main() {
     }
   });
 
-  testWidgets('同一面板内正文存在 LoadingPlaceholder 时自动抑制顶栏 UiSyncStatus 转圈', (
+  testWidgets('同一面板内正文存在 LoadingPlaceholder 时不叠加顶部进度条，正文消失后切为顶部线性进度条', (
     tester,
   ) async {
     var showBodyBar = true;
@@ -188,13 +188,16 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.byKey(const ValueKey('shell-sync-progress')), findsNothing);
     expect(find.text('更新中'), findsNothing);
 
     setHostState(() => showBodyBar = false);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(LinearProgressIndicator), findsNothing);
-    expect(find.text('更新中'), findsOneWidget);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('shell-sync-progress')), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('更新中'), findsNothing);
   });
 }
 

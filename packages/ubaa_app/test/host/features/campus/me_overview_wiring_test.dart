@@ -93,7 +93,7 @@ void main() {
 
     expect(find.text('张三丰'), findsOneWidget);
     expect(find.text('全日制本科生'), findsOneWidget);
-    expect(find.text('计算机学院'), findsOneWidget);
+    expect(find.textContaining('计算机学院'), findsOneWidget);
     expect(find.text('默认免费套餐'), findsOneWidget);
     expect(find.textContaining('88.50'), findsOneWidget);
     expect(find.text('暂无流量数据'), findsNothing);

@@ -25,7 +25,6 @@ import 'sync_status.dart';
 import 'detail_content.dart';
 import '../../shared/refresh.dart';
 import '../../shared/layout/page_transition.dart' show UiPageTransition;
-import '../../shared/sync_status.dart' show UiSyncStatus;
 import '../../common/state_panel.dart';
 import '../../common/tag.dart';
 import '../../write_callbacks.dart' show SigninCallbacks, emptySigninCallbacks;

@@ -146,7 +146,6 @@ final class AssistantShell {
     if (utility != null) {
       final pages = {
         'settings': ShellUtility.settings,
-        'profile': ShellUtility.profile,
         'about': ShellUtility.about,
         if (hasBhpan) 'drive': ShellUtility.bhpan,
         if (hasCloudPrint) 'printing': ShellUtility.cloudPrint,

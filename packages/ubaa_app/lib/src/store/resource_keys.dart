@@ -274,6 +274,9 @@ final class BykcCourseDetailKey extends BykcKey {
   final bool full;
 
   @override
+  bool get autoRefreshOnEvent => false;
+
+  @override
   bool operator ==(Object other) =>
       other is BykcCourseDetailKey &&
       other.courseId == courseId &&
@@ -307,6 +310,9 @@ final class ScheduleWeekKey extends DynamicResourceKey {
   ResourceBacking get backing => ResourceBacking.sqliteBacked;
 
   @override
+  Duration get staleTime => const Duration(hours: 4);
+
+  @override
   bool operator ==(Object other) =>
       other is ScheduleWeekKey && other.term == term && other.week == week;
 
@@ -321,6 +327,9 @@ final class ScheduleWeeksKey extends DynamicResourceKey {
 
   @override
   ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  Duration get staleTime => const Duration(hours: 4);
 
   @override
   bool operator ==(Object other) =>
@@ -478,6 +487,9 @@ final class BykcChosenDetailKey extends BykcKey {
   const BykcChosenDetailKey(this.courseId);
 
   final int courseId;
+
+  @override
+  bool get autoRefreshOnEvent => false;
 
   @override
   bool operator ==(Object other) =>

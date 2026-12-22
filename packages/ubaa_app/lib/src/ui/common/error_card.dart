@@ -273,7 +273,7 @@ Future<void> uiShowDiagnosticsDialog(
                 return SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('记录本次运行请求（脱敏）'),
-                  subtitle: const Text('默认关闭，仅在需要排查网络问题时临时开启'),
+                  subtitle: const Text('默认开启，仅存于本次运行内存、不落盘；关闭后立即清空记录'),
                   value: enabled,
                   onChanged: (value) {
                     scope.issues!.setRawCaptureEnabled!(value);

@@ -189,7 +189,7 @@ Future<UiReportPreview> _preview(
         final loss = dropped is int && dropped > 0 ? '已淘汰 $dropped 条较早记录。' : '';
         coverage = rows.isEmpty
             ? (http['enabled'] == false
-                  ? '当前未开启请求记录，本次仅含错误摘要（$count 条）。如需附带脱敏请求，请先在诊断信息中开启开关并复现问题。'
+                  ? '当前已关闭请求记录，本次仅含错误摘要（$count 条）。如需附带脱敏请求，请先在诊断信息中开启开关并复现问题。'
                   : '当前没有请求记录，本次仅含错误摘要（$count 条）。')
             : '包含 $count 条错误摘要和 ${rows.length} 条请求记录$range。$loss请求仅来自当前会话，可能未覆盖问题发生的时段。';
         local.addAll({

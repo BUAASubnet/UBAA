@@ -33,7 +33,9 @@ final class SessionHomeProjection {
     final deps = <Listenable>[
       _dateRevision,
       _store.scheduleToday,
+      _store.scheduleWeek,
       _store.scheduleWeeks,
+      _store.importedSchedule,
       _store.homeTodos,
       _store.homeTodosReadiness,
       _store.spocAssignments,
@@ -72,8 +74,10 @@ final class SessionHomeProjection {
       rawNow.hour,
       rawNow.minute,
     );
-    final today = homeDateKey(homeCampusTime(rawNow));
-    final scheduleSnap = _todaySnapshot(today);
+    final campusNow = homeCampusTime(rawNow);
+    final today = homeDateKey(campusNow);
+    final scheduleState = _resolveScheduleState(campusNow, today);
+    final scheduleSnap = scheduleState.snapshot;
     final scope = _session.accountScope.value;
     final allowYgdk = featureAudience(FeatureId.ygdk).matches(scope);
     final allowBykc = featureAudience(FeatureId.bykc).matches(scope);
@@ -133,7 +137,7 @@ final class SessionHomeProjection {
     return HomeState(
       now: now,
       sources: rawSources,
-      schedule: HomeScheduleState(date: today, snapshot: scheduleSnap),
+      schedule: scheduleState,
       week: _store.scheduleWeeks.value.data,
       todos: todosSlot.data ?? const <HomeTodo>[],
       projected: projected,
@@ -146,6 +150,124 @@ final class SessionHomeProjection {
       ),
       updatedAt: todosSlot.updatedAt ?? scheduleSnap.updatedAt,
     );
+  }
+
+  HomeScheduleState _resolveScheduleState(DateTime campusNow, String today) {
+    final todaySnap = _todaySnapshot(today);
+    final todayCourses = todaySnap.details
+        .where((d) => d.presentation is TodayCoursePresentation)
+        .toList(growable: false);
+    final todayResolved =
+        todaySnap.error == null &&
+        todaySnap.evidence?.complete != false &&
+        (todaySnap.status == FeatureLoadStatus.success ||
+            todaySnap.status == FeatureLoadStatus.empty ||
+            (todaySnap.status == FeatureLoadStatus.stale &&
+                todaySnap.updatedAt != null));
+    final shouldRollover =
+        todayResolved &&
+        (todayCourses.isEmpty ||
+            homeCoursesFinished(todayCourses, campusNow, campusNow));
+    if (!shouldRollover) {
+      return HomeScheduleState(date: today, snapshot: todaySnap);
+    }
+    final tomorrowDate = DateTime(
+      campusNow.year,
+      campusNow.month,
+      campusNow.day + 1,
+    );
+    final tomorrowKey = homeDateKey(tomorrowDate);
+    final weeks =
+        _store.scheduleWeeks.value.data?.details
+            .map((d) => d.presentation)
+            .whereType<WeekPresentation>()
+            .toList(growable: false) ??
+        const <WeekPresentation>[];
+    final tomorrowWeek = homeWeekOn(weeks, tomorrowDate);
+    final projected = _projectTomorrowSchedule(
+      campusNow: campusNow,
+      tomorrowDate: tomorrowDate,
+      weeks: weeks,
+      tomorrowWeek: tomorrowWeek,
+    );
+    if (projected == null || projected.error != null) {
+      return HomeScheduleState(date: today, snapshot: todaySnap);
+    }
+    final todaySlot = _store.scheduleToday.value;
+    final tomorrowSnap = slotToFeatureSnapshot(
+      FeatureId.schedule,
+      SlotState<FeatureResult>(
+        data: projected,
+        activity: todaySlot.activity,
+        updatedAt: projected.evidence?.fetchedAt ?? todaySnap.updatedAt,
+        stale: todaySlot.stale,
+      ),
+    );
+    return HomeScheduleState(
+      date: tomorrowKey,
+      tomorrow: true,
+      remote: true,
+      snapshot: tomorrowSnap,
+    );
+  }
+
+  FeatureResult? _projectTomorrowSchedule({
+    required DateTime campusNow,
+    required DateTime tomorrowDate,
+    required List<WeekPresentation> weeks,
+    required WeekPresentation? tomorrowWeek,
+  }) {
+    final imported = _store.importedSchedule.value;
+    if (imported.data case final hubWeeks? when hubWeeks.isNotEmpty) {
+      final day = DateTime(
+        tomorrowDate.year,
+        tomorrowDate.month,
+        tomorrowDate.day,
+      );
+      for (final (index, week) in hubWeeks.indexed) {
+        final start = homeParseDate(week.startDate);
+        final end = homeParseDate(week.endDate);
+        if (start != null &&
+            end != null &&
+            !day.isBefore(start) &&
+            !day.isAfter(end)) {
+          final weekMeta =
+              tomorrowWeek ??
+              WeekPresentation(
+                number: index + 1,
+                startDate: week.startDate,
+                endDate: week.endDate,
+                current: false,
+                requestTerm: '',
+                responseTerm: '',
+              );
+          final weekly = FeatureResult.success(
+            details: week.slots,
+            evidence: DataEvidence(
+              accountId: _session.localAccountId ?? '',
+              origin: DataOrigin.persisted,
+              fetchedAt: imported.updatedAt ?? campusNow,
+              complete: true,
+              savedForOffline: true,
+            ),
+          );
+          return homeProjectScheduleDay(weekly, weekMeta, tomorrowDate);
+        }
+      }
+    }
+    final currentWeek = homeWeekOn(weeks, campusNow);
+    final weeklySlot = _store.scheduleWeek.value;
+    if (tomorrowWeek != null &&
+        currentWeek != null &&
+        currentWeek.number == tomorrowWeek.number &&
+        weeklySlot.data != null) {
+      return homeProjectScheduleDay(
+        weeklySlot.data!,
+        tomorrowWeek,
+        tomorrowDate,
+      );
+    }
+    return null;
   }
 
   FeatureSnapshot _todaySnapshot(String today) {
@@ -162,9 +284,9 @@ final class SessionHomeProjection {
 
   UiError? _sourceFailure(List<SlotState<FeatureResult>> sources) {
     for (final source in sources) {
-      final issue = source.issue ?? source.data?.error;
+      final issue = source.issue ?? (source.isBusy ? null : source.data?.error);
       if (issue != null) return issue;
-      if (source.data?.evidence?.complete == false) {
+      if (!source.isBusy && source.data?.evidence?.complete == false) {
         return const UiError(
           code: UbaaErrorCode.upstreamUnavailable,
           title: '待办来源不完整',

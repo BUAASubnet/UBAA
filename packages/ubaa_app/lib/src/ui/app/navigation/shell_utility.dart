@@ -13,7 +13,6 @@ import '../about.dart';
 /// 主壳内可打开的工具与校园服务二级页类型。
 enum ShellUtility {
   settings('设置'),
-  profile('我的资料'),
   dataPrivacy('数据与隐私'),
   about('关于'),
   bhpan('云盘', wireName: 'bhpan'),
@@ -28,8 +27,7 @@ enum ShellUtility {
   final String title;
   final String? wireName;
 
-  bool get isProfileSubpage =>
-      this == settings || this == profile || this == dataPrivacy;
+  bool get isProfileSubpage => this == settings || this == dataPrivacy;
 }
 
 class UiLibraryLoansConfig {

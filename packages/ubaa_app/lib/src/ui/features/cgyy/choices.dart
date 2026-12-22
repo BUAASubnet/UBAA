@@ -119,6 +119,7 @@ extension CgyyReservationChoices on CgyyReservationFlowState {
       _campus = campus;
       _selected.clear();
     });
+    _saveToStorage();
     final sites = _visibleSites;
     if (sites.isEmpty) return;
     final previous = sites.where((s) => s.id == _site);

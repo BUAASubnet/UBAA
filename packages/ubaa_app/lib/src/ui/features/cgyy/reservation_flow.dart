@@ -67,6 +67,8 @@ class CgyyReservationFlow extends StatefulWidget {
 }
 
 class CgyyReservationFlowState extends State<CgyyReservationFlow> {
+  static const _storageKey = 'cgyy_reservation_flow';
+
   List<CgyySiteRecord> _sites = [];
   String _campus = '全部';
   int? _site;
@@ -83,6 +85,33 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   bool _syncingTimes = false;
   late bool _onlyAvailable = widget.onlyAvailable;
   bool _readyAfterTransition = false;
+
+  void _restoreFromStorage() {
+    final saved = PageStorage.maybeOf(
+      context,
+    )?.readState(context, identifier: _storageKey);
+    if (saved is! _CgyyFlowMemory || saved.cacheEpoch != widget.cacheEpoch) {
+      return;
+    }
+    _sites = List<CgyySiteRecord>.of(saved.sites);
+    _campus = saved.campus;
+    _site = saved.site;
+  }
+
+  void _saveToStorage() {
+    final bucket = PageStorage.maybeOf(context);
+    if (bucket == null) return;
+    bucket.writeState(
+      context,
+      _CgyyFlowMemory(
+        cacheEpoch: widget.cacheEpoch,
+        sites: List<CgyySiteRecord>.unmodifiable(_sites),
+        campus: _campus,
+        site: _site,
+      ),
+      identifier: _storageKey,
+    );
+  }
 
   void _showAll() {
     _change(() => _onlyAvailable = false);
@@ -115,6 +144,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
     super.initState();
     _headerTimes.addListener(() => _syncTimes(_headerTimes, _bodyTimes));
     _bodyTimes.addListener(() => _syncTimes(_bodyTimes, _headerTimes));
+    _restoreFromStorage();
     _consume();
   }
 
@@ -139,6 +169,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
       _generation++;
       _pending = false;
       _afterRevision = oldWidget.snapshot.readContext?.requestRevision ?? -1;
+      _saveToStorage();
     }
     if (!oldWidget.query.hasSameParameters(widget.query)) _selected.clear();
     _consume();
@@ -220,6 +251,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
     } else if (_day case final day?) {
       _site = day.venueSiteId;
     }
+    _saveToStorage();
     final valid = _actions.keys.toSet();
     _selected.removeWhere((key) => !valid.contains(key));
   }
@@ -246,6 +278,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
       _selected.clear();
       _pending = true;
     });
+    _saveToStorage();
     try {
       await widget.onQuery!(
         FeatureQuery(
@@ -437,4 +470,18 @@ class CgyySlotLegend extends StatelessWidget {
       ],
     );
   }
+}
+
+final class _CgyyFlowMemory {
+  const _CgyyFlowMemory({
+    required this.cacheEpoch,
+    required this.sites,
+    required this.campus,
+    required this.site,
+  });
+
+  final int cacheEpoch;
+  final List<CgyySiteRecord> sites;
+  final String campus;
+  final int? site;
 }

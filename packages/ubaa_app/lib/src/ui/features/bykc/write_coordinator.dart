@@ -83,6 +83,7 @@ class BykcWriteCoordinator {
                       failureDetails.action == UiErrorAction.verify);
           final refreshed = await _finishRefresh(
             feed: feed,
+            courseId: courseId,
             refresh: shouldRefresh,
             onQuery: onQuery,
             readSnapshot: readSnapshot,
@@ -128,6 +129,7 @@ class BykcWriteCoordinator {
 
   Future<bool> _finishRefresh({
     required FeatureFeedController? feed,
+    required int courseId,
     required bool refresh,
     required Future<void> Function(FeatureQuery)? onQuery,
     required FeatureSnapshot Function() readSnapshot,
@@ -137,7 +139,10 @@ class BykcWriteCoordinator {
     if (!refresh || onQuery == null) return true;
     final old = feed.snapshot;
     final paged = PagedResults.supports(old.feature, feed.query);
-    final lastPage = old.pagination?.page ?? 1;
+    final loadedPage = old.pagination?.page ?? 1;
+    final lastPage = paged
+        ? _targetRefreshPage(old, courseId, loadedPage)
+        : loadedPage;
     var query = feed.query ?? const FeatureQuery();
     if (paged) {
       query = query.copyWith(page: PagedResults.firstPage(old.feature));
@@ -185,5 +190,22 @@ class BykcWriteCoordinator {
       }
       return false;
     }
+  }
+
+  /// 只重刷到目标课程所在页，避免自动翻页越过大量已结束课程后选退课串行重拉十几页。
+  static int _targetRefreshPage(
+    FeatureSnapshot snapshot,
+    int courseId,
+    int loadedPage,
+  ) {
+    final pageSize = snapshot.pagination?.size ?? 0;
+    if (pageSize <= 0 || loadedPage <= 1) return loadedPage;
+    final index = snapshot.details.indexWhere((detail) {
+      final value = detail.presentation;
+      return value is BykcCoursePresentation && value.id == courseId;
+    });
+    if (index < 0) return loadedPage;
+    final page = (index ~/ pageSize) + 1;
+    return page.clamp(1, loadedPage);
   }
 }

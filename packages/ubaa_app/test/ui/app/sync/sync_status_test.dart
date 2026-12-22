@@ -39,7 +39,8 @@ void main() {
     );
     await tester.tap(find.byTooltip('刷新'));
     await tester.pump();
-    expect(find.text('更新中'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sync-busy')), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
     await tester.tap(find.byTooltip('刷新'));
     expect(calls, 1);
     gate.complete();
@@ -50,7 +51,7 @@ void main() {
     );
   });
 
-  testWidgets('UiSyncStatus 所在子树 TickerMode 关闭时暂停定时器与转圈，恢复后正常计时', (
+  testWidgets('UiSyncStatus 所在子树 TickerMode 关闭时暂停定时器与进度，恢复后正常计时', (
     tester,
   ) async {
     Future<void> mount(bool enabled) => tester.pumpWidget(
@@ -66,16 +67,16 @@ void main() {
 
     await mount(false);
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('更新中'), findsNothing);
+    expect(find.byKey(const ValueKey('sync-busy')), findsNothing);
 
     await mount(true);
     await tester.pump(const Duration(milliseconds: 149));
-    expect(find.text('更新中'), findsNothing);
+    expect(find.byKey(const ValueKey('sync-busy')), findsNothing);
     await tester.pump(const Duration(milliseconds: 1));
-    expect(find.text('更新中'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sync-busy')), findsOneWidget);
 
     await mount(false);
     await tester.pump();
-    expect(find.text('更新中'), findsNothing);
+    expect(find.byKey(const ValueKey('sync-busy')), findsNothing);
   });
 }

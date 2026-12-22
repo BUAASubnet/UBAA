@@ -179,7 +179,9 @@ class _HomeScheduleSectionState extends State<HomeScheduleSection> {
                 : (snapshot.evidence?.origin == DataOrigin.persisted &&
                           snapshot.evidence!.complete) ||
                       snapshot.status == FeatureLoadStatus.empty
-                ? '今天没有课程安排'
+                ? tomorrow
+                      ? '明天没有课程安排'
+                      : '今天没有课程安排'
                 : '暂无课程安排',
           ),
           trailing: const Icon(Icons.chevron_right),

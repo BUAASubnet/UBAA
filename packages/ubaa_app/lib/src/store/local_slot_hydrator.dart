@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:ubaa_app/domain.dart' show FeatureResult;
+
 import '../bridge/bridge_adapter.dart';
 import 'dynamic_slot_registry.dart';
 import 'home_todo_coordinator.dart';
@@ -197,17 +199,33 @@ final class LocalSlotHydrator {
           shouldRetainCompleteSpoc(slot.value.data, data)) {
         return;
       }
+      final effectiveData =
+          allowDuringInFlight &&
+              data is FeatureResult &&
+              data.error != null &&
+              data.evidence?.complete == false
+          ? FeatureResult.success(
+              summary: data.summary,
+              overview: data.overview,
+              details: data.details,
+              resolvedRoute: data.resolvedRoute,
+              pagination: data.pagination,
+              evidence: data.evidence,
+            )
+          : data;
       final at =
-          cachedCoreSlotTimestamp(data) ?? slot.value.updatedAt ?? _now();
+          cachedCoreSlotTimestamp(effectiveData) ??
+          slot.value.updatedAt ??
+          _now();
       applyTypedCoreSlotData(
         id,
         slot,
-        data,
+        effectiveData,
         at,
         stale: markStale,
         allowDuringInFlight: allowDuringInFlight,
       );
-      _onCoreDataUpdated(id, data);
+      _onCoreDataUpdated(id, effectiveData);
     } on Object {
       // 本地重读异常不覆盖既有有效视图。
     }
@@ -337,7 +355,8 @@ final class LocalSlotHydrator {
       final local = await client.readLocalDynamicSlot(key);
       if (!_isCurrent(epoch) || slot.isDisposed) return;
       if (local != null && !slot.value.hasData) {
-        applyTypedDynamicSlotData(slot, local, _now());
+        final at = cachedCoreSlotTimestamp(local) ?? _now();
+        applyTypedDynamicSlotData(slot, local, at, stale: false);
       }
     } on Object {
       // 本地回填失败时继续在线拉取。

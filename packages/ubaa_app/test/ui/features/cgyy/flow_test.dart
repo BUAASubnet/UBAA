@@ -294,6 +294,121 @@ void main() {
     refreshGate.complete();
     await tester.pumpAndSettle();
   });
+
+  testWidgets('空间预约退出再进后仍可选择校区与楼层', (tester) async {
+    final notifier = ValueNotifier<FeatureSnapshot>(
+      const FeatureSnapshot(feature: FeatureId.cgyy),
+    );
+    addTearDown(notifier.dispose);
+    var revision = 0;
+    final queries = <FeatureQuery>[];
+
+    void respond(FeatureQuery query, {bool recordQuery = true}) {
+      queries.add(query);
+      revision++;
+      final details = switch (query.view) {
+        FeatureQueryView.summary => const [
+          FeatureDetail(
+            title: '新主楼A座',
+            space: CgyySiteRecord(
+              id: 7,
+              siteName: '新主楼A座',
+              venueName: '研讨室',
+              campusName: '学院路校区',
+              queryDate: '2026-09-04',
+            ),
+          ),
+          FeatureDetail(
+            title: '实验楼B座',
+            space: CgyySiteRecord(
+              id: 8,
+              siteName: '实验楼B座',
+              venueName: '研讨室',
+              campusName: '沙河校区',
+              queryDate: '2026-09-04',
+            ),
+          ),
+        ],
+        FeatureQueryView.cgyyDayInfo => [
+          FeatureDetail(
+            title: '预约时间',
+            space: CgyyDayRecord(
+              venueSiteId: query.siteId ?? 7,
+              reservationDate: '2026-09-04',
+              availableDates: const ['2026-09-04'],
+              timeSlots: const [
+                CgyyTimePresentation(
+                  id: 9,
+                  beginTime: '08:00',
+                  endTime: '09:00',
+                  label: '上午',
+                ),
+              ],
+              spaces: [
+                CgyySpacePresentation(
+                  spaceId: 4,
+                  spaceName: '研讨室-${query.siteId ?? 7}',
+                  venueSiteId: query.siteId ?? 7,
+                ),
+              ],
+            ),
+          ),
+        ],
+        _ => const <FeatureDetail>[],
+      };
+      notifier.value = FeatureSnapshot(
+        feature: FeatureId.cgyy,
+        status: FeatureLoadStatus.success,
+        readContext: FeatureReadContext(
+          requestRevision: revision,
+          query: recordQuery ? query : null,
+        ),
+        details: details,
+      );
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShellFixture(
+          initialDestination: UiDestination.campus,
+          snapshots: resolvedHomeSnapshots({FeatureId.cgyy: notifier.value}),
+          snapshotListenables: {FeatureId.cgyy: notifier},
+          onRetryFeature: (feature) async {
+            if (feature == FeatureId.cgyy) {
+              respond(const FeatureQuery(), recordQuery: false);
+            }
+          },
+          onFeatureQuery: (feature, query) async {
+            if (feature == FeatureId.cgyy) respond(query);
+          },
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await openFeature(tester, FeatureId.cgyy);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('cgyy-site-7')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cgyy-site-8')), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    await openFeature(tester, FeatureId.cgyy);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('cgyy-site-7')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cgyy-site-8')), findsOneWidget);
+
+    queries.clear();
+    await tester.tap(find.byKey(const ValueKey('cgyy-site-8')));
+    await tester.pumpAndSettle();
+    expect(
+      queries.any(
+        (q) => q.view == FeatureQueryView.cgyyDayInfo && q.siteId == 8,
+      ),
+      isTrue,
+    );
+  });
 }
 
 const _dayDetails = [

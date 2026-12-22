@@ -236,14 +236,11 @@ CampusAccountOverview computeCampusOverview(
   final metricsSlot = _store.campusMetrics.value;
   final networkSlot = _store.networkUsage.value;
   final user = profileSlot.data;
-  final hasMeaningfulProfile =
-      user != null &&
-      ((user.idCardTypeName?.trim().isNotEmpty == true) ||
-          (user.department?.trim().isNotEmpty == true));
-  final fallbackIdentity = hasMeaningfulProfile
+  final hasDepartment = user?.department?.trim().isNotEmpty == true;
+  final fallbackIdentity = hasDepartment
       ? PortalIdentity(
-          identity: user.idCardTypeName?.trim() ?? '',
-          department: user.department?.trim() ?? '',
+          identity: '',
+          department: user!.department!.trim(),
           fetchedAt: profileSlot.updatedAt ?? _now(),
         )
       : null;

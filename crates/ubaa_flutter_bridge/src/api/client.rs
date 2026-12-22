@@ -264,6 +264,7 @@ impl BridgeClient {
     pub(crate) fn from_core_at(config_dir: PathBuf, client: ubaa_core::facade::UbaaClient) -> Self {
         let client = Arc::new(client);
         let raw_diagnostics = client.raw_diagnostics();
+        raw_diagnostics.enable();
         let fence = client.account_fence().unwrap_or_else(|| {
             let fence = AccountFence::new(0);
             fence.revoke();
@@ -421,7 +422,7 @@ impl BridgeClient {
             .unwrap_or_else(|_| r#"{"enabled":false,"records":[]}"#.to_owned())
     }
 
-    /// 开启或关闭本客户端会话期间的脱敏 HTTP 诊断采集（默认关闭，不落盘）。
+    /// 开启或关闭本客户端会话期间的脱敏 HTTP 诊断采集（默认开启，仅内存缓冲、不落盘）。
     #[flutter_rust_bridge::frb(sync)]
     pub fn set_raw_diagnostics_enabled(&self, enabled: bool) {
         if enabled {

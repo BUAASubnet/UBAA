@@ -228,23 +228,45 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       _ => null,
     };
     final rootTitle = tab == UiDestination.home ? '首页' : tab.label;
+    final rootPane = uiShellPane(
+      maxWidth: UbaaTheme.pageMaxWidth,
+      wide: wide,
+      header: tab == UiDestination.agenda
+          ? null
+          : _buildHeaderSpec(touchRefresh: touchRefresh).build(
+              context,
+              wide: wide,
+              atRoot: true,
+              feature: null,
+              rootTitle: rootTitle,
+              refreshAction: refreshAction,
+            ),
+      body: _buildTabPage(context, tab.index),
+    );
     return Material(
       color: Theme.of(context).scaffoldBackgroundColor,
-      child: uiShellPane(
-        maxWidth: UbaaTheme.pageMaxWidth,
-        wide: wide,
-        header: tab == UiDestination.agenda
-            ? null
-            : _buildHeaderSpec(touchRefresh: touchRefresh).build(
-                context,
-                wide: wide,
-                atRoot: true,
-                feature: null,
-                rootTitle: rootTitle,
-                refreshAction: refreshAction,
-              ),
-        body: _buildTabPage(context, tab.index),
-      ),
+      child: wide
+          ? rootPane
+          : Column(
+              children: [
+                Expanded(
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeBottom: true,
+                    child: rootPane,
+                  ),
+                ),
+                MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  child: uiShellBottomBar(
+                    context,
+                    selectedIndex: tab.index,
+                    onSelectTab: _selectTab,
+                  ),
+                ),
+              ],
+            ),
     );
   }
 
@@ -475,7 +497,6 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         user: _host.user,
         overview: overview,
         showShortcuts: MediaQuery.sizeOf(context).width < 600,
-        onOpenProfile: () => _openUtility(ShellUtility.profile),
         onOpenSettings: () => _openUtility(ShellUtility.settings),
         onOpenAbout: () => _openUtility(ShellUtility.about),
         onLogout: _logout,
@@ -581,11 +602,10 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       context,
       extended,
       user: _host.user,
-      // “我的资料”是“我的”的下一级，打开时身份区保持高亮。
       selected:
           _selectedIndex == UiDestination.me.index &&
           !_wideAbout &&
-          (_activeUtility == null || _activeUtility == ShellUtility.profile),
+          _activeUtility == null,
       onTap: () => _selectTab(UiDestination.me.index),
     ),
     onSelectTab: _selectTab,
@@ -593,7 +613,23 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   );
 
   Future<void> _logout() async {
-    if (_writeBusy) return;
+    if (_writeBusy || _confirmingLogout) return;
+    final accountBefore = _host.cacheAccountId;
+    _confirmingLogout = true;
+    final confirmed = await uiConfirmIrreversible(
+      context,
+      title: '退出登录？',
+      message: '退出后会保留本机自建日程、偏好设置和已保存数据，下次可重新登录。',
+      action: '退出登录',
+      danger: true,
+    );
+    _confirmingLogout = false;
+    if (!confirmed ||
+        !mounted ||
+        _writeBusy ||
+        _host.cacheAccountId != accountBefore) {
+      return;
+    }
     await _host.logout();
   }
 

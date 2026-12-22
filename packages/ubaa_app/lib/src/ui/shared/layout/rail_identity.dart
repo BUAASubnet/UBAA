@@ -86,6 +86,7 @@ class UiUserAvatar extends StatelessWidget {
         String.fromCharCode(display.runes.first).toUpperCase(),
         textScaler: TextScaler.noScaling,
         style: theme.textTheme.headlineSmall?.copyWith(
+          fontSize: size * 0.42,
           color: scheme.onPrimary,
           fontWeight: FontWeight.w500,
         ),

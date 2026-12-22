@@ -12,7 +12,9 @@ String? homeSyncNotice(HomeState? home) {
   if (projection is UiError && projection.issueId != null ||
       home.week?.error != null ||
       snapshots.any(
-        (s) => s.error != null || s.status == FeatureLoadStatus.failure,
+        (s) =>
+            s.status == FeatureLoadStatus.failure ||
+            (s.error != null && s.status != FeatureLoadStatus.loading),
       )) {
     return '部分更新失败';
   }

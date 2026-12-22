@@ -952,13 +952,17 @@ class FeatureFeedViewState extends State<FeatureFeedView> {
 
   Future<void> _handleNavigate(FeatureReadNavigation target) async {
     final onNavigate = widget.onNavigate;
+    final paginating = controller.feed.loading || controller.requestingMore;
     if (onNavigate == null ||
         target.feature != controller.snapshot.feature ||
         (controller.snapshot.status == FeatureLoadStatus.loading &&
             controller.snapshot.feature != FeatureId.judge &&
+            !paginating &&
+            !controller.snapshot.refining &&
             !uiReadableCachedContent(controller.snapshot))) {
       return;
     }
+    if (paginating) controller.moreInterrupted = true;
     await onNavigate(target);
   }
 
@@ -1018,7 +1022,9 @@ class FeatureFeedViewState extends State<FeatureFeedView> {
             final open = widget.onOpenBykcChosen;
             if (open == null ||
                 controller.snapshot.feature != FeatureId.bykc ||
-                controller.snapshot.status == FeatureLoadStatus.loading ||
+                (controller.snapshot.status == FeatureLoadStatus.loading &&
+                    !controller.snapshot.refining &&
+                    !uiReadableCachedContent(controller.snapshot)) ||
                 !controller.snapshot.details.any((d) => identical(d, detail))) {
               return;
             }
