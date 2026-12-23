@@ -86,7 +86,9 @@ fn recording(data: RecordingFacts, keyword: Option<&str>, owner: &str) -> Result
         RecordingFacts::Summary(_, summary) => {
             json!({"summary":summary.summary,"keywords":summary.keywords})
         }
-        RecordingFacts::Overview(..) | RecordingFacts::Slides(..) => return Err(unavailable()),
+        RecordingFacts::Overview(..)
+        | RecordingFacts::Slides(..)
+        | RecordingFacts::ExportedSlides(..) => return Err(unavailable()),
         RecordingFacts::Transcript(_, transcript) => {
             let term = keyword.ok_or_else(invalid)?;
             let hits: Vec<_> = transcript

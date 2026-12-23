@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/host/phase_home.dart';
-import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../support/host_harness.dart';
