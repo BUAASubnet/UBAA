@@ -2,7 +2,7 @@
 
 ## 概念
 
-图形宿主和 App 命令通过 Rust Core 使用独立的 Node.js 应用服务（原生 `node:http` + `pg.Pool` + 运行时 `ajv` Draft 2020-12 校验）：启动配置提供更新和公告，Core 解释学校请求的更新门控，遥测负责使用统计及撤回后的数据删除。接口和字段以 [JSON Schema](app-service.schema.json)、[Core 客户端](../../crates/ubaa_core/src/app_service/)和[服务端实现](../../services/app_service/src/)为准。部署与保留期见[部署手册](../runbooks/app-service.md)和[隐私政策](../site/tech/privacy-policy.md)。
+图形宿主和 App 命令通过 Rust Core 使用独立的 Node.js 应用服务（原生 `node:http` + `pg.Pool` + 运行时 `ajv` Draft 2020-12 校验）：启动配置提供更新和公告，Core 解释学校请求的更新门控，遥测负责使用统计及数据删除。接口和字段以 [JSON Schema](app-service.schema.json)、[Core 客户端](../../crates/ubaa_core/src/app_service/)和[服务端实现](../../services/app_service/src/)为准。部署与保留期见[部署手册](../runbooks/app-service.md)和[隐私政策](../site/tech/privacy-policy.md)。
 
 - **单一 Schema 真源与三端一致性**：
   - 服务端 [`schema.ts`](../../services/app_service/src/schema.ts) 直接加载 `app-service.schema.json` 并用 `ajv` / `ajv-formats` 运行时校验请求与响应（无代码生成编译脚本）。
@@ -17,7 +17,8 @@
 <a id="3-同意与开关"></a>
 <a id="31-状态"></a>
 
-- **宿主确认和统计权限独立。** GUI 登录、恢复前检查本机已接受当前政策，拒绝时保留账号材料并留在登录页；确认前唯一的服务请求是重试已有删除标记。共享状态独立管理同意、需重新同意或基础模式；命令不弹窗、不获取启动配置，非同意状态不发送应用服务请求。登记较新政策保留统计开关、安装 ID 和基础模式，旧构建不覆盖较新登记。首次同意默认开启统计，政策升级重新同意时通过 `COALESCE(telemetry_enabled, 1)` 保留既有开关；旧基础模式须在设置中确认才重新启用。关闭统计清空待发批次及计数，启动配置不受影响；撤回同意则停用启动配置和门控。
+- **宿主确认和统计权限独立。** GUI 在登录或恢复会话前检查本机是否已接受当前政策。用户拒绝时保留账号材料并停留在登录页。确认前，GUI 只重试已标记的数据删除。共享状态分为未询问、已同意和需要重新同意。命令模式不弹窗、不获取启动配置，未同意当前政策时不发送应用服务请求。
+- **统计开关由 Core 保存。** 首次同意默认开启统计。政策升级保留安装 ID 和统计开关，旧构建不能覆盖较新的政策版本。SQLite 保留旧列 `basic`。当 `accepted_policy` 为空时，Core 统一返回 `Unasked`。同意时优先保留已有开关值。若开关值为空且原记录为 `basic = 1`，统计保持关闭。同意后将 `basic` 清零。关闭统计会清空待发批次和计数，更新检查和公告仍可使用。
 - **政策正文单一来源。** [隐私政策](../site/tech/privacy-policy.md)嵌入 GUI 与命令构建，供离线阅读。收集项目、目的、接收方、存储地点、保留期或用户权利变化须升政策版本；仅修正文案不升版，正文变化仍更新摘要。
 
 <a id="7-用户派生标识与年级"></a>
@@ -26,6 +27,14 @@
 - **批次与删除互斥。** 未确认批次与待发计数均属于待发数据；批次冻结后以相同身份重试，重复提交只计一次。删除先持久标记并停止入队和上传，成功后原子清理队列、轮换安装 ID 和清标记；失败保留标记。服务端按安装以事务级 PostgreSQL advisory lock 串行处理上报与删除，对旧 ID 拒收。
 - **门控只限制学校请求。** 门控仅在已同意、同渠道且当前版本低于最低版本时生效。本地日程、缓存和导出继续可用。只有有效启动配置可以设置或解除门控；未知状态或请求失败保留原记录。门控防止已知不兼容的学校请求，不用于强制升级。
 - **兼容与发布。** 删除或重释响应字段须同步升级客户端、Schema 和服务端校验；兼容扩展只加可选字段或枚举值。先使服务端理解新增白名单维度，再发布会上报该维度的客户端；汇总先计算再清理过期明细。来源取舍见[应用服务对照](../protocol/parity/app-service.md)。
+
+## 直装更新清单
+
+`GET /v1/update/manifest` 只读本机发布清单，与启动配置共用按 `X-Real-IP` 限流的额度。携带 Cookie 或 Authorization 返回 400，超限返回 429。未发布时返回 404，清单损坏或读取失败返回 500，两个错误响应均禁止缓存。
+
+成功返回 200 和 `application/json`，允许公开缓存 60 秒。`schema` 为 1，`version` 为三段数字版本号，`build` 为数字字符串。`bhpan` 提供公开分享标识 `share_id` 和目录 `["v<version>", "<build>"]`。服务端不访问云盘，也不返回临时授权。
+
+`assets` 只列出八个直装包，每项包含文件名 `name`、字节数 `size`、64 位小写十六进制 `sha256` 和备用地址 `mirror_url`（`https://download.ubaa.top:10443/releases/v<version>/<build>/<name>`）。客户端仅在 `version+build` 与启动配置的 `latest_version` 一致时下载，交付前核对整包大小和摘要。
 
 ## 错误语义
 
