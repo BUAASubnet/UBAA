@@ -1,13 +1,14 @@
 use super::*;
 #[tokio::test]
 async fn signout_round_trip() {
-    let session = open_model(scripted(3, false, true));
+    let session = open_model(scripted(3, Scenario::Academic));
     let handle = session.clone();
     let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
     session
         .drive(
             ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
                 images: vec![],
+                files: vec![],
                 text: "博雅签退".into(),
             },
             move |event| {

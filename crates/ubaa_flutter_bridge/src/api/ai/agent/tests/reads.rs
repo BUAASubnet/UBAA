@@ -14,6 +14,7 @@ pub(super) fn backend() -> CampusBackend {
                 | CampusWrite::Exercise(_)
                 | CampusWrite::ExerciseAuto(_)
                 | CampusWrite::Appeal(_)
+                | CampusWrite::SpocSubmit(_)
                 | CampusWrite::Files(_) => panic!(),
                 CampusWrite::Academic(action, target) => {
                     assert!(matches!(action, AcademicAction::BoyaSignout));
@@ -63,6 +64,7 @@ fn read(query: ReadQuery) -> CampusFacts {
             CampusFacts::Detail(Detail {
                 body: "完成实验".into(),
                 attachments: vec![],
+                file_entries: vec![],
                 stale: false,
             })
         }
@@ -125,15 +127,23 @@ fn read(query: ReadQuery) -> CampusFacts {
             partial: false,
             stale: false,
         })),
+        ReadQuery::CampusWebpage(final_url) => {
+            CampusFacts::CampusWebpage(ubaa_core::facade::CampusWebpageOutcome::Page {
+                final_url,
+                status: 200,
+                content_type: Some("application/octet-stream".into()),
+                body: files::BODY.to_vec(),
+            })
+        }
         ReadQuery::Info(_)
         | ReadQuery::JudgeDetail { .. }
         | ReadQuery::BoyaDetail(_)
         | ReadQuery::Recording(_)
         | ReadQuery::Appeals(_)
         | ReadQuery::Files(_)
+        | ReadQuery::MaterializeFile { .. }
         | ReadQuery::FileDetail(_)
-        | ReadQuery::Booking(_)
-        | ReadQuery::CampusWebpage(_) => panic!(),
+        | ReadQuery::Booking(_) => panic!(),
     }
 }
 #[tokio::test]

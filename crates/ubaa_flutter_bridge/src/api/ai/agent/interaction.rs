@@ -62,6 +62,8 @@ pub(super) fn reply(
                     all_day: e.all_day,
                     clear_course: e.clear_course,
                     note: e.note,
+                    local_file_path: e.local_file_path,
+                    local_file_name: e.local_file_name,
                 })
                 .collect(),
         })),

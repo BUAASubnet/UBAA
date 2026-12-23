@@ -23,13 +23,14 @@ pub(super) fn room(id: &str) -> ubaa_tools::backend::Space {
 
 #[tokio::test]
 async fn two_rooms_then_interrupted_renewal() {
-    let session = open_model(model(6, true));
+    let session = open_model(scripted(6, Scenario::Campus));
     let handle = session.clone();
     let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
     session
         .drive(
             ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
                 images: vec![],
+                files: vec![],
                 text: "预约并续借".into(),
             },
             move |event| {

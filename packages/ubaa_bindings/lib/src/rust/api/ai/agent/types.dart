@@ -51,12 +51,14 @@ class BridgeAgentAccess {
 enum BridgeAgentCampus { beijing, hangzhou, unknown }
 
 class BridgeAgentCard {
+  final BridgeFileDeliveryCard? fileDelivery;
   final BridgeAiHistoryCard? read;
   final BridgeAgentCardKind kind;
   final String title;
   final BridgeAgentReceiptView? receipt;
 
   const BridgeAgentCard({
+    this.fileDelivery,
     this.read,
     required this.kind,
     required this.title,
@@ -65,20 +67,25 @@ class BridgeAgentCard {
 
   @override
   int get hashCode =>
-      read.hashCode ^ kind.hashCode ^ title.hashCode ^ receipt.hashCode;
+      fileDelivery.hashCode ^
+      read.hashCode ^
+      kind.hashCode ^
+      title.hashCode ^
+      receipt.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeAgentCard &&
           runtimeType == other.runtimeType &&
+          fileDelivery == other.fileDelivery &&
           read == other.read &&
           kind == other.kind &&
           title == other.title &&
           receipt == other.receipt;
 }
 
-enum BridgeAgentCardKind { read, receipt }
+enum BridgeAgentCardKind { read, receipt, fileDelivery }
 
 class BridgeAgentConfig {
   final ConnectionMode? route;
@@ -144,6 +151,7 @@ class BridgeAgentConfig {
 }
 
 class BridgeAgentConfirmation {
+  final BridgeAgentConfirmationFileWrite? fileWrite;
   final String target;
   final List<String> conflicts;
   final String consequence;
@@ -152,6 +160,7 @@ class BridgeAgentConfirmation {
   final BridgeAgentConfirmationAgenda? agenda;
 
   const BridgeAgentConfirmation({
+    this.fileWrite,
     required this.target,
     required this.conflicts,
     required this.consequence,
@@ -162,6 +171,7 @@ class BridgeAgentConfirmation {
 
   @override
   int get hashCode =>
+      fileWrite.hashCode ^
       target.hashCode ^
       conflicts.hashCode ^
       consequence.hashCode ^
@@ -174,6 +184,7 @@ class BridgeAgentConfirmation {
       identical(this, other) ||
       other is BridgeAgentConfirmation &&
           runtimeType == other.runtimeType &&
+          fileWrite == other.fileWrite &&
           target == other.target &&
           conflicts == other.conflicts &&
           consequence == other.consequence &&
@@ -230,6 +241,8 @@ class BridgeAgentConfirmationAgenda {
 }
 
 class BridgeAgentConfirmationEdit {
+  final String? localFilePath;
+  final String? localFileName;
   final int index;
   final String? title;
   final String? start;
@@ -239,6 +252,8 @@ class BridgeAgentConfirmationEdit {
   final String? note;
 
   const BridgeAgentConfirmationEdit({
+    this.localFilePath,
+    this.localFileName,
     required this.index,
     this.title,
     this.start,
@@ -250,6 +265,8 @@ class BridgeAgentConfirmationEdit {
 
   @override
   int get hashCode =>
+      localFilePath.hashCode ^
+      localFileName.hashCode ^
       index.hashCode ^
       title.hashCode ^
       start.hashCode ^
@@ -263,6 +280,8 @@ class BridgeAgentConfirmationEdit {
       identical(this, other) ||
       other is BridgeAgentConfirmationEdit &&
           runtimeType == other.runtimeType &&
+          localFilePath == other.localFilePath &&
+          localFileName == other.localFileName &&
           index == other.index &&
           title == other.title &&
           start == other.start &&
@@ -270,6 +289,69 @@ class BridgeAgentConfirmationEdit {
           allDay == other.allDay &&
           clearCourse == other.clearCourse &&
           note == other.note;
+}
+
+class BridgeAgentConfirmationFileWrite {
+  final BridgeConfirmationFileWriteKind kind;
+  final bool needsLocalFile;
+  final String? sourceName;
+  final PlatformInt64? sourceSize;
+  final String? sourceOrigin;
+  final String destinationLabel;
+  final String? resolvedName;
+  final String? deadline;
+  final List<String> allowedExtensions;
+  final String? existingSubmission;
+  final String? courseName;
+  final String? assignmentTitle;
+
+  const BridgeAgentConfirmationFileWrite({
+    required this.kind,
+    required this.needsLocalFile,
+    this.sourceName,
+    this.sourceSize,
+    this.sourceOrigin,
+    required this.destinationLabel,
+    this.resolvedName,
+    this.deadline,
+    required this.allowedExtensions,
+    this.existingSubmission,
+    this.courseName,
+    this.assignmentTitle,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      needsLocalFile.hashCode ^
+      sourceName.hashCode ^
+      sourceSize.hashCode ^
+      sourceOrigin.hashCode ^
+      destinationLabel.hashCode ^
+      resolvedName.hashCode ^
+      deadline.hashCode ^
+      allowedExtensions.hashCode ^
+      existingSubmission.hashCode ^
+      courseName.hashCode ^
+      assignmentTitle.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAgentConfirmationFileWrite &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          needsLocalFile == other.needsLocalFile &&
+          sourceName == other.sourceName &&
+          sourceSize == other.sourceSize &&
+          sourceOrigin == other.sourceOrigin &&
+          destinationLabel == other.destinationLabel &&
+          resolvedName == other.resolvedName &&
+          deadline == other.deadline &&
+          allowedExtensions == other.allowedExtensions &&
+          existingSubmission == other.existingSubmission &&
+          courseName == other.courseName &&
+          assignmentTitle == other.assignmentTitle;
 }
 
 class BridgeAgentEvent {
@@ -686,12 +768,14 @@ class BridgeAgentToolStep {
 enum BridgeAgentToolStepState { running, done, failed }
 
 class BridgeAgentTurnInput {
+  final List<BridgeLocalFileInput>? files;
   final List<Uint8List>? images;
   final BridgeAgentTurnKind kind;
   final String? text;
   final bool? webSearch;
 
   const BridgeAgentTurnInput({
+    this.files,
     this.images,
     required this.kind,
     this.text,
@@ -700,13 +784,18 @@ class BridgeAgentTurnInput {
 
   @override
   int get hashCode =>
-      images.hashCode ^ kind.hashCode ^ text.hashCode ^ webSearch.hashCode;
+      files.hashCode ^
+      images.hashCode ^
+      kind.hashCode ^
+      text.hashCode ^
+      webSearch.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeAgentTurnInput &&
           runtimeType == other.runtimeType &&
+          files == other.files &&
           images == other.images &&
           kind == other.kind &&
           text == other.text &&
@@ -754,7 +843,86 @@ enum BridgeAgentWriteState { declined, succeeded, failed, uncertain }
 
 enum BridgeAppResult { prepared, verified, rejected, unknown }
 
+enum BridgeConfirmationFileWriteKind { uploadBhpan, submitSpoc }
+
 enum BridgeDataScope { agenda, memory, schoolCache }
+
+class BridgeFileDeliveryCard {
+  final List<BridgeFileDeliveryItem> items;
+
+  const BridgeFileDeliveryCard({required this.items});
+
+  @override
+  int get hashCode => items.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeFileDeliveryCard &&
+          runtimeType == other.runtimeType &&
+          items == other.items;
+}
+
+class BridgeFileDeliveryItem {
+  final String deliveryId;
+  final String name;
+  final String sourceLabel;
+  final PlatformInt64? sizeBytes;
+  final String? sizeText;
+  final bool isFolder;
+  final bool canBatchZip;
+
+  const BridgeFileDeliveryItem({
+    required this.deliveryId,
+    required this.name,
+    required this.sourceLabel,
+    this.sizeBytes,
+    this.sizeText,
+    required this.isFolder,
+    required this.canBatchZip,
+  });
+
+  @override
+  int get hashCode =>
+      deliveryId.hashCode ^
+      name.hashCode ^
+      sourceLabel.hashCode ^
+      sizeBytes.hashCode ^
+      sizeText.hashCode ^
+      isFolder.hashCode ^
+      canBatchZip.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeFileDeliveryItem &&
+          runtimeType == other.runtimeType &&
+          deliveryId == other.deliveryId &&
+          name == other.name &&
+          sourceLabel == other.sourceLabel &&
+          sizeBytes == other.sizeBytes &&
+          sizeText == other.sizeText &&
+          isFolder == other.isFolder &&
+          canBatchZip == other.canBatchZip;
+}
+
+class BridgeFileDownloadReceipt {
+  final PlatformInt64 bytes;
+  final bool batch;
+
+  const BridgeFileDownloadReceipt({required this.bytes, required this.batch});
+
+  @override
+  int get hashCode => bytes.hashCode ^ batch.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeFileDownloadReceipt &&
+          runtimeType == other.runtimeType &&
+          bytes == other.bytes &&
+          batch == other.batch;
+}
 
 enum BridgeInteractiveKind { question, venue, hangzhouCancel, exercise, scan }
 
@@ -795,4 +963,22 @@ class BridgeInteractiveRequest {
           kind == other.kind &&
           space == other.space &&
           conflicts == other.conflicts;
+}
+
+class BridgeLocalFileInput {
+  final String path;
+  final String name;
+
+  const BridgeLocalFileInput({required this.path, required this.name});
+
+  @override
+  int get hashCode => path.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeLocalFileInput &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          name == other.name;
 }

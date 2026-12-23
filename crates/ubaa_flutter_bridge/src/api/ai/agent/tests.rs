@@ -9,12 +9,17 @@ use std::{
 mod academic;
 mod campus;
 mod cards;
+mod files;
 mod reads;
 
-fn model(rounds: usize, campus: bool) -> String {
-    scripted(rounds, campus, false)
+enum Scenario {
+    Agenda,
+    Campus,
+    Academic,
+    Files,
 }
-fn scripted(rounds: usize, campus: bool, catalog: bool) -> String {
+
+fn scripted(rounds: usize, scenario: Scenario) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -40,19 +45,15 @@ fn scripted(rounds: usize, campus: bool, catalog: bool) -> String {
             for name in ["recall_memory", "manage_memory", "search_conversations"] {
                 assert!(tools.iter().any(|tool| tool["function"]["name"] == name));
             }
-            if index == 1 {
+            if index == 1 || matches!(scenario, Scenario::Campus) && index == 4 {
                 let last = request["messages"].as_array().unwrap().last().unwrap();
                 let result: Value =
                     serde_json::from_str(last["content"].as_str().unwrap()).unwrap();
                 reference = result["data"]["items"].clone();
             }
-            if campus && index == 4 {
-                let last = request["messages"].as_array().unwrap().last().unwrap();
-                let result: Value =
-                    serde_json::from_str(last["content"].as_str().unwrap()).unwrap();
-                reference = result["data"]["items"].clone();
-            }
-            let tool = if catalog {
+            let tool = if matches!(scenario, Scenario::Files) {
+                files::step(index)
+            } else if matches!(scenario, Scenario::Academic) {
                 match index {
                     0 => Some(("get_academic_info", json!({"scope":"boya_enrolled"}))),
                     1 => Some((
@@ -61,7 +62,7 @@ fn scripted(rounds: usize, campus: bool, catalog: bool) -> String {
                     )),
                     _ => None,
                 }
-            } else if campus {
+            } else if matches!(scenario, Scenario::Campus) {
                 campus::step(index, &reference)
             } else {
                 let reference = &reference[0]["ref"];
@@ -95,7 +96,7 @@ fn scripted(rounds: usize, campus: bool, catalog: bool) -> String {
 }
 
 fn open(rounds: usize) -> Arc<BridgeAgentSession> {
-    open_model(model(rounds, false))
+    open_model(scripted(rounds, Scenario::Agenda))
 }
 fn open_model(base_url: String) -> Arc<BridgeAgentSession> {
     Arc::new(
@@ -185,6 +186,7 @@ async fn typed_stream() {
         .drive(
             ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
                 images: vec![],
+                files: vec![],
                 text: "提醒我交作业".into(),
             },
             move |event| {
@@ -241,6 +243,7 @@ async fn cancel_and_supersede_invalidate_tickets() {
             .drive(
                 ubaa_ai::agent::runtime::AgentTurnInput::UserMessage {
                     images: vec![],
+                    files: vec![],
                     text: "查询".into(),
                 },
                 move |event| {
@@ -268,6 +271,7 @@ fn typed_confirmation_and_batch() {
     };
     let items = [
         Confirmation {
+            file_write: None,
             target: "交开源导论作业 · 2026-12-29 00:00 截止".into(),
             conflicts: vec![],
             action_label: "新建待办".into(),
@@ -286,6 +290,7 @@ fn typed_confirmation_and_batch() {
             }),
         },
         Confirmation {
+            file_write: None,
             target: "健身".into(),
             conflicts: vec![],
             action_label: "新建日程".into(),

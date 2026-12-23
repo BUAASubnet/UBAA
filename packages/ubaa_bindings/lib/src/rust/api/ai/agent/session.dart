@@ -7,6 +7,7 @@ import '../../../frb_generated.dart';
 import '../../agenda.dart';
 import '../../agenda/models.dart';
 import '../../ai.dart';
+import '../../bhpan.dart';
 import '../../client.dart';
 import '../../mirrors.dart';
 import '../../write.dart';
@@ -18,11 +19,32 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `build`, `drain_writes`, `drive_with_options`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `drop`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentSession>>
 abstract class BridgeAgentSession implements RustOpaqueInterface {
   Future<BridgeDataScope?> cancelTurn({required PlatformInt64 turnId});
+
+  Future<void> close();
+
+  /// # Errors
+  /// 会话失效、云盘交付项无效、传输取消或保存失败。
+  Future<BridgeFileDownloadReceipt> downloadDeliveredBhpanZip({
+    required List<String> deliveryIds,
+    required String zipName,
+    required String destPath,
+    required bool overwrite,
+    required BridgeBhpanTransfer transfer,
+  });
+
+  /// # Errors
+  /// 会话失效、交付项不可用、传输取消或保存失败。
+  Future<BridgeFileDownloadReceipt> downloadDeliveredFile({
+    required String deliveryId,
+    required String destPath,
+    required bool overwrite,
+    required BridgeBhpanTransfer transfer,
+  });
 
   Future<bool> handoffReauth({
     required BridgeAgentTicket ticket,

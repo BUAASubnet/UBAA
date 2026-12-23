@@ -3,7 +3,7 @@ use super::{
     convert, interaction,
     types::{
         BridgeAgentAcademic, BridgeAgentConfig, BridgeAgentEvent, BridgeAgentHistory,
-        BridgeAgentReply, BridgeAgentTicket,
+        BridgeAgentReply, BridgeAgentTicket, BridgeFileDownloadReceipt,
     },
 };
 use super::{
@@ -23,6 +23,7 @@ impl From<DataScope> for BridgeDataScope {
 use crate::api::{agenda::BridgeAgendaStore, ai::memory::BridgeAiMemories, client::BridgeClient};
 use crate::frb_generated::RustAutoOpaque;
 use crate::frb_generated::StreamSink;
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use ubaa_ai::{
     AiError, Assistant,
@@ -46,7 +47,61 @@ pub struct BridgeAgentSession {
     session_id: String,
 }
 
+impl Drop for BridgeAgentSession {
+    fn drop(&mut self) {
+        self.inner.close();
+    }
+}
+
 impl BridgeAgentSession {
+    pub fn close(&self) {
+        self.inner.close();
+    }
+
+    /// # Errors
+    /// 会话失效、交付项不可用、传输取消或保存失败。
+    pub async fn download_delivered_file(
+        &self,
+        delivery_id: String,
+        dest_path: String,
+        overwrite: bool,
+        transfer: &crate::api::bhpan::BridgeBhpanTransfer,
+    ) -> Result<BridgeFileDownloadReceipt, BridgeAiError> {
+        let receipt = self
+            .inner
+            .download_delivery(
+                &delivery_id,
+                Path::new(&dest_path),
+                overwrite,
+                transfer.control.clone(),
+            )
+            .await?;
+        Ok(receipt.into())
+    }
+
+    /// # Errors
+    /// 会话失效、云盘交付项无效、传输取消或保存失败。
+    pub async fn download_delivered_bhpan_zip(
+        &self,
+        delivery_ids: Vec<String>,
+        zip_name: String,
+        dest_path: String,
+        overwrite: bool,
+        transfer: &crate::api::bhpan::BridgeBhpanTransfer,
+    ) -> Result<BridgeFileDownloadReceipt, BridgeAiError> {
+        let receipt = self
+            .inner
+            .download_bhpan_deliveries_zip(
+                &delivery_ids,
+                &zip_name,
+                Path::new(&dest_path),
+                overwrite,
+                transfer.control.clone(),
+            )
+            .await?;
+        Ok(receipt.into())
+    }
+
     /// # Errors
     /// 当前账号、模型配置或历史归属无效。
     pub fn open(

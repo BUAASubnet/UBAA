@@ -3,7 +3,12 @@ use super::super::{BridgeAiFailure, probe::BridgeAiProviderOptions};
 pub enum BridgeAgentTurnKind {
     UserMessage,
 }
+pub struct BridgeLocalFileInput {
+    pub path: String,
+    pub name: String,
+}
 pub struct BridgeAgentTurnInput {
+    pub files: Option<Vec<BridgeLocalFileInput>>,
     pub images: Option<Vec<Vec<u8>>>,
     pub kind: BridgeAgentTurnKind,
     pub text: Option<String>,
@@ -99,11 +104,30 @@ pub struct BridgeAgentEvent {
     pub provider_issue: Option<crate::api::mirrors::ProviderIssue>,
     pub http_status: Option<u16>,
 }
+pub struct BridgeFileDownloadReceipt {
+    pub bytes: i64,
+    pub batch: bool,
+}
+
+pub struct BridgeFileDeliveryItem {
+    pub delivery_id: String,
+    pub name: String,
+    pub source_label: String,
+    pub size_bytes: Option<i64>,
+    pub size_text: Option<String>,
+    pub is_folder: bool,
+    pub can_batch_zip: bool,
+}
+pub struct BridgeFileDeliveryCard {
+    pub items: Vec<BridgeFileDeliveryItem>,
+}
 pub enum BridgeAgentCardKind {
     Read,
     Receipt,
+    FileDelivery,
 }
 pub struct BridgeAgentCard {
+    pub file_delivery: Option<BridgeFileDeliveryCard>,
     pub read: Option<super::super::history::BridgeAiHistoryCard>,
     pub kind: BridgeAgentCardKind,
     pub title: String,
@@ -142,7 +166,26 @@ pub struct BridgeAgentConfirmationAgenda {
     pub course_name: Option<String>,
     pub note: Option<String>,
 }
+pub enum BridgeConfirmationFileWriteKind {
+    UploadBhpan,
+    SubmitSpoc,
+}
+pub struct BridgeAgentConfirmationFileWrite {
+    pub kind: BridgeConfirmationFileWriteKind,
+    pub needs_local_file: bool,
+    pub source_name: Option<String>,
+    pub source_size: Option<i64>,
+    pub source_origin: Option<String>,
+    pub destination_label: String,
+    pub resolved_name: Option<String>,
+    pub deadline: Option<String>,
+    pub allowed_extensions: Vec<String>,
+    pub existing_submission: Option<String>,
+    pub course_name: Option<String>,
+    pub assignment_title: Option<String>,
+}
 pub struct BridgeAgentConfirmation {
+    pub file_write: Option<BridgeAgentConfirmationFileWrite>,
     pub target: String,
     pub conflicts: Vec<String>,
     pub consequence: String,
@@ -151,6 +194,8 @@ pub struct BridgeAgentConfirmation {
     pub agenda: Option<BridgeAgentConfirmationAgenda>,
 }
 pub struct BridgeAgentConfirmationEdit {
+    pub local_file_path: Option<String>,
+    pub local_file_name: Option<String>,
     pub index: u32,
     pub title: Option<String>,
     pub start: Option<String>,

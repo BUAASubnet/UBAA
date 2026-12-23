@@ -3,23 +3,50 @@ use super::{
     interaction,
     types::{
         BridgeAgentCard, BridgeAgentCardKind, BridgeAgentConfirmation,
-        BridgeAgentConfirmationAgenda, BridgeAgentEvent, BridgeAgentEventKind, BridgeAgentNeed,
-        BridgeAgentNeedKind, BridgeAgentReceiptView, BridgeAgentTicket, BridgeAgentToolStep,
-        BridgeAgentToolStepState, BridgeAgentUsage, BridgeAgentWriteState,
+        BridgeAgentConfirmationAgenda, BridgeAgentConfirmationFileWrite, BridgeAgentEvent,
+        BridgeAgentEventKind, BridgeAgentNeed, BridgeAgentNeedKind, BridgeAgentReceiptView,
+        BridgeAgentTicket, BridgeAgentToolStep, BridgeAgentToolStepState, BridgeAgentUsage,
+        BridgeAgentWriteState, BridgeConfirmationFileWriteKind, BridgeFileDeliveryCard,
+        BridgeFileDeliveryItem, BridgeFileDownloadReceipt,
     },
 };
 use ubaa_ai::agent::{
     protocol::UiCard,
-    runtime::{AgentEvent, AgentNeed, InteractionTicket, ReceiptView, ToolStepState, WriteState},
+    runtime::{
+        AgentEvent, AgentNeed, FileWriteKind, InteractionTicket, LocalFileInput, ReceiptView,
+        ToolStepState, WriteState,
+    },
 };
+
+impl From<ubaa_ai::agent::runtime::DownloadedFileReceipt> for BridgeFileDownloadReceipt {
+    fn from(value: ubaa_ai::agent::runtime::DownloadedFileReceipt) -> Self {
+        Self {
+            bytes: i64::try_from(value.bytes).unwrap_or(i64::MAX),
+            batch: value.batch,
+        }
+    }
+}
 
 impl TryFrom<super::types::BridgeAgentTurnInput> for ubaa_ai::agent::runtime::AgentTurnInput {
     type Error = ubaa_ai::AiError;
     fn try_from(input: super::types::BridgeAgentTurnInput) -> Result<Self, Self::Error> {
         use super::types::BridgeAgentTurnKind as Kind;
         let images = input.images.unwrap_or_default();
+        let files = input
+            .files
+            .unwrap_or_default()
+            .into_iter()
+            .map(|file| LocalFileInput {
+                path: file.path.into(),
+                name: file.name,
+            })
+            .collect();
         match (input.kind, input.text) {
-            (Kind::UserMessage, Some(text)) => Ok(Self::UserMessage { text, images }),
+            (Kind::UserMessage, Some(text)) => Ok(Self::UserMessage {
+                text,
+                images,
+                files,
+            }),
             (Kind::UserMessage, None) => Err(ubaa_ai::AiError::Configuration),
         }
     }
@@ -55,6 +82,31 @@ fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed
             data.confirmations = items
                 .into_iter()
                 .map(|item| BridgeAgentConfirmation {
+                    file_write: item
+                        .file_write
+                        .map(|file| BridgeAgentConfirmationFileWrite {
+                            kind: match file.kind {
+                                FileWriteKind::UploadBhpan => {
+                                    BridgeConfirmationFileWriteKind::UploadBhpan
+                                }
+                                FileWriteKind::SubmitSpoc => {
+                                    BridgeConfirmationFileWriteKind::SubmitSpoc
+                                }
+                            },
+                            needs_local_file: file.needs_local_file,
+                            source_name: file.source_name,
+                            source_size: file
+                                .source_size
+                                .map(|size| i64::try_from(size).unwrap_or(i64::MAX)),
+                            source_origin: file.source_origin,
+                            destination_label: item.target.clone(),
+                            resolved_name: file.resolved_name,
+                            deadline: file.deadline,
+                            allowed_extensions: file.allowed_extensions,
+                            existing_submission: file.existing_submission,
+                            course_name: file.course_name,
+                            assignment_title: file.assignment_title,
+                        }),
                     target: item.target,
                     conflicts: item.conflicts,
                     consequence: item.consequence,
@@ -115,8 +167,29 @@ fn card(value: UiCard) -> BridgeAgentCard {
         title: String::new(),
         receipt: None,
         read: None,
+        file_delivery: None,
     };
     match value {
+        UiCard::FileDelivery(card) => {
+            data.kind = Kind::FileDelivery;
+            data.file_delivery = Some(BridgeFileDeliveryCard {
+                items: card
+                    .items
+                    .into_iter()
+                    .map(|item| BridgeFileDeliveryItem {
+                        delivery_id: item.delivery_id,
+                        name: item.name,
+                        source_label: item.source_label,
+                        size_bytes: item
+                            .size_bytes
+                            .map(|size| i64::try_from(size).unwrap_or(i64::MAX)),
+                        size_text: item.size_text,
+                        is_folder: item.is_folder,
+                        can_batch_zip: item.can_batch_zip,
+                    })
+                    .collect(),
+            });
+        }
         UiCard::Read(view) => {
             data.kind = Kind::Read;
             data.read = Some(view.into());
