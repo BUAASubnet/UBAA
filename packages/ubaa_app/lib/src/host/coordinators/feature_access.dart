@@ -79,6 +79,8 @@ final class HostFeatureAccess {
   );
 
   late final FinanceService finance = _SessionFinanceService(_auth);
+  late final FinancePrivateReimbursementService financePrivateReimbursements =
+      _SessionFinancePrivateReimbursementService(_auth);
   final widgetReminder =
       ValueNotifier<({String? owner, YgdkReminderSettings settings})>((
         owner: null,
@@ -476,4 +478,18 @@ final class _SessionFinanceService implements FinanceService {
 
   @override
   Future<FinanceSnapshot> refresh() => _session.fetchFinanceIncomes();
+}
+
+final class _SessionFinancePrivateReimbursementService
+    implements FinancePrivateReimbursementService {
+  const _SessionFinancePrivateReimbursementService(this._session);
+  final AuthenticatedSession _session;
+
+  @override
+  Future<FinancePrivateReimbursementSnapshot?> cached() =>
+      _session.readCachedFinancePrivateReimbursements();
+
+  @override
+  Future<FinancePrivateReimbursementSnapshot> refresh() =>
+      _session.fetchFinancePrivateReimbursements();
 }

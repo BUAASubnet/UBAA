@@ -229,6 +229,18 @@ Core 对 `code=0` 的响应只读取目标
 - **其余对照项。** 实现仅追加收入行解析和公开投影。CAS 引导与 service、重定向与最终 URL、Cookie／Session／Token 作用域、HTTP 方法与参数、请求头与正文编码、加密与签名，以及缓存、并发与重试均沿用上表及 2026-11-12 记录。查询与分页调用链不变，完整读取后才替换缓存。两个冻结来源仍无财务业务接口。
 - **真实验证。** 字段依据为贡献者在 PR #151 提供的脱敏真实响应。维护者可用的测试账号没有财务系统权限，本次合入未做路线验证。获得有财务权限的账号授权后，可任选 Direct 或 WebVPN 路线读取财务收入，核对三个字段在响应中的路径与类型。
 
+### 报销款对私查询（2026-12-23）
+
+冻结旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 与 buaa-api `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` 均无报销款对私查询协议，九列均不适用。来源依据为学校查询页公开脚本 `bxkdscx.js`，并用当前会话授权的真实 Chromium 账号只读观察。原始脚本与浏览器材料仅保存在忽略目录 `.ubaa_local/finance-private-reimbursement/`；提交文档不含真实账号、姓名、完整凭证号或真实响应。
+
+| 业务 CAS/引导 URL 与 service | 重定向与最终 URL | Cookie、Session、Token 的作用域 | HTTP 方法与精确参数 | 请求头与正文编码 | 加密与签名常量 | DTO 与解析 | 缓存、并发、重试 | 错误、退出与产品语义 |
+|---|---|---|---|---|---|---|---|---|
+| 复用现有财务 CAS 引导与查询系统登录；业务入口为 `https://chaxun.icw.buaa.edu.cn/api-zhcx/bxkxx/getBxkdsList`，不新增认证 service。 | 业务请求复用 `auth::check_response`，要求最终 URL 与目标完全一致且不跟随业务重定向；WebVPN 网关登录落点继续按现有财务会话失效处理。 | 复用当前路线内存中的财务 Bearer；不把 Token、Cookie 或门户票据投影到公开结果、缓存或诊断。 | POST 查询当前账号的完整结果；JSON 精确包含 `pageId="X122102"`、`moduleId="1"`、`groupId="1"`、`startDate`、`endDate`、`symbol=">="`、`je=0`、`jyzt="6"`、`jyztmc="成功"`、`lkdw=""`、`currentPage`、`limit=100`。默认范围按校园时区取当年 1 月 1 日至当天。 | `Content-Type: application/json`，`Authorization: Bearer <现有财务 Token>`；请求使用 UTF-8 JSON。 | 无新增签名或加密常量；只沿用现有财务 Bearer。 | 响应为 `code=200,data.bxkdsList,data.bxkdsSum`。非空列表的总数取首行数值字段 `tableCount`；空列表为 0，`bxkdsSum.tableCount` 不可作为总数。`pznm` 是非空唯一记录 ID。只投影 `rq`、`pzbh`、`bz`、`je`、`dfdw`、`dfyh`，金额 `je` 保持分并映射为“余额”；`dfzh`、`picid`、`bxr`、`dfarea`、`bfbank`、认证材料和其他字段不进入 DTO。 | 使用独立 `FinancePrivateReimbursements` 加密缓存，完整全部分页成功后才替换；失败保留旧值。与财务收入共用当前账号作用域和财务子系统串行门，不混用缓存键或金额语义。 | 认证拒绝沿用一次重认与一次重读；缺页、重复 `pznm`、总数变化、分页超过 100 行或结构异常均不发布结果。记录是筛选条件下“成功”且余额非负的财务录入，不表示全部历史或实际到账。 |
+
+真实浏览器观察确认页面列标题依次为“凭证日期、凭证编号、摘要、余额、对方单位、对方账号、对方银行、操作”；本功能不实现回单预览，并按仓库隐私合同排除对方账号。分页响应中的 `bxkdsSum.tableCount` 实测恒为 0，且每页记录不同而首行 `tableCount` 保持不变。界面不另设页签或页面，而是按日期混入现有财务收入时间流；每行明确标注“余额”，汇总与月度小计仍只计算“学生收入”的实发、应发和税额。
+
+- **真实验证状态与重跑条件。** 上游请求参数、响应结构与翻页行为已由贡献者经公开前端脚本 `bxkdscx.js` 与授权 Chromium 浏览器只读观察核实，Core 解析、翻页故障与缓存隔离由脱敏 Fixture 覆盖。本次合入会话未获得使用具备财务权限账号执行 Core 真实路线验证的授权，因此 Core `finance_private_reimbursements` 的 Direct 与 WebVPN 路线均未执行真实验证。获得有财务权限账号的功能与路线授权后，需分别在 Direct 与 WebVPN 路线执行 `finance_private_reimbursements` 只读验证，核对翻页、首行 `tableCount` 与字段投影。
+
 ## GUI 按需恢复（2026-11-12）
 
 重新核对冻结旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 的 `LocalConnectionAuth.kt` 中路线 Cookie、会话核验和业务认证失败处理，以及固定 buaa-api `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` 的 `api/sso/auth.rs`、`request.rs`、`store/{cookies,cred}.rs`。两源没有门户资料、余额或流量的同源业务协议，其业务字段仍不适用。业务协议九列继续采用本页逐操作表，通用认证九列采用[认证对照](auth-session.md)。

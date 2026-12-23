@@ -279,6 +279,14 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   Future<FinanceSnapshot> fetchFinanceIncomes() => inner.fetchFinanceIncomes();
   @override
+  Future<FinancePrivateReimbursementSnapshot?>
+  readCachedFinancePrivateReimbursements() =>
+      inner.readCachedFinancePrivateReimbursements();
+  @override
+  Future<FinancePrivateReimbursementSnapshot>
+  fetchFinancePrivateReimbursements() =>
+      inner.fetchFinancePrivateReimbursements();
+  @override
   Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
       inner.fetchHealthCloudPage(year: year);
   @override

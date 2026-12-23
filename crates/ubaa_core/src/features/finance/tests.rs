@@ -18,6 +18,67 @@ fn finance_分页结构与空结果可区分() {
     assert_eq!(parser::page(&json!({"data":[],"count":0})).unwrap().1, 0);
 }
 #[test]
+fn finance_报销款对私以首行总数和空列表区分完整范围() {
+    assert_eq!(
+        parser::private_reimbursement_page(&json!({
+            "bxkdsList":[{"pznm":"1","tableCount":3},{"pznm":"2","tableCount":3}],
+            "bxkdsSum":{"tableCount":0}
+        }))
+        .unwrap()
+        .1,
+        3
+    );
+    assert_eq!(
+        parser::private_reimbursement_page(&json!({
+            "bxkdsList":[],
+            "bxkdsSum":{"tableCount":99}
+        }))
+        .unwrap()
+        .1,
+        0
+    );
+    assert!(
+        parser::private_reimbursement_page(&json!({
+            "bxkdsList":[{"pznm":"1"}]
+        }))
+        .is_err()
+    );
+    assert!(
+        parser::private_reimbursement_page(&json!({
+            "bxkdsList":[{"pznm":"1","tableCount":"3"}]
+        }))
+        .is_err()
+    );
+}
+#[test]
+fn finance_报销款对私投影可见字段并排除账号和附件() {
+    let entry = parser::private_reimbursement(&json!({
+        "pznm":"SYNTH-PZNM",
+        "rq":"2026-10-20",
+        "pzbh":"0113932",
+        "bz":"合成报销摘要",
+        "je":169.00,
+        "dfdw":"合成单位",
+        "dfzh":"不得投影账号",
+        "dfyh":"合成银行",
+        "picid":"不得投影附件",
+        "bxr":"合成报销人",
+        "dfarea":"合成地区"
+    }))
+    .unwrap();
+    assert_eq!(entry.id, "SYNTH-PZNM");
+    assert_eq!(entry.voucher_date.as_deref(), Some("2026-10-20"));
+    assert_eq!(entry.voucher_number.as_deref(), Some("0113932"));
+    assert_eq!(entry.summary.as_deref(), Some("合成报销摘要"));
+    assert_eq!(entry.balance_cents, Some(16900));
+    assert_eq!(entry.counterparty.as_deref(), Some("合成单位"));
+    assert_eq!(entry.counterparty_bank.as_deref(), Some("合成银行"));
+    let exported = serde_json::to_string(&entry).unwrap();
+    for private in ["不得投影账号", "不得投影附件", "合成报销人", "合成地区"] {
+        assert!(!exported.contains(private));
+    }
+}
+#[test]
 fn finance_部门和项目字段保留并排除银行证件() {
     let entry = parser::income(&json!({
         "lsh":"synthetic-income",
@@ -94,11 +155,18 @@ use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
 use crate::session::FileSessionStore;
 use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Copy)]
+enum PageFault {
+    EmptySecond,
+    Duplicate,
+}
+
 #[derive(Default)]
 struct Scenario {
     requests: Vec<HttpRequest>,
-    empty_second: bool,
-    duplicate: bool,
+    income_fault: Option<PageFault>,
+    reimbursement_fault: Option<PageFault>,
     unauthorized: usize,
     logins: usize,
     redirect: Option<(&'static str, &'static str)>,
@@ -119,14 +187,73 @@ impl Scenario {
             return;
         }
         let page = query["currentPage"].as_u64().unwrap();
-        let rows = if page == 2 && self.empty_second {
+        let rows = if page == 2 && matches!(self.income_fault, Some(PageFault::EmptySecond)) {
             json!([])
         } else {
-            json!([{"lsh":if self.duplicate {"1".into()}else{page.to_string()},"je":100,"sfje":0,"yhzh":"不得投影"}])
+            let duplicate = matches!(self.income_fault, Some(PageFault::Duplicate));
+            json!([{"lsh":if duplicate {"1".into()}else{page.to_string()},"je":100,"sfje":0,"yhzh":"不得投影"}])
         };
         response.body = json!({"code":200,"data":{"mx":rows,"total":2}})
             .to_string()
             .into_bytes();
+    }
+
+    fn private_reimbursement_page(&mut self, request: &HttpRequest, response: &mut HttpResponse) {
+        assert_eq!(
+            request.headers.get("Authorization").unwrap(),
+            "Bearer fixture-token"
+        );
+        assert_eq!(
+            request.headers.get("Content-Type").unwrap(),
+            "application/json"
+        );
+        let query: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+        let today = crate::time::shanghai_compact_date(std::time::SystemTime::now());
+        assert_eq!(query["pageId"], "X122102");
+        assert_eq!(query["moduleId"], "1");
+        assert_eq!(query["groupId"], "1");
+        assert_eq!(query["startDate"], format!("{}0101", &today[..4]));
+        assert_eq!(query["endDate"], today);
+        assert_eq!(query["symbol"], ">=");
+        assert_eq!(query["je"], 0);
+        assert_eq!(query["jyzt"], "6");
+        assert_eq!(query["jyztmc"], "成功");
+        assert_eq!(query["lkdw"], "");
+        assert_eq!(query["limit"], 100);
+        if self.unauthorized > 0 {
+            self.unauthorized -= 1;
+            response.status = 401;
+            return;
+        }
+        let page = query["currentPage"].as_u64().unwrap();
+        let rows = if page == 2 && matches!(self.reimbursement_fault, Some(PageFault::EmptySecond))
+        {
+            json!([])
+        } else {
+            let duplicate = matches!(self.reimbursement_fault, Some(PageFault::Duplicate));
+            let id = if duplicate || page == 1 { "1" } else { "2" };
+            json!([{
+                "pznm": id,
+                "rq": "2026-10-20",
+                "pzbh": "0113932",
+                "bz": "合成报销摘要",
+                "je": 169.00,
+                "dfdw": "合成单位",
+                "dfzh": "不得投影账号",
+                "dfyh": "合成银行",
+                "picid": "不得投影附件",
+                "tableCount": 2
+            }])
+        };
+        response.body = json!({
+            "code":200,
+            "data":{
+                "bxkdsList":rows,
+                "bxkdsSum":{"tableCount":0,"je":0}
+            }
+        })
+        .to_string()
+        .into_bytes();
     }
 }
 
@@ -194,6 +321,10 @@ fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
             }
             "/api-zhcx/getStudentSRCX" => {
                 s.income_page(&r, &mut response);
+                None
+            }
+            "/api-zhcx/bxkxx/getBxkdsList" => {
+                s.private_reimbursement_page(&r, &mut response);
                 None
             }
             _ => panic!("未知请求路径"),
@@ -282,6 +413,55 @@ async fn finance_双路线分页与失效重建保持请求合同() {
     }
 }
 #[tokio::test]
+async fn finance_报销款对私双路线分页与认证恢复保持请求合同() {
+    for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let (mut runtime, state, _root) = fixture(
+            mode,
+            Scenario {
+                unauthorized: 1,
+                ..Default::default()
+            },
+        );
+        let result = super::private_reimbursements(&mut runtime).await.unwrap();
+        assert_eq!(result.total, 2);
+        assert_eq!(result.entries.len(), 2);
+        assert_eq!(result.entries[0].balance_cents, Some(16900));
+        let exported = serde_json::to_string(&result).unwrap();
+        assert!(!exported.contains("不得投影账号"));
+        assert!(!exported.contains("不得投影附件"));
+        let s = state.lock().unwrap();
+        assert_eq!(s.logins, 2);
+        if mode == ConnectionMode::WebVpn {
+            assert!(
+                s.requests
+                    .iter()
+                    .all(|r| r.url.starts_with("https://d.buaa.edu.cn/"))
+            );
+        }
+        assert!(s.requests.iter().all(|r| r.url.starts_with("https://")));
+    }
+}
+#[tokio::test]
+async fn finance_报销款对私缺页重复和认证失败不发布结果() {
+    for scenario in [
+        Scenario {
+            reimbursement_fault: Some(PageFault::EmptySecond),
+            ..Default::default()
+        },
+        Scenario {
+            reimbursement_fault: Some(PageFault::Duplicate),
+            ..Default::default()
+        },
+        Scenario {
+            unauthorized: 2,
+            ..Default::default()
+        },
+    ] {
+        let (mut runtime, _, _root) = fixture(ConnectionMode::Direct, scenario);
+        assert!(super::private_reimbursements(&mut runtime).await.is_err());
+    }
+}
+#[tokio::test]
 async fn finance_webvpn_网关要求登录时返回认证失效且不跟随跳转() {
     for path in ["/jump.aspx", "/api-zhcx/login", "/api-zhcx/getStudentSRCX"] {
         let (mut runtime, state, _root) = fixture(
@@ -327,11 +507,11 @@ async fn finance_非网关登录跳转和直连跳转仍是协议错误() {
 async fn finance_缺页重复及连续认证失败均不返回完整结果() {
     for scenario in [
         Scenario {
-            empty_second: true,
+            income_fault: Some(PageFault::EmptySecond),
             ..Default::default()
         },
         Scenario {
-            duplicate: true,
+            income_fault: Some(PageFault::Duplicate),
             ..Default::default()
         },
         Scenario {
@@ -517,14 +697,14 @@ async fn finance_诊断区分分页缺页与重复记录() {
     for (scenario, reason) in [
         (
             Scenario {
-                empty_second: true,
+                income_fault: Some(PageFault::EmptySecond),
                 ..Default::default()
             },
             "page_incomplete",
         ),
         (
             Scenario {
-                duplicate: true,
+                income_fault: Some(PageFault::Duplicate),
                 ..Default::default()
             },
             "record_duplicate",
@@ -701,4 +881,53 @@ async fn 财务在线结果只承认本次加密仓储发布回执() {
             );
         }
     }
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn finance_报销款对私加密缓存独立落盘且跨路线复用() {
+    use crate::facade::{
+        CacheKey, CacheLimits, CachePayload, CacheQuery, OfflineCache, UbaaClient,
+    };
+    let (_, state, root) = fixture(ConnectionMode::Direct, Scenario::default());
+    let client = UbaaClient::with_routing(
+        transport(state.clone()),
+        transport(state),
+        FileSessionStore::new(&root).unwrap(),
+        Some(crate::facade::ConnectionMode::Direct),
+        crate::connection::SystemGatewayProbe,
+    )
+    .unwrap();
+    let cache = OfflineCache::open(
+        &root,
+        "0123456789abcdef0123456789abcdef",
+        "synthetic",
+        CacheKey::new([7; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    cache.activate().unwrap();
+    client.bind_offline_cache(&cache).unwrap();
+
+    let result = client.finance_private_reimbursements().await.unwrap();
+    assert_eq!(result.data.total, 2);
+    assert_eq!(result.data.entries.len(), 2);
+
+    let cached = client
+        .read_cached_query(CacheQuery::FinancePrivateReimbursements)
+        .unwrap()
+        .expect("报销款对私快照应已落盘");
+    match cached.payload {
+        CachePayload::FinancePrivateReimbursements(data) => {
+            assert_eq!(data, result.data);
+        }
+        other => panic!("缓存负载类型错误: {other:?}"),
+    }
+    assert!(
+        client
+            .read_cached_query(CacheQuery::FinanceIncomes)
+            .unwrap()
+            .is_none(),
+        "报销款对私缓存不应写入学生收入缓存键"
+    );
 }

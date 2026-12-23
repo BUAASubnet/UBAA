@@ -934,6 +934,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_box_autoadd_record_finance_incomes_bridge_read_meta(dynamic raw);
 
   @protected
+  (FinancePrivateReimbursements, BridgeReadMeta)
+  dco_decode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
   (GradeData, BridgeReadMeta)
   dco_decode_box_autoadd_record_grade_data_bridge_read_meta(dynamic raw);
 
@@ -1822,6 +1828,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FinanceIncomes dco_decode_finance_incomes(dynamic raw);
 
   @protected
+  FinancePrivateReimbursement dco_decode_finance_private_reimbursement(
+    dynamic raw,
+  );
+
+  @protected
+  FinancePrivateReimbursements dco_decode_finance_private_reimbursements(
+    dynamic raw,
+  );
+
+  @protected
   Grade dco_decode_grade(dynamic raw);
 
   @protected
@@ -2191,6 +2207,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FinanceIncome> dco_decode_list_finance_income(dynamic raw);
+
+  @protected
+  List<FinancePrivateReimbursement>
+  dco_decode_list_finance_private_reimbursement(dynamic raw);
 
   @protected
   List<Grade> dco_decode_list_grade(dynamic raw);
@@ -2688,6 +2708,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (FinancePrivateReimbursements, BridgeReadMeta)?
+  dco_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
   (GradeData, BridgeReadMeta)?
   dco_decode_opt_box_autoadd_record_grade_data_bridge_read_meta(dynamic raw);
 
@@ -2968,6 +2994,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (FinanceIncomes, BridgeReadMeta)
   dco_decode_record_finance_incomes_bridge_read_meta(dynamic raw);
+
+  @protected
+  (FinancePrivateReimbursements, BridgeReadMeta)
+  dco_decode_record_finance_private_reimbursements_bridge_read_meta(
+    dynamic raw,
+  );
 
   @protected
   (GradeData, BridgeReadMeta) dco_decode_record_grade_data_bridge_read_meta(
@@ -4208,6 +4240,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (FinancePrivateReimbursements, BridgeReadMeta)
+  sse_decode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   (GradeData, BridgeReadMeta)
   sse_decode_box_autoadd_record_grade_data_bridge_read_meta(
     SseDeserializer deserializer,
@@ -5390,6 +5428,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FinanceIncomes sse_decode_finance_incomes(SseDeserializer deserializer);
 
   @protected
+  FinancePrivateReimbursement sse_decode_finance_private_reimbursement(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FinancePrivateReimbursements sse_decode_finance_private_reimbursements(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Grade sse_decode_grade(SseDeserializer deserializer);
 
   @protected
@@ -5855,6 +5903,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<FinanceIncome> sse_decode_list_finance_income(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<FinancePrivateReimbursement>
+  sse_decode_list_finance_private_reimbursement(SseDeserializer deserializer);
 
   @protected
   List<Grade> sse_decode_list_grade(SseDeserializer deserializer);
@@ -6476,6 +6528,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (FinancePrivateReimbursements, BridgeReadMeta)?
+  sse_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   (GradeData, BridgeReadMeta)?
   sse_decode_opt_box_autoadd_record_grade_data_bridge_read_meta(
     SseDeserializer deserializer,
@@ -6826,6 +6884,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (FinanceIncomes, BridgeReadMeta)
   sse_decode_record_finance_incomes_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (FinancePrivateReimbursements, BridgeReadMeta)
+  sse_decode_record_finance_private_reimbursements_bridge_read_meta(
     SseDeserializer deserializer,
   );
 
@@ -8312,6 +8376,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_record_finance_incomes_bridge_read_meta(
     (FinanceIncomes, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+    (FinancePrivateReimbursements, BridgeReadMeta) self,
     SseSerializer serializer,
   );
 
@@ -9838,6 +9909,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_finance_private_reimbursement(
+    FinancePrivateReimbursement self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_finance_private_reimbursements(
+    FinancePrivateReimbursements self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_grade(Grade self, SseSerializer serializer);
 
   @protected
@@ -10413,6 +10496,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_finance_income(
     List<FinanceIncome> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_finance_private_reimbursement(
+    List<FinancePrivateReimbursement> self,
     SseSerializer serializer,
   );
 
@@ -11164,6 +11253,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void
+  sse_encode_opt_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+    (FinancePrivateReimbursements, BridgeReadMeta)? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_record_grade_data_bridge_read_meta(
     (GradeData, BridgeReadMeta)? self,
     SseSerializer serializer,
@@ -11542,6 +11638,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_finance_incomes_bridge_read_meta(
     (FinanceIncomes, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_finance_private_reimbursements_bridge_read_meta(
+    (FinancePrivateReimbursements, BridgeReadMeta) self,
     SseSerializer serializer,
   );
 
