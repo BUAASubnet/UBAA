@@ -226,12 +226,17 @@ class UiFormScaffold extends StatelessWidget {
               Row(
                 children: [
                   if (secondary != null) ...[
-                    Expanded(child: secondary!),
+                    Expanded(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: secondary!,
+                      ),
+                    ),
                     const SizedBox(width: 12),
                   ],
                   Expanded(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 50),
+                      constraints: const BoxConstraints(minHeight: 48),
                       child: primary,
                     ),
                   ),

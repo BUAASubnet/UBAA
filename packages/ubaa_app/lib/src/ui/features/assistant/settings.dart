@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
-import '../../common/section.dart';
 import '../../shared/dialogs/form_page.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/feedback.dart';
@@ -128,74 +127,124 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 600;
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: UbaaTheme.appBarHeight(wide),
-        titleSpacing: 4,
-        title: const Text('模型服务'),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 840),
-            child: FutureBuilder<List<AiModelProfile>>(
-              future: _profiles,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: LoadingPlaceholder());
-                }
-                if (snapshot.error case final error?) {
-                  return ListView(
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.error_outline),
-                        title: Text(
-                          error is AiException ? error.message : '无法读取模型服务',
-                        ),
-                        trailing: TextButton(
-                          onPressed: _reload,
-                          child: const Text('重试'),
-                        ),
-                      ),
-                    ],
-                  );
-                }
-                return _list(snapshot.requireData);
-              },
+    return FutureBuilder<List<AiModelProfile>>(
+      future: _profiles,
+      builder: (context, snapshot) {
+        final items =
+            snapshot.connectionState == ConnectionState.done &&
+                !snapshot.hasError
+            ? snapshot.requireData
+            : null;
+        return Scaffold(
+          appBar: AppBar(
+            toolbarHeight: UbaaTheme.appBarHeight(wide),
+            titleSpacing: 4,
+            title: const Text('模型服务'),
+            actions: [
+              if (items != null && items.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: TextButton.icon(
+                    onPressed: _selecting == null ? () => _edit() : null,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('添加服务'),
+                  ),
+                ),
+            ],
+          ),
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 840),
+                child: _body(snapshot),
+              ),
             ),
           ),
+        );
+      },
+    );
+  }
+
+  Widget _body(AsyncSnapshot<List<AiModelProfile>> snapshot) {
+    if (snapshot.connectionState != ConnectionState.done) {
+      return const Center(child: LoadingPlaceholder());
+    }
+    if (snapshot.error case final error?) {
+      return ListView(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.error_outline),
+            title: Text(error is AiException ? error.message : '无法读取模型服务'),
+            trailing: TextButton(onPressed: _reload, child: const Text('重试')),
+          ),
+        ],
+      );
+    }
+    final items = snapshot.requireData;
+    if (items.isEmpty) return _empty();
+    return _list(items);
+  }
+
+  Widget _empty() {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.tune_outlined, size: 40, color: colors.primary),
+            const SizedBox(height: 14),
+            Text('还没有模型服务', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              '填写兼容接口地址与密钥，本机模型可以免密钥。',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: _selecting == null ? () => _edit() : null,
+              icon: const Icon(Icons.add),
+              label: const Text('添加服务'),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _list(List<AiModelProfile> items) => ListView(
-    padding: EdgeInsets.all(
-      UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
-    ),
-    children: [
-      UiSectionHeader(
-        title: items.isEmpty ? '还没有模型服务' : '选择服务',
-        subtitle: items.isEmpty
-            ? '选择服务商或填写兼容地址，本机模型可以免密钥。'
-            : '点选即可切换。删除服务后，助手将停止向该服务发送资料。',
-        trailing: FilledButton.tonalIcon(
-          onPressed: _selecting == null ? () => _edit() : null,
-          icon: const Icon(Icons.add),
-          label: const Text('添加服务'),
+  Widget _list(List<AiModelProfile> items) {
+    final theme = Theme.of(context);
+    final pad = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
+    return ListView(
+      padding: EdgeInsets.fromLTRB(pad, 8, pad, pad),
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(
+            '点选即可切换当前服务；删除后助手将停止向该服务发送资料。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
-      ),
-      for (final (index, item) in items.indexed) ...[
-        if (index > 0) const SizedBox(height: 10),
-        _tile(item, index == 0),
+        for (final (index, item) in items.indexed) ...[
+          if (index > 0) const SizedBox(height: 10),
+          _tile(item, index == 0),
+        ],
       ],
-    ],
-  );
+    );
+  }
 
   Widget _tile(AiModelProfile item, bool current) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final host = Uri.tryParse(item.baseUrl)?.host ?? '';
+    final endpointText = host.isEmpty ? item.model : '${item.model} · $host';
     return Card.outlined(
       clipBehavior: Clip.antiAlias,
       margin: EdgeInsets.zero,
@@ -203,6 +252,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
           color: current ? colors.primary : colors.outlineVariant,
+          width: current ? 1.5 : 1,
         ),
       ),
       color: current
@@ -214,59 +264,88 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       child: InkWell(
         onTap: current || _selecting != null ? null : () => _select(item.id),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 6, 10, 14),
-          child: Column(
+          padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  if (_selecting == item.id)
-                    const LoadingGlyph()
-                  else
-                    Icon(
-                      current
-                          ? Icons.check_circle
-                          : Icons.radio_button_unchecked,
-                      color: current ? colors.primary : colors.onSurfaceVariant,
-                      size: 21,
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: _selecting == item.id
+                    ? const LoadingGlyph()
+                    : Icon(
+                        current
+                            ? Icons.check_circle
+                            : Icons.radio_button_unchecked,
+                        color: current
+                            ? colors.primary
+                            : colors.onSurfaceVariant,
+                        size: 20,
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (current) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            '当前使用',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      item.name,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
+                    const SizedBox(height: 4),
+                    Text(
+                      endpointText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
-                  ),
-                  if (current) AiModelTag('当前使用', color: colors.primary),
-                  IconButton(
-                    tooltip: '编辑服务',
-                    icon: const Icon(Icons.edit_outlined, size: 19),
-                    onPressed: _selecting == null ? () => _edit(item) : null,
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    '${item.model} · $host',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        AiModelTag(item.protocol.label),
+                        if (item.reasoningEffort != AiReasoningEffort.auto)
+                          AiModelTag('思考 · ${item.reasoningEffort.label}'),
+                      ],
                     ),
-                  ),
-                  AiModelTag(item.protocol.label),
-                  if (item.reasoningEffort != AiReasoningEffort.auto)
-                    AiModelTag('思考 · ${item.reasoningEffort.label}'),
-                ],
+                    if (item.probe case final probe?) ...[
+                      const SizedBox(height: 8),
+                      AiCapabilityTags(probe, compact: true),
+                    ],
+                  ],
+                ),
               ),
-              if (item.probe case final probe?) ...[
-                const SizedBox(height: 10),
-                AiCapabilityTags(probe, compact: true),
-              ],
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: '编辑服务',
+                visualDensity: VisualDensity.compact,
+                color: colors.onSurfaceVariant,
+                icon: const Icon(Icons.edit_outlined, size: 19),
+                onPressed: _selecting == null ? () => _edit(item) : null,
+              ),
             ],
           ),
         ),

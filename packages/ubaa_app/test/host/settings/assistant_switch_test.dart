@@ -46,7 +46,10 @@ void main() {
         tester,
         () => find.text('连接第一个模型').evaluate().isNotEmpty,
       );
-      expect(find.byKey(const ValueKey('ai-quick-addresses')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ai-protocol-selector')),
+        findsOneWidget,
+      );
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
       expect(await session.assistant!.profiles(), isEmpty);
@@ -141,7 +144,10 @@ void _firstQuestionTests() {
           )
           .session;
       final toggle = find.byKey(const ValueKey('assistant-switch'));
-      await _tap(tester, find.widgetWithText(ActionChip, 'DeepSeek'));
+      final addressField = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == '服务地址',
+      );
+      await tester.enterText(addressField, 'https://api.deepseek.com');
       final modelField = find.byWidgetPredicate(
         (w) => w is TextField && w.decoration?.labelText == '模型名称',
       );
@@ -195,7 +201,7 @@ void _firstQuestionTests() {
       await _tap(tester, toggle);
       await pumpRecoveryUntil(
         tester,
-        () => find.textContaining('接收方：DeepSeek').evaluate().isNotEmpty,
+        () => find.textContaining('接收方：api.deepseek.com').evaluate().isNotEmpty,
       );
       await _tap(tester, find.text('开启助手'));
       await pumpRecoveryUntil(tester, () => session.assistant != null);

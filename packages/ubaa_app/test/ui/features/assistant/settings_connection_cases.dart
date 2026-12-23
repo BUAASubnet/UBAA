@@ -198,4 +198,51 @@ void _failureRecoveryTests() {
     expect(service.saves.last.$1.reasoningEffort, AiReasoningEffort.auto);
     expect(find.text('思考 · 高'), findsNothing);
   });
+
+  testWidgets('协议支持单选且保留自动探测，移除了海外官方快捷芯片，窄屏底部双按钮等高', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final service = _Service();
+    await _mount(tester, service);
+    await _tap(tester, find.text('添加服务'));
+
+    // 不再展示海外官方快捷芯片
+    for (final removed in ['OpenAI', 'Claude', 'Gemini', 'OpenRouter']) {
+      expect(find.widgetWithText(ActionChip, removed), findsNothing);
+    }
+
+    // 底部测试连接与保存按钮等高对齐
+    final testButton = find.ancestor(
+      of: find.text('测试连接'),
+      matching: find.byType(OutlinedButton),
+    );
+    final saveButton = find.ancestor(
+      of: find.text('保存'),
+      matching: find.byType(FilledButton),
+    );
+    expect(
+      tester.getRect(testButton).height,
+      equals(tester.getRect(saveButton).height),
+    );
+
+    // 默认选中自动探测，可切换为指定协议并保存
+    expect(find.text('自动探测'), findsOneWidget);
+    await _fill(tester, '服务地址', 'https://relay.example.org/v1');
+    await _tap(tester, find.text('Anthropic Messages'));
+    await _fill(tester, 'API 密钥', 'relay-key');
+    await _fill(tester, '模型名称', 'claude-sonnet');
+    await _tap(tester, find.text('保存'));
+    await _tap(tester, find.text('同意并启用'));
+
+    expect(service.saves.single.$1.protocol, AiProtocol.anthropic);
+    expect(service.saves.single.$1.protocolLocked, isTrue);
+
+    // 重新编辑可切回自动探测
+    await _tap(tester, find.byTooltip('编辑服务'));
+    await _tap(tester, find.text('自动探测'));
+    await _tap(tester, find.text('保存'));
+    expect(service.saves.last.$1.protocolLocked, isFalse);
+  });
 }

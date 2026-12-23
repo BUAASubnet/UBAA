@@ -22,20 +22,7 @@ Future<void> _mountSwitch(WidgetTester tester, _Service service) async {
 }
 
 Future<void> _preset(WidgetTester tester, AiProviderPreset preset) async {
-  final chipLabel = switch (preset) {
-    AiProviderPreset.deepSeek => 'DeepSeek',
-    AiProviderPreset.openAi || AiProviderPreset.responses => 'OpenAI',
-    AiProviderPreset.anthropic => 'Claude',
-    AiProviderPreset.gemini => 'Gemini',
-    AiProviderPreset.openRouter => 'OpenRouter',
-    AiProviderPreset.ollama => 'Ollama',
-    _ => null,
-  };
-  if (chipLabel != null) {
-    await _tap(tester, find.widgetWithText(ActionChip, chipLabel));
-  } else {
-    await _fill(tester, '服务地址', preset.baseUrl);
-  }
+  await _fill(tester, '服务地址', preset.baseUrl);
   if (preset.suggestedModels.isNotEmpty) {
     await _fill(tester, '模型名称', preset.suggestedModels.first);
   }
@@ -69,7 +56,9 @@ void _setupTests() {
     );
     await _tap(tester, find.text('配置模型'));
     await _preset(tester, AiProviderPreset.deepSeek);
-    expect(find.text('接口协议'), findsNothing);
+    expect(find.byKey(const ValueKey('ai-protocol-selector')), findsOneWidget);
+    expect(find.widgetWithText(ActionChip, 'OpenAI'), findsNothing);
+    expect(find.widgetWithText(ActionChip, 'Claude'), findsNothing);
     await _fill(tester, 'API 密钥', '合成输入');
     await _tap(tester, find.text('测试连接'));
     owner.value = next;

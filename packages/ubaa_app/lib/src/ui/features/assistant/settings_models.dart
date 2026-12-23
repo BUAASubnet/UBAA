@@ -11,16 +11,16 @@ class AiModelTag extends StatelessWidget {
     final theme = Theme.of(context);
     final tint = color ?? theme.colorScheme.onSurfaceVariant;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: tint.withValues(alpha: .09),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 14, color: tint),
+            Icon(icon, size: 13, color: tint),
             const SizedBox(width: 4),
           ],
           Flexible(
@@ -41,7 +41,8 @@ class AiCapabilityTags extends StatelessWidget {
   final bool compact;
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     Widget tag(String title, AiSupport support) {
       final (icon, color, status) = switch (support) {
         AiSupport.supported => (
@@ -56,26 +57,43 @@ class AiCapabilityTags extends StatelessWidget {
           '未确认',
         ),
       };
-      return Semantics(
-        label: compact ? '$title $status' : null,
-        excludeSemantics: compact,
-        child: AiModelTag(
-          compact ? title : '$title $status',
-          icon: icon,
-          color: color,
-        ),
-      );
+      if (compact) {
+        return Semantics(
+          label: '$title $status',
+          excludeSemantics: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: color),
+              const SizedBox(width: 3),
+              Text(
+                title,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+      return AiModelTag('$title $status', icon: icon, color: color);
     }
 
     return Wrap(
-      spacing: 6,
-      runSpacing: 8,
+      spacing: compact ? 12 : 6,
+      runSpacing: compact ? 4 : 8,
       children: [
         tag(compact ? '流式' : '流式输出', record.streaming),
         tag(compact ? '工具' : '工具调用', record.tools),
         tag(compact ? '图片' : '图片识别', record.vision),
         tag(compact ? '推理' : '思考推理', record.reasoning),
-        if (compact && record.nonStreaming) const AiModelTag('普通模式'),
+        if (compact && record.nonStreaming)
+          Text(
+            '普通模式',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
       ],
     );
   }
@@ -95,12 +113,16 @@ class AiProbeDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Semantics(
       liveRegion: true,
-      child: Card.filled(
+      child: Card.outlined(
         margin: const EdgeInsets.only(bottom: 12),
-        color: theme.colorScheme.surfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        color: colors.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -131,7 +153,7 @@ class AiProbeDetails extends StatelessWidget {
                   child: Text(
                     detail,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                      color: colors.onSurfaceVariant,
                     ),
                   ),
                 ),

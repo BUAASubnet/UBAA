@@ -151,16 +151,19 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     _keyRecipient = _key != null && validAiEndpoint(_url) ? _url : null;
   }
 
-  void _fillAddress(String url) {
-    if (_url == url) return;
+  void _selectProtocol(AiProtocol? value) {
+    final current = _protocolLocked ? _protocol : null;
+    if (_writing || value == current) return;
     setState(() {
       _changed();
-      _bindKey();
-      _address.text = url;
-      if (!_protocolLocked) _protocol = inferAiProtocolHint(url);
+      if (value == null) {
+        _protocolLocked = false;
+        _protocol = inferAiProtocolHint(_url);
+      } else {
+        _protocolLocked = true;
+        _protocol = value;
+      }
       _explicitDialect = null;
-      _bindKey();
-      _showKey = false;
     });
   }
 
@@ -193,9 +196,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   String get _suggestedName {
     final model = _model.text.trim();
     if (!validAiEndpoint(_url)) return model;
-    for (final (label, url) in _quickAddresses) {
-      if (sameAiRecipient(_url, url)) return label;
-    }
     final host = Uri.parse(_url).host;
     return host.isNotEmpty ? host : model;
   }
@@ -390,14 +390,17 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
               ),
             _advanced(),
             if (widget.profile != null)
-              Center(
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.error,
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Center(
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                    onPressed: _busy ? null : () => _write(delete: true),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('删除服务'),
                   ),
-                  onPressed: _busy ? null : () => _write(delete: true),
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('删除服务'),
                 ),
               ),
           ],
@@ -405,15 +408,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       ],
     ),
   );
-
-  static const _quickAddresses = <(String, String)>[
-    ('DeepSeek', 'https://api.deepseek.com'),
-    ('OpenAI', 'https://api.openai.com/v1'),
-    ('Claude', 'https://api.anthropic.com'),
-    ('Gemini', 'https://generativelanguage.googleapis.com'),
-    ('OpenRouter', 'https://openrouter.ai/api/v1'),
-    ('Ollama', 'http://localhost:11434/v1'),
-  ];
 
   Widget _section(String title, List<Widget> fields) => Card.outlined(
     margin: const EdgeInsets.only(bottom: 12),
@@ -427,8 +421,13 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 16),
+          Text(
+            title,
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 14),
           ...fields,
         ],
       ),
@@ -440,9 +439,14 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (widget.firstQuestion)
-        const Padding(
-          padding: EdgeInsets.only(bottom: 16),
-          child: Text('填写任意兼容接口地址与密钥，本机模型可免密钥；协议将自动探测。'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(
+            '填写模型接口地址与密钥，本机模型可免密钥。',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
       _section('连接配置', [
         TextField(
@@ -460,24 +464,10 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
             errorMaxLines: 3,
           ),
         ),
-        const SizedBox(height: 10),
-        Wrap(
-          key: const ValueKey('ai-quick-addresses'),
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final (label, url) in _quickAddresses)
-              ActionChip(
-                label: Text(label),
-                visualDensity: VisualDensity.compact,
-                onPressed: _writing ? null : () => _fillAddress(url),
-              ),
-          ],
-        ),
+        const SizedBox(height: 16),
+        _protocolSelector(),
         const SizedBox(height: 16),
         _keyField(),
-        const SizedBox(height: 16),
-        _nameField(),
       ]),
       _section('模型配置', [
         _modelField(),
@@ -487,16 +477,103 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           const SizedBox(height: 12),
           _inlineModelPicker(_fetchedModels!),
         ],
-        const SizedBox(height: 12),
-        Text(
-          '测试连接会自动选择最优协议（优先 OpenAI Responses）；联网搜索与链接读取默认开启。',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
+        const SizedBox(height: 16),
+        _nameField(),
       ]),
     ],
   );
+
+  Widget _protocolSelector() {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final selectedValue = _protocolLocked ? _protocol : null;
+    const options = <(AiProtocol?, String, String?)>[
+      (null, '自动探测', '优先 OpenAI Responses，按需回退'),
+      (AiProtocol.openAiChat, 'OpenAI Chat', null),
+      (AiProtocol.openAiResponses, 'OpenAI Responses', null),
+      (AiProtocol.anthropic, 'Anthropic Messages', null),
+      (AiProtocol.gemini, 'Google Gemini', null),
+    ];
+    return Column(
+      key: const ValueKey('ai-protocol-selector'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('接口协议', style: theme.textTheme.labelLarge),
+        const SizedBox(height: 8),
+        Material(
+          color: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: colors.outlineVariant),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (index, (value, title, subtitle))
+                  in options.indexed) ...[
+                if (index > 0)
+                  Divider(
+                    height: 1,
+                    color: colors.outlineVariant.withValues(alpha: .5),
+                  ),
+                Semantics(
+                  inMutuallyExclusiveGroup: true,
+                  checked: selectedValue == value,
+                  button: true,
+                  child: InkWell(
+                    onTap: _writing ? null : () => _selectProtocol(value),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            selectedValue == value
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_off,
+                            size: 20,
+                            color: selectedValue == value
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: selectedValue == value
+                                        ? FontWeight.w600
+                                        : null,
+                                  ),
+                                ),
+                                if (subtitle != null)
+                                  Text(
+                                    subtitle,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _nameField() => TextField(
     controller: _name,
@@ -587,12 +664,12 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       children: [
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 44),
+            minimumSize: const Size(0, 40),
             padding: const EdgeInsets.symmetric(horizontal: 14),
             shape: const StadiumBorder(),
           ),
           onPressed: _busy ? null : () => _inspectConnection(listOnly: true),
-          icon: const Icon(Icons.list_alt),
+          icon: const Icon(Icons.list_alt, size: 18),
           label: Text(
             _request != null && _listing
                 ? '正在获取模型列表…'
@@ -604,7 +681,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
         if (fetched != null)
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
-              minimumSize: const Size(0, 44),
+              minimumSize: const Size(0, 40),
               padding: const EdgeInsets.symmetric(horizontal: 14),
               shape: const StadiumBorder(),
             ),
@@ -613,6 +690,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
                 : () => setState(() => _showModels = !_showModels),
             icon: Icon(
               _showModels ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+              size: 18,
             ),
             label: Text(_showModels ? '收起列表' : '选择模型（${fetched.length}）'),
           ),
@@ -742,38 +820,9 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     );
   }
 
-  Widget _protocolField() => DropdownButtonFormField<AiProtocol?>(
-    isExpanded: true,
-    initialValue: _protocolLocked ? _protocol : null,
-    decoration: const InputDecoration(labelText: '接口协议'),
-    items: [
-      const DropdownMenuItem<AiProtocol?>(
-        value: null,
-        child: Text('自动探测（优先 OpenAI Responses）'),
-      ),
-      for (final value in AiProtocol.values)
-        DropdownMenuItem<AiProtocol?>(value: value, child: Text(value.label)),
-    ],
-    onChanged: _writing
-        ? null
-        : (value) {
-            setState(() {
-              _changed();
-              if (value == null) {
-                _protocolLocked = false;
-                _protocol = inferAiProtocolHint(_url);
-              } else {
-                _protocolLocked = true;
-                _protocol = value;
-              }
-              _explicitDialect = null;
-            });
-          },
-  );
-
   Widget _advanced() {
+    final colors = Theme.of(context).colorScheme;
     final fields = <Widget>[
-      _protocolField(),
       if (_effectiveProtocol == AiProtocol.openAiChat || !_protocolLocked)
         DropdownButtonFormField<AiDialect>(
           isExpanded: true,
@@ -796,17 +845,20 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
         ),
       _reasoningEffortField(),
     ];
-    return Card.filled(
+    return Card.outlined(
       margin: const EdgeInsets.only(bottom: 12),
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      color: colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         shape: const Border(),
         collapsedShape: const Border(),
         maintainState: true,
         title: const Text('高级选项'),
-        childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
         children: [
           for (final (index, field) in fields.indexed) ...[
             if (index > 0) const SizedBox(height: 16),
