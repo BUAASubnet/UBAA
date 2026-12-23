@@ -39,7 +39,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   void _applyNavNotifiers() {
     final nextBottomBar = !_wideAbout && _activeObserver.depth.value <= 1;
     final canReturnToHome =
-        _wideAbout || _selectedIndex != UiDestination.home.index;
+        _onNegativeOneScreen ||
+        _wideAbout ||
+        _selectedIndex != UiDestination.home.index;
     final nextCanPop =
         !_writeBusy && !_activeObserver.canPop && !canReturnToHome;
     if (_bottomBarVisible.value != nextBottomBar) {
@@ -108,6 +110,20 @@ extension UbaaShellNavigation on _UbaaMainShellState {
 
   void _goBack() {
     if (_writeBusy) return;
+    if (_onNegativeOneScreen) {
+      final session = AssistantEntry.sessionOf(context);
+      if (session?.blockExit == true) {
+        final message = session?.active?.task?.inFlight == true
+            ? '正在提交操作，请稍候'
+            : '请先处理当前确认步骤';
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(message)));
+        return;
+      }
+      _closeNegativeOneScreen();
+      return;
+    }
     _navigationGeneration++;
     _widgetAgendaDate = null;
     if (!_activeObserver.hasPopup &&
@@ -258,6 +274,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
               feature: null,
               rootTitle: rootTitle,
               refreshAction: refreshAction,
+              leading: tab == UiDestination.home
+                  ? _buildHomeAssistantLeading(context, wide: wide)
+                  : null,
             ),
       body: _buildTabPage(context, tab.index),
     );
@@ -547,7 +566,11 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       recentFeatures: _recentFeatures,
       ygdkReminderEnabled: _effectiveReminder?.enabled ?? true,
       state: state,
-      visible: _atActiveRoot && _selectedIndex == 0 && !_writeBusy,
+      visible:
+          _atActiveRoot &&
+          _selectedIndex == 0 &&
+          !_writeBusy &&
+          !_onNegativeOneScreen,
       onTodoTap: _openHomeTodo,
       onViewAllTodos: _openAgenda,
       appNotices: _host.appNotices,
@@ -716,4 +739,220 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       );
     }
   });
+
+  void _openNegativeOneScreen() {
+    if (!_negativeOneController.hasClients) return;
+    AssistantEntry.prepareEntry(context);
+    if (!_onNegativeOneScreen) {
+      _updateShell(() => _onNegativeOneScreen = true);
+    }
+    unawaited(
+      _negativeOneController.animateToPage(
+        0,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  void _closeNegativeOneScreen() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (!_negativeOneController.hasClients) {
+      if (_onNegativeOneScreen) {
+        _updateShell(() => _onNegativeOneScreen = false);
+      }
+      return;
+    }
+    unawaited(
+      _negativeOneController.animateToPage(
+        1,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  void _jumpToMainShell() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (_negativeOneController.hasClients) {
+      _negativeOneController.jumpToPage(1);
+    }
+    if (_onNegativeOneScreen) {
+      _updateShell(() => _onNegativeOneScreen = false);
+    }
+  }
+
+  void _handleNegativeOnePageChanged(int page) {
+    final entering = page == 0;
+    if (entering) {
+      if (!_onNegativeOneScreen) {
+        AssistantEntry.prepareEntry(context);
+      }
+    } else {
+      FocusManager.instance.primaryFocus?.unfocus();
+      unawaited(AssistantEntry.refreshAvailability(context));
+    }
+    if (_onNegativeOneScreen != entering) {
+      _updateShell(() => _onNegativeOneScreen = entering);
+    }
+  }
+
+  Widget? _buildHomeAssistantLeading(
+    BuildContext context, {
+    required bool wide,
+  }) {
+    final controls = AssistantControls.maybeOf(context);
+    final enabled = AssistantEntry.isAvailable(context);
+    if (controls == null && !enabled) return null;
+    if (!enabled) {
+      return IconButton(
+        key: const ValueKey('home-assistant-entry'),
+        tooltip: '开启 UBAA 助手',
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        icon: const Icon(Icons.auto_awesome_outlined),
+        onPressed: () => AssistantControls.promptEnable(
+          context,
+          onEnabled: wide
+              ? () => AssistantEntry.openChat(context)
+              : _openNegativeOneScreen,
+        ),
+      );
+    }
+    final session = AssistantEntry.sessionOf(context);
+    final open = wide
+        ? () => AssistantEntry.openChat(context)
+        : _openNegativeOneScreen;
+    if (session == null) {
+      return IconButton(
+        key: const ValueKey('home-assistant-entry'),
+        tooltip: '打开 UBAA 助手',
+        icon: const Icon(Icons.auto_awesome_outlined),
+        onPressed: open,
+      );
+    }
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final waiting = session.waitingForUser;
+        final running = session.busy;
+        final colors = Theme.of(context).colorScheme;
+        final icon = running && !waiting
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Badge(
+                isLabelVisible: waiting,
+                backgroundColor: colors.primary,
+                child: Icon(
+                  Icons.auto_awesome_outlined,
+                  color: waiting ? colors.primary : null,
+                ),
+              );
+        return IconButton(
+          key: const ValueKey('home-assistant-entry'),
+          tooltip: '打开 UBAA 助手',
+          icon: icon,
+          onPressed: open,
+        );
+      },
+    );
+  }
+
+  Widget _buildNegativeOnePager(BuildContext context, Widget mainShell) {
+    final session = AssistantEntry.sessionOf(context);
+    final listenable = session == null
+        ? _navRevision
+        : Listenable.merge([_navRevision, session]);
+    return ListenableBuilder(
+      listenable: listenable,
+      child: mainShell,
+      builder: (context, shellChild) {
+        final canSwipe = _onNegativeOneScreen
+            ? session?.blockExit != true
+            : _selectedIndex == UiDestination.home.index &&
+                  _atActiveRoot &&
+                  !_writeBusy;
+        return PageView(
+          key: const ValueKey('home-negative-one-pager'),
+          controller: _negativeOneController,
+          physics: canSwipe
+              ? const PageScrollPhysics()
+              : const NeverScrollableScrollPhysics(),
+          onPageChanged: _handleNegativeOnePageChanged,
+          children: [
+            _buildNegativeOnePage(context),
+            _KeepAlivePage(child: shellChild!),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildNegativeOnePage(BuildContext context) {
+    final embedded = AssistantEntry.buildEmbeddedChat(
+      context,
+      onBack: _closeNegativeOneScreen,
+      onNavigateLink: (link) {
+        _jumpToMainShell();
+        link.open();
+      },
+    );
+    if (embedded != null) return embedded;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        toolbarHeight: UbaaTheme.appBarHeight(false),
+        titleSpacing: 4,
+        leading: IconButton(
+          tooltip: '返回首页',
+          icon: const Icon(Icons.arrow_back),
+          onPressed: _closeNegativeOneScreen,
+        ),
+        title: const Text('UBAA 助手'),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.auto_awesome_outlined,
+                  size: 48,
+                  color: colors.primary,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  '尚未开启 UBAA 助手',
+                  style: theme.textTheme.titleLarge,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '开启后，可在首页右滑或点左上角随时提问、查询校园信息与办理常见事务。',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: () => AssistantControls.promptEnable(
+                    context,
+                    onEnabled: _openNegativeOneScreen,
+                  ),
+                  icon: const Icon(Icons.auto_awesome),
+                  label: const Text('开启 AI 助手'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

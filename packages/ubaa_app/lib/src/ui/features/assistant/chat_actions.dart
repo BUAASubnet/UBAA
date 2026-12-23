@@ -35,7 +35,13 @@ extension on _AiChatPageState {
       () => _recipient(service, turn.profile, current),
       current,
       onInteraction: () => event(AiActivity.appAction, AiPhase.interaction),
-      navigate: (link) => turn.destination = () => Navigator.pop(context, link),
+      navigate: (link) => turn.destination = () {
+        if (widget.onNavigateLink case final onNavigate?) {
+          onNavigate(link);
+        } else {
+          Navigator.pop(context, link);
+        }
+      },
       localPage: (page) {
         final open = _localPage(page);
         return open == null ? null : () => turn.destination = open;

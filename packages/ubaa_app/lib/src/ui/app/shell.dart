@@ -11,6 +11,8 @@ import '../common/feature_feed_controller.dart';
 import '../features/agenda/format.dart' show AgendaAccess, AgendaLiveState;
 import '../features/agenda/view.dart';
 import '../features/assistant/assistant_shell.dart';
+import '../features/assistant/controls.dart';
+import '../features/assistant/entry.dart';
 import '../features/bhpan/view.dart' show BhpanAccess, BhpanBackHandle;
 import '../features/bhpan/write_flow.dart';
 import '../features/bykc/agenda_conflicts.dart';
@@ -415,6 +417,11 @@ class _UbaaMainShellState extends WidgetNavigationState {
 
   late int _selectedIndex;
   bool _wideAbout = false;
+  bool _onNegativeOneScreen = false;
+  bool _hadAssistantEntry = false;
+  late final PageController _negativeOneController = PageController(
+    initialPage: 1,
+  );
   late Set<UiDestination> _visitedTabs;
   late Map<UiDestination, GlobalKey<NavigatorState>> _tabNavKeys;
   late Map<UiDestination, TabRouteObserver> _tabObservers;
@@ -533,6 +540,10 @@ class _UbaaMainShellState extends WidgetNavigationState {
       _navEpoch++;
       _selectedIndex = widget.initialDestination.index;
       _wideAbout = false;
+      _onNegativeOneScreen = false;
+      if (_negativeOneController.hasClients) {
+        _negativeOneController.jumpToPage(1);
+      }
       _visitedTabs = {widget.initialDestination};
       _featureMemory.clear();
       _featureControllers.clear();
@@ -627,6 +638,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     _bottomBarVisible.dispose();
     _rootCanPop.dispose();
     _appBarSlot.dispose();
+    _negativeOneController.dispose();
     super.dispose();
   }
 
@@ -646,6 +658,29 @@ class _UbaaMainShellState extends WidgetNavigationState {
         }
       });
     }
+    if (wide && _onNegativeOneScreen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _onNegativeOneScreen &&
+            MediaQuery.sizeOf(context).width >= 600) {
+          _updateShell(() => _onNegativeOneScreen = false);
+        }
+      });
+    }
+    final hasAssistantEntry = AssistantEntry.isAvailable(context);
+    final hasAssistantControls = AssistantControls.maybeOf(context) != null;
+    if (_hadAssistantEntry && !hasAssistantEntry && _onNegativeOneScreen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _onNegativeOneScreen &&
+            !AssistantEntry.isAvailable(context)) {
+          _jumpToMainShell();
+        }
+      });
+    }
+    _hadAssistantEntry = hasAssistantEntry;
+    final enableNegativeOne =
+        !wide && (hasAssistantControls || hasAssistantEntry);
     final touchRefresh = uiIsTouchPlatform(context);
     final outerMedia = MediaQuery.of(context);
     final shellBody = Builder(
@@ -713,6 +748,42 @@ class _UbaaMainShellState extends WidgetNavigationState {
         );
       },
     );
+    final mainScaffold = UiCreateButtonHost(
+      builder: (_, createButton) => UiAppBarSlot(
+        slot: _appBarSlot,
+        isAlive: () => mounted,
+        child: UiPlaceMemory(
+          values: _places,
+          onChanged: _savePlace,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _bottomBarVisible,
+            builder: (context, showBar, body) => Scaffold(
+              extendBody: true,
+              floatingActionButton: createButton,
+              body: body,
+              // 可见底栏画在各 Tab 根路由内，确保 Android 预测性返回拖动时背景就带着底栏；
+              // 此处仅保留同高度不可交互占位，供 FAB 与 SnackBar 避让底栏且不挤压 body。
+              bottomNavigationBar:
+                  !wide &&
+                      (showBar ||
+                          (_wideAbout && _activeObserver.depth.value <= 1))
+                  ? IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: SizedBox(
+                          height: uiShellBottomBarHeight(context),
+                        ),
+                      ),
+                    )
+                  : null,
+            ),
+            child: shellBody,
+          ),
+        ),
+      ),
+    );
+    final content = enableNegativeOne
+        ? _buildNegativeOnePager(context, mainScaffold)
+        : mainScaffold;
     final shell = ValueListenableBuilder<bool>(
       valueListenable: _rootCanPop,
       builder: (context, canPop, child) => PopScope<void>(
@@ -722,40 +793,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
         },
         child: child!,
       ),
-      // 创建按钮叠在页面里；占位让浮动提示排在当前可见的创建按钮上方。
-      child: UiCreateButtonHost(
-        builder: (_, createButton) => UiAppBarSlot(
-          slot: _appBarSlot,
-          isAlive: () => mounted,
-          child: UiPlaceMemory(
-            values: _places,
-            onChanged: _savePlace,
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _bottomBarVisible,
-              builder: (context, showBar, body) => Scaffold(
-                extendBody: true,
-                floatingActionButton: createButton,
-                body: body,
-                // 可见底栏画在各 Tab 根路由内，确保 Android 预测性返回拖动时背景就带着底栏；
-                // 此处仅保留同高度不可交互占位，供 FAB 与 SnackBar 避让底栏且不挤压 body。
-                bottomNavigationBar:
-                    !wide &&
-                        (showBar ||
-                            (_wideAbout && _activeObserver.depth.value <= 1))
-                    ? IgnorePointer(
-                        child: ExcludeSemantics(
-                          child: SizedBox(
-                            height: uiShellBottomBarHeight(context),
-                          ),
-                        ),
-                      )
-                    : null,
-              ),
-              child: shellBody,
-            ),
-          ),
-        ),
-      ),
+      child: content,
     );
     return touchRefresh
         ? shell
@@ -784,4 +822,25 @@ class _ShellEnvScope extends InheritedWidget {
   @override
   bool updateShouldNotify(_ShellEnvScope oldWidget) =>
       oldWidget.revision != revision;
+}
+
+/// 在负一屏双页 PageView 中保持主壳层存活，避免滑到负一屏时销毁各 Tab 嵌套导航栈与滚动状态。
+class _KeepAlivePage extends StatefulWidget {
+  const _KeepAlivePage({required this.child});
+  final Widget child;
+
+  @override
+  State<_KeepAlivePage> createState() => _KeepAlivePageState();
+}
+
+class _KeepAlivePageState extends State<_KeepAlivePage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
 }

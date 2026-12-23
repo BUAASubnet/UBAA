@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../shared/dialogs/scope_boundary.dart';
@@ -19,6 +20,74 @@ class AssistantControls extends InheritedWidget {
 
   static AssistantControls? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AssistantControls>();
+
+  /// 弹窗引导开启校园助手，供首页左上角、负一屏未开启页和设置页共用。
+  static Future<bool> promptEnable(
+    BuildContext context, {
+    ValueListenable<int>? generation,
+    VoidCallback? onEnabled,
+    bool openSetupIfEmpty = true,
+  }) async {
+    final controls = maybeOf(context);
+    if (controls == null || controls.enabled) return false;
+    final route = ModalRoute.of(context);
+    try {
+      final recipient = await controls.recipient();
+      if (!context.mounted || route?.isCurrent != true) return false;
+      final setup = recipient == null;
+      final agreed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) {
+          final dialog = AlertDialog(
+            title: const Text('开启校园助手？'),
+            content: Text(
+              recipient == null
+                  ? '接收方：尚未配置模型服务。开启后，你可以添加模型服务。'
+                  : '接收方：$recipient。提问时，助手会发送当前对话上下文和完成任务所需的资料。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('开启助手'),
+              ),
+            ],
+          );
+          return generation == null
+              ? dialog
+              : UiScopeBoundary(generation: generation, child: dialog);
+        },
+      );
+      if (!context.mounted || agreed != true) return false;
+      await controls.setEnabled(true);
+      if (!context.mounted) return true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted ||
+            ModalRoute.isCurrentOf(context) != true ||
+            AssistantControls.maybeOf(context)?.enabled != true) {
+          return;
+        }
+        if (setup && openSetupIfEmpty) {
+          AssistantEntry.openSetup(context, onReady: onEnabled);
+        } else {
+          onEnabled?.call();
+        }
+      });
+      return true;
+    } on Object {
+      if (context.mounted) {
+        UbaaFeedback.show(
+          context,
+          '未能开启助手，请检查本机安全存储后重试。',
+          kind: UbaaFeedbackKind.error,
+        );
+      }
+      return false;
+    }
+  }
 
   @override
   bool updateShouldNotify(AssistantControls oldWidget) =>
@@ -42,64 +111,27 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
     super.dispose();
   }
 
-  Future<void> _run(Future<void> Function() action, String error) async {
+  Future<void> _toggle(AssistantControls controls, bool enabled) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await action();
+      if (enabled) {
+        await AssistantControls.promptEnable(context, generation: _scope);
+      } else {
+        await controls.setEnabled(false);
+      }
     } on Object {
       if (mounted) {
-        UbaaFeedback.show(context, error, kind: UbaaFeedbackKind.error);
+        UbaaFeedback.show(
+          context,
+          '未能保存关闭状态，请重试。',
+          kind: UbaaFeedbackKind.error,
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
-
-  Future<void> _toggle(AssistantControls controls, bool enabled) =>
-      _run(() async {
-        var setup = false;
-        if (enabled) {
-          final recipient = await controls.recipient();
-          if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
-          setup = recipient == null;
-          final agreed = await showDialog<bool>(
-            context: context,
-            builder: (context) => UiScopeBoundary(
-              generation: _scope,
-              child: AlertDialog(
-                title: const Text('开启校园助手？'),
-                content: Text(
-                  recipient == null
-                      ? '接收方：尚未配置模型服务。开启后，你可以添加模型服务。'
-                      : '接收方：$recipient。提问时，助手会发送当前对话上下文和完成任务所需的资料。',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('取消'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('开启助手'),
-                  ),
-                ],
-              ),
-            ),
-          );
-          if (!mounted || agreed != true) return;
-        }
-        await controls.setEnabled(enabled);
-        if (!mounted || !setup) return;
-        // 宿主根据开关重建入口后，才有当前账号的助手服务。
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted &&
-              ModalRoute.isCurrentOf(context) == true &&
-              AssistantControls.maybeOf(context)?.enabled == true) {
-            AssistantEntry.openSetup(context);
-          }
-        });
-      }, enabled ? '未能开启助手，请检查本机安全存储后重试。' : '未能保存关闭状态，请重试。');
 
   @override
   Widget build(BuildContext context) {

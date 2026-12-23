@@ -36,6 +36,7 @@ class UiShellHeaderSpec {
     required FeatureId? feature,
     required String rootTitle,
     required Future<void> Function()? refreshAction,
+    Widget? leading,
     bool backTooltip = true,
   }) => uiShellHeader(
     context,
@@ -45,6 +46,7 @@ class UiShellHeaderSpec {
     feature: feature,
     rootTitle: rootTitle,
     syncStatus: syncStatusBuilder(feature, touchRefresh ? null : refreshAction),
+    leading: leading,
     backTooltip: backTooltip,
   );
 }
@@ -57,6 +59,7 @@ AppBar uiShellHeader(
   required FeatureId? feature,
   required String rootTitle,
   required Widget syncStatus,
+  Widget? leading,
   bool backTooltip = true,
 }) {
   final visiblePage = spec.visiblePage;
@@ -70,8 +73,8 @@ AppBar uiShellHeader(
     centerTitle: false,
     toolbarHeight: UbaaTheme.appBarHeight(wide),
     automaticallyImplyLeading: false,
-    // 根页标题与内容区左边界对齐，二级页标题紧跟返回箭头。
-    titleSpacing: !atRoot
+    // 根页无左侧按钮时标题与内容区左边界对齐，有左侧按钮或返回箭头时紧跟其后。
+    titleSpacing: !atRoot || leading != null
         ? 4
         : UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
     title: ValueListenableBuilder<(FeatureSnapshot, String)?>(
@@ -92,7 +95,7 @@ AppBar uiShellHeader(
             onPressed: goBack,
             icon: const Icon(Icons.arrow_back),
           )
-        : null,
+        : leading,
     actions: <Widget>[
       if (connectionStatus != null || onCompleteLogin != null)
         UiConnectionStatusButton(

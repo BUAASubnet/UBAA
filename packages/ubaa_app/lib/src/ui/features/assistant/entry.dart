@@ -3,8 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../write_callbacks.dart' show YgdkPhotoPicker;
-import 'chat.dart';
 import 'assistant_shell.dart';
+import 'chat.dart';
+import 'chat_session.dart';
 import 'memories.dart';
 import 'page_scope.dart';
 import 'settings.dart';
@@ -40,6 +41,31 @@ class AssistantEntry extends StatefulWidget {
   final Future<void> Function(CgyyReservationDefaults)? saveCgyyDefaults;
   final YgdkPhotoPicker? pickSportPhoto;
   final YgdkPhotoPicker? captureSportPhoto;
+
+  static bool isAvailable(BuildContext context) =>
+      context.findAncestorStateOfType<_AssistantEntryState>() != null;
+
+  static AssistantChatSession? sessionOf(BuildContext context) =>
+      context.findAncestorStateOfType<_AssistantEntryState>()?._pages.session;
+
+  static void prepareEntry(BuildContext context) => context
+      .findAncestorStateOfType<_AssistantEntryState>()
+      ?._pages
+      .session
+      .prepareEntry();
+
+  static void openChat(BuildContext context, {String draft = ''}) => context
+      .findAncestorStateOfType<_AssistantEntryState>()
+      ?.open(draft: draft);
+
+  static Widget? buildEmbeddedChat(
+    BuildContext context, {
+    required VoidCallback onBack,
+    required ValueChanged<AssistantLink> onNavigateLink,
+  }) => context.findAncestorStateOfType<_AssistantEntryState>()?._embeddedChat(
+    onBack: onBack,
+    onNavigateLink: onNavigateLink,
+  );
 
   static Widget home(BuildContext context) {
     final entry = context.findAncestorStateOfType<_AssistantEntryState>();
@@ -118,8 +144,10 @@ class AssistantEntry extends StatefulWidget {
   static void openMemories(BuildContext context) =>
       context.findAncestorStateOfType<_AssistantEntryState>()?._openMemories();
 
-  static void openSetup(BuildContext context) =>
-      context.findAncestorStateOfType<_AssistantEntryState>()?._setup();
+  static void openSetup(BuildContext context, {VoidCallback? onReady}) =>
+      context.findAncestorStateOfType<_AssistantEntryState>()?._setup(
+        onReady: onReady,
+      );
 
   @override
   State<AssistantEntry> createState() => _AssistantEntryState();
@@ -166,7 +194,7 @@ class _AssistantEntryState extends State<AssistantEntry> {
     }
   }
 
-  Future<void> _setup() async {
+  Future<void> _setup({VoidCallback? onReady}) async {
     final service = widget.service;
     final route = ModalRoute.of(context);
     bool current() =>
@@ -181,7 +209,13 @@ class _AssistantEntryState extends State<AssistantEntry> {
     );
     if (ready != true || !current()) return;
     await _refreshAvailability();
-    if (current() && _available) await open();
+    if (current() && _available) {
+      if (onReady != null) {
+        onReady();
+      } else {
+        await open();
+      }
+    }
   }
 
   Future<void> _openMemories() async {
@@ -196,6 +230,29 @@ class _AssistantEntryState extends State<AssistantEntry> {
       ),
     );
   }
+
+  Widget _embeddedChat({
+    required VoidCallback onBack,
+    required ValueChanged<AssistantLink> onNavigateLink,
+  }) => _pages.page(
+    (service) => AiChatPage(
+      pickImage: widget.pickImage,
+      pickFile: widget.pickFile,
+      pickDownload: widget.pickDownload,
+      previewFile: widget.previewFile,
+      pages: _pages,
+      service: service,
+      device: widget.device,
+      scan: widget.scan,
+      onTaskLogin: widget.onTaskLogin,
+      loadCgyyDefaults: widget.loadCgyyDefaults,
+      saveCgyyDefaults: widget.saveCgyyDefaults,
+      pickSportPhoto: widget.pickSportPhoto,
+      captureSportPhoto: widget.captureSportPhoto,
+      onBack: onBack,
+      onNavigateLink: onNavigateLink,
+    ),
+  );
 
   Future<void> open({bool settings = false, String draft = ''}) async {
     if (!settings) _pages.session.prepareEntry();

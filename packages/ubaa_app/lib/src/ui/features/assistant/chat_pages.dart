@@ -69,7 +69,13 @@ extension on _AiChatPageState {
         )) {
       return;
     }
-    if (mounted && current()) Navigator.pop(context, link);
+    if (mounted && current()) {
+      if (widget.onNavigateLink case final onNavigate?) {
+        onNavigate(link);
+      } else {
+        Navigator.pop(context, link);
+      }
+    }
   }
 
   Future<void> _setup() async {

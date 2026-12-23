@@ -49,6 +49,8 @@ class AiChatPage extends StatefulWidget {
     this.saveCgyyDefaults,
     this.pickSportPhoto,
     this.captureSportPhoto,
+    this.onBack,
+    this.onNavigateLink,
     super.key,
   });
   final String initialDraft;
@@ -62,6 +64,8 @@ class AiChatPage extends StatefulWidget {
   final Future<void> Function(CgyyReservationDefaults)? saveCgyyDefaults;
   final YgdkPhotoPicker? pickSportPhoto;
   final YgdkPhotoPicker? captureSportPhoto;
+  final VoidCallback? onBack;
+  final ValueChanged<AssistantLink>? onNavigateLink;
   final AiService service;
   final AssistantPageScope? pages;
   final AssistantShell? Function()? device;
@@ -487,14 +491,25 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  void _handleBack() {
+    if (_blockExit) {
+      _showExitBlockedHint();
+      return;
+    }
+    widget.onBack?.call();
+  }
+
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_blockExit,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && _blockExit) _showExitBlockedHint();
-    },
-    child: _page(),
-  );
+  Widget build(BuildContext context) {
+    if (widget.onBack != null) return _page();
+    return PopScope(
+      canPop: !_blockExit,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _blockExit) _showExitBlockedHint();
+      },
+      child: _page(),
+    );
+  }
 
   void _toBottom() {
     if (_scroll.hasClients) {
@@ -513,6 +528,13 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
     final wide = MediaQuery.sizeOf(context).width >= 600;
     final bar = AppBar(
       toolbarHeight: UbaaTheme.appBarHeight(wide),
+      leading: widget.onBack == null
+          ? null
+          : IconButton(
+              tooltip: '返回首页',
+              icon: const Icon(Icons.arrow_back),
+              onPressed: _handleBack,
+            ),
       title: AiChatTitle(_title ?? 'UBAA 助手'),
       centerTitle: false,
       titleSpacing: 4,
