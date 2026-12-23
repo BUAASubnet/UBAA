@@ -14,12 +14,12 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     time::Duration,
 };
-use ubaa_core::facade::{CampusWebpageOutcome, is_campus_webpage_url};
+use ubaa_core::facade::{CampusWebpageOutcome, extract_html_redirect_url, is_campus_webpage_url};
 use url::Url;
 
 const DEFAULT_LIMIT: usize = 6000;
 const MAX_LIMIT: usize = 12_000;
-const MAX_REDIRECTS: usize = 5;
+const MAX_REDIRECTS: usize = 8;
 const MAX_TEXT_BYTES: usize = 1024 * 1024;
 const MAX_PDF_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PDF_PAGES: usize = 100;
@@ -197,7 +197,7 @@ impl ToolHandler for FetchUrl {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "fetch_url".try_into().unwrap(),
-            "读取指定 HTTP/HTTPS 网页或文本 PDF 正文（自动转为 Markdown）。访问 *.buaa.edu.cn 时自动复用校园登录态与校内外路线；长正文按 next_offset 续读。",
+            "读取指定 HTTP/HTTPS 网页或文本 PDF 正文（自动转为 Markdown）。访问 *.buaa.edu.cn 及已知校内业务主机（含体测等）时自动复用校园登录态与校内外路线；长正文按 next_offset 续读。",
             json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -476,6 +476,17 @@ async fn fetch_public_url(initial: Url) -> Result<RawPage, ToolError> {
             }
         }
 
+        if (200..300).contains(&status)
+            && status != 204
+            && let Some(target) = extract_html_redirect_url(&body, content_type.as_deref())
+            && let Ok(joined) = current.join(&target)
+            && let Ok(next) = validate_http_url(joined.as_str())
+            && next != current
+        {
+            current = next;
+            continue;
+        }
+
         return Ok(RawPage {
             final_url: current.into(),
             status,
@@ -522,28 +533,30 @@ fn extract_response(
         .trim()
         .to_ascii_lowercase();
 
-    let (title, full_text, notice) = if mime == "application/pdf" || body.starts_with(b"%PDF-") {
-        extract_pdf(body)?
-    } else if mime.is_empty()
-        || mime == "text/html"
-        || mime == "application/xhtml+xml"
-        || looks_like_html(body)
-    {
-        let html = decode_text(body, content_type);
-        extract_html(&html, final_url)
-    } else if mime.starts_with("text/")
-        || mime == "application/json"
-        || mime == "application/xml"
-        || mime.ends_with("+json")
-        || mime.ends_with("+xml")
-    {
-        (None, decode_text(body, content_type), None)
-    } else {
-        return Err(ToolError::new(
-            ErrorCode::Unsupported,
-            "暂不支持读取该类型的二进制文件（支持网页、纯文本与文本 PDF）",
-        ));
-    };
+    let (title, description, full_text, notice) =
+        if mime == "application/pdf" || body.starts_with(b"%PDF-") {
+            let (title, text, notice) = extract_pdf(body)?;
+            (title, None, text, notice)
+        } else if mime.is_empty()
+            || mime == "text/html"
+            || mime == "application/xhtml+xml"
+            || looks_like_html(body)
+        {
+            let html = decode_text(body, content_type);
+            extract_html(&html, final_url)
+        } else if mime.starts_with("text/")
+            || mime == "application/json"
+            || mime == "application/xml"
+            || mime.ends_with("+json")
+            || mime.ends_with("+xml")
+        {
+            (None, None, decode_text(body, content_type), None)
+        } else {
+            return Err(ToolError::new(
+                ErrorCode::Unsupported,
+                "暂不支持读取该类型的二进制文件（支持网页、纯文本与文本 PDF）",
+            ));
+        };
 
     let total_chars = full_text.chars().count();
     let mut chars = full_text.chars().skip(offset);
@@ -562,6 +575,11 @@ fn extract_response(
     });
     if let Some(title) = title.filter(|t| !t.trim().is_empty()) {
         data["title"] = json!(UntrustedContent::new(title));
+    }
+    if (slice.trim().is_empty() || notice.is_some())
+        && let Some(desc) = description.filter(|d| !d.trim().is_empty())
+    {
+        data["description"] = json!(UntrustedContent::new(desc));
     }
     if let Some(note) = notice {
         data["notice"] = json!(note);
@@ -655,13 +673,166 @@ fn normalize_whitespace(text: &str) -> String {
     out.trim().to_owned()
 }
 
+fn decode_html_entities(text: &str) -> String {
+    text.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ")
+}
+
 fn extract_html_title(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
     let start = lower.find("<title")?;
     let open_end = lower[start..].find('>')? + start + 1;
     let close = lower[open_end..].find("</title>")? + open_end;
-    let title = html[open_end..close].trim();
+    let title = decode_html_entities(html[open_end..close].trim());
+    let title = title.trim();
     (!title.is_empty()).then(|| title.to_owned())
+}
+
+fn extract_head_meta(html: &str) -> (Option<String>, Option<String>) {
+    let limit = html.floor_char_boundary(html.len().min(16_384));
+    let head = &html[..limit];
+    let lower = head.to_ascii_lowercase();
+    let scope = lower.find("</head>").map_or(head, |end| &head[..end]);
+
+    let mut og_title: Option<String> = None;
+    let mut primary_desc: Option<String> = None;
+    let mut fallback_desc: Option<String> = None;
+
+    let bytes = scope.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let Some(rel) = scope[i..].find('<') else {
+            break;
+        };
+        let tag_start = i + rel;
+        let after_lt = &scope[tag_start + 1..];
+        if after_lt.starts_with("!--") {
+            if let Some(end) = after_lt.find("-->") {
+                i = tag_start + 1 + end + 3;
+                continue;
+            }
+            break;
+        }
+        if after_lt.len() < 5
+            || !after_lt.as_bytes()[..4].eq_ignore_ascii_case(b"meta")
+            || !after_lt.as_bytes()[4].is_ascii_whitespace()
+        {
+            i = tag_start + 1;
+            continue;
+        }
+        let (attrs, next_idx) = parse_meta_attrs(scope, tag_start + 5);
+        i = next_idx;
+        let content = attrs
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("content"))
+            .map(|(_, v)| decode_html_entities(v.trim()))
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty());
+        let Some(content) = content else {
+            continue;
+        };
+        let key = attrs
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("name") || k.eq_ignore_ascii_case("property"))
+            .map(|(_, v)| v.trim().to_ascii_lowercase());
+        match key.as_deref() {
+            Some("og:title" | "twitter:title") if og_title.is_none() => {
+                og_title = Some(content);
+            }
+            Some("description") if primary_desc.is_none() => {
+                primary_desc = Some(content);
+            }
+            Some("og:description" | "twitter:description") if fallback_desc.is_none() => {
+                fallback_desc = Some(content);
+            }
+            _ => {}
+        }
+    }
+    (og_title, primary_desc.or(fallback_desc))
+}
+
+fn parse_meta_attrs(html: &str, start: usize) -> (Vec<(String, String)>, usize) {
+    let bytes = html.as_bytes();
+    let mut i = start;
+    let mut attrs = Vec::new();
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        if bytes[i] == b'>' {
+            return (attrs, i + 1);
+        }
+        if bytes[i] == b'/' {
+            i += 1;
+            continue;
+        }
+        let name_start = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && !matches!(bytes[i], b'=' | b'>' | b'/')
+        {
+            i += 1;
+        }
+        let name = html[name_start..i].to_owned();
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let value = if i < bytes.len() && bytes[i] == b'=' {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < bytes.len() && matches!(bytes[i], b'"' | b'\'') {
+                let quote = bytes[i];
+                i += 1;
+                let val_start = i;
+                while i < bytes.len() && bytes[i] != quote {
+                    i += 1;
+                }
+                let val = html[val_start..i].to_owned();
+                if i < bytes.len() {
+                    i += 1;
+                }
+                val
+            } else {
+                let val_start = i;
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                    i += 1;
+                }
+                html[val_start..i].to_owned()
+            }
+        } else {
+            String::new()
+        };
+        if !name.is_empty() {
+            attrs.push((name, value));
+        }
+    }
+    (attrs, bytes.len())
+}
+
+fn has_spa_mount_id(lower: &str) -> bool {
+    for id in ["app", "root", "__next", "__nuxt"] {
+        if lower.contains(&format!("id=\"{id}\"")) || lower.contains(&format!("id='{id}'")) {
+            return true;
+        }
+        let bare = format!("id={id}");
+        for (idx, _) in lower.match_indices(&bare) {
+            let next = lower.as_bytes().get(idx + bare.len()).copied();
+            if next.is_none_or(|b| b.is_ascii_whitespace() || matches!(b, b'>' | b'/')) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn looks_like_spa_shell(html: &str, extracted_len: usize) -> bool {
@@ -669,13 +840,27 @@ fn looks_like_spa_shell(html: &str, extracted_len: usize) -> bool {
         return false;
     }
     let lower = html.to_ascii_lowercase();
-    lower.contains("<script")
-        && (lower.contains("id=\"app\"")
-            || lower.contains("id='app'")
-            || lower.contains("id=\"root\"")
-            || lower.contains("id='root'")
-            || lower.contains("enable javascript")
-            || lower.contains("please enable javascript"))
+    if !lower.contains("<script") {
+        return false;
+    }
+    if has_spa_mount_id(&lower)
+        || lower.contains("enable javascript")
+        || lower.contains("without javascript")
+        || lower.contains("javascript is disabled")
+        || lower.contains("need javascript")
+        || lower.contains("开启javascript")
+        || lower.contains("启用javascript")
+        || lower.contains("开启 javascript")
+        || lower.contains("启用 javascript")
+    {
+        return true;
+    }
+    extracted_len < 20
+        && (lower.contains("<noscript")
+            || lower.match_indices("<script").count() >= 2
+            || lower.contains("location.href")
+            || lower.contains("location.replace")
+            || lower.contains("window.location"))
 }
 
 fn looks_like_anti_bot_wall(text: &str) -> bool {
@@ -691,8 +876,12 @@ fn looks_like_anti_bot_wall(text: &str) -> bool {
         || text.contains("请完成验证")
 }
 
-fn extract_html(html: &str, url: &str) -> (Option<String>, String, Option<&'static str>) {
-    let fallback_title = extract_html_title(html);
+fn extract_html(
+    html: &str,
+    url: &str,
+) -> (Option<String>, Option<String>, String, Option<&'static str>) {
+    let (og_title, meta_description) = extract_head_meta(html);
+    let fallback_title = extract_html_title(html).or(og_title);
     let readable = Readability::new(html, Some(url), None)
         .ok()
         .and_then(|mut reader| reader.parse().ok());
@@ -724,7 +913,7 @@ fn extract_html(html: &str, url: &str) -> (Option<String>, String, Option<&'stat
         None
     };
 
-    (title, markdown, notice)
+    (title, meta_description, markdown, notice)
 }
 
 fn extract_pdf(bytes: &[u8]) -> Result<(Option<String>, String, Option<&'static str>), ToolError> {
@@ -838,6 +1027,40 @@ mod tests {
                 .unwrap()
                 .contains("动态渲染")
         );
+
+        let minified_vue = "<!DOCTYPE html><html lang=en><head><meta charset=utf-8><title></title></head><body><noscript><strong>We're sorry but doesn't work properly without JavaScript enabled. Please enable it to continue.</strong></noscript><div id=app></div><script src=/static/js/app.js></script></body></html>";
+        let vue_out = extract_response(
+            "https://uc.buaa.edu.cn/",
+            200,
+            Some("text/html;charset=UTF-8"),
+            minified_vue.as_bytes(),
+            "campus",
+            0,
+            6000,
+        )
+        .unwrap();
+        assert!(
+            vue_out.model_view().data.as_ref().unwrap()["notice"]
+                .as_str()
+                .unwrap()
+                .contains("动态渲染")
+        );
+
+        let meta_spa = "<!doctype html><html><head><title></title><meta property=\"og:title\" content=\"校园门户 &amp; 服务\"><meta name=\"description\" content=\"统一入口与课程服务平台\"></head><body><div id=app></div><script src=/app.js></script></body></html>";
+        let meta_out = extract_response(
+            "https://example.edu.cn/",
+            200,
+            Some("text/html"),
+            meta_spa.as_bytes(),
+            "public",
+            0,
+            6000,
+        )
+        .unwrap();
+        let meta_data = meta_out.model_view().data.as_ref().unwrap();
+        assert_eq!(meta_data["title"]["text"], "校园门户 & 服务");
+        assert_eq!(meta_data["description"]["text"], "统一入口与课程服务平台");
+        assert!(meta_data["notice"].as_str().unwrap().contains("动态渲染"));
 
         let long_text = "甲".repeat(500);
         let first = extract_response(
