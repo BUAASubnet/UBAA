@@ -51,6 +51,7 @@ class ShellFixture {
     this.onSaveRecentFeatures,
     this.appService,
     this.appNotices,
+    this.appUpdate,
     this.onRefresh = _ignore,
     this.onRetryFeature = _ignoreFeature,
     this.onLogout = _ignore,
@@ -150,6 +151,7 @@ class ShellFixture {
   final Future<void> Function(List<FeatureId>)? onSaveRecentFeatures;
   final AppServiceControls? appService;
   final AppServiceNotices? appNotices;
+  final AppUpdateControls? appUpdate;
   final Future<void> Function() onRefresh;
   final Future<void> Function(FeatureId feature) onRetryFeature;
   final Future<void> Function() onLogout;
@@ -401,6 +403,8 @@ final class _FixtureShellHost implements UbaaShellHost {
   AppServiceControls? get appService => _f.appService;
   @override
   AppServiceNotices? get appNotices => _f.appNotices;
+  @override
+  AppUpdateControls? get appUpdate => _f.appUpdate;
   @override
   Future<String?> Function()? get loadAppVersion => _f.onLoadAppVersion;
   @override

@@ -13,6 +13,7 @@ Widget uiShellRail(
   required Widget Function(bool extended) leading,
   required ValueChanged<int> onSelectTab,
   required VoidCallback onOpenAbout,
+  bool hasUpdateBadge = false,
 }) {
   final extended = MediaQuery.sizeOf(context).width >= 1000;
   final colors = Theme.of(context).colorScheme;
@@ -55,7 +56,10 @@ Widget uiShellRail(
                         utilityPage == ShellUtility.about && !featureOpen,
                     style: railButtonStyle,
                     onPressed: onOpenAbout,
-                    icon: const Icon(Icons.info_outline),
+                    icon: Badge(
+                      isLabelVisible: hasUpdateBadge,
+                      child: const Icon(Icons.info_outline),
+                    ),
                   ),
                 ],
               ],
@@ -121,10 +125,13 @@ Widget uiShellRail(
                 selected: utilityPage == ShellUtility.about && !featureOpen,
                 selectedTileColor: colors.secondaryContainer,
                 selectedColor: colors.onSecondaryContainer,
-                leading: Icon(
-                  utilityPage == ShellUtility.about
-                      ? Icons.info
-                      : Icons.info_outline,
+                leading: Badge(
+                  isLabelVisible: hasUpdateBadge,
+                  child: Icon(
+                    utilityPage == ShellUtility.about
+                        ? Icons.info
+                        : Icons.info_outline,
+                  ),
                 ),
                 title: const Text('关于'),
                 onTap: onOpenAbout,

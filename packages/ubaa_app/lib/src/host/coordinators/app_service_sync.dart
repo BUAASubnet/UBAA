@@ -181,24 +181,15 @@ final class HostAppServiceSync {
       bundledPrivacyPolicy.version.toString(),
     );
     if (_isDisposed()) return;
-    var basicMode = false;
     try {
       final service = _appService;
       if (service != null) {
         final current = await service.appServiceState();
         if (_isDisposed()) return;
-        basicMode = current.consent == AppServiceConsent.basic;
-        if (current.available && !basicMode) {
+        if (current.available) {
           final agreed = await service.agreeAppService();
           if (_isDisposed()) return;
-          var latest = agreed;
-          if (agreed.consent == AppServiceConsent.agreed &&
-              agreed.telemetryAllowed &&
-              !agreed.telemetryEnabled) {
-            latest = await service.setAppServiceTelemetry(true);
-            if (_isDisposed()) return;
-          }
-          _onViewUpdated?.call(latest);
+          _onViewUpdated?.call(agreed);
         }
       }
     } on Object catch (error, stack) {
@@ -206,7 +197,6 @@ final class HostAppServiceSync {
     }
     if (_isDisposed()) return;
     _allowPrivacy();
-    if (basicMode) return;
     unawaited(attempt(force: true));
     unawaited(_onRefreshBootstrap?.call(force: true) ?? Future<void>.value());
   }

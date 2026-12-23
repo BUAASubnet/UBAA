@@ -110,12 +110,12 @@ def main():
                 run([*command, "--dart-define=UBAA_APP_SERVICE_TEST_REOPEN=true", test],
                     cwd=ROOT, env=env, timeout=600)
                 require(sent == {UPLOAD: 2, ERASE: 2, BOOTSTRAP: 1},
-                        "基础模式重启只允许 GUI 重试删除，命令模式不得发请求")
+                        "关闭统计后重启应仅由 GUI 重试一次删除")
                 require(query() == dict(ERASED, minutes=1), "重启删除后应仅保留匿名分钟统计和删除标记")
             finally:
                 server.shutdown()
                 thread.join()
-    print("宿主与本地 PostgreSQL 联调通过：正常上报，关闭清除待重试批次，基础模式重启只重试删除")
+    print("宿主与本地 PostgreSQL 联调通过：正常上报，关闭清除待重试批次，重启后只重试删除")
     print("宿主与本地 JSON 配置 联调通过：命令模式共享门控，公告已读可跨进程恢复")
 
 

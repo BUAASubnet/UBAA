@@ -1,5 +1,5 @@
 /// 当前安装的隐私政策选择。
-enum AppServiceConsent { unasked, agreed, reconsentRequired, basic }
+enum AppServiceConsent { unasked, agreed, reconsentRequired }
 
 /// pending 表示 Core 仍保留删除标记，等待重试。
 enum AppServiceEraseStatus { idle, running, pending }
@@ -13,6 +13,7 @@ final class AppUpdateView {
   const AppUpdateView({
     required this.status,
     this.latestVersion,
+    this.firstSeenAgeHours,
     this.minSupportedVersion,
     this.url,
     this.releaseNotes,
@@ -22,6 +23,7 @@ final class AppUpdateView {
 
   final AppUpdateStatus status;
   final String? latestVersion;
+  final int? firstSeenAgeHours;
   final String? minSupportedVersion;
   final Uri? url;
   final String? releaseNotes;
@@ -31,6 +33,7 @@ final class AppUpdateView {
   Object get _fields => (
     status,
     latestVersion,
+    firstSeenAgeHours,
     minSupportedVersion,
     url,
     releaseNotes,
@@ -165,4 +168,62 @@ final class AppServiceView {
 
   @override
   int get hashCode => Object.hash(_fields, Object.hashAll(announcements));
+}
+
+final class AppUpdateAsset {
+  const AppUpdateAsset({
+    required this.version,
+    required this.build,
+    required this.name,
+    required this.sizeBytes,
+    required this.sha256,
+    required this.hasBhpan,
+    required this.hasMirror,
+  });
+  final String version;
+  final String build;
+  final String name;
+  final int sizeBytes;
+  final String sha256;
+  final bool hasBhpan;
+  final bool hasMirror;
+
+  int? get buildNumber => int.tryParse(build);
+}
+
+enum AppUpdateDownloadSource { bhpanOnly, bhpanWithMirrorFallback, mirrorOnly }
+
+enum AppUpdateActiveSource { bhpan, mirror }
+
+enum AppUpdateDownloadEventKind {
+  resolving,
+  downloading,
+  verifying,
+  ready,
+  cancelled,
+  failed,
+}
+
+final class AppUpdateDownloadEvent {
+  const AppUpdateDownloadEvent({
+    required this.kind,
+    this.source,
+    this.downloadedBytes,
+    this.totalBytes,
+    this.speedBytesPerSec,
+    this.filePath,
+    this.code,
+    this.message,
+    this.canFallbackMirror = false,
+  });
+
+  final AppUpdateDownloadEventKind kind;
+  final AppUpdateActiveSource? source;
+  final int? downloadedBytes;
+  final int? totalBytes;
+  final int? speedBytesPerSec;
+  final String? filePath;
+  final String? code;
+  final String? message;
+  final bool canFallbackMirror;
 }

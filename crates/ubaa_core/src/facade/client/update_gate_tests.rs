@@ -127,7 +127,7 @@ async fn 门控拒绝学校发送与路由探测并保留本机缓存日程和�
         assert_local_features(&root);
         assert_eq!(school.0.load(Ordering::SeqCst), 0);
 
-        gui.enter_basic().unwrap();
+        gui.require_policy(2).unwrap();
         assert_eq!(
             client
                 .runtime_for(ConnectionMode::Direct)
@@ -168,18 +168,12 @@ async fn 门控读锁超时放行学校请求且不删除已保存门控() {
             client.check_school_requests().unwrap_err().code,
             ErrorCode::UpdateRequired
         );
-        for (index, consent) in [
-            Consent::Agreed(1),
-            Consent::ReconsentRequired(2),
-            Consent::Basic,
-        ]
-        .into_iter()
-        .enumerate()
+        for (index, consent) in [Consent::Agreed(1), Consent::ReconsentRequired(2)]
+            .into_iter()
+            .enumerate()
         {
-            match consent {
-                Consent::ReconsentRequired(2) => gui.require_policy(2).unwrap(),
-                Consent::Basic => gui.enter_basic().unwrap(),
-                _ => {}
+            if let Consent::ReconsentRequired(version) = consent {
+                gui.require_policy(version).unwrap();
             }
             assert_eq!(gui.snapshot().unwrap().consent, consent);
             lock.execute_batch("BEGIN EXCLUSIVE").unwrap();

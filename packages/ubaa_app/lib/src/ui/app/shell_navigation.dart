@@ -277,10 +277,13 @@ extension UbaaShellNavigation on _UbaaMainShellState {
                 MediaQuery.removePadding(
                   context: context,
                   removeTop: true,
-                  child: uiShellBottomBar(
-                    context,
-                    selectedIndex: tab.index,
-                    onSelectTab: _selectTab,
+                  child: _withUpdateBadge(
+                    (hasBadge) => uiShellBottomBar(
+                      context,
+                      selectedIndex: tab.index,
+                      onSelectTab: _selectTab,
+                      hasUpdateBadge: hasBadge,
+                    ),
                   ),
                 ),
               ],
@@ -306,6 +309,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         body: AboutView(
           loadVersion: _host.loadAppVersion,
           openLink: _host.openAppLink,
+          updateControls: _host.appUpdate,
         ),
       ),
     );
@@ -411,6 +415,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           ),
           onLoadAppVersion: _host.loadAppVersion,
           onOpenAppLink: _host.openAppLink,
+          appUpdate: _host.appUpdate,
         );
 
   Widget _buildAgendaTab() {
@@ -506,18 +511,30 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     _ => _buildProfile(dataOnly: false, settingsOnly: true),
   };
 
+  Widget _withUpdateBadge(Widget Function(bool hasBadge) builder) {
+    final update = _host.appUpdate;
+    if (update == null) return builder(false);
+    return ListenableBuilder(
+      listenable: update.listenable,
+      builder: (_, _) => builder(update.state.hasAttentionBadge),
+    );
+  }
+
   Widget _buildMeView(BuildContext context, CampusAccountOverview? overview) =>
-      MeView(
-        onOpenBhpan: () => _openUtility(ShellUtility.bhpan),
-        onOpenLibraryLoans: _host.readLibraryLoans == null
-            ? null
-            : () => _openUtility(ShellUtility.libraryLoans),
-        user: _host.user,
-        overview: overview,
-        showShortcuts: MediaQuery.sizeOf(context).width < 600,
-        onOpenSettings: () => _openUtility(ShellUtility.settings),
-        onOpenAbout: () => _openUtility(ShellUtility.about),
-        onLogout: _logout,
+      _withUpdateBadge(
+        (hasBadge) => MeView(
+          onOpenBhpan: () => _openUtility(ShellUtility.bhpan),
+          onOpenLibraryLoans: _host.readLibraryLoans == null
+              ? null
+              : () => _openUtility(ShellUtility.libraryLoans),
+          user: _host.user,
+          overview: overview,
+          showShortcuts: MediaQuery.sizeOf(context).width < 600,
+          hasUpdateBadge: hasBadge,
+          onOpenSettings: () => _openUtility(ShellUtility.settings),
+          onOpenAbout: () => _openUtility(ShellUtility.about),
+          onLogout: _logout,
+        ),
       );
 
   Widget _buildHomeTab(BuildContext context) {
@@ -611,23 +628,26 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     appearance: _host.appearance,
   );
 
-  Widget _buildRailContent(BuildContext context) => uiShellRail(
-    context,
-    selectedIndex: _selectedIndex,
-    utilityPage: _activeUtility,
-    featureOpen: _activeFeature != null,
-    leading: (extended) => uiRailIdentity(
+  Widget _buildRailContent(BuildContext context) => _withUpdateBadge(
+    (hasBadge) => uiShellRail(
       context,
-      extended,
-      user: _host.user,
-      selected:
-          _selectedIndex == UiDestination.me.index &&
-          !_wideAbout &&
-          _activeUtility == null,
-      onTap: () => _selectTab(UiDestination.me.index),
+      selectedIndex: _selectedIndex,
+      utilityPage: _activeUtility,
+      featureOpen: _activeFeature != null,
+      hasUpdateBadge: hasBadge,
+      leading: (extended) => uiRailIdentity(
+        context,
+        extended,
+        user: _host.user,
+        selected:
+            _selectedIndex == UiDestination.me.index &&
+            !_wideAbout &&
+            _activeUtility == null,
+        onTap: () => _selectTab(UiDestination.me.index),
+      ),
+      onSelectTab: _selectTab,
+      onOpenAbout: () => _openUtility(ShellUtility.about),
     ),
-    onSelectTab: _selectTab,
-    onOpenAbout: () => _openUtility(ShellUtility.about),
   );
 
   Future<void> _logout() async {

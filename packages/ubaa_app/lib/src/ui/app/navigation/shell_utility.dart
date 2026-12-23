@@ -9,6 +9,7 @@ import '../../features/ihome/view.dart';
 import '../../features/library_loans/view.dart';
 import '../../write_callbacks.dart' show LibraryLoanRenewStarter;
 import '../about.dart';
+import '../app_service/update_controls.dart' show AppUpdateControls;
 
 /// 主壳内可打开的工具与校园服务二级页类型。
 enum ShellUtility {
@@ -52,6 +53,7 @@ class UiShellUtilityBody extends StatelessWidget {
     required this.libraryLoans,
     required this.onLoadAppVersion,
     required this.onOpenAppLink,
+    this.appUpdate,
     super.key,
   });
 
@@ -67,6 +69,7 @@ class UiShellUtilityBody extends StatelessWidget {
   final UiLibraryLoansConfig libraryLoans;
   final Future<String?> Function()? onLoadAppVersion;
   final Future<bool> Function(AppLink)? onOpenAppLink;
+  final AppUpdateControls? appUpdate;
 
   @override
   Widget build(BuildContext context) => switch (page) {
@@ -104,6 +107,7 @@ class UiShellUtilityBody extends StatelessWidget {
     ShellUtility.about => AboutView(
       loadVersion: onLoadAppVersion,
       openLink: onOpenAppLink,
+      updateControls: appUpdate,
     ),
     _ => const SizedBox.shrink(),
   };

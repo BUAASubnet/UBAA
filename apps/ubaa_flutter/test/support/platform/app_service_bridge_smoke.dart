@@ -18,7 +18,7 @@ void main() {
   final directory = Platform.environment['UBAA_CONFIG_DIR'];
   const library = String.fromEnvironment('UBAA_APP_SERVICE_TEST_LIBRARY');
   const reopened = bool.fromEnvironment('UBAA_APP_SERVICE_TEST_REOPEN');
-  test(reopened ? '基础模式重启后只重试删除' : '刷新门控和公告、上传并清理待重试数据', () async {
+  test(reopened ? '关闭统计后重启仍可重试删除' : '刷新门控和公告、上传并清理待重试数据', () async {
     if (directory == null || directory.isEmpty || library.isEmpty) {
       fail('请从 just app-service-e2e 执行本地联调');
     }
@@ -41,18 +41,15 @@ void main() {
         final reopenedState = await gui.state();
         expect(reopenedState.erasePending, isTrue);
         expect(reopenedState.telemetryEnabled, isFalse);
-        expect(reopenedState.consent, BridgeAppServiceConsent.basic);
-        expect(reopenedState.update, isNull);
+        expect(reopenedState.consent, BridgeAppServiceConsent.agreed);
         expect(reopenedState.announcements, isEmpty);
         expect((await command.state()).erasePending, isTrue);
-        // 基础模式下，命令不能绕过安装级发送间隔。GUI 仍可立即重试删除。
+        // 命令不能绕过安装级发送间隔。GUI 仍可立即重试删除。
         await _version();
         expect((await gui.state()).erasePending, isTrue);
         await gui.upload(force: true, budgetMillis: 2000);
         expect((await gui.state()).erasePending, isFalse);
         expect((await command.state()).erasePending, isFalse);
-        // 只恢复 SQLite 中的同意，读取上次启动配置，不触发控制器重新拉取。
-        await gui.agree();
         final restored = await command.state();
         expect(restored.update?.gateActive, isTrue);
         expect(restored.announcements, isEmpty);
@@ -146,7 +143,6 @@ void main() {
       expect((await gui.setTelemetry(enabled: true)).telemetryEnabled, isTrue);
       await gui.upload(force: true);
       await gui.setTelemetry(enabled: false);
-      expect((await gui.enterBasic()).consent, BridgeAppServiceConsent.basic);
       expect(await gui.erase(), BridgeAppServiceEraseOutcome.pending);
       expect((await gui.state()).erasePending, isTrue);
     } finally {

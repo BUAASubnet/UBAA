@@ -5,7 +5,6 @@ import 'package:ubaa_app/telemetry.dart';
 abstract interface class AppServiceBackend {
   Future<AppServiceView> appServiceState();
   Future<AppServiceView> agreeAppService();
-  Future<AppServiceView> enterBasicAppService();
   Future<AppServiceView> setAppServiceTelemetry(bool enabled);
   Future<AppServiceEraseOutcome> eraseAppService();
   Future<void> uploadAppService({required bool force});
@@ -22,4 +21,15 @@ abstract interface class AppBootstrapBackend implements AppServiceBackend {
   Future<void> refreshAppBootstrap({required bool force});
   Future<AppServiceView> markAppAnnouncementRead(String id);
   Future<AppServiceView> dismissAppUpdateAvailable(String latestVersion);
+}
+
+abstract interface class AppUpdateBackend {
+  Future<AppServiceView> checkAppUpdateNow();
+  Future<AppUpdateAsset?> fetchAppUpdateAsset(List<String> abis);
+  Stream<AppUpdateDownloadEvent> startAppUpdateDownload({
+    required String targetDir,
+    required List<String> abis,
+    required AppUpdateDownloadSource source,
+  });
+  void cancelAppUpdateDownload();
 }

@@ -162,7 +162,7 @@ async fn upload_retry_and_erase_over_http() {
         "Some(InstallErased)"
     );
     assert_eq!(gui.snapshot().unwrap().erasing_install_id, old_install);
-    gui.enter_basic().unwrap();
+    gui.require_policy(2).unwrap();
     drop(gui);
     drop(client);
 
@@ -178,7 +178,7 @@ async fn upload_retry_and_erase_over_http() {
     assert_eq!(command_result.batches_sent, 0);
     assert_eq!(gui_result.unwrap().erase, EraseAttempt::Completed);
     let state = gui.snapshot().unwrap();
-    assert_eq!(state.consent, Consent::Basic);
+    assert_eq!(state.consent, Consent::ReconsentRequired(2));
     assert!(state.install_id.is_some() && state.install_id != old_install);
     assert!(state.erasing_install_id.is_none());
 }

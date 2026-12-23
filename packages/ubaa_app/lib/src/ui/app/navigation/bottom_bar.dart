@@ -16,6 +16,7 @@ Widget uiShellBottomBar(
   BuildContext context, {
   required int selectedIndex,
   required ValueChanged<int> onSelectTab,
+  bool hasUpdateBadge = false,
 }) => CompactNavigationBar(
   child: NavigationBar(
     height: _navBarHeight(context),
@@ -23,16 +24,19 @@ Widget uiShellBottomBar(
         ? selectedIndex
         : 0,
     onDestinationSelected: onSelectTab,
-    destinations: UiDestination.values
-        .take(UiDestination.settings.index)
-        .map(
-          (tab) => NavigationDestination(
-            key: ValueKey<String>('tab-${tab.label}'),
-            icon: Icon(tab.icon),
-            selectedIcon: Icon(tab.selectedIcon),
-            label: tab.label,
-          ),
-        )
-        .toList(),
+    destinations: UiDestination.values.take(UiDestination.settings.index).map((
+      tab,
+    ) {
+      final showBadge = hasUpdateBadge && tab == UiDestination.me;
+      return NavigationDestination(
+        key: ValueKey<String>('tab-${tab.label}'),
+        icon: Badge(isLabelVisible: showBadge, child: Icon(tab.icon)),
+        selectedIcon: Badge(
+          isLabelVisible: showBadge,
+          child: Icon(tab.selectedIcon),
+        ),
+        label: tab.label,
+      );
+    }).toList(),
   ),
 );

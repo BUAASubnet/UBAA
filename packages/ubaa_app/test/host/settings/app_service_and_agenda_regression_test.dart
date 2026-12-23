@@ -161,9 +161,6 @@ final class _FakeAppBootstrapBackend implements AppBootstrapBackend {
   Future<AppServiceView> agreeAppService() async => _view;
 
   @override
-  Future<AppServiceView> enterBasicAppService() async => _view;
-
-  @override
   Future<AppServiceView> setAppServiceTelemetry(bool enabled) async => _view;
 
   @override

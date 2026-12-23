@@ -4,9 +4,11 @@ use super::UbaaClient;
 pub use crate::app_service::{
     APP_SERVICE_SCHEMA_VERSION, AppAnnouncement, AppAnnouncementLevel, AppBootstrapView,
     AppService, AppServiceConfig, AppServiceError, AppServiceResult, AppServiceState,
-    AppUpdateStatus, AppUpdateView, Channel, ConfirmedAccount, Consent, CounterDimensions,
-    CounterEvent, CounterResult, EraseAttempt, ErrorDimensions, ErrorEvent, Feature, Platform,
-    Route, Surface, TelemetryEvent, TimingBucket, TimingDimensions, TimingMetric, UploadAttempt,
+    AppUpdateCheckError, AppUpdateStatus, AppUpdateView, Channel, ConfirmedAccount, Consent,
+    CounterDimensions, CounterEvent, CounterResult, EraseAttempt, ErrorDimensions, ErrorEvent,
+    Feature, Platform, Route, Surface, TelemetryEvent, TimingBucket, TimingDimensions,
+    TimingMetric, UpdateActiveSource, UpdateAsset, UpdateBhpanSource, UpdateDownloadError,
+    UpdateDownloadEvent, UpdateDownloadSource, UpdateManifest, UploadAttempt,
 };
 use std::{path::Path, sync::Arc};
 

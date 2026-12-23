@@ -4,14 +4,13 @@ export 'app/app_service/notices.dart'
         AppServiceNotices,
         uiShowAnnouncement,
         uiShowReleaseNotes,
+        uiShowUpdateDialog,
         uiShowUpdateRequired;
 export 'app/app_service/privacy.dart'
-    show
-        PrivacyConsentDialog,
-        PrivacyPolicyPage,
-        uiPrivacyConsentRoute,
-        uiShowPrivacyAgreement;
+    show PrivacyPolicyPage, uiShowPrivacyAgreement;
 export 'app/app_service/settings.dart' show AppServiceControls;
+export 'app/app_service/update_controls.dart'
+    show AppUpdateControls, AppUpdateUiSnapshot, AppUpdateUiStage;
 export 'app/login.dart' show UbaaLoginView;
 export 'app/login_verification.dart' show UbaaCaptchaDialog;
 export 'app/shell.dart'

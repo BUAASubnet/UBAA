@@ -54,8 +54,6 @@ fn 命令不能沿用旧隐私授权或越过统计开关() {
     assert!(!record(&command, None));
     gui.set_telemetry(true).unwrap();
     assert!(record(&command, None));
-    gui.enter_basic().unwrap();
-    assert!(!record(&command, None));
 }
 #[test]
 fn 账号只在原代次有效时附加且原文不入队() {

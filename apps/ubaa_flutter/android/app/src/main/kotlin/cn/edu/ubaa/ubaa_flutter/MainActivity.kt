@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import cn.edu.ubaa.ubaa_flutter.platform.AppUpdateChannel
 import cn.edu.ubaa.ubaa_flutter.platform.AppearanceChannel
 import cn.edu.ubaa.ubaa_flutter.platform.AgendaFileChannel
 import cn.edu.ubaa.ubaa_flutter.platform.DefaultNetworkChannel
@@ -13,6 +14,7 @@ import cn.edu.ubaa.ubaa_flutter.widgets.WidgetLaunchInbox
 
 class MainActivity : FlutterActivity() {
     private external fun initializeTls(context: android.content.Context): Boolean
+    private var updates: AppUpdateChannel? = null
     private var network: DefaultNetworkChannel? = null
     private var paths: PrivatePaths? = null
     private var scheduleWidgets: WidgetChannel? = null
@@ -39,6 +41,7 @@ class MainActivity : FlutterActivity() {
         System.loadLibrary("ubaa_flutter_bridge")
         check(initializeTls(applicationContext)) { "系统证书验证初始化失败" }
         super.configureFlutterEngine(flutterEngine)
+        updates = AppUpdateChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         network = DefaultNetworkChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         paths = PrivatePaths(this, flutterEngine.dartExecutor.binaryMessenger)
         scheduleWidgets = WidgetChannel(this, flutterEngine.dartExecutor.binaryMessenger, widgetLaunch)
@@ -52,6 +55,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        updates?.dispose()
+        updates = null
         network?.dispose()
         network = null
         agendaFiles?.dispose()

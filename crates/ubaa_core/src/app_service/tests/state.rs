@@ -75,7 +75,7 @@ fn assert_send_blocked(app: &AppService, batch_id: Uuid) {
 }
 
 #[test]
-fn 图形首次启动等待同意且政策升级保留关闭与撤回选择() {
+fn 图形首次启动等待同意且政策升级保留统计关闭状态() {
     let root = TestDirectory::new();
     let command = open(root.path(), Surface::Command);
     assert!(!command.enqueue(&EVENT, None).unwrap());
@@ -98,12 +98,25 @@ fn 图形首次启动等待同意且政策升级保留关闭与撤回选择() {
     assert_eq!(install(&updated), first_install);
     assert!(!command.enqueue(&EVENT, None).unwrap());
     assert!(updated.freeze_next().unwrap().is_none());
+}
 
-    updated.enter_basic().unwrap();
-    let restarted = open_with_policy(root.path(), Surface::Gui, 3);
-    assert_eq!(restarted.snapshot().unwrap().consent, Consent::Basic);
-    assert!(!restarted.snapshot().unwrap().can_bootstrap());
-    assert!(!command.enqueue(&EVENT, None).unwrap());
+#[test]
+fn 旧库未记录统计选择时重新同意仍关闭统计() {
+    let root = TestDirectory::new();
+    drop(open(root.path(), Surface::Gui));
+    rusqlite::Connection::open(root.path().join("app_service.sqlite3"))
+        .unwrap()
+        .execute(
+            "UPDATE app_service_state SET basic = 1, accepted_policy = NULL, telemetry_enabled = NULL WHERE id = 1",
+            [],
+        )
+        .unwrap();
+    let gui = open(root.path(), Surface::Gui);
+    assert_eq!(gui.snapshot().unwrap().consent, Consent::Unasked);
+    gui.agree(1).unwrap();
+    let state = gui.snapshot().unwrap();
+    assert_eq!(state.consent, Consent::Agreed(1));
+    assert_eq!(state.telemetry_enabled, Some(false));
 }
 
 #[test]
@@ -135,16 +148,9 @@ fn 重新登记服务同意保留独立开关并保持队列为空() {
 }
 
 #[test]
-fn 命令政策升级暂存原批次且撤回保留独立开关() {
+fn 命令政策升级暂存原批次() {
     let root = TestDirectory::new();
     let gui = open(root.path(), Surface::Gui);
-    gui.agree(1).unwrap();
-    gui.enter_basic().unwrap();
-    let state = gui.snapshot().unwrap();
-    assert_eq!(state.consent, Consent::Basic);
-    assert_eq!(state.telemetry_enabled, Some(true));
-    assert!(state.install_id.is_some());
-
     gui.agree(1).unwrap();
     queue(&gui);
     let old_batch = freeze(&gui);
@@ -171,42 +177,28 @@ fn 命令政策升级暂存原批次且撤回保留独立开关() {
             .finish_batch(old_batch.id(), BatchDisposition::Accepted)
             .unwrap()
     );
-    let retained_pending = freeze(&command);
+    assert_ne!(freeze(&command).id(), old_batch.id());
     assert!(command.snapshot().unwrap().can_telemetry());
     assert!(!command.snapshot().unwrap().can_bootstrap());
-    gui.enter_basic().unwrap();
-    let state = gui.snapshot().unwrap();
-    assert_eq!(state.consent, Consent::Basic);
-    assert_eq!(state.telemetry_enabled, Some(true));
-    assert!(!state.can_bootstrap());
-    assert!(state.can_erase());
-    assert_send_blocked(&command, retained_pending.id());
-
-    gui.agree(2).unwrap();
     assert_eq!(install(&gui), first_install);
-    assert!(gui.freeze_next().unwrap().is_none());
-    assert!(gui.set_telemetry(false).unwrap());
-    gui.enter_basic().unwrap();
-    gui.agree(2).unwrap();
-    assert_eq!(gui.snapshot().unwrap().telemetry_enabled, Some(false));
 }
 
 #[test]
-fn 基础模式只有图形进程可以交付已标记的删除() {
+fn 等待重新同意时只有图形进程可以交付已标记的删除() {
     let root = TestDirectory::new();
     let gui = open(root.path(), Surface::Gui);
     let command = open(root.path(), Surface::Command);
     gui.agree(1).unwrap();
     let first_install = install(&gui);
     gui.set_telemetry(false).unwrap();
-    gui.enter_basic().unwrap();
+    gui.require_policy(2).unwrap();
 
     assert!(gui.pending_erase_for_send().unwrap().is_none());
     assert_eq!(gui.begin_erase().unwrap(), Some(first_install));
     assert_eq!(gui.pending_erase_for_send().unwrap(), Some(first_install));
     assert!(command.pending_erase_for_send().unwrap().is_none());
 
-    gui.agree(1).unwrap();
+    gui.agree(2).unwrap();
     assert_eq!(
         command.pending_erase_for_send().unwrap(),
         Some(first_install)

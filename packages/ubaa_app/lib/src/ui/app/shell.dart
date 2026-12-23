@@ -54,6 +54,7 @@ import 'account/campus_account_loader.dart';
 import 'account/me.dart' show MeView;
 import 'app_service/notices.dart' show AppServiceNotices;
 import 'app_service/settings.dart' show AppServiceControls;
+import 'app_service/update_controls.dart' show AppUpdateControls;
 import 'bykc_preferences.dart';
 import 'home.dart'
     show FeatureGridView, HomeView, HomeViewState, uiBuildCampusTab;
@@ -152,6 +153,7 @@ abstract interface class UbaaShellHost {
 
   AppServiceControls? get appService;
   AppServiceNotices? get appNotices;
+  AppUpdateControls? get appUpdate;
   Future<String?> Function()? get loadAppVersion;
   Future<bool> Function(AppLink)? get openAppLink;
   UiAppearanceSettings get appearance;

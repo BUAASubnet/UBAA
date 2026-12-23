@@ -1,6 +1,7 @@
 /// UBAA Flutter 客户端的平台能力边界。
 library;
 
+export 'src/platform/infrastructure/app_update_platform.dart';
 export 'src/platform/infrastructure/cloud_print_file.dart';
 
 export 'package:ubaa_app/domain.dart'

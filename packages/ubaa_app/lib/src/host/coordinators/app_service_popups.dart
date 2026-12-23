@@ -2,12 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/app_service_host.dart';
-import 'package:ubaa_app/ubaa_app.dart' show DiagnosticCalls;
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ubaa_app.dart' show DiagnosticCalls;
 import 'package:ubaa_app/ui.dart';
 
-/// 宿主应用服务设置页控件与更新/公告弹窗协调器。
+/// 宿主应用服务设置页控件、更新控制器与更新/公告弹窗协调器。
 final class HostAppServicePopups {
   HostAppServicePopups({
     this.diagnostics,
@@ -19,6 +19,8 @@ final class HostAppServicePopups {
     lifecycle,
     VoidCallback? onChanged,
     AppBootstrapBackend? appService,
+    AppUpdateController? updateController,
+    Future<String?> Function()? loadVersion,
   }) : _preferences = preferences,
        _navigatorKey = navigatorKey,
        _messengerKey = messengerKey,
@@ -26,7 +28,20 @@ final class HostAppServicePopups {
        _isDisposed = lifecycle.isDisposed,
        _isBackgrounded = lifecycle.isBackgrounded,
        _onChanged = onChanged,
-       _appService = appService {
+       _appService = appService,
+       _loadVersion = loadVersion {
+    if (updateController != null) {
+      _updater = updateController;
+      _ownsUpdater = false;
+    } else if (appService case final AppUpdateBackend updateBackend) {
+      _updater = AppUpdateController(
+        backend: updateBackend,
+        preferences: preferences,
+        openExternal: openExternalUrl,
+      );
+      _ownsUpdater = true;
+    }
+    _updater?.addListener(_onUpdaterChanged);
     unawaited(_loadUpdateReminder());
     if (_appService != null) {
       unawaited(_readInitialState());
@@ -55,6 +70,9 @@ final class HostAppServicePopups {
   final bool Function() _isBackgrounded;
   final VoidCallback? _onChanged;
   final AppBootstrapBackend? _appService;
+  final Future<String?> Function()? _loadVersion;
+  AppUpdateController? _updater;
+  bool _ownsUpdater = false;
 
   AppServiceView _view = AppServiceView.unavailable(
     bundledPrivacyPolicy.version,
@@ -67,10 +85,33 @@ final class HostAppServicePopups {
   bool _requiredPromptShown = false;
   String? _requiredMinimumVersion;
   String? _snoozedUpdateVersion;
+  String? _readyPromptedVersion;
   DateTime? _updateReminderAt;
   Timer? _updateReminderTimer;
 
   AppServiceView get view => _view;
+  AppUpdateController? get updater => _updater;
+
+  void _onUpdaterChanged() {
+    if (_isDisposed()) return;
+    final updater = _updater;
+    final readyVersion = updater?.update?.latestVersion;
+    if (updater != null &&
+        updater.isReadyToInstall &&
+        readyVersion != null &&
+        readyVersion != _readyPromptedVersion) {
+      // 预下载或下载校验完成后允许即刻提示一次零等待安装。
+      if (_snoozedUpdateVersion == readyVersion) {
+        _snoozedUpdateVersion = null;
+        _updateReminderAt = null;
+        _updateReminderTimer?.cancel();
+      }
+      _onChanged?.call();
+      sync();
+      return;
+    }
+    _onChanged?.call();
+  }
 
   void applyView(AppServiceView next) => _setView(next);
 
@@ -93,6 +134,10 @@ final class HostAppServicePopups {
       _requiredMinimumVersion = minimum;
     }
     _view = next;
+    final updater = _updater;
+    if (updater != null) {
+      unawaited(updater.syncView(next));
+    }
     _onChanged?.call();
     sync();
   }
@@ -130,24 +175,14 @@ final class HostAppServicePopups {
     }
   }
 
-  Future<void> _agreePrivacy() async {
-    final service = _appService;
-    if (service == null) throw StateError('应用服务不可用');
-    final next = await service.agreeAppService();
-    _setView(next);
-    if (next.consent != AppServiceConsent.agreed) {
-      throw StateError('同意未保存');
-    }
+  Future<void> onAppResumed() async {
+    if (_isDisposed()) return;
+    await _updater?.onAppResumed();
   }
 
-  Future<void> _declinePrivacy() async {
-    final service = _appService;
-    if (service == null) throw StateError('应用服务不可用');
-    final next = await service.enterBasicAppService();
-    _setView(next);
-    if (next.consent != AppServiceConsent.basic) {
-      throw StateError('选择未保存');
-    }
+  Future<void> onNetworkChanged() async {
+    if (_isDisposed()) return;
+    await _updater?.onNetworkChanged();
   }
 
   Future<void> _setProductTelemetry(bool enabled) async {
@@ -160,17 +195,6 @@ final class HostAppServicePopups {
     } on Object catch (error, stack) {
       if (_isDisposed() || diagnostics == null) rethrow;
       throw diagnostics!.capture(DiagnosticOperation.appService, error, stack);
-    }
-  }
-
-  Future<void> _dismissUpdateAvailable() async {
-    final service = _appService;
-    final version = _view.update?.latestVersion;
-    if (service == null || version == null) return;
-    try {
-      _setView(await service.dismissAppUpdateAvailable(version));
-    } on Object catch (error, stack) {
-      _recordFailure(error, stack);
     }
   }
 
@@ -195,14 +219,73 @@ final class HostAppServicePopups {
     ];
   }
 
+  AppUpdateControls? get updateControls {
+    final updater = _updater;
+    if (!_view.available || updater == null) return null;
+    return AppUpdateControls(
+      listenable: updater,
+      readState: () => _snapshotFrom(updater),
+      onCheckNow: () async {
+        final checked = await updater.checkNow();
+        if (checked != null && !_isDisposed()) {
+          _view = checked;
+          _onChanged?.call();
+        }
+      },
+      onTriggerUpdate: updater.triggerUpdateAction,
+      onStartDownload: ({bool useMirror = false}) =>
+          updater.startDownload(useMirror: useMirror),
+      onCancelDownload: updater.cancelDownload,
+      onOpenPermissionSettings: updater.openInstallPermissionSettings,
+      onOpenExternalUrl: openUrl,
+      onSetAutoPrefetchOnWifi: updater.setAutoPrefetchOnWifi,
+      onShowStoreUpdateDialog: updater.isHarmonyStore
+          ? updater.showStoreUpdateDialog
+          : null,
+      isHarmonyStore: updater.isHarmonyStore,
+      loadCurrentVersion: _loadVersion,
+    );
+  }
+
+  AppUpdateUiSnapshot _snapshotFrom(AppUpdateController updater) =>
+      AppUpdateUiSnapshot(
+        stage: switch (updater.stage) {
+          AppUpdateStage.idle => AppUpdateUiStage.idle,
+          AppUpdateStage.checking => AppUpdateUiStage.checking,
+          AppUpdateStage.upToDate => AppUpdateUiStage.upToDate,
+          AppUpdateStage.checkFailed => AppUpdateUiStage.checkFailed,
+          AppUpdateStage.available => AppUpdateUiStage.available,
+          AppUpdateStage.downloading => AppUpdateUiStage.downloading,
+          AppUpdateStage.verifying => AppUpdateUiStage.verifying,
+          AppUpdateStage.readyToInstall => AppUpdateUiStage.readyToInstall,
+          AppUpdateStage.awaitingPermission =>
+            AppUpdateUiStage.awaitingPermission,
+          AppUpdateStage.installing => AppUpdateUiStage.installing,
+          AppUpdateStage.installFailed => AppUpdateUiStage.installFailed,
+        },
+        update: updater.update ?? _view.update,
+        asset: updater.asset,
+        supportsDirectUpdate: updater.supportsDirectUpdate,
+        autoPrefetchOnWifi: updater.autoPrefetchOnWifi,
+        downloadedBytes: updater.downloadedBytes,
+        totalBytes: updater.totalBytes,
+        speedBytesPerSec: updater.speedBytesPerSec,
+        activeSource: updater.activeSource,
+        isBackgroundPrefetch: updater.isBackgroundPrefetch,
+        downloadError: updater.downloadError,
+        canFallbackMirror: updater.canFallbackMirror,
+        checkError: updater.checkError,
+        installError: updater.installError,
+        installNotice: updater.installNotice,
+        hasAttentionBadge: updater.hasAttentionBadge,
+      );
+
   AppServiceControls? get controls {
     if (!_view.available) return null;
     return AppServiceControls(
       view: _view,
-      policy: bundledPrivacyPolicy,
-      onAgree: _agreePrivacy,
-      onDecline: _declinePrivacy,
       onTelemetryChanged: _setProductTelemetry,
+      update: updateControls,
     );
   }
 
@@ -212,9 +295,9 @@ final class HostAppServicePopups {
     final banners = _activeAnnouncements(AppAnnouncementLevel.banner);
     final candidate = AppServiceNotices(
       update: update,
+      updateControls: updateControls,
       banners: banners,
       onOpenUrl: openUrl,
-      onDismissUpdate: _dismissUpdateAvailable,
       onDismissAnnouncement: _markAnnouncementRead,
     );
     return candidate.isEmpty ? null : candidate;
@@ -253,17 +336,27 @@ final class HostAppServicePopups {
       if (_isDisposed() ||
           _isBackgrounded() ||
           context == null ||
-          !context.mounted)
+          !context.mounted) {
         return;
+      }
       final update = _view.update;
       if (!_updateRequiredReported && update?.gateActive != true) return;
       _updateRequiredReported = false;
       if (_requiredPromptShown) return;
       _requiredPromptShown = true;
+      if (updateControls case final controls?) {
+        await uiShowUpdateDialog(
+          context,
+          controls: controls,
+          requiredUpdate: true,
+        );
+        return;
+      }
       final url = update?.url;
       if (await uiShowUpdateRequired(context, canUpdate: url != null) &&
-          url != null)
+          url != null) {
         await openUrl(url);
+      }
     } finally {
       _updatePromptOpen = false;
       if (_navigatorKey.currentContext != null) sync();
@@ -295,9 +388,12 @@ final class HostAppServicePopups {
     _updateReminderTimer = Timer(at.difference(DateTime.now()), sync);
   }
 
-  Future<void> _snoozeUpdate(String version) async {
+  Future<void> _snoozeUpdate(AppUpdateView update, String version) async {
+    final cooldown =
+        _updater?.reminderCooldown(update) ??
+        Duration(hours: (update.firstSeenAgeHours ?? 0) >= 72 ? 12 : 24);
     _snoozedUpdateVersion = version;
-    _updateReminderAt = DateTime.now().add(const Duration(hours: 1));
+    _updateReminderAt = DateTime.now().add(cooldown);
     _scheduleUpdateReminder();
     try {
       await _preferences.write(
@@ -306,11 +402,11 @@ final class HostAppServicePopups {
       );
     } on Object catch (error, stack) {
       _recordFailure(error, stack);
-      // 保存失败时，本次运行仍保持一小时的提醒间隔。
+      // 保存失败时，本次运行仍保持梯度提醒间隔。
     }
   }
 
-  /// 新版本优先，弹窗级公告逐条显示，更新关闭后一小时再提醒，公告确认后保存已读状态。
+  /// 新版本优先，弹窗级公告逐条显示；提醒间隔按滞后时长在 24h 与 12h 间动态收敛。
   void sync() {
     if (_isDisposed() ||
         !_updateReminderLoaded ||
@@ -335,7 +431,6 @@ final class HostAppServicePopups {
     final showUpdate =
         update != null &&
         !update.gateActive &&
-        !update.availableDismissed &&
         update.status == AppUpdateStatus.updateAvailable &&
         version != null &&
         !(version == _snoozedUpdateVersion &&
@@ -374,6 +469,15 @@ final class HostAppServicePopups {
         current!.gateActive) {
       return true;
     }
+    if (_updater?.isReadyToInstall == true) {
+      _readyPromptedVersion = version;
+    }
+    if (updateControls case final controls?) {
+      await uiShowUpdateDialog(context, controls: controls);
+      if (_isDisposed()) return false;
+      await _snoozeUpdate(current, version);
+      return true;
+    }
     final go = await uiShowReleaseNotes(
       context,
       version: version,
@@ -381,7 +485,7 @@ final class HostAppServicePopups {
       canUpdate: current.url != null,
     );
     if (_isDisposed()) return false;
-    await _snoozeUpdate(version);
+    await _snoozeUpdate(current, version);
     if (go && current.url != null) await openUrl(current.url!);
     return true;
   }
@@ -409,5 +513,7 @@ final class HostAppServicePopups {
 
   void dispose() {
     _updateReminderTimer?.cancel();
+    _updater?.removeListener(_onUpdaterChanged);
+    if (_ownsUpdater) _updater?.dispose();
   }
 }

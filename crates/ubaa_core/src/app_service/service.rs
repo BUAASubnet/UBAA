@@ -201,7 +201,7 @@ impl AppService {
         self.store.write(|tx| queue::finish(tx, id, disposition))
     }
 
-    /// 删除发送前读取共享标记。基础模式的命令进程不能重试删除。
+    /// 删除发送前读取共享标记。未同意当前政策时，命令进程不能重试删除。
     ///
     /// # Errors
     /// 无法读取存储时返回错误。

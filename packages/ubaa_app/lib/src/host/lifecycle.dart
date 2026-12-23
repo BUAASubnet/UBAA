@@ -71,10 +71,10 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       Platform.operatingSystem == 'ohos';
 
   void _listenNetworkChanges() {
-    _networkSubscription ??= _networkChanges?.listen(
-      (online) => _readySession?.onNetworkChanged(online),
-      onError: (Object _) {},
-    );
+    _networkSubscription ??= _networkChanges?.listen((online) {
+      _readySession?.onNetworkChanged(online);
+      unawaited(_popups?.onNetworkChanged() ?? Future<void>.value());
+    }, onError: (Object _) {});
   }
 
   void _stopNetworkChanges() {
@@ -341,6 +341,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       ),
       onChanged: () => _updateStartup(() {}),
       appService: appService,
+      loadVersion: () =>
+          (widget.appInformation ?? SystemAppInformation()).version(),
     );
     _appSync = HostAppServiceSync(
       diagnostics: _diagnostics,
@@ -415,6 +417,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       if (_readySession == null) return;
       _listenNetworkChanges();
       unawaited(_popups?.refresh(force: false) ?? Future<void>.value());
+      unawaited(_popups?.onAppResumed() ?? Future<void>.value());
       _popups?.sync();
       unawaited(_appSync?.attempt(force: false) ?? Future<void>.value());
       if (_pendingStartupBootstrap case final pending?) {

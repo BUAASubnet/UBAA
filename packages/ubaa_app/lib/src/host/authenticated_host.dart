@@ -490,6 +490,8 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   AppServiceNotices? get appNotices => _popups.notices;
   @override
+  AppUpdateControls? get appUpdate => _popups.updateControls;
+  @override
   Future<String?> Function()? get loadAppVersion => _features.appInfo.version;
   @override
   Future<bool> Function(AppLink)? get openAppLink => _features.appInfo.open;

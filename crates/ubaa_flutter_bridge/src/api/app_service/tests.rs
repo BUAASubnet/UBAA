@@ -122,19 +122,9 @@ async fn 共享状态投影包含实际同意版本和独立开关() {
     assert_eq!(state.consent, BridgeAppServiceConsent::ReconsentRequired);
     assert_eq!(state.agreed_policy_version, Some(1));
     assert!(next.refresh_bootstrap(true).await.unwrap().update.is_none());
-    assert_eq!(
-        next.agree().await.unwrap().consent,
-        BridgeAppServiceConsent::Agreed
-    );
-    assert!(!state.telemetry_enabled);
-    assert_eq!(
-        next.enter_basic().await.unwrap().consent,
-        BridgeAppServiceConsent::Basic
-    );
-    assert_eq!(
-        command.state().await.unwrap().consent,
-        BridgeAppServiceConsent::Basic
-    );
+    let agreed = next.agree().await.unwrap();
+    assert_eq!(agreed.consent, BridgeAppServiceConsent::Agreed);
+    assert!(!agreed.telemetry_enabled);
 }
 
 #[tokio::test]
@@ -157,6 +147,7 @@ async fn 崩溃和功能打开实际入队且关闭遥测后拒绝新增() {
             core: Arc::new(service),
             account: Mutex::default(),
             client: Mutex::default(),
+            download: Mutex::default(),
         }),
         policy_version: 1,
     };
@@ -205,4 +196,43 @@ async fn 崩溃和功能打开实际入队且关闭遥测后拒绝新增() {
     assert!(!crash().await.unwrap());
     assert!(!opened(LibraryLoans).await.unwrap());
     assert!(gui.inner.core.freeze_next().unwrap().is_none());
+}
+
+#[tokio::test]
+async fn 手动更新请求遵守宿主权限且失败信息不携带下载地址() {
+    let dir = TestDirectory::new();
+    let gui = dir.open(Surface::Gui, 1, true).await;
+    assert_eq!(
+        gui.check_update_now().await.unwrap_err().code,
+        BridgeErrorCode::PermissionDenied
+    );
+    assert_eq!(
+        gui.fetch_update_asset(vec![]).await.unwrap_err().code,
+        BridgeErrorCode::PermissionDenied
+    );
+    let failure = BridgeUpdateDownloadEvent::failed(&core::UpdateDownloadError::BhpanUnavailable(
+        "synthetic".into(),
+    ));
+    assert!(
+        matches!(failure,BridgeUpdateDownloadEvent::Failed{code,message,can_fallback_mirror:true} if code=="bhpan_unavailable" && !message.contains("synthetic"))
+    );
+}
+
+#[test]
+fn 下载速率超出范围时饱和且字节进度准确() {
+    let event = core::UpdateDownloadEvent::Downloading {
+        source: core::UpdateActiveSource::Bhpan,
+        downloaded_bytes: 3,
+        total_bytes: 6,
+        speed_bytes_per_sec: u64::MAX,
+    };
+    assert_eq!(
+        BridgeUpdateDownloadEvent::from(event),
+        BridgeUpdateDownloadEvent::Downloading {
+            source: BridgeUpdateActiveSource::Bhpan,
+            downloaded_bytes: 3,
+            total_bytes: 6,
+            speed_bytes_per_sec: u32::MAX
+        }
+    );
 }

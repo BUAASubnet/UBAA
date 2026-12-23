@@ -8,6 +8,11 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
         BridgeAppServiceState,
         BridgeAppUpdate,
         BridgeAppUpdateStatus,
+        BridgeUpdateAsset,
+        BridgeUpdateActiveSource,
+        BridgeUpdateDownloadEvent,
+        BridgeUpdateDownloadEventKind,
+        BridgeUpdateSource,
         BridgeErrorKind,
         CounterEvent,
         CounterResult,
@@ -28,7 +33,6 @@ AppServiceView bridgeAppServiceView(BridgeAppServiceState state) =>
         BridgeAppServiceConsent.agreed => AppServiceConsent.agreed,
         BridgeAppServiceConsent.reconsentRequired =>
           AppServiceConsent.reconsentRequired,
-        BridgeAppServiceConsent.basic => AppServiceConsent.basic,
       },
       policyVersion: state.policyVersion,
       agreedPolicyVersion: state.agreedPolicyVersion,
@@ -49,6 +53,7 @@ AppUpdateView _updateView(BridgeAppUpdate update) => AppUpdateView(
     BridgeAppUpdateStatus.unknown => AppUpdateStatus.unknown,
   },
   latestVersion: update.latestVersion,
+  firstSeenAgeHours: update.firstSeenAgeHours,
   minSupportedVersion: update.minSupportedVersion,
   url: _httpsUrl(update.url),
   releaseNotes: update.releaseNotes,
@@ -223,5 +228,58 @@ Future<void> bridgeRecordAppService(
       route: route,
       bucket: bucket,
     );
+  }
+}
+
+AppUpdateAsset bridgeUpdateAsset(BridgeUpdateAsset asset) => AppUpdateAsset(
+  version: asset.version,
+  build: asset.build,
+  name: asset.name,
+  sizeBytes: asset.sizeBytes,
+  sha256: asset.sha256,
+  hasBhpan: asset.hasBhpan,
+  hasMirror: asset.hasMirror,
+);
+
+BridgeUpdateSource bridgeUpdateSource(AppUpdateDownloadSource source) =>
+    switch (source) {
+      AppUpdateDownloadSource.bhpanOnly => BridgeUpdateSource.bhpanOnly,
+      AppUpdateDownloadSource.bhpanWithMirrorFallback =>
+        BridgeUpdateSource.bhpanWithMirrorFallback,
+      AppUpdateDownloadSource.mirrorOnly => BridgeUpdateSource.mirrorOnly,
+    };
+
+/// 在同步读取结束时释放句柄，流中只传递 Dart 值。
+AppUpdateDownloadEvent consumeUpdateEvent(BridgeUpdateDownloadEvent event) {
+  try {
+    return AppUpdateDownloadEvent(
+      kind: switch (event.kind) {
+        BridgeUpdateDownloadEventKind.resolving =>
+          AppUpdateDownloadEventKind.resolving,
+        BridgeUpdateDownloadEventKind.downloading =>
+          AppUpdateDownloadEventKind.downloading,
+        BridgeUpdateDownloadEventKind.verifying =>
+          AppUpdateDownloadEventKind.verifying,
+        BridgeUpdateDownloadEventKind.ready => AppUpdateDownloadEventKind.ready,
+        BridgeUpdateDownloadEventKind.cancelled =>
+          AppUpdateDownloadEventKind.cancelled,
+        BridgeUpdateDownloadEventKind.failed =>
+          AppUpdateDownloadEventKind.failed,
+      },
+      source: switch (event.source) {
+        BridgeUpdateActiveSource.bhpan => AppUpdateActiveSource.bhpan,
+        BridgeUpdateActiveSource.mirror => AppUpdateActiveSource.mirror,
+        null => null,
+      },
+      downloadedBytes: event.downloadedBytes,
+      totalBytes: event.totalBytes,
+      speedBytesPerSec: event.speedBytesPerSec,
+      filePath: event.filePath,
+      code: event.code,
+      message: event.message,
+      canFallbackMirror: event.canFallbackMirror,
+    );
+  } finally {
+    event.dispose();
   }
 }

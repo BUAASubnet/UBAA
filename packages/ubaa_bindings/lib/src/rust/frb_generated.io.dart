@@ -113,6 +113,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   get rust_arc_decrement_strong_count_BridgeSigninScanPreparationPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparationPtr;
 
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_BridgeUpdateDownloadEventPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEventPtr;
+
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
@@ -237,6 +241,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeUpdateDownloadEvent
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
+    dynamic raw,
+  );
+
+  @protected
   BridgeAgendaStore
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAgendaStore(
     dynamic raw,
@@ -323,6 +333,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeSigninScanPreparation
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeUpdateDownloadEvent
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
     dynamic raw,
   );
 
@@ -419,6 +435,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeSigninScanPreparation
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeUpdateDownloadEvent
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
+    dynamic raw,
+  );
+
+  @protected
+  RustStreamSink<BridgeUpdateDownloadEvent>
+  dco_decode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent_Sse(
     dynamic raw,
   );
 
@@ -731,6 +759,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeTeachingWeekInput dco_decode_box_autoadd_bridge_teaching_week_input(
     dynamic raw,
   );
+
+  @protected
+  BridgeUpdateActiveSource dco_decode_box_autoadd_bridge_update_active_source(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeUpdateAsset dco_decode_box_autoadd_bridge_update_asset(dynamic raw);
 
   @protected
   BridgeYgdkSubmitReceipt dco_decode_box_autoadd_bridge_ygdk_submit_receipt(
@@ -1524,6 +1560,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTodaySchedule dco_decode_bridge_today_schedule(dynamic raw);
+
+  @protected
+  BridgeUpdateActiveSource dco_decode_bridge_update_active_source(dynamic raw);
+
+  @protected
+  BridgeUpdateAsset dco_decode_bridge_update_asset(dynamic raw);
+
+  @protected
+  BridgeUpdateDownloadEventKind dco_decode_bridge_update_download_event_kind(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeUpdateSource dco_decode_bridge_update_source(dynamic raw);
 
   @protected
   BridgeYgdkSubmitReceipt dco_decode_bridge_ygdk_submit_receipt(dynamic raw);
@@ -2445,6 +2495,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeUpdateActiveSource?
+  dco_decode_opt_box_autoadd_bridge_update_active_source(dynamic raw);
+
+  @protected
+  BridgeUpdateAsset? dco_decode_opt_box_autoadd_bridge_update_asset(
+    dynamic raw,
+  );
+
+  @protected
   BridgeYgdkSubmitReceipt?
   dco_decode_opt_box_autoadd_bridge_ygdk_submit_receipt(dynamic raw);
 
@@ -3266,6 +3325,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeUpdateDownloadEvent
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeAgendaStore
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAgendaStore(
     SseDeserializer deserializer,
@@ -3352,6 +3417,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeSigninScanPreparation
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeUpdateDownloadEvent
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
     SseDeserializer deserializer,
   );
 
@@ -3448,6 +3519,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeSigninScanPreparation
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeUpdateDownloadEvent
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<BridgeUpdateDownloadEvent>
+  sse_decode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent_Sse(
     SseDeserializer deserializer,
   );
 
@@ -3842,6 +3925,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTeachingWeekInput sse_decode_box_autoadd_bridge_teaching_week_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeUpdateActiveSource sse_decode_box_autoadd_bridge_update_active_source(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeUpdateAsset sse_decode_box_autoadd_bridge_update_asset(
     SseDeserializer deserializer,
   );
 
@@ -4903,6 +4996,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeTodaySchedule sse_decode_bridge_today_schedule(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeUpdateActiveSource sse_decode_bridge_update_active_source(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeUpdateAsset sse_decode_bridge_update_asset(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeUpdateDownloadEventKind sse_decode_bridge_update_download_event_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeUpdateSource sse_decode_bridge_update_source(
     SseDeserializer deserializer,
   );
 
@@ -6064,6 +6177,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeUpdateActiveSource?
+  sse_decode_opt_box_autoadd_bridge_update_active_source(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeUpdateAsset? sse_decode_opt_box_autoadd_bridge_update_asset(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeYgdkSubmitReceipt?
   sse_decode_opt_box_autoadd_bridge_ygdk_submit_receipt(
     SseDeserializer deserializer,
@@ -7073,6 +7197,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
+    BridgeUpdateDownloadEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeAgendaStore(
     BridgeAgendaStore self,
     SseSerializer serializer,
@@ -7173,6 +7304,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
     BridgeSigninScanPreparation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
+    BridgeUpdateDownloadEvent self,
     SseSerializer serializer,
   );
 
@@ -7285,6 +7423,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation(
     BridgeSigninScanPreparation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
+    BridgeUpdateDownloadEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent_Sse(
+    RustStreamSink<BridgeUpdateDownloadEvent> self,
     SseSerializer serializer,
   );
 
@@ -7763,6 +7915,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_teaching_week_input(
     BridgeTeachingWeekInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_update_active_source(
+    BridgeUpdateActiveSource self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_update_asset(
+    BridgeUpdateAsset self,
     SseSerializer serializer,
   );
 
@@ -9109,6 +9273,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_today_schedule(
     BridgeTodaySchedule self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_update_active_source(
+    BridgeUpdateActiveSource self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_update_asset(
+    BridgeUpdateAsset self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_update_download_event_kind(
+    BridgeUpdateDownloadEventKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_update_source(
+    BridgeUpdateSource self,
     SseSerializer serializer,
   );
 
@@ -10557,6 +10745,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_school_agenda_item(
     BridgeSchoolAgendaItem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_update_active_source(
+    BridgeUpdateActiveSource? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_update_asset(
+    BridgeUpdateAsset? self,
     SseSerializer serializer,
   );
 
@@ -12082,5 +12282,39 @@ class RustLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparation =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeSigninScanPreparationPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEventPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_ubaa_bindings_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEventPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEventPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_ubaa_bindings_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEvent =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeUpdateDownloadEventPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 }

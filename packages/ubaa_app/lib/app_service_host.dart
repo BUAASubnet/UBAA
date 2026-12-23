@@ -14,15 +14,49 @@ import 'src/bridge/app_service.dart';
 import 'src/contracts/app_service.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart' show Surface;
+export 'src/host/coordinators/app_update_controller.dart';
 export 'src/contracts/app_service.dart'
-    show AppBootstrapBackend, AppServiceBackend, HostPrivacyAppServiceBackend;
+    show
+        AppUpdateBackend,
+        AppBootstrapBackend,
+        AppServiceBackend,
+        HostPrivacyAppServiceBackend;
 
 /// 将原生 `BridgeAppService` 包装为强类型宿主应用服务契约，避免宿主层使用 `dynamic`。
 final class BridgeAppServiceBackend
-    implements AppBootstrapBackend, HostPrivacyAppServiceBackend {
+    implements
+        AppUpdateBackend,
+        AppBootstrapBackend,
+        HostPrivacyAppServiceBackend {
   const BridgeAppServiceBackend(this._service);
 
   final BridgeAppService _service;
+
+  @override
+  Future<AppServiceView> checkAppUpdateNow() async =>
+      bridgeAppServiceView(await _service.checkUpdateNow());
+
+  @override
+  Future<AppUpdateAsset?> fetchAppUpdateAsset(List<String> abis) async {
+    final asset = await _service.fetchUpdateAsset(abis: abis);
+    return asset == null ? null : bridgeUpdateAsset(asset);
+  }
+
+  @override
+  Stream<AppUpdateDownloadEvent> startAppUpdateDownload({
+    required String targetDir,
+    required List<String> abis,
+    required AppUpdateDownloadSource source,
+  }) => _service
+      .startUpdateDownload(
+        targetDir: targetDir,
+        abis: abis,
+        source: bridgeUpdateSource(source),
+      )
+      .map(consumeUpdateEvent);
+
+  @override
+  void cancelAppUpdateDownload() => _service.cancelUpdateDownload();
 
   @override
   void allowHostPrivacy() => _service.allowHostPrivacy();
@@ -34,10 +68,6 @@ final class BridgeAppServiceBackend
   @override
   Future<AppServiceView> agreeAppService() async =>
       bridgeAppServiceView(await _service.agree());
-
-  @override
-  Future<AppServiceView> enterBasicAppService() async =>
-      bridgeAppServiceView(await _service.enterBasic());
 
   @override
   Future<AppServiceView> setAppServiceTelemetry(bool enabled) async =>

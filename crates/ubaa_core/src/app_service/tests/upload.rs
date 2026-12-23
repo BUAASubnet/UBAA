@@ -257,7 +257,10 @@ async fn 上传重试测试子进程() {
         false,
     );
     let app = AppService::open(Path::new(&path), config, surface, 1).unwrap();
-    assert_eq!(app.snapshot().unwrap().consent, Consent::Basic);
+    assert_eq!(
+        app.snapshot().unwrap().consent,
+        Consent::ReconsentRequired(2)
+    );
     if surface == Surface::Gui {
         app.begin_erase().unwrap().unwrap();
         let transport = ScriptedTransport::new([None]);
@@ -334,12 +337,12 @@ async fn 新政策未接受时只重试已有删除且不交付统计() {
 }
 
 #[tokio::test]
-async fn 基础模式删除结果未知后重启仅图形宿主重试() {
+async fn 等待重新同意时删除结果未知后重启仅图形宿主重试() {
     let root = TestDirectory::new();
     let gui = root.open(Surface::Gui, false);
     gui.agree(1).unwrap();
     let old_install = gui.snapshot().unwrap().install_id.unwrap();
-    gui.enter_basic().unwrap();
+    gui.require_policy(2).unwrap();
     drop(gui);
 
     child(&root.0, "initial-gui");

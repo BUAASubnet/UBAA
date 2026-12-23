@@ -189,20 +189,14 @@ async fn 首次启动与政策升级均须明示同意才请求启动配置() {
     );
     assert!(!pending.update_gate_active().unwrap());
     assert_eq!(mock.count(), 1);
-    next.enter_basic().unwrap();
-    let basic = dir.open("github", "1.9.0+9", Surface::Gui, 8, &clock);
-    assert_eq!(basic.snapshot().unwrap().consent, Consent::Basic);
-    basic.refresh_bootstrap_with(&mock, true).await.unwrap();
-    assert_eq!(mock.count(), 1);
 }
 
 #[tokio::test]
-async fn 启动刷新隔离身份并按六小时节流且命令模式只读门控() {
+async fn 启动刷新隔离身份并按两小时节流且命令模式只读门控() {
     let dir = TestDirectory::new();
     let clock = clock();
     let gui = dir.open("github", "1.9.0+9", Surface::Gui, 1, &clock);
     let required = Mock::named("未知顶层字段不妨碍识别更新要求");
-    gui.enter_basic().unwrap();
     assert!(
         gui.refresh_bootstrap_with(&required, true)
             .await
@@ -231,7 +225,7 @@ async fn 启动刷新隔离身份并按六小时节流且命令模式只读门�
     }
     let restarted = dir.open("github", "1.9.0+9", Surface::Gui, 1, &clock);
     assert!(active(&restarted.bootstrap_view().unwrap()));
-    *clock.lock().unwrap() += TimeDelta::seconds(6 * 60 * 60 - 1);
+    *clock.lock().unwrap() += TimeDelta::seconds(2 * 60 * 60 - 1);
     assert!(active(
         &restarted
             .refresh_bootstrap_with(&required, false)
@@ -268,7 +262,7 @@ async fn 启动刷新隔离身份并按六小时节流且命令模式只读门�
 }
 
 #[tokio::test]
-async fn 门控在撤回时停用并在重新同意刷新失败或未知状态时保留旧记录() {
+async fn 门控在政策升级时停用并在重新同意刷新失败或未知状态时保留旧记录() {
     let dir = TestDirectory::new();
     let clock = clock();
     let gui = dir.open("github", "1.9.0", Surface::Gui, 1, &clock);
@@ -281,8 +275,6 @@ async fn 门控在撤回时停用并在重新同意刷新失败或未知状态�
     assert!(!gui.update_gate_active().unwrap());
     assert!(!new_policy.update_gate_active().unwrap());
     assert_eq!(required.count(), 1);
-    gui.enter_basic().unwrap();
-    assert!(!new_policy.update_gate_active().unwrap());
     new_policy.agree(2).unwrap();
     assert!(gui.update_gate_active().unwrap());
 
@@ -390,7 +382,7 @@ impl HttpTransport for Delayed {
 }
 
 #[tokio::test]
-async fn 撤回前启动的响应不会在重新同意后改变记录() {
+async fn 政策升级前启动的响应不会在重新同意后改变记录() {
     let dir = TestDirectory::new();
     let clock = clock();
     let gui = dir.open("github", "1.9.0", Surface::Gui, 1, &clock);
@@ -410,8 +402,7 @@ async fn 撤回前启动的响应不会在重新同意后改变记录() {
     };
     let (view, ()) = tokio::join!(gui.refresh_bootstrap_with(&transport, true), async {
         started_rx.await.unwrap();
-        other.enter_basic().unwrap();
-        other.agree(1).unwrap();
+        other.agree(2).unwrap();
         resume_tx.send(()).unwrap();
     });
     assert!(active(&view.unwrap()));
@@ -518,6 +509,10 @@ async fn 启动配置五秒超时后保留门控() {
     .unwrap();
     assert!(started.elapsed() >= Duration::from_secs(5));
     assert!(active(&view));
+    assert_eq!(
+        gui.check_update_now_with(&Hanging).await,
+        Err(super::AppUpdateCheckError::Network)
+    );
 }
 
 #[tokio::test]
@@ -543,9 +538,9 @@ async fn update_gate_active_avoids_redundant_selects_and_obeys_external_writes_a
     );
 
     // 另一实例写入后必须立刻失效缓存。
-    gui.enter_basic().unwrap();
+    gui.require_policy(2).unwrap();
     assert!(!command.update_gate_active().unwrap());
-    gui.agree(1).unwrap();
+    gui.agree(2).unwrap();
     assert!(command.update_gate_active().unwrap());
 
     // 外部连接持有 EXCLUSIVE 锁时必须返回错误（供上层 fail-open）。
@@ -554,4 +549,79 @@ async fn update_gate_active_avoids_redundant_selects_and_obeys_external_writes_a
     assert!(command.update_gate_active().is_err());
     lock.execute_batch("ROLLBACK").unwrap();
     assert!(command.update_gate_active().unwrap());
+}
+
+#[tokio::test]
+async fn 手动查更报告错误并按版本记录首次发现时间() {
+    use super::AppUpdateCheckError as Error;
+    let dir = TestDirectory::new();
+    let clock = clock();
+    let gui = dir.open("github", "1.9.0", Surface::Gui, 1, &clock);
+    let bad = Mock::response(503, &json!({}));
+    assert_eq!(
+        gui.check_update_now_with(&bad).await,
+        Err(Error::Unconsented)
+    );
+    assert_eq!(bad.count(), 0);
+    gui.agree(1).unwrap();
+    assert_eq!(
+        gui.check_update_now_with(&bad).await,
+        Err(Error::HttpStatus(503))
+    );
+    assert_eq!(
+        gui.check_update_now_with(&Mock::response(200, &json!({})))
+            .await,
+        Err(Error::InvalidResponse)
+    );
+    let mut payload = response_case("更新和公告");
+    let first = clock.lock().unwrap().timestamp_millis();
+    let available = Mock::response(200, &payload);
+    let view = gui
+        .check_update_now_with(&available)
+        .await
+        .unwrap()
+        .update
+        .unwrap();
+    assert_eq!(view.first_seen_at_ms, Some(first));
+    *clock.lock().unwrap() += TimeDelta::hours(3);
+    let now = clock.lock().unwrap().timestamp_millis();
+    let again = gui
+        .refresh_bootstrap_with(&available, false)
+        .await
+        .unwrap()
+        .update
+        .unwrap();
+    assert_eq!(again.first_seen_age_hours(now), Some(3));
+    assert_eq!(again.first_seen_age_hours(first - 1), Some(0));
+    payload["update"]["latest_version"] = json!("3.0.0+42");
+    payload["update"]["status"] = json!("update_required");
+    payload["update"]["min_supported_version"] = json!("2.0.0");
+    let required = Mock::response(200, &payload);
+    let changed = gui
+        .check_update_now_with(&required)
+        .await
+        .unwrap()
+        .update
+        .unwrap();
+    assert_eq!(changed.first_seen_at_ms, Some(now));
+    payload["update"]["status"] = json!("up_to_date");
+    payload["update"]["release_notes"] = Value::Null;
+    let current = gui
+        .check_update_now_with(&Mock::response(200, &payload))
+        .await
+        .unwrap()
+        .update
+        .unwrap();
+    assert_eq!(current.first_seen_at_ms, None);
+    *clock.lock().unwrap() += TimeDelta::hours(1);
+    let reset = gui
+        .check_update_now_with(&required)
+        .await
+        .unwrap()
+        .update
+        .unwrap();
+    assert_eq!(
+        reset.first_seen_age_hours(clock.lock().unwrap().timestamp_millis()),
+        Some(0)
+    );
 }

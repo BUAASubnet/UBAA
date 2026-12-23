@@ -15,6 +15,7 @@ class MeView extends StatelessWidget {
     required this.user,
     this.overview,
     this.showShortcuts = true,
+    this.hasUpdateBadge = false,
     this.onOpenSettings,
     this.onOpenAbout,
     this.onLogout,
@@ -27,6 +28,7 @@ class MeView extends StatelessWidget {
 
   /// 窄屏没有侧边栏，在页尾提供设置、关于和退出。
   final bool showShortcuts;
+  final bool hasUpdateBadge;
   final VoidCallback? onOpenSettings, onOpenAbout, onLogout;
   final VoidCallback? onOpenBhpan, onOpenLibraryLoans;
 
@@ -72,6 +74,7 @@ class MeView extends StatelessWidget {
         if (showShortcuts) ...[
           const SizedBox(height: 24),
           _Shortcuts(
+            hasUpdateBadge: hasUpdateBadge,
             onOpenSettings: onOpenSettings,
             onOpenAbout: onOpenAbout,
             onLogout: onLogout,
@@ -829,7 +832,13 @@ class _InlineNotice extends StatelessWidget {
 }
 
 class _Shortcuts extends StatelessWidget {
-  const _Shortcuts({this.onOpenSettings, this.onOpenAbout, this.onLogout});
+  const _Shortcuts({
+    this.hasUpdateBadge = false,
+    this.onOpenSettings,
+    this.onOpenAbout,
+    this.onLogout,
+  });
+  final bool hasUpdateBadge;
   final VoidCallback? onOpenSettings, onOpenAbout, onLogout;
 
   @override
@@ -849,7 +858,10 @@ class _Shortcuts extends StatelessWidget {
           const Divider(height: 1, indent: 16),
           ListTile(
             key: const ValueKey('me-about'),
-            leading: const Icon(Icons.info_outline),
+            leading: Badge(
+              isLabelVisible: hasUpdateBadge,
+              child: const Icon(Icons.info_outline),
+            ),
             title: const Text('关于'),
             trailing: const Icon(Icons.chevron_right),
             onTap: onOpenAbout,

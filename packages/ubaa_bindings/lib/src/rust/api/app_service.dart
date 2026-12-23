@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `attach`, `change`, `enqueue`, `local_task`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Inner`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAppService>>
 abstract class BridgeAppService implements RustOpaqueInterface {
@@ -24,6 +24,15 @@ abstract class BridgeAppService implements RustOpaqueInterface {
 
   /// 允许已接受当前政策的宿主按共享状态使用应用服务。
   void allowHostPrivacy();
+
+  /// 终止当前下载，保留可续传的数据。
+  void cancelUpdateDownload();
+
+  /// 立即查更，失败时将原因返回给宿主。
+  ///
+  /// # Errors
+  /// 权限、网络、响应或存储错误。
+  Future<BridgeAppServiceState> checkUpdateNow();
 
   /// 忽略用户实际看到的新版本，随后出现的更高版本可再次提示。
   ///
@@ -70,17 +79,17 @@ abstract class BridgeAppService implements RustOpaqueInterface {
     required TimingBucket bucket,
   });
 
-  /// 拒绝或撤回同意，进入基础模式并清空待发数据。
-  ///
-  /// # Errors
-  /// 命令模式或存储失败时返回安全错误。
-  Future<BridgeAppServiceState> enterBasic();
-
   /// 发起或手动重试删除；网络失败保留 Core 的删除标记。
   ///
   /// # Errors
   /// 命令模式或无法读取共享删除标记时返回安全错误。
   Future<BridgeAppServiceEraseOutcome> erase();
+
+  /// 查询适用于当前渠道和设备的安装包。
+  ///
+  /// # Errors
+  /// 未获同意、清单无效或没有兼容安装包。
+  Future<BridgeUpdateAsset?> fetchUpdateAsset({required List<String> abis});
 
   /// 仅在本机标记公告已读，并返回更新后的状态。
   ///
@@ -128,6 +137,16 @@ abstract class BridgeAppService implements RustOpaqueInterface {
   /// # Errors
   /// 命令模式或存储失败时返回安全错误。
   Future<BridgeAppServiceState> setTelemetry({required bool enabled});
+
+  /// 取消上次下载，重新核对清单后将进度和最终结果发送给宿主。
+  ///
+  /// # Errors
+  /// 下载失败通过事件流报告。
+  Stream<BridgeUpdateDownloadEvent> startUpdateDownload({
+    required String targetDir,
+    required List<String> abis,
+    required BridgeUpdateSource source,
+  });
 
   /// 读取共享持久化状态；不返回安装 ID 或账号。
   ///

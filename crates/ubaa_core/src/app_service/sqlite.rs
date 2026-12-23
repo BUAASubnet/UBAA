@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs::OpenOptions, io::ErrorKind, path::Path, sync::Mutex, time::Duration};
 
 pub(super) const DATABASE_NAME: &str = "app_service.sqlite3";
-const SCHEMA: u32 = 5;
+const SCHEMA: u32 = 6;
 const OPEN_BUSY_TIMEOUT: Duration = Duration::from_secs(1);
 
 struct GateCache {
@@ -88,6 +88,12 @@ impl Store {
         }
         if version < 5 {
             tx.execute_batch(queue::DIAGNOSTIC_SCHEMA)?;
+        }
+        if version < 6 {
+            tx.execute_batch(
+                "ALTER TABLE app_service_bootstrap ADD COLUMN first_seen_version TEXT;
+                 ALTER TABLE app_service_bootstrap ADD COLUMN first_seen_at INTEGER;",
+            )?;
             tx.pragma_update(None, "user_version", SCHEMA)?;
         }
         state::StoredState::load(&tx)?;

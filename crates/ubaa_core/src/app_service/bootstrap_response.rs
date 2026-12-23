@@ -32,6 +32,17 @@ pub struct AppUpdateView {
     pub release_notes: Option<String>,
     pub gate_active: bool,
     pub available_dismissed: bool,
+    pub first_seen_at_ms: Option<i64>,
+}
+
+impl AppUpdateView {
+    /// 当前版本首次提示至今的整小时数，系统时钟回拨时按零计算。
+    #[must_use]
+    pub fn first_seen_age_hours(&self, now_ms: i64) -> Option<u32> {
+        self.first_seen_at_ms.map(|start| {
+            u32::try_from(now_ms.saturating_sub(start).max(0) / 3_600_000).unwrap_or(u32::MAX)
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
