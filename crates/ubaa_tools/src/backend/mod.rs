@@ -92,6 +92,7 @@ pub enum ReadQuery {
     Spaces(SpaceQuery),
     Booking(Space),
     RefreshSpace(Space),
+    CampusWebpage(String),
 }
 pub enum CampusFacts {
     Appeals(AppealFacts),
@@ -103,6 +104,7 @@ pub enum CampusFacts {
     Files(FilesPage),
     Loans { items: Vec<Loan> },
     Spaces(Spaces),
+    CampusWebpage(ubaa_core::facade::CampusWebpageOutcome),
 }
 #[derive(Serialize)]
 pub struct Detail {
@@ -245,6 +247,10 @@ impl CampusClient {
             }
             ReadQuery::RefreshSpace(target) => {
                 CampusFacts::Spaces(self.refresh_space(target, false).await?)
+            }
+            ReadQuery::CampusWebpage(url) => {
+                let result = self.client.fetch_campus_webpage(&url).await?;
+                CampusFacts::CampusWebpage(result.data)
             }
             ReadQuery::Loans => {
                 let result = self.client.current_library_loans().await?;

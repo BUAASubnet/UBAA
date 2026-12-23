@@ -148,6 +148,7 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
         | ReadQuery::Loans
         | ReadQuery::Spaces(_)
         | ReadQuery::Booking(_)
-        | ReadQuery::RefreshSpace(_) => panic!(),
+        | ReadQuery::RefreshSpace(_)
+        | ReadQuery::CampusWebpage(_) => panic!(),
     }
 }

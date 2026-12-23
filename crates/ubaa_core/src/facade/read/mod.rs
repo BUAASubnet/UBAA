@@ -8,3 +8,4 @@ mod evaluation;
 mod services;
 mod spoc_classroom;
 mod spoc_files;
+pub(super) mod webpage;

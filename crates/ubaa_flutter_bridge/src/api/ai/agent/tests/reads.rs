@@ -132,7 +132,8 @@ fn read(query: ReadQuery) -> CampusFacts {
         | ReadQuery::Appeals(_)
         | ReadQuery::Files(_)
         | ReadQuery::FileDetail(_)
-        | ReadQuery::Booking(_) => panic!(),
+        | ReadQuery::Booking(_)
+        | ReadQuery::CampusWebpage(_) => panic!(),
     }
 }
 #[tokio::test]

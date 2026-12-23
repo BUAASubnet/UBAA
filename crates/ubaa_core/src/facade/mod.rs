@@ -73,6 +73,7 @@ pub use crate::domain::{CgyyLockDisplay, CgyyOrderState};
 pub use crate::events::{CoreEvent, CoreEventReceiver};
 pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub use client::UbaaClient;
+pub use read::webpage::{CampusWebpageOutcome, is_campus_webpage_url};
 mod sensitive;
 pub use sensitive::{CgyyLockDisplayLease, contains_credentials_or_local_path};
 pub use types::{CallerPinned, Routed, RoutedError, RoutedResult};
