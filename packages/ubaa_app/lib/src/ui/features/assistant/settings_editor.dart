@@ -450,7 +450,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           enabled: !_writing,
           keyboardType: TextInputType.url,
           autocorrect: false,
-          enableSuggestions: false,
           textInputAction: TextInputAction.next,
           onChanged: (_) => setState(() => _changed(_address)),
           decoration: InputDecoration(
@@ -557,7 +556,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     enabled: !_writing,
     onChanged: (_) => setState(() => _changed(_model)),
     autocorrect: false,
-    enableSuggestions: false,
     decoration: InputDecoration(
       labelText: '模型名称',
       hintText: '手动填写或从列表选择',
