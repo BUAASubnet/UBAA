@@ -217,7 +217,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     final key = _key;
     _errors.clear();
     if (!validAiEndpoint(_url)) {
-      _errors[_address] = '请输入 HTTPS 服务地址，不要包含账号或查询参数。本机可用 HTTP。';
+      _errors[_address] = '请输入 HTTP 或 HTTPS 服务地址，不要包含账号或查询参数。';
     }
     if (key == null &&
         aiEndpointRequiresKey(_url) &&

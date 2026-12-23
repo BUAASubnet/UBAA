@@ -6,7 +6,7 @@ void _connectionTests() {
     await _mount(tester, service);
     await _tap(tester, find.text('添加服务'));
     await _tap(tester, find.text('保存'));
-    expect(find.textContaining('请输入 HTTPS'), findsOneWidget);
+    expect(find.textContaining('请输入 HTTP 或 HTTPS'), findsOneWidget);
     expect(find.text('请输入 API 密钥'), findsOneWidget);
     expect(find.text('请输入模型名称'), findsOneWidget);
     await _fill(tester, 'API 密钥', '合成输入');

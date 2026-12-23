@@ -54,14 +54,26 @@ void main() {
     expect(sameAiEndpoint('http://localhost', 'http://127.0.0.1'), isFalse);
   });
 
-  test('拒绝外部明文、近似回环地址、用户信息和非法地址', () {
+  test('支持外部 HTTP 地址，但仍要求提供密钥', () {
     for (final address in [
       'http://example.org/v1',
       'http://localhost.example.org/v1',
       'http://127.0.0.1.example.org',
       'http://127.0.0.2',
-      'http://127.1',
-      'http://[::1]',
+      'http://192.168.1.10:11434/v1',
+      'http://[::1]:8080/v1',
+    ]) {
+      expect(validAiEndpoint(address), isTrue, reason: address);
+      expect(aiEndpointRequiresKey(address), isTrue, reason: address);
+    }
+    expect(
+      sameAiEndpoint(' HTTP://Example.org:80/ ', 'http://example.org/v1/'),
+      isTrue,
+    );
+  });
+
+  test('拒绝用户信息、转义主机、查询参数、非 HTTP(S) 协议和非法地址', () {
+    for (final address in [
       'http://localhost@remote.example.org',
       'http://remote.example.org@localhost',
       'http://%6cocalhost',
@@ -77,6 +89,7 @@ void main() {
       'https://example.org:65536',
       'https:///v1',
       'file://localhost/v1',
+      'ftp://example.org/v1',
       'localhost:11434',
       '',
     ]) {

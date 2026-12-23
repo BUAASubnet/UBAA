@@ -101,7 +101,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '设备直接连接您选定的模型服务，按请求发送该服务的 API 密钥、模型名称和所需内容。 外部服务使用 HTTPS，本机服务可使用 HTTP。UBAA 的应用服务器不中转模型请求。学校登录凭据不提供给模型。模型由您自行选择和配置，发送内容由您自行把握。',
+          '设备直接连接您选定的模型服务，按请求发送该服务的 API 密钥、模型名称和所需内容。 支持 HTTPS 和 HTTP 服务地址（外部服务建议使用 HTTPS，使用 HTTP 时传输内容不加密）。UBAA 的应用服务器不中转模型请求。学校登录凭据不提供给模型。模型由您自行选择和配置，发送内容由您自行把握。',
       bold: <(int, int)>[(0, 42)],
     ),
     PrivacyPolicyBlock(

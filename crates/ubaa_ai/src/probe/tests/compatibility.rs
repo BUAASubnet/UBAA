@@ -185,11 +185,32 @@ async fn model_list_uses_the_service_prefix_and_filters_credential_echoes() {
 }
 
 #[test]
-fn no_remote_cleartext_or_keyless_access_even_for_explicit_ollama() {
+fn allows_remote_http_with_key_but_blocks_remote_keyless_or_invalid_urls() {
+    for url in [
+        "http://example.org/v1",
+        "http://localhost.example.org",
+        "http://127.0.0.2",
+        "http://192.168.1.10:11434/v1",
+    ] {
+        assert!(
+            Assistant::configured(
+                url,
+                "demo",
+                "fixture-remote-key".into(),
+                ProviderOptions {
+                    dialect: Dialect::Ollama,
+                    ..ProviderOptions::default()
+                },
+                SequencedHttpClient::new([])
+            )
+            .is_ok(),
+            "{url}"
+        );
+    }
     for (url, key) in [
-        ("http://example.org/v1", "demo"),
-        ("http://localhost.example.org", "demo"),
-        ("http://127.0.0.2", "demo"),
+        ("http://example.org/v1", ""),
+        ("http://localhost.example.org", ""),
+        ("http://127.0.0.2", ""),
         ("https://example.org", ""),
         ("http://user@localhost", ""),
         ("http://localhost:11434/v1?x=1", ""),
@@ -205,7 +226,8 @@ fn no_remote_cleartext_or_keyless_access_even_for_explicit_ollama() {
                 },
                 SequencedHttpClient::new([])
             )
-            .is_err()
+            .is_err(),
+            "{url}"
         );
     }
 }

@@ -54,8 +54,7 @@ Uri? _endpoint(String address) {
   if (authority.contains(RegExp(r'[@%]')) || authority.endsWith(':')) {
     return null;
   }
-  if (url.scheme == 'https') return url;
-  if (url.scheme != 'http' || !_local(url.host)) return null;
+  if (url.scheme != 'https' && url.scheme != 'http') return null;
   return url;
 }
 

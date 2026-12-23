@@ -85,9 +85,10 @@ async fn stream_only_shows_answer_text() {
 }
 
 #[test]
-fn rejects_remote_plaintext_and_credentials_in_the_url() {
+fn allows_remote_http_and_rejects_invalid_schemes_or_credentials_in_the_url() {
+    assert!(Assistant::new("http://example.org", "demo", "fixture-credential".into()).is_ok());
     for url in [
-        "http://example.org",
+        "ftp://example.org",
         "https://example.org/v1?key=demo",
         "https://name@example.org",
     ] {

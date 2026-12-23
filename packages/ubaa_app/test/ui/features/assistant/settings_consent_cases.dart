@@ -58,4 +58,25 @@ void _consentTests() {
     expect(saved.probe, isNull);
     expect(key, '新地址输入');
   });
+
+  testWidgets('保存外部 HTTP 服务时在授权确认弹窗提示明文传输风险', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _tap(tester, find.text('添加服务'));
+    await _fill(tester, '服务地址', 'http://192.168.1.10:11434/v1');
+    await _fill(tester, 'API 密钥', 'lan-key');
+    await _fill(tester, '模型名称', 'qwen');
+    await _tap(tester, find.text('保存'));
+    expect(find.text('允许助手使用校园资料'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('明文 HTTP'),
+      ),
+      findsOneWidget,
+    );
+    await _tap(tester, find.text('同意并启用'));
+    expect(service.saves.single.$1.baseUrl, 'http://192.168.1.10:11434/v1');
+    expect(service.saves.single.$2, 'lan-key');
+  });
 }

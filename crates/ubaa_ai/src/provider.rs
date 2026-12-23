@@ -152,7 +152,7 @@ fn endpoint(address: &str, protocol: ProtocolFamily) -> Result<(Url, bool), AiEr
         Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
     );
     if url.port() == Some(0)
-        || (url.scheme() != "https" && !(local && url.scheme() == "http"))
+        || !matches!(url.scheme(), "https" | "http")
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
@@ -335,7 +335,7 @@ impl Assistant {
         Self::with_options(base_url, model, key, ProviderOptions::default())
     }
 
-    /// 使用指定的方言和解码设置。仅本机服务允许明文 HTTP 或空密钥。
+    /// 使用指定的方言和解码设置。仅本机服务允许空密钥。
     /// # Errors
     /// 连接参数无效、含有凭据或无法创建网络客户端。
     pub fn with_options(

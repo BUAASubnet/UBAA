@@ -143,7 +143,7 @@ void main() {
     }
   });
 
-  test('本机服务允许免密钥，拒绝外部明文和非法地址', () async {
+  test('本机服务允许免密钥，外部 HTTP 需提供密钥，拒绝非法地址', () async {
     const local = 'http://127.0.0.1:3210';
     await store.save(_profile(url: local, key: ''));
     expect((await store.loadBound()).profiles.single.baseUrl, local);
@@ -151,11 +151,18 @@ void main() {
       await store.save(_profile(url: address, key: ''));
       expect((await store.load()).first.apiKey, isEmpty);
     }
+    const remoteHttp = 'http://example.invalid:3210';
+    await expectLater(
+      store.save(_profile(url: remoteHttp, key: '')),
+      unavailable,
+    );
+    await store.save(_profile(url: remoteHttp, key: 'fixture-http-secret'));
+    expect((await store.load()).first.baseUrl, remoteHttp);
     for (final invalid in [
       'http://127.0.0.1:0',
       '$local?x',
       'http://user@127.0.0.1:3210',
-      'http://example.invalid:3210',
+      'ftp://example.invalid:3210',
     ]) {
       await expectLater(store.save(_profile(url: invalid)), unavailable);
     }
@@ -310,7 +317,7 @@ void main() {
   test('无效地址、空密钥或超长配置不会覆盖已保存的服务', () async {
     await store.save(_profile());
     for (final url in [
-      'http://example.invalid',
+      'ftp://example.invalid',
       'https://user@example.invalid',
       'https://example.invalid/?key=fixture',
       'https://example.invalid/#fragment',
