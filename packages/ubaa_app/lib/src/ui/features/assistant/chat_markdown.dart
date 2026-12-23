@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../shared/feedback.dart';
@@ -71,6 +72,126 @@ Uri? _parseHttpUri(String? raw) {
     return null;
   }
   return uri;
+}
+
+Uri? _parseMailtoUri(String? raw) {
+  if (raw == null) return null;
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || trimmed.contains(RegExp(r'\s'))) return null;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || uri.scheme != 'mailto') return null;
+  final address = uri.path.trim();
+  if (address.isEmpty || !address.contains('@')) return null;
+  return uri;
+}
+
+Uri? _parseActionableUri(String? raw) =>
+    _parseHttpUri(raw) ?? _parseMailtoUri(raw);
+
+/// 按 RFC 3986 ASCII URL 字符集识别裸网址：支持紧邻中文标点或汉字开头，
+/// 并在任意汉字、中文标点、空白、Markdown 边界及尾部失配括号处干净截断。
+class _BareUrlSyntax extends md.InlineSyntax {
+  _BareUrlSyntax() : super(_urlPattern, caseSensitive: false);
+
+  static const _urlPattern =
+      r'(?:https?:\/\/|www\.)'
+      r'(?:(?:\d{1,3}\.){3}\d{1,3}|(?:[-_a-z0-9]{1,63}\.){0,125}(?:[-a-z0-9]{1,63}\.[-a-z0-9]{1,63}))'
+      r'(?::\d{1,5})?'
+      r"[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]*";
+
+  static bool _isInvalidPrecedingChar(int codeUnit) =>
+      (codeUnit >= 0x30 && codeUnit <= 0x39) || // 0-9
+      (codeUnit >= 0x41 && codeUnit <= 0x5A) || // A-Z
+      (codeUnit >= 0x61 && codeUnit <= 0x7A) || // a-z
+      codeUnit == 0x2F || // /
+      codeUnit == 0x5C || // \
+      codeUnit == 0x40 || // @
+      codeUnit == 0x2E || // .
+      codeUnit == 0x2D; // -
+
+  static int _trimLength(String text) {
+    var end = text.length;
+    while (end > 0) {
+      final last = text.codeUnitAt(end - 1);
+      // 尾部 ASCII 句末/引号/Markdown 修饰标点不计入链接。
+      if (last == 0x3F || // ?
+          last == 0x21 || // !
+          last == 0x2E || // .
+          last == 0x2C || // ,
+          last == 0x3A || // :
+          last == 0x3B || // ;
+          last == 0x27 || // '
+          last == 0x2A || // *
+          last == 0x5F || // _
+          last == 0x7E) {
+        // ~
+        end--;
+        continue;
+      }
+      // 仅剥离未配对的右括号，保留如 `https://example.org/a(1)` 中的配对括号。
+      if (last == 0x29) {
+        var balance = 0;
+        for (var i = 0; i < end; i++) {
+          final ch = text.codeUnitAt(i);
+          if (ch == 0x28) {
+            balance++;
+          } else if (ch == 0x29) {
+            balance--;
+          }
+        }
+        if (balance < 0) {
+          end--;
+          continue;
+        }
+      }
+      break;
+    }
+    return end;
+  }
+
+  @override
+  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
+    startMatchPos ??= parser.pos;
+    final first = parser.charAt(startMatchPos);
+    if (first != 0x68 && first != 0x48 && first != 0x77 && first != 0x57) {
+      return false;
+    }
+    if (startMatchPos > 0 &&
+        _isInvalidPrecedingChar(parser.charAt(startMatchPos - 1))) {
+      return false;
+    }
+    final match = pattern.matchAsPrefix(parser.source, startMatchPos);
+    if (match == null) return false;
+
+    final rawMatch = match.group(0)!;
+    final consumeLength = _trimLength(rawMatch);
+    if (consumeLength <= 0) return false;
+
+    // 处于 Markdown 链接标签 `[https://...](...)` 内时交给 LinkSyntax 处理。
+    if (startMatchPos > 0 && parser.charAt(startMatchPos - 1) == 0x5B) {
+      final after = startMatchPos + consumeLength;
+      if (parser.source.startsWith('](', after) ||
+          parser.source.startsWith('][', after)) {
+        return false;
+      }
+    }
+
+    final text = rawMatch.substring(0, consumeLength);
+    final destination = (first == 0x77 || first == 0x57)
+        ? 'http://$text'
+        : text;
+    if (_parseHttpUri(destination) == null) return false;
+
+    parser.writeText();
+    final anchor = md.Element.text('a', text)..attributes['href'] = destination;
+    parser
+      ..addNode(anchor)
+      ..consume(consumeLength);
+    return true;
+  }
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) => false;
 }
 
 String _extractLinkLabel(dynamic element) {
@@ -253,12 +374,14 @@ class _LinkBuilder extends MarkdownElementBuilder {
     if (href == null || href.isEmpty) return null;
     final label = _extractLinkLabel(element);
     if (label.isEmpty) return null;
-    final baseStyle = (parentStyle ?? Theme.of(context).textTheme.bodyLarge)
-        ?.merge(preferredStyle);
-    final style = (baseStyle ?? const TextStyle()).copyWith(
+    final fallbackStyle =
+        Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.55) ??
+        const TextStyle();
+    final baseStyle = fallbackStyle.merge(parentStyle).merge(preferredStyle);
+    final style = baseStyle.copyWith(
       fontWeight: _containsStrong(element)
           ? FontWeight.w600
-          : baseStyle?.fontWeight,
+          : baseStyle.fontWeight,
     );
 
     if (href.startsWith('citation:')) {
@@ -268,7 +391,7 @@ class _LinkBuilder extends MarkdownElementBuilder {
       return _LinkSpanWidget(label: label, style: style, onTap: onCitation);
     }
 
-    final uri = _parseHttpUri(href);
+    final uri = _parseActionableUri(href);
     if (uri == null) return null;
     return _LinkSpanWidget(
       label: label,
@@ -317,36 +440,60 @@ class ChatMarkdown extends StatelessWidget {
   final Map<int, VoidCallback> citations;
   final String text;
 
+  static final _bareUrlSyntax = _BareUrlSyntax();
+
+  String _displayTarget(Uri uri) =>
+      uri.scheme == 'mailto' ? uri.path : uri.toString();
+
   Future<void> _openLink(BuildContext context, Uri uri) async {
+    final isMailto = uri.scheme == 'mailto';
     try {
       final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (opened) return;
     } on Object {
-      // 无法拉起浏览器时降级复制到剪贴板。
+      // 无法拉起外部应用时降级复制到剪贴板。
     }
     try {
-      await Clipboard.setData(ClipboardData(text: uri.toString()));
-      if (context.mounted) UbaaFeedback.show(context, '无法打开浏览器，已复制链接');
+      await Clipboard.setData(ClipboardData(text: _displayTarget(uri)));
+      if (context.mounted) {
+        UbaaFeedback.show(
+          context,
+          isMailto ? '无法打开邮件应用，已复制邮箱' : '无法打开浏览器，已复制链接',
+        );
+      }
     } on Object {
       if (context.mounted) {
-        UbaaFeedback.show(context, '打开链接失败，请重试', kind: UbaaFeedbackKind.error);
+        UbaaFeedback.show(
+          context,
+          isMailto ? '打开邮箱失败，请重试' : '打开链接失败，请重试',
+          kind: UbaaFeedbackKind.error,
+        );
       }
     }
   }
 
   Future<void> _copyLink(BuildContext context, Uri uri) async {
+    final isMailto = uri.scheme == 'mailto';
     try {
-      await Clipboard.setData(ClipboardData(text: uri.toString()));
-      if (context.mounted) UbaaFeedback.show(context, '已复制链接');
+      await Clipboard.setData(ClipboardData(text: _displayTarget(uri)));
+      if (context.mounted) {
+        UbaaFeedback.show(context, isMailto ? '已复制邮箱' : '已复制链接');
+      }
     } on Object {
       if (context.mounted) {
-        UbaaFeedback.show(context, '复制链接失败，请重试', kind: UbaaFeedbackKind.error);
+        UbaaFeedback.show(
+          context,
+          isMailto ? '复制邮箱失败，请重试' : '复制链接失败，请重试',
+          kind: UbaaFeedbackKind.error,
+        );
       }
     }
   }
 
   void _showLinkActions(BuildContext context, Uri uri) {
     final hostContext = context;
+    final isMailto = uri.scheme == 'mailto';
+    final display = _displayTarget(uri);
     unawaited(
       showModalBottomSheet<void>(
         context: context,
@@ -372,7 +519,7 @@ class ChatMarkdown extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    uri.toString(),
+                    display,
                     maxLines: 4,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -387,11 +534,13 @@ class ChatMarkdown extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   leading: Icon(
-                    Icons.open_in_new_rounded,
+                    isMailto
+                        ? Icons.mail_outline_rounded
+                        : Icons.open_in_new_rounded,
                     color: colors.primary,
                   ),
-                  title: const Text('打开链接'),
-                  subtitle: const Text('在系统浏览器中打开'),
+                  title: Text(isMailto ? '发送邮件' : '打开链接'),
+                  subtitle: Text(isMailto ? '在系统邮件应用中打开' : '在系统浏览器中打开'),
                   onTap: () {
                     Navigator.pop(sheetContext);
                     if (hostContext.mounted) {
@@ -404,7 +553,7 @@ class ChatMarkdown extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   leading: const Icon(Icons.copy_outlined),
-                  title: const Text('复制链接'),
+                  title: Text(isMailto ? '复制邮箱' : '复制链接'),
                   onTap: () {
                     Navigator.pop(sheetContext);
                     if (hostContext.mounted) {
@@ -433,13 +582,14 @@ class ChatMarkdown extends StatelessWidget {
                   ? '[\\[$label\\]](citation:$label)'
                   : match[0]!;
             }),
+      inlineSyntaxes: [_bareUrlSyntax],
       onTapLink: (_, href, _) {
         if (href == null || href.isEmpty) return;
         if (href.startsWith('citation:')) {
           citations[int.tryParse(href.substring('citation:'.length))]?.call();
           return;
         }
-        final uri = _parseHttpUri(href);
+        final uri = _parseActionableUri(href);
         if (uri != null) {
           _showLinkActions(context, uri);
         }

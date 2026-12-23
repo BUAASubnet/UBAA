@@ -25,6 +25,7 @@ dependencies:
   gal: ^3.0.1
   image_picker: 1.2.4
   intl: ^0.20.2
+  markdown: ^7.4.0
   meta: ^1.16.0
   mime: 2.1.0
   package_info_plus: 10.2.2

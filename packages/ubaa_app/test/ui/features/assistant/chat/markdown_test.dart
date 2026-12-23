@@ -36,25 +36,27 @@ List<String> _clipboard(WidgetTester tester) {
   return values;
 }
 
-Future<void> _message(WidgetTester tester, String source) async {
-  await tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: 290,
-            child: AiChatMessage(
-              model: '演示模型',
-              answer: source,
-              generating: false,
-              stopped: false,
-            ),
-          ),
-        ),
+Future<void> _message(
+  WidgetTester tester,
+  String source, {
+  bool scrollable = false,
+}) async {
+  Widget content = Align(
+    alignment: Alignment.topLeft,
+    child: SizedBox(
+      width: 290,
+      child: AiChatMessage(
+        model: '演示模型',
+        answer: source,
+        generating: false,
+        stopped: false,
       ),
     ),
   );
+  if (scrollable) {
+    content = SingleChildScrollView(child: content);
+  }
+  await tester.pumpWidget(MaterialApp(home: Scaffold(body: content)));
   await tester.pumpAndSettle();
 }
 
@@ -129,6 +131,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('中文标点或汉字紧邻的裸网址、百分号编码网址与邮箱链接均可点击，代码块内网址不误识别', (tester) async {
+    final originalLauncher = UrlLauncherPlatform.instance;
+    final launcher = _TestUrlLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = originalLauncher);
+
+    final copied = _clipboard(tester);
+    const source = '''
+- 链接：https://soft.buaa.edu.cn/info/1014/2473.htm查看详情
+- 详见https://soft.buaa.edu.cn/info/1095/2385.htm，截止（官网：www.buaa.edu.cn）
+- 词条https://zh.wikipedia.org/wiki/%E5%8C%97%E8%88%AA和参考(https://example.org/a(1)). 与 [https://example.org/from](https://example.org/to)
+- 联系：学工办，liuzejing@buaa.edu.cn，新主楼
+
+```
+https://example.org/in-code
+```
+''';
+    await _message(tester, source, scrollable: true);
+
+    Future<void> openTarget(String label, String action) async {
+      final target = find.text(label);
+      expect(target, findsOneWidget);
+      await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+
+    await openTarget('https://soft.buaa.edu.cn/info/1014/2473.htm', '打开链接');
+    await openTarget('https://soft.buaa.edu.cn/info/1095/2385.htm', '打开链接');
+    await openTarget('www.buaa.edu.cn', '打开链接');
+    await openTarget(
+      'https://zh.wikipedia.org/wiki/%E5%8C%97%E8%88%AA',
+      '打开链接',
+    );
+    await openTarget('https://example.org/a(1)', '打开链接');
+    await openTarget('https://example.org/from', '打开链接');
+    expect(launcher.urls, [
+      'https://soft.buaa.edu.cn/info/1014/2473.htm',
+      'https://soft.buaa.edu.cn/info/1095/2385.htm',
+      'http://www.buaa.edu.cn',
+      'https://zh.wikipedia.org/wiki/%E5%8C%97%E8%88%AA',
+      'https://example.org/a(1)',
+      'https://example.org/to',
+    ]);
+
+    // 邮箱链接支持拉起邮件客户端及降级复制纯邮箱地址
+    await openTarget('liuzejing@buaa.edu.cn', '发送邮件');
+    expect(launcher.urls.last, 'mailto:liuzejing@buaa.edu.cn');
+
+    launcher.result = false;
+    await openTarget('liuzejing@buaa.edu.cn', '发送邮件');
+    expect(copied.last, 'liuzejing@buaa.edu.cn');
+
+    // 代码块内网址不弹出链接操作栏
+    final codeUrl = find.text('https://example.org/in-code');
+    await Scrollable.ensureVisible(tester.element(codeUrl), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(codeUrl);
+    await tester.pumpAndSettle();
+    expect(find.text('打开链接'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('行内代码不加按钮，代码块展示语言标签并分别复制，保留缩进和内部空行，整条仍复制原文', (tester) async {
     final copied = _clipboard(tester);
     const source =
@@ -185,7 +253,7 @@ void main() {
     emit(
       AiLedgerReceipt(
         1,
-        'book_or_cancel_space',
+        'spaces_book_or_cancel',
         '研讨室甲 35031',
         AiLedgerState.uncertain,
         'shortref',
