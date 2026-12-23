@@ -40,6 +40,7 @@ pub struct BridgeAgentSession {
     capabilities: AppCapabilities,
     campus: Campus,
     academic: Academic,
+    offline: std::sync::atomic::AtomicBool,
     pub(super) inner: AgentSession,
     recipient: String,
     session_id: String,
@@ -119,7 +120,6 @@ impl BridgeAgentSession {
         let recipient = serde_json::json!([
             config.base_url,
             config.model,
-            options.protocol as u8,
             options.dialect as u8,
             options.non_streaming,
             options.reasoning_effort as u8
@@ -193,6 +193,7 @@ impl BridgeAgentSession {
             },
             campus,
             academic,
+            offline: std::sync::atomic::AtomicBool::new(config.offline.unwrap_or(false)),
             inner: AgentSession::with_history(assistant, binding, history)?,
             recipient,
             session_id,
@@ -204,6 +205,8 @@ impl BridgeAgentSession {
         input: super::types::BridgeAgentTurnInput,
         sink: StreamSink<BridgeAgentEvent>,
     ) {
+        let web_search = input.web_search.unwrap_or(true)
+            && !self.offline.load(std::sync::atomic::Ordering::Relaxed);
         let Ok(input) = input.try_into() else {
             if let Some(event) =
                 convert::event(0, AgentEvent::Finished(Err(AiError::Configuration)))
@@ -212,7 +215,7 @@ impl BridgeAgentSession {
             }
             return;
         };
-        self.drive(input, move |event| sink.add(event).is_ok())
+        self.drive_with_options(input, web_search, move |event| sink.add(event).is_ok())
             .await;
     }
     #[must_use]
@@ -274,6 +277,8 @@ impl BridgeAgentSession {
         let accepted = handles.attach(&mut binding, self.campus).is_ok()
             && self.inner.handoff(ticket, binding);
         if accepted {
+            self.offline
+                .store(access.offline, std::sync::atomic::Ordering::Relaxed);
             *challenges = client.hangzhou_challenges.clone();
         }
         accepted
@@ -281,9 +286,19 @@ impl BridgeAgentSession {
 }
 
 impl BridgeAgentSession {
+    #[cfg(test)]
     pub(super) async fn drive(
         &self,
         input: ubaa_ai::agent::runtime::AgentTurnInput,
+        emit: impl Fn(BridgeAgentEvent) -> bool + Send + Sync + 'static,
+    ) {
+        self.drive_with_options(input, true, emit).await;
+    }
+
+    pub(super) async fn drive_with_options(
+        &self,
+        input: ubaa_ai::agent::runtime::AgentTurnInput,
+        web_search: bool,
         emit: impl Fn(BridgeAgentEvent) -> bool + Send + Sync + 'static,
     ) {
         let id = Arc::new(OnceLock::new());
@@ -301,6 +316,7 @@ impl BridgeAgentSession {
             emit(convert::event(0, AgentEvent::Finished(Err(AiError::Cancelled))).unwrap());
             return;
         };
+        let turn = turn.with_web_search(web_search);
         let turn_id = turn.id();
         let _ = id.set(turn_id);
         if !emit(convert::event(turn_id, AgentEvent::Progress("正在处理".into())).unwrap()) {

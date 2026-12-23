@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../shared/feedback.dart';
 
@@ -146,13 +147,19 @@ class ChatMarkdown extends StatelessWidget {
   final Map<int, VoidCallback> citations;
   final String text;
 
-  Future<void> _copyLink(BuildContext context, String href) async {
+  Future<void> _openLink(BuildContext context, Uri uri) async {
     try {
-      await Clipboard.setData(ClipboardData(text: href));
-      if (context.mounted) UbaaFeedback.show(context, '已复制链接');
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (opened) return;
+    } on Object {
+      // 无法拉起浏览器时降级复制到剪贴板。
+    }
+    try {
+      await Clipboard.setData(ClipboardData(text: uri.toString()));
+      if (context.mounted) UbaaFeedback.show(context, '无法打开浏览器，已复制链接');
     } on Object {
       if (context.mounted) {
-        UbaaFeedback.show(context, '复制失败，请重试', kind: UbaaFeedbackKind.error);
+        UbaaFeedback.show(context, '打开链接失败，请重试', kind: UbaaFeedbackKind.error);
       }
     }
   }
@@ -177,8 +184,11 @@ class ChatMarkdown extends StatelessWidget {
           return;
         }
         final uri = Uri.tryParse(href);
-        if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
-          unawaited(_copyLink(context, href));
+        if (uri != null &&
+            (uri.scheme == 'http' || uri.scheme == 'https') &&
+            uri.hasAuthority &&
+            uri.host.isNotEmpty) {
+          unawaited(_openLink(context, uri));
         }
       },
       softLineBreak: true,

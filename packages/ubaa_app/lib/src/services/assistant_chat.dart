@@ -95,14 +95,16 @@ final class AssistantChat {
     AiModelProfile profile,
     String id,
     AiTurnTools tools,
-    List<AiImageAttachment> images,
-  ) => _AssistantChat(
+    List<AiImageAttachment> images, {
+    bool webSearch = true,
+  }) => _AssistantChat(
     this,
     prompt,
     profile,
     id,
     tools,
     List.unmodifiable(images),
+    webSearch: webSearch,
   ).output.stream;
 }
 
@@ -125,9 +127,11 @@ final class _AssistantChat {
     this.profile,
     this.id,
     this.tools,
-    this.images,
-  );
+    this.images, {
+    this.webSearch = true,
+  });
   final List<AiImageAttachment> images;
+  final bool webSearch;
   AssistantChat owner;
   final String prompt;
   final AiModelProfile profile;
@@ -265,6 +269,7 @@ final class _AssistantChat {
     kind: BridgeAgentTurnKind.userMessage,
     text: prompt,
     images: images.isEmpty ? null : [for (final image in images) image.bytes],
+    webSearch: webSearch,
   );
 
   Future<bool> save() async {

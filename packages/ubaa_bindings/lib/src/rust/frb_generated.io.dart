@@ -885,6 +885,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PortalProfile dco_decode_box_autoadd_portal_profile(dynamic raw);
 
   @protected
+  ProtocolFamily dco_decode_box_autoadd_protocol_family(dynamic raw);
+
+  @protected
   ProviderIssue dco_decode_box_autoadd_provider_issue(dynamic raw);
 
   @protected
@@ -1227,6 +1230,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiCapabilities dco_decode_bridge_ai_capabilities(dynamic raw);
+
+  @protected
+  BridgeAiDiscoveredModels dco_decode_bridge_ai_discovered_models(dynamic raw);
 
   @protected
   BridgeAiError dco_decode_bridge_ai_error(dynamic raw);
@@ -2584,6 +2590,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PortalProfile? dco_decode_opt_box_autoadd_portal_profile(dynamic raw);
+
+  @protected
+  ProtocolFamily? dco_decode_opt_box_autoadd_protocol_family(dynamic raw);
 
   @protected
   ProviderIssue? dco_decode_opt_box_autoadd_provider_issue(dynamic raw);
@@ -4081,6 +4090,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ProtocolFamily sse_decode_box_autoadd_protocol_family(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ProviderIssue sse_decode_box_autoadd_provider_issue(
     SseDeserializer deserializer,
   );
@@ -4563,6 +4577,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAiCapabilities sse_decode_bridge_ai_capabilities(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAiDiscoveredModels sse_decode_bridge_ai_discovered_models(
     SseDeserializer deserializer,
   );
 
@@ -6286,6 +6305,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PortalProfile? sse_decode_opt_box_autoadd_portal_profile(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProtocolFamily? sse_decode_opt_box_autoadd_protocol_family(
     SseDeserializer deserializer,
   );
 
@@ -8105,6 +8129,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_protocol_family(
+    ProtocolFamily self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_provider_issue(
     ProviderIssue self,
     SseSerializer serializer,
@@ -8682,6 +8712,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ai_capabilities(
     BridgeAiCapabilities self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_ai_discovered_models(
+    BridgeAiDiscoveredModels self,
     SseSerializer serializer,
   );
 
@@ -10877,6 +10913,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_portal_profile(
     PortalProfile? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_protocol_family(
+    ProtocolFamily? self,
     SseSerializer serializer,
   );
 

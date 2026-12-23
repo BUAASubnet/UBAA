@@ -12,6 +12,9 @@ class AiChatComposer extends StatelessWidget {
     required this.waiting,
     required this.compact,
     required this.visionUnsupported,
+    this.webSearchSupported = false,
+    this.webSearchEnabled = true,
+    this.onToggleWebSearch,
     required this.onSend,
     required this.onStop,
     super.key,
@@ -23,6 +26,9 @@ class AiChatComposer extends StatelessWidget {
   final bool waiting;
   final bool compact;
   final bool visionUnsupported;
+  final bool webSearchSupported;
+  final bool webSearchEnabled;
+  final VoidCallback? onToggleWebSearch;
   final VoidCallback onSend;
   final VoidCallback? onStop;
 
@@ -62,6 +68,23 @@ class AiChatComposer extends StatelessWidget {
                             images.items.length >= AiImageAttachment.maxCount
                         ? null
                         : () => images.pick(context, picker),
+                  ),
+                if (webSearchSupported)
+                  IconButton(
+                    key: const ValueKey('ai-web-search-toggle'),
+                    tooltip: webSearchEnabled
+                        ? '联网搜索已开启（点击关闭）'
+                        : '联网搜索已关闭（点击开启）',
+                    isSelected: webSearchEnabled,
+                    color: webSearchEnabled
+                        ? colors.primary
+                        : colors.onSurfaceVariant,
+                    icon: Icon(
+                      webSearchEnabled
+                          ? Icons.travel_explore
+                          : Icons.public_off_outlined,
+                    ),
+                    onPressed: onToggleWebSearch,
                   ),
                 Expanded(child: _input(context)),
                 if (_generating) ...[

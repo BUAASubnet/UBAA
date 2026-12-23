@@ -205,7 +205,13 @@ final class AssistantConnections {
       if (result is AiCapabilities &&
           saved != null &&
           testingSavedProfile(saved, profile, key)) {
-        await access(() => store.recordProbe(saved, result.record));
+        await access(
+          () => store.recordProbe(
+            saved,
+            result.record,
+            protocol: result.protocol,
+          ),
+        );
       }
       if (initial != revision()) throw const AiException('模型服务已变更。');
       cancel.check();
@@ -228,8 +234,13 @@ final class AssistantConnections {
     try {
       await access(request.binding.validate);
       request.cancel.check();
-      final result = await request.cancel.waitFor(turn.probe());
+      final result = await request.cancel.waitFor(
+        request.profile.protocolLocked
+            ? turn.probe()
+            : turn.probeAuto(explicitProtocol: false),
+      );
       return (
+        protocol: AiProtocol.values.byName(result.protocol.name),
         streaming: AiSupport.values.byName(result.streaming.name),
         tools: AiSupport.values.byName(result.tools.name),
         vision: AiSupport.values.byName(result.vision.name),
@@ -292,9 +303,10 @@ Future<List<String>> listAssistantModels({
 }) async {
   await binding.validate();
   cancellation.check();
-  return BridgeAiTurn.listModels(
+  final discovered = await BridgeAiTurn.discoverModels(
     baseUrl: baseUrl,
     apiKey: apiKey,
-    options: options,
+    dialect: options.dialect,
   );
+  return discovered.models;
 }

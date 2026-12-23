@@ -4,6 +4,7 @@ import 'package:ubaa_app/domain.dart';
 void main() {
   test('流式探测只有一个片段不切普通模式，诊断不随能力记录保存', () {
     const AiCapabilities result = (
+      protocol: AiProtocol.openAiResponses,
       vision: AiSupport.unknown,
       reasoning: AiSupport.unknown,
       streaming: AiSupport.unknown,

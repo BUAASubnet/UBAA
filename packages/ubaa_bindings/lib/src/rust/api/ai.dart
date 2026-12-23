@@ -14,6 +14,21 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 abstract class BridgeAiTurn implements RustOpaqueInterface {
   void cancel();
 
+  /// 自动按地址线索或标准鉴权顺序发现模型列表与推荐协议。
+  /// # Errors
+  /// 连接和模型列表不可用。
+  static Future<BridgeAiDiscoveredModels> discoverModels({
+    required String baseUrl,
+    required String apiKey,
+    ProtocolFamily? explicitProtocol,
+    required Dialect dialect,
+  }) => RustLib.instance.api.crateApiAiBridgeAiTurnDiscoverModels(
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    explicitProtocol: explicitProtocol,
+    dialect: dialect,
+  );
+
   /// 仅在用户请求时列出模型，无须先填写模型名。
   /// # Errors
   /// 连接和模型列表不可用。
@@ -44,6 +59,11 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   /// # Errors
   /// 账号已失效、请求取消或服务未能返回文本回答。
   Future<BridgeAiCapabilities> probe();
+
+  /// 自动探测最优协议（通用地址优先 `OpenAI Responses`，要求文本与工具均通过）并检测能力。
+  /// # Errors
+  /// 账号已失效、请求取消或所有候选协议均不可用。
+  Future<BridgeAiCapabilities> probeAuto({required bool explicitProtocol});
 }
 
 class BridgeAiError implements FrbException {

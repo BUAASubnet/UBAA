@@ -74,6 +74,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
   List<AiModelProfile> _profiles = const [];
   String? _profileError;
   bool _loading = true;
+  bool _webSearch = true;
 
   List<AiChatTurn> get _turns => _session.turns;
   AiChatTurn? get _active => _session.active;
@@ -449,6 +450,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
       profile,
       prompt,
       images,
+      webSearch: _webSearch && profile.supportsWebSearch,
       hasTaskLogin: widget.onTaskLogin != null,
     );
   }
@@ -544,6 +546,9 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
             MediaQuery.viewInsetsOf(context).bottom <
         420,
     visionUnsupported: profile.probe?.vision == AiSupport.unsupported,
+    webSearchSupported: profile.supportsWebSearch,
+    webSearchEnabled: _webSearch,
+    onToggleWebSearch: () => setState(() => _webSearch = !_webSearch),
     onSend: () => _send(profile),
     onStop: _active == null ? null : _stop,
   );

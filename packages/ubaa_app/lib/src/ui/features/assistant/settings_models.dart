@@ -106,9 +106,17 @@ class AiProbeDetails extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                report == null ? '上次测试' : '连接测试通过',
-                style: theme.textTheme.titleSmall,
+              Row(
+                children: [
+                  Text(
+                    report == null ? '上次测试' : '连接测试通过',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  if (report case final r?) ...[
+                    const SizedBox(width: 8),
+                    AiModelTag(r.protocol.label),
+                  ],
+                ],
               ),
               const SizedBox(height: 12),
               AiCapabilityTags(record),

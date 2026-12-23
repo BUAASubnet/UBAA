@@ -78,6 +78,69 @@ pub enum StreamMode {
     NonStreaming,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WebSearchMode {
+    #[default]
+    Off,
+    /// `OpenAI` Responses 标准原生搜索（兼容 `OpenAI`、中转 GPT、火山方舟、阿里云百炼等）。
+    ResponsesWebSearch,
+    /// Anthropic 标准原生搜索。
+    AnthropicWebSearch,
+    /// Gemini 原生 Google Search 接地。
+    GeminiGoogleSearch,
+    /// `DeepSeek` 官方或兼容端点的独立搜索工具（POST /v1/tools/search）。
+    DeepSeekToolsApi,
+}
+
+/// 模型列表自动发现结果。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoveredModels {
+    pub protocol: ProtocolFamily,
+    pub models: Vec<String>,
+}
+
+/// 根据用户填写的 URL 线索判断是否显式指定了某种协议。
+#[must_use]
+pub fn infer_protocol_hint(address: &str) -> Option<ProtocolFamily> {
+    let trimmed = address.trim();
+    let url = Url::parse(trimmed).ok()?;
+    let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    let path = url.path().trim_end_matches('/').to_ascii_lowercase();
+    if host == "generativelanguage.googleapis.com" || path == "/v1beta" || path.contains("/v1beta/")
+    {
+        return Some(ProtocolFamily::Gemini);
+    }
+    if host == "api.anthropic.com"
+        || path.ends_with("/anthropic")
+        || path.contains("/anthropic/")
+        || path.ends_with("/v1/messages")
+        || path.ends_with("/messages")
+    {
+        return Some(ProtocolFamily::Anthropic);
+    }
+    if path.ends_with("/responses") {
+        return Some(ProtocolFamily::OpenAiResponses);
+    }
+    if path.ends_with("/chat/completions") {
+        return Some(ProtocolFamily::OpenAiChat);
+    }
+    None
+}
+
+/// 协议自动探测顺序：URL 显式命中时直达，其余通用地址一律优先尝试 `OpenAI` Responses。
+#[must_use]
+pub fn candidate_protocols(address: &str) -> Vec<ProtocolFamily> {
+    if let Some(hint) = infer_protocol_hint(address) {
+        return vec![hint];
+    }
+    vec![
+        ProtocolFamily::OpenAiResponses,
+        ProtocolFamily::OpenAiChat,
+        ProtocolFamily::Anthropic,
+        ProtocolFamily::Gemini,
+    ]
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ProviderOptions {
     pub protocol: ProtocolFamily,
@@ -122,6 +185,14 @@ pub(crate) struct Client {
     local: bool,
     pub(crate) options: ProviderOptions,
     plain: Arc<AtomicBool>,
+    web_search_disabled: Arc<AtomicBool>,
+    deepseek_search: Option<DeepSeekSearchConfig>,
+}
+
+#[derive(Clone)]
+struct DeepSeekSearchConfig {
+    endpoint: String,
+    api_key: String,
 }
 
 #[derive(Clone)]
@@ -226,14 +297,26 @@ impl Client {
             return Err(AiError::Configuration);
         }
         let base = url.as_str().trim_end_matches('/');
-        let dialect = options
-            .dialect
-            .resolve(url.host_str().ok_or(AiError::Configuration)?);
+        let host = url.host_str().ok_or(AiError::Configuration)?;
+        let dialect = options.dialect.resolve(host);
+        let is_deepseek =
+            options.dialect == Dialect::DeepSeek || host.eq_ignore_ascii_case("api.deepseek.com");
         let key = if key.len() == key.trim().len() {
             key
         } else {
             key.trim().to_owned()
         };
+        let deepseek_search = (is_deepseek && !local && !key.is_empty()).then(|| {
+            let search_base = if base.ends_with("/v1") {
+                base.to_owned()
+            } else {
+                format!("{base}/v1")
+            };
+            DeepSeekSearchConfig {
+                endpoint: format!("{search_base}/tools/search"),
+                api_key: key.clone(),
+            }
+        });
         let http = privacy::guard(http, local);
         let inner = match options.protocol {
             ProtocolFamily::Anthropic => {
@@ -262,14 +345,72 @@ impl Client {
             local,
             options,
             plain: Arc::new(AtomicBool::new(options.stream == StreamMode::NonStreaming)),
+            web_search_disabled: Arc::new(AtomicBool::new(false)),
+            deepseek_search,
         })
     }
 
+    pub(crate) fn web_search_mode(&self) -> WebSearchMode {
+        if self.local || self.web_search_disabled.load(Ordering::Relaxed) {
+            return WebSearchMode::Off;
+        }
+        if self.deepseek_search.is_some() {
+            return WebSearchMode::DeepSeekToolsApi;
+        }
+        match self.options.protocol {
+            ProtocolFamily::OpenAiResponses => WebSearchMode::ResponsesWebSearch,
+            ProtocolFamily::Anthropic => WebSearchMode::AnthropicWebSearch,
+            ProtocolFamily::Gemini => WebSearchMode::GeminiGoogleSearch,
+            ProtocolFamily::OpenAiChat => WebSearchMode::Off,
+        }
+    }
+
+    pub(crate) fn disable_web_search(&self) {
+        self.web_search_disabled.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn deepseek_search_config(&self) -> Option<(&str, &str)> {
+        if self.web_search_disabled.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.deepseek_search
+            .as_ref()
+            .map(|cfg| (cfg.endpoint.as_str(), cfg.api_key.as_str()))
+    }
+
     pub(crate) fn chat(&self, model: &str) -> DynModel<Completion> {
-        self.model(model, !self.plain.load(Ordering::Relaxed))
+        self.model_with_search(model, !self.plain.load(Ordering::Relaxed), None)
+    }
+
+    pub(crate) fn chat_for_turn(
+        &self,
+        model: &str,
+        web_search: bool,
+    ) -> (DynModel<Completion>, bool) {
+        let native = if web_search {
+            match self.web_search_mode() {
+                mode @ (WebSearchMode::ResponsesWebSearch
+                | WebSearchMode::AnthropicWebSearch
+                | WebSearchMode::GeminiGoogleSearch) => Some(mode),
+                WebSearchMode::Off | WebSearchMode::DeepSeekToolsApi => None,
+            }
+        } else {
+            None
+        };
+        let model = self.model_with_search(model, !self.plain.load(Ordering::Relaxed), native);
+        (model, native.is_some())
     }
 
     pub(crate) fn model(&self, model: &str, streaming: bool) -> DynModel<Completion> {
+        self.model_with_search(model, streaming, None)
+    }
+
+    fn model_with_search(
+        &self,
+        model: &str,
+        streaming: bool,
+        native_search: Option<WebSearchMode>,
+    ) -> DynModel<Completion> {
         let options = self.options;
         match &self.inner {
             Backend::Chat(client) => wire::wrap(
@@ -277,20 +418,29 @@ impl Client {
                 options,
                 streaming,
                 Some(client.config().dialect.quirks.rewrite),
+                native_search,
             ),
-            Backend::Responses(client) => {
-                wire::wrap(client.responses(model), options, streaming, None)
-            }
+            Backend::Responses(client) => wire::wrap(
+                client.responses(model),
+                options,
+                streaming,
+                None,
+                native_search,
+            ),
             Backend::Anthropic(client) => {
                 let mut model = client.completion(model);
                 if client.config().base_url == "https://api.anthropic.com" {
                     model.wire = model.wire.with_prompt_caching();
                 }
-                wire::wrap(model, options, streaming, None)
+                wire::wrap(model, options, streaming, None, native_search)
             }
-            Backend::Gemini(client) => {
-                wire::wrap(client.completion(model), options, streaming, None)
-            }
+            Backend::Gemini(client) => wire::wrap(
+                client.completion(model),
+                options,
+                streaming,
+                None,
+                native_search,
+            ),
         }
     }
 
@@ -388,9 +538,80 @@ impl Assistant {
         self.provider.chat(&self.model)
     }
 
+    pub(crate) fn chat_for_turn(&self, web_search: bool) -> (DynModel<Completion>, bool) {
+        self.provider.chat_for_turn(&self.model, web_search)
+    }
+
+    pub(crate) fn disable_web_search(&self) {
+        self.provider.disable_web_search();
+    }
+
+    pub(crate) fn deepseek_search_config(&self) -> Option<(&str, &str)> {
+        self.provider.deepseek_search_config()
+    }
+
     #[must_use]
     pub fn uses_streaming(&self) -> bool {
         !self.provider.plain.load(Ordering::Relaxed)
+    }
+
+    /// 返回当前连接的联网搜索模式（不受单轮开关影响，仅反映能力与会话降级状态）。
+    #[must_use]
+    pub fn web_search_mode(&self) -> WebSearchMode {
+        self.provider.web_search_mode()
+    }
+
+    /// 供自动探测使用：根据地址线索或按标准鉴权顺序发现可用模型列表与推荐协议。
+    /// # Errors
+    /// 所有候选协议均无法拉取模型列表时返回最后一次（或最具指向性的）诊断错误。
+    pub async fn discover_models(
+        base_url: &str,
+        key: String,
+        explicit_protocol: Option<ProtocolFamily>,
+        dialect: Dialect,
+    ) -> Result<DiscoveredModels, ProviderIssue> {
+        let candidates: Vec<ProtocolFamily> = if let Some(protocol) = explicit_protocol {
+            vec![protocol]
+        } else if let Some(hint) = infer_protocol_hint(base_url) {
+            vec![hint]
+        } else {
+            // OpenAiResponses 与 OpenAiChat 共用同一个 GET /models 端点，只需请求一次。
+            vec![
+                ProtocolFamily::OpenAiResponses,
+                ProtocolFamily::Anthropic,
+                ProtocolFamily::Gemini,
+            ]
+        };
+        let mut last_err = ProviderIssue::Endpoint;
+        for protocol in candidates {
+            let options = ProviderOptions {
+                protocol,
+                dialect: if protocol == ProtocolFamily::OpenAiChat {
+                    dialect
+                } else {
+                    Dialect::Auto
+                },
+                ..ProviderOptions::default()
+            };
+            match Self::list_models(base_url, key.clone(), options).await {
+                Ok(models) => {
+                    return Ok(DiscoveredModels { protocol, models });
+                }
+                Err(error) => {
+                    last_err = error;
+                    if matches!(
+                        error,
+                        ProviderIssue::Configuration
+                            | ProviderIssue::SensitiveInput
+                            | ProviderIssue::Cancelled
+                            | ProviderIssue::RateLimited
+                    ) {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+        Err(last_err)
     }
 
     /// 选择模型前按需查询该地址的模型 ID。不会发送聊天、历史或工具。

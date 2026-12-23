@@ -15,7 +15,9 @@
 
 ### 模型连接、预算和输出
 
-Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini。连接探测使用合成文本、算术工具和测试图片，分别报告流式、工具、视觉与思考能力。`Supported`、`Unsupported`、`Unknown` 区分已支持、明确不支持和证据不足。未观测到思考内容不能推断模型不支持思考。
+Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini。配置主表单仅需填写地址、API 密钥和模型（名称可选），自动探测按 URL 线索直达或按 `OpenAI Responses → OpenAI Chat → Anthropic → Gemini` 优先定型（要求文本与算术工具均通过），并并发验证流式、视觉与思考能力。`Supported`、`Unsupported`、`Unknown` 区分已支持、明确不支持和证据不足。未观测到思考内容不能推断模型不支持思考。
+
+原生联网搜索（Responses `web_search`、Anthropic `web_search`、Gemini `googleSearch`、DeepSeek `/v1/tools/search`）命中支持通道时默认开启，并可通过聊天输入栏按轮关闭而不重建会话；中转或模型拒绝原生搜索参数时静默降级去掉搜索并记住状态。
 
 [上下文压缩](../../crates/ubaa_ai/src/agent/runtime/budget.rs)采用被动降级策略：模型返回 `ContextLimit` 时，先折叠较早的工具正文并保留引用，再成对移除旧问答，仍超限则折叠最新工具正文，最后返回 `ContextLimit`。实际用量取服务回报；单轮工具调用轮次设硬上限熔断。
 
@@ -49,6 +51,8 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 | `manage_files` | 管理云盘目录、文件和分享、删除打印任务或扫描件。需要选取或提交文件时指引用户打开对应业务页 |
 | `manage_memory` | 静默保存、更新或删除个人记忆（无需确认弹窗，通过工具步骤提示） |
 | `run_app_action` | 宿主启用后可打开页面、修改允许的设置、导出 ICS 或打开直播与回放 |
+| `fetch_url` | 双通道只读抓取 HTTP/HTTPS 网页（`encoding_rs` + `dom_smoothie` + `htmd`）与文本 PDF（`lopdf`）；`*.buaa.edu.cn` 经 `ubaa_core` 只读 facade 复用校园登录态与 Direct/WebVPN 软路由（跳出校域切断 Cookie），其他公网链接走独立无 Cookie 客户端与 SSRF 拦截 |
+| `web_search` | 当配置为 DeepSeek 端点且本轮开启联网时，复用同一 API Key 调用 `/v1/tools/search` 检索公开网页 |
 
 工具按北京时间使用绝对日期、时刻和时间戳，时长以分钟表示。查询条件只作用于当次调用。返回的 `status` 表示调用结果，`coverage` 表示资料是否完整、部分缺失或为空，并按需标明缺失来源、过期、截断和分页信息。调用成功但缺少占用来源时，不能据此断言某段时间空闲。
 
@@ -64,7 +68,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 2. 同一会话跨轮引用对象时，工具重新核实原对象，不能按列表位置替换目标。
 3. 持久化历史只保留展示和只读复查所需的线索，不能据此恢复短引用或提交票据。
 
-模型按提示只查询与问题直接相关的资料，包括必要的财务、健康或文件内容。外部正文与记忆、历史摘录用 `UntrustedContent` 标注，不能授予操作权限。工具结果仅阻断内部协议字段和敏感凭据键，不隐藏正常链接、路径或提取码。聊天 Markdown 不请求外部图片或打开外链。
+模型按提示只查询与问题直接相关的资料，包括必要的财务、健康或文件内容。外部正文与记忆、历史摘录用 `UntrustedContent` 标注，不能授予操作权限。工具结果仅阻断内部协议字段和敏感凭据键，不隐藏正常链接、路径或提取码。聊天 Markdown 不自动加载外部图片，用户点击 `http/https` 链接时直接交给系统浏览器打开（无法拉起时降级复制链接）。
 
 ### 本人委托与实际执行
 

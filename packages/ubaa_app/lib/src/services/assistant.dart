@@ -338,8 +338,16 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   Stream<String> chat(
     String prompt, {
     List<AiImageAttachment> images = const [],
+    bool webSearch = true,
     required AiModelProfile expectedProfile,
     required String conversationId,
     required AiTurnTools tools,
-  }) => _chat.send(prompt, expectedProfile, conversationId, tools, images);
+  }) => _chat.send(
+    prompt,
+    expectedProfile,
+    conversationId,
+    tools,
+    images,
+    webSearch: webSearch,
+  );
 }

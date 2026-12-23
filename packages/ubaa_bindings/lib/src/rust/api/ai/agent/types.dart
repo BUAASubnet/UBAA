@@ -689,11 +689,18 @@ class BridgeAgentTurnInput {
   final List<Uint8List>? images;
   final BridgeAgentTurnKind kind;
   final String? text;
+  final bool? webSearch;
 
-  const BridgeAgentTurnInput({this.images, required this.kind, this.text});
+  const BridgeAgentTurnInput({
+    this.images,
+    required this.kind,
+    this.text,
+    this.webSearch,
+  });
 
   @override
-  int get hashCode => images.hashCode ^ kind.hashCode ^ text.hashCode;
+  int get hashCode =>
+      images.hashCode ^ kind.hashCode ^ text.hashCode ^ webSearch.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -702,7 +709,8 @@ class BridgeAgentTurnInput {
           runtimeType == other.runtimeType &&
           images == other.images &&
           kind == other.kind &&
-          text == other.text;
+          text == other.text &&
+          webSearch == other.webSearch;
 }
 
 enum BridgeAgentTurnKind { userMessage }

@@ -178,6 +178,7 @@ impl AgentSession {
                 emit: Arc::new(emit),
             },
             max_rounds: MAX_ROUNDS,
+            web_search: true,
             registration: Some(registration),
         })
     }
@@ -268,10 +269,17 @@ pub struct AgentTurn {
     pub(super) input: super::AgentTurnInput,
     pub(crate) ctx: TurnContext,
     pub(super) max_rounds: usize,
+    pub(super) web_search: bool,
     pub(super) registration: Option<AbortRegistration>,
 }
 
 impl AgentTurn {
+    #[must_use]
+    pub fn with_web_search(mut self, enabled: bool) -> Self {
+        self.web_search = enabled;
+        self
+    }
+
     #[must_use]
     pub fn id(&self) -> u64 {
         self.ctx.id

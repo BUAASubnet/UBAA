@@ -1,4 +1,4 @@
-import 'package:ubaa_app/ai_endpoint.dart' show sameAiEndpoint;
+import 'package:ubaa_app/ai_endpoint.dart' show sameAiRecipient;
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/shared_accounts.dart';
 
@@ -10,6 +10,7 @@ AiModelProfile displayProfile(AiProfile p) => AiModelProfile(
   model: p.model,
   consentConfirmed: p.consentConfirmed,
   protocol: p.protocol,
+  protocolLocked: p.protocolLocked,
   dialect: p.dialect,
   reasoningEffort: p.reasoningEffort,
   probe: p.probe,
@@ -23,6 +24,7 @@ AiProfile storedProfile(AiModelProfile profile, String? apiKey) => AiProfile(
   apiKey: apiKey ?? '',
   consentConfirmed: profile.consentConfirmed,
   protocol: profile.protocol,
+  protocolLocked: profile.protocolLocked,
   dialect: profile.dialectSetting,
   reasoningEffort: profile.reasoningEffort,
   probe: profile.probe,
@@ -42,8 +44,12 @@ String connectionKey(
 }
 
 bool testingSavedProfile(AiProfile saved, AiModelProfile test, String key) =>
-    saved.protocol == test.protocol &&
-    sameAiEndpoint(saved.baseUrl, test.baseUrl, protocol: test.protocol) &&
+    sameAiRecipient(
+      saved.baseUrl,
+      test.baseUrl,
+      previous: saved.protocol,
+      protocol: test.protocol,
+    ) &&
     saved.model == test.model &&
     saved.apiKey == key &&
     saved.dialect == (test.dialectSetting ?? saved.dialect);

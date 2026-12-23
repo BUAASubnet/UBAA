@@ -1,8 +1,129 @@
 use super::Support;
-use crate::{AiError, Assistant};
+use crate::{
+    AiError, Assistant,
+    provider::{ProtocolFamily, ProviderOptions, candidate_protocols, infer_protocol_hint},
+};
 use rig_http::test_utils::{MockHttpResponse, SequencedHttpClient};
 use serde_json::{Value, json};
 use std::fmt::Write;
+
+#[test]
+fn protocol_hints_and_default_responses_priority() {
+    assert_eq!(
+        infer_protocol_hint("https://generativelanguage.googleapis.com/v1beta"),
+        Some(ProtocolFamily::Gemini)
+    );
+    assert_eq!(
+        infer_protocol_hint("https://open.bigmodel.cn/api/anthropic"),
+        Some(ProtocolFamily::Anthropic)
+    );
+    assert_eq!(
+        infer_protocol_hint("https://relay.example/v1/responses"),
+        Some(ProtocolFamily::OpenAiResponses)
+    );
+    assert_eq!(
+        infer_protocol_hint("https://relay.example/v1/chat/completions"),
+        Some(ProtocolFamily::OpenAiChat)
+    );
+    assert_eq!(infer_protocol_hint("https://relay.example/v1"), None);
+    assert_eq!(
+        candidate_protocols("https://relay.example/v1"),
+        vec![
+            ProtocolFamily::OpenAiResponses,
+            ProtocolFamily::OpenAiChat,
+            ProtocolFamily::Anthropic,
+            ProtocolFamily::Gemini,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn probe_auto_falls_back_from_responses_404_to_openai_chat() {
+    let client = SequencedHttpClient::new([
+        // 1. OpenAiResponses returns 404
+        rejected(404),
+        // 2. OpenAiChat tool call succeeds
+        tool("sample_sum", &json!({"left":17,"right":26})),
+        // 3. Concurrent text + vision checks on OpenAiChat
+        text(),
+        sse(vec![json!({"content":"黑色"})], "stop"),
+    ]);
+    let report = Assistant::probe_auto_with_http(
+        "https://relay.example/v1",
+        "demo",
+        "fixture-model-credential".into(),
+        ProviderOptions::default(),
+        false,
+        client.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.protocol, ProtocolFamily::OpenAiChat);
+    assert_eq!(report.capabilities.tools, Support::Supported);
+    assert_eq!(
+        client.requests()[0].uri,
+        "https://relay.example/v1/responses"
+    );
+    assert_eq!(
+        client.requests()[1].uri,
+        "https://relay.example/v1/chat/completions"
+    );
+}
+
+#[tokio::test]
+async fn probe_auto_prefers_responses_when_tool_succeeds() {
+    let responses_tool = MockHttpResponse::success_typed(
+        concat!(
+            "event: response.created\n",
+            "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_1\",\"status\":\"in_progress\",\"model\":\"gpt-5.4\"}}\n\n",
+            "event: response.output_item.added\n",
+            "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"output_index\":0,\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"sample_sum\",\"arguments\":\"\"}}\n\n",
+            "event: response.function_call_arguments.delta\n",
+            "data: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":2,\"item_id\":\"fc_1\",\"output_index\":0,\"delta\":\"{\\\"left\\\":17,\\\"right\\\":26}\"}\n\n",
+            "event: response.output_item.done\n",
+            "data: {\"type\":\"response.output_item.done\",\"sequence_number\":3,\"output_index\":0,\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"sample_sum\",\"arguments\":\"{\\\"left\\\":17,\\\"right\\\":26}\"}}\n\n",
+            "event: response.completed\n",
+            "data: {\"type\":\"response.completed\",\"sequence_number\":4,\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"model\":\"gpt-5.4\",\"output\":[{\"id\":\"fc_1\",\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"sample_sum\",\"arguments\":\"{\\\"left\\\":17,\\\"right\\\":26}\"}],\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"total_tokens\":15}}}\n\n"
+        ),
+        "text/event-stream",
+    );
+    let responses_text = MockHttpResponse::success_typed(
+        concat!(
+            "event: response.created\n",
+            "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_2\",\"status\":\"in_progress\",\"model\":\"gpt-5.4\"}}\n\n",
+            "event: response.output_item.added\n",
+            "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"output_index\":0,\"item\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[]}}\n\n",
+            "event: response.output_text.delta\n",
+            "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":2,\"item_id\":\"msg_1\",\"output_index\":0,\"content_index\":0,\"delta\":\"黑\"}\n\n",
+            "event: response.output_text.delta\n",
+            "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":3,\"item_id\":\"msg_1\",\"output_index\":0,\"content_index\":0,\"delta\":\"色\"}\n\n",
+            "event: response.completed\n",
+            "data: {\"type\":\"response.completed\",\"sequence_number\":4,\"response\":{\"id\":\"resp_2\",\"status\":\"completed\",\"model\":\"gpt-5.4\",\"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"黑色\"}]}],\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"total_tokens\":15}}}\n\n"
+        ),
+        "text/event-stream",
+    );
+    let client = SequencedHttpClient::new([responses_tool, responses_text.clone(), responses_text]);
+    let report = Assistant::probe_auto_with_http(
+        "https://relay.example/v1",
+        "gpt-5.4",
+        "fixture-model-credential".into(),
+        ProviderOptions::default(),
+        false,
+        client.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.protocol, ProtocolFamily::OpenAiResponses);
+    assert_eq!(report.capabilities.tools, Support::Supported);
+    assert_eq!(report.capabilities.streaming, Support::Supported);
+    assert_eq!(report.capabilities.vision, Support::Supported);
+    assert!(
+        client
+            .requests()
+            .iter()
+            .all(|req| req.uri == "https://relay.example/v1/responses")
+    );
+}
 
 fn sse(deltas: Vec<Value>, finish: &str) -> MockHttpResponse {
     let mut sse = String::new();

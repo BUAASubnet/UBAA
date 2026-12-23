@@ -68,7 +68,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 - `BridgeAiHistory.open(configDir, accountId)` 按本机账号别名打开明文 SQLite `ai/<accountId>.sqlite`（`user_version = 3`），支持 `list()`、`messages(id)`、`searchMessages(query)`（按字面子串忽略大小写匹配当前账号提问与回答）。
 - 模型配置和 API 密钥按账号存入系统安全存储；更换地址不沿用旧 ID、密钥和授权。外部服务要求 HTTPS 和非空密钥，仅 `localhost`/`127.0.0.1` 允许 HTTP 或免密钥。
-- `BridgeAiTurn.open` 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini；`probe()` 检测流式、工具、视觉与思考能力；出站守卫仅阻止当前服务的 `api_key` 泄漏进请求正文或模型列表。
+- `BridgeAiTurn.open` 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini；`discover_models()` 自动按 URL 线索与标准鉴权顺序发现模型列表，`probe_auto(explicit_protocol)` 优先探测 OpenAI Responses（要求文本与工具调用同时通过）并检测流式、工具、视觉与思考能力；`BridgeAgentTurnInput.web_search` 支持单轮热切换联网搜索（默认开启）；出站守卫仅阻止当前服务的 `api_key` 泄漏进请求正文或模型列表。
 - `PersonalMemories` 复用同账号 SQLite v3 历史库中的明文 `personal_memories(id, content, updated)` 表，经 `BridgeAiMemories.open(history)` 同步操作并受 `AccountFence` 保护；退出并清除本机数据时同一事务清空对话和记忆。
 
 ## 错误语义

@@ -196,6 +196,98 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
 }
 
 #[tokio::test]
+async fn native_web_search_attaches_protocol_tools_and_silently_falls_back_on_400() {
+    use crate::agent::runtime::{AgentBinding, AgentSession, AgentTurnInput};
+    use crate::agent::tools::Academic;
+
+    // 1. Verify Responses / Anthropic / Gemini attach their standard native search tools.
+    for protocol in [OpenAiResponses, Anthropic, Gemini] {
+        let (assistant, http) = client(
+            protocol,
+            vec![MockHttpResponse::success(answer(protocol, 0).to_string())],
+        );
+        let (model, native) = assistant.chat_for_turn(true);
+        assert!(native, "{protocol:?} should enable native search");
+        assert_eq!(
+            model
+                .call(CompletionRequest::new("今天新闻"))
+                .await
+                .unwrap()
+                .text(),
+            "完成"
+        );
+        let body: Value = serde_json::from_slice(&http.requests()[0].body).unwrap();
+        let raw = body.to_string();
+        match protocol {
+            OpenAiResponses => assert!(raw.contains("\"web_search\""), "{raw}"),
+            Anthropic => assert!(raw.contains("\"web_search_20250305\""), "{raw}"),
+            Gemini => assert!(raw.contains("\"googleSearch\""), "{raw}"),
+            OpenAiChat => unreachable!(),
+        }
+    }
+
+    // 2. Verify a relay rejecting native web_search with 400 triggers silent fallback and remembers it.
+    let sse_ok = MockHttpResponse::success_typed(
+        concat!(
+            "event: response.created\n",
+            "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_fb\",\"status\":\"in_progress\",\"model\":\"demo\"}}\n\n",
+            "event: response.output_item.added\n",
+            "data: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"output_index\":0,\"item\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[]}}\n\n",
+            "event: response.output_text.delta\n",
+            "data: {\"type\":\"response.output_text.delta\",\"sequence_number\":2,\"item_id\":\"msg_1\",\"output_index\":0,\"content_index\":0,\"delta\":\"完成\"}\n\n",
+            "event: response.completed\n",
+            "data: {\"type\":\"response.completed\",\"sequence_number\":3,\"response\":{\"id\":\"resp_fb\",\"status\":\"completed\",\"model\":\"demo\",\"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"完成\"}]}],\"usage\":{\"input_tokens\":5,\"output_tokens\":2,\"total_tokens\":7}}}\n\n"
+        ),
+        "text/event-stream",
+    );
+    let (assistant, http) = client(
+        OpenAiResponses,
+        vec![
+            MockHttpResponse::ErrorResponse(
+                400u16.try_into().unwrap(),
+                "unsupported tool web_search".into(),
+            ),
+            sse_ok,
+        ],
+    );
+    let session = AgentSession::new(
+        assistant.clone(),
+        AgentBinding {
+            campus: Campus::Beijing,
+            academic: Academic::Undergraduate,
+            account_id: "u1".into(),
+            auth_generation: 1,
+            recipient_id: "r1".into(),
+            session_id: "s1".into(),
+            backend: None,
+            memories: None,
+            guard: None,
+        },
+    );
+    let mut registry = ToolRegistry::default();
+    register_with_host(&mut registry, Campus::Beijing, AppCapabilities::default());
+    let turn = session
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                text: "测试问题".into(),
+                images: vec![],
+            },
+            |_| {},
+        )
+        .unwrap()
+        .with_web_search(true);
+    turn.run(&registry).await.unwrap();
+    let reqs = http.requests();
+    assert_eq!(reqs.len(), 2);
+    assert!(String::from_utf8_lossy(&reqs[0].body).contains("\"web_search\""));
+    assert!(!String::from_utf8_lossy(&reqs[1].body).contains("\"web_search\""));
+    assert_eq!(
+        assistant.web_search_mode(),
+        crate::provider::WebSearchMode::Off
+    );
+}
+
+#[tokio::test]
 async fn official_anthropic_caches_system_and_respects_token_override() {
     for configured in [None, Some(1234)] {
         let http =

@@ -5,8 +5,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/assistant/chat.dart';
 import 'package:ubaa_app/src/ui/features/assistant/chat_message.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import 'harness.dart';
+
+class _TestUrlLauncher extends UrlLauncherPlatform {
+  @override
+  get linkDelegate => null;
+  final urls = <String>[];
+  bool result = true;
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    urls.add(url);
+    return result;
+  }
+}
 
 List<String> _clipboard(WidgetTester tester) {
   final values = <String>[];
@@ -46,7 +59,14 @@ Future<void> _message(WidgetTester tester, String source) async {
 }
 
 void main() {
-  testWidgets('宽表仅横向滚动，图片均为本机文字，点击 http/https 链接仅复制链接不跳转', (tester) async {
+  testWidgets('宽表仅横向滚动，图片均为本机文字，点击 http/https 链接直接交给系统浏览器并在失败时降级复制', (
+    tester,
+  ) async {
+    final originalLauncher = UrlLauncherPlatform.instance;
+    final launcher = _TestUrlLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = originalLauncher);
+
     final copied = _clipboard(tester);
     const source = '''
 | **课程名称** | 上课日期及教学周 | [地点](https://example.org) | 备注 |
@@ -81,7 +101,13 @@ void main() {
     }
     final link = find.textContaining('说明', findRichText: true);
     await tester.tapAt(tester.getTopLeft(link.first) + const Offset(8, 8));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(launcher.urls, ['https://example.org/doc']);
+    expect(copied, isEmpty);
+
+    launcher.result = false;
+    await tester.tapAt(tester.getTopLeft(link.first) + const Offset(8, 8));
+    await tester.pumpAndSettle();
     expect(copied, ['https://example.org/doc']);
     expect(tester.takeException(), isNull);
   });

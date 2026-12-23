@@ -152,7 +152,7 @@ void _failureRecoveryTests() {
     await _tap(tester, find.text('同意并启用'));
     final draft = service.saves.single.$1;
     expect(draft.baseUrl, AiProviderPreset.moonshot.baseUrl);
-    expect(draft.dialect, AiDialect.moonshot);
+    expect(draft.dialect, AiDialect.auto);
     expect(draft.probe, isNull);
   });
 
@@ -178,12 +178,13 @@ void _failureRecoveryTests() {
     expect(service.questions, isEmpty);
   });
 
-  testWidgets('可在模型配置中设置低中高思考强度并在列表展示非默认标签', (tester) async {
+  testWidgets('可在模型配置的高级选项中设置低中高思考强度并在列表展示非默认标签', (tester) async {
     final service = _Service();
     await _mount(tester, service);
     await _tap(tester, find.text('添加服务'));
     await _preset(tester, AiProviderPreset.deepSeek);
     await _fill(tester, 'API 密钥', '示例密钥甲');
+    await _tap(tester, find.text('高级选项'));
     await _tap(tester, find.text('高'));
     await _tap(tester, find.text('保存'));
     await _tap(tester, find.text('同意并启用'));
@@ -191,6 +192,7 @@ void _failureRecoveryTests() {
     expect(find.text('思考 · 高'), findsOneWidget);
 
     await _tap(tester, find.byTooltip('编辑服务'));
+    await _tap(tester, find.text('高级选项'));
     await _tap(tester, find.text('默认'));
     await _tap(tester, find.text('保存'));
     expect(service.saves.last.$1.reasoningEffort, AiReasoningEffort.auto);

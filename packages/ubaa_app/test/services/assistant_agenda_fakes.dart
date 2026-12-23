@@ -13,6 +13,13 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
     return capability.future;
   }
 
+  @override
+  Future<BridgeAiCapabilities> probeAuto({required bool explicitProtocol}) {
+    probes++;
+    started.complete();
+    return capability.future;
+  }
+
   final interaction = Completer<BridgeAgentReply>();
   @override
   Future<bool> replyInteraction({

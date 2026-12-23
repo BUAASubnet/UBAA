@@ -81,6 +81,10 @@ impl From<AiError> for BridgeAiError {
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiTurn {
     assistant: Assistant,
+    base_url: String,
+    model: String,
+    api_key: String,
+    options: probe::BridgeAiProviderOptions,
     cancelled: watch::Sender<bool>,
 }
 
@@ -94,9 +98,13 @@ impl BridgeAiTurn {
         options: Option<probe::BridgeAiProviderOptions>,
     ) -> Result<Self, BridgeAiError> {
         let options = options.unwrap_or_default();
-        let assistant = Assistant::with_options(base_url, model, api_key, options.into())?;
+        let assistant = Assistant::with_options(base_url, model, api_key.clone(), options.into())?;
         Ok(Self {
             assistant,
+            base_url: base_url.to_owned(),
+            model: model.to_owned(),
+            api_key,
+            options,
             cancelled: watch::channel(false).0,
         })
     }

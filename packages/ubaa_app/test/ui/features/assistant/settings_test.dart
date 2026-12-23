@@ -39,6 +39,7 @@ class _Service implements AiService {
   final saves = <(AiModelProfile, String?)>[];
   final tests = <(AiModelProfile, String?)>[];
   AiCapabilities result = (
+    protocol: AiProtocol.openAiResponses,
     vision: AiSupport.unknown,
     reasoning: AiSupport.unknown,
     streaming: AiSupport.supported,
@@ -130,6 +131,7 @@ class _Service implements AiService {
   Stream<String> chat(
     String prompt, {
     List<AiImageAttachment> images = const [],
+    bool webSearch = true,
     required AiModelProfile expectedProfile,
     required String conversationId,
     required AiTurnTools tools,

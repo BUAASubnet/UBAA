@@ -22,20 +22,23 @@ Future<void> _mountSwitch(WidgetTester tester, _Service service) async {
 }
 
 Future<void> _preset(WidgetTester tester, AiProviderPreset preset) async {
-  await _tap(tester, find.byKey(const ValueKey('ai-preset')));
-  final label = find.text(preset.label);
-  if (label.evaluate().isEmpty) {
-    final menu = find.byType(Scrollable).last;
-    for (final delta in [-120.0, 120.0]) {
-      try {
-        await tester.scrollUntilVisible(label, delta, scrollable: menu);
-        break;
-      } on StateError {
-        if (delta > 0) rethrow;
-      }
-    }
+  final chipLabel = switch (preset) {
+    AiProviderPreset.deepSeek => 'DeepSeek',
+    AiProviderPreset.openAi || AiProviderPreset.responses => 'OpenAI',
+    AiProviderPreset.anthropic => 'Claude',
+    AiProviderPreset.gemini => 'Gemini',
+    AiProviderPreset.openRouter => 'OpenRouter',
+    AiProviderPreset.ollama => 'Ollama',
+    _ => null,
+  };
+  if (chipLabel != null) {
+    await _tap(tester, find.widgetWithText(ActionChip, chipLabel));
+  } else {
+    await _fill(tester, '服务地址', preset.baseUrl);
   }
-  await _tap(tester, label.last);
+  if (preset.suggestedModels.isNotEmpty) {
+    await _fill(tester, '模型名称', preset.suggestedModels.first);
+  }
 }
 
 void _setupTests() {

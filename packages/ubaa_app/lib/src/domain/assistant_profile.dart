@@ -22,24 +22,42 @@ final class AiModelProfile {
     this.consentConfirmed = false,
     AiDialect? dialect,
     this.protocol = AiProtocol.openAiChat,
+    this.protocolLocked = false,
     this.reasoningEffort = AiReasoningEffort.auto,
     this.probe,
   }) : dialectSetting = dialect;
   final String id, name, baseUrl, model;
 
   final AiProtocol protocol;
+  final bool protocolLocked;
   final bool consentConfirmed;
   final AiDialect? dialectSetting;
   AiDialect get dialect => dialectSetting ?? AiDialect.auto;
   final AiReasoningEffort reasoningEffort;
   final AiProbeRecord? probe;
 
+  /// 当前连接是否命中四条内置联网搜索主干道（Responses / Anthropic / Gemini / DeepSeek）。
+  bool get supportsWebSearch {
+    if (!aiEndpointRequiresKey(baseUrl)) return false;
+    if (protocol == AiProtocol.openAiResponses ||
+        protocol == AiProtocol.anthropic ||
+        protocol == AiProtocol.gemini) {
+      return true;
+    }
+    final host = Uri.tryParse(baseUrl.trim())?.host.toLowerCase();
+    return dialect == AiDialect.deepSeek || host == 'api.deepseek.com';
+  }
+
   bool requiresConfirmation(AiModelProfile? previous) =>
       previous == null ||
       id.isEmpty ||
       id != previous.id ||
-      protocol != previous.protocol ||
-      !sameAiEndpoint(baseUrl, previous.baseUrl, protocol: protocol) ||
+      !sameAiRecipient(
+        previous.baseUrl,
+        baseUrl,
+        previous: previous.protocol,
+        protocol: protocol,
+      ) ||
       !previous.consentConfirmed;
 
   bool matchesTask(AiModelProfile expected) =>
@@ -47,13 +65,19 @@ final class AiModelProfile {
       id == expected.id &&
       model == expected.model &&
       protocol == expected.protocol &&
-      sameAiEndpoint(baseUrl, expected.baseUrl, protocol: protocol) &&
+      sameAiRecipient(
+        baseUrl,
+        expected.baseUrl,
+        previous: protocol,
+        protocol: expected.protocol,
+      ) &&
       dialect == expected.dialect &&
       reasoningEffort == expected.reasoningEffort &&
       consentConfirmed == expected.consentConfirmed;
 
   AiModelProfile copyWith({
     AiProtocol? protocol,
+    bool? protocolLocked,
     String? name,
     String? baseUrl,
     String? model,
@@ -62,16 +86,23 @@ final class AiModelProfile {
     bool? consentConfirmed,
     AiProbeRecord? probe,
   }) {
+    final nextProtocol = protocol ?? this.protocol;
     final moved =
-        (protocol != null && protocol != this.protocol) ||
         baseUrl != null &&
-            !sameAiEndpoint(this.baseUrl, baseUrl, protocol: this.protocol);
+        !sameAiRecipient(
+          this.baseUrl,
+          baseUrl,
+          previous: this.protocol,
+          protocol: nextProtocol,
+        );
     final sameModel =
         !moved &&
         (model == null || this.model == model) &&
-        (dialect == null || this.dialect == dialect);
+        (dialect == null || this.dialect == dialect) &&
+        nextProtocol == this.protocol;
     return AiModelProfile(
-      protocol: protocol ?? this.protocol,
+      protocol: nextProtocol,
+      protocolLocked: protocolLocked ?? this.protocolLocked,
       id: id,
       name: name ?? this.name,
       baseUrl: baseUrl ?? this.baseUrl,

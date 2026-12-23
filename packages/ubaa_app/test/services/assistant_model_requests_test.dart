@@ -101,6 +101,7 @@ void main() {
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
+        protocol: ProtocolFamily.openAiChat,
         vision: Support.unknown,
         reasoning: Support.unknown,
         streaming: Support.unknown,
@@ -123,6 +124,7 @@ void main() {
     expect(turn.released, isTrue);
     turn.capability.complete(
       const BridgeAiCapabilities(
+        protocol: ProtocolFamily.openAiChat,
         vision: Support.unknown,
         reasoning: Support.unknown,
         streaming: Support.supported,

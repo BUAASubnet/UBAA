@@ -7,6 +7,7 @@ pub struct BridgeAgentTurnInput {
     pub images: Option<Vec<Vec<u8>>>,
     pub kind: BridgeAgentTurnKind,
     pub text: Option<String>,
+    pub web_search: Option<bool>,
 }
 pub enum BridgeDataScope {
     Agenda,

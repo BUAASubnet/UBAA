@@ -323,6 +323,18 @@ impl TurnContext {
         };
         Ok(data)
     }
+    pub(crate) async fn read_campus_webpage(
+        &self,
+        url: String,
+    ) -> Result<ubaa_core::facade::CampusWebpageOutcome, ToolError> {
+        let backend::CampusFacts::CampusWebpage(data) = self
+            .campus_facts(backend::ReadQuery::CampusWebpage(url))
+            .await?
+        else {
+            return Err(ToolError::unavailable());
+        };
+        Ok(data)
+    }
     pub(crate) async fn campus_facts(
         &self,
         query: ubaa_tools::backend::ReadQuery,

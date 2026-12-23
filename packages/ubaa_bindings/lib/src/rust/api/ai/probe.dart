@@ -7,10 +7,11 @@ import '../../frb_generated.dart';
 import '../mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `default`
 
 class BridgeAiCapabilities {
+  final ProtocolFamily protocol;
   final Support streaming;
   final Support tools;
   final Support vision;
@@ -20,6 +21,7 @@ class BridgeAiCapabilities {
   final ProviderIssue? toolFailure;
 
   const BridgeAiCapabilities({
+    required this.protocol,
     required this.streaming,
     required this.tools,
     required this.vision,
@@ -31,6 +33,7 @@ class BridgeAiCapabilities {
 
   @override
   int get hashCode =>
+      protocol.hashCode ^
       streaming.hashCode ^
       tools.hashCode ^
       vision.hashCode ^
@@ -44,6 +47,7 @@ class BridgeAiCapabilities {
       identical(this, other) ||
       other is BridgeAiCapabilities &&
           runtimeType == other.runtimeType &&
+          protocol == other.protocol &&
           streaming == other.streaming &&
           tools == other.tools &&
           vision == other.vision &&
@@ -51,6 +55,27 @@ class BridgeAiCapabilities {
           nonStreaming == other.nonStreaming &&
           streamFailure == other.streamFailure &&
           toolFailure == other.toolFailure;
+}
+
+class BridgeAiDiscoveredModels {
+  final ProtocolFamily protocol;
+  final List<String> models;
+
+  const BridgeAiDiscoveredModels({
+    required this.protocol,
+    required this.models,
+  });
+
+  @override
+  int get hashCode => protocol.hashCode ^ models.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAiDiscoveredModels &&
+          runtimeType == other.runtimeType &&
+          protocol == other.protocol &&
+          models == other.models;
 }
 
 class BridgeAiProviderError implements FrbException {

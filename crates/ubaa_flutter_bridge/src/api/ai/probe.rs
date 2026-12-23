@@ -73,7 +73,14 @@ impl std::fmt::Display for BridgeAiProviderError {
 impl std::error::Error for BridgeAiProviderError {}
 
 #[derive(Debug)]
+pub struct BridgeAiDiscoveredModels {
+    pub protocol: ProtocolFamily,
+    pub models: Vec<String>,
+}
+
+#[derive(Debug)]
 pub struct BridgeAiCapabilities {
+    pub protocol: ProtocolFamily,
     pub streaming: Support,
     pub tools: Support,
     pub vision: Support,
@@ -96,6 +103,23 @@ impl BridgeAiTurn {
         Ok(models?)
     }
 
+    /// 自动按地址线索或标准鉴权顺序发现模型列表与推荐协议。
+    /// # Errors
+    /// 连接和模型列表不可用。
+    pub async fn discover_models(
+        base_url: String,
+        api_key: String,
+        explicit_protocol: Option<ProtocolFamily>,
+        dialect: Dialect,
+    ) -> Result<BridgeAiDiscoveredModels, BridgeAiProviderError> {
+        let found =
+            Assistant::discover_models(&base_url, api_key, explicit_protocol, dialect).await?;
+        Ok(BridgeAiDiscoveredModels {
+            protocol: found.protocol,
+            models: found.models,
+        })
+    }
+
     /// # Errors
     /// 账号已失效、请求取消或服务未能返回文本回答。
     pub async fn probe(&self) -> Result<BridgeAiCapabilities, BridgeAiProviderError> {
@@ -106,6 +130,7 @@ impl BridgeAiTurn {
             report = self.assistant.probe_detailed() => report?,
         };
         Ok(BridgeAiCapabilities {
+            protocol: self.options.protocol,
             streaming: report.streaming,
             tools: report.tools,
             vision: report.vision,
@@ -113,6 +138,38 @@ impl BridgeAiTurn {
             non_streaming: !self.assistant.uses_streaming(),
             stream_failure: report.stream_failure,
             tool_failure: report.tool_failure,
+        })
+    }
+
+    /// 自动探测最优协议（通用地址优先 `OpenAI Responses`，要求文本与工具均通过）并检测能力。
+    /// # Errors
+    /// 账号已失效、请求取消或所有候选协议均不可用。
+    pub async fn probe_auto(
+        &self,
+        explicit_protocol: bool,
+    ) -> Result<BridgeAiCapabilities, BridgeAiProviderError> {
+        let mut cancelled = self.cancelled.subscribe();
+        let report = tokio::select! {
+            biased;
+            _ = cancelled.wait_for(|v| *v) => return Err(ProviderIssue::Cancelled.into()),
+            report = Assistant::probe_auto(
+                &self.base_url,
+                &self.model,
+                self.api_key.clone(),
+                self.options.into(),
+                explicit_protocol,
+                None,
+            ) => report?,
+        };
+        Ok(BridgeAiCapabilities {
+            protocol: report.protocol,
+            streaming: report.capabilities.streaming,
+            tools: report.capabilities.tools,
+            vision: report.capabilities.vision,
+            reasoning: report.capabilities.reasoning,
+            non_streaming: report.non_streaming,
+            stream_failure: report.capabilities.stream_failure,
+            tool_failure: report.capabilities.tool_failure,
         })
     }
 }

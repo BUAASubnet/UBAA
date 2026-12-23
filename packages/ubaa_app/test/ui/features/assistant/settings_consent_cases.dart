@@ -55,7 +55,7 @@ void _consentTests() {
     final (saved, key) = service.saves.single;
     expect(saved.id, _first.id);
     expect(saved.consentConfirmed, isTrue);
-    expect(saved.probe, isNull);
+    expect(saved.probe, service.result.record);
     expect(key, '新地址输入');
   });
 

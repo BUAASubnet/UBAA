@@ -1,8 +1,8 @@
 //! 只选择请求模式与生成参数。请求编码、整包和增量解码以及工具回放均由 Rig 处理。
-use super::ProviderOptions;
+use super::{ProviderOptions, WebSearchMode};
 use rig_core::{DynModel, Model, wire::Body};
 use rig_core::{
-    completion::{CompletionRequest, OnUnsupported},
+    completion::{CompletionRequest, OnUnsupported, ProviderToolDefinition},
     error::EncodeError,
     message::ToolChoice,
     operation::Completion,
@@ -16,6 +16,7 @@ struct Guarded<Inner> {
     chat: Option<api::BodyRewrite>,
     pub options: ProviderOptions,
     pub streaming: bool,
+    pub native_search: Option<WebSearchMode>,
 }
 
 pub(super) fn wrap<Inner: Wire<Op = Completion, Payload = Encoded, Frame = WireFrame>>(
@@ -23,6 +24,7 @@ pub(super) fn wrap<Inner: Wire<Op = Completion, Payload = Encoded, Frame = WireF
     options: ProviderOptions,
     streaming: bool,
     chat: Option<api::BodyRewrite>,
+    native_search: Option<WebSearchMode>,
 ) -> DynModel<Completion> {
     Model::new(
         Guarded {
@@ -30,6 +32,7 @@ pub(super) fn wrap<Inner: Wire<Op = Completion, Payload = Encoded, Frame = WireF
             options,
             streaming,
             chat,
+            native_search,
         },
         model.transport,
     )
@@ -63,6 +66,11 @@ impl<Inner: Wire<Op = Completion, Payload = Encoded, Frame = WireFrame>> Wire fo
                 request.tool_choice = Some(ToolChoice::Auto);
             }
         }
+        if !matches!(request.tool_choice, Some(ToolChoice::None))
+            && let Some(search) = self.native_search
+        {
+            request = attach_native_web_search(request, search);
+        }
         request.max_tokens = request.max_tokens.or(self.options.output_limit());
         if request.options.reasoning.is_none()
             && let Some(reasoning) = self.options.reasoning
@@ -86,6 +94,37 @@ impl<Inner: Wire<Op = Completion, Payload = Encoded, Frame = WireFrame>> Wire fo
     }
     fn reassembler(&self) -> Self::Reassembler {
         self.inner.reassembler()
+    }
+}
+
+fn attach_native_web_search(
+    mut request: CompletionRequest,
+    mode: WebSearchMode,
+) -> CompletionRequest {
+    match mode {
+        WebSearchMode::ResponsesWebSearch => {
+            request.provider_tool(ProviderToolDefinition::new("web_search"))
+        }
+        WebSearchMode::AnthropicWebSearch => request.provider_tool(
+            ProviderToolDefinition::new("web_search_20250305")
+                .with_config("name", serde_json::json!("web_search")),
+        ),
+        WebSearchMode::GeminiGoogleSearch => {
+            let mut params = match request.additional_params.take() {
+                Some(serde_json::Value::Object(map)) => map,
+                _ => serde_json::Map::new(),
+            };
+            let entry = serde_json::json!({"googleSearch": {}});
+            match params.get_mut("tools") {
+                Some(serde_json::Value::Array(arr)) => arr.push(entry),
+                _ => {
+                    params.insert("tools".to_owned(), serde_json::Value::Array(vec![entry]));
+                }
+            }
+            request.additional_params = Some(serde_json::Value::Object(params));
+            request
+        }
+        WebSearchMode::Off | WebSearchMode::DeepSeekToolsApi => request,
     }
 }
 

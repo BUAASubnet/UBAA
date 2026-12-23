@@ -19,6 +19,41 @@ bool sameAiEndpoint(
   return base != null && base == _baseUrl(b, protocol);
 }
 
+/// 同一接收方比较：仅更换接口协议而不更换主机/前缀时，仍视为同一接收方。
+bool sameAiRecipient(
+  String a,
+  String b, {
+  AiProtocol previous = AiProtocol.openAiChat,
+  AiProtocol protocol = AiProtocol.openAiChat,
+}) =>
+    sameAiEndpoint(a, b, previous: previous, protocol: protocol) ||
+    sameAiEndpoint(a, b, protocol: previous) ||
+    sameAiEndpoint(a, b, protocol: protocol);
+
+/// 根据用户填写的 URL 线索推断默认协议（其余通用地址默认优先 OpenAI Responses）。
+AiProtocol inferAiProtocolHint(String address) {
+  final url = _endpoint(address);
+  if (url == null) return AiProtocol.openAiResponses;
+  final host = url.host.toLowerCase();
+  final path = url.path.replaceFirst(RegExp(r'/+$'), '').toLowerCase();
+  if (host == 'generativelanguage.googleapis.com' ||
+      path == '/v1beta' ||
+      path.contains('/v1beta/')) {
+    return AiProtocol.gemini;
+  }
+  if (host == 'api.anthropic.com' ||
+      path.endsWith('/anthropic') ||
+      path.contains('/anthropic/') ||
+      path.endsWith('/v1/messages') ||
+      path.endsWith('/messages')) {
+    return AiProtocol.anthropic;
+  }
+  if (path.endsWith('/chat/completions')) {
+    return AiProtocol.openAiChat;
+  }
+  return AiProtocol.openAiResponses;
+}
+
 /// 按完整地址回显预设，不覆盖用户已选的方言或模型。
 AiProviderPreset aiProviderPresetFor(
   String address, {

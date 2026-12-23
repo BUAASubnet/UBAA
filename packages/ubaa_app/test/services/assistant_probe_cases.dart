@@ -47,6 +47,7 @@ void probeCases(
     expect(history.opened, isFalse);
     turn.capability.complete(
       const BridgeAiCapabilities(
+        protocol: ProtocolFamily.openAiChat,
         vision: Support.unknown,
         reasoning: Support.unknown,
         streaming: Support.supported,
@@ -102,6 +103,7 @@ void probeCases(
     await turn.started.future;
     turn.capability.complete(
       const BridgeAiCapabilities(
+        protocol: ProtocolFamily.openAiChat,
         vision: Support.unknown,
         reasoning: Support.unknown,
         streaming: Support.unknown,
@@ -121,6 +123,7 @@ void probeCases(
     await switchOwner();
     turn.capability.complete(
       const BridgeAiCapabilities(
+        protocol: ProtocolFamily.openAiChat,
         vision: Support.unknown,
         reasoning: Support.unknown,
         streaming: Support.supported,

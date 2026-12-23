@@ -18,6 +18,7 @@ mod recording;
 mod schedule;
 mod search;
 mod spaces;
+pub(crate) mod web;
 
 pub use app::AppCapabilities;
 
@@ -81,6 +82,8 @@ pub fn register_scoped(
     registry.register(memory::Manage);
     registry.register(conversations::Search);
     registry.register(detail::GetItemDetail);
+    registry.register(web::FetchUrl);
+    registry.register(web::WebSearch);
     let beijing = match campus {
         Campus::Beijing => true,
         Campus::Hangzhou => false,

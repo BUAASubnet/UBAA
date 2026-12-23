@@ -183,6 +183,7 @@ final class AssistantChatSession extends ChangeNotifier {
     AiModelProfile profile,
     String prompt,
     List<AiImageAttachment> images, {
+    bool webSearch = true,
     required bool hasTaskLogin,
   }) async {
     if (_disposed) return;
@@ -221,6 +222,7 @@ final class AssistantChatSession extends ChangeNotifier {
           .chat(
             prompt,
             images: images,
+            webSearch: webSearch,
             expectedProfile: profile,
             conversationId: conversationId!,
             tools: tools,

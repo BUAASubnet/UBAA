@@ -18,11 +18,13 @@ final class AiProfile {
     this.consentConfirmed = false,
     AiDialect? dialect,
     this.protocol = AiProtocol.openAiChat,
+    this.protocolLocked = false,
     this.reasoningEffort = AiReasoningEffort.auto,
     this.probe,
   }) : dialectSetting = dialect;
 
   final AiProtocol protocol;
+  final bool protocolLocked;
   final String id;
   final String name;
   final String baseUrl;
@@ -44,7 +46,7 @@ final class AiProfile {
     final supplied = input?.trim() ?? '';
     final same =
         saved != null &&
-        sameAiEndpoint(
+        sameAiRecipient(
           saved.baseUrl,
           address,
           previous: saved.protocol,
@@ -72,13 +74,17 @@ final class AiProfile {
     }
   }
 
-  Map<String, Object> _encode({AiProbeRecord? tested}) => {
+  Map<String, Object> _encode({
+    AiProbeRecord? tested,
+    AiProtocol? testedProtocol,
+  }) => {
     'id': id,
     'name': name,
     'baseUrl': baseUrl,
     'model': model,
     'apiKey': apiKey,
-    'protocol': protocol.name,
+    'protocol': (testedProtocol ?? protocol).name,
+    if (protocolLocked) 'protocolLocked': true,
     'dialect': dialect.name,
     if (reasoningEffort != AiReasoningEffort.auto)
       'reasoningEffort': reasoningEffort.name,
@@ -121,6 +127,7 @@ final class AiProfile {
       if (reasoningEffort == null) throw const SecureMaterialException();
       return AiProfile(
         protocol: protocol,
+        protocolLocked: value['protocolLocked'] == true,
         dialect: dialect,
         reasoningEffort: reasoningEffort,
         consentConfirmed: value['consentConfirmed'] == true,
@@ -289,38 +296,57 @@ final class AiProfileStore {
     return rows;
   }
 
-  Future<void> _write(_Rows rows, {String? testedId, AiProbeRecord? probe}) =>
-      _put(
-        rows.owner,
-        AssistantMaterial.profiles,
-        rows.original,
-        jsonEncode([
-          for (final profile in rows.profiles)
-            profile._encode(tested: testedId == profile.id ? probe : null),
-          ...rows.damaged,
-        ]),
-      );
+  Future<void> _write(
+    _Rows rows, {
+    String? testedId,
+    AiProbeRecord? probe,
+    AiProtocol? testedProtocol,
+  }) => _put(
+    rows.owner,
+    AssistantMaterial.profiles,
+    rows.original,
+    jsonEncode([
+      for (final profile in rows.profiles)
+        profile._encode(
+          tested: testedId == profile.id ? probe : null,
+          testedProtocol: testedId == profile.id ? testedProtocol : null,
+        ),
+      ...rows.damaged,
+    ]),
+  );
 
   /// 只更新发起探测时的连接，不用旧快照回写授权、名称和当前选择。
-  Future<void> recordProbe(AiProfile tested, AiProbeRecord probe) => _access((
-    owner,
-  ) async {
+  Future<void> recordProbe(
+    AiProfile tested,
+    AiProbeRecord probe, {
+    AiProtocol? protocol,
+  }) => _access((owner) async {
     final rows = await _rows(owner);
     final current = rows.profiles.where((p) => p.id == tested.id).firstOrNull;
+    final nextProtocol =
+        current != null && !current.protocolLocked && protocol != null
+        ? protocol
+        : current?.protocol;
     if (current == null ||
-        current.protocol != tested.protocol ||
-        !sameAiEndpoint(
+        (protocol == null && current.protocol != tested.protocol) ||
+        !sameAiRecipient(
           current.baseUrl,
           tested.baseUrl,
-          protocol: tested.protocol,
+          previous: current.protocol,
+          protocol: nextProtocol ?? tested.protocol,
         ) ||
         current.apiKey != tested.apiKey ||
         current.model != tested.model ||
         current.dialect != tested.dialect ||
-        current.probe == probe) {
+        (current.probe == probe && current.protocol == nextProtocol)) {
       return;
     }
-    await _write(rows, testedId: tested.id, probe: probe);
+    await _write(
+      rows,
+      testedId: tested.id,
+      probe: probe,
+      testedProtocol: nextProtocol,
+    );
   });
 
   Future<void> save(AiProfile profile) => _access((owner) async {
@@ -331,7 +357,7 @@ final class AiProfileStore {
     final address = profile.baseUrl.trim();
     final changed =
         old != null &&
-        !sameAiEndpoint(
+        !sameAiRecipient(
           old.baseUrl,
           address,
           previous: old.protocol,
@@ -347,16 +373,17 @@ final class AiProfileStore {
     final resetProbe =
         old != null &&
         (changed ||
-            old.protocol != profile.protocol ||
             old.model != profile.model ||
             old.apiKey != key ||
-            old.dialect != dialect);
+            old.dialect != dialect ||
+            (old.protocol != profile.protocol && profile.probe == null));
     final saved = AiProfile(
       id: old == null || changed ? _newId() : old.id,
       name: profile.name,
       baseUrl: address,
       model: profile.model,
       protocol: profile.protocol,
+      protocolLocked: profile.protocolLocked,
       apiKey: key,
       dialect: dialect,
       reasoningEffort: profile.reasoningEffort,

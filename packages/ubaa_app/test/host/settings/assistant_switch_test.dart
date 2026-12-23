@@ -46,7 +46,7 @@ void main() {
         tester,
         () => find.text('连接第一个模型').evaluate().isNotEmpty,
       );
-      expect(find.byKey(const ValueKey('ai-preset')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ai-quick-addresses')), findsOneWidget);
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
       expect(await session.assistant!.profiles(), isEmpty);
@@ -86,8 +86,9 @@ class _OfflineAssistant extends Fake implements AiService {
   }) async {
     probes++;
     expect(profile.id, isEmpty);
-    expect(profile.model, AiProviderPreset.deepSeek.suggestedModels.first);
+    expect(profile.model, 'deepseek-flash');
     return (
+      protocol: AiProtocol.openAiResponses,
       streaming: AiSupport.unsupported,
       vision: AiSupport.unknown,
       reasoning: AiSupport.unknown,
@@ -118,6 +119,7 @@ class _OfflineAssistant extends Fake implements AiService {
   Stream<String> chat(
     String prompt, {
     List<AiImageAttachment> images = const [],
+    bool webSearch = true,
     required AiModelProfile expectedProfile,
     required String conversationId,
     required AiTurnTools tools,
@@ -138,18 +140,11 @@ void _firstQuestionTests() {
           )
           .session;
       final toggle = find.byKey(const ValueKey('assistant-switch'));
-      await _tap(tester, find.byKey(const ValueKey('ai-preset')));
-      await tester.pumpAndSettle();
-      final preset = AiProviderPreset.deepSeek;
-      final presetLabel = find.text(preset.label);
-      if (presetLabel.evaluate().isEmpty) {
-        await tester.scrollUntilVisible(
-          presetLabel,
-          -120,
-          scrollable: find.byType(Scrollable).last,
-        );
-      }
-      await _tap(tester, presetLabel.last);
+      await _tap(tester, find.widgetWithText(ActionChip, 'DeepSeek'));
+      final modelField = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == '模型名称',
+      );
+      await tester.enterText(modelField, 'deepseek-flash');
       final key = find.byWidgetPredicate(
         (w) => w is TextField && w.decoration?.labelText == 'API 密钥',
       );
@@ -181,9 +176,9 @@ void _firstQuestionTests() {
       expect(readOnly, isFalse);
       expect(prompt, '明天有什么课？');
       expect(profile.id, isNotEmpty);
-      expect(profile.baseUrl, preset.baseUrl);
-      expect(profile.model, preset.suggestedModels.first);
-      expect(profile.dialect, preset.dialect);
+      expect(profile.baseUrl, 'https://api.deepseek.com');
+      expect(profile.model, 'deepseek-flash');
+      expect(profile.protocol, AiProtocol.openAiResponses);
       expect(profile.probe?.nonStreaming, isTrue);
       expect(offline.probes, 1);
       expect(profile.consentConfirmed, isTrue);

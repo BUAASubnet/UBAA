@@ -40,7 +40,9 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   final _details = GlobalKey();
   final _fields = GlobalKey();
   final _modelListKey = GlobalKey();
-  late AiProtocol _protocol = widget.profile?.protocol ?? AiProtocol.openAiChat;
+  late AiProtocol _protocol =
+      widget.profile?.protocol ?? AiProtocol.openAiResponses;
+  late bool _protocolLocked = widget.profile?.protocolLocked ?? false;
   AiDialect? _explicitDialect;
   late AiReasoningEffort _reasoningEffort =
       widget.profile?.reasoningEffort ?? AiReasoningEffort.auto;
@@ -56,14 +58,15 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       _showModels = false;
 
   String get _url => _address.text.trim();
-  AiProviderPreset get _preset =>
-      aiProviderPresetFor(_url, protocol: _protocol);
-  AiDialect get _dialect => _protocol != AiProtocol.openAiChat
+  AiProtocol get _effectiveProtocol => _protocolLocked
+      ? _protocol
+      : (_report?.protocol ?? inferAiProtocolHint(_url));
+  AiDialect get _dialect => _effectiveProtocol != AiProtocol.openAiChat
       ? AiDialect.auto
       : _explicitDialect ??
             (widget.profile != null && !_moved
                 ? widget.profile!.dialect
-                : _preset.dialect);
+                : AiDialect.auto);
   String? get _key => _secret.text.trim().isEmpty ? null : _secret.text.trim();
   bool get _busy => _writing || _request != null;
   bool get _current =>
@@ -71,16 +74,16 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       ModalRoute.isCurrentOf(context) == true;
   bool get _moved =>
       widget.profile != null &&
-      !sameAiEndpoint(
+      !sameAiRecipient(
         widget.profile!.baseUrl,
         _url,
         previous: widget.profile!.protocol,
-        protocol: _protocol,
+        protocol: _effectiveProtocol,
       );
   bool get _sameModel => !_moved && widget.profile?.model == _model.text.trim();
   bool get _sameConnection =>
       _sameModel &&
-      _protocol == widget.profile?.protocol &&
+      _effectiveProtocol == widget.profile?.protocol &&
       _key == null &&
       _dialect == widget.profile?.dialect;
   AiProbeRecord? get _probe =>
@@ -136,21 +139,25 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
 
   void _bindKey() {
     if (_keyRecipient != null &&
-        !sameAiEndpoint(_url, _keyRecipient!, protocol: _protocol)) {
+        !sameAiRecipient(
+          _keyRecipient!,
+          _url,
+          previous: _effectiveProtocol,
+          protocol: _effectiveProtocol,
+        )) {
       _secret.clear();
       _showKey = false;
     }
     _keyRecipient = _key != null && validAiEndpoint(_url) ? _url : null;
   }
 
-  void _selectPreset(AiProviderPreset? preset) {
-    if (preset == null || preset == _preset) return;
+  void _fillAddress(String url) {
+    if (_url == url) return;
     setState(() {
       _changed();
       _bindKey();
-      _protocol = preset.protocol;
-      _address.text = preset.baseUrl;
-      _model.text = preset.suggestedModels.firstOrNull ?? '';
+      _address.text = url;
+      if (!_protocolLocked) _protocol = inferAiProtocolHint(url);
       _explicitDialect = null;
       _bindKey();
       _showKey = false;
@@ -184,10 +191,13 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   }
 
   String get _suggestedName {
-    if (!validAiEndpoint(_url)) return '';
-    return _preset == AiProviderPreset.custom
-        ? Uri.parse(_url).host
-        : _preset.label;
+    final model = _model.text.trim();
+    if (!validAiEndpoint(_url)) return model;
+    for (final (label, url) in _quickAddresses) {
+      if (sameAiRecipient(_url, url)) return label;
+    }
+    final host = Uri.parse(_url).host;
+    return host.isNotEmpty ? host : model;
   }
 
   AiModelProfile _connection({bool listOnly = false}) => AiModelProfile(
@@ -195,11 +205,12 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     name: _name.text.trim().isEmpty ? _suggestedName : _name.text.trim(),
     baseUrl: _url,
     model: listOnly ? '' : _model.text.trim(),
-    protocol: _protocol,
+    protocol: _effectiveProtocol,
+    protocolLocked: _protocolLocked,
     dialect: _dialect,
     reasoningEffort: _reasoningEffort,
     consentConfirmed: _moved || (widget.profile?.consentConfirmed ?? true),
-    probe: widget.profile == null ? _probe : null,
+    probe: _probe,
   );
 
   void _reveal(GlobalKey key) {
@@ -260,6 +271,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           cancellation: token,
         );
         if (!token.isCancelled && mounted && _current) {
+          if (!_protocolLocked) _protocol = result.protocol;
           if (_sameConnection) _savedProbe = result.record;
           _report = result;
           _reveal(_details);
@@ -394,8 +406,14 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     ),
   );
 
-  bool get _showProtocol =>
-      _preset == AiProviderPreset.custom || _protocol != _preset.protocol;
+  static const _quickAddresses = <(String, String)>[
+    ('DeepSeek', 'https://api.deepseek.com'),
+    ('OpenAI', 'https://api.openai.com/v1'),
+    ('Claude', 'https://api.anthropic.com'),
+    ('Gemini', 'https://generativelanguage.googleapis.com'),
+    ('OpenRouter', 'https://openrouter.ai/api/v1'),
+    ('Ollama', 'http://localhost:11434/v1'),
+  ];
 
   Widget _section(String title, List<Widget> fields) => Card.outlined(
     margin: const EdgeInsets.only(bottom: 12),
@@ -424,26 +442,9 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
       if (widget.firstQuestion)
         const Padding(
           padding: EdgeInsets.only(bottom: 16),
-          child: Text('选择服务商或填写兼容地址，本机模型可以免密钥。'),
+          child: Text('填写任意兼容接口地址与密钥，本机模型可免密钥；协议将自动探测。'),
         ),
       _section('连接配置', [
-        DropdownButtonFormField<AiProviderPreset>(
-          key: const ValueKey('ai-preset'),
-          isExpanded: true,
-          initialValue: _preset,
-          decoration: const InputDecoration(labelText: '服务商'),
-          items: [
-            for (final preset in AiProviderPreset.values)
-              DropdownMenuItem(
-                value: preset,
-                child: Text(preset.label, overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: _writing ? null : _selectPreset,
-        ),
-        const SizedBox(height: 16),
-        _nameField(),
-        const SizedBox(height: 16),
         TextField(
           controller: _address,
           focusNode: _addressFocus,
@@ -459,9 +460,24 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
             errorMaxLines: 3,
           ),
         ),
+        const SizedBox(height: 10),
+        Wrap(
+          key: const ValueKey('ai-quick-addresses'),
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final (label, url) in _quickAddresses)
+              ActionChip(
+                label: Text(label),
+                visualDensity: VisualDensity.compact,
+                onPressed: _writing ? null : () => _fillAddress(url),
+              ),
+          ],
+        ),
         const SizedBox(height: 16),
         _keyField(),
-        if (_showProtocol) ...[const SizedBox(height: 16), _protocolField()],
+        const SizedBox(height: 16),
+        _nameField(),
       ]),
       _section('模型配置', [
         _modelField(),
@@ -471,11 +487,9 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
           const SizedBox(height: 12),
           _inlineModelPicker(_fetchedModels!),
         ],
-        const SizedBox(height: 16),
-        _reasoningEffortField(),
         const SizedBox(height: 12),
         Text(
-          '测试可跳过直接保存；测试仅发送合成请求，不发送校园数据。',
+          '测试连接会自动选择最优协议（优先 OpenAI Responses）；联网搜索与链接读取默认开启。',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
@@ -494,7 +508,7 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     }),
     decoration: InputDecoration(
       labelText: '服务名称',
-      hintText: _suggestedName.isEmpty ? '留空使用服务商名称或主机名' : _suggestedName,
+      hintText: _suggestedName.isEmpty ? '留空自动使用主机名' : _suggestedName,
       errorText: _errors[_name],
       errorMaxLines: 2,
     ),
@@ -565,7 +579,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
   );
 
   Widget _models() {
-    final preset = _preset;
     final fetched = _fetchedModels;
     return Wrap(
       spacing: 8,
@@ -602,11 +615,6 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
               _showModels ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
             ),
             label: Text(_showModels ? '收起列表' : '选择模型（${fetched.length}）'),
-          ),
-        if (!preset.modelListDocumented && validAiEndpoint(_url))
-          Text(
-            '服务可能不提供列表，可手动填写模型名称。',
-            style: Theme.of(context).textTheme.bodySmall,
           ),
       ],
     );
@@ -734,31 +742,39 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
     );
   }
 
-  Widget _protocolField() => DropdownButtonFormField<AiProtocol>(
+  Widget _protocolField() => DropdownButtonFormField<AiProtocol?>(
     isExpanded: true,
-    initialValue: _protocol,
+    initialValue: _protocolLocked ? _protocol : null,
     decoration: const InputDecoration(labelText: '接口协议'),
     items: [
+      const DropdownMenuItem<AiProtocol?>(
+        value: null,
+        child: Text('自动探测（优先 OpenAI Responses）'),
+      ),
       for (final value in AiProtocol.values)
-        DropdownMenuItem(value: value, child: Text(value.label)),
+        DropdownMenuItem<AiProtocol?>(value: value, child: Text(value.label)),
     ],
     onChanged: _writing
         ? null
         : (value) {
-            if (value != null && value != _protocol) {
-              setState(() {
-                _changed();
+            setState(() {
+              _changed();
+              if (value == null) {
+                _protocolLocked = false;
+                _protocol = inferAiProtocolHint(_url);
+              } else {
+                _protocolLocked = true;
                 _protocol = value;
-                _explicitDialect = null;
-              });
-            }
+              }
+              _explicitDialect = null;
+            });
           },
   );
 
   Widget _advanced() {
     final fields = <Widget>[
-      if (!_showProtocol) _protocolField(),
-      if (_protocol == AiProtocol.openAiChat)
+      _protocolField(),
+      if (_effectiveProtocol == AiProtocol.openAiChat || !_protocolLocked)
         DropdownButtonFormField<AiDialect>(
           isExpanded: true,
           initialValue: _dialect,
@@ -778,8 +794,8 @@ class _AiSettingsEditorState extends State<AiSettingsEditor> {
                   }
                 },
         ),
+      _reasoningEffortField(),
     ];
-    if (fields.isEmpty) return const SizedBox.shrink();
     return Card.filled(
       margin: const EdgeInsets.only(bottom: 12),
       color: Theme.of(context).colorScheme.surfaceContainerLow,
