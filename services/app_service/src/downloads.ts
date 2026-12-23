@@ -60,12 +60,9 @@ export type FetchLike = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-export function describe(
+function releasePicker(
   manifest: ReleaseManifest,
-  downloadSource: Pick<DownloadSource, "version" | "build"> = {
-    version: manifest.version,
-    build: manifest.build,
-  },
+  downloadSource: Pick<DownloadSource, "version" | "build">,
 ) {
   const { version, build } = manifest;
   if (downloadSource.version !== version || downloadSource.build !== build) {
@@ -73,7 +70,7 @@ export function describe(
   }
   const prefix = `https://download.ubaa.top:10443/releases/v${version}/${build}/`;
   const assets = new Map(manifest.assets.map((asset) => [asset.name, asset]));
-  const pick = (name: string) => {
+  return (name: string) => {
     const asset = assets.get(name);
     if (
       !asset ||
@@ -83,6 +80,54 @@ export function describe(
     ) {
       throw new Error(`发布清单中的 ${name} 缺失或不完整`);
     }
+    return asset;
+  };
+}
+
+export function describeUpdateManifest(
+  manifest: ReleaseManifest,
+  source: DownloadSource,
+) {
+  const { version, build } = manifest;
+  if (
+    typeof version !== "string" ||
+    !/^\d+\.\d+\.\d+$/.test(version) ||
+    typeof build !== "string" ||
+    !/^\d+$/.test(build) ||
+    typeof source.shareId !== "string" ||
+    !source.shareId.trim()
+  ) {
+    throw new Error("发布版本或分享标识无效");
+  }
+  const pick = releasePicker(manifest, source);
+  const assets = Object.values(PLATFORMS)
+    .flat()
+    .map(([suffix]) => {
+      const { name, size, sha256, url } = pick(`UBAA-${version}-${suffix}`);
+      if (typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256))
+        throw new Error("安装包摘要无效");
+      return { name, size, sha256, mirror_url: url };
+    });
+  return {
+    schema: 1,
+    version,
+    build,
+    bhpan: { share_id: source.shareId, directory: [`v${version}`, build] },
+    assets,
+  };
+}
+
+export function describe(
+  manifest: ReleaseManifest,
+  downloadSource: Pick<DownloadSource, "version" | "build"> = {
+    version: manifest.version,
+    build: manifest.build,
+  },
+) {
+  const { version, build } = manifest;
+  const find = releasePicker(manifest, downloadSource);
+  const pick = (name: string) => {
+    const asset = find(name);
     return {
       name,
       url: `/downloads/v${version}/${build}/${name}`,

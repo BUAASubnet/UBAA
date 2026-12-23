@@ -17,6 +17,7 @@ import {
   createShareTokenCache,
   DEFAULT_BHPAN_SHARE_ID,
   describe,
+  describeUpdateManifest,
   type FetchLike,
   handleDownload,
   type ReleaseManifest,
@@ -25,7 +26,7 @@ import { BootstrapCache, RateLimit, type RateLimiter } from "./environment";
 import { eraseTelemetry } from "./erase";
 import { logError } from "./log";
 import { migrateSchema } from "./migrations";
-import { headerValue, type HttpResponse } from "./request";
+import { INVALID_PAYLOAD, headerValue, type HttpResponse } from "./request";
 import { reportTelemetry } from "./telemetry";
 
 export type AppServerDeps = {
@@ -63,23 +64,29 @@ function isEnoent(error: unknown): boolean {
   );
 }
 
+async function readPublished(deps: AppServerDeps) {
+  const publishedPath = deps.publishedPath ?? "/var/lib/ubaa/published.json";
+
+  const manifest = JSON.parse(
+    await readFile(publishedPath, "utf8"),
+  ) as ReleaseManifest;
+  const source = {
+    version: manifest.version,
+    build: manifest.build,
+    shareId: deps.shareId ?? DEFAULT_BHPAN_SHARE_ID,
+    directory: [`v${manifest.version}`, String(manifest.build)],
+  };
+  return { manifest, source };
+}
+
 async function handleDownloadsRoute(
   method: string,
   pathname: string,
   deps: AppServerDeps,
   resolveToken: ReturnType<typeof createShareTokenCache>,
 ): Promise<HttpResponse> {
-  const publishedPath = deps.publishedPath ?? "/var/lib/ubaa/published.json";
   try {
-    const manifest = JSON.parse(
-      await readFile(publishedPath, "utf8"),
-    ) as ReleaseManifest;
-    const source = {
-      version: manifest.version,
-      build: manifest.build,
-      shareId: deps.shareId ?? DEFAULT_BHPAN_SHARE_ID,
-      directory: [`v${manifest.version}`, String(manifest.build)],
-    };
+    const { manifest, source } = await readPublished(deps);
     if (pathname === "/release-data.json") {
       return {
         status: 200,
@@ -135,6 +142,37 @@ async function handleApiRequest(
           rateLimit: deps.limits.erase,
           ipRateLimit: deps.limits.eraseIp,
         });
+      }
+    }
+    if (method === "GET" && pathname === "/v1/update/manifest") {
+      if (
+        !deps.limits.bootstrap.allow(
+          headerValue(req.headers, "x-real-ip") ?? "unknown",
+        )
+      )
+        return { status: 429 };
+      if (
+        req.headers.cookie !== undefined ||
+        req.headers.authorization !== undefined
+      )
+        return INVALID_PAYLOAD;
+      try {
+        const { manifest, source } = await readPublished(deps);
+        return {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "public, max-age=60",
+          },
+          body: JSON.stringify(describeUpdateManifest(manifest, source)),
+        };
+      } catch (error) {
+        const missing = isEnoent(error);
+        if (!missing) logError("update_manifest_failed", error);
+        return {
+          status: missing ? 404 : 500,
+          headers: { "Cache-Control": "no-store" },
+        };
       }
     }
     if (method === "GET" && pathname === "/v1/bootstrap") {

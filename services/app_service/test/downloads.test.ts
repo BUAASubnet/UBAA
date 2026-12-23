@@ -5,12 +5,21 @@ import { expect, it } from "vitest";
 import {
   DEFAULT_BHPAN_SHARE_ID,
   describe,
+  describeUpdateManifest,
   type DownloadSource,
   type FetchLike,
   handleDownload,
   type ReleaseManifest,
 } from "../src/downloads";
-import { startServer } from "./runtime";
+import { createAppServer } from "../src/server";
+import { RateLimit } from "../src/environment";
+import {
+  pool,
+  USER_KEY_SECRET,
+  defaultLimits,
+  contentState,
+  startServer,
+} from "./runtime";
 
 const version = "2.0.0";
 const build = "2004";
@@ -209,6 +218,108 @@ it("HTTP 路由区分清单缺失 404 与损坏 500，并忽略 /release-data.js
     expect(await ok.json()).toMatchObject({ version, build });
   } finally {
     await server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("更新清单只投影八个直装包，逐项校验发布信息", () => {
+  const assets = manifest.assets.slice(0, 8);
+  expect(describeUpdateManifest({ ...manifest, assets }, source)).toEqual({
+    schema: 1,
+    version,
+    build,
+    bhpan: { share_id: source.shareId, directory: [`v${version}`, build] },
+    assets: assets.map(({ name, size, sha256, url }) => ({
+      name,
+      size,
+      sha256,
+      mirror_url: url,
+    })),
+  });
+  for (const change of [
+    { version: "2.0" },
+    { build: "a" },
+    { shareId: "  " },
+  ]) {
+    expect(() =>
+      describeUpdateManifest(manifest, { ...source, ...change }),
+    ).toThrow();
+  }
+  for (const change of [
+    { size: 0 },
+    { size: 1.5 },
+    { sha256: "A".repeat(64) },
+    { url: prefix + "other" },
+  ]) {
+    expect(() =>
+      describeUpdateManifest(
+        { ...manifest, assets: [{ ...asset, ...change }, ...assets.slice(1)] },
+        source,
+      ),
+    ).toThrow();
+  }
+  expect(() =>
+    describeUpdateManifest({ ...manifest, assets: assets.slice(1) }, source),
+  ).toThrow();
+});
+
+it("只读更新接口拒绝认证头、区分缺失和损坏、成功时只缓存公开字段", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ubaa-update-"));
+  const publishedPath = join(dir, "published.json");
+  const mock = upstream();
+  const server = createAppServer({
+    pool,
+    userKeySecret: USER_KEY_SECRET,
+    loadContent: async () => contentState,
+    limits: { ...defaultLimits, bootstrap: new RateLimit(1) },
+    publishedPath,
+    fetch: mock.send,
+  });
+  // 直接触发原生 HTTP 请求事件，无需监听端口。
+  let ip = 0;
+  function get(headers: Record<string, string> = {}) {
+    return new Promise<Response>((resolve) => {
+      let init: ResponseInit;
+      server.emit(
+        "request",
+        {
+          url: "/v1/update/manifest",
+          method: "GET",
+          headers: { "x-real-ip": String(++ip), ...headers },
+        },
+        {
+          writeHead(status: number, headers: Record<string, string>) {
+            init = { status, headers };
+          },
+          end(body?: string) {
+            resolve(new Response(body, init));
+          },
+        },
+      );
+    });
+  }
+  try {
+    for (const key of ["cookie", "authorization"]) {
+      expect((await get({ [key]: "synthetic" })).status).toBe(400);
+    }
+    expect((await get({ "x-real-ip": "1" })).status).toBe(429);
+    const missing = await get();
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("Cache-Control")).toBe("no-store");
+    await writeFile(publishedPath, "{broken");
+    expect((await get()).status).toBe(500);
+    await writeFile(
+      publishedPath,
+      JSON.stringify({ ...manifest, token: "synthetic-token" }),
+    );
+    const ok = await get();
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("Cache-Control")).toBe("public, max-age=60");
+    expect(ok.headers.get("Content-Type")).toBe("application/json");
+    expect(ok.headers.has("set-cookie")).toBe(false);
+    expect(await ok.json()).toEqual(describeUpdateManifest(manifest, source));
+    expect(mock.calls).toHaveLength(0);
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
