@@ -56,19 +56,33 @@ export default class AppUpdatePlugin implements FlutterPlugin, MethodCallHandler
     const bundleName = this.context.abilityInfo.bundleName;
     const wantParam: Want = { parameters: { bundleName: bundleName } };
     try {
-      const appeared = await new Promise<boolean>((resolve) => {
+      const appeared = await new Promise<boolean>((resolve): void => {
         let settled = false;
-        const finish = (value: boolean) => {
-          if (settled) return;
+        let timer = -1;
+        const finish = (value: boolean): void => {
+          if (settled) {
+            return;
+          }
           settled = true;
-          clearTimeout(timer);
+          if (timer >= 0) {
+            clearTimeout(timer);
+            timer = -1;
+          }
           resolve(value);
         };
-        const timer = setTimeout(() => finish(false), 8000);
+        timer = setTimeout((): void => {
+          finish(false);
+        }, 8000);
         const callback: productViewManager.ProductViewCallback = {
-          onAppear: () => finish(true),
-          onError: (_error: BusinessError) => finish(false),
-          onDisappear: () => finish(false)
+          onAppear: (): void => {
+            finish(true);
+          },
+          onError: (_error: BusinessError): void => {
+            finish(false);
+          },
+          onDisappear: (): void => {
+            finish(false);
+          }
         };
         productViewManager.loadProduct(this.context, wantParam, callback);
       });
