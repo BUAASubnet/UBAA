@@ -38,6 +38,7 @@ final class AiChatTurn {
     elapsed.stop();
     task?.pending = null;
     task?.login = null;
+    task?.traceOpen = false;
   }
 
   Iterable<Widget> resultCards() sync* {
@@ -93,6 +94,7 @@ final class ChatTaskView {
   AiTaskUsage? usage;
   bool inFlight = false;
   String? loginError;
+  bool traceOpen = false;
 
   bool get hasTrace =>
       trace.isNotEmpty ||

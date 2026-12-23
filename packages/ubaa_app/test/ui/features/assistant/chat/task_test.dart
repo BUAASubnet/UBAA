@@ -348,4 +348,52 @@ void main() {
     expect(find.text('云盘拒绝操作，请检查目标、同名文件与输入'), findsOneWidget);
     expect(find.text('已核实生效 · 创建分享'), findsOneWidget);
   });
+
+  testWidgets('反向列表中展开与收起过程条时标题栏锚定原位且可由底部收起', (tester) async {
+    final service = await _ask(tester, '检查过程条锚定');
+    final emit = service.lastTools!.onTask;
+    emit(
+      AiReasoningDelta(
+        List.filled(6, '这是一段较长的思考过程，用于验证展开时标题栏不会向上飞出屏幕顶部。').join('\n'),
+      ),
+    );
+    emit(
+      const AiToolStep(
+        stepId: 1,
+        title: '读取网页',
+        summary: 'example.edu.cn',
+        state: AiToolStepState.done,
+        detail: '已完成',
+      ),
+    );
+    emit(const AiTaskFinished(stop: AiTaskStop.finished));
+    await replyToChat(
+      tester,
+      service,
+      List.filled(18, '这是用于撑开列表高度的回复正文段落，确保聊天列表处于可滚动状态。').join('\n\n'),
+    );
+
+    final list = find.byType(ListView);
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(of: list, matching: find.byType(Scrollable)),
+    );
+    scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+
+    final header = find.textContaining('已思考 · 读取网页');
+    expect(header, findsOneWidget);
+    final beforeY = tester.getTopLeft(header).dy;
+
+    await tester.tap(header);
+    await tester.pumpAndSettle();
+    final expandedY = tester.getTopLeft(header).dy;
+    expect((expandedY - beforeY).abs(), lessThan(2.0));
+    expect(find.text('收起'), findsOneWidget);
+
+    await tester.tap(find.text('收起'));
+    await tester.pumpAndSettle();
+    expect(find.text('收起'), findsNothing);
+    final collapsedY = tester.getTopLeft(header).dy;
+    expect((collapsedY - beforeY).abs(), lessThan(2.0));
+  });
 }

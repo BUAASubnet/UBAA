@@ -1,10 +1,250 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:ubaa_app/domain.dart';
 
 import 'chat_message.dart';
 import 'chat_task.dart' show showReadCardsSheet;
+
+class _MeasureHeight extends SingleChildRenderObjectWidget {
+  const _MeasureHeight({required this.onHeight, required super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasureHeight(onHeight);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderMeasureHeight renderObject,
+  ) {
+    renderObject.onHeight = onHeight;
+  }
+}
+
+class _RenderMeasureHeight extends RenderProxyBox {
+  _RenderMeasureHeight(this.onHeight);
+
+  ValueChanged<double> onHeight;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final height = child?.size.height ?? 0;
+    onHeight(height);
+  }
+}
+
+/// 在 `reverse: true` 列表中展开/收起时锚定头部位置，避免标题栏向上跳动或飞出视口。
+class _AnchoredCollapse extends StatefulWidget {
+  const _AnchoredCollapse({
+    required this.open,
+    required this.headerKey,
+    required this.child,
+    this.duration = const Duration(milliseconds: 220),
+  });
+
+  final bool open;
+  final GlobalKey headerKey;
+  final Widget child;
+  final Duration duration;
+
+  @override
+  State<_AnchoredCollapse> createState() => _AnchoredCollapseState();
+}
+
+class _AnchoredCollapseState extends State<_AnchoredCollapse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final CurvedAnimation _curve;
+
+  double _bodyHeight = 0;
+  double _lastVisibleHeight = 0;
+  double _spaceBelow = double.infinity;
+  double _headroomAbove = 0;
+  bool _anchorCollapseToHeader = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+      value: widget.open ? 1 : 0,
+    );
+    _curve = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _controller
+      ..addListener(_onTick)
+      ..addStatusListener(_onStatus);
+  }
+
+  @override
+  void didUpdateWidget(_AnchoredCollapse oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.open != oldWidget.open) {
+      _captureAnchorMetrics(opening: widget.open);
+      if (widget.open) {
+        _controller.forward();
+      } else {
+        _controller.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller
+      ..removeListener(_onTick)
+      ..removeStatusListener(_onStatus)
+      ..dispose();
+    _curve.dispose();
+    super.dispose();
+  }
+
+  void _captureAnchorMetrics({required bool opening}) {
+    _spaceBelow = double.infinity;
+    _headroomAbove = 0;
+    _anchorCollapseToHeader = true;
+
+    final scrollable = Scrollable.maybeOf(context);
+    if (scrollable == null || scrollable.axisDirection != AxisDirection.up) {
+      return;
+    }
+    final viewportObj = scrollable.context.findRenderObject();
+    final headerObj = widget.headerKey.currentContext?.findRenderObject();
+    if (viewportObj is! RenderBox ||
+        headerObj is! RenderBox ||
+        !viewportObj.hasSize ||
+        !headerObj.hasSize) {
+      return;
+    }
+    final headerTop = headerObj
+        .localToGlobal(Offset.zero, ancestor: viewportObj)
+        .dy;
+    final headerBottom = headerTop + headerObj.size.height;
+    final viewportHeight = viewportObj.size.height;
+
+    if (opening) {
+      _spaceBelow = (viewportHeight - headerBottom - 20).clamp(
+        0.0,
+        viewportHeight,
+      );
+      _headroomAbove = (headerTop - 12).clamp(0.0, viewportHeight);
+    } else {
+      // 用户已向下滚过长内容（标题栏滑出视口上方）并从底部点击收起时，
+      // 不再强行锁死在视口外，让收起过程把标题栏自然拉回视口内。
+      _anchorCollapseToHeader = headerTop >= -8;
+    }
+  }
+
+  double _desiredExpandShift(double expandedHeight) => math.max(
+    math.min(expandedHeight, _spaceBelow),
+    math.max(0.0, expandedHeight - _headroomAbove),
+  );
+
+  void _onHeightMeasured(double height) {
+    _bodyHeight = height;
+    if (_controller.isCompleted) {
+      _lastVisibleHeight = height;
+    } else if (_controller.isDismissed) {
+      _lastVisibleHeight = 0;
+    }
+  }
+
+  void _onTick() {
+    if (!mounted || _bodyHeight <= 0) return;
+    final prevHeight = _lastVisibleHeight;
+    final nextHeight = _curve.value * _bodyHeight;
+    final deltaHeight = nextHeight - prevHeight;
+    _lastVisibleHeight = nextHeight;
+    if (deltaHeight.abs() < 0.01) return;
+
+    final scrollable = Scrollable.maybeOf(context);
+    if (scrollable == null || scrollable.axisDirection != AxisDirection.up) {
+      return;
+    }
+    final position = scrollable.position;
+    if (!position.hasPixels || !position.hasContentDimensions) return;
+    final oldMax = position.maxScrollExtent;
+    if (oldMax <= 0) return;
+
+    final double shift;
+    if (deltaHeight > 0) {
+      shift = _desiredExpandShift(nextHeight) - _desiredExpandShift(prevHeight);
+    } else {
+      if (!_anchorCollapseToHeader) return;
+      shift = deltaHeight;
+    }
+    if (shift.abs() < 0.01) return;
+
+    final estimatedMax = math.max(0.0, oldMax + deltaHeight);
+    final target = (position.pixels + shift).clamp(
+      position.minScrollExtent,
+      estimatedMax,
+    );
+    if ((target - position.pixels).abs() >= 0.01) {
+      position.correctPixels(target);
+    }
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.dismissed) {
+      _lastVisibleHeight = 0;
+      setState(() {});
+    } else if (status == AnimationStatus.completed) {
+      _lastVisibleHeight = _bodyHeight;
+    }
+    if (status == AnimationStatus.completed ||
+        status == AnimationStatus.dismissed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final scrollable = Scrollable.maybeOf(context);
+        if (scrollable == null ||
+            scrollable.axisDirection != AxisDirection.up) {
+          return;
+        }
+        final position = scrollable.position;
+        if (!position.hasPixels ||
+            !position.hasContentDimensions ||
+            position.isScrollingNotifier.value) {
+          return;
+        }
+        final clamped = position.pixels.clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+        position.jumpTo(clamped);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.open && _controller.isDismissed) {
+      return const SizedBox.shrink();
+    }
+    return AnimatedBuilder(
+      animation: _curve,
+      child: _MeasureHeight(onHeight: _onHeightMeasured, child: widget.child),
+      builder: (context, child) => ClipRect(
+        child: Align(
+          alignment: Alignment.topCenter,
+          heightFactor: _curve.value.clamp(0.0, 1.0),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
 
 class ChatDisclosure extends StatefulWidget {
   const ChatDisclosure({
@@ -20,12 +260,13 @@ class ChatDisclosure extends StatefulWidget {
 }
 
 class _ChatDisclosureState extends State<ChatDisclosure> {
+  final _headerKey = GlobalKey();
   bool _open = false;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
-    const duration = Duration(milliseconds: 180);
+    const duration = Duration(milliseconds: 220);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -41,11 +282,12 @@ class _ChatDisclosureState extends State<ChatDisclosure> {
                 expanded: _open,
                 button: true,
                 child: InkWell(
+                  key: _headerKey,
                   onTap: () => setState(() => _open = !_open),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 9,
+                      vertical: 10,
                     ),
                     child: Row(
                       children: [
@@ -75,15 +317,14 @@ class _ChatDisclosureState extends State<ChatDisclosure> {
                   ),
                 ),
               ),
-              AnimatedSize(
+              _AnchoredCollapse(
+                open: _open,
+                headerKey: _headerKey,
                 duration: duration,
-                alignment: Alignment.topCenter,
-                child: _open
-                    ? Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                        child: widget.content,
-                      )
-                    : const SizedBox.shrink(),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: widget.content,
+                ),
               ),
             ],
           ),
@@ -121,6 +362,7 @@ class ActivityTraceBar extends StatefulWidget {
 class _ActivityTraceBarState extends State<ActivityTraceBar> {
   static const _minToolDisplay = Duration(milliseconds: 750);
 
+  final _headerKey = GlobalKey();
   bool _open = false;
   String? _heldLabel;
   DateTime? _heldUntil;
@@ -130,6 +372,7 @@ class _ActivityTraceBarState extends State<ActivityTraceBar> {
   @override
   void initState() {
     super.initState();
+    _open = widget.task.traceOpen;
     _syncLabel();
   }
 
@@ -142,12 +385,23 @@ class _ActivityTraceBarState extends State<ActivityTraceBar> {
   @override
   void didUpdateWidget(ActivityTraceBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 正文开始流式输出或整轮结束时自动收起过程条，把屏幕留给正文与交付卡
-    if ((!oldWidget.hasAnswer && widget.hasAnswer) ||
-        (oldWidget.active && !widget.active)) {
+    if (!identical(oldWidget.task, widget.task)) {
+      _open = widget.task.traceOpen;
+    } else if (oldWidget.active && !widget.active) {
+      // 整轮结束时自动收起执行过程，把屏幕留给最终正文与回执卡；
+      // 不在正文刚流式输出时中途抢合，结束后手动展开则保持展开态。
       _open = false;
+      widget.task.traceOpen = false;
     }
     _syncLabel();
+  }
+
+  void _setOpen(bool value) {
+    if (_open == value) return;
+    setState(() {
+      _open = value;
+      widget.task.traceOpen = value;
+    });
   }
 
   bool get _isBusy {
@@ -272,7 +526,11 @@ class _ActivityTraceBarState extends State<ActivityTraceBar> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final muted = colors.onSurfaceVariant;
-    const duration = Duration(milliseconds: 180);
+    const duration = Duration(milliseconds: 220);
+    final hasReasoning = task.trace.any(
+      (e) => e is AiTraceReasoning && e.text.isNotEmpty,
+    );
+    final showBottomCollapse = hasReasoning || steps.length >= 3;
 
     final Widget leading = busy
         ? SizedBox.square(
@@ -305,16 +563,17 @@ class _ActivityTraceBarState extends State<ActivityTraceBar> {
               expanded: _open,
               button: true,
               child: InkWell(
-                onTap: () => setState(() => _open = !_open),
+                key: _headerKey,
+                onTap: () => _setOpen(!_open),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
+                    horizontal: 12,
+                    vertical: 10,
                   ),
                   child: Row(
                     children: [
                       leading,
-                      const SizedBox(width: 7),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 160),
@@ -339,7 +598,7 @@ class _ActivityTraceBarState extends State<ActivityTraceBar> {
                         duration: duration,
                         child: Icon(
                           Icons.keyboard_arrow_down,
-                          size: 16,
+                          size: 18,
                           color: muted,
                         ),
                       ),
@@ -348,28 +607,61 @@ class _ActivityTraceBarState extends State<ActivityTraceBar> {
                 ),
               ),
             ),
-            AnimatedSize(
+            _AnchoredCollapse(
+              open: _open,
+              headerKey: _headerKey,
               duration: duration,
-              alignment: Alignment.topCenter,
-              child: _open
-                  ? Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final entry in task.trace)
-                            switch (entry) {
-                              AiTraceReasoning() when entry.text.isNotEmpty =>
-                                _reasoningBlock(context, entry.text.toString()),
-                              AiTraceTool() => _toolRow(context, entry),
-                              _ => const SizedBox.shrink(),
-                            },
-                          if (!widget.active && task.usage != null)
-                            _usageFooter(context, task.usage!),
-                        ],
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final entry in task.trace)
+                      switch (entry) {
+                        AiTraceReasoning() when entry.text.isNotEmpty =>
+                          _reasoningBlock(context, entry.text.toString()),
+                        AiTraceTool() => _toolRow(context, entry),
+                        _ => const SizedBox.shrink(),
+                      },
+                    if (!widget.active && task.usage != null)
+                      _usageFooter(context, task.usage!),
+                    if (showBottomCollapse)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => _setOpen(false),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.keyboard_arrow_up,
+                                    size: 16,
+                                    color: muted,
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    '收起',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                    )
-                  : const SizedBox.shrink(),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
