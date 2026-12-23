@@ -61,6 +61,18 @@ mixin AppSessionReads {
     (client) => client.fetchFinanceIncomes(),
   );
 
+  Future<FinancePrivateReimbursementSnapshot?>
+  readCachedFinancePrivateReimbursements() => runService(
+    DiagnosticOperation.financeCache,
+    (client) => client.readCachedFinancePrivateReimbursements(),
+  );
+
+  Future<FinancePrivateReimbursementSnapshot>
+  fetchFinancePrivateReimbursements() => runService(
+    DiagnosticOperation.financeRefresh,
+    (client) => client.fetchFinancePrivateReimbursements(),
+  );
+
   Future<HealthCloudPage> fetchHealthCloudPage({String? year}) => runService(
     DiagnosticOperation.healthCloudRead,
     (client) => client.fetchHealthCloudPage(year: year),

@@ -90,6 +90,7 @@ pub enum CacheQuery {
     /// 网费系统的产品流量表。
     NetworkUsage,
     FinanceIncomes,
+    FinancePrivateReimbursements,
 }
 
 /// 一个账号库内的精确查询及最近成功来源；路线不参与业务缓存键。
@@ -139,6 +140,7 @@ pub enum CachePayload {
     CampusMetrics(CachedCampusMetrics),
     NetworkUsage(NetworkUsage),
     FinanceIncomes(crate::domain::FinanceIncomes),
+    FinancePrivateReimbursements(crate::domain::FinancePrivateReimbursements),
 }
 
 /// 部分结果不能宣称本次完整，也不能清空旧的完整集合。
@@ -295,7 +297,8 @@ impl CacheQuery {
             | Self::CampusProfile
             | Self::CampusMetrics
             | Self::NetworkUsage
-            | Self::FinanceIncomes => false,
+            | Self::FinanceIncomes
+            | Self::FinancePrivateReimbursements => false,
         }
     }
 
@@ -344,7 +347,8 @@ impl CacheQuery {
             | Self::JudgeDetail { .. }
             | Self::CampusProfile
             | Self::NetworkUsage
-            | Self::FinanceIncomes => Vec::new(),
+            | Self::FinanceIncomes
+            | Self::FinancePrivateReimbursements => Vec::new(),
         }
     }
 }
@@ -417,6 +421,9 @@ impl CachePayload {
             }
             (Self::CampusMetrics(v), CacheQuery::CampusMetrics) => v.valid(),
             (Self::FinanceIncomes(v), CacheQuery::FinanceIncomes) => {
+                v.entries.len() == v.total as usize
+            }
+            (Self::FinancePrivateReimbursements(v), CacheQuery::FinancePrivateReimbursements) => {
                 v.entries.len() == v.total as usize
             }
             (Self::NetworkUsage(v), CacheQuery::NetworkUsage) => {

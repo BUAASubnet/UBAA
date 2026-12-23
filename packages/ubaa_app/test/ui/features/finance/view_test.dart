@@ -48,6 +48,33 @@ FinanceSnapshot snapshot(
   saveError: saveError,
 );
 
+FinancePrivateReimbursement privateReimbursement(
+  String id, {
+  String? summary = '合成报销',
+  String? voucherNumber = 'PZ-001',
+  int? balance = 50000,
+  String? date = '2026-10-20',
+}) => FinancePrivateReimbursement(
+  id: id,
+  voucherDate: date,
+  voucherNumber: voucherNumber,
+  summary: summary,
+  balanceCents: balance,
+  counterparty: '合成单位',
+  counterpartyBank: '合成银行',
+);
+
+FinancePrivateReimbursementSnapshot privateReimbursementSnapshot(
+  List<FinancePrivateReimbursement> entries,
+) => FinancePrivateReimbursementSnapshot(
+  entries: entries,
+  total: entries.length,
+  route: ConnectionMode.direct,
+  fetchedAt: DateTime.utc(2026, 11, 8, 14, 30),
+  fromCache: false,
+  savedForOffline: true,
+);
+
 class Service implements FinanceService {
   Future<FinanceSnapshot?> Function()? onCached;
   Future<FinanceSnapshot> Function()? onRefresh;
@@ -61,16 +88,33 @@ class Service implements FinanceService {
   }
 }
 
+class PrivateReimbursementService
+    implements FinancePrivateReimbursementService {
+  Future<FinancePrivateReimbursementSnapshot?> Function()? onCached;
+  Future<FinancePrivateReimbursementSnapshot> Function()? onRefresh;
+  @override
+  Future<FinancePrivateReimbursementSnapshot?> cached() =>
+      onCached?.call() ?? Future.value(null);
+  @override
+  Future<FinancePrivateReimbursementSnapshot> refresh() =>
+      onRefresh?.call() ?? Future.value(privateReimbursementSnapshot(const []));
+}
+
 Future<void> pump(
   WidgetTester tester,
   FinanceService? service, {
   Object? scopeKey,
+  FinancePrivateReimbursementService? privateService,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(platform: TargetPlatform.macOS),
       home: Scaffold(
-        body: FinanceView(service: service, scopeKey: scopeKey),
+        body: FinanceView(
+          service: service,
+          privateReimbursementService: privateService,
+          scopeKey: scopeKey,
+        ),
       ),
     ),
   );
@@ -102,6 +146,164 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('国家助学金'), findsOneWidget);
     expect(service.refreshes, 1);
+  });
+
+  testWidgets('报销款对私混入同一收入时间流，余额不计入实发合计', (tester) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final service = Service()
+      ..onRefresh = () async =>
+          snapshot([income('income', paid: 10000, amount: 10000)]);
+    final privateService = PrivateReimbursementService()
+      ..onRefresh = () async =>
+          privateReimbursementSnapshot([privateReimbursement('private')]);
+
+    await pump(tester, service, privateService: privateService);
+
+    expect(find.text('10月'), findsOneWidget);
+    expect(find.text('国家助学金'), findsOneWidget);
+    expect(find.text('合成报销'), findsOneWidget);
+    expect(find.text('余额'), findsOneWidget);
+    expect(find.text('¥500.00'), findsOneWidget);
+    expect(find.text('2026年实发合计'), findsOneWidget);
+    expect(find.text('¥100.00'), findsWidgets);
+    expect(find.text('¥600.00'), findsNothing);
+    expect(find.textContaining('报销款对私 1 笔（余额不计入）'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('合成报销')).dy,
+      lessThan(tester.getTopLeft(find.text('国家助学金')).dy),
+    );
+    expect(find.textContaining('仅查询当年记录'), findsOneWidget);
+  });
+
+  testWidgets('报销款对私先失败且学生收入仍在加载时不提前整页报错，随后仅提示报销失败', (tester) async {
+    final pendingIncome = Completer<FinanceSnapshot>();
+    final service = Service()..onRefresh = () => pendingIncome.future;
+    final privateService = PrivateReimbursementService()
+      ..onRefresh = () async => throw const UiError(
+        code: UbaaErrorCode.networkError,
+        title: '网络不可用',
+        message: '报销接口暂不可达',
+      );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: Scaffold(
+          body: FinanceView(
+            service: service,
+            privateReimbursementService: privateService,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('财务记录读取失败'), findsNothing);
+    expect(find.text('报销接口暂不可达'), findsNothing);
+
+    pendingIncome.complete(snapshot([income('income')]));
+    await tester.pumpAndSettle();
+
+    expect(find.text('国家助学金'), findsOneWidget);
+    expect(find.textContaining('报销款对私刷新失败：报销接口暂不可达'), findsOneWidget);
+    expect(find.textContaining('当前仅展示学生收入记录'), findsOneWidget);
+  });
+
+  testWidgets('报销款对私先返回空列表且学生收入仍在加载时不闪现暂无记录，收入失败后展示错误态', (tester) async {
+    final pendingIncome = Completer<FinanceSnapshot>();
+    final service = Service()..onRefresh = () => pendingIncome.future;
+    final privateService = PrivateReimbursementService()
+      ..onRefresh = () async => privateReimbursementSnapshot(const []);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: Scaffold(
+          body: FinanceView(
+            service: service,
+            privateReimbursementService: privateService,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('暂无收入记录'), findsNothing);
+
+    pendingIncome.completeError(
+      const UiError(
+        code: UbaaErrorCode.networkError,
+        title: '网络不可用',
+        message: '收入接口不可达',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('财务记录读取失败'), findsOneWidget);
+    expect(find.text('收入接口不可达'), findsOneWidget);
+    expect(find.text('暂无收入记录'), findsNothing);
+  });
+
+  testWidgets('学生收入失败但报销款对私成功时保留报销记录、隐藏实发合计并准确提示', (tester) async {
+    final service = Service()
+      ..onRefresh = () async => throw const UiError(
+        code: UbaaErrorCode.networkError,
+        title: '网络不可用',
+        message: '收入接口超时',
+      );
+    final privateService = PrivateReimbursementService()
+      ..onRefresh = () async =>
+          privateReimbursementSnapshot([privateReimbursement('private')]);
+
+    await pump(tester, service, privateService: privateService);
+
+    expect(find.text('合成报销'), findsOneWidget);
+    expect(find.textContaining('实发合计'), findsNothing);
+    expect(find.textContaining('学生收入刷新失败：收入接口超时'), findsOneWidget);
+    expect(find.textContaining('当前仅展示报销款对私记录'), findsOneWidget);
+  });
+
+  testWidgets('同账号后续补接报销服务时仍读取其离线缓存', (tester) async {
+    final service = Service()
+      ..onRefresh = () async => snapshot([income('income')]);
+    await pump(tester, service, scopeKey: 'same-account');
+    expect(find.text('国家助学金'), findsOneWidget);
+
+    final pendingPrivate = Completer<FinancePrivateReimbursementSnapshot>();
+    final privateService = PrivateReimbursementService()
+      ..onCached = (() async => FinancePrivateReimbursementSnapshot(
+        entries: [privateReimbursement('cached-private', summary: '离线报销')],
+        total: 1,
+        route: ConnectionMode.direct,
+        fetchedAt: DateTime.utc(2026, 11, 8, 14, 30),
+        fromCache: true,
+        savedForOffline: true,
+      ))
+      ..onRefresh = () => pendingPrivate.future;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: Scaffold(
+          body: FinanceView(
+            service: service,
+            privateReimbursementService: privateService,
+            scopeKey: 'same-account',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('离线报销'), findsOneWidget);
+    pendingPrivate.complete(privateReimbursementSnapshot(const []));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('同账号重建服务期间保留财务记录与年份选择', (tester) async {

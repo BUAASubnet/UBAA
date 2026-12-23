@@ -2243,6 +2243,70 @@ class FinanceIncomes {
           total == other.total;
 }
 
+class FinancePrivateReimbursement {
+  final String id;
+  final String? voucherDate;
+  final String? voucherNumber;
+  final String? summary;
+  final PlatformInt64? balanceCents;
+  final String? counterparty;
+  final String? counterpartyBank;
+
+  const FinancePrivateReimbursement({
+    required this.id,
+    this.voucherDate,
+    this.voucherNumber,
+    this.summary,
+    this.balanceCents,
+    this.counterparty,
+    this.counterpartyBank,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      voucherDate.hashCode ^
+      voucherNumber.hashCode ^
+      summary.hashCode ^
+      balanceCents.hashCode ^
+      counterparty.hashCode ^
+      counterpartyBank.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FinancePrivateReimbursement &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          voucherDate == other.voucherDate &&
+          voucherNumber == other.voucherNumber &&
+          summary == other.summary &&
+          balanceCents == other.balanceCents &&
+          counterparty == other.counterparty &&
+          counterpartyBank == other.counterpartyBank;
+}
+
+class FinancePrivateReimbursements {
+  final List<FinancePrivateReimbursement> entries;
+  final int total;
+
+  const FinancePrivateReimbursements({
+    required this.entries,
+    required this.total,
+  });
+
+  @override
+  int get hashCode => entries.hashCode ^ total.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FinancePrivateReimbursements &&
+          runtimeType == other.runtimeType &&
+          entries == other.entries &&
+          total == other.total;
+}
+
 class Grade {
   final String? courseName;
   final String? courseCode;

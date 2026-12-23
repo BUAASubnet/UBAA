@@ -24,25 +24,25 @@ pub use ubaa_core::facade::{
     ClassroomSlideExportPlan, ClassroomSlideExportProgress, ClassroomSlidePdfReceipt,
     ConnectionMode, CourseClass, EvaluationCourse, EvaluationCourseOutcome, EvaluationCourseResult,
     EvaluationCoursesResponse, EvaluationProgress, EvaluationSubmitCoursesRequest,
-    EvaluationSubmitTarget, Exam, ExamArrangement, FinanceIncome, FinanceIncomes, Grade,
-    GradeBaselineDegree, GradeData, GradeOverview, GradeStatistics, GradeTermStatistics,
-    HangzhouCgyyCancelRequest, HangzhouCgyyReservationReceipt, HealthCloudEvent, HealthCloudPage,
-    HealthCloudReport, HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry,
-    IhomeEvaluation, IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction,
-    IhomeReply, IhomeScope, JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary,
-    JudgeProblem, JudgeSubmissionStatus, LibBookArea, LibBookAreaSchedule, LibBookBooking,
-    LibBookBookingsPage, LibBookCancelRequest, LibBookDaySchedule, LibBookLibrary,
-    LibBookReserveRequest, LibBookSeat, LibBookStorey, LibBookTimeSlot, LibraryLoan,
-    LibraryLoanRenewRequest, LibraryLoanStatus, LibraryLoans, LoginReadiness, NetworkProductUsage,
-    NetworkState, NetworkUsage, PlaybackKind, PlaybackSource, PortalProfile, PrintDocument,
-    PrintRecord, PrintRecords, PrintStation, RouteLoginState, ScannedSigninQr, SectionTime,
-    SigninActionResult, SigninClass, SigninQr, SlideTimeline, SpocAssignmentDetail,
-    SpocAssignmentSummary, SpocAssignments, SpocAttachment, SpocCourse, SpocCourseFile,
-    SpocDownloadReceipt, SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt,
-    SpocSubmittedFile, StudentKind, Term, TodayClass, Transcript, TranscriptSegment,
-    UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
-    YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage, YgdkSubmitTarget,
-    YgdkTermSummary,
+    EvaluationSubmitTarget, Exam, ExamArrangement, FinanceIncome, FinanceIncomes,
+    FinancePrivateReimbursement, FinancePrivateReimbursements, Grade, GradeBaselineDegree,
+    GradeData, GradeOverview, GradeStatistics, GradeTermStatistics, HangzhouCgyyCancelRequest,
+    HangzhouCgyyReservationReceipt, HealthCloudEvent, HealthCloudPage, HealthCloudReport,
+    HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation,
+    IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply,
+    IhomeScope, JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeProblem,
+    JudgeSubmissionStatus, LibBookArea, LibBookAreaSchedule, LibBookBooking, LibBookBookingsPage,
+    LibBookCancelRequest, LibBookDaySchedule, LibBookLibrary, LibBookReserveRequest, LibBookSeat,
+    LibBookStorey, LibBookTimeSlot, LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus,
+    LibraryLoans, LoginReadiness, NetworkProductUsage, NetworkState, NetworkUsage, PlaybackKind,
+    PlaybackSource, PortalProfile, PrintDocument, PrintRecord, PrintRecords, PrintStation,
+    RouteLoginState, ScannedSigninQr, SectionTime, SigninActionResult, SigninClass, SigninQr,
+    SlideTimeline, SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments, SpocAttachment,
+    SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocSubmissionStatus, SpocSubmitAction,
+    SpocSubmitReceipt, SpocSubmittedFile, StudentKind, Term, TodayClass, Transcript,
+    TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule,
+    YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
+    YgdkSubmitTarget, YgdkTermSummary,
 };
 
 #[frb(mirror(UndergraduateGradeStatistics))]
@@ -1274,6 +1274,23 @@ pub struct _FinanceIncome {
 #[frb(mirror(FinanceIncomes))]
 pub struct _FinanceIncomes {
     pub entries: Vec<FinanceIncome>,
+    pub total: u32,
+}
+
+#[frb(mirror(FinancePrivateReimbursement))]
+pub struct _FinancePrivateReimbursement {
+    pub id: String,
+    pub voucher_date: Option<String>,
+    pub voucher_number: Option<String>,
+    pub summary: Option<String>,
+    pub balance_cents: Option<i64>,
+    pub counterparty: Option<String>,
+    pub counterparty_bank: Option<String>,
+}
+
+#[frb(mirror(FinancePrivateReimbursements))]
+pub struct _FinancePrivateReimbursements {
+    pub entries: Vec<FinancePrivateReimbursement>,
     pub total: u32,
 }
 
