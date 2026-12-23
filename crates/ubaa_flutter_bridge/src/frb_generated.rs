@@ -17450,6 +17450,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeConfirmationFileWriteKind
         return match inner {
             0 => crate::api::ai::agent::types::BridgeConfirmationFileWriteKind::UploadBhpan,
             1 => crate::api::ai::agent::types::BridgeConfirmationFileWriteKind::SubmitSpoc,
+            2 => crate::api::ai::agent::types::BridgeConfirmationFileWriteKind::CloudPrint,
             _ => unreachable!(
                 "Invalid variant for BridgeConfirmationFileWriteKind: {}",
                 inner
@@ -29263,6 +29264,7 @@ impl flutter_rust_bridge::IntoDart
         match self {
             Self::UploadBhpan => 0.into_dart(),
             Self::SubmitSpoc => 1.into_dart(),
+            Self::CloudPrint => 2.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -37189,6 +37191,7 @@ impl SseEncode for crate::api::ai::agent::types::BridgeConfirmationFileWriteKind
             match self {
                 crate::api::ai::agent::types::BridgeConfirmationFileWriteKind::UploadBhpan => 0,
                 crate::api::ai::agent::types::BridgeConfirmationFileWriteKind::SubmitSpoc => 1,
+                crate::api::ai::agent::types::BridgeConfirmationFileWriteKind::CloudPrint => 2,
                 _ => {
                     unimplemented!("");
                 }

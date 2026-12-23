@@ -329,6 +329,10 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
     final headerIcon = allFileWrite
         ? (items.every((e) => e.fileWrite?.kind == AiFileWriteKind.submitSpoc)
               ? Icons.assignment_turned_in_outlined
+              : items.every(
+                  (e) => e.fileWrite?.kind == AiFileWriteKind.cloudPrint,
+                )
+              ? Icons.print_outlined
               : Icons.cloud_upload_outlined)
         : isLocalAll
         ? (items.every((e) => e.agenda?.isTask == true)
@@ -542,7 +546,23 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final isSpoc = fw.kind == AiFileWriteKind.submitSpoc;
+    final (kindLabel, kindBg, kindFg) = switch (fw.kind) {
+      AiFileWriteKind.submitSpoc => (
+        'SPOC 作业提交',
+        colors.tertiaryContainer,
+        colors.onTertiaryContainer,
+      ),
+      AiFileWriteKind.cloudPrint => (
+        '图书馆云打印',
+        colors.secondaryContainer,
+        colors.onSecondaryContainer,
+      ),
+      AiFileWriteKind.uploadBhpan => (
+        '北航云盘上传',
+        colors.primaryContainer,
+        colors.onPrimaryContainer,
+      ),
+    };
     final picked = _pickedFiles[index];
     final extError = _fileExtensionError(index, fw);
     final sourceSizeText = fw.sourceSize != null
@@ -560,12 +580,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
           spacing: 6,
           runSpacing: 4,
           children: [
-            _pill(
-              context,
-              isSpoc ? 'SPOC 作业提交' : '北航云盘上传',
-              isSpoc ? colors.tertiaryContainer : colors.primaryContainer,
-              isSpoc ? colors.onTertiaryContainer : colors.onPrimaryContainer,
-            ),
+            _pill(context, kindLabel, kindBg, kindFg),
             if (fw.sourceOrigin case final origin? when origin.isNotEmpty)
               _pill(
                 context,

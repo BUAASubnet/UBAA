@@ -843,7 +843,7 @@ enum BridgeAgentWriteState { declined, succeeded, failed, uncertain }
 
 enum BridgeAppResult { prepared, verified, rejected, unknown }
 
-enum BridgeConfirmationFileWriteKind { uploadBhpan, submitSpoc }
+enum BridgeConfirmationFileWriteKind { uploadBhpan, submitSpoc, cloudPrint }
 
 enum BridgeDataScope { agenda, memory, schoolCache }
 

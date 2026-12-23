@@ -3,6 +3,28 @@ use ubaa_core::facade::{
     ClassSummary, ClassroomCatalog, ClassroomStatus, PlaybackKind, Transcript,
 };
 
+#[allow(clippy::struct_excessive_bools)]
+pub struct RecordingSlideExportOptions {
+    pub exclude_signin: bool,
+    pub exclude_dark_blank: bool,
+    pub fold_duplicates: bool,
+    pub exclude_other_qr: bool,
+    pub pages: Option<Vec<u32>>,
+    pub dest_path: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExportedRecordingSlides {
+    pub total_slides: usize,
+    pub exported_pages: usize,
+    pub skipped_signin: usize,
+    pub skipped_dark_blank: usize,
+    pub skipped_duplicate: usize,
+    pub skipped_other_qr: usize,
+    pub failed_downloads: usize,
+    pub byte_len: u64,
+}
+
 pub enum RecordingQuery {
     Catalog(String),
     Summary {
@@ -18,6 +40,11 @@ pub enum RecordingQuery {
         sub_id: String,
         pages: Option<Vec<u32>>,
     },
+    ExportSlides {
+        course_id: String,
+        sub_id: String,
+        options: RecordingSlideExportOptions,
+    },
     Transcript {
         course_id: String,
         sub_id: String,
@@ -29,6 +56,7 @@ pub enum RecordingFacts {
     Summary(String, ClassSummary),
     Overview(String, Option<ClassSummary>, Option<usize>),
     Slides(String, usize, Vec<SlidePage>),
+    ExportedSlides(ExportedRecordingSlides),
     Transcript(String, Transcript),
 }
 
@@ -45,6 +73,9 @@ impl CampusClient {
             RecordingQuery::Summary { course_id, sub_id }
             | RecordingQuery::Overview { course_id, sub_id }
             | RecordingQuery::Slides {
+                course_id, sub_id, ..
+            }
+            | RecordingQuery::ExportSlides {
                 course_id, sub_id, ..
             }
             | RecordingQuery::Transcript { course_id, sub_id } => {
@@ -84,6 +115,20 @@ impl CampusClient {
                 timeline_rows(&timeline.slides, &summary)
             };
             return Ok(RecordingFacts::Slides(guid, total, rows));
+        }
+        if let RecordingQuery::ExportSlides { options, .. } = &query {
+            let timeline = self
+                .client
+                .spoc_classroom_slides(course_id, sub_id, &guid)
+                .await?
+                .data;
+            if timeline.slides.is_empty() {
+                return Err(ReadError::Business(
+                    "该录播课节没有可导出的课堂幻灯片".into(),
+                ));
+            }
+            let exported = export_slides_pdf(&timeline.slides, options).await?;
+            return Ok(RecordingFacts::ExportedSlides(exported));
         }
         if matches!(query, RecordingQuery::Overview { .. }) {
             let (summary, slides) = futures_util::future::join(
@@ -303,4 +348,80 @@ async fn images(slides: &[ClassSlide], pages: &[u32]) -> ReadResult<Vec<SlidePag
             }
         })
         .collect())
+}
+
+async fn export_slides_pdf(
+    slides: &[ClassSlide],
+    options: &RecordingSlideExportOptions,
+) -> ReadResult<ExportedRecordingSlides> {
+    let total_slides = slides.len();
+    let urls: Vec<String> = if let Some(pages) = &options.pages {
+        if pages.is_empty()
+            || pages
+                .iter()
+                .any(|&page| page == 0 || page as usize > total_slides)
+        {
+            return Err(ReadError::Business(format!(
+                "共 {total_slides} 页，页码须在 1 至 {total_slides} 之间"
+            )));
+        }
+        pages
+            .iter()
+            .map(|&page| slides[page as usize - 1].image_url.clone())
+            .collect()
+    } else {
+        slides.iter().map(|slide| slide.image_url.clone()).collect()
+    };
+    let dir = WorkDir::new()?;
+    let plan = UbaaClient::prepare_classroom_slide_export(&urls, &dir.0).await?;
+    let mut selected = Vec::new();
+    let mut skipped_signin = 0;
+    let mut skipped_dark_blank = 0;
+    let mut skipped_duplicate = 0;
+    let mut skipped_other_qr = 0;
+    let mut failed_downloads = 0;
+    let explicit_pages = options.pages.is_some();
+    for item in &plan.items {
+        let Some(local_path) = item.local_path.as_ref() else {
+            failed_downloads += 1;
+            continue;
+        };
+        if !explicit_pages {
+            if options.exclude_signin && item.is_iclass_signin {
+                skipped_signin += 1;
+                continue;
+            }
+            if options.exclude_dark_blank && item.is_dark_blank {
+                skipped_dark_blank += 1;
+                continue;
+            }
+            if options.fold_duplicates && item.duplicate_of_next {
+                skipped_duplicate += 1;
+                continue;
+            }
+            if options.exclude_other_qr && item.has_other_qr {
+                skipped_other_qr += 1;
+                continue;
+            }
+        }
+        selected.push(PathBuf::from(local_path));
+    }
+    if selected.is_empty() {
+        return Err(ReadError::Business(
+            "筛选后没有可导出的录播 PPT 页面，可放宽过滤条件或指定页码后重试".into(),
+        ));
+    }
+    let receipt =
+        UbaaClient::export_classroom_slides_pdf_with_progress(&selected, &options.dest_path, None)
+            .await?;
+    Ok(ExportedRecordingSlides {
+        total_slides,
+        exported_pages: receipt.page_count as usize,
+        skipped_signin,
+        skipped_dark_blank,
+        skipped_duplicate,
+        skipped_other_qr,
+        failed_downloads,
+        byte_len: u64::try_from(receipt.byte_len).unwrap_or(0),
+    })
 }

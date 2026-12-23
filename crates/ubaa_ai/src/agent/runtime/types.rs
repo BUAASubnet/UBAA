@@ -214,6 +214,7 @@ pub struct ConfirmationAgenda {
 pub enum FileWriteKind {
     UploadBhpan,
     SubmitSpoc,
+    CloudPrint,
 }
 #[derive(Clone, Debug)]
 pub struct ConfirmationFileWrite {

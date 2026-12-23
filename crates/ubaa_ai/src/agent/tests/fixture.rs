@@ -27,10 +27,12 @@ pub fn write_stub(
             let mut command = command;
             if let CampusWrite::ExerciseAuto(options) = &command {
                 let share = options.share_to_square.unwrap_or(false);
+                let photo = options.photo.clone().unwrap_or_default();
                 command = CampusWrite::Exercise(Arc::new(ubaa_tools::backend::ExerciseInput {
                     route: ubaa_core::facade::ConnectionMode::Direct,
                     request: ubaa_core::facade::YgdkClockinSubmitRequest {
                         share_to_square: share,
+                        photo,
                         ..Default::default()
                     },
                 }));
@@ -56,49 +58,7 @@ pub fn write_stub(
                     signal.0.notify_one();
                     signal.1.notified().await;
                 }
-                let (value, date, share_link, extract_code) = match prepared.command {
-                    CampusWrite::Academic(action, target) => {
-                        (json!({"action":action,"target":target}), None, None, None)
-                    }
-                    CampusWrite::Booking(change) => (json!(change.space), None, None, None),
-                    CampusWrite::Scan(_) => (json!("scan"), None, None, None),
-                    CampusWrite::Appeal(change) => {
-                        (json!([change.reaction, change.enabled]), None, None, None)
-                    }
-                    CampusWrite::ExerciseAuto(_) => panic!(),
-                    CampusWrite::Exercise(_) => (json!("exercise"), None, None, None),
-                    CampusWrite::SpocSubmit(change) => (json!(change), None, None, None),
-                    CampusWrite::Files(change) => {
-                        let share_link = matches!(
-                            change.action,
-                            ubaa_tools::backend::FileAction::CreateShare
-                                | ubaa_tools::backend::FileAction::UpdateShare
-                        )
-                        .then(|| "https://bhpan.buaa.edu.cn/link/fixture-share".into());
-                        let extract_code =
-                            matches!(change.action, ubaa_tools::backend::FileAction::UpdateShare)
-                                .then(|| "a1b2".into());
-                        let mut value = json!(change);
-                        if let Some(settings) = change.settings {
-                            value["settings"] = json!({
-                                "title": settings.title,
-                                "limited_times": settings.limited_times,
-                                "permissions": settings.permissions,
-                                "expires_at": settings.expires_at,
-                                "keep_password": settings.keep_password,
-                                "has_password": !settings.password.expose_secret().is_empty()
-                            });
-                        }
-                        (value, None, share_link, extract_code)
-                    }
-                    CampusWrite::Agenda(row) => (json!(row), None, None, None),
-                    CampusWrite::Renew(loan) => (
-                        json!({"loan":loan}),
-                        Some("2027-01-20".parse().unwrap()),
-                        None,
-                        None,
-                    ),
-                };
+                let (value, date, share_link, extract_code) = stub_submit_payload(prepared.command);
                 if handler(value) {
                     CampusOutcome::Applied {
                         id: "本机事项".into(),
@@ -114,6 +74,76 @@ pub fn write_stub(
         }),
     };
     CampusBackend::stub(stub)
+}
+
+fn stub_submit_payload(
+    command: CampusWrite,
+) -> (
+    Value,
+    Option<chrono::NaiveDate>,
+    Option<String>,
+    Option<String>,
+) {
+    match command {
+        CampusWrite::Academic(action, target) => {
+            (json!({"action":action,"target":target}), None, None, None)
+        }
+        CampusWrite::Booking(change) => (json!(change.space), None, None, None),
+        CampusWrite::Scan(_) => (json!("scan"), None, None, None),
+        CampusWrite::Appeal(change) => (json!([change.reaction, change.enabled]), None, None, None),
+        CampusWrite::ExerciseAuto(_) => panic!(),
+        CampusWrite::Exercise(input) => (
+            json!({
+                "kind": "exercise",
+                "photo_name": input.request.photo.file_name,
+                "photo_mime": input.request.photo.mime_type,
+                "photo_len": input.request.photo.bytes.len(),
+            }),
+            None,
+            None,
+            None,
+        ),
+        CampusWrite::SpocSubmit(change) => (json!(change), None, None, None),
+        CampusWrite::Files(change) => {
+            let share_link = matches!(
+                change.action,
+                ubaa_tools::backend::FileAction::CreateShare
+                    | ubaa_tools::backend::FileAction::UpdateShare
+            )
+            .then(|| "https://bhpan.buaa.edu.cn/link/fixture-share".into());
+            let extract_code =
+                matches!(change.action, ubaa_tools::backend::FileAction::UpdateShare)
+                    .then(|| "a1b2".into());
+            let mut value = json!(change);
+            if let Some(settings) = change.settings {
+                value["settings"] = json!({
+                    "title": settings.title,
+                    "limited_times": settings.limited_times,
+                    "permissions": settings.permissions,
+                    "expires_at": settings.expires_at,
+                    "keep_password": settings.keep_password,
+                    "has_password": !settings.password.expose_secret().is_empty()
+                });
+            }
+            if let Some(print) = change.print_options {
+                value["print_options"] = json!({
+                    "color": print.color,
+                    "paper": print.paper,
+                    "duplex": print.duplex,
+                    "copies": print.copies,
+                    "pages": print.pages,
+                });
+            }
+            (value, None, share_link, extract_code)
+        }
+        CampusWrite::Agenda(row) => (json!(row), None, None, None),
+        CampusWrite::Renew(loan) => (
+            json!({"loan":loan}),
+            Some("2027-01-20".parse().unwrap()),
+            None,
+            None,
+        ),
+    }
 }
 pub fn binding(generation: u64) -> AgentBinding {
     AgentBinding {

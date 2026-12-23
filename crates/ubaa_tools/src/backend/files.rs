@@ -425,6 +425,14 @@ impl CampusClient {
                     .try_into()
                     .map_err(|_| ReadError::Unavailable);
             }
+            FilesView::Scans => {
+                self.client
+                    .cloud_print_scan_to_file(&file.id, &dest)
+                    .await?;
+                return std::fs::metadata(&dest)
+                    .map(|meta| meta.len())
+                    .map_err(|_| ReadError::Unavailable);
+            }
             FilesView::Courses => SpocDownloadTarget::CourseFile {
                 id: file.id,
                 name: file.name,

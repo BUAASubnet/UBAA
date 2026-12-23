@@ -4,6 +4,7 @@ use crate::backend::{
 };
 use ubaa_core::facade::{
     BhpanItemKind, BhpanScope, BhpanShareSettings, BhpanWriteIntent as Intent,
+    cloud_print::{PrintFile, PrintOptions},
 };
 
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
@@ -20,12 +21,13 @@ pub enum FileAction {
     CancelShare,
     CreateShare,
     UpdateShare,
+    PrintSubmit,
     PrintCancel,
     DeleteScan,
 }
 use FileAction::{
     CancelShare, Copy as CopyFile, CreateFolder, CreateShare, DeleteForever, DeleteScan, Move,
-    PrintCancel, Recycle, Rename, Restore, UpdateShare,
+    PrintCancel, PrintSubmit, Recycle, Rename, Restore, UpdateShare,
 };
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
 pub struct FileChange {
@@ -41,6 +43,8 @@ pub struct FileChange {
     pub resolved_name: Option<String>,
     #[serde(skip)]
     pub settings: Option<BhpanShareSettings>,
+    #[serde(skip)]
+    pub print_options: Option<PrintOptions>,
 }
 impl FileChange {
     fn intent(self) -> ReadResult<Intent> {
@@ -85,7 +89,9 @@ impl FileChange {
                 share: item,
                 settings: self.settings.ok_or(ReadError::Stale)?,
             },
-            FileAction::Upload | PrintCancel | DeleteScan => return Err(ReadError::Stale),
+            FileAction::Upload | PrintSubmit | PrintCancel | DeleteScan => {
+                return Err(ReadError::Stale);
+            }
         })
     }
 }
@@ -160,6 +166,9 @@ impl CampusClient {
     ) -> ReadResult<PreparedWrite> {
         if !self.online {
             return Err(ReadError::Unavailable);
+        }
+        if change.action == PrintSubmit {
+            return prepare_print_submit(change);
         }
         if matches!(change.action, CreateFolder | FileAction::Upload) && change.target.is_none() {
             change.target = Some(self.personal_root().await?);
@@ -297,9 +306,59 @@ impl CampusClient {
             created_file,
         }
     }
+    async fn commit_print_submit(&self, change: FileChange) -> CampusOutcome {
+        let (Some(path), Some(name)) = (change.source_path, change.source_name) else {
+            return CampusOutcome::Rejected(None);
+        };
+        let options = change.print_options.unwrap_or(PrintOptions {
+            color: false,
+            paper: -1,
+            duplex: 1,
+            copies: 1,
+            pages: None,
+        });
+        let result = match self
+            .client
+            .cloud_print_upload(
+                vec![PrintFile {
+                    path,
+                    name: name.clone(),
+                }],
+                options,
+            )
+            .await
+        {
+            Ok(result) => result,
+            Err(error) => return super::write_error_outcome(&error.error),
+        };
+        match result.data.as_slice() {
+            [Ok(())] => {
+                let Ok(after) = self.client.cloud_print_documents(false).await else {
+                    return CampusOutcome::Uncertain;
+                };
+                if after.resolution.mode != result.resolution.mode {
+                    return CampusOutcome::Uncertain;
+                }
+                if let Some(doc) = after
+                    .data
+                    .iter()
+                    .find(|doc| !doc.expired && doc.name == name)
+                {
+                    CampusOutcome::applied(doc.id.clone(), None)
+                } else {
+                    CampusOutcome::Uncertain
+                }
+            }
+            [Err(error)] => super::write_error_outcome(error),
+            _ => CampusOutcome::Uncertain,
+        }
+    }
     pub(super) async fn commit_file(&self, change: FileChange) -> CampusOutcome {
         if change.action == FileAction::Upload {
             return self.commit_upload(change).await;
+        }
+        if change.action == PrintSubmit {
+            return self.commit_print_submit(change).await;
         }
         let Some(file) = &change.target else {
             return CampusOutcome::Rejected(None);
@@ -414,6 +473,68 @@ fn display_name(entry: &FileEntry) -> &str {
     } else {
         &entry.name
     }
+}
+
+fn prepare_print_submit(mut change: Box<FileChange>) -> ReadResult<PreparedWrite> {
+    let options = change.print_options.unwrap_or(PrintOptions {
+        color: false,
+        paper: -1,
+        duplex: 1,
+        copies: 1,
+        pages: None,
+    });
+    validate_print_options(options)?;
+    change.print_options = Some(options);
+    let name = change
+        .source_name
+        .as_deref()
+        .unwrap_or("确认时选择的本地文件");
+    let consequence = print_consequence(name, options);
+    Ok(PreparedWrite {
+        action_label: "提交云打印".into(),
+        target: "图书馆云打印".into(),
+        command: CampusWrite::Files(change),
+        consequence,
+        conflicts: vec![],
+        baseline: None,
+    })
+}
+
+fn validate_print_options(options: PrintOptions) -> ReadResult<()> {
+    if !matches!(options.paper, -1 | 8 | 9)
+        || !matches!(options.duplex, 1..=3)
+        || !(1..=999).contains(&options.copies)
+        || options
+            .pages
+            .is_some_and(|(from, to)| from == 0 || from > to)
+    {
+        return Err(ReadError::Business(
+            "打印参数无效，请检查纸张、单双面、份数和页码范围".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn print_consequence(name: &str, options: PrintOptions) -> String {
+    let color = if options.color { "彩色" } else { "黑白" };
+    let paper = match options.paper {
+        9 => "A4",
+        8 => "A3",
+        _ => "原稿大小",
+    };
+    let duplex = match options.duplex {
+        2 => "双面长边",
+        3 => "双面短边",
+        _ => "单面",
+    };
+    let pages = match options.pages {
+        Some((from, to)) => format!(" · 第 {from}–{to} 页"),
+        None => String::new(),
+    };
+    format!(
+        "将「{name}」提交图书馆云打印（{color} · {paper} · {duplex} · {} 份{pages}）",
+        options.copies
+    )
 }
 
 fn share_consequence(action: FileAction, settings: &BhpanShareSettings) -> String {

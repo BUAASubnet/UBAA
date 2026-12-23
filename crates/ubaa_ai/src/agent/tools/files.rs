@@ -34,7 +34,7 @@ impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "list_files".try_into().unwrap(),
-            "查询云盘文件与课程课件、资料（scope=spoc_files）。云盘 view 为 directory、shares、trash；view=shares 返回已有分享，含目标类型（folder、kind 为 folder_share/file_share）、权限（permissions）、有效期（expires_at）、访问次数限制（limited_times）、是否有提取码（has_extract_code）、分享链接（share_link）与提取码（extract_code，如有），也可传文件或文件夹的 target_ref 查询该项的分享记录；云打印 documents、scans；SPOC courses、assignments。录播请用 list_recordings。用 target_ref 进入目录。",
+            "查询云盘文件、图书馆云打印资料，以及老师上传的 SPOC 课程课件与作业（scope=spoc_files）。云盘 view 为 directory、shares、trash；view=shares 返回已有分享，含目标类型（folder、kind 为 folder_share/file_share）、权限（permissions）、有效期（expires_at）、访问次数限制（limited_times）、是否有提取码（has_extract_code）、分享链接（share_link）与提取码（extract_code，如有），也可传文件或文件夹的 target_ref 查询该项的分享记录；云打印 view 为 documents（待打印队列）或 scans（图书馆扫描件，返回的引用可直接传给 read_file、deliver_files 或 manage_files）；SPOC view 为 courses（老师上传的课程课件/资料）或 assignments（作业）。如需查询 SPOC 录播或导出录播回放自动截取的 PPT，请用 list_recordings / read_recording / export_recording_ppt。用 target_ref 进入目录。",
             json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"view":{"type":"string","enum":["directory","shares","trash","documents","scans","courses","assignments"]},"target_ref":{"type":"string"}}}),
         )
     }
@@ -232,11 +232,64 @@ impl ShareOptions {
         })
     }
 }
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct PrintCommandOptions {
+    color: Option<bool>,
+    paper: Option<String>,
+    duplex: Option<String>,
+    copies: Option<u32>,
+    page_start: Option<u32>,
+    page_end: Option<u32>,
+}
+
+impl PrintCommandOptions {
+    fn to_core(&self) -> Result<ubaa_core::facade::cloud_print::PrintOptions, ToolError> {
+        let paper = match self.paper.as_deref().unwrap_or("original") {
+            "original" | "auto" => -1,
+            "a4" | "A4" => 9,
+            "a3" | "A3" => 8,
+            _ => return Err(super::invalid_arg("print.paper 仅支持 original、a4 或 a3")),
+        };
+        let duplex = match self.duplex.as_deref().unwrap_or("single") {
+            "single" | "simplex" => 1,
+            "long_edge" | "duplex" => 2,
+            "short_edge" => 3,
+            _ => {
+                return Err(super::invalid_arg(
+                    "print.duplex 仅支持 single、long_edge 或 short_edge",
+                ));
+            }
+        };
+        let copies = self.copies.unwrap_or(1);
+        if !(1..=999).contains(&copies) {
+            return Err(super::invalid_arg("print.copies 须在 1 至 999 之间"));
+        }
+        let pages = match (self.page_start, self.page_end) {
+            (None, None) => None,
+            (Some(from), Some(to)) if from > 0 && from <= to => Some((from, to)),
+            _ => {
+                return Err(super::invalid_arg(
+                    "print.page_start 和 print.page_end 须同时填写，且起始页从 1 开始且不大于结束页",
+                ));
+            }
+        };
+        Ok(ubaa_core::facade::cloud_print::PrintOptions {
+            color: self.color.unwrap_or(false),
+            paper,
+            duplex,
+            copies,
+            pages,
+        })
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FilesCommand {
     source_ref: Option<RefId>,
     share: Option<ShareOptions>,
+    print: Option<PrintCommandOptions>,
     action: String,
     target_ref: Option<RefId>,
     destination_ref: Option<RefId>,
@@ -254,6 +307,7 @@ const ACTIONS: &[&str] = &[
     "create_share",
     "update_share",
     "cancel_share",
+    "print_submit",
     "print_cancel",
     "delete_scan",
 ];
@@ -262,8 +316,9 @@ fn unsupported_page_message(action: &str) -> Option<&'static str> {
         "submit_assignment" | "download_submission" => {
             Some("请用 submit_assignment 提交作业，或用 deliver_files 提供下载。")
         }
-        "print_submit" => Some("请前往图书馆云打印页选择文件并提交打印。"),
-        "export_ppt" => Some("请前往课堂回放页导出课件。"),
+        "export_ppt" => {
+            Some("请用 list_recordings 找到课节后，调用 export_recording_ppt 导出录播 PPT。")
+        }
         "copy_link" => Some(
             "请调用 list_files(scope=bhpan, view=shares)（可传对应文件或文件夹 target_ref）直接获取分享链接。",
         ),
@@ -281,7 +336,7 @@ impl ToolHandler for Write {
         ToolDefinition::new(
             "manage_files".try_into().unwrap(),
             format!(
-                "按文件引用办理云盘与云打印写操作。upload 用 target_ref 指向云盘文件夹，省略时上传至个人根目录。source_ref 指向文件，省略时由用户在确认卡选择本地文件。可用 name 指定上传名。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建；改名用 name；upload、create_folder、copy、move 成功后返回 created_ref，可直接用作 create_share 等后续操作的 target_ref，无需再调用 list_files；create_share 须提供 share.permissions（{perm_guide}），其余 share 字段可选（默认文件名作标题、7 天有效、不限次数、无提取码），成功后回执返回 share_link 与 extract_code（如有）；update_share 只需传 share 中要变更的字段，未传字段沿用原分享设置（extract_code 不传保留原提取码、传空串清除、传非空则修改）。"
+                "按文件引用办理云盘与云打印写操作。upload 用 target_ref 指向云盘文件夹，省略时上传至个人根目录；print_submit 提交图书馆云打印，无需 target_ref，可用 print 设置黑白/彩色、纸张（original/a4/a3）、单双面（single/long_edge/short_edge）、份数和页码范围（默认黑白、原稿大小、单面、1 份、全部页）。upload 与 print_submit 均可用 source_ref 指向已有文件（本地附件、聊天图片、云盘、SPOC 课件、录播 PPT 或扫描件），省略 source_ref 时由用户在确认卡选择本地文件，并可用 name 指定文件名。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建；改名用 name；upload、create_folder、copy、move 成功后返回 created_ref，可直接用作 create_share 等后续操作的 target_ref，无需再调用 list_files；create_share 须提供 share.permissions（{perm_guide}），其余 share 字段可选（默认文件名作标题、7 天有效、不限次数、无提取码），成功后回执返回 share_link 与 extract_code（如有）；update_share 只需传 share 中要变更的字段，未传字段沿用原分享设置（extract_code 不传保留原提取码、传空串清除、传非空则修改）。"
             ),
             json!({
                 "type": "object",
@@ -303,6 +358,19 @@ impl ToolHandler for Write {
                                 "items": {"enum": ["display", "preview", "download", "create", "modify"]}
                             },
                             "extract_code": {"type": "string", "description": "可选提取码：新建不传或空串表示无提取码；更新不传表示保留原提取码，传空串清除提取码，传非空设置新提取码"}
+                        }
+                    },
+                    "print": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "description": "仅用于 print_submit 的云打印参数",
+                        "properties": {
+                            "color": {"type": "boolean", "default": false, "description": "是否彩色打印，默认 false（黑白）"},
+                            "paper": {"type": "string", "enum": ["original", "a4", "a3"], "default": "original", "description": "纸张：original（原稿大小）、a4 或 a3"},
+                            "duplex": {"type": "string", "enum": ["single", "long_edge", "short_edge"], "default": "single", "description": "单双面：single（单面）、long_edge（双面长边翻转）、short_edge（双面短边翻转）"},
+                            "copies": {"type": "integer", "minimum": 1, "maximum": 999, "default": 1, "description": "打印份数，默认 1"},
+                            "page_start": {"type": "integer", "minimum": 1, "description": "起始页码（从 1 开始，须与 page_end 同时填写）"},
+                            "page_end": {"type": "integer", "minimum": 1, "description": "结束页码（不小于 page_start，须与 page_start 同时填写）"}
                         }
                     },
                     "target_ref": {"type": "string"},
@@ -330,6 +398,17 @@ impl ToolHandler for Write {
                 "share 仅用于 create_share 或 update_share",
             ));
         }
+        if input.print.is_some() && action != "print_submit" {
+            return Err(super::invalid_arg("print 仅用于 print_submit"));
+        }
+        if action == "print_submit" {
+            if let Some(print) = &input.print {
+                print.to_core()?;
+            }
+            if input.target_ref.is_some() {
+                return Err(super::invalid_arg("print_submit 无需传 target_ref"));
+            }
+        }
         if action == "create_share"
             && input
                 .share
@@ -346,10 +425,11 @@ impl ToolHandler for Write {
                 "update_share 须在 share 中至少提供一项要修改的字段（title/expires_at/limited_times/permissions/extract_code）",
             ));
         }
-        if !matches!(action, "create_folder" | "upload") && input.target_ref.is_none()
-            || input.source_ref.is_some() && action != "upload"
+        if !matches!(action, "create_folder" | "upload" | "print_submit")
+            && input.target_ref.is_none()
+            || input.source_ref.is_some() && !matches!(action, "upload" | "print_submit")
             || input.destination_ref.is_some() != matches!(action, "copy" | "move")
-            || action != "upload"
+            || !matches!(action, "upload" | "print_submit")
                 && input.name.is_some() != matches!(action, "create_folder" | "rename")
             || input
                 .name
@@ -358,6 +438,11 @@ impl ToolHandler for Write {
         {
             return Err(invalid());
         }
+        let title = if action == "print_submit" {
+            "提交云打印"
+        } else {
+            "办理文件操作"
+        };
         let mut result = plan(
             args,
             input
@@ -366,7 +451,7 @@ impl ToolHandler for Write {
                 .chain(input.destination_ref)
                 .chain(input.source_ref)
                 .collect(),
-            "办理文件操作",
+            title,
         );
         result.mode = ExecutionMode::Mutating;
         Ok(result)
@@ -379,6 +464,9 @@ impl ToolHandler for Write {
             let input: FilesCommand = parse(&call.arguments)?;
             if input.action == "upload" {
                 return operations::upload(call, input).await;
+            }
+            if input.action == "print_submit" {
+                return operations::print_submit(call, input).await;
             }
             let target = call.records.first().map(file).transpose()?;
             let destination = call.records.get(1).map(file).transpose()?;
@@ -399,6 +487,7 @@ impl ToolHandler for Write {
                 source_origin: None,
                 resolved_name: None,
                 settings: None,
+                print_options: None,
             });
             if matches!(input.action.as_str(), "create_share" | "update_share") {
                 change.settings = Some(

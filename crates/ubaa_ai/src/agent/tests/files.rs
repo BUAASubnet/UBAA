@@ -415,3 +415,165 @@ async fn 云盘文件与打包下载区分取消和无效输入() {
     }
     assert!(!dest.exists());
 }
+
+fn cloud_print_scan_read(query: ReadQuery) -> CampusFacts {
+    match query {
+        ReadQuery::Files(req)
+            if req.scope == ubaa_tools::backend::FilesScope::CloudPrint
+                && req.view == Some(FilesView::Scans) =>
+        {
+            CampusFacts::Files(ubaa_tools::backend::FilesPage {
+                items: vec![
+                    serde_json::from_value(json!({
+                        "id": "scan-1",
+                        "parent": "",
+                        "name": "扫描讲义.txt",
+                        "folder": false,
+                        "kind": "scan",
+                        "view": "scans",
+                        "available": true
+                    }))
+                    .unwrap(),
+                ],
+                ..Default::default()
+            })
+        }
+        ReadQuery::MaterializeFile { target, dest_path } if target.view == FilesView::Scans => {
+            let content = b"library scan text content";
+            fs::write(&dest_path, content).unwrap();
+            CampusFacts::MaterializedFile {
+                bytes: content.len() as u64,
+            }
+        }
+        other => catalog::catalog(other),
+    }
+}
+
+#[tokio::test]
+async fn 云打印支持提交参数与扫描件下载读取() {
+    let (session, _) = session([]);
+    let submitted = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let capture = submitted.clone();
+    writes(&session, cloud_print_scan_read, move |value| {
+        capture.lock().unwrap().push(value);
+        true
+    });
+    let tools = registry(Campus::Beijing);
+    let deliveries = Arc::new(Mutex::new(Vec::new()));
+    let delivery_sink = deliveries.clone();
+    let turn = session
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                files: vec![],
+                images: vec![],
+                text: "读取扫描件并云打印".into(),
+            },
+            {
+                let session = session.clone();
+                move |event| match event {
+                    AgentEvent::Card(UiCard::FileDelivery(card)) => {
+                        delivery_sink.lock().unwrap().extend(card.items);
+                    }
+                    AgentEvent::Need(ticket, need) => {
+                        if let AgentNeed::Confirm(cards) = need {
+                            let info = cards[0].file_write.as_ref().unwrap();
+                            assert_eq!(info.kind, FileWriteKind::CloudPrint);
+                            assert!(!info.needs_local_file);
+                        }
+                        let _ = session.reply(ticket, AgentReply::confirm(true));
+                    }
+                    _ => {}
+                }
+            },
+        )
+        .unwrap();
+
+    // 1. 列出扫描件 -> read_file + deliver_files
+    let scans = invoke(
+        &tools,
+        &turn,
+        "list_files",
+        json!({"scope": "cloud_print", "view": "scans"}),
+    )
+    .await;
+    let scan_ref = &scans["data"]["items"][0]["ref"];
+    let read = invoke(&tools, &turn, "read_file", json!({"target_ref": scan_ref})).await;
+    assert_eq!(read["status"], "ok", "{read}");
+    assert!(
+        read["data"]["body"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("library scan")
+    );
+
+    let deliver = invoke(
+        &tools,
+        &turn,
+        "deliver_files",
+        json!({"items": [{"target_ref": scan_ref}]}),
+    )
+    .await;
+    assert_eq!(deliver["status"], "ok", "{deliver}");
+    assert_eq!(deliveries.lock().unwrap()[0].source_label, "图书馆扫描件");
+
+    // 2. 用扫描件引用直接提交云打印，校验参数传递
+    let print_res = invoke(
+        &tools,
+        &turn,
+        "manage_files",
+        json!({
+            "action": "print_submit",
+            "source_ref": scan_ref,
+            "print": {
+                "color": true,
+                "paper": "a4",
+                "duplex": "long_edge",
+                "copies": 2,
+                "page_start": 1,
+                "page_end": 5
+            }
+        }),
+    )
+    .await;
+    assert_eq!(print_res["status"], "ok", "{print_res}");
+    let payload = submitted.lock().unwrap().pop().unwrap();
+    assert_eq!(payload["action"], "print_submit");
+    assert_eq!(payload["print_options"]["color"], true);
+    assert_eq!(payload["print_options"]["paper"], 9);
+    assert_eq!(payload["print_options"]["duplex"], 2);
+    assert_eq!(payload["print_options"]["copies"], 2);
+    assert_eq!(payload["print_options"]["pages"], json!([1, 5]));
+}
+
+#[tokio::test]
+async fn 阳光打卡支持直接使用聊天图片附件作为打卡照片() {
+    let (session, _) = session([]);
+    let submitted = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let capture = submitted.clone();
+    writes(&session, catalog::catalog, move |value| {
+        capture.lock().unwrap().push(value);
+        true
+    });
+    let tools = registry(Campus::Beijing);
+    let turn = automatic(&session, |_| AgentReply::confirm(true));
+    let png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0];
+    let manifest = turn
+        .ctx
+        .register_images(std::slice::from_ref(&png))
+        .unwrap();
+    let photo_ref = manifest[0]["ref_id"].as_str().unwrap().to_owned();
+
+    let res = invoke(
+        &tools,
+        &turn,
+        "submit_exercise_checkin",
+        json!({"photo_ref": photo_ref, "place": "操场"}),
+    )
+    .await;
+    assert_eq!(res["status"], "ok", "{res}");
+    let payload = submitted.lock().unwrap().pop().unwrap();
+    assert_eq!(payload["kind"], "exercise");
+    assert_eq!(payload["photo_name"], "图片1.png");
+    assert_eq!(payload["photo_mime"], "image/png");
+    assert_eq!(payload["photo_len"], png.len());
+}

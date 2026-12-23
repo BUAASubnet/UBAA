@@ -217,6 +217,8 @@ extension _Timeline on _AiChatPageState {
         'manage_files' =>
           item.target.startsWith('个人云盘')
               ? const ['drive']
+              : item.target == '图书馆云打印'
+              ? const ['printing']
               : const ['drive', 'printing'],
         'submit_assignment' => const ['spoc'],
         'run_academic_action' => const ['boya', 'evaluation'],

@@ -311,4 +311,55 @@ void main() {
     expect(received?.edits.single.localFilePath, '/tmp/report.pdf');
     expect(received?.edits.single.localFileName, 'report.pdf');
   });
+
+  testWidgets('图书馆云打印确认卡展示打印标签并支持原地选本地文件提交', (tester) async {
+    final service = ChatTestService();
+    AiApprovalDecision? received;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AiChatPage(
+          service: service,
+          pickFile: () async =>
+              BhpanLocalFile(path: '/tmp/notes.pdf', name: 'notes.pdf'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await askChat(tester, '帮我打印这份讲义');
+    service.lastTools!.onTask(
+      AiTaskApproval.structured(
+        operation: '提交图书馆云打印',
+        accept: '确认打印',
+        reject: '取消',
+        items: const [
+          AiApprovalItem(
+            target: '图书馆云打印',
+            consequence: '将「确认时选择的本地文件」提交图书馆云打印（黑白 · A4 · 双面长边 · 1 份）',
+            tool: 'manage_files',
+            fileWrite: AiFileWriteProposal(
+              kind: AiFileWriteKind.cloudPrint,
+              needsLocalFile: true,
+              destinationLabel: '图书馆云打印',
+            ),
+          ),
+        ],
+        respondDecision: (decision) => received = decision,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('图书馆云打印'), findsOneWidget);
+    await tester.tap(find.text('选择文件'));
+    await tester.pumpAndSettle();
+    expect(find.text('notes.pdf'), findsOneWidget);
+
+    await tester.tap(find.text('确认打印'));
+    await tester.pump();
+
+    expect(received?.approved, isTrue);
+    expect(received?.edits.single.localFilePath, '/tmp/notes.pdf');
+    expect(received?.edits.single.localFileName, 'notes.pdf');
+  });
 }

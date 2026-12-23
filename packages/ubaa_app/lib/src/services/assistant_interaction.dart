@@ -40,6 +40,8 @@ extension _Interaction on _AssistantChat {
                           AiFileWriteKind.uploadBhpan,
                         BridgeConfirmationFileWriteKind.submitSpoc =>
                           AiFileWriteKind.submitSpoc,
+                        BridgeConfirmationFileWriteKind.cloudPrint =>
+                          AiFileWriteKind.cloudPrint,
                       },
                       needsLocalFile: item.fileWrite!.needsLocalFile,
                       destinationLabel: item.fileWrite!.destinationLabel,
@@ -246,6 +248,7 @@ extension _Interaction on _AssistantChat {
       return switch (fileWrite.kind) {
         AiFileWriteKind.uploadBhpan => ('上传文件到北航云盘', '确认上传', '取消'),
         AiFileWriteKind.submitSpoc => ('提交 SPOC 作业', '确认提交', '取消'),
+        AiFileWriteKind.cloudPrint => ('提交图书馆云打印', '确认打印', '取消'),
       };
     }
     final label = items.single.consequence.trim();

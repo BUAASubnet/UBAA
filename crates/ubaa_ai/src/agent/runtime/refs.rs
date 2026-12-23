@@ -52,6 +52,7 @@ pub enum LocalObject {
         kcid: String,
         course_id: String,
         sub_id: String,
+        title: String,
         status: &'static str,
     },
     Conversation(String),

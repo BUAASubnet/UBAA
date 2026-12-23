@@ -1,5 +1,8 @@
 mod recording;
-pub use recording::{RecordingFacts, RecordingQuery, SlideContent, SlidePage};
+pub use recording::{
+    ExportedRecordingSlides, RecordingFacts, RecordingQuery, RecordingSlideExportOptions,
+    SlideContent, SlidePage,
+};
 mod academic;
 mod write;
 pub use write::*;

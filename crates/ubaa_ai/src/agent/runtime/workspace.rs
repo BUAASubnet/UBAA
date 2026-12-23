@@ -46,8 +46,15 @@ pub(crate) enum FileSource {
         name: String,
         size: u64,
     },
+    Generated {
+        path: PathBuf,
+        name: String,
+        size: u64,
+        label: &'static str,
+    },
     Bhpan(Box<FileEntry>),
     Spoc(Box<FileEntry>),
+    CloudPrintScan(Box<FileEntry>),
     RemoteUrl {
         url: String,
         name: String,
@@ -74,26 +81,32 @@ impl FileSource {
     }
     pub fn name(&self) -> &str {
         match self {
-            Self::Local { name, .. } | Self::RemoteUrl { name, .. } => name,
-            Self::Bhpan(e) | Self::Spoc(e) => &e.name,
+            Self::Local { name, .. }
+            | Self::Generated { name, .. }
+            | Self::RemoteUrl { name, .. } => name,
+            Self::Bhpan(e) | Self::Spoc(e) | Self::CloudPrintScan(e) => &e.name,
         }
     }
     pub fn size(&self) -> Option<u64> {
         match self {
-            Self::Local { size, .. } => Some(*size),
+            Self::Local { size, .. } | Self::Generated { size, .. } => Some(*size),
             Self::RemoteUrl { size, .. } => *size,
-            Self::Bhpan(e) | Self::Spoc(e) => e.size.as_ref()?.parse().ok(),
+            Self::Bhpan(e) | Self::Spoc(e) | Self::CloudPrintScan(e) => {
+                e.size.as_ref()?.parse().ok()
+            }
         }
     }
     pub fn label(&self) -> &'static str {
         match self {
             Self::Local { .. } => "本地文件",
+            Self::Generated { label, .. } => label,
             Self::Bhpan(_) => "北航云盘",
             Self::Spoc(e) => match e.view {
                 FilesView::AssignmentAttachment => "SPOC 作业附件",
                 FilesView::AssignmentSubmission => "SPOC 已提交文件",
                 _ => "SPOC 课件",
             },
+            Self::CloudPrintScan(_) => "图书馆扫描件",
             Self::RemoteUrl {
                 via_campus: true, ..
             } => "校园网页链接",
@@ -129,7 +142,7 @@ pub(super) struct FileWorkspace {
     directory: std::sync::OnceLock<Option<Arc<WorkspaceDir>>>,
     index: Mutex<Index>,
 }
-pub(super) struct CachedFile {
+pub(crate) struct CachedFile {
     pub path: PathBuf,
     pub(super) bytes: u64,
     directory: Option<Arc<WorkspaceDir>>,
@@ -260,7 +273,9 @@ impl FileWorkspace {
         if let Some(cached) = self.cached(&file.key) {
             return Ok(cached);
         }
-        if let FileSource::Local { path, size, .. } = &file.source {
+        if let FileSource::Local { path, size, .. } | FileSource::Generated { path, size, .. } =
+            &file.source
+        {
             return self.save(
                 &file.key,
                 CachedFile {
@@ -276,7 +291,9 @@ impl FileWorkspace {
         }
         let mut cached = self.allocate(file.source.name())?;
         cached.bytes = match &file.source {
-            FileSource::Bhpan(entry) | FileSource::Spoc(entry) => {
+            FileSource::Bhpan(entry)
+            | FileSource::Spoc(entry)
+            | FileSource::CloudPrintScan(entry) => {
                 let facts = binding
                     .backend
                     .as_ref()
@@ -297,7 +314,7 @@ impl FileWorkspace {
                 bytes
             }
             FileSource::RemoteUrl { url, .. } => web::download(binding, url, &cached.path).await?,
-            FileSource::Local { .. } => unreachable!(),
+            FileSource::Local { .. } | FileSource::Generated { .. } => unreachable!(),
         };
         self.save(&file.key, cached)
     }
@@ -332,6 +349,70 @@ impl TurnContext {
         }
         Ok(Value::Array(items))
     }
+    pub(crate) fn register_images(&self, images: &[Vec<u8>]) -> Result<Value, AiError> {
+        let mut state = self.state().map_err(|_| AiError::Cancelled)?;
+        let account = state.binding.account_id.clone();
+        let workspace = state.workspace.clone();
+        let mut items = vec![];
+        for (idx, bytes) in images.iter().enumerate() {
+            let ext = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                "png"
+            } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+                "jpg"
+            } else {
+                return Err(AiError::Configuration);
+            };
+            let name = format!("图片{}.{ext}", idx + 1);
+            let mut cached = workspace
+                .allocate(&name)
+                .map_err(|_| AiError::Unavailable)?;
+            fs::write(&cached.path, bytes).map_err(|_| AiError::Unavailable)?;
+            let size = bytes.len() as u64;
+            cached.bytes = size;
+            let path = cached.path.clone();
+            let (record, file) = workspace.register(FileSource::Generated {
+                path,
+                name: name.clone(),
+                size,
+                label: "聊天图片",
+            });
+            workspace
+                .save(&file.key, cached)
+                .map_err(|_| AiError::Unavailable)?;
+            items.push(json!({"ref_id":record.ref_id,"name":name,"size_bytes":size}));
+            state
+                .refs
+                .insert(record, &account)
+                .map_err(|_| AiError::Unavailable)?;
+        }
+        Ok(Value::Array(items))
+    }
+    pub(crate) fn allocate_workspace_file(&self, name: &str) -> Result<CachedFile, ToolError> {
+        self.state()?.workspace.allocate(name)
+    }
+    pub(crate) fn register_generated_file(
+        &self,
+        mut cached: CachedFile,
+        name: String,
+        size: u64,
+        label: &'static str,
+    ) -> Result<(RefRecord, Arc<WorkspaceFile>), ToolError> {
+        let actual_size = fs::metadata(&cached.path).map_or(size, |meta| meta.len());
+        cached.bytes = actual_size;
+        let path = cached.path.clone();
+        let mut state = self.state()?;
+        let account = state.binding.account_id.clone();
+        let workspace = state.workspace.clone();
+        let (record, file) = workspace.register(FileSource::Generated {
+            path,
+            name,
+            size: actual_size,
+            label,
+        });
+        workspace.save(&file.key, cached)?;
+        state.refs.insert(record.clone(), &account)?;
+        Ok((record, file))
+    }
     pub(crate) fn resolve_file(
         &self,
         record: &RefRecord,
@@ -354,6 +435,9 @@ impl TurnContext {
                         | FilesView::AssignmentAttachment
                         | FilesView::AssignmentSubmission,
                     ) if !entry.folder => FileSource::Spoc(entry.clone()),
+                    (FilesScope::CloudPrint, FilesView::Scans) if !entry.folder => {
+                        FileSource::CloudPrintScan(entry.clone())
+                    }
                     _ => return Err(ToolError::new(ErrorCode::Unsupported, "该引用不支持下载")),
                 };
                 let key = json!([
@@ -408,7 +492,7 @@ impl TurnContext {
         ws.save(&file.key, cached)?;
         Ok((record, file))
     }
-    pub(super) async fn materialize(
+    pub(crate) async fn materialize(
         &self,
         file: &WorkspaceFile,
     ) -> Result<Arc<CachedFile>, ToolError> {

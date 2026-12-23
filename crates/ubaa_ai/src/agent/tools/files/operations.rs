@@ -27,7 +27,7 @@ impl ToolHandler for ReadFile {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "read_file".try_into().unwrap(),
-            "读取本地附件、云盘、SPOC 或链接文件。overview 只看概况，页码从 1 开始，幻灯片或工作表各算一页。默认读 5 页，按原页范围用 next_offset 续读，或从 next_page 翻页。query 搜索正文。",
+            "读取本地附件、云盘、SPOC 课件/作业附件、录播 PPT、图书馆扫描件或链接文件。overview 只看概况，页码从 1 开始，幻灯片或工作表各算一页。默认读 5 页，按原页范围用 next_offset 续读，或从 next_page 翻页。query 搜索正文。",
             json!({
                 "type":"object","additionalProperties":false,"required":["target_ref"],
                 "properties":{"target_ref":{"type":"string"},"overview":{"type":"boolean"},"page_start":{"type":"integer","minimum":1},"page_end":{"type":"integer","minimum":1},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":12000},"query":{"type":"string"}}
@@ -65,7 +65,7 @@ impl ToolHandler for Deliver {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "deliver_files".try_into().unwrap(),
-            "向用户展示下载卡，每项只传文件引用 target_ref 或链接 url 之一，支持云盘文件夹。用户自行选择保存位置。",
+            "向用户展示下载卡，每项只传文件引用 target_ref（支持云盘文件/文件夹、SPOC 课件、录播 PPT、图书馆扫描件等）或链接 url 之一。用户自行选择保存位置。",
             json!({
                 "type":"object","required":["items"],"additionalProperties":false,
                 "properties":{"items":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","additionalProperties":false,"properties":{"target_ref":{"type":"string"},"url":{"type":"string"},"suggested_name":{"type":"string"}}}}}
@@ -137,6 +137,7 @@ pub(super) async fn upload(
         destination: None,
         name: None,
         settings: None,
+        print_options: None,
         source_path: None,
         source_name: input.name.clone(),
         source_origin: None,
@@ -149,6 +150,48 @@ pub(super) async fn upload(
         |_| call.records[0].canonical_object_key.clone(),
     );
     action.effect_key = json!(["upload", input.source_ref]).to_string();
+    Ok(vec![action])
+}
+
+pub(super) async fn print_submit(
+    call: &Invocation<'_>,
+    input: FilesCommand,
+) -> Result<Vec<PreparedAction>, ToolError> {
+    let options = match input.print {
+        Some(print) => print.to_core()?,
+        None => ubaa_core::facade::cloud_print::PrintOptions {
+            color: false,
+            paper: -1,
+            duplex: 1,
+            copies: 1,
+            pages: None,
+        },
+    };
+    let command = CampusWrite::Files(Box::new(FileChange {
+        action: FileAction::PrintSubmit,
+        target: None,
+        destination: None,
+        name: None,
+        settings: None,
+        print_options: Some(options),
+        source_path: None,
+        source_name: input.name.clone(),
+        source_origin: None,
+        source_size: None,
+        resolved_name: None,
+    }));
+    let mut action = prepare_file(call, command, input.source_ref.as_ref(), input.name).await?;
+    action.canonical_object_key = "cloud_print:queue".into();
+    action.effect_key = json!([
+        "print_submit",
+        input.source_ref,
+        options.color,
+        options.paper,
+        options.duplex,
+        options.copies,
+        options.pages
+    ])
+    .to_string();
     Ok(vec![action])
 }
 
@@ -190,10 +233,9 @@ fn bind_source(
     if !valid_name(&name) {
         return Err(invalid_arg("文件名无效"));
     }
-    let path = if let FileSource::Local { path, .. } = source {
-        Some(path.clone())
-    } else {
-        None
+    let path = match source {
+        FileSource::Local { path, .. } | FileSource::Generated { path, .. } => Some(path.clone()),
+        _ => None,
     };
     command.bind_file(path, name, source.size(), source.label());
     Ok(Some(file))

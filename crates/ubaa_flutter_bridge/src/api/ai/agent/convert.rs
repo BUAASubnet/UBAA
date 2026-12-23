@@ -92,6 +92,9 @@ fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed
                                 FileWriteKind::SubmitSpoc => {
                                     BridgeConfirmationFileWriteKind::SubmitSpoc
                                 }
+                                FileWriteKind::CloudPrint => {
+                                    BridgeConfirmationFileWriteKind::CloudPrint
+                                }
                             },
                             needs_local_file: file.needs_local_file,
                             source_name: file.source_name,

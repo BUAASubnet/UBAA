@@ -74,6 +74,7 @@ pub fn register_scoped(
     app::register(registry, capabilities);
     registry.register(recording::List);
     registry.register(recording::Read);
+    registry.register(recording::ExportPpt);
     registry.register(loans::Loans);
     registry.register(loans::Renew);
     registry.register(spaces::MyBookings);

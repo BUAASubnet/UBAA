@@ -169,6 +169,7 @@ pub struct BridgeAgentConfirmationAgenda {
 pub enum BridgeConfirmationFileWriteKind {
     UploadBhpan,
     SubmitSpoc,
+    CloudPrint,
 }
 pub struct BridgeAgentConfirmationFileWrite {
     pub kind: BridgeConfirmationFileWriteKind,

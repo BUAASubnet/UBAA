@@ -246,6 +246,21 @@ fn file_confirmation(command: &CampusWrite) -> Option<super::ConfirmationFileWri
                 assignment_title: None,
             })
         }
+        CampusWrite::Files(c) if c.action == ubaa_tools::backend::FileAction::PrintSubmit => {
+            Some(ConfirmationFileWrite {
+                kind: FileWriteKind::CloudPrint,
+                needs_local_file: c.source_name.is_none(),
+                source_name: c.source_name.clone(),
+                source_size: c.source_size,
+                source_origin: c.source_origin.clone(),
+                resolved_name: None,
+                deadline: None,
+                allowed_extensions: vec![],
+                existing_submission: None,
+                course_name: None,
+                assignment_title: None,
+            })
+        }
         CampusWrite::SpocSubmit(c) => Some(ConfirmationFileWrite {
             kind: FileWriteKind::SubmitSpoc,
             needs_local_file: c.source_name.is_none(),

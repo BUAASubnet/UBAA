@@ -208,7 +208,7 @@ impl CampusWrite {
         origin: &str,
     ) {
         let (p, n, s, o) = match self {
-            Self::Files(c) if c.action == FileAction::Upload => (
+            Self::Files(c) if matches!(c.action, FileAction::Upload | FileAction::PrintSubmit) => (
                 &mut c.source_path,
                 &mut c.source_name,
                 &mut c.source_size,

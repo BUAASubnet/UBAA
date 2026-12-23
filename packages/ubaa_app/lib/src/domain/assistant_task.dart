@@ -151,7 +151,7 @@ final class AiAgendaProposal {
   bool get editable => action == 'create' || action == 'update';
 }
 
-enum AiFileWriteKind { uploadBhpan, submitSpoc }
+enum AiFileWriteKind { uploadBhpan, submitSpoc, cloudPrint }
 
 final class AiFileWriteProposal {
   const AiFileWriteProposal({

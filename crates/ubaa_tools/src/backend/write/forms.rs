@@ -18,6 +18,8 @@ pub struct ExerciseAutoInput {
     pub start_time: Option<String>,
     pub end_time: Option<String>,
     pub share_to_square: Option<bool>,
+    #[serde(skip)]
+    pub photo: Option<YgdkPhotoUpload>,
 }
 
 impl ExerciseAutoInput {
@@ -64,18 +66,23 @@ impl ExerciseAutoInput {
             .map(str::trim)
             .filter(|place| !place.is_empty())
             .unwrap_or("操场");
-        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lmCcAAAAASUVORK5CYII=";
+        let photo = if let Some(photo) = self.photo {
+            photo
+        } else {
+            let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lmCcAAAAASUVORK5CYII=";
+            YgdkPhotoUpload {
+                bytes: STANDARD.decode(png).map_err(|_| ReadError::Unavailable)?,
+                file_name: "ygdk_auto.png".into(),
+                mime_type: "image/png".into(),
+            }
+        };
         Ok(YgdkClockinSubmitRequest {
             target,
             start_time,
             end_time,
             place: Some(place.into()),
             share_to_square: self.share_to_square.unwrap_or(false),
-            photo: YgdkPhotoUpload {
-                bytes: STANDARD.decode(png).map_err(|_| ReadError::Unavailable)?,
-                file_name: "ygdk_auto.png".into(),
-                mime_type: "image/png".into(),
-            },
+            photo,
         })
     }
 }

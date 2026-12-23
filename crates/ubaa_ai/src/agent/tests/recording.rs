@@ -45,6 +45,11 @@ fn read(query: ReadQuery) -> CampusFacts {
             })
         }
         RecordingQuery::Slides { pages, .. } => slides(pages.is_none()),
+        RecordingQuery::ExportSlides {
+            course_id,
+            sub_id,
+            options,
+        } => stub_export_slides(&course_id, &sub_id, &options),
         RecordingQuery::Summary { course_id, sub_id }
         | RecordingQuery::Overview { course_id, sub_id } => {
             assert_eq!((course_id.as_str(), sub_id.as_str()), ("901", "902"));
@@ -91,6 +96,26 @@ fn read(query: ReadQuery) -> CampusFacts {
                 },
             )
         }
+    })
+}
+
+fn stub_export_slides(
+    course_id: &str,
+    sub_id: &str,
+    options: &ubaa_tools::backend::RecordingSlideExportOptions,
+) -> RecordingFacts {
+    assert_eq!((course_id, sub_id), ("901", "902"));
+    let pdf = b"%PDF-1.4\n%stub\n";
+    std::fs::write(&options.dest_path, pdf).unwrap();
+    RecordingFacts::ExportedSlides(ubaa_tools::backend::ExportedRecordingSlides {
+        total_slides: 12,
+        exported_pages: 8,
+        skipped_signin: usize::from(options.exclude_signin),
+        skipped_dark_blank: usize::from(options.exclude_dark_blank),
+        skipped_duplicate: usize::from(options.fold_duplicates) * 2,
+        skipped_other_qr: usize::from(options.exclude_other_qr),
+        failed_downloads: 0,
+        byte_len: pdf.len() as u64,
     })
 }
 
@@ -322,4 +347,78 @@ async fn course_keyword_reaches_live_and_upcoming_without_fetching_replay() {
                 .contains(reason)
         );
     }
+}
+
+#[tokio::test]
+async fn 录播ppt导出返回交付卡且与课程课件区分() {
+    let session = recording_session();
+    let deliveries = Arc::new(Mutex::new(Vec::new()));
+    let capture = deliveries.clone();
+    let turn = session
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                files: vec![],
+                images: vec![],
+                text: "导出录播PPT".into(),
+            },
+            move |event| {
+                if let AgentEvent::Card(UiCard::FileDelivery(card)) = event {
+                    capture.lock().unwrap().extend(card.items);
+                }
+            },
+        )
+        .unwrap();
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, Campus::Beijing);
+    let direct = invoke(
+        &tools,
+        &turn,
+        "list_recordings",
+        json!({"course_query":"数"}),
+    )
+    .await;
+    let replay_ref = &direct["data"]["items"][0]["ref"];
+    let live_ref = &direct["data"]["items"][1]["ref"];
+
+    // 未结束的直播课节不导出，返回说明
+    let notice = invoke(
+        &tools,
+        &turn,
+        "export_recording_ppt",
+        json!({"target_ref": live_ref}),
+    )
+    .await;
+    assert!(
+        notice["data"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("正在直播")
+    );
+
+    // 可回放课节导出清洗后的 PDF 并推送下载卡
+    let exported = invoke(
+        &tools,
+        &turn,
+        "export_recording_ppt",
+        json!({"target_ref": replay_ref}),
+    )
+    .await;
+    assert_eq!(exported["status"], "ok", "{exported}");
+    assert_eq!(exported["data"]["source"], "SPOC 录播 PPT");
+    assert_eq!(exported["data"]["exported_pages"], 8);
+    assert_eq!(exported["data"]["skipped_signin"], 1);
+    assert_eq!(exported["data"]["skipped_dark_blank"], 1);
+    assert_eq!(exported["data"]["skipped_duplicate"], 2);
+    assert_eq!(exported["data"]["name"], "导数_录播PPT.pdf");
+    assert!(
+        exported["data"]["ref"]
+            .as_str()
+            .unwrap()
+            .starts_with("obj_")
+    );
+
+    let items = deliveries.lock().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].source_label, "SPOC 录播 PPT");
+    assert_eq!(items[0].name, "导数_录播PPT.pdf");
 }
