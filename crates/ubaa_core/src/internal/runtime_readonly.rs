@@ -39,24 +39,25 @@ impl ClientRuntime {
         let Some(account) = self.account_name() else {
             return;
         };
-        let Ok(saved_at) = super::now_seconds_at(self.now()) else {
+        let Ok(now) = super::now_seconds_at(self.now()) else {
             tracing::warn!("业务会话缓存写回失败");
             return;
         };
         let mode = self.mode();
         let feature_state = self.feature_state();
-        let (stamp, existing) = cache.seeds(&account, mode, saved_at);
+        let (stamp, existing) = cache.seeds(&account, mode, now);
         let changes: Vec<_> = self.with_jar_read(|jar| {
             BusinessScope::ALL
                 .into_iter()
                 .filter_map(|scope| {
-                    let material = business_material(jar, &feature_state, mode, scope);
-                    (material.is_some()
-                        && !same_material(
-                            material.as_ref(),
-                            existing[scope as usize].material.as_ref(),
-                        ))
-                    .then_some((scope, material))
+                    let (material, issued_at) =
+                        business_material_at(jar, &feature_state, mode, scope, now)?;
+                    let entry_saved_at = issued_at.unwrap_or(now);
+                    if scope.is_expired(entry_saved_at, now) || material.is_expired_at(now) {
+                        return None;
+                    }
+                    (!same_material(Some(&material), existing[scope as usize].material.as_ref()))
+                        .then_some((scope, Some((material, entry_saved_at))))
                 })
                 .collect()
         });
@@ -82,7 +83,6 @@ impl ClientRuntime {
             stamp,
             mode,
             changes,
-            saved_at,
             (
                 self.retains_business_session(),
                 revision_current,
@@ -137,27 +137,37 @@ impl ClientRuntime {
     }
 }
 
-pub(crate) fn business_material(
+pub(crate) fn business_material_at(
     jar: &CookieJar,
     state: &RouteFeatureState,
     mode: crate::domain::ConnectionMode,
     scope: BusinessScope,
-) -> Option<BusinessMaterial> {
+    now: i64,
+) -> Option<(BusinessMaterial, Option<i64>)> {
     match scope {
         BusinessScope::Byxt | BusinessScope::Portal => {
             let cookies = scope_cookies(jar, mode, scope);
-            (!cookies.is_empty()).then_some(BusinessMaterial::Cookies(cookies))
+            (!cookies.is_empty()).then_some((BusinessMaterial::Cookies(cookies), None))
         }
         BusinessScope::Identity => state
-            .cached_academic_identity()
-            .map(BusinessMaterial::Identity),
-        BusinessScope::Spoc => state.spoc.credential().map(BusinessMaterial::Spoc),
-        BusinessScope::Ygdk => state.ygdk.credential().map(BusinessMaterial::Ygdk),
-        BusinessScope::Campus => state.cached_detected_campus().map(BusinessMaterial::Campus),
+            .cached_academic_identity_with_lease(now, scope.ttl_seconds().unwrap_or(i64::MAX))
+            .map(|(kind, issued_at)| (BusinessMaterial::Identity(kind), issued_at)),
+        BusinessScope::Spoc => state
+            .spoc
+            .credential_with_lease_at(now)
+            .filter(|(credential, _)| !credential.is_jwt_expired_at(now))
+            .map(|(credential, issued_at)| (BusinessMaterial::Spoc(credential), issued_at)),
+        BusinessScope::Ygdk => state
+            .ygdk
+            .credential_with_lease_at(now)
+            .map(|(credential, issued_at)| (BusinessMaterial::Ygdk(credential), issued_at)),
+        BusinessScope::Campus => state
+            .cached_detected_campus_with_lease(now, scope.ttl_seconds().unwrap_or(i64::MAX))
+            .map(|(area, issued_at)| (BusinessMaterial::Campus(area), issued_at)),
         BusinessScope::HzCgyy => state
             .hz_cgyy
-            .credential()
-            .map(|token| BusinessMaterial::HzCgyy(HzCgyyToken(token))),
+            .credential_with_lease_at(now)
+            .map(|(token, issued_at)| (BusinessMaterial::HzCgyy(HzCgyyToken(token)), issued_at)),
     }
 }
 
@@ -167,6 +177,7 @@ pub(crate) fn apply_business_seed(
     mode: crate::domain::ConnectionMode,
     scope: BusinessScope,
     material: Option<&BusinessMaterial>,
+    saved_at: Option<i64>,
 ) -> bool {
     match (scope, material) {
         (BusinessScope::Byxt | BusinessScope::Portal, Some(BusinessMaterial::Cookies(cookies))) => {
@@ -176,27 +187,48 @@ pub(crate) fn apply_business_seed(
             jar.retain(|cookie| !scope.owns(mode, cookie));
         }
         (BusinessScope::Identity, Some(BusinessMaterial::Identity(kind))) => {
-            state.seed_academic_identity(Some(*kind));
+            state.seed_academic_identity_at(Some(*kind), saved_at);
         }
         (BusinessScope::Identity, None) => state.seed_academic_identity(None),
         (BusinessScope::Campus, Some(BusinessMaterial::Campus(area))) => {
-            state.seed_detected_campus(Some(*area));
+            state.seed_detected_campus_at(Some(*area), saved_at);
         }
         (BusinessScope::Campus, None) => state.seed_detected_campus(None),
         (BusinessScope::Spoc, Some(BusinessMaterial::Spoc(credential))) => {
-            return state
-                .spoc
-                .store_credential(state.spoc.generation(), credential.clone());
+            let generation = state.spoc.generation();
+            return match (saved_at, scope.ttl_seconds()) {
+                (Some(issued_at), Some(ttl)) => state.spoc.store_credential_with_lease(
+                    generation,
+                    credential.clone(),
+                    issued_at,
+                    credential.effective_expires_at(issued_at, ttl),
+                ),
+                _ => state.spoc.store_credential(generation, credential.clone()),
+            };
         }
         (BusinessScope::Ygdk, Some(BusinessMaterial::Ygdk(credential))) => {
-            return state
-                .ygdk
-                .store_credential(state.ygdk.generation(), credential.clone());
+            let generation = state.ygdk.generation();
+            return match (saved_at, scope.ttl_seconds()) {
+                (Some(issued_at), Some(ttl)) => state.ygdk.store_credential_with_lease(
+                    generation,
+                    credential.clone(),
+                    issued_at,
+                    issued_at.saturating_add(ttl),
+                ),
+                _ => state.ygdk.store_credential(generation, credential.clone()),
+            };
         }
         (BusinessScope::HzCgyy, Some(BusinessMaterial::HzCgyy(token))) => {
-            return state
-                .hz_cgyy
-                .store_credential(state.hz_cgyy.generation(), token.0.clone());
+            let generation = state.hz_cgyy.generation();
+            return match (saved_at, scope.ttl_seconds()) {
+                (Some(issued_at), Some(ttl)) => state.hz_cgyy.store_credential_with_lease(
+                    generation,
+                    token.0.clone(),
+                    issued_at,
+                    issued_at.saturating_add(ttl),
+                ),
+                _ => state.hz_cgyy.store_credential(generation, token.0.clone()),
+            };
         }
         (BusinessScope::Spoc, None) => state.spoc.clear(),
         (BusinessScope::Ygdk, None) => state.ygdk.clear(),

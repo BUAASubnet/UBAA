@@ -192,8 +192,14 @@ impl RouteSessionState {
             .zip(seeds)
         {
             if let Some(material) = seed.material.as_ref()
-                && super::readonly::business_material(&jar, &self.feature_state, self.mode, scope)
-                    .is_none()
+                && super::readonly::business_material_at(
+                    &jar,
+                    &self.feature_state,
+                    self.mode,
+                    scope,
+                    now,
+                )
+                .is_none()
             {
                 let _ = super::readonly::apply_business_seed(
                     &mut jar,
@@ -201,6 +207,7 @@ impl RouteSessionState {
                     self.mode,
                     scope,
                     Some(material),
+                    Some(seed.saved_at),
                 );
             }
         }

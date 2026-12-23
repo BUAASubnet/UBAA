@@ -16,11 +16,17 @@ const REDIRECT_LIMIT: usize = 10;
 pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<YgdkCredential> {
     super::super::require_session(runtime)?;
     let state = runtime.feature_state();
-    if let Some(value) = state.ygdk.credential() {
+    let cached_ygdk = |now: std::time::SystemTime| {
+        crate::runtime::now_seconds_at(now).ok().map_or_else(
+            || state.ygdk.credential(),
+            |ts| state.ygdk.credential_at(ts),
+        )
+    };
+    if let Some(value) = cached_ygdk(runtime.now()) {
         return Ok(value);
     }
     let _guard = state.ygdk.login_guard().await;
-    if let Some(value) = state.ygdk.credential() {
+    if let Some(value) = cached_ygdk(runtime.now()) {
         return Ok(value);
     }
     let generation = state.ygdk.generation();
@@ -50,7 +56,19 @@ pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<YgdkCred
         uid,
         token: percent_decode(&token),
     };
-    if !state.ygdk.store_credential(generation, credential.clone()) {
+    let stored = match (
+        crate::runtime::now_seconds_at(runtime.now()).ok(),
+        crate::session::business_cache::BusinessScope::Ygdk.ttl_seconds(),
+    ) {
+        (Some(issued_at), Some(ttl)) => state.ygdk.store_credential_with_lease(
+            generation,
+            credential.clone(),
+            issued_at,
+            issued_at.saturating_add(ttl),
+        ),
+        _ => state.ygdk.store_credential(generation, credential.clone()),
+    };
+    if !stored {
         return Err(UbaaError::new(
             ErrorCode::InternalError,
             ErrorKind::Internal,

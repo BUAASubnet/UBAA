@@ -6,6 +6,18 @@
 
 ## 当前规则
 
+### SPOC 过期令牌与 `queryKclb` HTTP 500 恢复（2026-12-23）
+
+**实证来源（Direct，维护者当前会话授权只读实测）：** 2026-12-23 在 Direct 路线执行 `just verify-live feature=spoc route=direct`（新会话全部 `PASS`）并核查失效令牌在各只读接口的响应：
+- SPOC `sys/casLogin` 签发的 JWT 采用 `{"alg":"HS256","zip":"DEF"}`（zlib 压缩载荷），声明含 `exp`/`iat`，有效期 18000 秒（5 小时）。
+- 传入失效/过期令牌时，各接口行为不一致：`POST /spocnewht/inco/ht/queryOne` 仍返回 HTTP 200（不校验令牌）；`GET /spocnewht/jxkj/queryKclb` 与 `POST /spocnewht/sys/casLogin` 返回 **HTTP 500** 与 66 字节 JSON 对象 `{"code":0,"msg":"未知异常错误","msg_en":null,"content":null}`；`POST /spocnewht/inco/ht/queryListByPage` 返回 HTTP 200 `code=403`；`queryKczyInfoByid`、`queryXsSubmitKczyInfo`、`kcwj/queryListPageXs` 返回 HTTP 200 `code=401`。
+
+**缓存、重试与错误语义：**
+- 内存 `CredentialState` 与旁车 `business_session.json` 共享不可变签发时间与截止时间；写回旁车时保留原 `issued_at`，不再用当前时间给超过本地 TTL 的旧内存凭据续期。SPOC 令牌同时按 JWT `exp`（预留 120 秒安全余量）和本地 3 小时 TTL 取较小值判定过期，过期即视为缺失。
+- `with_spoc_auth_retry` 区分缓存凭据与新签发凭据：仅当本次只读调用使用**缓存凭据**且收到 `UpstreamUnavailable` + HTTP 500 JSON 响应时，淘汰内存与旁车旧凭据并重新 CAS 登录重试一次；若新凭据仍返回 HTTP 500，原样返回 `UpstreamUnavailable`，不进入 UC 主会话仲裁，不清理主会话，也不对非幂等写操作自动重试。
+- `check_business_response` 标注 `#[track_caller]`，诊断定位到具体调用接口。
+- WebVPN 路线本轮未授权实测；重跑条件为维护者授权后执行 `just verify-live feature=spoc route=webvpn`。
+
 ### SPOC 课程元数据（2026-11-27）
 
 **DTO 与解析。** 维护者从浏览器观察到 SPOC 官方前端以 `GET /spocnewht/jxkj/queryKclb?xnxq=2026-20271&lx=1` 获得 `code=200`。15 行均包含非空字符串 `jw_kcdm`，值为 10 位大写字母或数字，与同一账号课表 `getMyScheduleDetail.do` 的 `courseCode` 逐字相等。理论班和实验班可共用课程代码，但 `kcid` 不同。

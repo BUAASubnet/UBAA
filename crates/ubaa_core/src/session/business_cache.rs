@@ -41,17 +41,23 @@ impl BusinessScope {
         Self::HzCgyy,
     ];
 
-    fn is_expired(self, saved_at: i64, now: i64) -> bool {
+    pub(crate) const fn ttl_seconds(self) -> Option<i64> {
+        match self {
+            Self::Byxt | Self::Portal => None,
+            Self::Identity | Self::Campus => Some(7 * 24 * 60 * 60),
+            Self::Spoc => Some(3 * 60 * 60),
+            Self::Ygdk => Some(12 * 60 * 60),
+            // 令牌有效期无证据，取保守值；过期时请求收到认证失效会清除并重新登录一次。
+            Self::HzCgyy => Some(2 * 60 * 60),
+        }
+    }
+
+    pub(crate) fn is_expired(self, saved_at: i64, now: i64) -> bool {
         if saved_at > now {
             return true;
         }
-        let ttl = match self {
-            Self::Byxt | Self::Portal => return false,
-            Self::Identity | Self::Campus => 7 * 24 * 60 * 60,
-            Self::Spoc => 3 * 60 * 60,
-            Self::Ygdk => 12 * 60 * 60,
-            // 令牌有效期无证据，取保守值；过期时请求收到认证失效会清除并重新登录一次。
-            Self::HzCgyy => 2 * 60 * 60,
+        let Some(ttl) = self.ttl_seconds() else {
+            return false;
         };
         now.saturating_sub(saved_at) > ttl
     }
@@ -89,6 +95,17 @@ impl std::fmt::Debug for HzCgyyToken {
 }
 
 impl BusinessMaterial {
+    pub(crate) fn is_expired_at(&self, now: i64) -> bool {
+        match self {
+            Self::Spoc(credential) => credential.is_jwt_expired_at(now),
+            Self::Cookies(_)
+            | Self::Identity(_)
+            | Self::Ygdk(_)
+            | Self::Campus(_)
+            | Self::HzCgyy(_) => false,
+        }
+    }
+
     fn matches(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Cookies(left), Self::Cookies(right)) => {
@@ -140,7 +157,7 @@ pub(crate) fn same_material(
 pub(crate) struct BusinessSeed {
     pub(crate) version: u64,
     pub(crate) material: Option<BusinessMaterial>,
-    saved_at: i64,
+    pub(crate) saved_at: i64,
     source: Option<SeedSource>,
     pending: Option<Arc<AtomicBool>>,
 }
@@ -362,13 +379,14 @@ impl BusinessSessionCache {
         }
         seeds.observed = Some(observed);
         for (scope, seed) in BusinessScope::ALL.into_iter().zip(&mut seeds.entries) {
-            if seed.material.is_some()
-                && (scope.is_expired(seed.saved_at, now)
+            if seed.material.as_ref().is_some_and(|material| {
+                scope.is_expired(seed.saved_at, now)
+                    || material.is_expired_at(now)
                     || seed
                         .source
                         .as_ref()
-                        .is_some_and(|source| !source.is_current()))
-            {
+                        .is_some_and(|source| !source.is_current())
+            }) {
                 seed.invalidate();
             }
         }
@@ -391,12 +409,15 @@ impl BusinessSessionCache {
         saved_at: i64,
         current: impl FnOnce() -> bool + Send + 'static,
     ) -> Option<BusinessSeeds> {
+        let dated = changes
+            .into_iter()
+            .map(|(scope, material)| (scope, material.map(|item| (item, saved_at))))
+            .collect();
         self.write_after_revision_check(
             account,
             stamp,
             route,
-            changes,
-            saved_at,
+            dated,
             (true, || true, current, None),
         )
     }
@@ -406,8 +427,7 @@ impl BusinessSessionCache {
         account: &str,
         stamp: BusinessCacheStamp,
         route: ConnectionMode,
-        changes: Vec<(BusinessScope, Option<BusinessMaterial>)>,
-        saved_at: i64,
+        changes: Vec<(BusinessScope, Option<(BusinessMaterial, i64)>)>,
         persistence: (
             bool,
             impl FnOnce() -> bool + Send + 'static,
@@ -435,7 +455,7 @@ impl BusinessSessionCache {
                         pause();
                     }
                     if file
-                        .write(&account, route, stamp.nonce, &pending, saved_at, || {
+                        .write(&account, route, stamp.nonce, &pending, || {
                             generation.load(Ordering::Acquire) == stamp.generation
                                 && lifecycle_current()
                         })
@@ -455,11 +475,18 @@ impl BusinessSessionCache {
         };
         let route_seeds = state.route(route);
         let entries = &mut route_seeds.entries;
-        for (scope, material) in changes {
+        for (scope, entry) in changes {
             let slot = &mut entries[scope as usize];
             slot.version = slot.version.saturating_add(1);
-            slot.saved_at = saved_at;
-            slot.material = material;
+            match entry {
+                Some((material, saved_at)) => {
+                    slot.saved_at = saved_at;
+                    slot.material = Some(material);
+                }
+                None => {
+                    slot.material = None;
+                }
+            }
             slot.source.clone_from(&source);
             slot.pending.clone_from(&pending_job);
         }

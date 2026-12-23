@@ -241,8 +241,7 @@ impl BusinessSessionFile {
         account: &str,
         route: ConnectionMode,
         nonce: Option<ClearNonce>,
-        changes: &[(BusinessScope, Option<BusinessMaterial>)],
-        saved_at: i64,
+        changes: &[(BusinessScope, Option<(BusinessMaterial, i64)>)],
         current: impl FnOnce() -> bool,
     ) -> Result<()> {
         let _lock = self.lock()?;
@@ -265,12 +264,12 @@ impl BusinessSessionFile {
             }
         }
         let entries = document.route(route);
-        for (scope, material) in changes {
-            if let Some(material) = material {
+        for (scope, entry) in changes {
+            if let Some((material, saved_at)) = entry {
                 entries.insert(
                     *scope,
                     Entry {
-                        saved_at,
+                        saved_at: *saved_at,
                         material: material.clone(),
                     },
                 );

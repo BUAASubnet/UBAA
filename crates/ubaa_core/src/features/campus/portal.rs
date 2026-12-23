@@ -49,8 +49,9 @@ async fn authenticated_info(runtime: &mut ClientRuntime) -> Result<Value> {
 
 fn seed_account_scope_from_info(runtime: &ClientRuntime, info: &Value) {
     let state = runtime.feature_state();
+    let issued_at = crate::runtime::now_seconds_at(runtime.now()).ok();
     if let Some(kind) = info["identity"].as_str().and_then(parse_student_kind) {
-        state.seed_academic_identity(Some(kind));
+        state.seed_academic_identity_at(Some(kind), issued_at);
     }
     let department = info["depart"].as_str();
     let fallback_account = runtime.account_name();
@@ -59,7 +60,7 @@ fn seed_account_scope_from_info(runtime: &ClientRuntime, info: &Value) {
         .or_else(|| info["xgh"].as_str().map(str::to_owned))
         .or(fallback_account);
 
-    state.seed_detected_campus(detect_campus(department, school_id.as_deref()));
+    state.seed_detected_campus_at(detect_campus(department, school_id.as_deref()), issued_at);
 }
 
 pub(crate) async fn get_profile(runtime: &mut ClientRuntime) -> Result<PortalProfile> {

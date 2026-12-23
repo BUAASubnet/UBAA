@@ -37,27 +37,54 @@ async fn login(
     Ok(SpocCredential::new(token, role))
 }
 
+fn cached_spoc(
+    state: &crate::internal::route_state::RouteFeatureState,
+    now: std::time::SystemTime,
+) -> Option<SpocCredential> {
+    match crate::runtime::now_seconds_at(now) {
+        Ok(ts) => state.spoc.credential_at(ts).filter(|credential| {
+            if credential.is_jwt_expired_at(ts) {
+                state.spoc.clear_credential_if_matches(credential);
+                false
+            } else {
+                true
+            }
+        }),
+        Err(_) => state.spoc.credential(),
+    }
+}
+
 async fn ensure_credential(
     runtime: &mut crate::runtime::ClientRuntime,
     force_refresh: bool,
-) -> crate::error::Result<SpocCredential> {
+) -> crate::error::Result<(SpocCredential, bool)> {
     let state = runtime.feature_state();
-    if !force_refresh && let Some(credential) = state.spoc.credential() {
-        return Ok(credential);
+    if !force_refresh && let Some(credential) = cached_spoc(&state, runtime.now()) {
+        return Ok((credential, true));
     }
     let _guard = state.spoc.login_guard().await;
     if force_refresh {
         state.spoc.clear_credential();
-    } else if let Some(credential) = state.spoc.credential() {
-        return Ok(credential);
+    } else if let Some(credential) = cached_spoc(&state, runtime.now()) {
+        return Ok((credential, true));
     }
     let generation = state.spoc.generation();
     let credential = login(runtime).await?;
-    state
-        .spoc
-        .store_credential(generation, credential.clone())
-        .then_some(credential)
-        .ok_or_else(|| spoc_auth_error())
+    let stored = match (
+        crate::runtime::now_seconds_at(runtime.now()).ok(),
+        BusinessScope::Spoc.ttl_seconds(),
+    ) {
+        (Some(issued_at), Some(ttl)) => state.spoc.store_credential_with_lease(
+            generation,
+            credential.clone(),
+            issued_at,
+            credential.effective_expires_at(issued_at, ttl),
+        ),
+        _ => state.spoc.store_credential(generation, credential.clone()),
+    };
+    stored
+        .then_some((credential, false))
+        .ok_or_else(spoc_auth_error)
 }
 
 type SpocOperationFuture<'a, T> =
@@ -76,19 +103,28 @@ where
         + Send,
 {
     crate::features::require_session(runtime)?;
-    let credential = ensure_credential(runtime, false).await?;
+    let (credential, from_cache) = ensure_credential(runtime, false).await?;
     match operation(runtime, &credential).await {
-        Err(error) if is_authentication_error(&error) => {
+        Err(error) if should_refresh_spoc_credential(&error, from_cache) => {
+            runtime.reject_business_material(
+                BusinessScope::Spoc,
+                BusinessMaterial::Spoc(credential.clone()),
+            );
             runtime
-                .reject_business_material(BusinessScope::Spoc, BusinessMaterial::Spoc(credential));
-            let credential = ensure_credential(runtime, true).await?;
+                .feature_state()
+                .spoc
+                .clear_credential_if_matches(&credential);
+            let (credential, _) = ensure_credential(runtime, true).await?;
             let result = operation(runtime, &credential).await;
             if result.as_ref().is_err_and(is_authentication_error) {
                 runtime.reject_business_material(
                     BusinessScope::Spoc,
-                    BusinessMaterial::Spoc(credential),
+                    BusinessMaterial::Spoc(credential.clone()),
                 );
-                runtime.feature_state().spoc.clear_credential();
+                runtime
+                    .feature_state()
+                    .spoc
+                    .clear_credential_if_matches(&credential);
             }
             result
         }
@@ -213,6 +249,18 @@ fn is_authentication_error(error: &crate::error::UbaaError) -> bool {
     error.code == crate::error::ErrorCode::AuthenticationRequired
 }
 
+fn should_refresh_spoc_credential(error: &crate::error::UbaaError, from_cache: bool) -> bool {
+    is_authentication_error(error) || (from_cache && is_ambiguous_spoc_server_error(error))
+}
+
+fn is_ambiguous_spoc_server_error(error: &crate::error::UbaaError) -> bool {
+    let diag = error.diagnostic();
+    error.code == crate::error::ErrorCode::UpstreamUnavailable
+        && diag.status == Some(500)
+        && diag.response_kind.as_deref() == Some("json_object")
+}
+
+#[track_caller]
 pub(super) fn check_business_response(
     response: &crate::ports::HttpResponse,
 ) -> crate::error::Result<()> {

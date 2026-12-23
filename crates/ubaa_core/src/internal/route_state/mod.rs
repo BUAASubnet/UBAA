@@ -25,10 +25,10 @@ pub(crate) use credentials::{
 #[derive(Debug, Default)]
 pub(crate) struct RouteFeatureState {
     lifecycle_generation: std::sync::Mutex<u64>,
-    pub(crate) academic_identity: std::sync::Mutex<Option<(u64, StudentKind)>>,
+    pub(crate) academic_identity: std::sync::Mutex<Option<(u64, StudentKind, Option<i64>)>>,
     pub(crate) academic_identity_read: tokio::sync::Mutex<()>,
     pub(crate) byxt_gate: tokio::sync::Mutex<()>,
-    pub(crate) detected_campus: std::sync::Mutex<Option<(u64, CampusArea)>>,
+    pub(crate) detected_campus: std::sync::Mutex<Option<(u64, CampusArea, Option<i64>)>>,
     pub(crate) bykc: BykcState,
     pub(crate) bykc_semester: std::sync::Mutex<Option<(u64, String, String)>>,
     pub(crate) cgyy: CgyyState,
@@ -53,32 +53,82 @@ impl RouteFeatureState {
         self.academic_identity
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .filter(|(stored, _)| *stored == *generation)
-            .map(|(_, kind)| kind)
+            .filter(|(stored, _, _)| *stored == *generation)
+            .map(|(_, kind, _)| kind)
+    }
+    pub(crate) fn cached_academic_identity_with_lease(
+        &self,
+        now: i64,
+        ttl: i64,
+    ) -> Option<(StudentKind, Option<i64>)> {
+        let generation = self.lifecycle_lock();
+        let mut slot = self
+            .academic_identity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (stored, kind, issued_at) = (*slot)?;
+        if stored != *generation {
+            return None;
+        }
+        if issued_at.is_some_and(|saved| saved > now || now.saturating_sub(saved) > ttl) {
+            *slot = None;
+            return None;
+        }
+        Some((kind, issued_at))
     }
     pub(crate) fn seed_academic_identity(&self, kind: Option<StudentKind>) {
+        self.seed_academic_identity_at(kind, None);
+    }
+    pub(crate) fn seed_academic_identity_at(
+        &self,
+        kind: Option<StudentKind>,
+        issued_at: Option<i64>,
+    ) {
         let generation = self.lifecycle_lock();
         *self
             .academic_identity
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            kind.map(|kind| (*generation, kind));
+            kind.map(|kind| (*generation, kind, issued_at));
     }
     pub(crate) fn cached_detected_campus(&self) -> Option<CampusArea> {
         let generation = self.lifecycle_lock();
         self.detected_campus
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .filter(|(stored, _)| *stored == *generation)
-            .map(|(_, area)| area)
+            .filter(|(stored, _, _)| *stored == *generation)
+            .map(|(_, area, _)| area)
+    }
+    pub(crate) fn cached_detected_campus_with_lease(
+        &self,
+        now: i64,
+        ttl: i64,
+    ) -> Option<(CampusArea, Option<i64>)> {
+        let generation = self.lifecycle_lock();
+        let mut slot = self
+            .detected_campus
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (stored, area, issued_at) = (*slot)?;
+        if stored != *generation {
+            return None;
+        }
+        if issued_at.is_some_and(|saved| saved > now || now.saturating_sub(saved) > ttl) {
+            *slot = None;
+            return None;
+        }
+        Some((area, issued_at))
     }
     pub(crate) fn seed_detected_campus(&self, area: Option<CampusArea>) {
+        self.seed_detected_campus_at(area, None);
+    }
+    pub(crate) fn seed_detected_campus_at(&self, area: Option<CampusArea>, issued_at: Option<i64>) {
         let generation = self.lifecycle_lock();
         *self
             .detected_campus
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            area.map(|area| (*generation, area));
+            area.map(|area| (*generation, area, issued_at));
     }
     pub(crate) fn cached_bykc_semester(&self) -> Option<(String, String)> {
         let generation = self.lifecycle_lock();

@@ -52,19 +52,45 @@ pub(super) async fn ensure_login_at(runtime: &mut ClientRuntime, site: CgyySite)
     super::super::require_session(runtime)?;
     let state = runtime.feature_state();
     let slot = site.state(&state);
-    if let Some(token) = slot.token() {
+    let cached_token = |now: std::time::SystemTime| {
+        if site == CgyySite::Hangzhou {
+            crate::runtime::now_seconds_at(now)
+                .ok()
+                .map_or_else(|| slot.token(), |ts| slot.credential_at(ts))
+        } else {
+            slot.token()
+        }
+    };
+    if let Some(token) = cached_token(runtime.now()) {
         debug!(target: "ubaa::cgyy", operation = "business_login", ?site, cached = true, "复用 Cgyy 业务会话");
         return Ok(token);
     }
     info!(target: "ubaa::cgyy", operation = "business_login", ?site, route = ?runtime.mode(), "开始建立 Cgyy 业务会话");
     let _guard = slot.login_guard().await;
-    if let Some(token) = slot.token() {
+    if let Some(token) = cached_token(runtime.now()) {
         return Ok(token);
     }
     for attempt in 0..2 {
         match attempt_login_at(runtime, site).await {
             Ok(token) => {
-                slot.set(token.clone());
+                if site == CgyySite::Hangzhou {
+                    match (
+                        crate::runtime::now_seconds_at(runtime.now()).ok(),
+                        BusinessScope::HzCgyy.ttl_seconds(),
+                    ) {
+                        (Some(issued_at), Some(ttl)) => {
+                            let _ = slot.store_credential_with_lease(
+                                slot.generation(),
+                                token.clone(),
+                                issued_at,
+                                issued_at.saturating_add(ttl),
+                            );
+                        }
+                        _ => slot.set(token.clone()),
+                    }
+                } else {
+                    slot.set(token.clone());
+                }
                 info!(target: "ubaa::cgyy", operation = "business_login", ?site, access_token_len = token.len(), "Cgyy 业务会话建立完成");
                 return Ok(token);
             }

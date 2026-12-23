@@ -377,6 +377,125 @@ fn 签到与博雅凭据不进入旁车或主会话() {
     assert_eq!(std::fs::read(store.path()).unwrap(), saved_session);
     std::fs::remove_dir_all(path).unwrap();
 }
+
+fn synthetic_spoc_jwt(exp: i64) -> String {
+    use base64::Engine as _;
+    use flate2::{Compression, write::ZlibEncoder};
+    use std::io::Write as _;
+
+    let header =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256","zip":"DEF"}"#);
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(format!(r#"{{"iat":{},"exp":{}}}"#, exp - 18000, exp).as_bytes())
+        .unwrap();
+    let payload =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(encoder.finish().unwrap());
+    format!("{header}.{payload}.synthetic-sig")
+}
+
+#[test]
+fn 内存过期凭据不会被其他请求续期写回旁车() {
+    use crate::facade::testing::PanicTransport;
+    use crate::runtime::ClientRuntime;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let path = root("no-zombie-renewal");
+    let store = FileSessionStore::new(&path).unwrap();
+    let clock_secs = Arc::new(AtomicU64::new(NOW.cast_unsigned()));
+    let mut main =
+        ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store.clone()).unwrap();
+    {
+        let clock = Arc::clone(&clock_secs);
+        *main.shared.clock.write().unwrap() =
+            Arc::new(move || UNIX_EPOCH + Duration::from_secs(clock.load(Ordering::Acquire)));
+    }
+    main.refresh_authentication(&mut || {}).unwrap();
+    main.remember_account_name(Some(ACCOUNT));
+    let shared_cache = Arc::new(BusinessSessionCache::new(&store));
+    *main.shared.business_sessions.write().unwrap() = Some(Arc::clone(&shared_cache));
+
+    let state = main.feature_state();
+    let spoc_ttl = BusinessScope::Spoc.ttl_seconds().unwrap();
+    let ygdk_ttl = BusinessScope::Ygdk.ttl_seconds().unwrap();
+    assert!(state.spoc.store_credential_with_lease(
+        state.spoc.generation(),
+        SpocCredential::new("fixture-spoc".into(), "01".into()),
+        NOW,
+        NOW + spoc_ttl,
+    ));
+    assert!(state.ygdk.store_credential_with_lease(
+        state.ygdk.generation(),
+        YgdkCredential {
+            uid: 42,
+            token: "fixture-ygdk".into(),
+        },
+        NOW,
+        NOW + ygdk_ttl,
+    ));
+    main.persist_business_session();
+    shared_cache.wait_for_pending_writes();
+
+    // 推进时钟超过 SPOC 3 小时 TTL，模拟其他无关请求成功后再次触发全量 persist。
+    let after_spoc_expiry = NOW + spoc_ttl + 10;
+    clock_secs.store(after_spoc_expiry.cast_unsigned(), Ordering::Release);
+    state.seed_academic_identity_at(Some(StudentKind::Undergraduate), Some(after_spoc_expiry));
+    main.persist_business_session();
+    shared_cache.wait_for_pending_writes();
+
+    assert!(state.spoc.credential_at(after_spoc_expiry).is_none());
+    let (_, seeds) = shared_cache.seeds(ACCOUNT, ConnectionMode::Direct, after_spoc_expiry);
+    assert!(seeds[BusinessScope::Spoc as usize].material.is_none());
+    assert!(seeds[BusinessScope::Ygdk as usize].material.is_some());
+    assert_eq!(seeds[BusinessScope::Ygdk as usize].saved_at, NOW);
+
+    let content = std::fs::read_to_string(path.join("business_session.json")).unwrap();
+    let document: serde_json::Value = serde_json::from_str(&content).unwrap();
+    let direct = &document["routes"]["direct"];
+    assert_eq!(direct["spoc"]["saved_at"].as_i64(), Some(NOW));
+    assert_eq!(direct["ygdk"]["saved_at"].as_i64(), Some(NOW));
+    assert_eq!(
+        direct["identity"]["saved_at"].as_i64(),
+        Some(after_spoc_expiry)
+    );
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn 已过期的spoc_jwt即使旁车保存时间未过期也立即失效() {
+    let path = root("expired-spoc-jwt");
+    for (exp, expected_valid) in [(NOW - 10, false), (NOW + 60, false), (NOW + 18000, true)] {
+        let store_cache = cache(&path);
+        let (stamp, _) = store_cache.seeds(ACCOUNT, ConnectionMode::Direct, NOW);
+        store_cache
+            .write(
+                ACCOUNT,
+                stamp,
+                ConnectionMode::Direct,
+                vec![(
+                    BusinessScope::Spoc,
+                    Some(BusinessMaterial::Spoc(SpocCredential::new(
+                        synthetic_spoc_jwt(exp),
+                        "01".into(),
+                    ))),
+                )],
+                NOW,
+                || true,
+            )
+            .unwrap();
+        drop(store_cache);
+
+        let reopened = cache(&path);
+        let (_, seeds) = reopened.seeds(ACCOUNT, ConnectionMode::Direct, NOW);
+        assert_eq!(
+            seeds[BusinessScope::Spoc as usize].material.is_some(),
+            expected_valid,
+            "exp={exp} 的有效性不符合预期"
+        );
+    }
+    std::fs::remove_dir_all(path).unwrap();
+}
 #[test]
 fn 未来时间戳使内存种子失效() {
     let path = root("future");
@@ -603,8 +722,10 @@ async fn after_precheck(event: Event, route: ConnectionMode, tombstone: bool, ac
         ACCOUNT,
         stamp,
         route,
-        materials(),
-        NOW,
+        materials()
+            .into_iter()
+            .map(|(scope, material)| (scope, material.map(|item| (item, NOW))))
+            .collect(),
         (
             true,
             move || route_store.revision_matches_for_cache(revision).unwrap(),
