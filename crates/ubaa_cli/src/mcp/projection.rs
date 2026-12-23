@@ -62,9 +62,10 @@ pub(super) fn output(
         }
         CampusFacts::Files(page) => serde_json::to_value(page).map_err(|_| unavailable()),
         CampusFacts::Detail(detail) => serde_json::to_value(detail).map_err(|_| unavailable()),
-        CampusFacts::Timeline(_) | CampusFacts::Appeals(_) | CampusFacts::CampusWebpage(_) => {
-            Err(unavailable())
-        }
+        CampusFacts::Timeline(_)
+        | CampusFacts::Appeals(_)
+        | CampusFacts::CampusWebpage(_)
+        | CampusFacts::MaterializedFile { .. } => Err(unavailable()),
     }
 }
 

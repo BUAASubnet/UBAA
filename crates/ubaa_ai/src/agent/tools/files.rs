@@ -1,3 +1,4 @@
+mod operations;
 use super::{ToolRegistry, invalid, parse, plan, projection};
 use crate::agent::runtime::{LocalObject, OpaqueLocal, RefRecord};
 use crate::agent::{
@@ -10,6 +11,7 @@ use serde_json::{Value, json};
 use std::num::NonZeroU32;
 use ubaa_tools::backend::{FileChange, FileEntry, FilesRequest, FilesScope, FilesView};
 pub(super) fn register(registry: &mut ToolRegistry) {
+    operations::register(registry);
     registry.register(Read);
     registry.register(Write);
 }
@@ -233,6 +235,7 @@ impl ShareOptions {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FilesCommand {
+    source_ref: Option<RefId>,
     share: Option<ShareOptions>,
     action: String,
     target_ref: Option<RefId>,
@@ -240,6 +243,7 @@ struct FilesCommand {
     name: Option<String>,
 }
 const ACTIONS: &[&str] = &[
+    "upload",
     "create_folder",
     "rename",
     "move",
@@ -256,18 +260,16 @@ const ACTIONS: &[&str] = &[
 fn unsupported_page_message(action: &str) -> Option<&'static str> {
     match action {
         "submit_assignment" | "download_submission" => {
-            Some("请前往 SPOC 作业页选择文件、下载或提交作业。")
+            Some("请用 submit_assignment 提交作业，或用 deliver_files 提供下载。")
         }
         "print_submit" => Some("请前往图书馆云打印页选择文件并提交打印。"),
         "export_ppt" => Some("请前往课堂回放页导出课件。"),
         "copy_link" => Some(
             "请调用 list_files(scope=bhpan, view=shares)（可传对应文件或文件夹 target_ref）直接获取分享链接。",
         ),
-        "upload" | "save_received" | "download_received" => {
-            Some("请前往北航云盘页上传文件或管理分享。")
-        }
+        "save_received" | "download_received" => Some("请前往北航云盘页上传文件或管理分享。"),
         "download" | "preview" | "open" => {
-            Some("请前往北航云盘、图书馆云打印或课程作业页打开或下载文件。")
+            Some("请用 read_file 读取文件，或用 deliver_files 提供下载。")
         }
         _ => None,
     }
@@ -279,7 +281,7 @@ impl ToolHandler for Write {
         ToolDefinition::new(
             "manage_files".try_into().unwrap(),
             format!(
-                "按文件引用办理云盘与云打印写操作（上传、下载、预览、提交作业、打印提交与导出课件请引导用户前往对应业务页）。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建；改名用 name；create_folder、copy、move 成功后返回 created_ref，可直接用作 create_share 等后续操作的 target_ref，无需再调用 list_files；create_share 须提供 share.permissions（{perm_guide}），其余 share 字段可选（默认文件名作标题、7 天有效、不限次数、无提取码），成功后回执返回 share_link 与 extract_code（如有）；update_share 只需传 share 中要变更的字段，未传字段沿用原分享设置（extract_code 不传保留原提取码、传空串清除、传非空则修改）。"
+                "按文件引用办理云盘与云打印写操作。upload 用 target_ref 指向云盘文件夹，省略时上传至个人根目录。source_ref 指向文件，省略时由用户在确认卡选择本地文件。可用 name 指定上传名。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建；改名用 name；upload、create_folder、copy、move 成功后返回 created_ref，可直接用作 create_share 等后续操作的 target_ref，无需再调用 list_files；create_share 须提供 share.permissions（{perm_guide}），其余 share 字段可选（默认文件名作标题、7 天有效、不限次数、无提取码），成功后回执返回 share_link 与 extract_code（如有）；update_share 只需传 share 中要变更的字段，未传字段沿用原分享设置（extract_code 不传保留原提取码、传空串清除、传非空则修改）。"
             ),
             json!({
                 "type": "object",
@@ -304,6 +306,7 @@ impl ToolHandler for Write {
                         }
                     },
                     "target_ref": {"type": "string"},
+                    "source_ref":{"type":"string"},
                     "destination_ref": {"type": "string"},
                     "name": {"type": "string"}
                 }
@@ -343,9 +346,11 @@ impl ToolHandler for Write {
                 "update_share 须在 share 中至少提供一项要修改的字段（title/expires_at/limited_times/permissions/extract_code）",
             ));
         }
-        if action != "create_folder" && input.target_ref.is_none()
+        if !matches!(action, "create_folder" | "upload") && input.target_ref.is_none()
+            || input.source_ref.is_some() && action != "upload"
             || input.destination_ref.is_some() != matches!(action, "copy" | "move")
-            || input.name.is_some() != matches!(action, "create_folder" | "rename")
+            || action != "upload"
+                && input.name.is_some() != matches!(action, "create_folder" | "rename")
             || input
                 .name
                 .as_ref()
@@ -359,6 +364,7 @@ impl ToolHandler for Write {
                 .target_ref
                 .into_iter()
                 .chain(input.destination_ref)
+                .chain(input.source_ref)
                 .collect(),
             "办理文件操作",
         );
@@ -371,6 +377,9 @@ impl ToolHandler for Write {
     ) -> ToolFuture<'call, Vec<PreparedAction>> {
         Box::pin(async move {
             let input: FilesCommand = parse(&call.arguments)?;
+            if input.action == "upload" {
+                return operations::upload(call, input).await;
+            }
             let target = call.records.first().map(file).transpose()?;
             let destination = call.records.get(1).map(file).transpose()?;
             if destination.is_some_and(|(scope, folder)| {
@@ -384,6 +393,11 @@ impl ToolHandler for Write {
                 target: target.map(|(_, entry)| entry.clone()),
                 destination: destination.map(|(_, entry)| entry.clone()),
                 name: input.name.clone(),
+                source_path: None,
+                source_name: None,
+                source_size: None,
+                source_origin: None,
+                resolved_name: None,
                 settings: None,
             });
             if matches!(input.action.as_str(), "create_share" | "update_share") {

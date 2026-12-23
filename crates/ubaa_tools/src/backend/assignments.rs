@@ -1,4 +1,7 @@
-use super::{CampusClient, Detail, ReadError, ReadResult, Timeline, TimelineRow};
+use super::{
+    CampusClient, Detail, FileEntry, FilesView, ReadError, ReadResult, Timeline, TimelineRow,
+    files::entry,
+};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use std::fmt::Write;
 use ubaa_core::facade::{
@@ -106,6 +109,7 @@ impl CampusClient {
         }
         lines.extend(row.content_plain_text);
         Ok(Detail {
+            file_entries: vec![],
             body: lines.join("\n"),
             attachments: vec![],
             stale: false,
@@ -121,6 +125,32 @@ impl CampusClient {
         if row.course_id != course || row.assignment_id != id {
             return Err(ReadError::Stale);
         }
+        let mut file_entries = vec![];
+        if let Some(f) = &row.attachment {
+            file_entries.push(FileEntry {
+                parent: id.into(),
+                size: f.size_text.clone(),
+                course: Some(row.course_name.clone()),
+                ..entry(
+                    FilesView::AssignmentAttachment,
+                    f.file_id.clone(),
+                    f.file_name.clone().unwrap_or_else(|| "作业附件".into()),
+                    "attachment",
+                )
+            });
+        }
+        if let Some(f) = &row.submitted_file {
+            file_entries.push(FileEntry {
+                parent: id.into(),
+                course: Some(row.course_name.clone()),
+                ..entry(
+                    FilesView::AssignmentSubmission,
+                    f.file_id.clone(),
+                    f.file_name.clone().unwrap_or_else(|| "已提交文件".into()),
+                    "submission",
+                )
+            });
+        }
         let mut attachments: Vec<_> = row
             .attachment
             .and_then(|item| item.file_name)
@@ -130,6 +160,7 @@ impl CampusClient {
             attachments.extend(row.submitted_file.and_then(|item| item.file_name));
         }
         Ok(Detail {
+            file_entries,
             body: row.content_plain_text.unwrap_or_default(),
             attachments,
             stale: false,

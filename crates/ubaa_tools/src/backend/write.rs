@@ -7,9 +7,11 @@ mod forms;
 mod ihome;
 pub use ihome::AppealChange;
 mod renewal;
+mod spoc;
 pub use booking::{BookingChange, BookingInput};
 pub use files::{FileAction, FileChange};
 pub use forms::{ExerciseAutoInput, ExerciseInput, ScanInput};
+pub use spoc::SpocSubmitChange;
 
 use super::{BackendInner, CampusBackend, Loan, ReadError, ReadResult};
 pub use agenda::{AgendaAction, AgendaBatch, AgendaChange, AgendaScope};
@@ -24,6 +26,7 @@ pub enum CampusWrite {
     ExerciseAuto(ExerciseAutoInput),
     Scan(std::sync::Arc<ScanInput>),
     Files(Box<FileChange>),
+    SpocSubmit(Box<SpocSubmitChange>),
     Academic(AcademicAction, super::AcademicTarget),
 }
 
@@ -111,6 +114,7 @@ impl CampusBackend {
             CampusWrite::Exercise(input) => client.prepare_exercise(input).await?,
             CampusWrite::ExerciseAuto(input) => client.prepare_auto_exercise(input).await?,
             CampusWrite::Scan(input) => client.prepare_scan(input).await?,
+            CampusWrite::SpocSubmit(change) => client.prepare_spoc_submit(change).await?,
             CampusWrite::Files(change) => client.prepare_file(change).await?,
             CampusWrite::Academic(action, target) => {
                 client.prepare_academic(action, target).await?
@@ -163,6 +167,7 @@ impl CampusBackend {
                 CampusWrite::Exercise(input) => client.commit_exercise(&input).await,
                 CampusWrite::ExerciseAuto(_) => CampusOutcome::Rejected(None),
                 CampusWrite::Scan(input) => client.commit_scan(&input).await,
+                CampusWrite::SpocSubmit(change) => client.commit_spoc_submit(*change).await,
                 CampusWrite::Files(change) => client.commit_file(*change).await,
                 CampusWrite::Academic(action, target) => {
                     client.commit_academic(action, &target).await
@@ -192,4 +197,34 @@ fn 明确拒绝时仅保留非空的安全消息() {
         write_error_outcome(&error("  ")),
         CampusOutcome::Rejected(None)
     ));
+}
+
+impl CampusWrite {
+    pub fn bind_file(
+        &mut self,
+        path: Option<std::path::PathBuf>,
+        name: String,
+        size: Option<u64>,
+        origin: &str,
+    ) {
+        let (p, n, s, o) = match self {
+            Self::Files(c) if c.action == FileAction::Upload => (
+                &mut c.source_path,
+                &mut c.source_name,
+                &mut c.source_size,
+                &mut c.source_origin,
+            ),
+            Self::SpocSubmit(c) => (
+                &mut c.source_path,
+                &mut c.source_name,
+                &mut c.source_size,
+                &mut c.source_origin,
+            ),
+            _ => return,
+        };
+        *p = path;
+        *n = Some(name);
+        *s = size;
+        *o = Some(origin.to_owned());
+    }
 }

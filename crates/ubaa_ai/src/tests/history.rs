@@ -33,6 +33,7 @@ async fn image_history_retains_only_text_and_count_in_sqlite() {
     let id = history.create("one", "图片").unwrap();
     let guard = ubaa_core::facade::AccountFence::new(1);
     let input = crate::agent::runtime::AgentTurnInput::UserMessage {
+        files: vec![],
         text: "识别".into(),
         images: vec![b"\x89PNG\r\n\x1a\n".to_vec()],
     };

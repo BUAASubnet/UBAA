@@ -24,16 +24,20 @@ pub(super) struct State {
     pub dialogue: Dialogue,
     pub binding: AgentBinding,
     pub refs: RefStore,
+    pub workspace: Arc<super::workspace::FileWorkspace>,
     pub ledger: WriteLog,
     waiting: HashMap<InteractionTicket, Waiting>,
     active: Option<(u64, AbortHandle)>,
     pub(super) active_prompt: String,
     active_question: Option<String>,
-    closed: bool,
+    pub(super) closed: bool,
 }
 
 impl State {
-    fn stop(&mut self) {
+    pub(super) fn stop(&mut self) {
+        if self.closed || !self.binding.valid() {
+            self.workspace = Arc::default();
+        }
         if let Some((_, abort)) = self.active.take() {
             abort.abort();
         }
@@ -69,8 +73,8 @@ impl State {
             || (self.binding.memories.is_some() && next.memories.is_none())
             || !next.valid()
         {
-            self.stop();
             self.closed = true;
+            self.stop();
             return false;
         }
         self.binding = next;
@@ -110,6 +114,7 @@ impl AgentSession {
                 dialogue: Dialogue::default(),
                 binding,
                 refs: RefStore::default(),
+                workspace: Arc::default(),
                 ledger: WriteLog::default(),
                 waiting: HashMap::new(),
                 active: None,
@@ -147,7 +152,7 @@ impl AgentSession {
         Ok(session)
     }
 
-    fn lock(&self) -> MutexGuard<'_, State> {
+    pub(super) fn lock(&self) -> MutexGuard<'_, State> {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -161,8 +166,16 @@ impl AgentSession {
         emit: impl Fn(AgentEvent) + Send + Sync + 'static,
     ) -> Result<AgentTurn, AiError> {
         let mut state = self.lock();
-        if state.closed || state.active.is_some() || !state.binding.valid() {
+        if state.closed || !state.binding.valid() {
+            state.stop();
             return Err(AiError::Cancelled);
+        }
+        if state.active.is_some() {
+            return Err(AiError::Cancelled);
+        }
+        let super::AgentTurnInput::UserMessage { files, .. } = &input;
+        if files.iter().any(|f| !super::valid_name(&f.name)) {
+            return Err(AiError::Configuration);
         }
         state.ledger.begin();
         state.active_prompt = input.history_prompt();
@@ -192,6 +205,12 @@ impl AgentSession {
 
     pub async fn drain_writes(&self) -> Option<super::DataScope> {
         self.writes.lock().await.take()
+    }
+
+    pub fn close(&self) {
+        let mut state = self.lock();
+        state.closed = true;
+        state.stop();
     }
 
     pub fn supersede(&self) {

@@ -58,9 +58,8 @@ impl Invocation<'_> {
             } else if stopped {
                 self.record(index, WriteState::stopped())?
             } else {
-                if let Some(edit) = decision.edits.iter().find(|e| e.index == item_idx)
-                    && let Err(reason) = self.apply_local_edit(index, &mut action, edit).await
-                {
+                let edit = decision.edits.iter().find(|e| e.index == item_idx);
+                if let Err(reason) = self.apply_local_edit(index, &mut action, edit).await {
                     let view = self.record(index, WriteState::Failed { reason })?;
                     views.push(view);
                     continue;
@@ -77,11 +76,43 @@ impl Invocation<'_> {
         &self,
         index: usize,
         action: &mut PreparedAction,
-        edit: &ConfirmationEdit,
+        edit: Option<&ConfirmationEdit>,
     ) -> Result<(), String> {
         let Some(prepared) = action.campus.as_ref() else {
             return Ok(());
         };
+        if let Some(info) = &action.confirmation.file_write
+            && info.needs_local_file
+        {
+            let (path, name) = edit
+                .and_then(|e| e.local_file_path.as_ref().zip(e.local_file_name.as_ref()))
+                .filter(|(p, n)| !p.trim().is_empty() && !n.trim().is_empty())
+                .ok_or("未选择要上传的本地文件")?;
+            let file =
+                super::FileSource::local(path.into(), name.clone()).map_err(|e| e.message)?;
+            let mut command = prepared.command.clone();
+            let upload_name = info.resolved_name.as_ref().unwrap_or(name);
+            command.bind_file(
+                Some(path.into()),
+                upload_name.clone(),
+                file.size(),
+                file.label(),
+            );
+            let refreshed = self
+                .context
+                .prepare_campus(command)
+                .await
+                .map_err(|e| e.message)?;
+            if let (CampusWrite::SpocSubmit(before), Some(CampusWrite::SpocSubmit(after))) = (
+                &prepared.command,
+                refreshed.campus.as_deref().map(|p| &p.command),
+            ) && before.existing_submission != after.existing_submission
+            {
+                return Err("作业提交记录已变化，请重新确认".into());
+            }
+            return self.update_confirmation(index, action, refreshed);
+        }
+        let Some(edit) = edit else { return Ok(()) };
         let CampusWrite::Agenda(mut change) = prepared.command.clone() else {
             return Ok(());
         };
@@ -120,6 +151,14 @@ impl Invocation<'_> {
             .prepare_campus(CampusWrite::Agenda(change))
             .await
             .map_err(|err| err.message)?;
+        self.update_confirmation(index, action, refreshed)
+    }
+    fn update_confirmation(
+        &self,
+        index: usize,
+        action: &mut PreparedAction,
+        refreshed: PreparedAction,
+    ) -> Result<(), String> {
         action.campus = refreshed.campus;
         let tool = std::mem::take(&mut action.confirmation.tool);
         action.confirmation = refreshed.confirmation;
@@ -140,7 +179,7 @@ impl Invocation<'_> {
         &self,
         handler: &dyn ToolHandler,
         index: usize,
-        action: PreparedAction,
+        mut action: PreparedAction,
         created: &mut ubaa_tools::backend::AgendaBatch,
     ) -> Result<ReceiptView, ToolError> {
         let ctx = self.context;
@@ -157,6 +196,26 @@ impl Invocation<'_> {
             }
             return Ok(view);
         }
+        let mut file_pin = None;
+        if let Some(file) = action.file_source.take() {
+            let cached = match ctx.materialize(&file).await {
+                Ok(cached) => cached,
+                Err(e) => return self.record(index, WriteState::Failed { reason: e.message }),
+            };
+            let prepared = action.campus.as_mut().ok_or_else(ToolError::stale)?;
+            match &mut prepared.command {
+                CampusWrite::Files(change) => {
+                    change.source_path = Some(cached.path.clone());
+                    change.source_size = Some(cached.bytes);
+                }
+                CampusWrite::SpocSubmit(change) => {
+                    change.source_path = Some(cached.path.clone());
+                    change.source_size = Some(cached.bytes);
+                }
+                _ => return Err(ToolError::stale()),
+            }
+            file_pin = Some(cached);
+        }
         ctx.boundary()?;
         {
             let mut session = ctx.state()?;
@@ -171,7 +230,7 @@ impl Invocation<'_> {
             Some(CampusWrite::Agenda(change)) if change.action == AgendaAction::Create
         );
         let outcome = if let Some(prepared) = action.campus {
-            ctx.submit_campus(*prepared, created).await
+            ctx.submit_campus(*prepared, created, file_pin).await
         } else {
             handler.submit(ctx, action).await
         };

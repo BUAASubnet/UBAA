@@ -265,7 +265,7 @@ fn tool_schemas_are_self_describing_and_consistent_with_validation() {
         .iter()
         .map(|v| v.as_str().unwrap().to_owned())
         .collect::<Vec<_>>();
-    assert!(!file_actions.contains(&"upload".to_owned()));
+    assert!(file_actions.contains(&"upload".to_owned()));
     assert!(!file_actions.contains(&"download".to_owned()));
     assert!(!file_actions.contains(&"copy_link".to_owned()));
     assert!(
@@ -581,13 +581,7 @@ async fn files_have_distinct_destinations_and_sensitive_detail() {
     let rows = invoke(&tools, &turn, "list_files", json!({"scope":"bhpan"})).await;
     let items = &rows["data"]["items"];
     let source = &items[0]["ref"];
-    let body = invoke(
-        &tools,
-        &turn,
-        "get_item_detail",
-        json!({"target_ref":source}),
-    )
-    .await;
+    let body = invoke(&tools, &turn, "read_file", json!({"target_ref":source})).await;
     assert_eq!(body["data"]["body"]["untrusted"], true);
     assert_eq!(
         body["data"]["body"]["text"],
@@ -634,7 +628,7 @@ async fn files_have_distinct_destinations_and_sensitive_detail() {
         .await;
         if action == "submit_assignment" {
             assert_eq!(result["status"], "error");
-            assert!(result.to_string().contains("作业页"));
+            assert!(result.to_string().contains("submit_assignment"));
             continue;
         }
         assert_eq!(result["status"], "ok");
@@ -900,6 +894,7 @@ async fn 分享确认被打断时保留建目录回执与原权限提案() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "新建作业目录并分享".into(),
             },

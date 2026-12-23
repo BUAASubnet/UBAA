@@ -88,6 +88,10 @@ pub enum ReadQuery {
     Info(CampusInfoRequest),
     Files(FilesRequest),
     FileDetail(FileEntry),
+    MaterializeFile {
+        target: FileEntry,
+        dest_path: std::path::PathBuf,
+    },
     Loans,
     Spaces(SpaceQuery),
     Booking(Space),
@@ -99,6 +103,7 @@ pub enum CampusFacts {
     Recording(RecordingFacts),
     Timeline(Timeline),
     Detail(Detail),
+    MaterializedFile { bytes: u64 },
     Academic(Box<AcademicPage>),
     Info(Box<CampusInfoPage>),
     Files(FilesPage),
@@ -109,6 +114,8 @@ pub enum CampusFacts {
 #[derive(Serialize)]
 pub struct Detail {
     pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_entries: Vec<FileEntry>,
     pub attachments: Vec<String>,
     pub stale: bool,
 }
@@ -240,6 +247,15 @@ impl CampusClient {
             }
             ReadQuery::Info(query) => CampusFacts::Info(Box::new(self.info(query).await?)),
             ReadQuery::Files(query) => CampusFacts::Files(self.files(query).await?),
+            ReadQuery::MaterializeFile { target, dest_path } => CampusFacts::MaterializedFile {
+                bytes: self
+                    .materialize_file(
+                        target,
+                        dest_path,
+                        ubaa_core::facade::bhpan::BhpanTransfer::new(),
+                    )
+                    .await?,
+            },
             ReadQuery::FileDetail(target) => CampusFacts::Detail(self.detail(target).await?),
             ReadQuery::Spaces(query) => CampusFacts::Spaces(self.spaces(query).await?),
             ReadQuery::Booking(target) => {

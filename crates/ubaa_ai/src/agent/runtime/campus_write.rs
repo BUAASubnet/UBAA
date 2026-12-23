@@ -4,17 +4,19 @@ use super::{
 };
 use crate::agent::protocol::{ErrorCode, ToolError};
 use serde_json::json;
-use ubaa_tools::backend::{CampusOutcome, CampusWrite, PreparedWrite, ReadError};
+use ubaa_tools::backend::{CampusOutcome, CampusWrite, PreparedWrite};
 
 impl PreparedAction {
     pub(crate) fn declined(action_label: &str, title: &str) -> Self {
         Self {
             campus: None,
+            file_source: None,
             form_approved: Some(false),
             canonical_object_key: title.into(),
             effect_key: title.into(),
             route: "local".into(),
             confirmation: Confirmation {
+                file_write: None,
                 action_label: action_label.into(),
                 target: title.into(),
                 conflicts: vec![],
@@ -48,15 +50,10 @@ impl TurnContext {
     ) -> Result<PreparedAction, ToolError> {
         let binding = self.binding()?;
         let backend = binding.backend.ok_or_else(ToolError::unavailable)?;
-        let prepared = backend
-            .prepare(&binding.account_id, binding.auth_generation, command)
-            .await
-            .map_err(|error| match error {
-                ReadError::Stale => ToolError::stale(),
-                ReadError::AuthRequired => ToolError::new(ErrorCode::AuthRequired, "请重新登录"),
-                ReadError::Business(message) => ToolError::new(ErrorCode::Unavailable, &message),
-                ReadError::Unavailable => ToolError::unavailable(),
-            })?;
+        let prepared =
+            Box::pin(backend.prepare(&binding.account_id, binding.auth_generation, command))
+                .await
+                .map_err(super::read_error)?;
         if self.binding()?.auth_generation != binding.auth_generation {
             return Err(ToolError::stale());
         }
@@ -74,6 +71,11 @@ impl TurnContext {
             CampusWrite::Exercise(input) => {
                 canonical_object_key = json!({"item":input.request.target.item_id}).to_string();
                 format!("{:?}", input.route).to_lowercase()
+            }
+            CampusWrite::SpocSubmit(change) => {
+                canonical_object_key =
+                    json!(["spoc", change.course_id, change.assignment_id]).to_string();
+                "school".into()
             }
             CampusWrite::Files(change) => change
                 .target
@@ -112,8 +114,10 @@ impl TurnContext {
             canonical_object_key,
             effect_key: String::new(),
             route,
+            file_source: None,
             form_approved: None,
             confirmation: Confirmation {
+                file_write: file_confirmation(&prepared.command),
                 action_label: prepared.action_label.clone(),
                 target: prepared.target.clone(),
                 conflicts: prepared.conflicts.clone(),
@@ -130,6 +134,7 @@ impl TurnContext {
         &self,
         mut prepared: PreparedWrite,
         created: &mut ubaa_tools::backend::AgendaBatch,
+        file_pin: Option<std::sync::Arc<super::workspace::CachedFile>>,
     ) -> WriteOutcome {
         if let CampusWrite::Agenda(change) = &mut prepared.command {
             created.bind(change);
@@ -148,6 +153,7 @@ impl TurnContext {
             DataScope::SchoolCache
         };
         let Ok((sent, mut guard)) = tokio::spawn(async move {
+            let _pin = file_pin;
             let mut guard = permit;
             let sent = backend
                 .submit(&binding.account_id, binding.auth_generation, prepared)
@@ -211,6 +217,7 @@ impl TurnContext {
                     | CampusWrite::Appeal(_)
                     | CampusWrite::ExerciseAuto(_)
                     | CampusWrite::Scan(_)
+                    | CampusWrite::SpocSubmit(_)
                     | CampusWrite::Files(_)
                     | CampusWrite::Academic(..)
                     | CampusWrite::Renew(_) => (),
@@ -218,5 +225,40 @@ impl TurnContext {
                 WriteOutcome::Verified(receipt)
             }
         }
+    }
+}
+
+fn file_confirmation(command: &CampusWrite) -> Option<super::ConfirmationFileWrite> {
+    use super::{ConfirmationFileWrite, FileWriteKind};
+    match command {
+        CampusWrite::Files(c) if c.action == ubaa_tools::backend::FileAction::Upload => {
+            Some(ConfirmationFileWrite {
+                kind: FileWriteKind::UploadBhpan,
+                needs_local_file: c.source_name.is_none(),
+                source_name: c.source_name.clone(),
+                source_size: c.source_size,
+                source_origin: c.source_origin.clone(),
+                resolved_name: c.resolved_name.clone(),
+                deadline: None,
+                allowed_extensions: vec![],
+                existing_submission: None,
+                course_name: None,
+                assignment_title: None,
+            })
+        }
+        CampusWrite::SpocSubmit(c) => Some(ConfirmationFileWrite {
+            kind: FileWriteKind::SubmitSpoc,
+            needs_local_file: c.source_name.is_none(),
+            source_name: c.source_name.clone(),
+            source_size: c.source_size,
+            source_origin: c.source_origin.clone(),
+            resolved_name: None,
+            deadline: c.deadline.clone(),
+            allowed_extensions: c.allowed_extensions.clone(),
+            existing_submission: c.existing_submission.clone(),
+            course_name: c.course_name.clone(),
+            assignment_title: c.assignment_title.clone(),
+        }),
+        _ => None,
     }
 }

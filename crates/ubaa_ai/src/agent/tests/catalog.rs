@@ -4,7 +4,7 @@ use ubaa_tools::backend::{
     AcademicPage, AcademicTarget, BoyaFact, BoyaProgress, CampusInfoPage, CourseFact, Department,
     EvaluationFact, FileEntry, FilesPage, FilesView, FitnessFact, GradeFact, IncomeFact,
 };
-fn files(view: FilesView) -> Vec<FileEntry> {
+pub(super) fn files(view: FilesView) -> Vec<FileEntry> {
     [
         ("source", "数学", false),
         ("second", "乙", true),
@@ -129,16 +129,14 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
             ..Default::default()
         }),
         ReadQuery::BoyaDetail(42) => CampusFacts::Detail(Detail {
+            file_entries: vec![],
             body: "主讲人：甲\npassword=private".into(),
             attachments: vec![],
             stale: false,
         }),
-        ReadQuery::FileDetail(_) => CampusFacts::Detail(Detail {
-            body: "外部内容 password=private Cookie: fixture".into(),
-            attachments: vec![],
-            stale: false,
-        }),
-        ReadQuery::JudgeDetail { .. }
+        ReadQuery::MaterializeFile { dest_path, .. } => materialize(dest_path),
+        ReadQuery::FileDetail(_)
+        | ReadQuery::JudgeDetail { .. }
         | ReadQuery::BoyaDetail(_)
         | ReadQuery::Timeline(_)
         | ReadQuery::Appeals(_)
@@ -150,5 +148,13 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
         | ReadQuery::Booking(_)
         | ReadQuery::RefreshSpace(_)
         | ReadQuery::CampusWebpage(_) => panic!(),
+    }
+}
+
+fn materialize(dest: std::path::PathBuf) -> CampusFacts {
+    let body = "外部内容 password=private Cookie: fixture";
+    std::fs::write(dest, body).unwrap();
+    CampusFacts::MaterializedFile {
+        bytes: body.len() as u64,
     }
 }

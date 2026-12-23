@@ -89,10 +89,12 @@ async fn image_only_turn_keeps_only_placeholder_in_dialogue() {
     let (session, http) = session([response(&[]), response(&[])]);
     for input in [
         AgentTurnInput::UserMessage {
+            files: vec![],
             text: String::new(),
             images: vec![b"\x89PNG\r\n\x1a\n".to_vec()],
         },
         AgentTurnInput::UserMessage {
+            files: vec![],
             text: "继续".into(),
             images: vec![],
         },
@@ -160,6 +162,7 @@ async fn finished_can_start_next_turn_with_prior_dialogue() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "测试".into(),
             },
@@ -169,6 +172,7 @@ async fn finished_can_start_next_turn_with_prior_dialogue() {
                         handle
                             .start_turn(
                                 AgentTurnInput::UserMessage {
+                                    files: vec![],
                                     images: vec![],
                                     text: "测试".into(),
                                 },
@@ -242,6 +246,7 @@ async fn cancellation_wakes_pending_user_interaction() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "测试".into(),
             },
@@ -289,6 +294,7 @@ async fn streaming_summary_after_submission_uses_ledger_only() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "测试".into(),
             },
@@ -341,6 +347,7 @@ async fn identity_change_ends_reauth_and_same_account_resumes() {
                 session
                     .start_turn(
                         AgentTurnInput::UserMessage {
+                            files: vec![],
                             images: vec![],
                             text: "测试".into()
                         },
@@ -357,6 +364,7 @@ fn automatic_reauth(session: &AgentSession, field: &'static str) -> AgentTurn {
     session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "测试".into(),
             },
@@ -403,6 +411,7 @@ async fn 中止时只保留待回答的问题和对应提问() {
         session
             .start_turn(
                 AgentTurnInput::UserMessage {
+                    files: vec![],
                     images: vec![],
                     text: text.into(),
                 },

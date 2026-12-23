@@ -323,23 +323,10 @@ impl TurnContext {
         };
         Ok(data)
     }
-    pub(crate) async fn read_campus_webpage(
-        &self,
-        url: String,
-    ) -> Result<ubaa_core::facade::CampusWebpageOutcome, ToolError> {
-        let backend::CampusFacts::CampusWebpage(data) = self
-            .campus_facts(backend::ReadQuery::CampusWebpage(url))
-            .await?
-        else {
-            return Err(ToolError::unavailable());
-        };
-        Ok(data)
-    }
     pub(crate) async fn campus_facts(
         &self,
         query: ubaa_tools::backend::ReadQuery,
     ) -> Result<ubaa_tools::backend::CampusFacts, ToolError> {
-        use ubaa_tools::backend::ReadError;
         let binding = self.binding()?;
         let backend = binding.backend.ok_or_else(ToolError::unavailable)?;
         let result = backend
@@ -348,13 +335,7 @@ impl TurnContext {
         if self.binding()?.auth_generation != binding.auth_generation {
             return Err(ToolError::new(ErrorCode::AuthRequired, "会话已更新"));
         }
-        let facts = result.map_err(|error| match error {
-            ReadError::AuthRequired => ToolError::new(ErrorCode::AuthRequired, "请重新登录"),
-            ReadError::Stale => ToolError::stale(),
-            ReadError::Business(message) => ToolError::new(ErrorCode::Unavailable, &message),
-            ReadError::Unavailable => ToolError::unavailable(),
-        })?;
-        Ok(facts)
+        result.map_err(super::read_error)
     }
 }
 

@@ -22,6 +22,7 @@ async fn parallel_reads_retry_once_on_rebound_backend() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "测试".into(),
             },
@@ -62,6 +63,7 @@ async fn steps_pair_parallel_calls_and_never_expose_arguments_or_host_errors() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "测试".into(),
             },

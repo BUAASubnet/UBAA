@@ -25,7 +25,7 @@ impl ToolHandler for GetItemDetail {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "get_item_detail".try_into().unwrap(),
-            "读取过往对话、iHome 诉求与部门回复、平台公告、预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、课程资料或文件正文，长正文按 next_offset 续读。",
+            "读取过往对话、iHome 诉求与部门回复、平台公告、预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、作业附件引用，长正文按 next_offset 续读。",
             json!({"type":"object","additionalProperties":false,"required":["target_ref"],"properties":{"target_ref":{"type":"string"},"offset":{"type":"integer","minimum":0}}}),
         )
     }
@@ -49,8 +49,19 @@ impl ToolHandler for GetItemDetail {
                 LocalObject::Space(space) if record.kind == RefKind::Object("booking".into()) => {
                     return super::spaces::detail(call, space, offset).await;
                 }
-                LocalObject::File { entry, .. } if !entry.folder => {
-                    ReadQuery::FileDetail(entry.as_ref().clone())
+                LocalObject::File { entry, .. }
+                    if entry.view == ubaa_tools::backend::FilesView::Assignments =>
+                {
+                    ReadQuery::AssignmentDetail {
+                        course_id: entry.parent.clone(),
+                        assignment_id: entry.id.clone(),
+                    }
+                }
+                LocalObject::File { .. } | LocalObject::WorkspaceFile(_) => {
+                    return Err(ToolError::new(
+                        ErrorCode::Unsupported,
+                        "请用 read_file 读取文件正文",
+                    ));
                 }
                 LocalObject::Academic { scope, target }
                     if matches!(scope.as_str(), "boya_available" | "boya_enrolled") =>
@@ -75,7 +86,27 @@ impl ToolHandler for GetItemDetail {
                 _ => return Err(unsupported()),
             };
             let detail = call.context.read_detail(request).await?;
-            chunk(&detail.body, offset, &detail.attachments, detail.stale)
+            let mut projection = chunk(&detail.body, offset, &detail.attachments, detail.stale)?;
+            let mut files = vec![];
+            for entry in detail.file_entries {
+                let record = crate::agent::runtime::RefRecord::file(
+                    ubaa_tools::backend::FilesScope::SpocFiles,
+                    Box::new(entry.clone()),
+                );
+                files.push(json!({"ref_id":record.ref_id,"name":entry.name,"kind":entry.kind,"size":entry.size}));
+                projection.local_refs.push(record);
+            }
+            if !files.is_empty() {
+                if let Some(data) = &mut projection.model_view.data {
+                    data["attachment_files"] = json!(files);
+                }
+                if let Some(coverage) = &mut projection.model_view.coverage
+                    && coverage.state == crate::agent::protocol::CoverageState::Empty
+                {
+                    coverage.state = crate::agent::protocol::CoverageState::Complete;
+                }
+            }
+            Ok(projection)
         })
     }
 }

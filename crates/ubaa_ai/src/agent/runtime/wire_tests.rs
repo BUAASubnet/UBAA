@@ -269,6 +269,7 @@ async fn native_web_search_attaches_protocol_tools_and_silently_falls_back_on_40
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 text: "测试问题".into(),
                 images: vec![],
             },

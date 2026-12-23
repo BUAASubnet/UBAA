@@ -25,6 +25,7 @@ async fn maintenance_is_silent_idempotent_and_versioned() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "记忆".into(),
             },

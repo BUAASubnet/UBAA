@@ -264,11 +264,13 @@ impl ToolHandler for AppAction {
             };
             Ok(vec![PreparedAction {
                 campus: None,
+                file_source: None,
                 form_approved: None,
                 canonical_object_key: request["setting"].as_str().unwrap_or("export_ics").into(),
                 effect_key: json!([request, impact]).to_string(),
                 route: "local".into(),
                 confirmation: crate::agent::runtime::Confirmation {
+                    file_write: None,
                     action_label: action_label.into(),
                     target: target.into(),
                     consequence: impact,

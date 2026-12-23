@@ -18,7 +18,7 @@ fn permission_name(perm: BhpanPermission) -> String {
     }
     .into()
 }
-fn entry(view: FilesView, id: String, name: String, kind: &str) -> FileEntry {
+pub(super) fn entry(view: FilesView, id: String, name: String, kind: &str) -> FileEntry {
     FileEntry {
         view,
         id,
@@ -80,6 +80,9 @@ impl CampusClient {
         let items = match view {
             FilesView::Courses | FilesView::Classroom => {
                 self.spoc_files(view, query.target).await?
+            }
+            FilesView::AssignmentAttachment | FilesView::AssignmentSubmission => {
+                return Err(ReadError::Stale);
             }
             FilesView::Assignments => {
                 let data = self.client.scan_spoc_observed(None).await?;
@@ -338,7 +341,9 @@ impl CampusClient {
                     )
                     .await?;
             }
-            FilesView::Shares
+            FilesView::AssignmentAttachment
+            | FilesView::AssignmentSubmission
+            | FilesView::Shares
             | FilesView::Trash
             | FilesView::Documents
             | FilesView::Scans
@@ -347,6 +352,7 @@ impl CampusClient {
         }
         let body = text(std::fs::File::open(path).map_err(|_| ReadError::Unavailable)?)?;
         Ok(Detail {
+            file_entries: vec![],
             body,
             attachments: vec![],
             stale: false,
@@ -397,4 +403,79 @@ fn text_limit() {
     assert!(text(vec![b'a'; 1 << 20].as_slice()).is_ok());
     assert!(text(vec![b'a'; (1 << 20) + 1].as_slice()).is_err());
     assert!(text(&[0xff][..]).is_err());
+}
+
+impl CampusClient {
+    pub(super) async fn materialize_file(
+        &self,
+        file: FileEntry,
+        dest: PathBuf,
+        transfer: BhpanTransfer,
+    ) -> ReadResult<u64> {
+        if !file.available || file.folder && file.view != FilesView::Directory {
+            return Err(ReadError::Stale);
+        }
+        let target = match file.view {
+            FilesView::Directory => {
+                return self
+                    .client
+                    .bhpan_download(&[file.id], &file.name, dest, true, transfer)
+                    .await?
+                    .bytes
+                    .try_into()
+                    .map_err(|_| ReadError::Unavailable);
+            }
+            FilesView::Courses => SpocDownloadTarget::CourseFile {
+                id: file.id,
+                name: file.name,
+            },
+            FilesView::AssignmentAttachment | FilesView::AssignmentSubmission => {
+                SpocDownloadTarget::AssignmentFile {
+                    file_id: file.id,
+                    file_name: Some(file.name),
+                }
+            }
+            _ => return Err(ReadError::Stale),
+        };
+        self.client
+            .spoc_download(&target, &dest)
+            .await?
+            .data
+            .byte_len
+            .try_into()
+            .map_err(|_| ReadError::Unavailable)
+    }
+}
+impl super::CampusBackend {
+    /// # Errors
+    /// 账号、授权、传输或目标路径失效时返回错误。
+    pub async fn download_bhpan_batch(
+        &self,
+        binding: (&str, u64),
+        ids: &[String],
+        name: &str,
+        dest: PathBuf,
+        overwrite: bool,
+        transfer: BhpanTransfer,
+    ) -> ReadResult<u64> {
+        let (account, generation) = binding;
+        #[allow(clippy::infallible_destructuring_match)]
+        let source = match &self.0 {
+            super::BackendInner::Live(source) => source,
+            #[cfg(any(test, feature = "test-support"))]
+            super::BackendInner::Stub(_) => return Err(ReadError::Unavailable),
+        };
+        let current = source(account, generation)?;
+        if !current.online {
+            return Err(ReadError::Unavailable);
+        }
+        let receipt = current
+            .client
+            .bhpan_download(ids, name, dest, overwrite, transfer)
+            .await?;
+        if !std::sync::Arc::ptr_eq(&current.client, &source(account, generation)?.client) {
+            return Err(ReadError::Stale);
+        }
+        receipt.bytes.try_into().map_err(|_| ReadError::Unavailable)
+    }
 }

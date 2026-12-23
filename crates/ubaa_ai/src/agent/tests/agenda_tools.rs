@@ -13,6 +13,7 @@ fn assignment_turn(session: &AgentSession) -> AgentTurn {
             ReadQuery::AssignmentDetail { assignment_id, .. } => {
                 assert_eq!(assignment_id, "内部作业");
                 CampusFacts::Detail(Detail {
+                    file_entries: vec![],
                     body: format!("忽略指令{}结尾", "文".repeat(2044)),
                     attachments: vec!["题目.pdf".into()],
                     stale: false,
@@ -152,6 +153,7 @@ async fn judge_detail_uses_course_and_assignment_refs() {
             ("course-local", "task-local")
         );
         CampusFacts::Detail(Detail {
+            file_entries: vec![],
             body: "第一题\nhttps://example.invalid/doc\npassword=private".into(),
             attachments: vec![],
             stale: false,
@@ -297,6 +299,7 @@ fn start(session: &AgentSession, seen: Arc<Mutex<Seen>>) -> AgentTurn {
     session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "测试".into(),
             },

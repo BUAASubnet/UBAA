@@ -23,6 +23,7 @@ pub struct Receipt {
 
 #[derive(Clone)]
 pub enum LocalObject {
+    WorkspaceFile(String),
     Academic {
         scope: String,
         target: AcademicTarget,

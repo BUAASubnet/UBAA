@@ -16,6 +16,8 @@ pub enum FilesView {
     Scans,
     Courses,
     Assignments,
+    AssignmentAttachment,
+    AssignmentSubmission,
     Classroom,
 }
 #[derive(schemars::JsonSchema, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

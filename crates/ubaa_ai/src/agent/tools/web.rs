@@ -4,7 +4,6 @@ use crate::agent::{
     runtime::{CallPlan, Invocation, ToolFuture, ToolHandler},
 };
 use dom_smoothie::Readability;
-use futures_util::StreamExt;
 use htmd::HtmlToMarkdown;
 use reqwest::header::{ACCEPT, CONTENT_TYPE, LOCATION};
 use rig_core::completion::ToolDefinition;
@@ -21,9 +20,10 @@ const DEFAULT_LIMIT: usize = 6000;
 const MAX_LIMIT: usize = 12_000;
 const MAX_REDIRECTS: usize = 8;
 const MAX_TEXT_BYTES: usize = 1024 * 1024;
-const MAX_PDF_BYTES: usize = 4 * 1024 * 1024;
-const MAX_PDF_PAGES: usize = 100;
-const MAX_PDF_DECOMPRESSED_BYTES: usize = 4 * 1024 * 1024;
+use crate::agent::{
+    document::{MAX_FILE, Selection},
+    runtime::{AgentBinding, FileSource, read_error, valid_name},
+};
 const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
 #[derive(Deserialize)]
@@ -197,7 +197,7 @@ impl ToolHandler for FetchUrl {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "fetch_url".try_into().unwrap(),
-            "读取指定 HTTP/HTTPS 网页或文本 PDF 正文（自动转为 Markdown）。访问 *.buaa.edu.cn 及已知校内业务主机（含体测等）时自动复用校园登录态与校内外路线；长正文按 next_offset 续读。",
+            "读取网页，或获取 PDF、Office 等文件的 file_ref，使用 read_file 续读。访问 *.buaa.edu.cn 及已知校内业务主机（含体测等）时自动复用校园登录态与校内外路线；长正文按 next_offset 续读。",
             json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -248,51 +248,69 @@ impl ToolHandler for FetchUrl {
             let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(200, MAX_LIMIT);
             let offset = query.offset;
 
-            if is_campus_webpage_url(parsed.as_str()) {
-                match call
-                    .context
-                    .read_campus_webpage(parsed.as_str().to_owned())
-                    .await?
-                {
-                    CampusWebpageOutcome::Page {
-                        final_url,
-                        status,
-                        content_type,
-                        body,
-                    } => {
-                        return extract_response(
-                            &final_url,
-                            status,
-                            content_type.as_deref(),
-                            &body,
-                            "campus",
-                            offset,
-                            limit,
-                        );
-                    }
-                    CampusWebpageOutcome::ExternalRedirect { url } => {
-                        let target = validate_http_url(&url)?;
-                        let page = fetch_public_url(target).await?;
-                        return extract_response(
-                            &page.final_url,
-                            page.status,
-                            page.content_type.as_deref(),
-                            &page.body,
-                            "public",
-                            offset,
-                            limit,
-                        );
-                    }
-                }
+            let binding = call.context.binding()?;
+            let (page, via) = fetch(&binding, parsed).await?;
+            if call.context.binding()?.auth_generation != binding.auth_generation {
+                return Err(ToolError::stale());
             }
-
-            let page = fetch_public_url(parsed).await?;
+            if (200..300).contains(&page.status)
+                && page.status != 204
+                && let Some(format) = page.binary_format()
+            {
+                let mut name = url_name(&validate_http_url(&page.final_url)?);
+                if format != "binary" && !name.to_ascii_lowercase().ends_with(&format!(".{format}"))
+                {
+                    name.push('.');
+                    name.push_str(format);
+                }
+                let final_url = page.final_url.clone();
+                let source = FileSource::RemoteUrl {
+                    url: query.url,
+                    name: name.clone(),
+                    via_campus: via == "campus",
+                    size: None,
+                };
+                let (record, file) = call.context.register_url(source, page).await?;
+                let size = file.source.size();
+                let mut data = json!({"url":final_url,"via":via,"file_ref":record.ref_id,"name":name,"size_bytes":size,"format":format});
+                let preview = call.context.document(&file).await.and_then(|doc| {
+                    doc.select(
+                        &name,
+                        &Selection {
+                            offset: Some(offset),
+                            limit: Some(limit),
+                            ..Default::default()
+                        },
+                    )
+                });
+                match preview {
+                    Ok(preview) => {
+                        for key in [
+                            "format",
+                            "body",
+                            "total_pages",
+                            "total_chars",
+                            "next_page",
+                            "next_offset",
+                            "notices",
+                        ] {
+                            if let Some(value) = preview.get(key) {
+                                data[key] = value.clone();
+                            }
+                        }
+                    }
+                    Err(e) => data["notice"] = json!(e.message),
+                }
+                let mut projection = ToolProjection::new(ToolOutput::ok(data))?;
+                projection.local_refs.push(record);
+                return Ok(projection);
+            }
             extract_response(
                 &page.final_url,
                 page.status,
                 page.content_type.as_deref(),
-                &page.body,
-                "public",
+                &page.body[..page.body.len().min(MAX_TEXT_BYTES)],
+                via,
                 offset,
                 limit,
             )
@@ -300,7 +318,175 @@ impl ToolHandler for FetchUrl {
     }
 }
 
-struct RawPage {
+async fn fetch(binding: &AgentBinding, parsed: Url) -> Result<(RawPage, &'static str), ToolError> {
+    let target = if is_campus_webpage_url(parsed.as_str()) {
+        use ubaa_tools::backend::{CampusFacts, ReadQuery};
+        let facts = binding
+            .backend
+            .as_ref()
+            .ok_or_else(ToolError::unavailable)?
+            .read(
+                &binding.account_id,
+                binding.auth_generation,
+                ReadQuery::CampusWebpage(parsed.into()),
+            )
+            .await
+            .map_err(read_error)?;
+        let CampusFacts::CampusWebpage(outcome) = facts else {
+            return Err(ToolError::unavailable());
+        };
+        match outcome {
+            CampusWebpageOutcome::Page {
+                final_url,
+                status,
+                content_type,
+                body,
+            } => {
+                return Ok((
+                    RawPage {
+                        remaining: None,
+                        final_url,
+                        status,
+                        content_type,
+                        body,
+                    },
+                    "campus",
+                ));
+            }
+            CampusWebpageOutcome::ExternalRedirect { url } => validate_http_url(&url)?,
+        }
+    } else {
+        parsed
+    };
+    Ok((fetch_public_url(target).await?, "public"))
+}
+
+fn url_name(url: &Url) -> String {
+    let raw = url
+        .path_segments()
+        .and_then(Iterator::last)
+        .unwrap_or_default();
+    let name = percent_encoding::percent_decode_str(raw)
+        .decode_utf8()
+        .unwrap_or_else(|_| raw.into());
+    if valid_name(&name) {
+        name.into_owned()
+    } else {
+        "下载文件".into()
+    }
+}
+
+pub(crate) async fn delivery_source(url: &str) -> Result<FileSource, ToolError> {
+    let parsed = validate_http_url(url)?;
+    let via_campus = is_campus_webpage_url(parsed.as_str());
+    if !via_campus {
+        resolve_public_addrs(&parsed).await?;
+    }
+    Ok(FileSource::RemoteUrl {
+        url: url.into(),
+        name: url_name(&parsed),
+        via_campus,
+        size: None,
+    })
+}
+pub(crate) async fn download(
+    binding: &AgentBinding,
+    url: &str,
+    path: &std::path::Path,
+) -> Result<u64, ToolError> {
+    let (page, _) = fetch(binding, validate_http_url(url)?).await?;
+    if !(200..300).contains(&page.status) || page.body.is_empty() {
+        return Err(ToolError::unavailable());
+    }
+    page.save(path).await
+}
+
+impl RawPage {
+    pub(crate) async fn save(self, path: &std::path::Path) -> Result<u64, ToolError> {
+        use tokio::io::AsyncWriteExt;
+        let mut output = tokio::fs::File::create_new(path)
+            .await
+            .map_err(|_| ToolError::unavailable())?;
+        let mut size = self.body.len();
+        output
+            .write_all(&self.body)
+            .await
+            .map_err(|_| ToolError::unavailable())?;
+        if let Some(mut response) = self.remaining {
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|_| ToolError::unavailable())?
+            {
+                size += chunk.len();
+                if size > MAX_FILE {
+                    return Err(ToolError::new(ErrorCode::Unsupported, "文件超过 50 MiB"));
+                }
+                output
+                    .write_all(&chunk)
+                    .await
+                    .map_err(|_| ToolError::unavailable())?;
+            }
+        }
+        output.flush().await.map_err(|_| ToolError::unavailable())?;
+        Ok(size as u64)
+    }
+
+    fn binary_format(&self) -> Option<&'static str> {
+        let mime = self
+            .content_type
+            .as_deref()
+            .unwrap_or_default()
+            .split(';')
+            .next()?
+            .trim()
+            .to_ascii_lowercase();
+        let body = &self.body;
+        if mime == "application/pdf" || body.starts_with(b"%PDF-") {
+            return Some("pdf");
+        }
+        if body.starts_with(b"PK\x03\x04") || body.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
+            let path = self
+                .final_url
+                .split(['?', '#'])
+                .next()?
+                .to_ascii_lowercase();
+            if let Some(ext) = ["docx", "xlsx", "pptx", "doc", "xls", "ppt"]
+                .into_iter()
+                .find(|ext| path.ends_with(&format!(".{ext}")))
+            {
+                return Some(ext);
+            }
+        }
+        match mime.as_str() {
+            "application/msword" => Some("doc"),
+            "application/vnd.ms-excel" => Some("xls"),
+            "application/vnd.ms-powerpoint" => Some("ppt"),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
+                Some("docx")
+            }
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation" => {
+                Some("pptx")
+            }
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => Some("xlsx"),
+            _ if body.contains(&0) => Some("binary"),
+            _ if mime.is_empty()
+                || mime.starts_with("text/")
+                || mime == "application/json"
+                || mime == "application/xml"
+                || mime.ends_with("+json")
+                || mime.ends_with("+xml")
+                || looks_like_html(body) =>
+            {
+                None
+            }
+            _ => Some("binary"),
+        }
+    }
+}
+
+pub(crate) struct RawPage {
+    remaining: Option<reqwest::Response>,
     final_url: String,
     status: u16,
     content_type: Option<String>,
@@ -406,6 +592,7 @@ async fn fetch_public_url(initial: Url) -> Result<RawPage, ToolError> {
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(25))
+            .no_proxy()
             .user_agent(USER_AGENT)
             .resolve_to_addrs(&host, &addrs)
             .build()
@@ -451,34 +638,35 @@ async fn fetch_public_url(initial: Url) -> Result<RawPage, ToolError> {
             .get(CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let is_pdf = content_type
-            .as_deref()
-            .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/pdf"));
-        let max_bytes = if is_pdf {
-            MAX_PDF_BYTES
-        } else {
-            MAX_TEXT_BYTES
+        let mut page = RawPage {
+            final_url: current.to_string(),
+            status,
+            content_type,
+            body: vec![],
+            remaining: None,
         };
-
-        let mut body = Vec::new();
-        let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            let chunk =
-                chunk.map_err(|_| ToolError::new(ErrorCode::Unavailable, "读取网页正文中断"))?;
-            let remaining = max_bytes.saturating_sub(body.len());
-            if remaining == 0 {
-                break;
+        let mut response = response;
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| ToolError::new(ErrorCode::Unavailable, "读取网页正文中断"))?
+        {
+            page.body.extend_from_slice(&chunk);
+            if page.body.len() > MAX_FILE {
+                return Err(ToolError::new(ErrorCode::Unsupported, "文件超过 50 MiB"));
             }
-            let take = chunk.len().min(remaining);
-            body.extend_from_slice(&chunk[..take]);
-            if take < chunk.len() {
+            if page.body.len() >= MAX_TEXT_BYTES
+                || page.body.len() >= 5 && page.binary_format().is_some()
+            {
+                page.remaining = Some(response);
                 break;
             }
         }
 
         if (200..300).contains(&status)
             && status != 204
-            && let Some(target) = extract_html_redirect_url(&body, content_type.as_deref())
+            && let Some(target) =
+                extract_html_redirect_url(&page.body, page.content_type.as_deref())
             && let Ok(joined) = current.join(&target)
             && let Ok(next) = validate_http_url(joined.as_str())
             && next != current
@@ -487,12 +675,7 @@ async fn fetch_public_url(initial: Url) -> Result<RawPage, ToolError> {
             continue;
         }
 
-        return Ok(RawPage {
-            final_url: current.into(),
-            status,
-            content_type,
-            body,
-        });
+        return Ok(page);
     }
     Err(ToolError::new(ErrorCode::Unavailable, "网页重定向次数过多"))
 }
@@ -533,30 +716,26 @@ fn extract_response(
         .trim()
         .to_ascii_lowercase();
 
-    let (title, description, full_text, notice) =
-        if mime == "application/pdf" || body.starts_with(b"%PDF-") {
-            let (title, text, notice) = extract_pdf(body)?;
-            (title, None, text, notice)
-        } else if mime.is_empty()
-            || mime == "text/html"
-            || mime == "application/xhtml+xml"
-            || looks_like_html(body)
-        {
-            let html = decode_text(body, content_type);
-            extract_html(&html, final_url)
-        } else if mime.starts_with("text/")
-            || mime == "application/json"
-            || mime == "application/xml"
-            || mime.ends_with("+json")
-            || mime.ends_with("+xml")
-        {
-            (None, None, decode_text(body, content_type), None)
-        } else {
-            return Err(ToolError::new(
-                ErrorCode::Unsupported,
-                "暂不支持读取该类型的二进制文件（支持网页、纯文本与文本 PDF）",
-            ));
-        };
+    let (title, description, full_text, notice) = if mime.is_empty()
+        || mime == "text/html"
+        || mime == "application/xhtml+xml"
+        || looks_like_html(body)
+    {
+        let html = decode_text(body, content_type);
+        extract_html(&html, final_url)
+    } else if mime.starts_with("text/")
+        || mime == "application/json"
+        || mime == "application/xml"
+        || mime.ends_with("+json")
+        || mime.ends_with("+xml")
+    {
+        (None, None, decode_text(body, content_type), None)
+    } else {
+        return Err(ToolError::new(
+            ErrorCode::Unsupported,
+            "暂不支持读取该类型的二进制文件（支持网页、纯文本与文本 PDF）",
+        ));
+    };
 
     let total_chars = full_text.chars().count();
     let mut chars = full_text.chars().skip(offset);
@@ -916,32 +1095,6 @@ fn extract_html(
     (title, meta_description, markdown, notice)
 }
 
-fn extract_pdf(bytes: &[u8]) -> Result<(Option<String>, String, Option<&'static str>), ToolError> {
-    let doc = lopdf::Document::load_mem(bytes)
-        .map_err(|_| ToolError::new(ErrorCode::Unavailable, "无法解析该 PDF 文件"))?;
-    let pages: Vec<u32> = doc
-        .get_pages()
-        .keys()
-        .copied()
-        .take(MAX_PDF_PAGES)
-        .collect();
-    if pages.is_empty() {
-        return Ok((None, String::new(), Some("该 PDF 不包含可读取的页面。")));
-    }
-    let text = doc
-        .extract_text_with_limit(&pages, MAX_PDF_DECOMPRESSED_BYTES)
-        .unwrap_or_default();
-    let cleaned = normalize_whitespace(&text);
-    let notice = if cleaned.is_empty() {
-        Some("该 PDF 为扫描图片或未嵌入可提取文本。")
-    } else if doc.get_pages().len() > MAX_PDF_PAGES {
-        Some("PDF 页数较多，已仅提取前 100 页文本。")
-    } else {
-        None
-    };
-    Ok((None, cleaned, notice))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1146,6 +1299,7 @@ mod tests {
         let turn = session
             .start_turn(
                 crate::agent::runtime::AgentTurnInput::UserMessage {
+                    files: vec![],
                     text: "read".into(),
                     images: vec![],
                 },

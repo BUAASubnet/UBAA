@@ -71,6 +71,7 @@ impl CampusClient {
         }
         lines.extend(detail.description_plain_text);
         Ok(super::Detail {
+            file_entries: vec![],
             body: lines.join("\n"),
             attachments: vec![],
             stale: false,

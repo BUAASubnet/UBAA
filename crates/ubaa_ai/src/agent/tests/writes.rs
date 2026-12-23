@@ -191,6 +191,7 @@ async fn exact_effect_dedup_and_one_shot_tickets() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "测试".into(),
             },

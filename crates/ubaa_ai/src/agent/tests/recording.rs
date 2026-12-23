@@ -136,6 +136,7 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "检索".into(),
             },
@@ -271,6 +272,7 @@ async fn public_reasoning_is_streamed_but_not_remembered() {
     let turn = session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "第一轮".into(),
             },

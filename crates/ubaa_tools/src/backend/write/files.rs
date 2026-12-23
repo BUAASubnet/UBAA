@@ -9,6 +9,7 @@ use ubaa_core::facade::{
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum FileAction {
+    Upload,
     CreateFolder,
     Rename,
     Move,
@@ -32,6 +33,12 @@ pub struct FileChange {
     pub target: Option<FileEntry>,
     pub destination: Option<FileEntry>,
     pub name: Option<String>,
+    #[serde(skip)]
+    pub source_path: Option<std::path::PathBuf>,
+    pub source_name: Option<String>,
+    pub source_size: Option<u64>,
+    pub source_origin: Option<String>,
+    pub resolved_name: Option<String>,
     #[serde(skip)]
     pub settings: Option<BhpanShareSettings>,
 }
@@ -78,7 +85,7 @@ impl FileChange {
                 share: item,
                 settings: self.settings.ok_or(ReadError::Stale)?,
             },
-            PrintCancel | DeleteScan => return Err(ReadError::Stale),
+            FileAction::Upload | PrintCancel | DeleteScan => return Err(ReadError::Stale),
         })
     }
 }
@@ -126,7 +133,11 @@ impl CampusClient {
         let scope = match row.view {
             FilesView::Documents | FilesView::Scans => FilesScope::CloudPrint,
             FilesView::Directory | FilesView::Trash | FilesView::Shares => FilesScope::Bhpan,
-            FilesView::Assignments | FilesView::Courses | FilesView::Classroom => {
+            FilesView::AssignmentAttachment
+            | FilesView::AssignmentSubmission
+            | FilesView::Assignments
+            | FilesView::Courses
+            | FilesView::Classroom => {
                 return Err(ReadError::Stale);
             }
         };
@@ -150,13 +161,24 @@ impl CampusClient {
         if !self.online {
             return Err(ReadError::Unavailable);
         }
-        if change.action == CreateFolder && change.target.is_none() {
+        if matches!(change.action, CreateFolder | FileAction::Upload) && change.target.is_none() {
             change.target = Some(self.personal_root().await?);
         }
         let file = change.target.as_ref().ok_or(ReadError::Stale)?;
         self.check_file(file).await?;
         let mut target = display_name(file).to_owned();
         let (action_label, consequence) = match change.action {
+            FileAction::Upload if file.folder && file.view == FilesView::Directory => {
+                change.resolved_name = match change.source_name.as_deref() {
+                    Some(name) => Some(self.client.bhpan_suggest_name(&file.id, name).await?),
+                    None => None,
+                };
+                let name = change
+                    .resolved_name
+                    .as_deref()
+                    .unwrap_or("确认时选择的本地文件");
+                ("上传文件到云盘", format!("将「{name}」上传至「{target}」"))
+            }
             CreateFolder if file.folder => {
                 let name = change.name.as_ref().ok_or(ReadError::Stale)?;
                 let effect = format!("在「{target}」新建文件夹「{name}」");
@@ -215,7 +237,70 @@ impl CampusClient {
             baseline: None,
         })
     }
+    async fn commit_upload(&self, change: FileChange) -> CampusOutcome {
+        let Some(file) = change.target else {
+            return CampusOutcome::Rejected(None);
+        };
+        let (Some(path), Some(name)) = (change.source_path, change.source_name) else {
+            return CampusOutcome::Rejected(None);
+        };
+        let name = change.resolved_name.unwrap_or(name);
+        let receipt = match self
+            .client
+            .bhpan_upload_file(
+                &file.id,
+                path,
+                &name,
+                ubaa_core::facade::bhpan::BhpanTransfer::new(),
+            )
+            .await
+        {
+            Ok(r) => r,
+            Err(error) => return super::write_error_outcome(&error),
+        };
+        let item = if let Some(item) = receipt.item {
+            item
+        } else {
+            let Ok(page) = self.client.bhpan_list(&file.id).await else {
+                return CampusOutcome::Uncertain;
+            };
+            if Some(route(page.route)) != file.route {
+                return CampusOutcome::Uncertain;
+            }
+            let mut matches = page.items.into_iter().filter(|row| {
+                row.kind == BhpanItemKind::File
+                    && row.name == name
+                    && row
+                        .bytes
+                        .zip(change.source_size)
+                        .is_none_or(|(a, b)| u64::try_from(a) == Ok(b))
+            });
+            let Some(item) = matches.next() else {
+                return CampusOutcome::Uncertain;
+            };
+            if matches.next().is_some() {
+                return CampusOutcome::Uncertain;
+            }
+            item
+        };
+        let created_file = Some(Box::new(drive_entry(
+            item,
+            FilesView::Directory,
+            file.id.clone(),
+            file.route.clone(),
+        )));
+        CampusOutcome::Applied {
+            id: file.id,
+            date: None,
+            share_link: None,
+            extract_code: None,
+            created_file,
+        }
+    }
     pub(super) async fn commit_file(&self, change: FileChange) -> CampusOutcome {
+        if change.action == FileAction::Upload {
+            return self.commit_upload(change).await;
+        }
         let Some(file) = &change.target else {
             return CampusOutcome::Rejected(None);
         };

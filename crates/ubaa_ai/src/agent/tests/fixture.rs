@@ -67,6 +67,7 @@ pub fn write_stub(
                     }
                     CampusWrite::ExerciseAuto(_) => panic!(),
                     CampusWrite::Exercise(_) => (json!("exercise"), None, None, None),
+                    CampusWrite::SpocSubmit(change) => (json!(change), None, None, None),
                     CampusWrite::Files(change) => {
                         let share_link = matches!(
                             change.action,
@@ -202,6 +203,7 @@ pub fn action(key: &str, effect: &str) -> PreparedAction {
         effect_key: effect.into(),
         route: "原路线".into(),
         confirmation: Confirmation {
+            file_write: None,
             action_label: "修改".into(),
             target: format!("本机目标{key}"),
             conflicts: vec!["冲突".into()],
@@ -210,6 +212,7 @@ pub fn action(key: &str, effect: &str) -> PreparedAction {
             is_local: true,
             agenda: None,
         },
+        file_source: None,
         form_approved: None,
     }
 }
@@ -355,6 +358,7 @@ pub fn automatic(
     session
         .start_turn(
             AgentTurnInput::UserMessage {
+                files: vec![],
                 images: vec![],
                 text: "测试".into(),
             },

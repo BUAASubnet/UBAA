@@ -19,6 +19,7 @@ impl UntrustedContent {
 }
 
 pub enum UiCard {
+    FileDelivery(crate::agent::runtime::FileDeliveryCard),
     Read(crate::HistoryCardView),
     Receipt(ReceiptView),
 }

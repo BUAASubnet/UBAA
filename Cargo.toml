@@ -48,6 +48,7 @@ lopdf = { version = "0.48.0", default-features = false }
 md-5 = "0.11.0"
 rand = "0.10.4"
 rqrr = { version = "0.11.0", default-features = false }
+office_oxide = "0.1.17"
 reqwest = { version = "0.13.5", features = ["gzip"] }
 rrule = "=0.14.0"
 rsa = { version = "0.10.0", features = ["pkcs1v15"] }

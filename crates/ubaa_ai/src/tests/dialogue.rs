@@ -29,6 +29,7 @@ pub(crate) async fn answer(
     let output = text.clone();
     let turn = session.start_turn(
         AgentTurnInput::UserMessage {
+            files: vec![],
             images: vec![],
             text: prompt.into(),
         },

@@ -1,6 +1,9 @@
-use super::Receipt;
+use super::{Receipt, WorkspaceFile};
 use crate::agent::protocol::UiCard;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use ubaa_core::facade::AccountFence;
 
 pub(super) fn unique() -> u64 {
@@ -119,20 +122,42 @@ pub enum AppActionResult {
     Unknown,
 }
 
+pub struct LocalFileInput {
+    pub path: std::path::PathBuf,
+    pub name: String,
+}
 pub enum AgentTurnInput {
-    UserMessage { text: String, images: Vec<Vec<u8>> },
+    UserMessage {
+        text: String,
+        images: Vec<Vec<u8>>,
+        files: Vec<LocalFileInput>,
+    },
 }
 
 impl AgentTurnInput {
     pub(crate) fn history_prompt(&self) -> String {
-        match self {
-            Self::UserMessage { text, images } if !images.is_empty() => {
-                format!("{text}\n[附 {} 张图片]", images.len())
-                    .trim()
-                    .to_owned()
-            }
-            Self::UserMessage { text, .. } => text.clone(),
+        use std::fmt::Write;
+        let Self::UserMessage {
+            text,
+            images,
+            files,
+        } = self;
+        if images.is_empty() && files.is_empty() {
+            return text.clone();
         }
+        let mut prompt = text.clone();
+        if !images.is_empty() {
+            let _ = write!(prompt, "\n[附 {} 张图片]", images.len());
+        }
+        if !files.is_empty() {
+            let names = files
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let _ = write!(prompt, "\n[附 {} 个文件：{names}]", files.len());
+        }
+        prompt.trim().to_owned()
     }
 }
 
@@ -185,8 +210,28 @@ pub struct ConfirmationAgenda {
     pub note: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileWriteKind {
+    UploadBhpan,
+    SubmitSpoc,
+}
+#[derive(Clone, Debug)]
+pub struct ConfirmationFileWrite {
+    pub kind: FileWriteKind,
+    pub needs_local_file: bool,
+    pub source_name: Option<String>,
+    pub source_origin: Option<String>,
+    pub source_size: Option<u64>,
+    pub resolved_name: Option<String>,
+    pub deadline: Option<String>,
+    pub allowed_extensions: Vec<String>,
+    pub existing_submission: Option<String>,
+    pub course_name: Option<String>,
+    pub assignment_title: Option<String>,
+}
 #[derive(Clone, Debug)]
 pub struct Confirmation {
+    pub file_write: Option<ConfirmationFileWrite>,
     pub action_label: String,
     pub target: String,
     pub conflicts: Vec<String>,
@@ -198,6 +243,8 @@ pub struct Confirmation {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConfirmationEdit {
+    pub local_file_path: Option<String>,
+    pub local_file_name: Option<String>,
     pub index: usize,
     pub title: Option<String>,
     pub start: Option<String>,
@@ -236,6 +283,7 @@ impl ConfirmDecision {
 
 #[derive(Clone)]
 pub struct PreparedAction {
+    pub(crate) file_source: Option<Arc<WorkspaceFile>>,
     pub campus: Option<Box<ubaa_tools::backend::PreparedWrite>>,
     pub canonical_object_key: String,
     pub effect_key: String,
