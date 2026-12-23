@@ -192,6 +192,7 @@ class _AssistantEntryState extends State<AssistantEntry> {
   }
 
   Future<void> open({bool settings = false, String draft = ''}) async {
+    if (!settings) _pages.session.prepareEntry();
     final page = _pages.page(
       (service) => settings
           ? AiSettingsPage(service: service)

@@ -44,12 +44,18 @@ final class AssistantChatSession extends ChangeNotifier {
   AiPreview? preview;
   int sessionKey = 0;
   String draft = '';
+  bool _unreadBackgroundResult = false;
   bool _disposed = false;
   AssistantChatHost? _host;
 
   List<AiMessage> get restored => preview?.messages ?? const [];
   bool get busy => active != null || replacing;
   bool get waitingForUser => active?.task?.pending != null;
+  bool get shouldResume =>
+      busy ||
+      waitingForUser ||
+      _unreadBackgroundResult ||
+      draft.trim().isNotEmpty;
   bool get blockExit =>
       replacing ||
       active?.task?.pending != null ||
@@ -57,6 +63,20 @@ final class AssistantChatSession extends ChangeNotifier {
 
   void attach(AssistantChatHost host) {
     _host = host;
+    _unreadBackgroundResult = false;
+  }
+
+  /// 从首页等外部入口重新进入聊天页前，仅保留进行中、待确认、未读后台结果或未发草稿的会话。
+  void prepareEntry() {
+    if (_disposed || _host != null || shouldResume) return;
+    if (turns.isEmpty &&
+        restored.isEmpty &&
+        conversationId == null &&
+        title == null &&
+        draft.isEmpty) {
+      return;
+    }
+    reset();
   }
 
   void detach(AssistantChatHost host) {
@@ -98,6 +118,7 @@ final class AssistantChatSession extends ChangeNotifier {
     agendaSession = Object();
     turns.clear();
     this.draft = draft;
+    _unreadBackgroundResult = false;
     notifyListeners();
   }
 
@@ -115,6 +136,7 @@ final class AssistantChatSession extends ChangeNotifier {
       if (!message.fromUser) indices[index] = indices.length;
     }
     draft = '';
+    _unreadBackgroundResult = false;
     notifyListeners();
   }
 
@@ -333,6 +355,7 @@ final class AssistantChatSession extends ChangeNotifier {
       );
     }
     if (title == null) conversationId = null;
+    if (_host == null) _unreadBackgroundResult = true;
     notifyListeners();
     final destination = turn.destination;
     turn.destination = null;

@@ -151,6 +151,36 @@ void main() {
     await pressChatButton(tester, '打开 UBAA 助手');
     expect(find.text('查课表'), findsWidgets);
     expect(find.textContaining('前半段后半段', findRichText: true), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await pressChatButton(tester, '打开 UBAA 助手');
+    expect(find.text('查课表'), findsNothing);
+    expect(find.textContaining('前半段后半段', findRichText: true), findsNothing);
+  });
+
+  testWidgets('已读完的空闲会话退回首页后再次点击入口默认开启新会话；保留未发草稿时则继续原会话', (tester) async {
+    final service = await _openPhoneChat(tester);
+    await askChat(tester, '查今日课表');
+    await replyToChat(tester, service, '今天有两节课');
+    expect(find.text('查今日课表'), findsWidgets);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await pressChatButton(tester, '打开 UBAA 助手');
+    expect(find.text('查今日课表'), findsNothing);
+    expect(find.textContaining('今天有两节课', findRichText: true), findsNothing);
+
+    await askChat(tester, '查成绩');
+    await replyToChat(tester, service, '均分 90');
+    await tester.enterText(chatInput, '顺便看看排名');
+    await tester.pump();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    await pressChatButton(tester, '打开 UBAA 助手');
+    expect(find.text('查成绩'), findsWidgets);
+    expect(tester.widget<TextField>(chatInput).controller!.text, '顺便看看排名');
   });
 
   testWidgets('后台运行时收到确认步骤会挂起等待，首页提示并在返回对话后继续完成', (tester) async {
