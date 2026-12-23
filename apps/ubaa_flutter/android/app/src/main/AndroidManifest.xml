@@ -87,6 +87,15 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- 探测可处理外部 http/https 链接的浏览器。 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="http"/>
+        </intent>
         <!-- 探测可处理旧版系统相机委托的应用。 -->
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE"/>

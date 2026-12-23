@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/features/assistant/chat.dart';
@@ -107,6 +108,35 @@ void main() {
     await replyToChat(tester, service, '纯文本回复');
     expect(tester.testTextInput.isVisible, isTrue);
     expect(find.text('下一条'), findsOneWidget);
+  });
+
+  testWidgets('提示框浮在顶部，不遮盖底部输入框和最新消息', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (_) async => null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final service = await _openPhoneChat(tester);
+    await askChat(tester, '查课表');
+    await replyToChat(tester, service, '今天没课');
+
+    await tester.tap(find.byTooltip('复制提问'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('已复制提问'), findsOneWidget);
+    final toastRect = tester.getRect(
+      find.byKey(const ValueKey('ubaa-top-feedback')),
+    );
+    final inputRect = tester.getRect(chatInput);
+    expect(toastRect.bottom, lessThan(inputRect.top));
+    // 清理定时器避免测试结束时残留 pending timer
+    await tester.pump(const Duration(seconds: 4));
   });
 
   testWidgets('待确认时系统返回不丢失当前步骤', (tester) async {

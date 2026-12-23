@@ -113,12 +113,12 @@ extension on _AiChatPageState {
   }
 
   Widget _body() {
-    if (_active case final turn?) {
-      return _conversation(_profile ?? turn.profile);
+    if (_active != null) {
+      return _conversation();
     }
     if (_loading) return const Center(child: LoadingPlaceholder());
     if (_conversationId != null) {
-      return _conversation(_profileError == null ? _profile : null);
+      return _conversation();
     }
     if (_profileError case final message?) {
       return _notice(
@@ -130,8 +130,7 @@ extension on _AiChatPageState {
         ),
       );
     }
-    final profile = _profile;
-    if (profile == null) {
+    if (_profile == null) {
       return _notice(
         icon: Icons.tune_outlined,
         title: '先添加一个模型服务',
@@ -143,7 +142,38 @@ extension on _AiChatPageState {
         ),
       );
     }
-    return _conversation(profile);
+    return _conversation();
+  }
+
+  Widget? _bottomBar() {
+    if (_active case final turn?) {
+      return _composer(_profile ?? turn.profile);
+    }
+    if (_loading) return null;
+    if (_conversationId != null) {
+      final profile = _profileError == null ? _profile : null;
+      if (profile != null) return _composer(profile);
+      if (_profileError case final message?) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: TextButton.icon(
+            onPressed: _loadProfiles,
+            icon: const Icon(Icons.refresh),
+            label: Text('$message · 重试'),
+          ),
+        );
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: TextButton.icon(
+          onPressed: _settings,
+          icon: const Icon(Icons.tune),
+          label: const Text('设置模型服务后可继续提问'),
+        ),
+      );
+    }
+    if (_profileError != null || _profile == null) return null;
+    return _composer(_profile!);
   }
 
   Widget _notice({
@@ -184,27 +214,7 @@ extension on _AiChatPageState {
     );
   }
 
-  Widget _conversation(AiModelProfile? profile) => Column(
-    children: [
-      Expanded(
-        child: _turns.isEmpty && _restored.isEmpty
-            ? const SizedBox.shrink()
-            : _timeline(),
-      ),
-      if (profile != null)
-        _composer(profile)
-      else if (_profileError case final message?)
-        TextButton.icon(
-          onPressed: _loadProfiles,
-          icon: const Icon(Icons.refresh),
-          label: Text('$message · 重试'),
-        )
-      else
-        TextButton.icon(
-          onPressed: _settings,
-          icon: const Icon(Icons.tune),
-          label: const Text('设置模型服务后可继续提问'),
-        ),
-    ],
-  );
+  Widget _conversation() => _turns.isEmpty && _restored.isEmpty
+      ? const SizedBox.shrink()
+      : _timeline();
 }

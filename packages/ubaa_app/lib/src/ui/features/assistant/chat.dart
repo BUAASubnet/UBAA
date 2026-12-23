@@ -6,6 +6,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../app/app_service/privacy.dart' show PrivacyPolicyPage;
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
+import '../../shared/feedback.dart' show UbaaTopFeedbackHost;
 import '../../shared/loading.dart';
 import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../theme.dart';
@@ -82,7 +83,6 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
   List<AiModelProfile> _profiles = const [];
   String? _profileError;
   bool _loading = true;
-  bool _webSearch = true;
 
   List<AiChatTurn> get _turns => _session.turns;
   AiChatTurn? get _active => _session.active;
@@ -470,7 +470,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
       prompt,
       images,
       files: attachedFiles,
-      webSearch: _webSearch && profile.supportsWebSearch,
+      webSearch: profile.supportsWebSearch,
       hasTaskLogin: widget.onTaskLogin != null,
     );
   }
@@ -532,20 +532,43 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
         _more(),
       ],
     );
+    final bottomBar = _bottomBar();
     return GestureDetector(
       excludeFromSemantics: true,
       onTap: touch ? () => FocusScope.of(context).unfocus() : null,
       child: Scaffold(
         appBar: bar,
-        body: SafeArea(
-          top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 840),
-              child: _body(),
+        body: UbaaTopFeedbackHost(
+          child: SafeArea(
+            top: false,
+            bottom: bottomBar == null,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 840),
+                child: _body(),
+              ),
             ),
           ),
         ),
+        bottomNavigationBar: bottomBar == null
+            ? null
+            : AnimatedPadding(
+                duration: const Duration(milliseconds: 80),
+                curve: Curves.easeOut,
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.viewInsetsOf(context).bottom,
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Center(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 840),
+                      child: bottomBar,
+                    ),
+                  ),
+                ),
+              ),
       ),
     );
   }
@@ -568,9 +591,6 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
             MediaQuery.viewInsetsOf(context).bottom <
         420,
     visionUnsupported: profile.probe?.vision == AiSupport.unsupported,
-    webSearchSupported: profile.supportsWebSearch,
-    webSearchEnabled: _webSearch,
-    onToggleWebSearch: () => setState(() => _webSearch = !_webSearch),
     onSend: () => _send(profile),
     onStop: _active == null ? null : _stop,
   );

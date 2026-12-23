@@ -59,6 +59,59 @@ class ChatCopy extends StatelessWidget {
   }
 }
 
+Uri? _parseHttpUri(String? raw) {
+  if (raw == null) return null;
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || trimmed.contains(RegExp(r'\s'))) return null;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null ||
+      (uri.scheme != 'http' && uri.scheme != 'https') ||
+      !uri.hasAuthority ||
+      uri.host.isEmpty) {
+    return null;
+  }
+  return uri;
+}
+
+String _extractLinkLabel(dynamic element) {
+  final children = element.children;
+  if (children is! List || children.isEmpty) {
+    return (element.textContent as String?) ?? '';
+  }
+  final buffer = StringBuffer();
+  for (final child in children) {
+    if (child is Object) {
+      final dynamic node = child;
+      try {
+        if (node.tag == 'img') {
+          final alt = (node.attributes['alt'] as String?)?.trim();
+          buffer.write(alt != null && alt.isNotEmpty ? alt : '［图片］');
+          continue;
+        }
+        buffer.write(_extractLinkLabel(node));
+      } on NoSuchMethodError {
+        buffer.write((node.textContent as String?) ?? '');
+      }
+    }
+  }
+  return buffer.toString();
+}
+
+bool _containsStrong(dynamic element) {
+  final children = element.children;
+  if (children is! List) return false;
+  for (final child in children) {
+    final dynamic node = child;
+    try {
+      if (node.tag == 'strong' || node.tag == 'b') return true;
+      if (_containsStrong(node)) return true;
+    } on NoSuchMethodError {
+      continue;
+    }
+  }
+  return false;
+}
+
 String? _codeLanguage(dynamic element) {
   final children = element.children;
   if (children is List && children.isNotEmpty) {
@@ -142,6 +195,123 @@ class _CodeBlock extends MarkdownElementBuilder {
   }
 }
 
+/// 隔离 SelectionArea 的点击竞争，保证触屏和桌面点击链接可靠响应。
+class _LinkSpanWidget extends StatelessWidget {
+  const _LinkSpanWidget({
+    required this.label,
+    required this.style,
+    required this.onTap,
+    this.monospaceBackground = false,
+  });
+
+  final String label;
+  final TextStyle style;
+  final VoidCallback onTap;
+  final bool monospaceBackground;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget content = Text(label, style: style);
+    if (monospaceBackground) {
+      content = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest.withValues(alpha: .75),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: content,
+      );
+    }
+    return SelectionContainer.disabled(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: content,
+        ),
+      ),
+    );
+  }
+}
+
+class _LinkBuilder extends MarkdownElementBuilder {
+  _LinkBuilder({required this.citations, required this.onTapUri});
+
+  final Map<int, VoidCallback> citations;
+  final void Function(BuildContext context, Uri uri) onTapUri;
+
+  @override
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final href = element.attributes['href'];
+    if (href == null || href.isEmpty) return null;
+    final label = _extractLinkLabel(element);
+    if (label.isEmpty) return null;
+    final baseStyle = (parentStyle ?? Theme.of(context).textTheme.bodyLarge)
+        ?.merge(preferredStyle);
+    final style = (baseStyle ?? const TextStyle()).copyWith(
+      fontWeight: _containsStrong(element)
+          ? FontWeight.w600
+          : baseStyle?.fontWeight,
+    );
+
+    if (href.startsWith('citation:')) {
+      final onCitation =
+          citations[int.tryParse(href.substring('citation:'.length))];
+      if (onCitation == null) return null;
+      return _LinkSpanWidget(label: label, style: style, onTap: onCitation);
+    }
+
+    final uri = _parseHttpUri(href);
+    if (uri == null) return null;
+    return _LinkSpanWidget(
+      label: label,
+      style: style,
+      onTap: () => onTapUri(context, uri),
+    );
+  }
+}
+
+class _InlineCodeLinkBuilder extends MarkdownElementBuilder {
+  _InlineCodeLinkBuilder({required this.onTapUri});
+
+  final void Function(BuildContext context, Uri uri) onTapUri;
+
+  @override
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final String raw = element.textContent;
+    if (raw.contains('\n')) return null;
+    final uri = _parseHttpUri(raw);
+    if (uri == null) return null;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final base = preferredStyle ?? parentStyle ?? theme.textTheme.bodyMedium;
+    final style = (base ?? const TextStyle()).copyWith(
+      fontFamily: 'monospace',
+      color: colors.primary,
+      decoration: TextDecoration.underline,
+      decorationColor: colors.primary.withValues(alpha: .5),
+    );
+    return _LinkSpanWidget(
+      label: raw.trim(),
+      style: style,
+      monospaceBackground: true,
+      onTap: () => onTapUri(context, uri),
+    );
+  }
+}
+
 class ChatMarkdown extends StatelessWidget {
   const ChatMarkdown(this.text, {this.citations = const {}, super.key});
   final Map<int, VoidCallback> citations;
@@ -164,6 +334,92 @@ class ChatMarkdown extends StatelessWidget {
     }
   }
 
+  Future<void> _copyLink(BuildContext context, Uri uri) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: uri.toString()));
+      if (context.mounted) UbaaFeedback.show(context, '已复制链接');
+    } on Object {
+      if (context.mounted) {
+        UbaaFeedback.show(context, '复制链接失败，请重试', kind: UbaaFeedbackKind.error);
+      }
+    }
+  }
+
+  void _showLinkActions(BuildContext context, Uri uri) {
+    final hostContext = context;
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        useSafeArea: true,
+        constraints: const BoxConstraints(maxWidth: 480),
+        builder: (sheetContext) {
+          final theme = Theme.of(sheetContext);
+          final colors = theme.colorScheme;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    uri.toString(),
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontFamily: 'monospace',
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  leading: Icon(
+                    Icons.open_in_new_rounded,
+                    color: colors.primary,
+                  ),
+                  title: const Text('打开链接'),
+                  subtitle: const Text('在系统浏览器中打开'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    if (hostContext.mounted) {
+                      unawaited(_openLink(hostContext, uri));
+                    }
+                  },
+                ),
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  leading: const Icon(Icons.copy_outlined),
+                  title: const Text('复制链接'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    if (hostContext.mounted) {
+                      unawaited(_copyLink(hostContext, uri));
+                    }
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -183,12 +439,9 @@ class ChatMarkdown extends StatelessWidget {
           citations[int.tryParse(href.substring('citation:'.length))]?.call();
           return;
         }
-        final uri = Uri.tryParse(href);
-        if (uri != null &&
-            (uri.scheme == 'http' || uri.scheme == 'https') &&
-            uri.hasAuthority &&
-            uri.host.isNotEmpty) {
-          unawaited(_openLink(context, uri));
+        final uri = _parseHttpUri(href);
+        if (uri != null) {
+          _showLinkActions(context, uri);
         }
       },
       softLineBreak: true,
@@ -210,7 +463,11 @@ class ChatMarkdown extends StatelessWidget {
           vertical: 8,
         ),
       ),
-      builders: {'pre': _CodeBlock()},
+      builders: {
+        'pre': _CodeBlock(),
+        'a': _LinkBuilder(citations: citations, onTapUri: _showLinkActions),
+        'code': _InlineCodeLinkBuilder(onTapUri: _showLinkActions),
+      },
       imageBuilder: (_, _, alt) =>
           Text(alt?.isNotEmpty == true ? alt! : '［图片］'),
     );

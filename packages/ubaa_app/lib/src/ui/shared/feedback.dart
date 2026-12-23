@@ -5,7 +5,8 @@ import '../common/error_card.dart'
 
 import '../common/feedback_notice.dart';
 
-export '../common/feedback_notice.dart' show UbaaFeedbackKind;
+export '../common/feedback_notice.dart'
+    show UbaaFeedbackKind, UbaaTopFeedbackHost;
 
 /// 全应用的短暂操作反馈；页面错误和需要确认的操作保留在原上下文。
 class UbaaFeedback {
@@ -50,13 +51,26 @@ class UbaaFeedback {
     UbaaFeedbackKind kind = UbaaFeedbackKind.info,
     UiError? error,
   }) {
+    final persistent =
+        error?.action == UiErrorAction.verify ||
+        error?.action == UiErrorAction.update;
+    final onDetails = uiErrorDetailsAction(context, error);
+    if (!persistent &&
+        UbaaTopFeedbackHost.tryShow(
+          context,
+          message,
+          kind: kind,
+          onDetails: onDetails,
+        )) {
+      return;
+    }
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger != null) {
       showOn(
         messenger,
         message,
         kind: kind,
-        onDetails: uiErrorDetailsAction(context, error),
+        onDetails: onDetails,
         error: error,
       );
     }

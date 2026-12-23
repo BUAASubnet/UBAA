@@ -59,7 +59,7 @@ Future<void> _message(WidgetTester tester, String source) async {
 }
 
 void main() {
-  testWidgets('宽表仅横向滚动，图片均为本机文字，点击 http/https 链接直接交给系统浏览器并在失败时降级复制', (
+  testWidgets('宽表仅横向滚动，图片均为本机文字，点击 http/https 链接与行内代码网址均提供打开与复制并在打开失败时降级复制', (
     tester,
   ) async {
     final originalLauncher = UrlLauncherPlatform.instance;
@@ -74,6 +74,8 @@ void main() {
 | 编译原理与程序设计实践 | 2026-12-13 周日 | 第三教学楼 | ![表格图片](https://example.org/a.png) |
 
 [**说明**](https://example.org/doc) <https://example.org/auto> [![嵌套](https://example.org/i)](https://example.org/img)
+
+地址：`https://lib.buaa.edu.cn/request/ip`
 
 ![本机图片](file:///not-used.png) ![内嵌图片](data:image/png;base64,AA==)
 ''';
@@ -99,16 +101,31 @@ void main() {
     for (final alt in ['表格图片', '嵌套', '本机图片', '内嵌图片']) {
       expect(find.textContaining(alt, findRichText: true), findsWidgets);
     }
-    final link = find.textContaining('说明', findRichText: true);
-    await tester.tapAt(tester.getTopLeft(link.first) + const Offset(8, 8));
+
+    // 点击普通链接：弹出操作栏，支持打开链接
+    final link = find.text('说明');
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+    expect(find.text('https://example.org/doc'), findsOneWidget);
+    await tester.tap(find.text('打开链接'));
     await tester.pumpAndSettle();
     expect(launcher.urls, ['https://example.org/doc']);
     expect(copied, isEmpty);
 
+    // 打开失败时降级复制
     launcher.result = false;
-    await tester.tapAt(tester.getTopLeft(link.first) + const Offset(8, 8));
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开链接'));
     await tester.pumpAndSettle();
     expect(copied, ['https://example.org/doc']);
+
+    // 点击行内代码包裹的网址：支持直接复制链接
+    await tester.tap(find.text('https://lib.buaa.edu.cn/request/ip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复制链接'));
+    await tester.pumpAndSettle();
+    expect(copied.last, 'https://lib.buaa.edu.cn/request/ip');
     expect(tester.takeException(), isNull);
   });
 

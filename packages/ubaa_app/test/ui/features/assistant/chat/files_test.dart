@@ -88,8 +88,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // 加号按钮位于输入框右侧，且不展示联网搜索开关
+    expect(find.byKey(const ValueKey('ai-web-search-toggle')), findsNothing);
+    final inputBox = tester.getRect(find.byType(TextField));
+    final attachBox = tester.getRect(
+      find.byKey(const ValueKey('ai-attach-menu')),
+    );
+    expect(attachBox.left, greaterThanOrEqualTo(inputBox.right - 1));
+
+    // 点击加号展开内嵌附件栏时不抢夺输入框焦点（不强制收起键盘）
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+
     await tester.tap(find.byTooltip('添加图片或文件'));
     await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
     await tester.tap(find.text('添加文件'));
     await tester.pumpAndSettle();
 
