@@ -24,7 +24,7 @@ pub(super) struct GetItemDetail;
 impl ToolHandler for GetItemDetail {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "get_item_detail".try_into().unwrap(),
+            "item_detail".try_into().unwrap(),
             "读取过往对话、iHome 诉求与部门回复、平台公告、预约详情、SPOC、Judge 作业要求和题目、博雅课程完整详情、作业附件引用，长正文按 next_offset 续读。",
             json!({"type":"object","additionalProperties":false,"required":["target_ref"],"properties":{"target_ref":{"type":"string"},"offset":{"type":"integer","minimum":0}}}),
         )
@@ -60,7 +60,7 @@ impl ToolHandler for GetItemDetail {
                 LocalObject::File { .. } | LocalObject::WorkspaceFile(_) => {
                     return Err(ToolError::new(
                         ErrorCode::Unsupported,
-                        "请用 read_file 读取文件正文",
+                        "请用 files_read 读取文件正文",
                     ));
                 }
                 LocalObject::Academic { scope, target }

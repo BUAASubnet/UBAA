@@ -102,14 +102,25 @@ impl Peer {
         );
         for name in [
             "manage_local_agenda",
-            "manage_memory",
-            "recall_memory",
-            "search_conversations",
-            "book_or_cancel_space",
-            "renew_library_loans",
+            "memory_manage",
+            "memory_recall",
+            "history_search",
+            "spaces_book_or_cancel",
+            "library_renew",
             "cgyy_lock_code",
-            "run_academic_action",
-            "manage_files",
+            "academic_action",
+            "agenda_manage",
+            "agenda_overlay",
+            "campus_appeal_react",
+            "campus_exercise_checkin",
+            "files_manage_drive",
+            "files_manage_share",
+            "files_manage_print",
+            "files_submit_assignment",
+            "app_open_page",
+            "app_open_classroom",
+            "app_update_setting",
+            "app_export_ics",
         ] {
             assert!(self.call(name, &json!({}))["error"].is_object());
         }

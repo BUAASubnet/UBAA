@@ -29,13 +29,7 @@ void main() {
       onTask: events.add,
     );
     tools.onTask(
-      AiLedgerReceipt(
-        1,
-        'renew_library_loans',
-        '图书',
-        AiLedgerState.uncertain,
-        null,
-      ),
+      AiLedgerReceipt(1, 'library_renew', '图书', AiLedgerState.uncertain, null),
     );
     expect((events.single as AiLedgerReceipt).state, AiLedgerState.uncertain);
   });
@@ -43,7 +37,7 @@ void main() {
     for (final state in AiLedgerState.values) {
       final item = AiLedgerReceipt(
         1,
-        'book_or_cancel_space',
+        'spaces_book_or_cancel',
         '研讨室',
         state,
         null,

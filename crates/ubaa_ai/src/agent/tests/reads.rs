@@ -38,7 +38,7 @@ async fn parallel_reads_retry_once_on_rebound_backend() {
     crate::agent::tools::register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let calls = (0..2)
         .map(|_| ToolCall {
-            name: "get_library_loans".into(),
+            name: "library_loans".into(),
             arguments: json!({}),
         })
         .collect();
@@ -200,14 +200,18 @@ async fn mixed_batch_runs_only_parallel_reads() {
 
 #[tokio::test]
 async fn multiple_writes_and_interactive_actions_reject_the_whole_batch() {
-    for (name, action, reason) in [
-        ("example", "create", "请将写操作拆分为单独调用"),
-        ("ask_user", "ask", "请单独调用 ask_user"),
-        ("run_app_action", "open_page", "请单独调用 run_app_action"),
+    for (name, args, reason) in [
+        ("example", call("create"), "请将写操作拆分为单独调用"),
+        ("ask_user", call("ask"), "请单独调用 ask_user"),
         (
-            "run_app_action",
-            "open_live_or_replay",
-            "请单独调用 run_app_action",
+            "app_open_page",
+            json!({"page":"home"}),
+            "请单独调用 app_open_page",
+        ),
+        (
+            "app_open_classroom",
+            json!({"name":"数学","mode":"live"}),
+            "请单独调用 app_open_classroom",
         ),
     ] {
         let (session, _) = session([]);
@@ -225,7 +229,7 @@ async fn multiple_writes_and_interactive_actions_reject_the_whole_batch() {
                     },
                     ToolCall {
                         name: name.into(),
-                        arguments: call(action),
+                        arguments: args,
                     },
                 ],
             )
@@ -305,7 +309,7 @@ async fn campus_snapshots_overlap_and_isolate_source_failures() {
     let mut tools = ToolRegistry::default();
     crate::agent::tools::register_tools(&mut tools, crate::agent::tools::Campus::Unknown);
     let call = ToolCall {
-        name: "get_campus_info".into(),
+        name: "campus_info".into(),
         arguments: json!({"scopes":["profile","network"]}),
     };
     let result = tokio::time::timeout(

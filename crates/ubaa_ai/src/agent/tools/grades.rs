@@ -23,7 +23,7 @@ struct Filter {
 impl ToolHandler for Grades {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "get_grades".try_into().unwrap(),
+            "academic_grades".try_into().unwrap(),
             "查询成绩、学分、绩点和分学期统计。term 填学期代码或名称，查全部学期用 all_terms=true。query 按课程关键词过滤，summary_only=true 仅取统计。",
             json!({"type":"object","additionalProperties":false,"properties":{"term":{"type":"string"},"all_terms":{"type":"boolean","default":false},"summary_only":{"type":"boolean","default":false},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1}}}),
         )

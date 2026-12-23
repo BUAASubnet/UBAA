@@ -10,8 +10,8 @@ pub(super) const BODY: &[u8] = b"fixture file";
 pub(super) fn step(index: usize) -> Option<(&'static str, Value)> {
     let url = "https://www.buaa.edu.cn/fixture.txt";
     match index {
-        0 => Some(("fetch_url", json!({"url":url}))),
-        1 => Some(("deliver_files", json!({"items":[{"url":url}]}))),
+        0 => Some(("web_fetch", json!({"url":url}))),
+        1 => Some(("files_deliver", json!({"items":[{"url":url}]}))),
         _ => None,
     }
 }
@@ -120,7 +120,7 @@ fn 提交作业确认保留限制并接收本地选取结果() {
         target: "物理 · 实验".into(),
         conflicts: vec![],
         consequence: "替换已提交文件".into(),
-        tool: "submit_assignment".into(),
+        tool: "files_submit_assignment".into(),
         is_local: false,
         agenda: None,
         file_write: Some(ConfirmationFileWrite {

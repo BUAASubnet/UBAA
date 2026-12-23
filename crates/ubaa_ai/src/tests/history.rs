@@ -13,9 +13,12 @@ const ALIAS: &str = "0123456789abcdef0123456789abcdef";
 const OTHER: &str = "0123456789abcdef0123456789abcdee";
 
 fn mock(count: usize) -> (Assistant, SequencedHttpClient) {
-    let client = SequencedHttpClient::new(
-        (0..count).map(|_| MockHttpResponse::success_typed(answer_sse(), "text/event-stream")),
-    );
+    let client = SequencedHttpClient::new((0..count).map(|_| {
+        MockHttpResponse::success_typed(
+            answer_sse().replace("内部", "隐藏推理不应写入"),
+            "text/event-stream",
+        )
+    }));
     let ai = Assistant::with_http(
         "https://example.org",
         "demo",
@@ -172,7 +175,7 @@ async fn switching_service_keeps_account_and_conversation_isolated() {
     assert!(body(2).contains("明天有课"));
     assert!(!body(2).contains("乙的问题"));
     assert!(!body(2).contains("标题甲"));
-    assert!(!body(2).contains("内部"));
+    assert!(!body(2).contains("隐藏推理不应写入"));
     assert!(body(3).contains("换服务继续"));
     assert_eq!(history.messages(&id).unwrap().len(), 6);
     history.rename(&second, "旧服务已移除").unwrap();
@@ -455,12 +458,12 @@ fn assert_recent(body: &[u8], current: usize) {
         assert_eq!(pair[1]["role"], "assistant");
         assert_eq!(pair[1]["content"], format!("回答-{:02}", current - 10 + i));
     }
-    let (time, prompt) = messages[20]["content"]
+    let (context, prompt) = messages[20]["content"]
         .as_str()
         .unwrap()
-        .split_once('\n')
+        .split_once("</turn_context>\n")
         .unwrap();
-    chrono::NaiveDateTime::parse_from_str(time, "[当前北京时间：%Y-%m-%d %H:%M]").unwrap();
+    assert!(context.starts_with("<turn_context>\n<now>"));
     assert_eq!(prompt, format!("问题-{current:02}"));
 }
 

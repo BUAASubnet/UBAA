@@ -267,8 +267,8 @@ async fn unknown_stops_batch_and_informs_next_turn_without_locking() {
     assert_eq!(next["messages"][0], request(&http, 0)["messages"][0]);
     assert_eq!(next["messages"][1]["content"], "执行");
     let context = next["messages"][3]["content"].as_str().unwrap();
-    assert!(context.starts_with("[当前北京时间："));
-    assert!(context.contains("[此前操作回执：") && context.contains(r#""state":"uncertain""#));
+    assert!(context.starts_with("<turn_context>\n<now>"));
+    assert!(context.contains("<prior_receipts>") && context.contains(r#""state":"uncertain""#));
     assert!(context.ends_with("\n重新确认"));
     automatic(&session, |_| panic!())
         .run_message("继续", &registry)

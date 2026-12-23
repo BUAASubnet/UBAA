@@ -16,7 +16,7 @@ async fn cancelled_submit_drains_and_reports_late_success_once() {
     crate::agent::tools::register_tools(&mut tools, crate::agent::tools::Campus::Beijing);
     let turn = automatic(&session, |_| AgentReply::confirm(true));
     let call = ToolCall {
-        name: "manage_agenda".into(),
+        name: "agenda_manage".into(),
         arguments: json!({"action":"create","items":[{"kind":"task","title":"复习","due":"2026-12-15T12:00:00"}]}),
     };
     let mut batch = Box::pin(tools.batch(&turn.ctx, vec![call]));
@@ -72,7 +72,7 @@ async fn partial_selection_and_inline_edit_in_single_confirmation() {
         })
     });
     let call = ToolCall {
-        name: "manage_agenda".into(),
+        name: "agenda_manage".into(),
         arguments: json!({"action":"create","items":[
             {"kind":"event","title":"自习","start":"2026-12-16T09:00:00","end":"2026-12-16T10:00:00"},
             {"kind":"event","title":"讨论","start":"2026-12-16T11:00:00","end":"2026-12-16T12:00:00"}

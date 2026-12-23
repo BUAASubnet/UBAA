@@ -166,7 +166,7 @@ fn project(query: &Query, list: &Timeline) -> Result<ToolProjection, ToolError> 
 impl ToolHandler for Slots {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "find_free_slots".try_into().unwrap(),
+            "agenda_free_slots".try_into().unwrap(),
             "按账号校区查询每日空档或核验候选时段。日期含首尾，时间 HH:MM，候选用北京时间 YYYY-MM-DDTHH:MM:SS。资料不全时只反映已知占用。",
             json!({"type":"object","required":["start_date","end_date"],"additionalProperties":false,"properties":{"start_date":{"type":"string","format":"date"},"end_date":{"type":"string","format":"date"},"start_time":{"type":"string"},"end_time":{"type":"string"},"min_duration_minutes":{"type":"integer","minimum":1},"campus":{"enum":["beijing","hangzhou"]},"candidate_slots":{"type":"array","minItems":1,"items":{"type":"object","required":["start","end"],"additionalProperties":false,"properties":{"start":{"type":"string"},"end":{"type":"string"}}}}}}),
         )

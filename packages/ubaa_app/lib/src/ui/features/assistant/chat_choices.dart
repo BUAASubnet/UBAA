@@ -853,7 +853,8 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
     final colors = theme.colorScheme;
     final agendaId = item.agendaId;
     final undone = agendaId != null && group.undoneAgendaIds.contains(agendaId);
-    final openAgenda = item.tool == 'manage_agenda'
+    final openAgenda =
+        item.tool == 'agenda_manage' || item.tool == 'agenda_overlay'
         ? widget.openOriginal('agenda')
         : null;
     final canUndo = !undone && agendaId != null && widget.onUndoAgenda != null;

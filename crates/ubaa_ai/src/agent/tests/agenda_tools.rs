@@ -51,7 +51,7 @@ async fn assignment_detail_and_anchored_receipt() {
         "start_date":"2026-12-15","end_date":"2026-12-16",
         "sources":["assignments"],"status":"pending"
     });
-    let list = run("get_schedule", query).await;
+    let list = run("agenda_schedule", query).await;
     let output = json!(list[0]);
     assert_eq!(output["coverage"]["state"], "partial");
     assert_eq!(output["coverage"]["missing_sources"], json!(["judge"]));
@@ -59,7 +59,7 @@ async fn assignment_detail_and_anchored_receipt() {
     assert!(!output.to_string().contains("内部"));
     assert_eq!(output["data"]["items"].as_array().unwrap().len(), 1);
     let target = &output["data"]["items"][0]["ref"];
-    let detail = run("get_item_detail", json!({"target_ref":target})).await;
+    let detail = run("item_detail", json!({"target_ref":target})).await;
     let first = json!(detail[0]);
     assert_eq!(first["data"]["body"]["untrusted"], true);
     assert_eq!(first["data"]["attachments"][0]["text"], "题目.pdf");
@@ -67,13 +67,13 @@ async fn assignment_detail_and_anchored_receipt() {
     assert_eq!(first["coverage"]["has_more"], true);
     assert_eq!(first["coverage"]["truncated"], true);
     let rest = run(
-        "get_item_detail",
+        "item_detail",
         json!({"target_ref":target,"offset":first["data"]["next_offset"]}),
     )
     .await;
     assert_eq!(json!(rest[0])["data"]["body"]["text"], "结尾");
     let create = json!({"action":"create","items":[{"title":"交实验","anchor_ref":target,"offset_days":-1}]});
-    let result = run("manage_agenda", create).await;
+    let result = run("agenda_manage", create).await;
     assert_eq!(result[0].status, Status::Ok);
     assert!(
         matches!(&session.receipts()[0].state,WriteState::Succeeded{receipt_ref} if receipt_ref.as_str().starts_with("rcpt_"))
@@ -81,7 +81,7 @@ async fn assignment_detail_and_anchored_receipt() {
     let anchor = &json!(result[0])["data"]["items"][0]["receipt_ref"];
     let derived =
         json!({"action":"create","title":"检查实验","anchor_ref":anchor,"offset_minutes":-30});
-    assert_eq!(run("manage_agenda", derived).await[0].status, Status::Ok);
+    assert_eq!(run("agenda_manage", derived).await[0].status, Status::Ok);
     assert_eq!(session.receipts().len(), 2);
 }
 
@@ -108,7 +108,7 @@ async fn stale_detail_and_invalid_filters_do_not_read_body() {
         let mut bad = query.clone();
         bad[key] = value;
         assert_eq!(
-            run("get_schedule", bad).await[0]
+            run("agenda_schedule", bad).await[0]
                 .error
                 .as_ref()
                 .unwrap()
@@ -116,16 +116,16 @@ async fn stale_detail_and_invalid_filters_do_not_read_body() {
             ErrorCode::InvalidArgs
         );
     }
-    let list = run("get_schedule", query.clone()).await;
+    let list = run("agenda_schedule", query.clone()).await;
     assert_eq!(
         list[0].coverage.as_ref().unwrap().state,
         CoverageState::Complete
     );
-    let invalid = run("get_item_detail", json!({"target_ref":"obj_0"})).await;
+    let invalid = run("item_detail", json!({"target_ref":"obj_0"})).await;
     assert_eq!(invalid[0].error.as_ref().unwrap().code, ErrorCode::StaleRef);
     query["status"] = json!("pending");
     assert_eq!(
-        run("get_schedule", query).await[0]
+        run("agenda_schedule", query).await[0]
             .coverage
             .as_ref()
             .unwrap()
@@ -163,12 +163,12 @@ async fn judge_detail_uses_course_and_assignment_refs() {
     let tools = registry(Campus::Beijing);
     let run = |name: &str, arguments| tools.batch(&turn.ctx, vec![tool(name, arguments)]);
     let list = run(
-        "get_schedule",
+        "agenda_schedule",
         json!({"start_date":"2026-12-16","end_date":"2026-12-16","sources":["assignments"]}),
     )
     .await;
     let detail = run(
-        "get_item_detail",
+        "item_detail",
         json!({"target_ref":json!(list[0])["data"]["items"][0]["ref"]}),
     )
     .await;
@@ -192,8 +192,8 @@ async fn unknown_campus_does_not_offer_campus_specific_planning() {
         .await
         .unwrap();
     let wire = request(&http, 0)["tools"].to_string();
-    assert!(wire.contains("get_academic_info"));
-    assert!(!wire.contains("find_free_slots") && !wire.contains("book_or_cancel_space"));
+    assert!(wire.contains("academic_query"));
+    assert!(!wire.contains("agenda_free_slots") && !wire.contains("spaces_book_or_cancel"));
 }
 
 #[tokio::test]
@@ -211,13 +211,13 @@ async fn hangzhou_slots() {
     let mut query = date();
     query["start_time"] = json!("08:00");
     query["end_time"] = json!("11:00");
-    let result = invoke(&tools, &turn, "find_free_slots", query).await;
+    let result = invoke(&tools, &turn, "agenda_free_slots", query).await;
     let slots = &result["data"]["slots"];
     assert_eq!(slots.as_array().unwrap().len(), 2);
     assert_eq!(slots[0]["duration_minutes"], 60);
     let mut candidate = date();
     candidate["candidate_slots"] = json!([{"start":"2026-12-15T08:30:00","end":"2026-12-15T09:00:00"},{"start":"2026-12-15T09:59:00","end":"2026-12-15T10:30:00"}]);
-    let result = invoke(&tools, &turn, "find_free_slots", candidate).await;
+    let result = invoke(&tools, &turn, "agenda_free_slots", candidate).await;
     let checks = &result["data"]["candidate_slots"];
     assert_eq!(checks[0]["fits"], true);
     assert_eq!(checks[1]["conflicts"], json!(["物理"]));
@@ -337,7 +337,12 @@ async fn moved_occurrence_and_school_key_stay_local_and_require_matching_actions
             } else {
                 assert_eq!(row["id"], "内部考试");
                 assert_eq!(row["school_source"], "exam");
-                assert_eq!(row["note"], "带证件");
+                if row["action"] == "set_overlay" {
+                    assert_eq!(row["note"], "带证件");
+                } else {
+                    assert_eq!(row["action"], "clear_overlay");
+                    assert!(row["note"].is_null());
+                }
             }
             true
         },
@@ -349,24 +354,56 @@ async fn moved_occurrence_and_school_key_stay_local_and_require_matching_actions
     let tools = registry(Campus::Beijing);
     let mut query = date();
     query["sources"] = json!(["agenda", "exams"]);
-    let output = invoke(&tools, &turn, "get_schedule", query).await;
+    let output = invoke(&tools, &turn, "agenda_schedule", query).await;
     assert!(!output.to_string().contains("内部"));
     let items = &output["data"]["items"];
     let series = &items[0]["ref"];
     let exam = &items[1]["ref"];
-    let run = |args| tools.batch(&turn.ctx, vec![tool("manage_agenda", args)]);
-    for args in [
-        json!({"action":"delete","target_ref":series}),
-        json!({"action":"delete","target_ref":exam}),
-        json!({"action":"set_overlay","target_ref":series,"hidden":true}),
+    for (name, args) in [
+        (
+            "agenda_manage",
+            json!({"action":"delete","target_ref":series}),
+        ),
+        (
+            "agenda_manage",
+            json!({"action":"delete","target_ref":exam}),
+        ),
+        (
+            "agenda_manage",
+            json!({"action":"set_overlay","target_ref":exam,"hidden":true}),
+        ),
+        (
+            "agenda_overlay",
+            json!({"action":"set","target_ref":series,"hidden":true}),
+        ),
+        ("agenda_overlay", json!({"action":"set","target_ref":exam})),
+        (
+            "agenda_overlay",
+            json!({"action":"clear","target_ref":exam,"hidden":true}),
+        ),
+        (
+            "agenda_overlay",
+            json!({"action":"set","target_ref":exam,"title":"数学"}),
+        ),
     ] {
-        assert!(run(args).await[0].error.is_some());
+        assert_eq!(invoke(&tools, &turn, name, args).await["status"], "error");
     }
-    for args in [
-        json!({"action":"delete","target_ref":series,"scope":"this_and_future"}),
-        json!({"action":"set_overlay","target_ref":exam,"note":"带证件"}),
+    for (name, args) in [
+        (
+            "agenda_manage",
+            json!({"action":"delete","target_ref":series,"scope":"this_and_future"}),
+        ),
+        (
+            "agenda_overlay",
+            json!({"action":"set","target_ref":exam,"note":"带证件"}),
+        ),
+        (
+            "agenda_overlay",
+            json!({"action":"clear","target_ref":exam}),
+        ),
     ] {
-        assert_eq!(run(args).await[0].status, Status::Ok);
+        assert_eq!(invoke(&tools, &turn, name, args).await["status"], "ok");
+        assert_eq!(session.receipts().last().unwrap().tool, name);
     }
 }
 
@@ -376,7 +413,7 @@ async fn all_day_create_requires_exclusive_midnight_and_keeps_flag() {
     let seen = Arc::new(Mutex::new(Seen::default()));
     let turn = start(&session, seen.clone());
     let tools = registry(Campus::Beijing);
-    let run = |args| tools.batch(&turn.ctx, vec![tool("manage_agenda", args)]);
+    let run = |args| tools.batch(&turn.ctx, vec![tool("agenda_manage", args)]);
     let mut args = json!({"action":"create","items":[{"kind":"event","title":"全天","all_day":true,"start":"2026-12-15T00:00:00","end":"2026-12-16T00:00:00"}]});
     assert_eq!(run(args.clone()).await[0].status, Status::Ok);
     assert_eq!(seen.lock().unwrap().submitted[0]["all_day"], true);
@@ -392,7 +429,7 @@ async fn confirmation_includes_overlapping_but_not_adjacent_batch_items() {
     let mut args = batch_events();
     args["items"][1]["start"] = json!("2026-12-15T09:30:00");
     let result = registry(Campus::Beijing)
-        .batch(&turn.ctx, vec![tool("manage_agenda", args)])
+        .batch(&turn.ctx, vec![tool("agenda_manage", args)])
         .await;
     assert_eq!(result[0].status, Status::Ok);
     let seen = seen.lock().unwrap();
@@ -412,15 +449,15 @@ async fn confirmation_includes_overlapping_but_not_adjacent_batch_items() {
 async fn planning_and_batch() {
     let first = tool_frame(
         &[
-            ("get_schedule", date()),
-            ("find_free_slots", date()),
-            ("recall_memory", json!({"query":"上午"})),
+            ("agenda_schedule", date()),
+            ("agenda_free_slots", date()),
+            ("memory_recall", json!({"query":"上午"})),
         ],
         "",
     );
     let (session, http) = session([
         first,
-        named_frame("manage_agenda", &[batch_events()], ""),
+        named_frame("agenda_manage", &[batch_events()], ""),
         response(&[]),
     ]);
     let seen = Arc::new(Mutex::new(Seen::default()));
@@ -454,7 +491,7 @@ async fn course_linked_task_creates_with_due_and_course_key() {
     let courses = invoke(
         &tools,
         &turn,
-        "get_academic_info",
+        "academic_query",
         json!({"scope":"courses","query":"开源"}),
     )
     .await;
@@ -468,7 +505,7 @@ async fn course_linked_task_creates_with_due_and_course_key() {
         "note": "额外提交"
     });
     let res = tools
-        .batch(&turn.ctx, vec![tool("manage_agenda", create)])
+        .batch(&turn.ctx, vec![tool("agenda_manage", create)])
         .await;
     assert_eq!(res[0].status, Status::Ok);
     let log = seen.lock().unwrap();

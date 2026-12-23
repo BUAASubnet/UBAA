@@ -666,7 +666,7 @@ void main() {
           title: '个人云盘 / 编译实验报告',
           receipt: BridgeAgentReceiptView(
             actionLabel: '新建文件夹',
-            tool: 'manage_files',
+            tool: 'files_manage_drive',
             operation: 1,
             target: '个人云盘 / 编译实验报告',
             state: BridgeAgentWriteState.succeeded,

@@ -82,10 +82,10 @@ fn answer(protocol: ProtocolFamily, count: usize) -> Value {
     for index in 0..count {
         let id = format!("call_{index}");
         parts.push(match protocol {
-            OpenAiChat=>json!({"id":id,"type":"function","function":{"name":"recall_memory","arguments":"{}"}}),
-            OpenAiResponses=>json!({"type":"function_call","id":format!("fc_{index}"),"call_id":id,"name":"recall_memory","arguments":"{}","status":"completed"}),
-            Anthropic=>json!({"type":"tool_use","id":id,"name":"recall_memory","input":{}}),
-            Gemini=>json!({"functionCall":{"id":id,"name":"recall_memory","args":{}},"thoughtSignature":"c2lnbmVk"}),
+            OpenAiChat=>json!({"id":id,"type":"function","function":{"name":"memory_recall","arguments":"{}"}}),
+            OpenAiResponses=>json!({"type":"function_call","id":format!("fc_{index}"),"call_id":id,"name":"memory_recall","arguments":"{}","status":"completed"}),
+            Anthropic=>json!({"type":"tool_use","id":id,"name":"memory_recall","input":{}}),
+            Gemini=>json!({"functionCall":{"id":id,"name":"memory_recall","args":{}},"thoughtSignature":"c2lnbmVk"}),
         });
     }
     match protocol {
@@ -170,7 +170,7 @@ async fn dynamic_tools_and_native_blocks_round_trip() {
                     "学号：12345678 电话：138-0000-0000 https://github.com/example/sk-demo"
                 )
             );
-            assert!(raw.contains("run_app_action") && raw.contains("recall_memory"));
+            assert!(raw.contains("app_open_page") && raw.contains("memory_recall"));
             if count == 2 {
                 assert!(raw.find("结果0").unwrap() < raw.find("结果1").unwrap());
             }

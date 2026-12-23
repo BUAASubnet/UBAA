@@ -235,7 +235,7 @@ void main() {
     service.lastTools!.onTask(
       AiLedgerReceipt(
         1,
-        'manage_agenda',
+        'agenda_manage',
         '期末复习',
         AiLedgerState.succeeded,
         null,

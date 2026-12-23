@@ -108,7 +108,7 @@ fn 失败回执的操作名称与原因进入历史卡片() {
     let session = HistorySession::saved(&db, &alias, &id, "A", &AccountFence::new(1)).unwrap();
     let turn = BridgeAgentHistoryTurn(std::sync::Mutex::new(Some(session.begin().unwrap())));
     let card = UiCard::Receipt(ReceiptView {
-        tool: "manage_files".into(),
+        tool: "files_manage_share".into(),
         operation: 1,
         target: "作业".into(),
         action_label: "创建分享".into(),

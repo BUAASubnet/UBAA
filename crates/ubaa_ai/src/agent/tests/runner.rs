@@ -70,7 +70,7 @@ async fn graduate_scope_controls_prompt_and_tool_availability() {
     let session = AgentSession::new(assistant, account);
     let turn = automatic(&session, |_| panic!());
     let call = ToolCall {
-        name: "get_academic_info".into(),
+        name: "academic_query".into(),
         arguments: json!({"scope":"boya_progress"}),
     };
     let result = tools.batch(&turn.ctx, vec![call]).await;
@@ -81,7 +81,7 @@ async fn graduate_scope_controls_prompt_and_tool_availability() {
     turn.run_message("查询", &tools).await.unwrap();
     let wire = request(&http, 0);
     let catalog = wire["tools"].to_string();
-    assert!(catalog.contains("ask_user") && !catalog.contains("submit_exercise_checkin"));
+    assert!(catalog.contains("ask_user") && !catalog.contains("campus_exercise_checkin"));
 }
 
 #[tokio::test]
@@ -107,10 +107,30 @@ async fn image_only_turn_keeps_only_placeholder_in_dialogue() {
             .unwrap();
     }
     let image = request(&http, 0)["messages"][1].to_string();
-    assert!(image.contains("iVBORw0KGgo=") && image.contains("[当前北京时间："));
+    assert!(
+        image.contains("iVBORw0KGgo=")
+            && image.contains("<attached_images hint=")
+            && image.contains("campus_exercise_checkin.photo_ref")
+    );
     let next = request(&http, 1);
     assert_eq!(next["messages"][1]["content"], "[附 1 张图片]");
     assert!(!next.to_string().contains("base64"));
+    let now = next["messages"][3]["content"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("<turn_context>\n<now>")
+        .unwrap()
+        .strip_suffix(" (Asia/Shanghai)</now>\n</turn_context>\n继续")
+        .unwrap();
+    let (date, time) = now.split_once(' ').unwrap();
+    let (weekday, time) = time.split_once(' ').unwrap();
+    let date = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap();
+    chrono::NaiveTime::parse_from_str(time, "%H:%M").unwrap();
+    let day = chrono::Datelike::weekday(&date).num_days_from_monday() as usize;
+    assert_eq!(
+        weekday,
+        ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][day]
+    );
 }
 
 #[tokio::test]

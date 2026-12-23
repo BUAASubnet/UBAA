@@ -67,7 +67,7 @@ void main() {
       emit(
         AiLedgerReceipt(
           1,
-          'renew_library_loans',
+          'library_renew',
           '图书',
           AiLedgerState.succeeded,
           null,

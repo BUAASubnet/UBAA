@@ -22,7 +22,7 @@ async fn 自动打卡须人工确认且结果未知不重发() {
             AgentReply::confirm(approved)
         });
         let tools = registry(Campus::Beijing);
-        let name = "submit_exercise_checkin";
+        let name = "campus_exercise_checkin";
         for invalid in [
             json!({"manual_form":true,"share_to_square":false}),
             json!({"end_time":"21:00"}),
@@ -75,7 +75,7 @@ async fn 打卡历史只分页一次且不输出图片() {
     let output = invoke(
         &tools,
         &turn,
-        "get_campus_info",
+        "campus_info",
         json!({"scope":"exercise_records","page":2,"limit":1}),
     )
     .await;
@@ -86,7 +86,7 @@ async fn 打卡历史只分页一次且不输出图片() {
         invoke(
             &tools,
             &turn,
-            "get_campus_info",
+            "campus_info",
             json!({"scopes":["exercise_records"]})
         )
         .await["status"],
@@ -107,14 +107,14 @@ async fn 默认分享和显式相同设置只提交一次() {
         AgentReply::confirm(true)
     });
     let tools = registry(Campus::Beijing);
-    let rows = invoke(&tools, &turn, "list_files", json!({"scope":"bhpan"})).await;
+    let rows = invoke(&tools, &turn, "files_list", json!({"scope":"bhpan"})).await;
     let source_ref = rows["data"]["items"][0]["ref"].clone();
-    // create_share 必须显式指定 permissions，不允许静默走隐式只读默认。
+    // create 必须显式指定 permissions，不允许静默走隐式只读默认。
     let missing_perms = invoke(
         &tools,
         &turn,
-        "manage_files",
-        json!({"target_ref":source_ref,"action":"create_share"}),
+        "files_manage_share",
+        json!({"target_ref":source_ref,"action":"create"}),
     )
     .await;
     assert_eq!(missing_perms["status"], "error", "{missing_perms}");
@@ -127,10 +127,10 @@ async fn 默认分享和显式相同设置只提交一次() {
 
     let mut args = json!({
         "target_ref": source_ref,
-        "action": "create_share",
-        "share": {"permissions": ["display", "preview", "download"]}
+        "action": "create",
+        "permissions": ["display", "preview", "download"]
     });
-    let result = invoke(&tools, &turn, "manage_files", args.clone()).await;
+    let result = invoke(&tools, &turn, "files_manage_share", args.clone()).await;
     assert_eq!(result["status"], "ok", "{result}");
     assert_eq!(
         result["data"]["items"][0]["share_link"],
@@ -140,7 +140,7 @@ async fn 默认分享和显式相同设置只提交一次() {
     let folder_shares = invoke(
         &tools,
         &turn,
-        "list_files",
+        "files_list",
         json!({"scope":"bhpan","view":"shares","target_ref":folder}),
     )
     .await;
@@ -181,12 +181,9 @@ async fn 默认分享和显式相同设置只提交一次() {
             .abs()
             < 5
     );
-    args["share"] = json!({
-        "expires_at": settings["expires_at"],
-        "permissions": ["display", "preview", "download"]
-    });
+    args["expires_at"] = settings["expires_at"].clone();
     assert_eq!(
-        invoke(&tools, &turn, "manage_files", args).await["status"],
+        invoke(&tools, &turn, "files_manage_share", args).await["status"],
         "error"
     );
     assert_eq!(log.lock().unwrap().len(), 1);
@@ -206,7 +203,7 @@ async fn 更新分享支持局部修改并保留未改动字段() {
     let shares = invoke(
         &tools,
         &turn,
-        "list_files",
+        "files_list",
         json!({"scope":"bhpan","view":"shares"}),
     )
     .await;
@@ -214,11 +211,11 @@ async fn 更新分享支持局部修改并保留未改动字段() {
     let patch_res = invoke(
         &tools,
         &turn,
-        "manage_files",
+        "files_manage_share",
         json!({
-            "action": "update_share",
+            "action": "update",
             "target_ref": share_ref,
-            "share": {"permissions": ["create"]}
+            "permissions": ["create"]
         }),
     )
     .await;
@@ -233,11 +230,11 @@ async fn 更新分享支持局部修改并保留未改动字段() {
     let code_res = invoke(
         &tools,
         &turn,
-        "manage_files",
+        "files_manage_share",
         json!({
-            "action": "update_share",
+            "action": "update",
             "target_ref": share_ref,
-            "share": {"extract_code": "8899"}
+            "extract_code": "8899"
         }),
     )
     .await;
@@ -259,7 +256,7 @@ fn tool_schemas_are_self_describing_and_consistent_with_validation() {
             .parameters
             .clone()
     };
-    let file_actions = schema("manage_files")["properties"]["action"]["enum"]
+    let file_actions = schema("files_manage_drive")["properties"]["action"]["enum"]
         .as_array()
         .unwrap()
         .iter()
@@ -269,11 +266,11 @@ fn tool_schemas_are_self_describing_and_consistent_with_validation() {
     assert!(!file_actions.contains(&"download".to_owned()));
     assert!(!file_actions.contains(&"copy_link".to_owned()));
     assert!(
-        schema("manage_files")["properties"]["share"]["properties"]
+        schema("files_manage_share")["properties"]
             .get("extract_code")
             .is_some()
     );
-    let space_required = schema("get_spaces")["required"]
+    let space_required = schema("spaces_search")["required"]
         .as_array()
         .unwrap()
         .iter()
@@ -281,7 +278,7 @@ fn tool_schemas_are_self_describing_and_consistent_with_validation() {
         .collect::<Vec<_>>();
     assert!(space_required.contains(&"date".to_owned()));
     assert!(
-        schema("manage_agenda")["properties"]
+        schema("agenda_manage")["properties"]
             .get("location")
             .is_some()
     );
@@ -297,7 +294,7 @@ async fn boya_checkin_status_evaluation_eligible_and_clear_wrong_ref_errors() {
     let enrolled = invoke(
         &tools,
         &turn,
-        "get_academic_info",
+        "academic_query",
         json!({"scope":"boya_enrolled"}),
     )
     .await;
@@ -308,7 +305,7 @@ async fn boya_checkin_status_evaluation_eligible_and_clear_wrong_ref_errors() {
     let evals = invoke(
         &tools,
         &turn,
-        "get_academic_info",
+        "academic_query",
         json!({"scope":"evaluations"}),
     )
     .await;
@@ -318,7 +315,7 @@ async fn boya_checkin_status_evaluation_eligible_and_clear_wrong_ref_errors() {
     let wrong = invoke(
         &tools,
         &turn,
-        "run_academic_action",
+        "academic_action",
         json!({"action":"boya_select","target_ref":boya_row["ref"]}),
     )
     .await;
@@ -370,13 +367,7 @@ async fn 诉求保留联系方式并沿引用查询回复和确认附议() {
         AgentReply::confirm(true)
     });
     let tools = registry(Campus::Beijing);
-    let rows = invoke(
-        &tools,
-        &turn,
-        "get_campus_appeals",
-        json!({"scope":"public"}),
-    )
-    .await;
+    let rows = invoke(&tools, &turn, "campus_appeals", json!({"scope":"public"})).await;
     let items = &rows["data"]["items"];
     assert_eq!(items[0]["content"]["untrusted"], true);
     assert_eq!(
@@ -385,13 +376,7 @@ async fn 诉求保留联系方式并沿引用查询回复和确认附议() {
     );
     assert_eq!(items[1]["content"]["text"], "路灯维修");
     let target = &items[1]["ref"];
-    let detail = invoke(
-        &tools,
-        &turn,
-        "get_item_detail",
-        json!({"target_ref":target}),
-    )
-    .await;
+    let detail = invoke(&tools, &turn, "item_detail", json!({"target_ref":target})).await;
     assert_eq!(
         detail["data"]["replies"][0]["content"],
         json!({"untrusted":true,"text":"已经修好"})
@@ -400,7 +385,7 @@ async fn 诉求保留联系方式并沿引用查询回复和确认附议() {
     let result = invoke(
         &tools,
         &turn,
-        "react_campus_appeal",
+        "campus_appeal_react",
         json!({"target_ref":target,"action":"support"}),
     )
     .await;
@@ -424,7 +409,7 @@ async fn scopes_filters_and_privacy() {
         let result = invoke(
             &registry,
             &turn,
-            "get_academic_info",
+            "academic_query",
             json!({"scope":scope,"query":"数学","limit":1}),
         )
         .await;
@@ -434,7 +419,7 @@ async fn scopes_filters_and_privacy() {
             let detail = invoke(
                 &registry,
                 &turn,
-                "get_item_detail",
+                "item_detail",
                 json!({"target_ref":result["data"]["items"][0]["ref"]}),
             )
             .await;
@@ -452,7 +437,7 @@ async fn scopes_filters_and_privacy() {
         invoke(
             &registry,
             &turn,
-            "get_grades",
+            "academic_grades",
             json!({"term":"2026","all_terms":true})
         )
         .await["error"]["code"],
@@ -461,13 +446,19 @@ async fn scopes_filters_and_privacy() {
     let grades = invoke(
         &registry,
         &turn,
-        "get_grades",
+        "academic_grades",
         json!({"query":"数学","limit":1}),
     )
     .await;
     assert_eq!(grades["data"]["statistics"]["total_credits"], 2.0);
     assert_eq!(grades["data"]["items"][0]["credit"], 2.0);
-    let summary = invoke(&registry, &turn, "get_grades", json!({"summary_only":true})).await;
+    let summary = invoke(
+        &registry,
+        &turn,
+        "academic_grades",
+        json!({"summary_only":true}),
+    )
+    .await;
     assert_eq!(summary["data"]["items"], json!([]));
     assert_eq!(summary["data"]["statistics"], grades["data"]["statistics"]);
     for args in [
@@ -475,12 +466,12 @@ async fn scopes_filters_and_privacy() {
         json!({"scope":"network","scopes":["profile"]}),
     ] {
         assert_eq!(
-            invoke(&registry, &turn, "get_campus_info", args).await["error"]["code"],
+            invoke(&registry, &turn, "campus_info", args).await["error"]["code"],
             "invalid_args"
         );
     }
     for scope in ["finance", "fitness", "profile"] {
-        let result = invoke(&registry, &turn, "get_campus_info", json!({"scope":scope})).await;
+        let result = invoke(&registry, &turn, "campus_info", json!({"scope":scope})).await;
         assert_eq!(result["status"], "ok");
         assert!(!result.to_string().contains("private"));
         if scope == "fitness" {
@@ -492,7 +483,7 @@ async fn scopes_filters_and_privacy() {
     }
     for scope in ["ihome", "mail_detail", "card_transactions"] {
         assert_eq!(
-            invoke(&registry, &turn, "get_campus_info", json!({"scope":scope})).await["status"],
+            invoke(&registry, &turn, "campus_info", json!({"scope":scope})).await["status"],
             "error"
         );
     }
@@ -502,7 +493,7 @@ async fn scopes_filters_and_privacy() {
 async fn campus_reads_replay_only_visible_dialogue() {
     for scope in ["finance", "fitness"] {
         let (session, http) = session([
-            named_frame("get_campus_info", &[json!({"scope":scope})], ""),
+            named_frame("campus_info", &[json!({"scope":scope})], ""),
             reply_frame(&[], "本轮专有结论"),
             response(&[]),
         ]);
@@ -578,43 +569,43 @@ async fn files_have_distinct_destinations_and_sensitive_detail() {
         true
     });
     let turn = automatic(&session, move |need| host(need, &sink));
-    let rows = invoke(&tools, &turn, "list_files", json!({"scope":"bhpan"})).await;
+    let rows = invoke(&tools, &turn, "files_list", json!({"scope":"bhpan"})).await;
     let items = &rows["data"]["items"];
     let source = &items[0]["ref"];
-    let body = invoke(&tools, &turn, "read_file", json!({"target_ref":source})).await;
+    let body = invoke(&tools, &turn, "files_read", json!({"target_ref":source})).await;
     assert_eq!(body["data"]["body"]["untrusted"], true);
     assert_eq!(
         body["data"]["body"]["text"],
         "外部内容 password=private Cookie: fixture"
     );
-    let mut share = json!({"action":"create_share","target_ref":source,"share":{"title":"讲义","expires_at":"2027-01-03T00:00:00+08:00","limited_times":2,"permissions":["display","preview"]}});
+    let mut share = json!({"action":"create","target_ref":source,"title":"讲义","expires_at":"2027-01-03T00:00:00+08:00","limited_times":2,"permissions":["display","preview"]});
     assert_eq!(
-        invoke(&tools, &turn, "manage_files", share.clone()).await["status"],
+        invoke(&tools, &turn, "files_manage_share", share.clone()).await["status"],
         "ok"
     );
-    share["share"]["password"] = json!("fixture");
+    share["password"] = json!("fixture");
     assert_eq!(
-        invoke(&tools, &turn, "manage_files", share).await["status"],
+        invoke(&tools, &turn, "files_manage_share", share).await["status"],
         "error"
     );
     for (index, status) in [(1, "ok"), (2, "ok"), (1, "error")] {
         let result = invoke(
             &tools,
             &turn,
-            "manage_files",
+            "files_manage_drive",
             json!({"action":"copy","target_ref":source,"destination_ref":items[index]["ref"]}),
         )
         .await;
         assert_eq!(result["status"], status, "{result}");
     }
     for (action, scope, view) in [
-        ("submit_assignment", "spoc_files", "assignments"),
+        ("files_submit_assignment", "spoc_files", "assignments"),
         ("delete_forever", "bhpan", "trash"),
     ] {
         let rows = invoke(
             &tools,
             &turn,
-            "list_files",
+            "files_list",
             json!({"scope":scope,"view":view}),
         )
         .await;
@@ -622,13 +613,13 @@ async fn files_have_distinct_destinations_and_sensitive_detail() {
         let result = invoke(
             &tools,
             &turn,
-            "manage_files",
+            "files_manage_drive",
             json!({"action":action,"target_ref":source}),
         )
         .await;
-        if action == "submit_assignment" {
+        if action == "files_submit_assignment" {
             assert_eq!(result["status"], "error");
-            assert!(result.to_string().contains("submit_assignment"));
+            assert!(result.to_string().contains("files_submit_assignment"));
             continue;
         }
         assert_eq!(result["status"], "ok");
@@ -646,6 +637,105 @@ async fn files_have_distinct_destinations_and_sensitive_detail() {
 }
 
 #[tokio::test]
+async fn 文件工具拒绝跨域字段和无效操作() {
+    let (session, _) = session([]);
+    let turn = automatic(&session, |_| panic!());
+    let tools = registry(Campus::Beijing);
+    for (name, args) in [
+        (
+            "files_manage_drive",
+            json!({"action":"upload","color":true}),
+        ),
+        (
+            "files_manage_drive",
+            json!({"action":"cancel","target_ref":"obj_1"}),
+        ),
+        (
+            "files_manage_share",
+            json!({"action":"create","target_ref":"obj_1","share":{"permissions":["display"]}}),
+        ),
+        (
+            "files_manage_share",
+            json!({"action":"cancel","target_ref":"obj_1","title":"资料"}),
+        ),
+        (
+            "files_manage_share",
+            json!({"action":"update","target_ref":"obj_1"}),
+        ),
+        (
+            "files_manage_print",
+            json!({"action":"submit","print":{"copies":2}}),
+        ),
+        (
+            "files_manage_print",
+            json!({"action":"submit","page_start":2}),
+        ),
+        (
+            "files_manage_print",
+            json!({"action":"cancel","target_ref":"obj_1","copies":1}),
+        ),
+    ] {
+        assert_eq!(
+            invoke(&tools, &turn, name, args).await["error"]["code"],
+            "invalid_args",
+            "{name}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn 取消分享和取消打印只接受各自的引用() {
+    let (session, _) = session([]);
+    let submitted = Arc::new(Mutex::new(vec![]));
+    let sink = submitted.clone();
+    writes(&session, catalog, move |change| {
+        sink.lock().unwrap().push(change["action"].clone());
+        true
+    });
+    let turn = automatic(&session, |need| {
+        let AgentNeed::Confirm(items) = need else {
+            panic!()
+        };
+        if items[0].tool == "files_manage_share" {
+            assert!(items[0].consequence.contains("原分享链接失效"));
+        } else {
+            assert_eq!(items[0].tool, "files_manage_print");
+        }
+        AgentReply::confirm(true)
+    });
+    let tools = registry(Campus::Beijing);
+    for (scope, view, name, other) in [
+        (
+            "bhpan",
+            "shares",
+            "files_manage_share",
+            "files_manage_print",
+        ),
+        (
+            "cloud_print",
+            "documents",
+            "files_manage_print",
+            "files_manage_share",
+        ),
+    ] {
+        let list = invoke(
+            &tools,
+            &turn,
+            "files_list",
+            json!({"scope":scope,"view":view}),
+        )
+        .await;
+        let args = json!({"action":"cancel","target_ref":list["data"]["items"][0]["ref"]});
+        assert_eq!(
+            invoke(&tools, &turn, other, args.clone()).await["error"]["code"],
+            "invalid_args"
+        );
+        assert_eq!(invoke(&tools, &turn, name, args).await["status"], "ok");
+    }
+    assert_eq!(*submitted.lock().unwrap(), ["cancel_share", "print_cancel"]);
+}
+
+#[tokio::test]
 async fn app_dates_and_pages() {
     let (session, _) = session([]);
     let mut tools = ToolRegistry::default();
@@ -654,34 +744,64 @@ async fn app_dates_and_pages() {
         crate::agent::tools::Campus::Beijing,
         crate::agent::tools::AppCapabilities { enabled: true },
     );
+    assert_eq!(tools.definitions().len(), 37);
     let turn = automatic(&session, |need| {
-        if let AgentNeed::AppAction(AppActionRequest::ExportIcs { from, through, .. }) = &need {
-            assert_eq!(from.as_deref(), Some("2026-12-15"));
-            assert_eq!(through.as_deref(), Some("2026-12-16"));
+        match &need {
+            AgentNeed::AppAction(AppActionRequest::ExportIcs {
+                from,
+                through,
+                include_completed,
+            }) => {
+                assert_eq!(from.as_deref(), Some("2026-12-15"));
+                assert_eq!(through.as_deref(), Some("2026-12-16"));
+                assert_eq!(*include_completed, Some(true));
+            }
+            AgentNeed::AppAction(AppActionRequest::OpenLiveOrReplay {
+                name,
+                session,
+                value,
+            }) => {
+                assert_eq!(name, "数学");
+                assert_eq!(session.as_deref(), Some("第一节"));
+                assert_eq!(value, "live");
+            }
+            AgentNeed::Confirm(items) => assert_eq!(items[0].tool, "app_export_ics"),
+            _ => {}
         }
         host(need, &Mutex::default())
     });
-    for args in [
-        json!({"action":"open_live_or_replay","name":"数学","value":"other"}),
-        json!({"action":"open_page","page":"ihome"}),
-        json!({"action":"open_page","page":"dark"}),
-        json!({"action":"update_setting","setting":"other","value":"dark"}),
-        json!({"action":"export_ics","start_date":"2026-12-16","end_date":"2026-12-15"}),
+    for (name, args) in [
+        ("app_open_classroom", json!({"name":"数学","mode":"other"})),
+        ("app_open_classroom", json!({"name":"数学","value":"live"})),
+        ("app_open_page", json!({"page":"ihome"})),
+        ("app_open_page", json!({"page":"home","session":"第一节"})),
+        (
+            "app_update_setting",
+            json!({"setting":"other","value":"dark"}),
+        ),
+        (
+            "app_export_ics",
+            json!({"start_date":"2026-12-16","end_date":"2026-12-15"}),
+        ),
+        ("app_export_ics", json!({"start_date":"2026-12-16"})),
     ] {
         assert_eq!(
-            invoke(&tools, &turn, "run_app_action", args).await["error"]["code"],
+            invoke(&tools, &turn, name, args).await["error"]["code"],
             "invalid_args"
         );
     }
-    for args in [
-        json!({"action":"open_page","page":"hangzhouSpaces"}),
-        json!({"action":"open_live_or_replay","name":"数学","value":"live"}),
-        json!({"action":"export_ics","start_date":"2026-12-15","end_date":"2026-12-16"}),
+    for (name, args) in [
+        ("app_open_page", json!({"page":"hangzhouSpaces"})),
+        (
+            "app_open_classroom",
+            json!({"name":"数学","mode":"live","session":"第一节"}),
+        ),
+        (
+            "app_export_ics",
+            json!({"start_date":"2026-12-15","end_date":"2026-12-16","include_completed":true}),
+        ),
     ] {
-        assert_eq!(
-            invoke(&tools, &turn, "run_app_action", args).await["status"],
-            "ok"
-        );
+        assert_eq!(invoke(&tools, &turn, name, args).await["status"], "ok");
     }
     assert_eq!(session.receipts().len(), 1);
 }
@@ -706,7 +826,7 @@ async fn event_requires_a_range_and_task_create_accepts_due() {
     let result = invoke(
         &tools,
         &turn,
-        "manage_agenda",
+        "agenda_manage",
         json!({"action":"create","kind":"event","title":"复习","start":"2026-12-15T12:00:00"}),
     )
     .await;
@@ -719,7 +839,7 @@ async fn event_requires_a_range_and_task_create_accepts_due() {
     let created = invoke(
         &tools,
         &turn,
-        "manage_agenda",
+        "agenda_manage",
         json!({"action":"create","kind":"task","title":"复习","due":"2026-12-15T12:00:00"}),
     )
     .await;
@@ -737,9 +857,9 @@ async fn host_actions_are_confirmed_and_app_is_optional() {
         true
     });
     let turn = automatic(&session, move |need| host(need, &sink));
-    let setting = json!({"action":"update_setting","setting":"theme","value":"dark"});
+    let setting = json!({"setting":"theme","value":"dark"});
     assert_eq!(
-        invoke(&tools, &turn, "run_app_action", setting.clone()).await["error"]["code"],
+        invoke(&tools, &turn, "app_update_setting", setting.clone()).await["error"]["code"],
         "unsupported"
     );
     crate::agent::tools::register_with_host(
@@ -750,22 +870,23 @@ async fn host_actions_are_confirmed_and_app_is_optional() {
     let rows = invoke(
         &tools,
         &turn,
-        "get_academic_info",
+        "academic_query",
         json!({"scope":"boya_enrolled"}),
     )
     .await;
     for (name, args) in [
-        ("run_app_action", setting),
+        ("app_update_setting", setting),
         (
-            "run_academic_action",
+            "academic_action",
             json!({"action":"boya_signout","target_ref":rows["data"]["items"][0]["ref"]}),
         ),
-        ("submit_exercise_checkin", json!({"manual_form":true})),
+        ("campus_exercise_checkin", json!({"manual_form":true})),
     ] {
         let result = invoke(&tools, &turn, name, args).await;
         assert_eq!(result["status"], "ok", "{result}");
         assert!(!result.to_string().contains("private"));
     }
+    assert_eq!(session.receipts()[0].tool, "app_update_setting");
     assert_eq!(
         log.lock()
             .unwrap()
@@ -779,7 +900,7 @@ async fn host_actions_are_confirmed_and_app_is_optional() {
         invoke(
             &tools,
             &turn,
-            "run_academic_action",
+            "academic_action",
             json!({"action":"classroom_qr_signin"})
         )
         .await["error"]["code"],
@@ -850,14 +971,14 @@ async fn create_folder(tools: &ToolRegistry, turn: &AgentTurn) -> Value {
     let output = invoke(
         tools,
         turn,
-        "manage_files",
+        "files_manage_drive",
         json!({"action":"create_folder","name":"作业"}),
     )
     .await;
     let item = &output["data"]["items"][0];
     assert_eq!(item["state"], "succeeded");
     assert!(item["created_ref"].as_str().unwrap().starts_with("obj_"));
-    json!({"action":"create_share","target_ref":item["created_ref"],"share":{"permissions":["display","create"]}})
+    json!({"action":"create","target_ref":item["created_ref"],"permissions":["display","create"]})
 }
 
 #[tokio::test]
@@ -874,7 +995,9 @@ async fn 新建目录后直接分享并保留拒绝原因() {
             .any(|record| record.kind == RefKind::Object("file".into())
                 && record.canonical_object_key == r#"["directory","root","folder-handle"]"#)
     );
-    let output = invoke(&tools, &turn, "manage_files", share).await;
+    assert_eq!(session.receipts()[0].tool, "files_manage_drive");
+    let output = invoke(&tools, &turn, "files_manage_share", share).await;
+    assert_eq!(session.receipts()[1].tool, "files_manage_share");
     let item = &output["data"]["items"][0];
     assert_eq!(item["state"], "failed");
     assert_eq!(item["reason"], REJECTION);
@@ -909,7 +1032,7 @@ async fn 分享确认被打断时保留建目录回执与原权限提案() {
         .unwrap();
     let tools = registry(Campus::Beijing);
     let share = create_folder(&tools, &turn).await;
-    let mut pending = std::pin::pin!(invoke(&tools, &turn, "manage_files", share));
+    let mut pending = std::pin::pin!(invoke(&tools, &turn, "files_manage_share", share));
     assert!(futures_util::poll!(&mut pending).is_pending());
     assert_eq!(session.receipts()[1].state, WriteState::Pending);
     session.supersede();
@@ -939,10 +1062,10 @@ async fn 分享确认被打断时保留建目录回执与原权限提案() {
     let context = messages[3]["content"].as_str().unwrap();
     let facts: Value = serde_json::from_str(
         context
-            .split_once("[此前操作回执：")
+            .split_once("<prior_receipts>")
             .unwrap()
             .1
-            .strip_suffix("]\n继续")
+            .strip_suffix("</prior_receipts>\n</turn_context>\n继续")
             .unwrap(),
     )
     .unwrap();

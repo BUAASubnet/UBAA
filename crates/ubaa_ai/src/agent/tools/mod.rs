@@ -93,7 +93,8 @@ pub fn register_scoped(
     registry.register(spaces::Book);
     registry.register(schedule::Schedule);
     registry.register(free_slots::Slots(beijing));
-    registry.register(agenda::Agenda);
+    registry.register(agenda::Agenda::Manage);
+    registry.register(agenda::Agenda::Overlay);
 }
 
 fn invalid_arg(message: &'static str) -> ToolError {

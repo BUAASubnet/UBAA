@@ -12,23 +12,9 @@ void _agendaTests() {
     final send = service.lastTools!.onTask;
     send(const AiTextReset());
     send(
-      AiLedgerReceipt(
-        1,
-        'renew_library_loans',
-        '数学',
-        AiLedgerState.uncertain,
-        null,
-      ),
+      AiLedgerReceipt(1, 'library_renew', '数学', AiLedgerState.uncertain, null),
     );
-    send(
-      AiLedgerReceipt(
-        2,
-        'renew_library_loans',
-        '英语',
-        AiLedgerState.failed,
-        null,
-      ),
-    );
+    send(AiLedgerReceipt(2, 'library_renew', '英语', AiLedgerState.failed, null));
     send(
       const AiTaskFinished(
         stop: AiTaskStop.finished,
@@ -92,7 +78,7 @@ void _agendaTests() {
           AiApprovalItem(
             target: '交开源导论作业 · 2026-12-29 00:00 截止',
             consequence: '创建待办',
-            tool: 'manage_agenda',
+            tool: 'agenda_manage',
             isLocal: true,
             agenda: AiAgendaProposal(
               action: 'create',
@@ -133,7 +119,7 @@ void _agendaTests() {
     tools.onTask(
       const AiLedgerReceipt(
         1,
-        'manage_agenda',
+        'agenda_manage',
         '交开源导论大作业 · 12-28 24:00 截止',
         AiLedgerState.succeeded,
         null,

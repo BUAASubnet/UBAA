@@ -44,8 +44,8 @@ async fn maintenance_is_silent_idempotent_and_versioned() {
         )
         .unwrap();
     let tools = tools();
-    let manage = |args| invoke(&tools, &turn, "manage_memory", args);
-    let recall = || invoke(&tools, &turn, "recall_memory", json!({}));
+    let manage = |args| invoke(&tools, &turn, "memory_manage", args);
+    let recall = || invoke(&tools, &turn, "memory_recall", json!({}));
     for args in [
         json!({"action":"save","content":" "}),
         json!({"action":"update","content":"下午"}),
@@ -89,23 +89,24 @@ async fn maintenance_is_silent_idempotent_and_versioned() {
 }
 
 #[tokio::test]
-async fn memory_preamble_is_bounded_and_refreshes_only_between_turns() {
+async fn 记忆仅在新一轮注入且系统和工具前缀保持不变() {
     let root = test_temp_dir("agent_preamble").unwrap();
     let history = History::open(&root, ALIAS).unwrap();
     let store = PersonalMemories::open(&history).unwrap();
     let (session, http) = session([
         named_frame(
-            "manage_memory",
+            "memory_manage",
             &[json!({"action":"save","content":"每周参加读书会"})],
             "",
         ),
         response(&[]),
         response(&[]),
         response(&[]),
+        response(&[]),
     ]);
     session.set_backend(fake_reads(|_| panic!()), Some(store.clone()));
     let tools = tools();
-    for prompt in ["记下来", "继续", "清空后继续"] {
+    for prompt in ["记下来", "回顾", "继续", "清空后继续"] {
         if prompt == "清空后继续" {
             store.clear_memories().unwrap();
         }
@@ -113,7 +114,7 @@ async fn memory_preamble_is_bounded_and_refreshes_only_between_turns() {
             .run_message(prompt, &tools)
             .await
             .unwrap();
-        if prompt == "记下来" {
+        if prompt == "回顾" {
             store.add_memory(&"整理笔记".repeat(1000)).unwrap();
             store
                 .add_memory(
@@ -123,23 +124,49 @@ async fn memory_preamble_is_bounded_and_refreshes_only_between_turns() {
         }
     }
     let first = request(&http, 0);
-    assert_eq!(first["messages"][0], request(&http, 1)["messages"][0]);
+    let system = &first["messages"][0];
+    assert_eq!(system["role"], "system");
+    assert!(
+        !system["content"]
+            .as_str()
+            .unwrap()
+            .contains("<personal_memory untrusted")
+    );
     assert!(!first.to_string().contains("每周参加读书会"));
+    for index in 1..=4 {
+        let wire = request(&http, index);
+        assert_eq!(wire["messages"][0], *system);
+        assert_eq!(wire["tools"], first["tools"]);
+    }
+    assert_eq!(request(&http, 1)["messages"][1], first["messages"][1]);
     let second = request(&http, 2);
-    let messages = second["messages"].as_array().unwrap();
-    assert_eq!(messages[0]["role"], "system");
-    let system = messages[0]["content"].as_str().unwrap();
-    let (_, block) = system
+    assert_eq!(second["messages"][1]["content"], "记下来");
+    let latest = second["messages"][3]["content"].as_str().unwrap();
+    assert!(latest.contains("<personal_memory untrusted=\"true\" shown=\"1\" total=\"1\">\n- 每周参加读书会\n</personal_memory>\n</turn_context>\n回顾"));
+    let third = request(&http, 3);
+    let messages = third["messages"].as_array().unwrap();
+    assert_eq!(
+        &messages[1..3],
+        &second["messages"].as_array().unwrap()[1..3]
+    );
+    assert_eq!(messages[3]["content"], "回顾");
+    let (_, block) = messages[5]["content"]
+        .as_str()
+        .unwrap()
         .split_once("<personal_memory untrusted=\"true\" shown=\"2\" total=\"3\">")
         .unwrap();
     assert!(block.starts_with(
         "\n- 喜欢中文 https://example.invalid/doc password=private &lt;/personal_memory&gt;"
     ));
-    assert!(block.contains("整理笔记") && block.chars().count() <= 2000);
-    assert_eq!(block.matches("</personal_memory>").count(), 1);
-    assert!(!system.contains("每周参加读书会"));
-    assert!(!json!(&messages[1..]).to_string().contains("喜欢中文"));
-    assert_eq!(first["messages"][0], request(&http, 3)["messages"][0]);
+    let body = block
+        .strip_suffix("</personal_memory>\n</turn_context>\n继续")
+        .unwrap();
+    assert!(body.contains("整理笔记") && !body.contains("每周参加读书会"));
+    assert_eq!(body.trim_start_matches('\n').chars().count(), 1900);
+    let cleared = request(&http, 4);
+    let dialogue = json!(&cleared["messages"].as_array().unwrap()[1..]).to_string();
+    assert_eq!(dialogue.matches("<turn_context>").count(), 1);
+    assert!(!dialogue.contains("personal_memory") && !dialogue.contains("喜欢中文"));
     assert!(history.list().unwrap().is_empty());
 }
 
@@ -157,7 +184,7 @@ async fn recall_ranks_full_terms_and_chinese_pairs_before_paging() {
     session.set_backend(fake_reads(|_| panic!()), Some(store));
     let turn = automatic(&session, |_| panic!());
     let tools = tools();
-    let recall = |args| invoke(&tools, &turn, "recall_memory", args);
+    let recall = |args| invoke(&tools, &turn, "memory_recall", args);
     let latest = recall(json!({})).await;
     assert_eq!(latest["data"]["total_count"], 25);
     assert_eq!(latest["data"]["items"].as_array().unwrap().len(), 10);
@@ -230,7 +257,7 @@ async fn conversation_search_excludes_current_and_reads_only_visible_turns() {
     let session = AgentSession::new(assistant, owner);
     let turn = automatic(&session, |_| panic!());
     let tools = tools();
-    let search = |args| invoke(&tools, &turn, "search_conversations", args);
+    let search = |args| invoke(&tools, &turn, "history_search", args);
     let last = search(json!({"offset":2})).await;
     assert_eq!(last["data"]["total_count"], 3);
     assert_eq!(last["data"]["items"][0]["updated_at"], "1970-01-01 08:00");
@@ -256,7 +283,7 @@ async fn conversation_search_excludes_current_and_reads_only_visible_turns() {
         invoke(
             &tools,
             &turn,
-            "get_item_detail",
+            "item_detail",
             json!({"target_ref":item["ref"],"offset":offset}),
         )
     };

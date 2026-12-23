@@ -35,6 +35,7 @@ async fn 附件清单仅向模型发送引用名称和大小() {
     assert!(
         prompt.contains("ref_id") && prompt.contains("报告.txt") && prompt.contains("size_bytes")
     );
+    assert!(prompt.contains("<attached_files untrusted=") && prompt.contains("</attached_files>"));
     assert!(!prompt.contains("private-"));
 }
 
@@ -81,7 +82,7 @@ async fn 链接课件按幻灯片读取并共用下载缓存() {
     let response = invoke(
         &tools,
         &turn,
-        "fetch_url",
+        "web_fetch",
         json!({"url":"https://www.buaa.edu.cn/%E8%AF%BE%E4%BB%B6.pptx","offset":99999}),
     )
     .await;
@@ -90,7 +91,7 @@ async fn 链接课件按幻灯片读取并共用下载缓存() {
     let page = invoke(
         &tools,
         &turn,
-        "read_file",
+        "files_read",
         json!({"target_ref":id,"page_start":2}),
     )
     .await;
@@ -105,7 +106,7 @@ async fn 链接课件按幻灯片读取并共用下载缓存() {
     let result = invoke(
         &tools,
         &turn,
-        "deliver_files",
+        "files_deliver",
         json!({"items":[{"target_ref":id}]}),
     )
     .await;
@@ -209,7 +210,7 @@ async fn 选取本地文件后重新准备并在同一张卡提交() {
     let result = invoke(
         &registry(Campus::Beijing),
         &turn,
-        "manage_files",
+        "files_manage_drive",
         json!({"action":"upload"}),
     )
     .await;
@@ -262,17 +263,17 @@ async fn 作业引用和提交文件仅在确认后下载() {
         let assignments = invoke(
             &tools,
             &turn,
-            "list_files",
+            "files_list",
             json!({"scope":"spoc_files","view":"assignments"}),
         )
         .await;
         let id = &assignments["data"]["items"][0]["ref"];
-        let detail = invoke(&tools, &turn, "get_item_detail", json!({"target_ref":id})).await;
+        let detail = invoke(&tools, &turn, "item_detail", json!({"target_ref":id})).await;
         let source = &detail["data"]["attachment_files"][0]["ref_id"];
         let result = invoke(
             &tools,
             &turn,
-            "submit_assignment",
+            "files_submit_assignment",
             json!({"target_ref":id,"source_ref":source,"name":"本次.txt"}),
         )
         .await;
@@ -300,7 +301,13 @@ async fn 无本地文件时拒绝提交并拒绝内网下载() {
     writes(&session, |_| panic!(), |_| panic!());
     let tools = registry(Campus::Beijing);
     let turn = automatic(&session, |_| AgentReply::confirm(true));
-    let upload = invoke(&tools, &turn, "manage_files", json!({"action":"upload"})).await;
+    let upload = invoke(
+        &tools,
+        &turn,
+        "files_manage_drive",
+        json!({"action":"upload"}),
+    )
+    .await;
     assert_eq!(
         upload["data"]["items"][0]["reason"],
         "未选择要上传的本地文件"
@@ -311,7 +318,7 @@ async fn 无本地文件时拒绝提交并拒绝内网下载() {
         json!([{"url":"http://127.0.0.1/"}]),
         json!([{"target_ref":"obj_1","url":"https://www.buaa.edu.cn/"}]),
     ] {
-        let response = invoke(&tools, &turn, "deliver_files", json!({"items":items})).await;
+        let response = invoke(&tools, &turn, "files_deliver", json!({"items":items})).await;
         assert_eq!(response["status"], "error");
     }
 }
@@ -342,12 +349,12 @@ async fn 并发读取和上传只下载一次() {
     );
     let tools = registry(Campus::Beijing);
     let turn = automatic(&session, |_| AgentReply::confirm(true));
-    let rows = invoke(&tools, &turn, "list_files", json!({"scope":"bhpan"})).await;
+    let rows = invoke(&tools, &turn, "files_list", json!({"scope":"bhpan"})).await;
     let id = &rows["data"]["items"][0]["ref"];
     let invalid = invoke(
         &tools,
         &turn,
-        "read_file",
+        "files_read",
         json!({"target_ref":id,"page_strat":2}),
     )
     .await;
@@ -356,8 +363,8 @@ async fn 并发读取和上传只下载一次() {
         .batch(
             &turn.ctx,
             vec![
-                tool("read_file", json!({"target_ref":id,"limit":2})),
-                tool("read_file", json!({"target_ref":id,"query":"fixture"})),
+                tool("files_read", json!({"target_ref":id,"limit":2})),
+                tool("files_read", json!({"target_ref":id,"query":"fixture"})),
             ],
         )
         .await;
@@ -366,7 +373,7 @@ async fn 并发读取和上传只下载一次() {
     let outcome = invoke(
         &tools,
         &turn,
-        "manage_files",
+        "files_manage_drive",
         json!({"action":"upload","source_ref":id,"name":"副本.txt"}),
     )
     .await;
@@ -477,6 +484,7 @@ async fn 云打印支持提交参数与扫描件下载读取() {
                     AgentEvent::Need(ticket, need) => {
                         if let AgentNeed::Confirm(cards) = need {
                             let info = cards[0].file_write.as_ref().unwrap();
+                            assert_eq!(cards[0].tool, "files_manage_print");
                             assert_eq!(info.kind, FileWriteKind::CloudPrint);
                             assert!(!info.needs_local_file);
                         }
@@ -488,16 +496,16 @@ async fn 云打印支持提交参数与扫描件下载读取() {
         )
         .unwrap();
 
-    // 1. 列出扫描件 -> read_file + deliver_files
+    // 1. 列出扫描件 -> files_read + files_deliver
     let scans = invoke(
         &tools,
         &turn,
-        "list_files",
+        "files_list",
         json!({"scope": "cloud_print", "view": "scans"}),
     )
     .await;
     let scan_ref = &scans["data"]["items"][0]["ref"];
-    let read = invoke(&tools, &turn, "read_file", json!({"target_ref": scan_ref})).await;
+    let read = invoke(&tools, &turn, "files_read", json!({"target_ref": scan_ref})).await;
     assert_eq!(read["status"], "ok", "{read}");
     assert!(
         read["data"]["body"]["text"]
@@ -509,7 +517,7 @@ async fn 云打印支持提交参数与扫描件下载读取() {
     let deliver = invoke(
         &tools,
         &turn,
-        "deliver_files",
+        "files_deliver",
         json!({"items": [{"target_ref": scan_ref}]}),
     )
     .await;
@@ -520,18 +528,16 @@ async fn 云打印支持提交参数与扫描件下载读取() {
     let print_res = invoke(
         &tools,
         &turn,
-        "manage_files",
+        "files_manage_print",
         json!({
-            "action": "print_submit",
+            "action": "submit",
             "source_ref": scan_ref,
-            "print": {
-                "color": true,
-                "paper": "a4",
-                "duplex": "long_edge",
-                "copies": 2,
-                "page_start": 1,
-                "page_end": 5
-            }
+            "color": true,
+            "paper": "a4",
+            "duplex": "long_edge",
+            "copies": 2,
+            "page_start": 1,
+            "page_end": 5
         }),
     )
     .await;
@@ -566,7 +572,7 @@ async fn 阳光打卡支持直接使用聊天图片附件作为打卡照片() {
     let res = invoke(
         &tools,
         &turn,
-        "submit_exercise_checkin",
+        "campus_exercise_checkin",
         json!({"photo_ref": photo_ref, "place": "操场"}),
     )
     .await;

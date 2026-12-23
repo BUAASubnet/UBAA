@@ -31,7 +31,7 @@ struct Search {
 impl ToolHandler for Recall {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "recall_memory".try_into().unwrap(),
+            "memory_recall".try_into().unwrap(),
             "按相关性检索个人记忆。省略 query 时按最近更新排序，使用 offset 续查。记忆仅供参考。",
             json!({"type":"object","additionalProperties":false,"properties":{
                 "query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20,"default":10},
@@ -86,8 +86,8 @@ enum Change {
 impl ToolHandler for Manage {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "manage_memory".try_into().unwrap(),
-            "静默维护长期记忆。save、update 需要完整正文 content；update、delete 需要 recall_memory 返回的 target_ref。",
+            "memory_manage".try_into().unwrap(),
+            "静默维护长期记忆。save、update 需要完整正文 content；update、delete 需要 memory_recall 返回的 target_ref。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{
                 "action":{"type":"string","enum":["save","update","delete"]},"target_ref":{"type":"string"},"content":{"type":"string"}
             }}),

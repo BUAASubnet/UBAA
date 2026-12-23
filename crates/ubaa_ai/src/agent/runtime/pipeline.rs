@@ -84,26 +84,22 @@ impl ToolRegistry {
 
     pub(crate) async fn batch(&self, ctx: &TurnContext, calls: Vec<ToolCall>) -> Vec<ToolOutput> {
         let multiple = calls.len() > 1;
-        if multiple {
-            if calls.iter().any(|call| call.name == "ask_user") {
-                return vec![
-                    ToolError::new(ErrorCode::InvalidArgs, "请单独调用 ask_user").into();
-                    calls.len()
-                ];
-            }
-            if calls.iter().any(|call| {
-                call.name == "run_app_action"
-                    && matches!(
-                        call.arguments["action"].as_str(),
-                        Some("open_page" | "open_live_or_replay")
-                    )
-            }) {
-                return vec![
-                    ToolError::new(ErrorCode::InvalidArgs, "请单独调用 run_app_action")
-                        .into();
-                    calls.len()
-                ];
-            }
+        if multiple
+            && let Some(call) = calls.iter().find(|call| {
+                matches!(
+                    call.name.as_str(),
+                    "ask_user" | "app_open_page" | "app_open_classroom"
+                )
+            })
+        {
+            return vec![
+                ToolError::new(
+                    ErrorCode::InvalidArgs,
+                    &format!("请单独调用 {}", call.name)
+                )
+                .into();
+                calls.len()
+            ];
         }
         let plans: Vec<_> = calls
             .into_iter()

@@ -46,7 +46,7 @@ struct Read;
 impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "get_campus_info".try_into().unwrap(),
+            "campus_info".try_into().unwrap(),
             "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、收入或体测。单项用 scope，多项无参数快照用 scopes。体测用 term 指定年份。历史阳光打卡用单项 exercise_records，按 page、limit 分页。",
             json!({"type":"object","additionalProperties":false,"properties":{"scopes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":SNAPSHOTS}},"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"term":{"type":"string"}}}),
         )

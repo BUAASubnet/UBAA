@@ -87,7 +87,7 @@ void main() {
     emit(
       AiLedgerReceipt(
         1,
-        'renew_library_loans',
+        'library_renew',
         '编译原理',
         AiLedgerState.uncertain,
         null,
@@ -98,7 +98,7 @@ void main() {
     emit(
       AiLedgerReceipt(
         1,
-        'renew_library_loans',
+        'library_renew',
         '编译原理 2027-01-15',
         AiLedgerState.succeeded,
         null,
@@ -213,14 +213,14 @@ void main() {
     emit(
       AiLedgerReceipt(
         1,
-        'book_or_cancel_space',
+        'spaces_book_or_cancel',
         '研讨室',
         AiLedgerState.succeeded,
         null,
       ),
     );
     emit(
-      AiLedgerReceipt(2, 'manage_agenda', '创建待办', AiLedgerState.failed, null),
+      AiLedgerReceipt(2, 'agenda_manage', '创建待办', AiLedgerState.failed, null),
     );
     emit(const AiTaskFinished(stop: AiTaskStop.conflict));
     await _end(tester, service);
@@ -237,7 +237,7 @@ void main() {
     emit(
       AiLedgerReceipt(
         1,
-        'book_or_cancel_space',
+        'spaces_book_or_cancel',
         '研讨室',
         AiLedgerState.uncertain,
         null,
@@ -325,7 +325,7 @@ void main() {
     emit(
       const AiLedgerReceipt(
         1,
-        'manage_files',
+        'files_manage_drive',
         '个人云盘 / 编译实验报告',
         AiLedgerState.failed,
         '云盘拒绝操作，请检查目标、同名文件与输入',
@@ -335,7 +335,7 @@ void main() {
     emit(
       const AiLedgerReceipt(
         2,
-        'manage_files',
+        'files_manage_share',
         '编译实验报告',
         AiLedgerState.succeeded,
         null,

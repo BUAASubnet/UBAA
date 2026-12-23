@@ -7,19 +7,19 @@ fn read_cards_do_not_modify_model_data_or_copy_refs() {
     use crate::agent::protocol::ToolOutput;
     use serde_json::json;
     for (name, scope, source, kind) in [
-        ("get_schedule", "", "courses", Kind::Schedule),
-        ("get_schedule", "", "exams", Kind::Exams),
-        ("get_schedule", "", "agenda", Kind::Event),
-        ("get_schedule", "", "spoc", Kind::Assignments),
-        ("get_library_loans", "", "", Kind::Loans),
-        ("get_spaces", "free_classrooms", "", Kind::Classrooms),
-        ("get_spaces", "venues", "", Kind::Venues),
-        ("get_spaces", "library_seats", "", Kind::Seats),
-        ("get_my_bookings", "", "", Kind::Bookings),
-        ("get_academic_info", "courses", "", Kind::Academic),
-        ("get_grades", "", "", Kind::Grades),
-        ("get_academic_info", "evaluations", "", Kind::Evaluations),
-        ("get_academic_info", "boya_enrolled", "", Kind::Boya),
+        ("agenda_schedule", "", "courses", Kind::Schedule),
+        ("agenda_schedule", "", "exams", Kind::Exams),
+        ("agenda_schedule", "", "agenda", Kind::Event),
+        ("agenda_schedule", "", "spoc", Kind::Assignments),
+        ("library_loans", "", "", Kind::Loans),
+        ("spaces_search", "free_classrooms", "", Kind::Classrooms),
+        ("spaces_search", "venues", "", Kind::Venues),
+        ("spaces_search", "library_seats", "", Kind::Seats),
+        ("spaces_bookings", "", "", Kind::Bookings),
+        ("academic_query", "courses", "", Kind::Academic),
+        ("academic_grades", "", "", Kind::Grades),
+        ("academic_query", "evaluations", "", Kind::Evaluations),
+        ("academic_query", "boya_enrolled", "", Kind::Boya),
     ] {
         let data = json!({"items":[{"title":"数学","source":source,"ref":"obj_123","due_date":"2026-12-12"}]});
         let mut projection = ToolProjection::new(ToolOutput::ok(data.clone())).unwrap();
@@ -40,7 +40,7 @@ impl ToolProjection {
             return;
         };
         let items = data["items"].as_array().map_or(&[][..], Vec::as_slice);
-        if name == "get_grades" && items.is_empty() && args["summary_only"] == true {
+        if name == "academic_grades" && items.is_empty() && args["summary_only"] == true {
             let summaries = data["term_summaries"]
                 .as_array()
                 .filter(|rows| !rows.is_empty())
@@ -53,7 +53,7 @@ impl ToolProjection {
             self.read_card(Kind::Grades, rows);
             return;
         }
-        if name == "get_campus_info" {
+        if name == "campus_info" {
             let mut rows = vec![];
             if let Some(card) = data.get("campus_card").or_else(|| {
                 (args["scope"] == "campus_card")
@@ -78,7 +78,7 @@ impl ToolProjection {
             return;
         }
         let mut groups: Vec<(Kind, Vec<HistoryRow>)> = Vec::new();
-        if name == "get_spaces"
+        if name == "spaces_search"
             && args["scope"] == "library_seats"
             && let Some(summaries) = data["summaries"].as_array()
         {
@@ -92,22 +92,22 @@ impl ToolProjection {
         }
         for item in items {
             let kind = match name {
-                "get_schedule" => match item["source"].as_str() {
+                "agenda_schedule" => match item["source"].as_str() {
                     Some("exams") => Kind::Exams,
                     Some("spoc" | "judge") => Kind::Assignments,
                     Some("agenda") => Kind::Event,
                     Some("bookings") => Kind::Bookings,
                     _ => Kind::Schedule,
                 },
-                "get_my_bookings" => Kind::Bookings,
-                "get_grades" => Kind::Grades,
-                "get_library_loans" => Kind::Loans,
-                "get_spaces" => match args["scope"].as_str() {
+                "spaces_bookings" => Kind::Bookings,
+                "academic_grades" => Kind::Grades,
+                "library_loans" => Kind::Loans,
+                "spaces_search" => match args["scope"].as_str() {
                     Some("free_classrooms") => Kind::Classrooms,
                     Some("library_seats") => Kind::Seats,
                     _ => Kind::Venues,
                 },
-                "get_academic_info" => match args["scope"].as_str() {
+                "academic_query" => match args["scope"].as_str() {
                     Some("evaluations") => Kind::Evaluations,
                     Some("boya_available" | "boya_enrolled" | "boya_progress") => Kind::Boya,
                     _ => Kind::Academic,
@@ -347,7 +347,7 @@ fn seats_show_summaries_before_timed_rows_with_one_badge() {
         "items":[{"title":"01","building":"主馆","status":"可预约","eligible":true,
         "start":"2026-12-21T07:30:00","end":"2026-12-21T22:30:00"}]});
     let mut projection = ToolProjection::new(ToolOutput::ok(data)).unwrap();
-    projection.attach_read_cards("get_spaces", &json!({"scope":"library_seats"}));
+    projection.attach_read_cards("spaces_search", &json!({"scope":"library_seats"}));
     let [UiCard::Read(card)] = projection.ui_cards.as_slice() else {
         panic!()
     };
@@ -369,7 +369,7 @@ fn grade_summary_cards_use_terms_or_overall_statistics() {
             json!({"items":[],"statistics":totals,"term_summaries":terms}),
         ))
         .unwrap();
-        projection.attach_read_cards("get_grades", &json!({"summary_only":true}));
+        projection.attach_read_cards("academic_grades", &json!({"summary_only":true}));
         let [UiCard::Read(card)] = projection.ui_cards.as_slice() else {
             panic!()
         };

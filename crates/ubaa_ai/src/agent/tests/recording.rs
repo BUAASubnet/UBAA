@@ -183,13 +183,13 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
             }],
         )
     };
-    let courses = run("list_recordings", json!({})).await;
+    let courses = run("recording_list", json!({})).await;
     let course = &json!(courses[0])["data"]["items"][0]["ref"];
-    let list = run("list_recordings", json!({"target_ref":course})).await;
+    let list = run("recording_list", json!({"target_ref":course})).await;
     let item = &json!(list[0])["data"]["items"][0];
     assert_eq!(item["title"]["text"], "导数");
     let target = &item["ref"];
-    let summary = run("read_recording", json!({"target_ref":target})).await;
+    let summary = run("recording_read", json!({"target_ref":target})).await;
     let data = json!(summary[0]);
     assert_eq!(data["data"].get("slide_count"), Some(&Value::Null));
     assert_eq!(data["coverage"]["truncated"], false);
@@ -205,7 +205,7 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
     assert_eq!(data["data"]["items"][21]["seconds"], 77);
     for keyword in ["导", "导数", "导数的定义", "https://example.invalid/video"] {
         let result = run(
-            "read_recording",
+            "recording_read",
             json!({"mode":"search_transcript","target_ref":target,"query":keyword}),
         )
         .await;
@@ -222,7 +222,7 @@ async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
         }
     }
     let invalid = run(
-        "read_recording",
+        "recording_read",
         json!({"mode":"search_transcript","target_ref":target,"query":"长".repeat(81)}),
     )
     .await;
@@ -251,16 +251,16 @@ async fn 课件只返回时间轴和选页结果() {
     let turn = automatic(&session, |_| panic!());
     let mut tools = ToolRegistry::default();
     register_tools(&mut tools, Campus::Beijing);
-    let courses = invoke(&tools, &turn, "list_recordings", json!({})).await;
+    let courses = invoke(&tools, &turn, "recording_list", json!({})).await;
     let list = invoke(
         &tools,
         &turn,
-        "list_recordings",
+        "recording_list",
         json!({"target_ref":courses["data"]["items"][0]["ref"]}),
     )
     .await;
     let mut args = json!({"mode":"slides","target_ref":list["data"]["items"][0]["ref"]});
-    let timeline = invoke(&tools, &turn, "read_recording", args.clone()).await;
+    let timeline = invoke(&tools, &turn, "recording_read", args.clone()).await;
     assert_eq!(timeline["data"]["total_pages"], 2);
     assert_eq!(
         timeline["data"]["items"][0],
@@ -269,12 +269,12 @@ async fn 课件只返回时间轴和选页结果() {
     for pages in [json!([]), json!([0]), json!([1, 2, 3, 4])] {
         args["pages"] = pages;
         assert_eq!(
-            invoke(&tools, &turn, "read_recording", args.clone()).await["status"],
+            invoke(&tools, &turn, "recording_read", args.clone()).await["status"],
             "error"
         );
     }
     args["pages"] = json!([1, 2]);
-    let result = invoke(&tools, &turn, "read_recording", args).await;
+    let result = invoke(&tools, &turn, "recording_read", args).await;
     assert_eq!(
         result["data"]["items"][0]["skipped"],
         "课堂签到码页，已跳过"
@@ -335,11 +335,11 @@ async fn course_keyword_reaches_live_and_upcoming_without_fetching_replay() {
             }],
         )
     };
-    let direct = run("list_recordings", json!({"course_query":"数"})).await;
+    let direct = run("recording_list", json!({"course_query":"数"})).await;
     for (index, status, reason) in [(1, "Live", "正在直播"), (2, "Upcoming", "尚未开始")] {
         let item = &json!(direct[0])["data"]["items"][index];
         assert_eq!(item["status"], status);
-        let notice = run("read_recording", json!({"target_ref":item["ref"]})).await;
+        let notice = run("recording_read", json!({"target_ref":item["ref"]})).await;
         assert!(
             json!(notice[0])["data"]["message"]
                 .as_str()
@@ -373,7 +373,7 @@ async fn 录播ppt导出返回交付卡且与课程课件区分() {
     let direct = invoke(
         &tools,
         &turn,
-        "list_recordings",
+        "recording_list",
         json!({"course_query":"数"}),
     )
     .await;
@@ -384,7 +384,7 @@ async fn 录播ppt导出返回交付卡且与课程课件区分() {
     let notice = invoke(
         &tools,
         &turn,
-        "export_recording_ppt",
+        "recording_export_ppt",
         json!({"target_ref": live_ref}),
     )
     .await;
@@ -399,7 +399,7 @@ async fn 录播ppt导出返回交付卡且与课程课件区分() {
     let exported = invoke(
         &tools,
         &turn,
-        "export_recording_ppt",
+        "recording_export_ppt",
         json!({"target_ref": replay_ref}),
     )
     .await;

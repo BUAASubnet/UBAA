@@ -85,17 +85,17 @@ struct Write;
 impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "submit_exercise_checkin".try_into().unwrap(),
-            "阳光打卡默认自动填充项目、北京时间、操场和默认图片，不分享到广场，须本人确认后提交。用户未指定项目、时间或地点时直接省略对应参数即可自动填充，无需追问；指定时间须同时传 YYYY-MM-DD HH:MM（空格分隔、无秒）。若用户本轮已附图片或提供了图片引用，可传 photo_ref 直接使用该图片作为打卡照片。可先查 get_campus_info(scope=exercise_progress) 获取 exercise_items 可选项目名。仅在本人明确要求打开拍照/选图表单时单独传 manual_form=true。",
+            "campus_exercise_checkin".try_into().unwrap(),
+            "本人确认后提交阳光打卡。项目、时间、地点和图片可省略并自动填充，无需追问。可用 campus_info(scope=exercise_progress) 查 exercise_items，用 photo_ref 指定照片。",
             json!({
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "item_query": {"type": "string", "description": "运动项目名称或关键词（省略则默认跑步类或首个可打卡项目；可由 exercise_progress 的 exercise_items 查看全部可选项目）"},
+                    "item_query": {"type": "string", "description": "运动项目名称或关键词（省略则默认跑步类或首个可打卡项目）"},
                     "place": {"type": "string", "description": "运动地点，省略默认「操场」"},
                     "start_time": {"type": "string", "description": "开始时间，北京时间格式 YYYY-MM-DD HH:MM（须与 end_time 同时填写）"},
                     "end_time": {"type": "string", "description": "结束时间，北京时间格式 YYYY-MM-DD HH:MM（须与 start_time 同时填写）"},
-                    "share_to_square": {"type": "boolean", "default": false, "description": "是否公开分享到运动广场，默认 false"},
+                    "share_to_square": {"type": "boolean", "default": false, "description": "是否公开分享到运动广场"},
                     "photo_ref": {"type": "string", "description": "可选：使用聊天图片附件、本地文件或云盘中的 PNG/JPEG 图片作为打卡照片"},
                     "manual_form": {"type": "boolean", "default": false, "description": "仅当用户明确要求打开本地拍照或选图表单时传 true，此时不可传其他字段"}
                 }

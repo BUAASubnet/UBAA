@@ -254,7 +254,7 @@ void main() {
           AiApprovalItem(
             target: '操作系统 · 实验二',
             consequence: '提交确认时选择的本地文件',
-            tool: 'submit_assignment',
+            tool: 'files_submit_assignment',
             fileWrite: AiFileWriteProposal(
               kind: AiFileWriteKind.submitSpoc,
               needsLocalFile: true,
@@ -337,7 +337,7 @@ void main() {
           AiApprovalItem(
             target: '图书馆云打印',
             consequence: '将「确认时选择的本地文件」提交图书馆云打印（黑白 · A4 · 双面长边 · 1 份）',
-            tool: 'manage_files',
+            tool: 'files_manage_print',
             fileWrite: AiFileWriteProposal(
               kind: AiFileWriteKind.cloudPrint,
               needsLocalFile: true,

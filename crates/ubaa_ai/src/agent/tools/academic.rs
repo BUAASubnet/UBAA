@@ -36,8 +36,8 @@ struct Read(super::Academic);
 impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "get_academic_info".try_into().unwrap(),
-            "查询课程、博雅可选课、已选课、进度和评教。博雅可选课用 fit_free 仅保留空闲时段，完整详情用 get_item_detail。",
+            "academic_query".try_into().unwrap(),
+            "查询课程、博雅可选课、已选课、进度和评教。博雅可选课用 fit_free 仅保留空闲时段，完整详情用 item_detail。",
             json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"fit_free":{"type":"boolean"}}}),
         )
     }
@@ -155,8 +155,8 @@ struct Write;
 impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "run_academic_action".try_into().unwrap(),
-            "按查询引用办理博雅选退课、签到签退或一键评教。boya_select 须传 get_academic_info(scope=boya_available) 的引用；boya_drop/boya_signin/boya_signout 须传 scope=boya_enrolled 的引用；submit_evaluation 须传 scope=evaluations 且 eligible=true 的引用（批量评教用 target_refs），按应用默认好评方案直接提交且不可撤回，不支持自定义分数或评语。",
+            "academic_action".try_into().unwrap(),
+            "按查询引用办理博雅选退课、签到签退或一键评教。boya_select 须传 academic_query(scope=boya_available) 的引用；boya_drop/boya_signin/boya_signout 须传 scope=boya_enrolled 的引用；submit_evaluation 须传 scope=evaluations 且 eligible=true 的引用（批量评教用 target_refs），按应用默认好评方案直接提交且不可撤回，不支持自定义分数或评语。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":ACTIONS},"target_ref":{"type":"string"},"target_refs":{"type":"array","minItems":1,"items":{"type":"string"}}}}),
         )
     }
@@ -219,7 +219,7 @@ impl ToolHandler for Write {
                 };
                 if scope != expected {
                     return Err(super::invalid_detail(format!(
-                        "{action} 需要 get_academic_info(scope={expected}) 返回的引用，当前引用来自 {scope}"
+                        "{action} 需要 academic_query(scope={expected}) 返回的引用，当前引用来自 {scope}"
                     )));
                 }
                 let key = target.key.clone();

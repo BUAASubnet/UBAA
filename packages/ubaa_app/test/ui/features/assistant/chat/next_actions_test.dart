@@ -95,7 +95,7 @@ void main() {
     emit(
       AiLedgerReceipt(
         1,
-        'book_or_cancel_space',
+        'spaces_book_or_cancel',
         '研讨室',
         AiLedgerState.uncertain,
         null,
@@ -131,7 +131,7 @@ void main() {
     emit(
       const AiLedgerReceipt(
         1,
-        'manage_files',
+        'files_manage_drive',
         '个人云盘 / 软件大作业',
         AiLedgerState.uncertain,
         '请只读核对操作结果',
@@ -147,7 +147,7 @@ void main() {
     expect(find.byType(AiChatPage), findsNothing);
   });
 
-  testWidgets('文件写操作目标无法区分云盘或云打印时，核对状态仅列出云盘与云打印', (tester) async {
+  testWidgets('云盘与云打印结果同时未知时，核对状态仅列出云盘与云打印', (tester) async {
     final service = ChatTestService();
     final utilities = <ShellUtility>[];
     await _open(
@@ -162,12 +162,21 @@ void main() {
         feature: (_) {},
       ),
     );
-    await askChat(tester, '取消打印或重命名文件');
+    await askChat(tester, '取消打印并重命名文件');
     final emit = service.lastTools!.onTask;
     emit(
       const AiLedgerReceipt(
         1,
-        'manage_files',
+        'files_manage_drive',
+        '实验报告.pdf',
+        AiLedgerState.uncertain,
+        '请只读核对操作结果',
+      ),
+    );
+    emit(
+      const AiLedgerReceipt(
+        2,
+        'files_manage_print',
         '实验报告.pdf',
         AiLedgerState.uncertain,
         '请只读核对操作结果',

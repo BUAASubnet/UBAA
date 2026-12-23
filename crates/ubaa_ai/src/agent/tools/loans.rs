@@ -67,7 +67,7 @@ fn listed(loan: &Loan) -> super::Listed {
 impl ToolHandler for Loans {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "get_library_loans".try_into().unwrap(),
+            "library_loans".try_into().unwrap(),
             "查询在借图书、应还日和剩余续借次数，未知次数不视为可续借。",
             json!({"type":"object","additionalProperties":false,"properties":{"query":{"type":"string"},"renewable_only":{"type":"boolean"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1}}}),
         )
@@ -112,7 +112,7 @@ async fn current(ctx: &TurnContext, loan: &Loan) -> Result<Loan, ToolError> {
 impl ToolHandler for Renew {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "renew_library_loans".try_into().unwrap(),
+            "library_renew".try_into().unwrap(),
             "按借阅引用清单确认，逐本续借。结果未知时停止。",
             json!({"type":"object","additionalProperties":false,"required":["target_refs"],"properties":{"target_refs":{"type":"array","minItems":1,"items":{"type":"string"}}}}),
         )

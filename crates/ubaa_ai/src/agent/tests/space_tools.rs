@@ -55,13 +55,13 @@ async fn questions_are_standalone_and_forward_custom_answers() {
 }
 fn spaces(campus: &str) -> ToolCall {
     tool(
-        "get_spaces",
+        "spaces_search",
         json!({"scope":"venues","date":"2026-12-18","campus":campus,"start_time":"09:00","end_time":"16:00"}),
     )
 }
 fn reserve(target: &Value) -> ToolCall {
     tool(
-        "book_or_cancel_space",
+        "spaces_book_or_cancel",
         json!({"action":"reserve","target_ref":target}),
     )
 }
@@ -193,7 +193,7 @@ async fn library_seats_filter_by_host_campus_not_library_name() {
         (Some("hangzhou"), "杭州馆"),
     ] {
         let call = tool(
-            "get_spaces",
+            "spaces_search",
             json!({"scope":"library_seats","date":"2026-12-18","campus":campus,"start_time":"09:15","end_time":"09:45"}),
         );
         let result = json!(tools.batch(&turn.ctx, vec![call]).await);
@@ -224,7 +224,7 @@ async fn full_libraries_still_have_coverage_and_default_to_account_campus() {
     });
     let turn = automatic(&session, |_| panic!());
     let call = tool(
-        "get_spaces",
+        "spaces_search",
         json!({"scope":"library_seats", "date":"2026-12-21"}),
     );
     let result = json!(tools.batch(&turn.ctx, vec![call]).await);
@@ -280,7 +280,7 @@ async fn independent_rooms_and_reminders() {
         .batch(
             &turn.ctx,
             vec![tool(
-                "manage_agenda",
+                "agenda_manage",
                 json!({"action":"create","items":reminders}),
             )],
         )
@@ -300,7 +300,10 @@ async fn overlapping_refs_share_effect() {
             .batch(
                 &turn.ctx,
                 vec![
-                    tool("get_spaces", json!({"scope":"venues","date":"2026-12-18"})),
+                    tool(
+                        "spaces_search",
+                        json!({"scope":"venues","date":"2026-12-18"})
+                    ),
                     spaces("沙河")
                 ]
             )
@@ -335,8 +338,8 @@ async fn unknown_allowance_is_not_renewable_and_dates_are_local() {
             .batch(
                 &turn.ctx,
                 vec![
-                    tool("get_library_loans", json!({"limit":1})),
-                    tool("get_library_loans", json!({"renewable_only":true}))
+                    tool("library_loans", json!({"limit":1})),
+                    tool("library_loans", json!({"renewable_only":true}))
                 ]
             )
             .await
@@ -349,10 +352,7 @@ async fn unknown_allowance_is_not_renewable_and_dates_are_local() {
     let denied = tools
         .batch(
             &turn.ctx,
-            vec![tool(
-                "renew_library_loans",
-                json!({"target_refs":[row["ref"]]}),
-            )],
+            vec![tool("library_renew", json!({"target_refs":[row["ref"]]}))],
         )
         .await;
     assert_eq!(
@@ -365,11 +365,11 @@ async fn date_only_and_booking_detail() {
     let (session, _) = session([]);
     let log = Arc::default();
     let (tools, turn) = setup(&session, Arc::clone(&log));
-    let loans = invoke(&tools, &turn, "get_library_loans", json!({})).await;
+    let loans = invoke(&tools, &turn, "library_loans", json!({})).await;
     let renewed = invoke(
         &tools,
         &turn,
-        "renew_library_loans",
+        "library_renew",
         json!({"target_refs":[loans["data"]["items"][0]["ref"]]}),
     )
     .await;
@@ -378,7 +378,7 @@ async fn date_only_and_booking_detail() {
     let reminder = invoke(
         &tools,
         &turn,
-        "manage_agenda",
+        "agenda_manage",
         json!({
             "action":"create", "title":"还书",
             "anchor_ref":renewed["data"]["items"][0]["receipt_ref"], "offset_days":-1
@@ -387,11 +387,11 @@ async fn date_only_and_booking_detail() {
     .await;
     assert_eq!(reminder["status"], "ok");
     assert_eq!(log.lock().unwrap()[3]["start"], "2027-01-19T09:00:00");
-    let result = invoke(&tools, &turn, "get_my_bookings", json!({})).await;
+    let result = invoke(&tools, &turn, "spaces_bookings", json!({})).await;
     let detail = invoke(
         &tools,
         &turn,
-        "get_item_detail",
+        "item_detail",
         json!({"target_ref":result["data"]["items"][0]["ref"]}),
     )
     .await;
@@ -419,7 +419,7 @@ async fn unknown_campus_lists_all_bookings_without_lock_data() {
     let tools = registry(Campus::Unknown);
     let output = json!(
         tools
-            .batch(&turn.ctx, vec![tool("get_my_bookings", json!({}))])
+            .batch(&turn.ctx, vec![tool("spaces_bookings", json!({}))])
             .await[0]
     );
     assert_eq!(output["data"]["total_count"], 3);

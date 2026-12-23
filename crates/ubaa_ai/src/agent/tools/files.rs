@@ -1,5 +1,6 @@
 mod operations;
-use super::{ToolRegistry, invalid, parse, plan, projection};
+use super::{ToolRegistry, invalid, invalid_arg, parse, plan, projection};
+use crate::agent::runtime::valid_name;
 use crate::agent::runtime::{LocalObject, OpaqueLocal, RefRecord};
 use crate::agent::{
     protocol::{ErrorCode, RefId, ToolError, ToolProjection},
@@ -9,11 +10,13 @@ use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-use ubaa_tools::backend::{FileChange, FileEntry, FilesRequest, FilesScope, FilesView};
+use ubaa_tools::backend::{FileAction, FileChange, FileEntry, FilesRequest, FilesScope, FilesView};
 pub(super) fn register(registry: &mut ToolRegistry) {
     operations::register(registry);
     registry.register(Read);
-    registry.register(Write);
+    registry.register(Drive);
+    registry.register(Share);
+    registry.register(Print);
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,8 +36,8 @@ struct Read;
 impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "list_files".try_into().unwrap(),
-            "查询云盘文件、图书馆云打印资料，以及老师上传的 SPOC 课程课件与作业（scope=spoc_files）。云盘 view 为 directory、shares、trash；view=shares 返回已有分享，含目标类型（folder、kind 为 folder_share/file_share）、权限（permissions）、有效期（expires_at）、访问次数限制（limited_times）、是否有提取码（has_extract_code）、分享链接（share_link）与提取码（extract_code，如有），也可传文件或文件夹的 target_ref 查询该项的分享记录；云打印 view 为 documents（待打印队列）或 scans（图书馆扫描件，返回的引用可直接传给 read_file、deliver_files 或 manage_files）；SPOC view 为 courses（老师上传的课程课件/资料）或 assignments（作业）。如需查询 SPOC 录播或导出录播回放自动截取的 PPT，请用 list_recordings / read_recording / export_recording_ppt。用 target_ref 进入目录。",
+            "files_list".try_into().unwrap(),
+            "按 scope 和 view 查文件。bhpan 用 directory（target_ref 进入目录）、trash 或 shares（可按文件/文件夹 target_ref 查分享类型、权限、有效期、次数、链接及提取码）。cloud_print 用 documents 查队列、scans 查扫描件。spoc_files 用 courses 查教师课件、assignments 查作业，录播课节用 recording_list。文件引用可交给 files_read、files_deliver 或文件操作的 source_ref。",
             json!({"type":"object","additionalProperties":false,"required":["scope"],"properties":{"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"view":{"type":"string","enum":["directory","shares","trash","documents","scans","courses","assignments"]},"target_ref":{"type":"string"}}}),
         )
     }
@@ -51,7 +54,7 @@ impl ToolHandler for Read {
             )
             || query.target_ref.is_some() && scope == "cloud_print"
         {
-            return Err(super::invalid_arg(
+            return Err(invalid_arg(
                 "view 按 scope 选择：bhpan 用 directory、shares 或 trash，cloud_print 用 documents 或 scans 且不传 target_ref，spoc_files 用 courses 或 assignments",
             ));
         }
@@ -118,29 +121,47 @@ fn file(record: &RefRecord) -> Result<(FilesScope, &FileEntry), ToolError> {
     };
     Ok((*scope, entry))
 }
-fn accepts(action: &str, (scope, target): (FilesScope, &FileEntry)) -> bool {
+fn accepts(action: FileAction, (scope, target): (FilesScope, &FileEntry)) -> bool {
     match action {
-        "print_cancel" | "delete_scan" => scope == FilesScope::CloudPrint,
-        "delete_forever" | "restore" => {
+        FileAction::PrintCancel => {
+            scope == FilesScope::CloudPrint && target.view == FilesView::Documents
+        }
+        FileAction::DeleteScan => {
+            scope == FilesScope::CloudPrint && target.view == FilesView::Scans
+        }
+        FileAction::DeleteForever | FileAction::Restore => {
             scope == FilesScope::Bhpan && target.view == FilesView::Trash
         }
-        "update_share" | "cancel_share" => {
+        FileAction::UpdateShare | FileAction::CancelShare => {
             scope == FilesScope::Bhpan && target.view == FilesView::Shares
         }
-        "create_folder" => scope == FilesScope::Bhpan && target.folder,
+        FileAction::CreateFolder => {
+            scope == FilesScope::Bhpan && target.view == FilesView::Directory && target.folder
+        }
         _ => scope == FilesScope::Bhpan && target.view == FilesView::Directory,
     }
 }
-fn warning(action: &str) -> &'static str {
+
+fn warning(action: FileAction) -> &'static str {
     match action {
-        "delete_forever" | "delete_scan" => "高风险：永久删除后无法恢复。",
-        "cancel_share" => "高风险：取消后原分享链接失效。",
+        FileAction::DeleteForever | FileAction::DeleteScan => "高风险：永久删除后无法恢复。",
+        FileAction::CancelShare => "高风险：取消后原分享链接失效。",
         _ => "",
     }
 }
-#[derive(Deserialize, Default)]
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum ShareCommand {
+    Create(ShareOptions),
+    Update(ShareOptions),
+    Cancel { target_ref: RefId },
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ShareOptions {
+    target_ref: RefId,
     title: Option<String>,
     expires_at: Option<String>,
     limited_times: Option<i64>,
@@ -188,9 +209,7 @@ impl ShareOptions {
             Some(value) => value,
             None if update => target
                 .and_then(|entry| entry.expires_at.clone())
-                .ok_or_else(|| {
-                    super::invalid_arg("原分享缺少有效期信息，请提供 share.expires_at")
-                })?,
+                .ok_or_else(|| invalid_arg("原分享缺少有效期信息，请提供 expires_at"))?,
             None => (chrono::Utc::now() + chrono::Duration::days(7))
                 .with_timezone(&chrono_tz::Asia::Shanghai)
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
@@ -204,18 +223,14 @@ impl ShareOptions {
         };
         let permissions = match self.permissions {
             Some(perms) if !perms.is_empty() => perms,
-            Some(_) => return Err(super::invalid_arg("share.permissions 不能为空")),
+            Some(_) => return Err(invalid_arg("permissions 不能为空")),
             None if update => target
                 .and_then(|entry| entry.permissions.as_deref())
                 .and_then(Self::parse_existing_permissions)
                 .filter(|perms| !perms.is_empty())
-                .ok_or_else(|| {
-                    super::invalid_arg("原分享缺少权限信息，请提供 share.permissions")
-                })?,
+                .ok_or_else(|| invalid_arg("原分享缺少权限信息，请提供 permissions"))?,
             None => {
-                return Err(super::invalid_arg(
-                    "create_share 必须在 share.permissions 中显式指定权限",
-                ));
+                return Err(invalid_arg("创建分享必须指定 permissions"));
             }
         };
         let (password, keep_password) = match self.extract_code {
@@ -232,9 +247,19 @@ impl ShareOptions {
         })
     }
 }
-#[derive(Deserialize, Default)]
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum PrintCommand {
+    Submit(PrintCommandOptions),
+    Cancel { target_ref: RefId },
+    DeleteScan { target_ref: RefId },
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PrintCommandOptions {
+    source_ref: Option<RefId>,
+    name: Option<String>,
     color: Option<bool>,
     paper: Option<String>,
     duplex: Option<String>,
@@ -249,28 +274,26 @@ impl PrintCommandOptions {
             "original" | "auto" => -1,
             "a4" | "A4" => 9,
             "a3" | "A3" => 8,
-            _ => return Err(super::invalid_arg("print.paper 仅支持 original、a4 或 a3")),
+            _ => return Err(invalid_arg("paper 仅支持 original、a4 或 a3")),
         };
         let duplex = match self.duplex.as_deref().unwrap_or("single") {
             "single" | "simplex" => 1,
             "long_edge" | "duplex" => 2,
             "short_edge" => 3,
             _ => {
-                return Err(super::invalid_arg(
-                    "print.duplex 仅支持 single、long_edge 或 short_edge",
-                ));
+                return Err(invalid_arg("duplex 仅支持 single、long_edge 或 short_edge"));
             }
         };
         let copies = self.copies.unwrap_or(1);
         if !(1..=999).contains(&copies) {
-            return Err(super::invalid_arg("print.copies 须在 1 至 999 之间"));
+            return Err(invalid_arg("copies 须在 1 至 999 之间"));
         }
         let pages = match (self.page_start, self.page_end) {
             (None, None) => None,
             (Some(from), Some(to)) if from > 0 && from <= to => Some((from, to)),
             _ => {
-                return Err(super::invalid_arg(
-                    "print.page_start 和 print.page_end 须同时填写，且起始页从 1 开始且不大于结束页",
+                return Err(invalid_arg(
+                    "page_start 和 page_end 须同时填写，且起始页从 1 开始且不大于结束页",
                 ));
             }
         };
@@ -286,11 +309,9 @@ impl PrintCommandOptions {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FilesCommand {
+struct DriveCommand {
     source_ref: Option<RefId>,
-    share: Option<ShareOptions>,
-    print: Option<PrintCommandOptions>,
-    action: String,
+    action: FileAction,
     target_ref: Option<RefId>,
     destination_ref: Option<RefId>,
     name: Option<String>,
@@ -304,86 +325,42 @@ const ACTIONS: &[&str] = &[
     "recycle",
     "restore",
     "delete_forever",
-    "create_share",
-    "update_share",
-    "cancel_share",
-    "print_submit",
-    "print_cancel",
-    "delete_scan",
 ];
 fn unsupported_page_message(action: &str) -> Option<&'static str> {
     match action {
-        "submit_assignment" | "download_submission" => {
-            Some("请用 submit_assignment 提交作业，或用 deliver_files 提供下载。")
+        "submit_assignment" | "files_submit_assignment" | "download_submission" => {
+            Some("请用 files_submit_assignment 提交作业，或用 files_deliver 提供下载。")
         }
         "export_ppt" => {
-            Some("请用 list_recordings 找到课节后，调用 export_recording_ppt 导出录播 PPT。")
+            Some("请用 recording_list 找到课节后，调用 recording_export_ppt 导出录播 PPT。")
         }
         "copy_link" => Some(
-            "请调用 list_files(scope=bhpan, view=shares)（可传对应文件或文件夹 target_ref）直接获取分享链接。",
+            "请调用 files_list(scope=bhpan, view=shares)（可传对应文件或文件夹 target_ref）直接获取分享链接。",
         ),
         "save_received" | "download_received" => Some("请前往北航云盘页上传文件或管理分享。"),
         "download" | "preview" | "open" => {
-            Some("请用 read_file 读取文件，或用 deliver_files 提供下载。")
+            Some("请用 files_read 读取文件，或用 files_deliver 提供下载。")
         }
         _ => None,
     }
 }
-struct Write;
-impl ToolHandler for Write {
+
+struct Drive;
+impl ToolHandler for Drive {
     fn definition(&self) -> ToolDefinition {
-        let perm_guide = r#"收作业或收集文件默认使用 ["display", "create"]；除非用户明确要求接收者查看或下载已有文件，否则不要授予 download、preview 或 modify。"#;
         ToolDefinition::new(
-            "manage_files".try_into().unwrap(),
-            format!(
-                "按文件引用办理云盘与云打印写操作。upload 用 target_ref 指向云盘文件夹，省略时上传至个人根目录；print_submit 提交图书馆云打印，无需 target_ref，可用 print 设置黑白/彩色、纸张（original/a4/a3）、单双面（single/long_edge/short_edge）、份数和页码范围（默认黑白、原稿大小、单面、1 份、全部页）。upload 与 print_submit 均可用 source_ref 指向已有文件（本地附件、聊天图片、云盘、SPOC 课件、录播 PPT 或扫描件），省略 source_ref 时由用户在确认卡选择本地文件，并可用 name 指定文件名。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建；改名用 name；upload、create_folder、copy、move 成功后返回 created_ref，可直接用作 create_share 等后续操作的 target_ref，无需再调用 list_files；create_share 须提供 share.permissions（{perm_guide}），其余 share 字段可选（默认文件名作标题、7 天有效、不限次数、无提取码），成功后回执返回 share_link 与 extract_code（如有）；update_share 只需传 share 中要变更的字段，未传字段沿用原分享设置（extract_code 不传保留原提取码、传空串清除、传非空则修改）。"
-            ),
-            json!({
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["action"],
-                "properties": {
-                    "action": {"type": "string", "enum": ACTIONS},
-                    "share": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "properties": {
-                            "title": {"type": "string", "description": "分享标题，新建时默认文件名，更新时不传则沿用原标题"},
-                            "expires_at": {"type": "string", "format": "date-time", "description": "RFC 3339 到期时间（如 2027-01-31T23:59:59+08:00），新建默认 7 天后，更新时不传沿用原值"},
-                            "limited_times": {"type": "integer", "description": "访问次数上限：正整数或 -1（不限）"},
-                            "permissions": {
-                                "type": "array",
-                                "minItems": 1,
-                                "description": format!("分享权限列表（create_share 必填）：display=展示/列出文件或目录，preview=在线预览，download=下载，create=向文件夹上传/新建，modify=修改/重命名/替换。{perm_guide}"),
-                                "items": {"enum": ["display", "preview", "download", "create", "modify"]}
-                            },
-                            "extract_code": {"type": "string", "description": "可选提取码：新建不传或空串表示无提取码；更新不传表示保留原提取码，传空串清除提取码，传非空设置新提取码"}
-                        }
-                    },
-                    "print": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "description": "仅用于 print_submit 的云打印参数",
-                        "properties": {
-                            "color": {"type": "boolean", "default": false, "description": "是否彩色打印，默认 false（黑白）"},
-                            "paper": {"type": "string", "enum": ["original", "a4", "a3"], "default": "original", "description": "纸张：original（原稿大小）、a4 或 a3"},
-                            "duplex": {"type": "string", "enum": ["single", "long_edge", "short_edge"], "default": "single", "description": "单双面：single（单面）、long_edge（双面长边翻转）、short_edge（双面短边翻转）"},
-                            "copies": {"type": "integer", "minimum": 1, "maximum": 999, "default": 1, "description": "打印份数，默认 1"},
-                            "page_start": {"type": "integer", "minimum": 1, "description": "起始页码（从 1 开始，须与 page_end 同时填写）"},
-                            "page_end": {"type": "integer", "minimum": 1, "description": "结束页码（不小于 page_start，须与 page_start 同时填写）"}
-                        }
-                    },
-                    "target_ref": {"type": "string"},
-                    "source_ref":{"type":"string"},
-                    "destination_ref": {"type": "string"},
-                    "name": {"type": "string"}
-                }
-            }),
+            "files_manage_drive".try_into().unwrap(),
+            "管理云盘。upload 和 create_folder 用 target_ref 指定文件夹，默认个人根目录。上传可用 source_ref 指向附件、聊天图片、云盘文件、SPOC 课件、录播 PPT 或扫描件，省略时在确认卡选文件。新建目录、改名须传 name，上传可指定 name。移动、复制须给 destination_ref。上传、新建、移动、复制返回的 created_ref 可直接交给 files_manage_share，无需重查。恢复或永久删除用回收站引用。",
+            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{
+                "action":{"type":"string","enum":ACTIONS},
+                "target_ref":{"type":"string"},"source_ref":{"type":"string"},
+                "destination_ref":{"type":"string"},"name":{"type":"string"}
+            }}),
         )
     }
+
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
-        let input: FilesCommand = parse(&args)?;
-        let action = input.action.as_str();
+        let action = args["action"].as_str().ok_or_else(invalid)?;
         if let Some(message) = unsupported_page_message(action) {
             return Err(ToolError::new(ErrorCode::Unsupported, message));
         }
@@ -393,140 +370,203 @@ impl ToolHandler for Write {
                 ACTIONS.join("、")
             )));
         }
-        if input.share.is_some() && !matches!(action, "create_share" | "update_share") {
-            return Err(super::invalid_arg(
-                "share 仅用于 create_share 或 update_share",
-            ));
-        }
-        if input.print.is_some() && action != "print_submit" {
-            return Err(super::invalid_arg("print 仅用于 print_submit"));
-        }
-        if action == "print_submit" {
-            if let Some(print) = &input.print {
-                print.to_core()?;
-            }
-            if input.target_ref.is_some() {
-                return Err(super::invalid_arg("print_submit 无需传 target_ref"));
-            }
-        }
-        if action == "create_share"
-            && input
-                .share
-                .as_ref()
-                .and_then(|s| s.permissions.as_ref())
-                .is_none_or(Vec::is_empty)
-        {
-            return Err(super::invalid_arg(
-                "create_share 必须在 share.permissions 中显式指定非空权限列表（display/preview/download/create/modify）",
-            ));
-        }
-        if action == "update_share" && !input.share.as_ref().is_some_and(ShareOptions::has_any) {
-            return Err(super::invalid_arg(
-                "update_share 须在 share 中至少提供一项要修改的字段（title/expires_at/limited_times/permissions/extract_code）",
-            ));
-        }
-        if !matches!(action, "create_folder" | "upload" | "print_submit")
-            && input.target_ref.is_none()
-            || input.source_ref.is_some() && !matches!(action, "upload" | "print_submit")
+        let input: DriveCommand = parse(&args)?;
+        if !matches!(action, "create_folder" | "upload") && input.target_ref.is_none()
+            || input.source_ref.is_some() && action != "upload"
             || input.destination_ref.is_some() != matches!(action, "copy" | "move")
-            || !matches!(action, "upload" | "print_submit")
+            || action != "upload"
                 && input.name.is_some() != matches!(action, "create_folder" | "rename")
-            || input
-                .name
-                .as_ref()
-                .is_some_and(|text| text.trim().is_empty() || text.contains(['/', '\\']))
+            || input.name.as_deref().is_some_and(|name| !valid_name(name))
         {
             return Err(invalid());
         }
-        let title = if action == "print_submit" {
-            "提交云打印"
-        } else {
-            "办理文件操作"
-        };
-        let mut result = plan(
-            args,
-            input
-                .target_ref
-                .into_iter()
-                .chain(input.destination_ref)
-                .chain(input.source_ref)
-                .collect(),
-            title,
-        );
+        let refs = input
+            .target_ref
+            .into_iter()
+            .chain(input.destination_ref)
+            .chain(input.source_ref)
+            .collect();
+        let mut result = plan(args, refs, "管理云盘文件");
         result.mode = ExecutionMode::Mutating;
         Ok(result)
     }
-    fn prepare<'call>(
-        &'call self,
-        call: &'call Invocation<'_>,
-    ) -> ToolFuture<'call, Vec<PreparedAction>> {
+
+    fn prepare<'a>(&'a self, call: &'a Invocation<'_>) -> ToolFuture<'a, Vec<PreparedAction>> {
         Box::pin(async move {
-            let input: FilesCommand = parse(&call.arguments)?;
-            if input.action == "upload" {
+            let input: DriveCommand = parse(&call.arguments)?;
+            if input.action == FileAction::Upload {
                 return operations::upload(call, input).await;
             }
-            if input.action == "print_submit" {
-                return operations::print_submit(call, input).await;
-            }
-            let target = call.records.first().map(file).transpose()?;
-            let destination = call.records.get(1).map(file).transpose()?;
-            if destination.is_some_and(|(scope, folder)| {
-                scope != FilesScope::Bhpan || !folder.folder || folder.view == FilesView::Trash
-            }) || target.is_some_and(|target| !accepts(&input.action, target))
-            {
-                return Err(invalid());
-            }
-            let mut change = Box::new(FileChange {
-                action: parse(&call.arguments["action"])?,
-                target: target.map(|(_, entry)| entry.clone()),
-                destination: destination.map(|(_, entry)| entry.clone()),
-                name: input.name.clone(),
-                source_path: None,
-                source_name: None,
-                source_size: None,
-                source_origin: None,
-                resolved_name: None,
-                settings: None,
-                print_options: None,
-            });
-            if matches!(input.action.as_str(), "create_share" | "update_share") {
-                change.settings = Some(
-                    input
-                        .share
-                        .unwrap_or_default()
-                        .settings(change.target.as_ref(), input.action == "update_share")?,
-                );
-            }
-            let settings = change.settings.as_ref().map(|settings| {
-                json!([
-                    settings.title,
-                    settings.expires_at,
-                    settings.limited_times,
-                    settings.permissions,
-                    settings.keep_password,
-                    !settings.password.expose_secret().is_empty()
-                ])
-            });
-            let mut prepared = call
-                .context
-                .prepare_campus(ubaa_tools::backend::CampusWrite::Files(change))
-                .await?;
-            prepared.canonical_object_key = call.records.first().map_or_else(
-                || "bhpan:root".to_owned(),
-                |record| record.canonical_object_key.clone(),
-            );
-            prepared.effect_key = json!([
-                input.action,
-                input.name,
-                destination.map(|(_, entry)| &entry.id),
-                settings
-            ])
-            .to_string();
-            prepared
-                .confirmation
-                .consequence
-                .insert_str(0, warning(&input.action));
-            Ok(vec![prepared])
+            prepare_change(call, input.action, input.name, None).await
         })
     }
+}
+
+struct Share;
+impl ToolHandler for Share {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(
+            "files_manage_share".try_into().unwrap(),
+            r#"创建云盘分享用文件或文件夹引用，须指定 permissions。收作业或收集文件默认用 ["display","create"]，仅在用户明确要求时授予下载、预览或修改权限。新建默认文件名作标题、7 天有效、不限次数、无提取码。更新或取消用 files_list(scope=bhpan, view=shares) 返回的分享引用。更新只传要改的字段。成功回执含 share_link 和可用的 extract_code。"#,
+            json!({"type":"object","additionalProperties":false,"required":["action","target_ref"],"properties":{
+                "action":{"type":"string","enum":["create","update","cancel"]},
+                "target_ref":{"type":"string"},
+                "title":{"type":"string","description":"分享标题"},
+                "expires_at":{"type":"string","format":"date-time","description":"RFC 3339 到期时间"},
+                "limited_times":{"type":"integer","description":"访问次数上限，正整数或 -1（不限）"},
+                "permissions":{"type":"array","minItems":1,"description":"display 展示/列出，preview 在线预览，download 下载，create 向文件夹上传/新建，modify 修改/重命名/替换","items":{"enum":["display","preview","download","create","modify"]}},
+                "extract_code":{"type":"string","description":"更新时省略保留原提取码，空串清除，非空替换"}
+            }}),
+        )
+    }
+
+    fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
+        let target = match parse(&args)? {
+            ShareCommand::Create(options) => {
+                if options.permissions.as_ref().is_none_or(Vec::is_empty) {
+                    return Err(invalid_arg("创建分享必须指定非空权限列表 permissions"));
+                }
+                options.target_ref
+            }
+            ShareCommand::Update(options) => {
+                if !options.has_any() {
+                    return Err(invalid_arg("更新分享至少提供一项要修改的字段"));
+                }
+                if options.permissions.as_ref().is_some_and(Vec::is_empty) {
+                    return Err(invalid_arg("permissions 不能为空"));
+                }
+                options.target_ref
+            }
+            ShareCommand::Cancel { target_ref } => target_ref,
+        };
+        let mut result = plan(args, vec![target], "管理云盘分享");
+        result.mode = ExecutionMode::Mutating;
+        Ok(result)
+    }
+
+    fn prepare<'a>(&'a self, call: &'a Invocation<'_>) -> ToolFuture<'a, Vec<PreparedAction>> {
+        Box::pin(async move {
+            let (action, share) = match parse(&call.arguments)? {
+                ShareCommand::Create(options) => (FileAction::CreateShare, Some(options)),
+                ShareCommand::Update(options) => (FileAction::UpdateShare, Some(options)),
+                ShareCommand::Cancel { .. } => (FileAction::CancelShare, None),
+            };
+            prepare_change(call, action, None, share).await
+        })
+    }
+}
+
+struct Print;
+impl ToolHandler for Print {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(
+            "files_manage_print".try_into().unwrap(),
+            "图书馆云打印。submit 可传文件引用 source_ref 和文件名 name，省略引用则在确认卡选文件。默认黑白、原稿大小、单面、1 份、全部页，指定范围须同时填起止页。cancel 用打印队列引用，delete_scan 用扫描件引用，均只传 action 和 target_ref。",
+            json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{
+                "action":{"type":"string","enum":["submit","cancel","delete_scan"]},
+                "target_ref":{"type":"string"},"source_ref":{"type":"string"},"name":{"type":"string"},
+                "color":{"type":"boolean","default":false,"description":"是否彩色打印"},
+                "paper":{"type":"string","enum":["original","a4","a3"],"default":"original"},
+                "duplex":{"type":"string","enum":["single","long_edge","short_edge"],"default":"single","description":"单面、双面长边翻转或短边翻转"},
+                "copies":{"type":"integer","minimum":1,"maximum":999,"default":1},
+                "page_start":{"type":"integer","minimum":1},
+                "page_end":{"type":"integer","minimum":1}
+            }}),
+        )
+    }
+
+    fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
+        let (target, title) = match parse(&args)? {
+            PrintCommand::Submit(options) => {
+                options.to_core()?;
+                if options
+                    .name
+                    .as_deref()
+                    .is_some_and(|name| !valid_name(name))
+                {
+                    return Err(invalid_arg("文件名无效"));
+                }
+                (options.source_ref, "提交云打印")
+            }
+            PrintCommand::Cancel { target_ref } => (Some(target_ref), "取消云打印"),
+            PrintCommand::DeleteScan { target_ref } => (Some(target_ref), "删除扫描件"),
+        };
+        let mut result = plan(args, target.into_iter().collect(), title);
+        result.mode = ExecutionMode::Mutating;
+        Ok(result)
+    }
+
+    fn prepare<'a>(&'a self, call: &'a Invocation<'_>) -> ToolFuture<'a, Vec<PreparedAction>> {
+        Box::pin(async move {
+            let action = match parse(&call.arguments)? {
+                PrintCommand::Submit(options) => {
+                    return operations::print_submit(call, options).await;
+                }
+                PrintCommand::Cancel { .. } => FileAction::PrintCancel,
+                PrintCommand::DeleteScan { .. } => FileAction::DeleteScan,
+            };
+            prepare_change(call, action, None, None).await
+        })
+    }
+}
+
+async fn prepare_change(
+    call: &Invocation<'_>,
+    action: FileAction,
+    name: Option<String>,
+    share: Option<ShareOptions>,
+) -> Result<Vec<PreparedAction>, ToolError> {
+    let target = call.records.first().map(file).transpose()?;
+    let destination = call.records.get(1).map(file).transpose()?;
+    if destination.is_some_and(|(scope, folder)| {
+        scope != FilesScope::Bhpan || !folder.folder || folder.view != FilesView::Directory
+    }) || target.is_some_and(|target| !accepts(action, target))
+    {
+        return Err(invalid());
+    }
+    let target = target.map(|(_, entry)| entry);
+    let settings = share
+        .map(|options| options.settings(target, action == FileAction::UpdateShare))
+        .transpose()?;
+    let effect_key = json!([
+        action,
+        name,
+        destination.map(|(_, entry)| &entry.id),
+        settings.as_ref().map(|settings| json!([
+            settings.title,
+            settings.expires_at,
+            settings.limited_times,
+            settings.permissions,
+            settings.keep_password,
+            !settings.password.expose_secret().is_empty()
+        ]))
+    ])
+    .to_string();
+    let change = Box::new(FileChange {
+        action,
+        target: target.cloned(),
+        destination: destination.map(|(_, entry)| entry.clone()),
+        name,
+        source_path: None,
+        source_name: None,
+        source_size: None,
+        source_origin: None,
+        resolved_name: None,
+        settings,
+        print_options: None,
+    });
+    let mut prepared = call
+        .context
+        .prepare_campus(ubaa_tools::backend::CampusWrite::Files(change))
+        .await?;
+    prepared.canonical_object_key = call.records.first().map_or_else(
+        || "bhpan:root".to_owned(),
+        |record| record.canonical_object_key.clone(),
+    );
+    prepared.effect_key = effect_key;
+    prepared
+        .confirmation
+        .consequence
+        .insert_str(0, warning(action));
+    Ok(vec![prepared])
 }

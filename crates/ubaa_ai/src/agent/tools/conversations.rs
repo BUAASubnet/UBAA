@@ -65,8 +65,8 @@ fn project(
 impl ToolHandler for Search {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "search_conversations".try_into().unwrap(),
-            "检索当前会话以外的过往对话，按标题和问答匹配。省略 query 时按最近更新排序，days 限定最近天数，offset 续查。用 get_item_detail 读取全文。",
+            "history_search".try_into().unwrap(),
+            "检索当前会话以外的过往对话，按标题和问答匹配。省略 query 时按最近更新排序，days 限定最近天数，offset 续查。用 item_detail 读取全文。",
             json!({"type":"object","additionalProperties":false,"properties":{
                 "query":{"type":"string"},"days":{"type":"integer","minimum":1},
                 "limit":{"type":"integer","minimum":1,"maximum":10,"default":5},

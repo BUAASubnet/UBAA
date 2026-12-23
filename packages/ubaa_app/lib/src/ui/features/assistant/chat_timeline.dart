@@ -210,18 +210,14 @@ extension _Timeline on _AiChatPageState {
 
   static List<String> _ledgerCommands(AiLedgerReceipt item) =>
       switch (item.tool) {
-        'book_or_cancel_space' => const ['venues'],
-        'renew_library_loans' => const ['loans'],
-        'manage_agenda' => const ['agenda'],
-        'submit_exercise_checkin' => const ['ygdk'],
-        'manage_files' =>
-          item.target.startsWith('个人云盘')
-              ? const ['drive']
-              : item.target == '图书馆云打印'
-              ? const ['printing']
-              : const ['drive', 'printing'],
-        'submit_assignment' => const ['spoc'],
-        'run_academic_action' => const ['boya', 'evaluation'],
+        'spaces_book_or_cancel' => const ['venues'],
+        'library_renew' => const ['loans'],
+        'agenda_manage' || 'agenda_overlay' => const ['agenda'],
+        'campus_exercise_checkin' => const ['ygdk'],
+        'files_manage_drive' || 'files_manage_share' => const ['drive'],
+        'files_manage_print' => const ['printing'],
+        'files_submit_assignment' => const ['spoc'],
+        'academic_action' => const ['boya', 'evaluation'],
         _ => const [],
       };
 

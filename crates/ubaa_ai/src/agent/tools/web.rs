@@ -196,8 +196,8 @@ impl ToolHandler for WebSearch {
 impl ToolHandler for FetchUrl {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "fetch_url".try_into().unwrap(),
-            "读取网页，或获取 PDF、Office 等文件的 file_ref，使用 read_file 续读。访问 *.buaa.edu.cn 及已知校内业务主机（含体测等）时自动复用校园登录态与校内外路线；长正文按 next_offset 续读。",
+            "web_fetch".try_into().unwrap(),
+            "只访问用户、工具、搜索结果或页面中实际出现的 URL。*.buaa.edu.cn 和已知校内业务主机自动复用校园登录态与校内外路线。网页长文按 next_offset 续读，PDF、Office 等文件用返回的 file_ref 调用 files_read。",
             json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -1317,7 +1317,7 @@ mod tests {
             .batch(
                 &turn.ctx,
                 vec![crate::agent::runtime::ToolCall {
-                    name: "fetch_url".into(),
+                    name: "web_fetch".into(),
                     arguments: json!({"url": "https://jiaowu.buaa.edu.cn/info/1.htm"}),
                 }],
             )

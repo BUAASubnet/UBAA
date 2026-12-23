@@ -42,7 +42,7 @@ fn scripted(rounds: usize, scenario: Scenario) -> String {
             let request: Value = serde_json::from_slice(&body).unwrap();
             assert!(!request.to_string().contains("本机编号"));
             let tools = request["tools"].as_array().unwrap();
-            for name in ["recall_memory", "manage_memory", "search_conversations"] {
+            for name in ["memory_recall", "memory_manage", "history_search"] {
                 assert!(tools.iter().any(|tool| tool["function"]["name"] == name));
             }
             if index == 1 || matches!(scenario, Scenario::Campus) && index == 4 {
@@ -55,9 +55,9 @@ fn scripted(rounds: usize, scenario: Scenario) -> String {
                 files::step(index)
             } else if matches!(scenario, Scenario::Academic) {
                 match index {
-                    0 => Some(("get_academic_info", json!({"scope":"boya_enrolled"}))),
+                    0 => Some(("academic_query", json!({"scope":"boya_enrolled"}))),
                     1 => Some((
-                        "run_academic_action",
+                        "academic_action",
                         json!({"action":"boya_signout","target_ref":reference[0]["ref"]}),
                     )),
                     _ => None,
@@ -68,12 +68,12 @@ fn scripted(rounds: usize, scenario: Scenario) -> String {
                 let reference = &reference[0]["ref"];
                 match index {
                     0 => Some((
-                        "get_schedule",
+                        "agenda_schedule",
                         json!({"start_date":"2026-12-14","end_date":"2026-12-17","sources":["assignments"],"status":"pending"}),
                     )),
-                    1 => Some(("get_item_detail", json!({"target_ref":reference}))),
+                    1 => Some(("item_detail", json!({"target_ref":reference}))),
                     2 => Some((
-                        "manage_agenda",
+                        "agenda_manage",
                         json!({"action":"create","title":"提交实验","anchor_ref":reference,"offset_minutes":-30}),
                     )),
                     _ => None,
@@ -276,7 +276,7 @@ fn typed_confirmation_and_batch() {
             conflicts: vec![],
             action_label: "新建待办".into(),
             consequence: "创建待办".into(),
-            tool: "manage_agenda".into(),
+            tool: "agenda_manage".into(),
             is_local: true,
             agenda: Some(ConfirmationAgenda {
                 action: "create".into(),
@@ -295,7 +295,7 @@ fn typed_confirmation_and_batch() {
             conflicts: vec![],
             action_label: "新建日程".into(),
             consequence: "创建日程".into(),
-            tool: "manage_agenda".into(),
+            tool: "agenda_manage".into(),
             is_local: true,
             agenda: None,
         },

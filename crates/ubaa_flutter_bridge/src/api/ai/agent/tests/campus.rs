@@ -4,14 +4,17 @@ use crate::api::write::BridgeCgyySubmitReservationRequest;
 
 pub(super) fn step(index: usize, items: &Value) -> Option<(&'static str, Value)> {
     match index {
-        0 => Some(("get_spaces", json!({"scope":"venues","date":"2026-12-18"}))),
+        0 => Some((
+            "spaces_search",
+            json!({"scope":"venues","date":"2026-12-18"}),
+        )),
         1 | 2 => Some((
-            "book_or_cancel_space",
+            "spaces_book_or_cancel",
             json!({"action":"reserve","target_ref":items[index-1]["ref"]}),
         )),
-        3 => Some(("get_library_loans", json!({}))),
+        3 => Some(("library_loans", json!({}))),
         4 => Some((
-            "renew_library_loans",
+            "library_renew",
             json!({"target_refs":(0..3).map(|position|items[position]["ref"].clone()).collect::<Vec<_>>()}),
         )),
         _ => None,

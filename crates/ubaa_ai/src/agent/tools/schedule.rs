@@ -139,7 +139,7 @@ async fn timeline_rows(
 impl ToolHandler for Schedule {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
-            "get_schedule".try_into().unwrap(),
+            "agenda_schedule".try_into().unwrap(),
             "按北京时间查询时间轴，日期含首尾。默认查询当前校区所有来源。用 status=hidden 查找本机已隐藏的校内日程。",
             json!({"type":"object","additionalProperties":false,"required":["start_date","end_date"],"properties":{"start_date":{"type":"string","format":"date"},"end_date":{"type":"string","format":"date"},"sources":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["courses","exams","assignments","agenda","bookings"]}},"status":{"enum":["pending","submitted","scheduled","completed","unknown","hidden","all"]}}}),
         )
