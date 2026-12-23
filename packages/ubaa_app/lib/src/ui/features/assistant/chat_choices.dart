@@ -48,12 +48,14 @@ class _StatefulActionCard extends StatefulWidget {
     required this.active,
     required this.onDecide,
     required this.openOriginal,
+    this.softenFailed = false,
     this.onUndoAgenda,
     super.key,
   });
 
   final AiActionGroup group;
   final bool active;
+  final bool softenFailed;
   final void Function(
     AiTaskApproval approval,
     AiApprovalDecision decision,
@@ -490,7 +492,12 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
               widget.onUndoAgenda != null)
             _buildCompactSuccess(context, group, item)
           else
-            LedgerCard(item, key: ValueKey(item.operation)),
+            LedgerCard(
+              item,
+              softened:
+                  widget.softenFailed && item.state == AiLedgerState.failed,
+              key: ValueKey(item.operation),
+            ),
       ],
     );
   }
@@ -535,7 +542,7 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  undone ? '已撤销' : '已核实生效',
+                  undone ? '已撤销' : _receiptHeader('已核实生效', item.actionLabel),
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: undone ? colors.onSurfaceVariant : colors.primary,
                     fontWeight: FontWeight.w600,

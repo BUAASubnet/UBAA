@@ -187,6 +187,7 @@ pub struct ConfirmationAgenda {
 
 #[derive(Clone, Debug)]
 pub struct Confirmation {
+    pub action_label: String,
     pub target: String,
     pub conflicts: Vec<String>,
     pub consequence: String,

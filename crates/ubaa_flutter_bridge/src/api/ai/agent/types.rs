@@ -115,6 +115,7 @@ pub enum BridgeAgentWriteState {
     Uncertain,
 }
 pub struct BridgeAgentReceiptView {
+    pub action_label: String,
     pub tool: String,
     pub operation: i64,
     pub target: String,

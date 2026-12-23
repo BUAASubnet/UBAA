@@ -40,6 +40,32 @@ fn entry(view: FilesView, id: String, name: String, kind: &str) -> FileEntry {
         available: true,
     }
 }
+pub(super) fn drive_entry(
+    row: ubaa_core::facade::BhpanItem,
+    view: FilesView,
+    parent: String,
+    route: Option<String>,
+) -> FileEntry {
+    FileEntry {
+        route,
+        parent,
+        size: row.bytes.map(|size| size.to_string()),
+        updated_at: row
+            .modified_at
+            .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+            .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+        ..entry(
+            view,
+            row.handle,
+            row.name,
+            if row.kind == BhpanItemKind::Folder {
+                "folder"
+            } else {
+                "file"
+            },
+        )
+    }
+}
 impl CampusClient {
     pub(super) async fn files(&self, query: FilesRequest) -> ReadResult<FilesPage> {
         let view = query
@@ -173,25 +199,7 @@ impl CampusClient {
                         BhpanScope::Personal
                     }
             })
-            .map(|row| FileEntry {
-                route: Some(route(data.route)),
-                parent: parent.clone(),
-                size: row.bytes.map(|size| size.to_string()),
-                updated_at: row
-                    .modified_at
-                    .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
-                    .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
-                ..entry(
-                    view,
-                    row.handle,
-                    row.name,
-                    if row.kind == BhpanItemKind::Folder {
-                        "folder"
-                    } else {
-                        "file"
-                    },
-                )
-            })
+            .map(|row| drive_entry(row, view, parent.clone(), Some(route(data.route))))
             .collect();
         Ok(FilesPage {
             items,

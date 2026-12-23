@@ -62,6 +62,7 @@ final class AssistantChat {
   Object? _agentKey;
   bool Function(String) _agentUsesKey = (_) => false;
   Future<void>? _stopping;
+  Future<void>? _settling;
 
   bool waitingFor(AiTaskAuthentication request) =>
       _chat?.waitingFor(request) == true;
@@ -147,7 +148,8 @@ final class _AssistantChat {
   AiTaskAuthentication? authentication;
   Completer<bool>? login;
   int? generation;
-  bool stopped = false, finished = false;
+  bool stopped = false, finished = false, _saved = false;
+  final _settled = Completer<void>();
   final answer = StringBuffer();
   final outcomes = <int, BridgeAgentOutcome>{};
   BridgeAgentUsage? usage;
@@ -191,13 +193,16 @@ final class _AssistantChat {
         throw const AiException('当前模型不支持图片输入，请切换支持视觉的模型或移除图片');
       }
       owner._chat?.cancel(supersede: true);
+      final previousDone = owner._settling;
       owner._chat = this;
+      owner._settling = _settled.future;
       tools.control?.bind(() {
         if (!current) return false;
         cancel(supersede: true);
         return true;
       });
       tools.onEvent?.call(AiActivity.assistant, AiPhase.started);
+      if (previousDone != null) await previousDone;
       if (owner._stopping case final pending?) await pending;
       if (!current) return;
       await connect();
@@ -242,13 +247,16 @@ final class _AssistantChat {
       }
     } finally {
       finished = true;
-      history?.dispose();
-      history = null;
       tools.control?.clear();
       if (identical(owner._chat, this)) owner._chat = null;
       if (stopped) {
         if (owner._stopping case final pending?) await pending;
       }
+      await _saveInterrupted();
+      history?.dispose();
+      history = null;
+      if (!_settled.isCompleted) _settled.complete();
+      if (identical(owner._settling, _settled.future)) owner._settling = null;
       await output.close();
     }
   }
@@ -260,6 +268,7 @@ final class _AssistantChat {
   );
 
   Future<bool> save() async {
+    _saved = true;
     try {
       await history!.finish(
         prompt: prompt,
@@ -272,6 +281,46 @@ final class _AssistantChat {
     } on BridgeAiError {
       return false;
     }
+  }
+
+  Future<void> _saveInterrupted() async {
+    if (_saved || outcomes.isEmpty || history == null || owner.closed()) return;
+    _saved = true;
+    try {
+      await history!.finish(
+        prompt: prompt,
+        answer: _interruptedAnswer(),
+        calls: usage?.requests ?? 0,
+        outcomes: outcomes.values.toList(),
+        reads: const [],
+      );
+    } on Object {
+      // 记账失败不覆盖已发生的业务状态，交由后续核对。
+    }
+  }
+
+  String _interruptedAnswer() {
+    if (answer.isNotEmpty) return answer.toString();
+    final items = <String>[
+      for (final item in outcomes.values) _formatOutcome(item),
+    ];
+    final prefix = stopped ? '已停止后续步骤：' : '对话中断，已有执行记录：';
+    return '$prefix${items.join('；')}。';
+  }
+
+  String _formatOutcome(BridgeAgentOutcome item) {
+    final action = item.actionLabel.trim();
+    final subject = action.isEmpty
+        ? '「${item.target}」'
+        : '$action「${item.target}」';
+    final reason = item.reason?.trim() ?? '';
+    final status = switch (item.state) {
+      BridgeAgentWriteState.succeeded => '已核实生效',
+      BridgeAgentWriteState.failed => reason.isEmpty ? '办理失败' : '办理失败（$reason）',
+      BridgeAgentWriteState.declined => '已取消办理',
+      BridgeAgentWriteState.uncertain => '结果未知，请勿重复提交',
+    };
+    return '$subject$status';
   }
 
   bool get offline => owner.service.business?.writes.offline.value ?? true;
@@ -424,8 +473,10 @@ final class _AssistantChat {
         tools.onTask(AiReadCard(projectHistoryCard(readCard)));
       case AgentReceiptCardEvent(:final item):
         outcomes[item.operation] = BridgeAgentOutcome(
+          actionLabel: item.actionLabel,
           target: item.target,
           state: item.state,
+          reason: item.reason,
         );
         tools.onTask(receipt(item));
       case AgentFinishedEvent(

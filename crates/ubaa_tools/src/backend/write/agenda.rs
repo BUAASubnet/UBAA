@@ -293,6 +293,12 @@ impl CampusClient {
         let baseline = change.baseline(store)?;
         if matches!(baseline.as_deref(), Some(Baseline::Overlay(_))) {
             return Ok(PreparedWrite {
+                action_label: if change.action == AgendaAction::ClearOverlay {
+                    "清除课程覆盖"
+                } else {
+                    "更新课程覆盖"
+                }
+                .into(),
                 target: change.title.clone().ok_or(ReadError::Stale)?,
                 consequence: change.overlay_effect(),
                 command: CampusWrite::Agenda(change),
@@ -314,33 +320,27 @@ impl CampusClient {
         change.course_name.clone_from(&content.course_name);
         change.rrule = change.rrule.or_else(|| previous?.rrule.clone());
         let task = content.kind == AgendaKind::Task;
-        let effect = match change.action {
+        let action_label = match change.action {
             AgendaAction::Create => {
                 if task {
-                    "创建待办"
+                    "新建待办"
                 } else {
-                    "创建日程"
+                    "新建日程"
                 }
             }
             AgendaAction::Update => {
                 if task {
-                    "修改待办"
+                    "更新待办"
                 } else {
-                    "修改日程"
+                    "更新日程"
                 }
             }
-            AgendaAction::Delete => {
-                if task {
-                    "删除待办"
-                } else {
-                    "删除日程"
-                }
-            }
+            AgendaAction::Delete => "删除事项",
             AgendaAction::SetCompletion => {
                 if change.completed.ok_or(ReadError::Stale)? {
-                    "标为已完成"
+                    "标记完成"
                 } else {
-                    "标为未完成"
+                    "取消完成"
                 }
             }
             AgendaAction::SetOverlay | AgendaAction::ClearOverlay => return Err(ReadError::Stale),
@@ -360,8 +360,9 @@ impl CampusClient {
         let conflicts = self
             .agenda_conflicts(&mut change, previous, content)
             .await?;
-        let consequence = describe_change(effect, scope, change.rrule.as_deref());
+        let consequence = describe_change(action_label, scope, change.rrule.as_deref());
         Ok(PreparedWrite {
+            action_label: action_label.into(),
             command: CampusWrite::Agenda(change),
             target,
             consequence,

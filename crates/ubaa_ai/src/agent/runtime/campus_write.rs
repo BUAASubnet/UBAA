@@ -7,7 +7,7 @@ use serde_json::json;
 use ubaa_tools::backend::{CampusOutcome, CampusWrite, PreparedWrite, ReadError};
 
 impl PreparedAction {
-    pub(crate) fn declined(title: &str) -> Self {
+    pub(crate) fn declined(action_label: &str, title: &str) -> Self {
         Self {
             campus: None,
             form_approved: Some(false),
@@ -15,6 +15,7 @@ impl PreparedAction {
             effect_key: title.into(),
             route: "local".into(),
             confirmation: Confirmation {
+                action_label: action_label.into(),
                 target: title.into(),
                 conflicts: vec![],
                 consequence: "未提交".into(),
@@ -113,6 +114,7 @@ impl TurnContext {
             route,
             form_approved: None,
             confirmation: Confirmation {
+                action_label: prepared.action_label.clone(),
                 target: prepared.target.clone(),
                 conflicts: prepared.conflicts.clone(),
                 consequence: prepared.consequence.clone(),
@@ -166,15 +168,16 @@ impl TurnContext {
         }
         match sent {
             CampusOutcome::Pending => WriteOutcome::PendingApproval(None),
-            CampusOutcome::Rejected => {
-                WriteOutcome::Rejected("目标已变化或操作未获接受，请重新查询".into())
-            }
+            CampusOutcome::Rejected(reason) => WriteOutcome::Rejected(
+                reason.unwrap_or_else(|| "目标已变化或操作未获接受，请重新查询".into()),
+            ),
             CampusOutcome::Uncertain => WriteOutcome::Unknown("请只读核对操作结果".into()),
             CampusOutcome::Applied {
                 id,
                 date,
                 share_link,
                 extract_code,
+                created_file,
             } => {
                 let mut receipt = Receipt {
                     start: None,
@@ -183,6 +186,7 @@ impl TurnContext {
                     agenda: None,
                     share_link,
                     extract_code,
+                    created_file,
                 };
                 match command {
                     CampusWrite::Agenda(change) => {

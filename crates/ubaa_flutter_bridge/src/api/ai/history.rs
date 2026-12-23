@@ -196,27 +196,39 @@ impl BridgeAgentHistoryTurn {
         let cards = reads
             .into_iter()
             .map(stored_read)
-            .chain(
-                outcomes
-                    .into_iter()
-                    .map(|BridgeAgentOutcome { target, state }| {
-                        use BridgeAgentWriteState as State;
-                        let label = match state {
-                            State::Failed => "办理失败",
-                            State::Declined => "已拒绝办理",
-                            State::Uncertain => "结果未知，请勿重复提交，可前往原页或通过查询确认",
-                            State::Succeeded => "已核实生效",
-                        };
-                        HistoryCard::summary(
-                            HistoryCardKind::Operation,
-                            HistoryRow {
-                                title: format!("{label} · {target}"),
-                                ..HistoryRow::default()
+            .chain(outcomes.into_iter().map(
+                |BridgeAgentOutcome {
+                     action_label,
+                     reason,
+                     target,
+                     state,
+                 }| {
+                    use BridgeAgentWriteState as State;
+                    let label = match state {
+                        State::Failed => "办理失败",
+                        State::Declined => "已拒绝办理",
+                        State::Uncertain => "结果未知，请勿重复提交，可前往原页或通过查询确认",
+                        State::Succeeded => "已核实生效",
+                    };
+                    HistoryCard::summary(
+                        HistoryCardKind::Operation,
+                        HistoryRow {
+                            title: if action_label.trim().is_empty() {
+                                format!("{label} · {target}")
+                            } else {
+                                format!("{label} · {action_label} · {target}")
                             },
-                            now,
-                        )
-                    }),
-            )
+                            subtitle: reason
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|text| !text.is_empty())
+                                .map(str::to_owned),
+                            ..HistoryRow::default()
+                        },
+                        now,
+                    )
+                },
+            ))
             .collect();
         Ok(turn.finish(prompt, answer, calls as usize, cards)?)
     }
@@ -253,6 +265,8 @@ pub struct BridgeRecordingPoint {
     pub seconds: u32,
 }
 pub struct BridgeAgentOutcome {
+    pub action_label: String,
+    pub reason: Option<String>,
     pub target: String,
     pub state: BridgeAgentWriteState,
 }

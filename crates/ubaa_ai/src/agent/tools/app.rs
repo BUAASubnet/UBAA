@@ -246,16 +246,16 @@ impl ToolHandler for AppAction {
         Box::pin(async move {
             let mut request = call.arguments.clone();
 
-            let target = if request["action"] == "export_ics" {
+            let (action_label, target) = if request["action"] == "export_ics" {
                 let fields = request.as_object_mut().ok_or_else(invalid)?;
                 for (source, target) in [("start_date", "from"), ("end_date", "through")] {
                     if let Some(date) = fields.remove(source) {
                         fields.insert(target.into(), date);
                     }
                 }
-                "导出日历"
+                ("导出日历", "日程与待办")
             } else {
-                "修改设置"
+                ("修改设置", "应用设置")
             };
             let AppActionResult::Prepared(impact) =
                 call.context.app_action(parse(&request)?).await?
@@ -269,6 +269,7 @@ impl ToolHandler for AppAction {
                 effect_key: json!([request, impact]).to_string(),
                 route: "local".into(),
                 confirmation: crate::agent::runtime::Confirmation {
+                    action_label: action_label.into(),
                     target: target.into(),
                     consequence: impact,
                     conflicts: vec![],
@@ -294,6 +295,7 @@ impl ToolHandler for AppAction {
                     agenda: None,
                     share_link: None,
                     extract_code: None,
+                    created_file: None,
                 }),
                 Ok(AppActionResult::Rejected) => WriteOutcome::Rejected("操作未执行".into()),
                 Ok(AppActionResult::Unknown | AppActionResult::Prepared(_)) | Err(_) => {

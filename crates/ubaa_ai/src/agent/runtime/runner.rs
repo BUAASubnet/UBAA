@@ -46,6 +46,10 @@ impl AgentTurn {
             images: vec![],
             text: prompt.into(),
         };
+        self.ctx
+            .state()
+            .map_err(|_| AiError::Cancelled)?
+            .active_prompt = self.input.history_prompt();
         self.run(registry).await
     }
 
@@ -53,11 +57,10 @@ impl AgentTurn {
     /// 账号失效、出站检查失败、上下文过长或模型未完整回复。
     pub async fn run(mut self, registry: &ToolRegistry) -> Result<AgentUsage, AiError> {
         let registration = self.registration.take().ok_or(AiError::Cancelled)?;
-        let prompt = self.input.history_prompt();
         let result = Abortable::new(self.drive(registry), registration)
             .await
             .unwrap_or(Err(AiError::Cancelled));
-        self.ctx.finish(&prompt, result)
+        self.ctx.finish(result)
     }
 
     async fn drive(&self, registry: &ToolRegistry) -> Result<(AgentUsage, String), AiError> {

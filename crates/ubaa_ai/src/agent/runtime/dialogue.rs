@@ -35,3 +35,40 @@ impl Dialogue {
         self.0.iter().flatten().cloned().collect()
     }
 }
+
+pub(super) fn interrupted_summary(
+    entries: &[super::ReceiptView],
+    question: Option<&str>,
+) -> String {
+    use super::WriteState;
+    use std::fmt::Write;
+
+    let mut summary = String::from("本轮已中断。");
+    for entry in entries {
+        let _ = write!(summary, "{}「{}」", entry.action_label, entry.target);
+        match &entry.state {
+            WriteState::Succeeded { .. } => summary.push_str("已完成。"),
+            WriteState::Failed { reason } => {
+                let _ = write!(summary, "失败，{reason}。");
+            }
+            WriteState::Uncertain { hint } => {
+                let _ = write!(summary, "结果未知，{hint}。");
+            }
+            WriteState::Declined => summary.push_str("已取消，未提交。"),
+            WriteState::Interrupted { reason } => {
+                let _ = write!(summary, "{reason}。");
+            }
+            WriteState::Pending => summary.push_str("待确认。"),
+        }
+        if matches!(
+            entry.state,
+            WriteState::Interrupted { .. } | WriteState::Declined
+        ) {
+            let _ = write!(summary, "原提案为「{}」。", entry.consequence);
+        }
+    }
+    if let Some(question) = question {
+        let _ = write!(summary, "尚未回答的问题是「{question}」。");
+    }
+    summary
+}

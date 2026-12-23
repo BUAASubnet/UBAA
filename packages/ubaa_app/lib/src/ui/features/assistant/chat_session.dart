@@ -354,6 +354,12 @@ final class AssistantChatSession extends ChangeNotifier {
         imageCount: turn.images.length,
       );
     }
+    if (turn.blocksReplay && task?.finish?.historySaved != false) {
+      title ??= aiConversationTitle(
+        turn.prompt,
+        imageCount: turn.images.length,
+      );
+    }
     if (title == null) conversationId = null;
     if (_host == null) _unreadBackgroundResult = true;
     notifyListeners();
@@ -377,6 +383,12 @@ final class AssistantChatSession extends ChangeNotifier {
   Future<void> stop() async {
     final turn = active;
     if (turn == null) return;
+    if (turn.blocksReplay) {
+      title ??= aiConversationTitle(
+        turn.prompt,
+        imageCount: turn.images.length,
+      );
+    }
     final cancelled = cancel();
     turn.stopped = true;
     notifyListeners();

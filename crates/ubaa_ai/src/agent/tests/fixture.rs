@@ -39,6 +39,7 @@ pub fn write_stub(
                 change.route = Some(ubaa_core::facade::ConnectionMode::Direct);
             }
             Ok(PreparedWrite {
+                action_label: "办理".into(),
                 command,
                 target: "本机".into(),
                 consequence: "提交".into(),
@@ -103,6 +104,7 @@ pub fn write_stub(
                         date,
                         share_link,
                         extract_code,
+                        created_file: None,
                     }
                 } else {
                     CampusOutcome::Uncertain
@@ -189,6 +191,7 @@ pub fn receipt() -> Receipt {
         agenda: None,
         share_link: None,
         extract_code: None,
+        created_file: None,
     }
 }
 
@@ -199,6 +202,7 @@ pub fn action(key: &str, effect: &str) -> PreparedAction {
         effect_key: effect.into(),
         route: "原路线".into(),
         confirmation: Confirmation {
+            action_label: "修改".into(),
             target: format!("本机目标{key}"),
             conflicts: vec!["冲突".into()],
             consequence: "修改".into(),

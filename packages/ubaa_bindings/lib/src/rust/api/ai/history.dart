@@ -87,19 +87,29 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
 }
 
 class BridgeAgentOutcome {
+  final String actionLabel;
+  final String? reason;
   final String target;
   final BridgeAgentWriteState state;
 
-  const BridgeAgentOutcome({required this.target, required this.state});
+  const BridgeAgentOutcome({
+    required this.actionLabel,
+    this.reason,
+    required this.target,
+    required this.state,
+  });
 
   @override
-  int get hashCode => target.hashCode ^ state.hashCode;
+  int get hashCode =>
+      actionLabel.hashCode ^ reason.hashCode ^ target.hashCode ^ state.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeAgentOutcome &&
           runtimeType == other.runtimeType &&
+          actionLabel == other.actionLabel &&
+          reason == other.reason &&
           target == other.target &&
           state == other.state;
 }

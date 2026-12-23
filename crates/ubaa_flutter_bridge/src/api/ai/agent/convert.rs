@@ -90,12 +90,15 @@ fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed
 fn receipt(view: ReceiptView) -> BridgeAgentReceiptView {
     use BridgeAgentWriteState as State;
     let (state, receipt_ref, reason) = match view.state {
-        WriteState::Declined => (State::Declined, None, None),
+        WriteState::Pending | WriteState::Interrupted { .. } | WriteState::Declined => {
+            (State::Declined, None, None)
+        }
         WriteState::Failed { reason } => (State::Failed, None, Some(reason)),
         WriteState::Uncertain { hint } => (State::Uncertain, None, Some(hint)),
         WriteState::Succeeded { receipt_ref } => (State::Succeeded, Some(receipt_ref), None),
     };
     BridgeAgentReceiptView {
+        action_label: view.action_label,
         tool: view.tool,
         operation: i64::try_from(view.operation).unwrap_or(i64::MAX),
         target: view.target,

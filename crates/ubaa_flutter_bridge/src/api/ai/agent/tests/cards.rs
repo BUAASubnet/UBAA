@@ -62,7 +62,9 @@ fn live_and_saved_cards_keep_only_display_data_and_business_location() {
         1,
         vec![BridgeAgentOutcome {
             target: "图书甲".into(),
+            action_label: "图书续借".into(),
             state: BridgeAgentWriteState::Succeeded,
+            reason: None,
         }],
         vec![read],
     )
@@ -82,7 +84,7 @@ fn live_and_saved_cards_keep_only_display_data_and_business_location() {
     assert_eq!(cards[0].rows[0].recording.as_ref().unwrap().seconds, 42);
     assert_eq!(cards[0].rows[1].title, "https://example.invalid/media");
     assert!(!cards[0].linked);
-    assert_eq!(cards[1].rows[0].title, "已核实生效 · 图书甲");
+    assert_eq!(cards[1].rows[0].title, "已核实生效 · 图书续借 · 图书甲");
     assert_eq!(
         session.begin().unwrap().exchanges(),
         [("查询".into(), "正文".into())]
@@ -94,4 +96,65 @@ fn live_and_saved_cards_keep_only_display_data_and_business_location() {
             .windows(secret.len())
             .any(|window| window == secret.as_bytes())
     );
+}
+
+#[test]
+fn 失败回执的操作名称与原因进入历史卡片() {
+    use ubaa_ai::agent::runtime::{ReceiptView, WriteState};
+    let root = ubaa_test_support::test_temp_dir("agent_outcomes").unwrap();
+    let alias = "a".repeat(32);
+    let db = History::open(&root, &alias).unwrap();
+    let id = db.create("A", "云盘").unwrap();
+    let session = HistorySession::saved(&db, &alias, &id, "A", &AccountFence::new(1)).unwrap();
+    let turn = BridgeAgentHistoryTurn(std::sync::Mutex::new(Some(session.begin().unwrap())));
+    let card = UiCard::Receipt(ReceiptView {
+        tool: "manage_files".into(),
+        operation: 1,
+        target: "作业".into(),
+        action_label: "创建分享".into(),
+        consequence: "权限 展示、上传/新建".into(),
+        state: WriteState::Failed {
+            reason: "  云盘拒绝操作，\n请检查目标  ".into(),
+        },
+        agenda_id: None,
+        created_ref: None,
+        share_link: None,
+        extract_code: None,
+    });
+    let live = convert::event(1, AgentEvent::Card(card))
+        .unwrap()
+        .card
+        .unwrap()
+        .receipt
+        .unwrap();
+    turn.finish(
+        "分享",
+        "未分享",
+        2,
+        vec![
+            BridgeAgentOutcome {
+                target: live.target,
+                action_label: live.action_label,
+                state: live.state,
+                reason: live.reason,
+            },
+            BridgeAgentOutcome {
+                target: "文件".into(),
+                action_label: String::new(),
+                state: BridgeAgentWriteState::Declined,
+                reason: Some("   ".into()),
+            },
+        ],
+        vec![],
+    )
+    .unwrap();
+    let (_, entries) = db.preview_cards(&id).unwrap();
+    let cards = &entries[0].cards;
+    assert_eq!(cards[0].rows[0].title, "办理失败 · 创建分享 · 作业");
+    assert_eq!(
+        cards[0].rows[0].subtitle.as_deref(),
+        Some("云盘拒绝操作，请检查目标")
+    );
+    assert_eq!(cards[1].rows[0].title, "已拒绝办理 · 文件");
+    assert_eq!(cards[1].rows[0].subtitle, None);
 }

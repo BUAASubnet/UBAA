@@ -49,9 +49,11 @@ impl CampusClient {
             IhomeReaction::Follow => detail.data.is_followed,
             IhomeReaction::Support => detail.data.is_supported,
         };
+        let action = change.operation(current)?;
         Ok(PreparedWrite {
+            action_label: action.into(),
             target: detail.data.content,
-            consequence: change.operation(current)?.into(),
+            consequence: action.into(),
             command: CampusWrite::Appeal(change),
             conflicts: vec![],
             baseline: None,
@@ -59,7 +61,7 @@ impl CampusClient {
     }
     pub(super) async fn commit_appeal(&self, change: AppealChange) -> CampusOutcome {
         let Some(route) = change.route else {
-            return CampusOutcome::Rejected;
+            return CampusOutcome::Rejected(None);
         };
         match self
             .client
@@ -67,7 +69,7 @@ impl CampusClient {
             .await
         {
             Ok(_) => CampusOutcome::applied(change.id.to_string(), None),
-            Err(error) => write_error_outcome(error.error.code),
+            Err(error) => write_error_outcome(&error.error),
         }
     }
 }
@@ -88,7 +90,12 @@ fn 已达目标或状态未知时不能提交() {
         ubaa_core::facade::ErrorCode::OutcomeUnknown,
     ] {
         assert!(matches!(
-            write_error_outcome(code),
+            write_error_outcome(&ubaa_core::facade::UbaaError::new(
+                code,
+                ubaa_core::facade::ErrorKind::Network,
+                true,
+                "请求超时"
+            )),
             CampusOutcome::Uncertain
         ));
     }

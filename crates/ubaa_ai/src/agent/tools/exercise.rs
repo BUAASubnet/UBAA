@@ -85,7 +85,7 @@ impl ToolHandler for Write {
                         .prepare_form(ubaa_tools::backend::CampusWrite::Exercise(input))
                         .await?
                 }
-                None => PreparedAction::declined("阳光打卡"),
+                None => PreparedAction::declined("提交阳光打卡", "阳光打卡"),
                 Some(
                     InteractiveInput::Scan(_)
                     | InteractiveInput::Answer(_)

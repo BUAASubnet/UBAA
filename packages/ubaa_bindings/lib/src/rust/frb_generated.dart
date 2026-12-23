@@ -12780,11 +12780,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentOutcome dco_decode_bridge_agent_outcome(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeAgentOutcome(
-      target: dco_decode_String(arr[0]),
-      state: dco_decode_bridge_agent_write_state(arr[1]),
+      actionLabel: dco_decode_String(arr[0]),
+      reason: dco_decode_opt_String(arr[1]),
+      target: dco_decode_String(arr[2]),
+      state: dco_decode_bridge_agent_write_state(arr[3]),
     );
   }
 
@@ -12792,16 +12794,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgentReceiptView dco_decode_bridge_agent_receipt_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return BridgeAgentReceiptView(
-      tool: dco_decode_String(arr[0]),
-      operation: dco_decode_i_64(arr[1]),
-      target: dco_decode_String(arr[2]),
-      state: dco_decode_bridge_agent_write_state(arr[3]),
-      receiptRef: dco_decode_opt_String(arr[4]),
-      reason: dco_decode_opt_String(arr[5]),
-      agendaId: dco_decode_opt_String(arr[6]),
+      actionLabel: dco_decode_String(arr[0]),
+      tool: dco_decode_String(arr[1]),
+      operation: dco_decode_i_64(arr[2]),
+      target: dco_decode_String(arr[3]),
+      state: dco_decode_bridge_agent_write_state(arr[4]),
+      receiptRef: dco_decode_opt_String(arr[5]),
+      reason: dco_decode_opt_String(arr[6]),
+      agendaId: dco_decode_opt_String(arr[7]),
     );
   }
 
@@ -21999,9 +22002,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_actionLabel = sse_decode_String(deserializer);
+    var var_reason = sse_decode_opt_String(deserializer);
     var var_target = sse_decode_String(deserializer);
     var var_state = sse_decode_bridge_agent_write_state(deserializer);
-    return BridgeAgentOutcome(target: var_target, state: var_state);
+    return BridgeAgentOutcome(
+      actionLabel: var_actionLabel,
+      reason: var_reason,
+      target: var_target,
+      state: var_state,
+    );
   }
 
   @protected
@@ -22009,6 +22019,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_actionLabel = sse_decode_String(deserializer);
     var var_tool = sse_decode_String(deserializer);
     var var_operation = sse_decode_i_64(deserializer);
     var var_target = sse_decode_String(deserializer);
@@ -22017,6 +22028,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_reason = sse_decode_opt_String(deserializer);
     var var_agendaId = sse_decode_opt_String(deserializer);
     return BridgeAgentReceiptView(
+      actionLabel: var_actionLabel,
       tool: var_tool,
       operation: var_operation,
       target: var_target,
@@ -32950,6 +32962,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.actionLabel, serializer);
+    sse_encode_opt_String(self.reason, serializer);
     sse_encode_String(self.target, serializer);
     sse_encode_bridge_agent_write_state(self.state, serializer);
   }
@@ -32960,6 +32974,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.actionLabel, serializer);
     sse_encode_String(self.tool, serializer);
     sse_encode_i_64(self.operation, serializer);
     sse_encode_String(self.target, serializer);

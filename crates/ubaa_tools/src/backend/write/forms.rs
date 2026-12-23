@@ -119,6 +119,7 @@ impl CampusClient {
 }
 fn exercise_card(input: Arc<ExerciseInput>, name: &str) -> PreparedWrite {
     PreparedWrite {
+        action_label: "提交阳光打卡".into(),
         target: format!(
             "{} · {}",
             name,
@@ -155,10 +156,10 @@ impl CampusClient {
             .await
         {
             Ok(result) => result.data,
-            Err(error) => return super::write_error_outcome(error.error.code),
+            Err(error) => return super::write_error_outcome(&error.error),
         };
         if !result.success {
-            return CampusOutcome::Rejected;
+            return CampusOutcome::Rejected(None);
         }
         let Some(record) = result.record_id else {
             return CampusOutcome::Uncertain;
@@ -200,6 +201,7 @@ impl CampusClient {
             return Err(ReadError::Stale);
         }
         Ok(PreparedWrite {
+            action_label: "课堂签到".into(),
             target: format!(
                 "{} · {}",
                 row.course_name,
@@ -217,14 +219,14 @@ impl CampusClient {
     }
     pub(super) async fn commit_scan(&self, input: &ScanInput) -> CampusOutcome {
         let Ok(check) = self.client.prepare_signin_scan().await else {
-            return CampusOutcome::Rejected;
+            return CampusOutcome::Rejected(None);
         };
         if check.resolution.mode != input.route {
-            return CampusOutcome::Rejected;
+            return CampusOutcome::Rejected(None);
         }
         match self.client.commit_signin_scan(check.data, &input.qr).await {
-            Err(error) => return super::write_error_outcome(error.error.code),
-            Ok(result) if !result.data.success => return CampusOutcome::Rejected,
+            Err(error) => return super::write_error_outcome(&error.error),
+            Ok(result) if !result.data.success => return CampusOutcome::Rejected(None),
             Ok(_) => (),
         }
         if self.client.signin_today().await.is_ok_and(|after| {

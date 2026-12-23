@@ -190,6 +190,7 @@ extension _Interaction on _AssistantChat {
     item.target,
     AiLedgerState.values.byName(item.state.name),
     item.reason,
+    actionLabel: item.actionLabel,
     agendaId: item.agendaId,
   );
 }

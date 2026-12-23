@@ -6,7 +6,7 @@ pub enum FilesScope {
     CloudPrint,
     SpocFiles,
 }
-#[derive(schemars::JsonSchema, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FilesView {
     Directory,
@@ -18,7 +18,7 @@ pub enum FilesView {
     Assignments,
     Classroom,
 }
-#[derive(schemars::JsonSchema, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FileEntry {
     #[serde(skip_serializing_if = "Option::is_none")]

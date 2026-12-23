@@ -16004,10 +16004,14 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentNeedKind {
 impl SseDecode for crate::api::ai::history::BridgeAgentOutcome {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_actionLabel = <String>::sse_decode(deserializer);
+        let mut var_reason = <Option<String>>::sse_decode(deserializer);
         let mut var_target = <String>::sse_decode(deserializer);
         let mut var_state =
             <crate::api::ai::agent::types::BridgeAgentWriteState>::sse_decode(deserializer);
         return crate::api::ai::history::BridgeAgentOutcome {
+            action_label: var_actionLabel,
+            reason: var_reason,
             target: var_target,
             state: var_state,
         };
@@ -16017,6 +16021,7 @@ impl SseDecode for crate::api::ai::history::BridgeAgentOutcome {
 impl SseDecode for crate::api::ai::agent::types::BridgeAgentReceiptView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_actionLabel = <String>::sse_decode(deserializer);
         let mut var_tool = <String>::sse_decode(deserializer);
         let mut var_operation = <i64>::sse_decode(deserializer);
         let mut var_target = <String>::sse_decode(deserializer);
@@ -16026,6 +16031,7 @@ impl SseDecode for crate::api::ai::agent::types::BridgeAgentReceiptView {
         let mut var_reason = <Option<String>>::sse_decode(deserializer);
         let mut var_agendaId = <Option<String>>::sse_decode(deserializer);
         return crate::api::ai::agent::types::BridgeAgentReceiptView {
+            action_label: var_actionLabel,
             tool: var_tool,
             operation: var_operation,
             target: var_target,
@@ -28128,6 +28134,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeAgent
 impl flutter_rust_bridge::IntoDart for crate::api::ai::history::BridgeAgentOutcome {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.action_label.into_into_dart().into_dart(),
+            self.reason.into_into_dart().into_dart(),
             self.target.into_into_dart().into_dart(),
             self.state.into_into_dart().into_dart(),
         ]
@@ -28149,6 +28157,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::history::BridgeAgentOutco
 impl flutter_rust_bridge::IntoDart for crate::api::ai::agent::types::BridgeAgentReceiptView {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.action_label.into_into_dart().into_dart(),
             self.tool.into_into_dart().into_dart(),
             self.operation.into_into_dart().into_dart(),
             self.target.into_into_dart().into_dart(),
@@ -36475,6 +36484,8 @@ impl SseEncode for crate::api::ai::agent::types::BridgeAgentNeedKind {
 impl SseEncode for crate::api::ai::history::BridgeAgentOutcome {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.action_label, serializer);
+        <Option<String>>::sse_encode(self.reason, serializer);
         <String>::sse_encode(self.target, serializer);
         <crate::api::ai::agent::types::BridgeAgentWriteState>::sse_encode(self.state, serializer);
     }
@@ -36483,6 +36494,7 @@ impl SseEncode for crate::api::ai::history::BridgeAgentOutcome {
 impl SseEncode for crate::api::ai::agent::types::BridgeAgentReceiptView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.action_label, serializer);
         <String>::sse_encode(self.tool, serializer);
         <i64>::sse_encode(self.operation, serializer);
         <String>::sse_encode(self.target, serializer);

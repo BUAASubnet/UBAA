@@ -28,6 +28,7 @@ impl CampusClient {
             return Err(ReadError::Stale);
         }
         Ok(PreparedWrite {
+            action_label: "图书续借".into(),
             target: format!(
                 "《{}》 · 当前应还日 {}",
                 loan.title,
@@ -51,7 +52,7 @@ impl CampusClient {
             .library_loan_renew_if_route_matches(request.clone(), ConnectionMode::Direct)
             .await
         {
-            Err(error) => return super::write_error_outcome(error.error.code),
+            Err(error) => return super::write_error_outcome(&error.error),
             Ok(result) if !result.data.success || result.data.loan_id != loan.id => {
                 return CampusOutcome::Uncertain;
             }

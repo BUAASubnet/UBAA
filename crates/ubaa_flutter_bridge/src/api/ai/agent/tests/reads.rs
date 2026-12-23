@@ -21,6 +21,7 @@ pub(super) fn backend() -> CampusBackend {
                 }
             };
             Ok(PreparedWrite {
+                action_label: "办理".into(),
                 command,
                 target,
                 consequence: "办理".into(),
@@ -150,7 +151,7 @@ async fn check_writes(writes: &CampusBackend, account: &str) {
     let second = writes.prepare(account, 1, create("乙")).await.unwrap();
     assert!(matches!(
         writes.submit(account, 2, first.clone()).await,
-        CampusOutcome::Rejected
+        CampusOutcome::Rejected(None)
     ));
     assert!(matches!(
         writes.submit(account, 1, first).await,
@@ -158,7 +159,7 @@ async fn check_writes(writes: &CampusBackend, account: &str) {
     ));
     assert!(matches!(
         writes.submit(account, 1, second).await,
-        CampusOutcome::Rejected
+        CampusOutcome::Rejected(None)
     ));
 }
 async fn check_handles(revoke: bool) {

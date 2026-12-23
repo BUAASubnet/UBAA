@@ -1,6 +1,7 @@
 use super::{
     AgentBinding, AgentEvent, AgentHistory, AgentNeed, AgentReply, AgentUsage, HistoryClue,
-    HistoryExchange, InteractionTicket, RefStore, WriteLog, dialogue::Dialogue, unique,
+    HistoryExchange, InteractionTicket, InteractiveRequest, RefStore, WriteLog, dialogue::Dialogue,
+    unique,
 };
 use crate::{AiError, Assistant, agent::protocol::ToolError};
 use futures_util::future::{AbortHandle, AbortRegistration};
@@ -26,6 +27,8 @@ pub(super) struct State {
     pub ledger: WriteLog,
     waiting: HashMap<InteractionTicket, Waiting>,
     active: Option<(u64, AbortHandle)>,
+    pub(super) active_prompt: String,
+    active_question: Option<String>,
     closed: bool,
 }
 
@@ -34,11 +37,24 @@ impl State {
         if let Some((_, abort)) = self.active.take() {
             abort.abort();
         }
-        self.ledger.interrupt();
+        self.record_interrupted_turn();
         self.release();
     }
 
-    pub(super) fn release(&mut self) {
+    fn record_interrupted_turn(&mut self) {
+        let entries = self.ledger.interrupt();
+        let prompt = std::mem::take(&mut self.active_prompt);
+        let question = self.active_question.take();
+        if prompt.trim().is_empty() || (entries.is_empty() && question.is_none()) {
+            return;
+        }
+        self.dialogue.remember(HistoryExchange {
+            prompt,
+            answer: super::dialogue::interrupted_summary(entries, question.as_deref()),
+        });
+    }
+
+    fn release(&mut self) {
         self.active = None;
         self.waiting.clear();
     }
@@ -97,6 +113,8 @@ impl AgentSession {
                 ledger: WriteLog::default(),
                 waiting: HashMap::new(),
                 active: None,
+                active_prompt: String::new(),
+                active_question: None,
                 closed: false,
             })),
         }
@@ -147,6 +165,7 @@ impl AgentSession {
             return Err(AiError::Cancelled);
         }
         state.ledger.begin();
+        state.active_prompt = input.history_prompt();
         let id = unique();
         let (abort, registration) = AbortHandle::new_pair();
         state.active = Some((id, abort));
@@ -207,8 +226,12 @@ impl AgentSession {
         let Some(wait) = state.waiting.get_mut(&ticket) else {
             return false;
         };
+        let answered = matches!(reply, AgentReply::InteractiveInput(_));
         wait.reply = Some(reply);
         let waker = wait.waker.take();
+        if answered {
+            state.active_question = None;
+        }
         drop(state);
         if let Some(waker) = waker {
             waker.wake();
@@ -271,17 +294,21 @@ pub struct TurnContext {
 impl TurnContext {
     pub(super) fn finish(
         &self,
-        prompt: &str,
         result: Result<(AgentUsage, String), AiError>,
     ) -> Result<AgentUsage, AiError> {
         let mut state = self.state().map_err(|_| AiError::Cancelled)?;
-        let result = result.map(|(usage, answer)| {
-            state.dialogue.remember(HistoryExchange {
-                prompt: prompt.into(),
-                answer,
-            });
-            usage
-        });
+        let result = match result {
+            Ok((usage, answer)) => {
+                let prompt = std::mem::take(&mut state.active_prompt);
+                state.active_question = None;
+                state.dialogue.remember(HistoryExchange { prompt, answer });
+                Ok(usage)
+            }
+            Err(error) => {
+                state.record_interrupted_turn();
+                Err(error)
+            }
+        };
         state.release();
         drop(state);
         (self.emit)(AgentEvent::Finished(result));
@@ -323,6 +350,11 @@ impl TurnContext {
                 ticket_id: unique(),
                 auth_generation: state.binding.auth_generation,
             };
+            if let AgentNeed::InteractiveInput(InteractiveRequest::Question { question, .. }) =
+                &need
+            {
+                state.active_question = Some(question.clone());
+            }
             state.waiting.insert(
                 ticket,
                 Waiting {

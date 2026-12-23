@@ -1,5 +1,7 @@
 use super::{CampusOutcome, CampusWrite, PreparedWrite, ReadError, ReadResult};
-use crate::backend::{CampusClient, FileEntry, FilesRequest, FilesScope, FilesView, route};
+use crate::backend::{
+    CampusClient, FileEntry, FilesRequest, FilesScope, FilesView, files::drive_entry, route,
+};
 use ubaa_core::facade::{
     BhpanItemKind, BhpanScope, BhpanShareSettings, BhpanWriteIntent as Intent,
 };
@@ -139,10 +141,7 @@ impl CampusClient {
                 target,
             })
             .await?;
-        if rows.items.iter().filter(|item| *item == row).count() != 1 {
-            return Err(ReadError::Stale);
-        }
-        Ok(())
+        verify_listing(row, rows.items)
     }
     pub(super) async fn prepare_file(
         &self,
@@ -156,16 +155,16 @@ impl CampusClient {
         }
         let file = change.target.as_ref().ok_or(ReadError::Stale)?;
         self.check_file(file).await?;
-        let (target, consequence) = match change.action {
+        let mut target = display_name(file).to_owned();
+        let (action_label, consequence) = match change.action {
             CreateFolder if file.folder => {
                 let name = change.name.as_ref().ok_or(ReadError::Stale)?;
-                (
-                    format!("{} / {name}", display_name(file)),
-                    format!("在「{}」新建文件夹「{name}」", display_name(file)),
-                )
+                let effect = format!("在「{target}」新建文件夹「{name}」");
+                target = format!("{target} / {name}");
+                ("新建文件夹", effect)
             }
             Rename => (
-                display_name(file).to_owned(),
+                "重命名",
                 format!(
                     "重命名为「{}」",
                     change.name.as_ref().ok_or(ReadError::Stale)?
@@ -180,40 +179,35 @@ impl CampusClient {
                     return Err(ReadError::Stale);
                 }
                 self.check_file(folder).await?;
-                (
-                    display_name(file).to_owned(),
-                    format!(
-                        "{}到「{}」",
-                        if change.action == Move {
-                            "移动"
-                        } else {
-                            "复制"
-                        },
-                        display_name(folder)
-                    ),
-                )
+                let label = if change.action == Move {
+                    "移动文件"
+                } else {
+                    "复制文件"
+                };
+                (label, format!("{label}到「{}」", display_name(folder)))
             }
-            Recycle => (display_name(file).to_owned(), "移至回收站".into()),
-            Restore => (display_name(file).to_owned(), "从回收站恢复".into()),
-            DeleteForever => (display_name(file).to_owned(), "永久删除，无法恢复".into()),
-            CancelShare => (display_name(file).to_owned(), "取消分享，原链接失效".into()),
+            Recycle => ("移至回收站", "移至回收站".into()),
+            Restore => ("从回收站恢复", "从回收站恢复".into()),
+            DeleteForever => ("永久删除", "永久删除，无法恢复".into()),
+            CancelShare => ("取消分享", "取消分享，原链接失效".into()),
             CreateShare | UpdateShare => {
                 let settings = change.settings.as_ref().ok_or(ReadError::Stale)?;
                 ubaa_core::facade::UbaaClient::validate_bhpan_share_settings(settings)?;
-                (
-                    display_name(file).to_owned(),
-                    share_consequence(change.action, settings),
-                )
+                let label = if change.action == CreateShare {
+                    "创建分享"
+                } else {
+                    "更新分享"
+                };
+                (label, share_consequence(change.action, settings))
             }
-            DeleteScan if file.view == FilesView::Scans => {
-                (display_name(file).to_owned(), "永久删除扫描件".into())
-            }
+            DeleteScan if file.view == FilesView::Scans => ("删除扫描件", "永久删除扫描件".into()),
             PrintCancel if file.view == FilesView::Documents => {
-                (display_name(file).to_owned(), "取消云打印任务".into())
+                ("取消打印", "取消云打印任务".into())
             }
             _ => return Err(ReadError::Stale),
         };
         Ok(PreparedWrite {
+            action_label: action_label.into(),
             target,
             command: CampusWrite::Files(change),
             consequence,
@@ -223,11 +217,12 @@ impl CampusClient {
     }
     pub(super) async fn commit_file(&self, change: FileChange) -> CampusOutcome {
         let Some(file) = &change.target else {
-            return CampusOutcome::Rejected;
+            return CampusOutcome::Rejected(None);
         };
         let id = file.id.clone();
         let mut share_link = None;
         let mut extract_code = None;
+        let mut created_file = None;
         if matches!(change.action, PrintCancel | DeleteScan) {
             let scans = change.action == DeleteScan;
             let Ok(result) = self
@@ -251,11 +246,11 @@ impl CampusClient {
             }
         } else {
             let Ok(intent) = change.clone().intent() else {
-                return CampusOutcome::Rejected;
+                return CampusOutcome::Rejected(None);
             };
             let receipt = match self.client.bhpan_execute_write(intent).await {
                 Ok(receipt) => receipt,
-                Err(error) => return super::write_error_outcome(error.code),
+                Err(error) => return super::write_error_outcome(&error),
             };
             if let Some(share) = receipt.share
                 && matches!(change.action, CreateShare | UpdateShare)
@@ -264,20 +259,37 @@ impl CampusClient {
                 share_link = Some(delivery.link);
                 extract_code = delivery.extract_code;
             }
-            if let Some(folder) = change.destination {
-                let Some(item) = receipt.item else {
-                    return CampusOutcome::Uncertain;
-                };
-                if !self.client.bhpan_list(&folder.id).await.is_ok_and(|after| {
-                    Some(route(after.route)) == folder.route
-                        && after
-                            .items
-                            .iter()
-                            .any(|row| row.handle == item.handle && row.name == item.name)
-                }) {
-                    return CampusOutcome::Uncertain;
+            let created = match change.action {
+                CreateFolder => receipt.item.map(|item| (item, file)),
+                CopyFile | Move => {
+                    let Some((item, folder)) = receipt.item.zip(change.destination.as_ref()) else {
+                        return CampusOutcome::Uncertain;
+                    };
+                    let Ok(after) = self.client.bhpan_list(&folder.id).await else {
+                        return CampusOutcome::Uncertain;
+                    };
+                    if Some(route(after.route)) != folder.route {
+                        return CampusOutcome::Uncertain;
+                    }
+                    let Some(current) = after
+                        .items
+                        .into_iter()
+                        .find(|row| row.handle == item.handle && row.name == item.name)
+                    else {
+                        return CampusOutcome::Uncertain;
+                    };
+                    Some((current, folder))
                 }
-            }
+                _ => None,
+            };
+            created_file = created.map(|(item, folder)| {
+                Box::new(drive_entry(
+                    item,
+                    FilesView::Directory,
+                    folder.id.clone(),
+                    folder.route.clone(),
+                ))
+            });
             if change.action == CancelShare
                 && !self
                     .client
@@ -293,8 +305,22 @@ impl CampusClient {
             date: None,
             share_link,
             extract_code,
+            created_file,
         }
     }
+}
+
+fn verify_listing(expected: &FileEntry, items: Vec<FileEntry>) -> ReadResult<()> {
+    let mut matches = items.into_iter().filter(|row| row.id == expected.id);
+    let mut current = matches.next().ok_or(ReadError::Stale)?;
+    // 新建目录回执没有修改时间，首次列目录时才有该字段。
+    if expected.view == FilesView::Directory && expected.folder && expected.updated_at.is_none() {
+        current.updated_at = None;
+    }
+    if current != *expected || matches.next().is_some() {
+        return Err(ReadError::Stale);
+    }
+    Ok(())
 }
 
 fn display_name(entry: &FileEntry) -> &str {
@@ -396,4 +422,33 @@ fn 个人根目录展示为个人云盘不暴露姓名学号() {
         ..root
     };
     assert_eq!(display_name(&child), "讲义");
+}
+
+#[test]
+fn 新建目录可用首次查询补全的时间核对且不能误用同名目录() {
+    let folder = |modified_at| {
+        drive_entry(
+            ubaa_core::facade::BhpanItem {
+                handle: "folder".into(),
+                name: "作业".into(),
+                kind: BhpanItemKind::Folder,
+                scope: BhpanScope::Personal,
+                bytes: None,
+                created_at: None,
+                modified_at,
+            },
+            FilesView::Directory,
+            "root".into(),
+            Some("direct".into()),
+        )
+    };
+    let created = folder(None);
+    let listed = folder(Some(100));
+    assert!(verify_listing(&created, vec![listed.clone()]).is_ok());
+    assert!(verify_listing(&listed, vec![folder(Some(200))]).is_err());
+    let other = FileEntry {
+        id: "other".into(),
+        ..listed
+    };
+    assert!(verify_listing(&created, vec![other]).is_err());
 }

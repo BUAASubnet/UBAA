@@ -411,8 +411,20 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
         (_active != null && _active?.task?.pending == null)) {
       return;
     }
-    final service = widget.service;
-    if (_active != null) {
+    final activeTurn = _active;
+    if (activeTurn != null) {
+      final pending = activeTurn.task?.pending;
+      if (pending is AiTaskQuestion &&
+          images.isEmpty &&
+          prompt.isNotEmpty &&
+          (pending.allowCustom || pending.options.contains(prompt))) {
+        if (uiIsTouchPlatform(context)) FocusScope.of(context).unfocus();
+        _input.clear();
+        _toBottom();
+        _consume(activeTurn, pending, () => pending.respond(prompt));
+        return;
+      }
+      final service = widget.service;
       if (!await _session.supersedeActive()) return;
       if (!mounted ||
           !identical(service, widget.service) ||

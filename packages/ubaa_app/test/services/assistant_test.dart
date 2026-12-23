@@ -645,4 +645,60 @@ void main() {
       await check;
     });
   }
+
+  test('有写回执的轮次在停止中断时落盘保存', () async {
+    await service.createConversation('新建目录', serviceId: selected.id);
+    final first = service
+        .chat(
+          '建文件夹并分享',
+          conversationId: '对话',
+          expectedProfile: selected,
+          tools: testChatTools(),
+        )
+        .listen((_) {});
+    await turn.started.future;
+    turn.replies.add(
+      BridgeAgentEvent(
+        turnId: 1,
+        kind: BridgeAgentEventKind.card,
+        card: BridgeAgentCard(
+          kind: BridgeAgentCardKind.receipt,
+          title: '个人云盘 / 编译实验报告',
+          receipt: BridgeAgentReceiptView(
+            actionLabel: '新建文件夹',
+            tool: 'manage_files',
+            operation: 1,
+            target: '个人云盘 / 编译实验报告',
+            state: BridgeAgentWriteState.succeeded,
+          ),
+        ),
+      ),
+    );
+    await pumpEventQueue();
+    await first.cancel();
+    await turn.replies.close();
+    await pumpEventQueue();
+    expect(history.lastPage.savedPrompt, '建文件夹并分享');
+    expect(history.lastPage.savedAnswer, contains('新建文件夹「个人云盘 / 编译实验报告」已核实生效'));
+    expect(history.lastPage.savedOutcomes, hasLength(1));
+    expect(history.lastPage.savedOutcomes.single.actionLabel, '新建文件夹');
+  });
+
+  test('无写回执的轮次在停止中断时不写脏历史', () async {
+    await service.createConversation('查询', serviceId: selected.id);
+    final sub = service
+        .chat(
+          '只查不写然后停止',
+          conversationId: '对话',
+          expectedProfile: selected,
+          tools: testChatTools(),
+        )
+        .listen((_) {});
+    await turn.started.future;
+    await sub.cancel();
+    await turn.replies.close();
+    await pumpEventQueue();
+    expect(history.lastPage.savedPrompt, isNull);
+    expect(history.lastPage.savedOutcomes, isEmpty);
+  });
 }

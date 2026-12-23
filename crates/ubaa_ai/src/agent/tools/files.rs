@@ -1,5 +1,5 @@
 use super::{ToolRegistry, invalid, parse, plan, projection};
-use crate::agent::runtime::{LocalObject, OpaqueLocal, RefKind, RefRecord};
+use crate::agent::runtime::{LocalObject, OpaqueLocal, RefRecord};
 use crate::agent::{
     protocol::{ErrorCode, RefId, ToolError, ToolProjection},
     runtime::{CallPlan, ExecutionMode, Invocation, PreparedAction, ToolFuture, ToolHandler},
@@ -102,16 +102,8 @@ impl ToolHandler for Read {
                 "has_extract_code",
             ];
             let entries = data.items.into_iter().map(|entry| {
-                let key = json!([entry.view, entry.parent, entry.id]).to_string();
                 let model = json!(entry);
-                let record = RefRecord::new(
-                    RefKind::Object("file".into()),
-                    key,
-                    OpaqueLocal::Object(LocalObject::File {
-                        scope,
-                        entry: Box::new(entry),
-                    }),
-                );
+                let record = RefRecord::file(scope, Box::new(entry));
                 (model, Some(record))
             });
             projection::project(call, data.partial, data.stale, entries, fields)
@@ -283,9 +275,12 @@ fn unsupported_page_message(action: &str) -> Option<&'static str> {
 struct Write;
 impl ToolHandler for Write {
     fn definition(&self) -> ToolDefinition {
+        let perm_guide = r#"收作业或收集文件默认使用 ["display", "create"]；除非用户明确要求接收者查看或下载已有文件，否则不要授予 download、preview 或 modify。"#;
         ToolDefinition::new(
             "manage_files".try_into().unwrap(),
-            "按文件引用办理云盘与云打印写操作（上传、下载、预览、提交作业、打印提交与导出课件请引导用户前往对应业务页）。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建；改名用 name；create_share 须提供 share.permissions，其余 share 字段可选（默认文件名作标题、7 天有效、不限次数、无提取码），成功后回执返回 share_link 与 extract_code（如有）；update_share 只需传 share 中要变更的字段，未传字段沿用原分享设置（extract_code 不传保留原提取码、传空串清除、传非空则修改）。",
+            format!(
+                "按文件引用办理云盘与云打印写操作（上传、下载、预览、提交作业、打印提交与导出课件请引导用户前往对应业务页）。移动复制须给 destination_ref；create_folder 用 name，省略 target_ref 时在个人云盘根目录新建；改名用 name；create_folder、copy、move 成功后返回 created_ref，可直接用作 create_share 等后续操作的 target_ref，无需再调用 list_files；create_share 须提供 share.permissions（{perm_guide}），其余 share 字段可选（默认文件名作标题、7 天有效、不限次数、无提取码），成功后回执返回 share_link 与 extract_code（如有）；update_share 只需传 share 中要变更的字段，未传字段沿用原分享设置（extract_code 不传保留原提取码、传空串清除、传非空则修改）。"
+            ),
             json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -302,7 +297,7 @@ impl ToolHandler for Write {
                             "permissions": {
                                 "type": "array",
                                 "minItems": 1,
-                                "description": "分享权限列表（create_share 必填）：display=展示/列出文件或目录，preview=在线预览，download=下载，create=向文件夹上传/新建，modify=修改/重命名/替换",
+                                "description": format!("分享权限列表（create_share 必填）：display=展示/列出文件或目录，preview=在线预览，download=下载，create=向文件夹上传/新建，modify=修改/重命名/替换。{perm_guide}"),
                                 "items": {"enum": ["display", "preview", "download", "create", "modify"]}
                             },
                             "extract_code": {"type": "string", "description": "可选提取码：新建不传或空串表示无提取码；更新不传表示保留原提取码，传空串清除提取码，传非空设置新提取码"}

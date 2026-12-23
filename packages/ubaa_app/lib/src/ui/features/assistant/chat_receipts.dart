@@ -1,8 +1,14 @@
 part of 'chat_task.dart';
 
+String _receiptHeader(String status, String actionLabel) {
+  final action = actionLabel.trim();
+  return action.isEmpty ? status : '$status · $action';
+}
+
 class LedgerCard extends StatelessWidget {
-  const LedgerCard(this.item, {super.key});
+  const LedgerCard(this.item, {this.softened = false, super.key});
   final AiLedgerReceipt item;
+  final bool softened;
 
   @override
   Widget build(BuildContext context) {
@@ -12,8 +18,66 @@ class LedgerCard extends StatelessWidget {
       AiLedgerState.declined => '已取消办理',
       AiLedgerState.uncertain => '结果未知，请勿重复提交，可前往原页或通过查询确认',
     };
+    final heading = '执行回执 · ${_receiptHeader(label, item.actionLabel)}';
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    if (softened && item.state == AiLedgerState.failed) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: .55),
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(
+                Icons.info_outline_rounded,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _receiptHeader(label, item.actionLabel),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    item.target,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  if (item.reason case final reason?
+                      when reason.trim().isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      reason,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final (icon, tint) = switch (item.state) {
       AiLedgerState.succeeded => (Icons.check_circle_outline, colors.primary),
       AiLedgerState.failed => (Icons.error_outline, colors.error),
@@ -46,7 +110,7 @@ class LedgerCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '执行回执 · $label',
+                    heading,
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: item.attention
@@ -55,7 +119,7 @@ class LedgerCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                ChatCopy('卡片摘要', () => '执行回执 · $label'),
+                ChatCopy('卡片摘要', () => heading),
               ],
             ),
             const SizedBox(height: 6),

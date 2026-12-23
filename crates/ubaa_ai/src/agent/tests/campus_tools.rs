@@ -792,3 +792,169 @@ async fn host_actions_are_confirmed_and_app_is_optional() {
         "invalid_args"
     );
 }
+
+const REJECTION: &str = "云盘拒绝操作，请检查目标、同名文件与输入";
+
+fn folder_backend() -> ubaa_tools::backend::CampusBackend {
+    use ubaa_tools::backend::{
+        CampusBackend, CampusOutcome, CampusStub, CampusWrite, FileAction, PreparedWrite,
+    };
+    CampusBackend::stub(CampusStub {
+        read: Box::new(|_, _, _| panic!("新建后应直接使用回执中的文件引用")),
+        prepare: Box::new(|_, _, command| {
+            let CampusWrite::Files(change) = &command else {
+                panic!()
+            };
+            let (action_label, consequence) = match change.action {
+                FileAction::CreateFolder => ("新建文件夹", "在个人云盘新建文件夹"),
+                FileAction::CreateShare => {
+                    let target = change.target.as_ref().unwrap();
+                    assert!(target.folder);
+                    assert_eq!(target.id, "folder-handle");
+                    assert_eq!(
+                        json!(change.settings.as_ref().unwrap().permissions),
+                        json!(["display", "create"])
+                    );
+                    ("创建分享", "权限 展示、上传/新建")
+                }
+                _ => panic!(),
+            };
+            Ok(PreparedWrite {
+                command,
+                action_label: action_label.into(),
+                target: "作业".into(),
+                consequence: consequence.into(),
+                conflicts: vec![],
+                baseline: None,
+            })
+        }),
+        submit: Box::new(|_, _, prepared| {
+            Box::pin(async move {
+                let CampusWrite::Files(change) = prepared.command else {
+                    panic!()
+                };
+                match change.action {
+                FileAction::CreateFolder => CampusOutcome::Applied {
+                    id: "root".into(),
+                    date: None,
+                    share_link: None,
+                    extract_code: None,
+                    created_file: Some(from_value(json!({
+                        "view":"directory","id":"folder-handle","parent":"root","route":"direct",
+                        "kind":"folder","folder":true,"name":"作业","available":true
+                    })).unwrap()),
+                },
+                FileAction::CreateShare => CampusOutcome::Rejected(Some(REJECTION.into())),
+                _ => panic!(),
+            }
+            })
+        }),
+    })
+}
+
+async fn create_folder(tools: &ToolRegistry, turn: &AgentTurn) -> Value {
+    let output = invoke(
+        tools,
+        turn,
+        "manage_files",
+        json!({"action":"create_folder","name":"作业"}),
+    )
+    .await;
+    let item = &output["data"]["items"][0];
+    assert_eq!(item["state"], "succeeded");
+    assert!(item["created_ref"].as_str().unwrap().starts_with("obj_"));
+    json!({"action":"create_share","target_ref":item["created_ref"],"share":{"permissions":["display","create"]}})
+}
+
+#[tokio::test]
+async fn 新建目录后直接分享并保留拒绝原因() {
+    let (session, _) = session([]);
+    session.set_backend(folder_backend(), None);
+    let turn = automatic(&session, |_| AgentReply::confirm(true));
+    let tools = registry(Campus::Beijing);
+    let share = create_folder(&tools, &turn).await;
+    assert!(
+        session
+            .snapshot()
+            .iter()
+            .any(|record| record.kind == RefKind::Object("file".into())
+                && record.canonical_object_key == r#"["directory","root","folder-handle"]"#)
+    );
+    let output = invoke(&tools, &turn, "manage_files", share).await;
+    let item = &output["data"]["items"][0];
+    assert_eq!(item["state"], "failed");
+    assert_eq!(item["reason"], REJECTION);
+    assert_eq!(
+        session.receipts()[1].state,
+        WriteState::Failed {
+            reason: REJECTION.into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn 分享确认被打断时保留建目录回执与原权限提案() {
+    let (session, http) = session([response(&[])]);
+    session.set_backend(folder_backend(), None);
+    let handle = session.clone();
+    let turn = session
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                images: vec![],
+                text: "新建作业目录并分享".into(),
+            },
+            move |event| {
+                if let AgentEvent::Need(ticket, AgentNeed::Confirm(items)) = event
+                    && items[0].action_label == "新建文件夹"
+                {
+                    assert!(handle.reply(ticket, AgentReply::confirm(true)));
+                }
+            },
+        )
+        .unwrap();
+    let tools = registry(Campus::Beijing);
+    let share = create_folder(&tools, &turn).await;
+    let mut pending = std::pin::pin!(invoke(&tools, &turn, "manage_files", share));
+    assert!(futures_util::poll!(&mut pending).is_pending());
+    assert_eq!(session.receipts()[1].state, WriteState::Pending);
+    session.supersede();
+    assert_eq!(
+        session.receipts()[1].state,
+        WriteState::Interrupted {
+            reason: "等待确认时已停止，未提交".into()
+        }
+    );
+    automatic(&session, |_| panic!())
+        .run_message("继续", &tools)
+        .await
+        .unwrap();
+    let messages = &request(&http, 0)["messages"];
+    assert_eq!(messages[1]["content"], "新建作业目录并分享");
+    let summary = messages[2]["content"].as_str().unwrap();
+    for text in [
+        "新建文件夹",
+        "作业",
+        "创建分享",
+        "未提交",
+        "展示、上传/新建",
+    ] {
+        assert!(summary.contains(text), "{summary}");
+    }
+    assert!(!summary.contains("obj_") && !summary.contains("rcpt_"));
+    let context = messages[3]["content"].as_str().unwrap();
+    let facts: Value = serde_json::from_str(
+        context
+            .split_once("[此前操作回执：")
+            .unwrap()
+            .1
+            .strip_suffix("]\n继续")
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(facts[0]["state"], "succeeded");
+    assert_eq!(facts[0]["action"], "新建文件夹");
+    assert_eq!(facts[1]["state"], "interrupted");
+    assert_eq!(facts[1]["target"], "作业");
+    assert_eq!(facts[1]["proposal"], "权限 展示、上传/新建");
+    assert_eq!(facts[1]["reason"], "等待确认时已停止，未提交");
+}

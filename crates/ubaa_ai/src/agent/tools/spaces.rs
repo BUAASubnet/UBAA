@@ -452,7 +452,16 @@ impl ToolHandler for Book {
                     {
                         *input
                     }
-                    None => return Ok(vec![PreparedAction::declined(&row.title)]),
+                    None => {
+                        return Ok(vec![PreparedAction::declined(
+                            if cancel {
+                                "取消预约"
+                            } else {
+                                "预约场馆"
+                            },
+                            &row.title,
+                        )]);
+                    }
                     _ => return Err(invalid()),
                 }
             } else if cancel {

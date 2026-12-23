@@ -293,4 +293,59 @@ void main() {
     expect(find.textContaining('本机办理结果'), findsNothing);
     expect(next.prompts, isEmpty);
   });
+
+  testWidgets('ask_user 等待态在底部输入框发送直接作答，不顶掉当前轮次', (tester) async {
+    final service = await _ask(tester, '查空教室');
+    final emit = service.lastTools!.onTask;
+    String? answered;
+    emit(
+      AiTaskQuestion(
+        question: '在哪个校区？',
+        options: const ['沙河', '学院路'],
+        allowCustom: true,
+        respond: (value) => answered = value,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('在哪个校区？'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, '沙河主楼');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(answered, '沙河主楼');
+    expect(service.prompts, ['查空教室']);
+    expect(find.text('在哪个校区？'), findsNothing);
+    await replyToChat(tester, service, '已查询沙河主楼空教室');
+  });
+
+  testWidgets('先失败后成功时回执显示动作名并弱化前置失败，不弱化结果未知', (tester) async {
+    final service = await _ask(tester, '建文件夹并分享');
+    final emit = service.lastTools!.onTask;
+    emit(
+      const AiLedgerReceipt(
+        1,
+        'manage_files',
+        '个人云盘 / 编译实验报告',
+        AiLedgerState.failed,
+        '云盘拒绝操作，请检查目标、同名文件与输入',
+        actionLabel: '新建文件夹',
+      ),
+    );
+    emit(
+      const AiLedgerReceipt(
+        2,
+        'manage_files',
+        '编译实验报告',
+        AiLedgerState.succeeded,
+        null,
+        actionLabel: '创建分享',
+      ),
+    );
+    await replyToChat(tester, service, '已生成分享链接');
+    expect(find.text('办理失败 · 新建文件夹'), findsOneWidget);
+    expect(find.text('执行回执 · 办理失败 · 新建文件夹'), findsNothing);
+    expect(find.text('云盘拒绝操作，请检查目标、同名文件与输入'), findsOneWidget);
+    expect(find.text('已核实生效 · 创建分享'), findsOneWidget);
+  });
 }

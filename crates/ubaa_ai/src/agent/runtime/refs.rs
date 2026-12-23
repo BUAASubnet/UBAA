@@ -12,6 +12,7 @@ pub enum RefKind {
 
 #[derive(Clone, Debug)]
 pub struct Receipt {
+    pub created_file: Option<Box<FileEntry>>,
     pub start: Option<BeijingDateTime>,
     pub end: Option<BeijingDateTime>,
     pub date: Option<IsoDate>,
@@ -75,6 +76,15 @@ pub struct RefRecord {
 }
 
 impl RefRecord {
+    pub(crate) fn file(scope: FilesScope, entry: Box<FileEntry>) -> Self {
+        let key = serde_json::json!([entry.view, entry.parent, entry.id]).to_string();
+        Self::new(
+            RefKind::Object("file".into()),
+            key,
+            OpaqueLocal::Object(LocalObject::File { scope, entry }),
+        )
+    }
+
     #[must_use]
     pub fn new(kind: RefKind, key: String, payload: OpaqueLocal) -> Self {
         Self {

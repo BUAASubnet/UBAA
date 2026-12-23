@@ -29,6 +29,7 @@ pub enum CampusWrite {
 
 #[derive(Clone)]
 pub struct PreparedWrite {
+    pub action_label: String,
     pub command: CampusWrite,
     pub target: String,
     pub consequence: String,
@@ -42,8 +43,9 @@ pub enum CampusOutcome {
         date: Option<chrono::NaiveDate>,
         share_link: Option<String>,
         extract_code: Option<String>,
+        created_file: Option<Box<super::FileEntry>>,
     },
-    Rejected,
+    Rejected(Option<String>),
     Pending,
     Uncertain,
 }
@@ -56,13 +58,14 @@ impl CampusOutcome {
             date,
             share_link: None,
             extract_code: None,
+            created_file: None,
         }
     }
 }
 
-pub(super) const fn write_error_outcome(code: ubaa_core::facade::ErrorCode) -> CampusOutcome {
+pub(super) fn write_error_outcome(error: &ubaa_core::facade::UbaaError) -> CampusOutcome {
     use ubaa_core::facade::ErrorCode;
-    match code {
+    match error.code {
         ErrorCode::OutcomeUnknown
         | ErrorCode::NetworkError
         | ErrorCode::Timeout
@@ -78,7 +81,10 @@ pub(super) const fn write_error_outcome(code: ubaa_core::facade::ErrorCode) -> C
         | ErrorCode::PermissionDenied
         | ErrorCode::BusinessUnavailable
         | ErrorCode::BusinessRejected
-        | ErrorCode::UpdateRequired => CampusOutcome::Rejected,
+        | ErrorCode::UpdateRequired => {
+            let reason = error.message.trim();
+            CampusOutcome::Rejected((!reason.is_empty()).then(|| reason.to_owned()))
+        }
     }
 }
 
@@ -133,29 +139,29 @@ impl CampusBackend {
                 Box::pin(self.prepare(account, generation, CampusWrite::Agenda(change.clone())))
                     .await
             else {
-                return CampusOutcome::Rejected;
+                return CampusOutcome::Rejected(None);
             };
             if current.baseline != prepared.baseline
                 || current.conflicts != prepared.conflicts
                 || current.target != prepared.target
                 || current.consequence != prepared.consequence
             {
-                return CampusOutcome::Rejected;
+                return CampusOutcome::Rejected(None);
             }
         }
         let Ok(client) = source(account, generation) else {
-            return CampusOutcome::Rejected;
+            return CampusOutcome::Rejected(None);
         };
         Box::pin(async move {
             match prepared.command {
                 CampusWrite::Appeal(change) => client.commit_appeal(change).await,
                 CampusWrite::Agenda(change) => client
                     .commit_agenda(change, prepared.baseline.as_deref())
-                    .unwrap_or(CampusOutcome::Rejected),
+                    .unwrap_or(CampusOutcome::Rejected(None)),
                 CampusWrite::Renew(loan) => client.commit_renewal(&loan).await,
                 CampusWrite::Booking(change) => client.commit_booking(*change).await,
                 CampusWrite::Exercise(input) => client.commit_exercise(&input).await,
-                CampusWrite::ExerciseAuto(_) => CampusOutcome::Rejected,
+                CampusWrite::ExerciseAuto(_) => CampusOutcome::Rejected(None),
                 CampusWrite::Scan(input) => client.commit_scan(&input).await,
                 CampusWrite::Files(change) => client.commit_file(*change).await,
                 CampusWrite::Academic(action, target) => {
@@ -165,4 +171,25 @@ impl CampusBackend {
         })
         .await
     }
+}
+
+#[test]
+fn 明确拒绝时仅保留非空的安全消息() {
+    use ubaa_core::facade::{ErrorCode, ErrorKind, UbaaError};
+    let error = |message: &str| {
+        UbaaError::new(
+            ErrorCode::BusinessRejected,
+            ErrorKind::Upstream,
+            false,
+            message,
+        )
+    };
+    assert!(
+        matches!(write_error_outcome(&error("  云盘拒绝操作，请检查目标、同名文件与输入  ")),
+        CampusOutcome::Rejected(Some(reason)) if reason == "云盘拒绝操作，请检查目标、同名文件与输入")
+    );
+    assert!(matches!(
+        write_error_outcome(&error("  ")),
+        CampusOutcome::Rejected(None)
+    ));
 }

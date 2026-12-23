@@ -433,6 +433,7 @@ class BridgeAgentNeed {
 enum BridgeAgentNeedKind { confirm, interactiveInput, appAction, reauth }
 
 class BridgeAgentReceiptView {
+  final String actionLabel;
   final String tool;
   final PlatformInt64 operation;
   final String target;
@@ -442,6 +443,7 @@ class BridgeAgentReceiptView {
   final String? agendaId;
 
   const BridgeAgentReceiptView({
+    required this.actionLabel,
     required this.tool,
     required this.operation,
     required this.target,
@@ -453,6 +455,7 @@ class BridgeAgentReceiptView {
 
   @override
   int get hashCode =>
+      actionLabel.hashCode ^
       tool.hashCode ^
       operation.hashCode ^
       target.hashCode ^
@@ -466,6 +469,7 @@ class BridgeAgentReceiptView {
       identical(this, other) ||
       other is BridgeAgentReceiptView &&
           runtimeType == other.runtimeType &&
+          actionLabel == other.actionLabel &&
           tool == other.tool &&
           operation == other.operation &&
           target == other.target &&

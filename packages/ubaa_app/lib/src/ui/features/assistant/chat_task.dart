@@ -33,14 +33,26 @@ class ChatTaskPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final task = turn.task!;
+    final hasUncertain = task.ledger.values.any(
+      (item) => item.state == AiLedgerState.uncertain,
+    );
+    var lastSucceededGroup = -1;
+    for (var i = 0; i < task.actionGroups.length; i++) {
+      if (task.actionGroups[i].receipts.values.any(
+        (item) => item.state == AiLedgerState.succeeded,
+      )) {
+        lastSucceededGroup = i;
+      }
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final group in task.actionGroups)
+        for (final (index, group) in task.actionGroups.indexed)
           _StatefulActionCard(
             key: ObjectKey(group),
             group: group,
             active: active,
+            softenFailed: !hasUncertain && index < lastSucceededGroup,
             openOriginal: openOriginal,
             onUndoAgenda: onUndoAgenda,
             onDecide: (approval, decision, edits) => onAnswer(approval, () {

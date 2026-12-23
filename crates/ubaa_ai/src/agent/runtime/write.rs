@@ -5,7 +5,7 @@ use super::{
 };
 use crate::agent::protocol::{Status, ToolError, ToolOutput, UiCard};
 use serde_json::json;
-use ubaa_tools::backend::{AgendaAction, CampusWrite};
+use ubaa_tools::backend::{AgendaAction, CampusWrite, FilesScope};
 
 impl Invocation<'_> {
     pub(super) async fn write(
@@ -54,15 +54,14 @@ impl Invocation<'_> {
                     .as_ref()
                     .is_none_or(|keep| keep.contains(&item_idx));
             let view = if !selected {
-                self.record(index, WriteState::Declined, None, None, None)?
+                self.record(index, WriteState::Declined)?
             } else if stopped {
-                self.record(index, WriteState::stopped(), None, None, None)?
+                self.record(index, WriteState::stopped())?
             } else {
                 if let Some(edit) = decision.edits.iter().find(|e| e.index == item_idx)
                     && let Err(reason) = self.apply_local_edit(index, &mut action, edit).await
                 {
-                    let view =
-                        self.record(index, WriteState::Failed { reason }, None, None, None)?;
+                    let view = self.record(index, WriteState::Failed { reason })?;
                     views.push(view);
                     continue;
                 }
@@ -122,19 +121,18 @@ impl Invocation<'_> {
             .await
             .map_err(|err| err.message)?;
         action.campus = refreshed.campus;
-        action
-            .confirmation
-            .target
-            .clone_from(&refreshed.confirmation.target);
-        action.confirmation.conflicts = refreshed.confirmation.conflicts;
-        action.confirmation.consequence = refreshed.confirmation.consequence;
-        action.confirmation.agenda = refreshed.confirmation.agenda;
-        {
-            let mut session = self.context.state().map_err(|err| err.message)?;
-            session.ledger.entries[index]
-                .target
-                .clone_from(&action.confirmation.target);
-        }
+        let tool = std::mem::take(&mut action.confirmation.tool);
+        action.confirmation = refreshed.confirmation;
+        action.confirmation.tool = tool;
+        let mut session = self.context.state().map_err(|err| err.message)?;
+        let entry = &mut session.ledger.entries[index];
+        entry.target.clone_from(&action.confirmation.target);
+        entry
+            .action_label
+            .clone_from(&action.confirmation.action_label);
+        entry
+            .consequence
+            .clone_from(&action.confirmation.consequence);
         Ok(())
     }
 
@@ -153,9 +151,6 @@ impl Invocation<'_> {
                 WriteState::Failed {
                     reason: error.message,
                 },
-                None,
-                None,
-                None,
             )?;
             if error.code == crate::agent::protocol::ErrorCode::AuthRequired {
                 ctx.reauth().await?;
@@ -190,21 +185,25 @@ impl Invocation<'_> {
         is_agenda_create: bool,
         outcome: WriteOutcome,
     ) -> Result<ReceiptView, ToolError> {
-        let mut agenda_id = None;
-        let mut share_link = None;
-        let mut extract_code = None;
+        let mut session = self.context.state()?;
         let state = match outcome {
-            WriteOutcome::Verified(receipt) => {
-                if is_agenda_create {
-                    agenda_id = receipt.agenda.as_ref().and_then(|row| row.id.clone());
+            WriteOutcome::Verified(mut receipt) => {
+                let account = session.binding.account_id.clone();
+                if let Some(entry) = receipt.created_file.take() {
+                    let file = RefRecord::file(FilesScope::Bhpan, entry);
+                    let id = file.ref_id.clone();
+                    session.refs.insert(file, &account)?;
+                    session.ledger.entries[index].created_ref = Some(id);
                 }
-                share_link.clone_from(&receipt.share_link);
-                extract_code.clone_from(&receipt.extract_code);
+                let view = &mut session.ledger.entries[index];
+                if is_agenda_create {
+                    view.agenda_id = receipt.agenda.as_ref().and_then(|row| row.id.clone());
+                }
+                view.share_link.clone_from(&receipt.share_link);
+                view.extract_code.clone_from(&receipt.extract_code);
                 let record = RefRecord::new(RefKind::Receipt, key, OpaqueLocal::Receipt(receipt));
                 let receipt_ref = record.ref_id.clone();
-                let mut state = self.context.state()?;
-                let account = state.binding.account_id.clone();
-                state.refs.insert(record, &account)?;
+                session.refs.insert(record, &account)?;
                 WriteState::Succeeded { receipt_ref }
             }
             WriteOutcome::Unverified(_) => WriteState::Uncertain {
@@ -216,30 +215,27 @@ impl Invocation<'_> {
             WriteOutcome::Rejected(reason) => WriteState::Failed { reason },
             WriteOutcome::Unknown(hint) => WriteState::Uncertain { hint },
         };
-        self.record(index, state, agenda_id, share_link, extract_code)
+        session.ledger.in_flight = None;
+        session.ledger.entries[index].state = state;
+        let view = session.ledger.entries[index].clone();
+        drop(session);
+        Ok(self.emit_receipt(view))
     }
 
-    fn record(
-        &self,
-        index: usize,
-        state: WriteState,
-        agenda_id: Option<String>,
-        share_link: Option<String>,
-        extract_code: Option<String>,
-    ) -> Result<ReceiptView, ToolError> {
+    fn record(&self, index: usize, state: WriteState) -> Result<ReceiptView, ToolError> {
         let view = {
             let mut session = self.context.state()?;
-            session.ledger.in_flight = None;
             let entry = &mut session.ledger.entries[index];
             entry.state = state;
-            entry.agenda_id = agenda_id;
-            entry.share_link = share_link;
-            entry.extract_code = extract_code;
             entry.clone()
         };
+        Ok(self.emit_receipt(view))
+    }
+
+    fn emit_receipt(&self, view: ReceiptView) -> ReceiptView {
         self.context
             .emit(AgentEvent::Card(UiCard::Receipt(view.clone())));
-        Ok(view)
+        view
     }
 }
 

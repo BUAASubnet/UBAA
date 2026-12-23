@@ -28,7 +28,7 @@ fn sign(course_id: i64, action: AcademicAction) -> BykcSignRequest {
     }
 }
 fn failure(error: &RoutedError) -> CampusOutcome {
-    super::write_error_outcome(error.error.code)
+    super::write_error_outcome(&error.error)
 }
 fn mode(target: &AcademicTarget) -> ReadResult<ConnectionMode> {
     match target.route.as_str() {
@@ -75,7 +75,7 @@ impl CampusClient {
             return Err(ReadError::Unavailable);
         }
         let expected = mode(&target)?;
-        let consequence = match action {
+        let (action_label, consequence) = match action {
             SubmitEvaluation => {
                 let request = self.evaluation_request(&target).await?;
                 let result = self
@@ -85,7 +85,7 @@ impl CampusClient {
                 if result.resolution.mode != expected || result.data.targets != request.targets {
                     return Err(ReadError::Stale);
                 }
-                "提交本门课程评教，提交后不可撤回"
+                ("提交评教", "提交本门课程评教，提交后不可撤回")
             }
             BoyaSelect => {
                 let page = self
@@ -105,7 +105,7 @@ impl CampusClient {
                 {
                     return Err(ReadError::Stale);
                 }
-                "选修博雅课程"
+                ("博雅选课", "选修博雅课程")
             }
             BoyaDrop | BoyaSignin | BoyaSignout => {
                 let result = self.client.bykc_chosen_courses().await?;
@@ -121,10 +121,10 @@ impl CampusClient {
                 {
                     return Err(ReadError::Stale);
                 }
-                let (eligibility, label) = match action {
-                    BoyaDrop => (row.deselect_eligibility, "退课后可能丧失名额"),
-                    BoyaSignin => (row.sign_eligibility, "提交上课签到"),
-                    BoyaSignout => (row.sign_out_eligibility, "提交下课签退"),
+                let (eligibility, label, effect) = match action {
+                    BoyaDrop => (row.deselect_eligibility, "博雅退课", "退课后可能丧失名额"),
+                    BoyaSignin => (row.sign_eligibility, "博雅签到", "提交上课签到"),
+                    BoyaSignout => (row.sign_out_eligibility, "博雅签退", "提交下课签退"),
                     BoyaSelect | SubmitEvaluation => return Err(ReadError::Stale),
                 };
                 if eligibility != ActionEligibility::Allowed {
@@ -140,10 +140,11 @@ impl CampusClient {
                         return Err(ReadError::Stale);
                     }
                 }
-                label
+                (label, effect)
             }
         };
         Ok(PreparedWrite {
+            action_label: action_label.into(),
             target: target.title.clone(),
             command: CampusWrite::Academic(action, target),
             consequence: consequence.into(),
@@ -157,11 +158,11 @@ impl CampusClient {
         target: &AcademicTarget,
     ) -> CampusOutcome {
         let Ok(expected) = mode(target) else {
-            return CampusOutcome::Rejected;
+            return CampusOutcome::Rejected(None);
         };
         let verified = if action == SubmitEvaluation {
             let Ok(request) = self.evaluation_request(target).await else {
-                return CampusOutcome::Rejected;
+                return CampusOutcome::Rejected(None);
             };
             match self
                 .client
@@ -170,7 +171,7 @@ impl CampusClient {
             {
                 Err(error) => return failure(&error),
                 Ok(result) if result.data.outcome_unknown => return CampusOutcome::Uncertain,
-                Ok(result) if !result.data.success => return CampusOutcome::Rejected,
+                Ok(result) if !result.data.success => return CampusOutcome::Rejected(None),
                 Ok(_) => (),
             }
             self.client.scan_evaluation().await.is_ok_and(|after| {
@@ -189,7 +190,7 @@ impl CampusClient {
             })
         } else {
             let Ok(id) = target.course_id.parse() else {
-                return CampusOutcome::Rejected;
+                return CampusOutcome::Rejected(None);
             };
             let result = match action {
                 BoyaSelect => {
@@ -207,7 +208,7 @@ impl CampusClient {
                         .bykc_sign_course_if_route_matches(sign(id, action), expected)
                         .await
                 }
-                SubmitEvaluation => return CampusOutcome::Rejected,
+                SubmitEvaluation => return CampusOutcome::Rejected(None),
             };
             if let Err(error) = result {
                 return failure(&error);

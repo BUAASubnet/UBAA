@@ -102,7 +102,7 @@ async fn confirmed_follow_submits_once_without_an_extra_detail_preflight() {
     let prepared = backend.prepare("甲", 1, change).await.unwrap();
     assert!(matches!(
         backend.submit("甲", 2, prepared.clone()).await,
-        CampusOutcome::Rejected
+        CampusOutcome::Rejected(None)
     ));
     assert_eq!(transport.requests().unwrap().len(), 3);
     assert!(matches!(
@@ -173,38 +173,6 @@ async fn verified_receipt_is_an_immutable_anchor_for_another_tool() {
     assert!(!wire.contains("本机回执"));
 }
 
-#[tokio::test]
-async fn ledger_forwards_states_without_local_receipt_text() {
-    let (session, http) = session([response(&[call("batch")]), response(&[])]);
-    let count = AtomicUsize::new(0);
-    let example = Example {
-        submitter: Some(Arc::new(move || {
-            WriteOutcome::Rejected(
-                if count.fetch_add(1, Ordering::Relaxed) == 0 {
-                    "条件不符"
-                } else {
-                    "/tmp/fixture/private"
-                }
-                .into(),
-            )
-        })),
-        ..Default::default()
-    };
-    automatic(&session, |need| approve(&need))
-        .run_message("办理", &example.registry())
-        .await
-        .unwrap();
-    let wire = request(&http, 1);
-    let result = wire["messages"][3]["content"].as_str().unwrap();
-    assert!(result.contains(r#""tool":"example""#));
-    assert!(result.contains(r#""state":"failed""#));
-    assert!(!wire.to_string().contains("条件不符"));
-    assert!(!wire.to_string().contains("/tmp/fixture/private"));
-    assert!(
-        matches!(&session.receipts()[1].state,WriteState::Failed{reason} if reason=="/tmp/fixture/private")
-    );
-}
-
 fn approve(need: &AgentNeed) -> AgentReply {
     match need {
         AgentNeed::Confirm(_) => AgentReply::confirm(true),
@@ -247,7 +215,7 @@ async fn exact_effect_dedup_and_one_shot_tickets() {
     assert_eq!(session.snapshot().len(), 3);
     let wire = request(&http, 2).to_string();
     assert!(wire.contains("ineligible") && wire.contains("succeeded"));
-    assert!(!wire.contains("本机目标") && !wire.contains("本机回执"));
+    assert!(wire.contains("本机目标") && !wire.contains("本机回执"));
 }
 
 #[tokio::test]
@@ -282,8 +250,8 @@ async fn unknown_stops_batch_and_informs_next_turn_without_locking() {
     let wire = request(&http, 1);
     let facts = wire["messages"][3]["content"].as_str().unwrap();
     assert!(facts.contains(r#""state":"uncertain""#) && facts.contains(r#""state":"failed""#));
-    assert!(!wire.to_string().contains("待查"));
-    assert!(!wire.to_string().contains("前项结果未知"));
+    assert!(facts.contains("待查"));
+    assert!(facts.contains("前项结果未知"));
     assert_eq!(
         views[2].state,
         WriteState::Failed {

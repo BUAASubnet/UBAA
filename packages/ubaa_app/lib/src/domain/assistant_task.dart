@@ -28,10 +28,11 @@ final class AiLedgerReceipt extends AiTaskEvent {
     this.target,
     this.state,
     this.reason, {
+    this.actionLabel = '',
     this.agendaId,
   });
   final int operation;
-  final String tool, target;
+  final String tool, target, actionLabel;
   final AiLedgerState state;
   final String? reason;
   final String? agendaId;

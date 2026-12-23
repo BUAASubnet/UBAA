@@ -194,6 +194,14 @@ impl CampusClient {
         }
         let target = format_booking_target(row);
         Ok(PreparedWrite {
+            action_label: if cancel {
+                "取消预约"
+            } else if row.provider == "seat" {
+                "预约座位"
+            } else {
+                "预约场馆"
+            }
+            .into(),
             target,
             consequence: if cancel {
                 "取消后将释放原时段"
@@ -215,7 +223,7 @@ impl CampusClient {
         };
         let cancel = matches!(change.input, BookingInput::Cancel(_));
         let Ok(request) = change.request() else {
-            return CampusOutcome::Rejected;
+            return CampusOutcome::Rejected(None);
         };
         let sent = match request {
             Request::Seat(form) => self
@@ -256,8 +264,8 @@ impl CampusClient {
         };
         let id = match sent {
             Ok((true, id)) => id,
-            Err(error) => return super::write_error_outcome(error.error.code),
-            _ => return CampusOutcome::Rejected,
+            Err(error) => return super::write_error_outcome(&error.error),
+            _ => return CampusOutcome::Rejected(None),
         };
         let Ok(orders) = self.order_evidence(&row.provider).await else {
             return CampusOutcome::Uncertain;
@@ -274,7 +282,7 @@ impl CampusClient {
         }
         match evidence.outcome(cancel, true) {
             OrderResult::Verified => CampusOutcome::applied(actual.id, None),
-            OrderResult::Rejected => CampusOutcome::Rejected,
+            OrderResult::Rejected => CampusOutcome::Rejected(None),
             OrderResult::Pending => CampusOutcome::Pending,
             OrderResult::Unknown => CampusOutcome::Uncertain,
         }

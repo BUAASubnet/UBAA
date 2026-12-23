@@ -163,6 +163,11 @@ impl HistoryCard {
     #[must_use]
     pub fn summary(kind: HistoryCardKind, mut row: HistoryRow, fetched_at_ms: i64) -> Self {
         row.title = label(&row.title);
+        row.subtitle = row
+            .subtitle
+            .as_deref()
+            .map(label)
+            .filter(|text| !text.is_empty());
         Self(StoredCard {
             kind,
             fetched_at_ms,

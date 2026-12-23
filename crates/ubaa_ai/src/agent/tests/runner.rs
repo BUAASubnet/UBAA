@@ -229,7 +229,7 @@ async fn changed_guard_during_confirmation_prevents_submission() {
     );
     assert!(matches!(
         session.receipts()[0].state,
-        WriteState::Failed { .. }
+        WriteState::Interrupted { .. }
     ));
     assert_eq!(http.requests().len(), 1);
 }
@@ -262,7 +262,7 @@ async fn cancellation_wakes_pending_user_interaction() {
     assert_eq!(future.await, Err(AiError::Cancelled));
     assert!(matches!(
         session.receipts()[0].state,
-        WriteState::Failed { .. }
+        WriteState::Interrupted { .. }
     ));
 }
 
@@ -386,4 +386,81 @@ async fn parallel_calls_count_as_one_round_before_text_wrap_up() {
         .unwrap();
     assert_eq!((usage.rounds, usage.tools, usage.requests), (1, 2, 2));
     assert_eq!(request(&http, 1)["tool_choice"], "none");
+}
+
+#[tokio::test]
+async fn 中止时只保留待回答的问题和对应提问() {
+    let (session, http) = session([
+        named_frame(
+            "ask_user",
+            &[json!({"question":"在哪个校区？","options":["沙河","学院路"]})],
+            "",
+        ),
+        response(&[]),
+    ]);
+    let tools = registry(crate::agent::tools::Campus::Beijing);
+    let start = |text: &str| {
+        session
+            .start_turn(
+                AgentTurnInput::UserMessage {
+                    images: vec![],
+                    text: text.into(),
+                },
+                |_| {},
+            )
+            .unwrap()
+    };
+    let read = start("取消的查询");
+    let result = invoke(
+        &Example::default().registry(),
+        &read,
+        "example",
+        call("draft"),
+    )
+    .await;
+    assert_eq!(result["status"], "ok");
+    session.cancel(read.id());
+    let turn = start("查空教室");
+    let mut running = std::pin::pin!(turn.run(&tools));
+    assert!(futures_util::poll!(&mut running).is_pending());
+    session.supersede();
+    assert_eq!(running.await, Err(AiError::Cancelled));
+    start("沙河").run(&tools).await.unwrap();
+    let messages = &request(&http, 1)["messages"];
+    assert_eq!(messages.as_array().unwrap().len(), 4);
+    assert_eq!(messages[1]["content"], "查空教室");
+    assert!(
+        messages[2]["content"]
+            .as_str()
+            .unwrap()
+            .contains("在哪个校区？")
+    );
+}
+
+#[tokio::test]
+async fn 模型未给出有效回答时保留已完成的操作() {
+    let (session, http) = session([
+        response(&[call("create")]),
+        reply_frame(&[], " "),
+        response(&[]),
+    ]);
+    let tools = Example::default().registry();
+    assert!(
+        automatic(&session, |_| AgentReply::confirm(true))
+            .run_message("执行修改", &tools)
+            .await
+            .is_err()
+    );
+    automatic(&session, |_| panic!())
+        .run_message("结果呢", &tools)
+        .await
+        .unwrap();
+    let messages = &request(&http, 2)["messages"];
+    assert_eq!(messages[1]["content"], "执行修改");
+    assert!(
+        messages[2]["content"]
+            .as_str()
+            .unwrap()
+            .contains("本机目标甲")
+    );
 }

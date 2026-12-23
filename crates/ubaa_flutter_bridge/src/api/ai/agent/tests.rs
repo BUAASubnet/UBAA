@@ -270,6 +270,7 @@ fn typed_confirmation_and_batch() {
         Confirmation {
             target: "交开源导论作业 · 2026-12-29 00:00 截止".into(),
             conflicts: vec![],
+            action_label: "新建待办".into(),
             consequence: "创建待办".into(),
             tool: "manage_agenda".into(),
             is_local: true,
@@ -287,6 +288,7 @@ fn typed_confirmation_and_batch() {
         Confirmation {
             target: "健身".into(),
             conflicts: vec![],
+            action_label: "新建日程".into(),
             consequence: "创建日程".into(),
             tool: "manage_agenda".into(),
             is_local: true,
