@@ -13,6 +13,7 @@ import '../../write_callbacks.dart' show YgdkPhotoPicker;
 import 'recording_link.dart';
 import 'chat_business.dart';
 import 'chat_composer.dart';
+import 'chat_files.dart';
 import 'chat_images.dart';
 import 'chat_message.dart';
 import 'chat_session.dart';
@@ -38,6 +39,9 @@ class AiChatPage extends StatefulWidget {
     this.initialDraft = '',
     this.device,
     this.pickImage,
+    this.pickFile,
+    this.pickDownload,
+    this.previewFile,
     this.scan,
     this.onTaskLogin,
     this.loadCgyyDefaults,
@@ -48,6 +52,9 @@ class AiChatPage extends StatefulWidget {
   });
   final String initialDraft;
   final AiImagePicker? pickImage;
+  final AiFilePicker? pickFile;
+  final AiFileDownloadPicker? pickDownload;
+  final AiFileDownloadPicker? previewFile;
   final AiBusinessScan? scan;
   final void Function(BuildContext, AiTaskAuthentication)? onTaskLogin;
   final Future<CgyyReservationDefaults?> Function()? loadCgyyDefaults;
@@ -65,6 +72,7 @@ class AiChatPage extends StatefulWidget {
 class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
   final _input = TextEditingController();
   final _images = ChatImages();
+  final _files = ChatFiles();
   final _scroll = ScrollController();
   final _scope = ValueNotifier(0);
   final _away = ValueNotifier(false);
@@ -134,6 +142,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
     }
     if (identical(oldWidget.service, widget.service)) return;
     _images.clear();
+    _files.clearAndRelease();
     _scope.value++;
     if (widget.pages != null && identical(widget.pages, oldWidget.pages)) {
       _session.rebind(widget.service);
@@ -158,6 +167,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
     _scope.dispose();
     _input.dispose();
     _images.dispose();
+    _files.dispose();
     _scroll.dispose();
     _away.dispose();
     super.dispose();
@@ -165,6 +175,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
 
   void _reset({String draft = ''}) {
     _images.clear();
+    _files.clearAndRelease();
     _away.value = false;
     _session.reset(draft: draft);
     _input.text = draft;
@@ -273,6 +284,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
       return;
     }
     _images.clear();
+    _files.clearAndRelease();
     _input.clear();
     _away.value = false;
     _session.restoreHistory(result.conversation, result.preview);
@@ -373,18 +385,19 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
     });
   }
 
-  Widget _prompt(String text, {List<AiImageAttachment> images = const []}) =>
-      AiChatPrompt(
-        text,
-        images: images,
-        onAskAgain:
-            !_busy &&
-                _profile != null &&
-                _profileError == null &&
-                text.isNotEmpty
-            ? () => _askAgain(text)
-            : null,
-      );
+  Widget _prompt(
+    String text, {
+    List<AiImageAttachment> images = const [],
+    List<String> files = const [],
+  }) => AiChatPrompt(
+    text,
+    images: images,
+    files: files,
+    onAskAgain:
+        !_busy && _profile != null && _profileError == null && text.isNotEmpty
+        ? () => _askAgain(text)
+        : null,
+  );
 
   void _consume(AiChatTurn turn, AiTaskEvent step, VoidCallback respond) {
     if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
@@ -402,10 +415,12 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
     final prompt = _input.text.trim();
     final route = ModalRoute.of(context);
     final images = _images.items;
+    final files = _files.items;
     if (_replacing ||
         _loading ||
         _images.picking ||
-        (prompt.isEmpty && images.isEmpty) ||
+        _files.picking ||
+        (prompt.isEmpty && images.isEmpty && files.isEmpty) ||
         (images.isNotEmpty && profile.probe?.vision == AiSupport.unsupported) ||
         route?.isCurrent != true ||
         _profile != profile ||
@@ -417,6 +432,7 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
       final pending = activeTurn.task?.pending;
       if (pending is AiTaskQuestion &&
           images.isEmpty &&
+          files.isEmpty &&
           prompt.isNotEmpty &&
           (pending.allowCustom || pending.options.contains(prompt))) {
         if (uiIsTouchPlatform(context)) FocusScope.of(context).unfocus();
@@ -440,16 +456,20 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
       profile = upgraded;
     }
     if (uiIsTouchPlatform(context)) FocusScope.of(context).unfocus();
-    if (!identical(images, _images.items)) {
+    if (!identical(images, _images.items) || !identical(files, _files.items)) {
       return;
     }
     _input.clear();
     if (images.isNotEmpty) _images.clear();
+    final attachedFiles = files.isNotEmpty
+        ? _files.take()
+        : const <BhpanLocalFile>[];
     _toBottom();
     await _session.startTurn(
       profile,
       prompt,
       images,
+      files: attachedFiles,
       webSearch: _webSearch && profile.supportsWebSearch,
       hasTaskLogin: widget.onTaskLogin != null,
     );
@@ -537,7 +557,9 @@ class _AiChatPageState extends State<AiChatPage> implements AssistantChatHost {
 
   Widget _composer(AiModelProfile profile) => AiChatComposer(
     images: _images,
+    files: _files,
     pickImage: widget.pickImage,
+    pickFile: widget.pickFile,
     controller: _input,
     waiting: _active?.task?.pending != null,
     // 在 Scaffold 外读取键盘高度，正文内的 MediaQuery 已扣除键盘区域。

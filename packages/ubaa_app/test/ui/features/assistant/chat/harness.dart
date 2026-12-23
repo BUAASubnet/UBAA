@@ -56,6 +56,7 @@ class ChatTestService implements AiService {
   AiTurnTools? lastTools;
   final prompts = <String>[];
   List<AiImageAttachment> lastImages = const [];
+  List<BhpanLocalFile> lastFiles = const [];
   final streams = <StreamController<String>>[];
   StreamController<String> get output => streams.last;
   Object? readError, sendError;
@@ -160,6 +161,7 @@ class ChatTestService implements AiService {
   Stream<String> chat(
     String prompt, {
     List<AiImageAttachment> images = const [],
+    List<BhpanLocalFile> files = const [],
     bool webSearch = true,
     required AiModelProfile expectedProfile,
     required String conversationId,
@@ -171,6 +173,7 @@ class ChatTestService implements AiService {
     lastTools = tools;
     prompts.add(prompt);
     lastImages = images;
+    lastFiles = files;
     if (sendError case final error?) throw error;
     streams.add(StreamController<String>());
     return output.stream;

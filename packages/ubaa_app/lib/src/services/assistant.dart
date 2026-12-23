@@ -338,6 +338,7 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
   Stream<String> chat(
     String prompt, {
     List<AiImageAttachment> images = const [],
+    List<BhpanLocalFile> files = const [],
     bool webSearch = true,
     required AiModelProfile expectedProfile,
     required String conversationId,
@@ -348,6 +349,7 @@ final class AccountAssistant implements AssistantChatOwner, AiHistoryActions {
     conversationId,
     tools,
     images,
+    files: files,
     webSearch: webSearch,
   );
 }

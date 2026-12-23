@@ -2,13 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_app/domain.dart';
 
+import 'chat_files.dart';
 import 'chat_images.dart';
+
+enum _AttachKind { image, file }
 
 class AiChatComposer extends StatelessWidget {
   const AiChatComposer({
     required this.controller,
     required this.images,
+    this.files,
     required this.pickImage,
+    this.pickFile,
     required this.waiting,
     required this.compact,
     required this.visionUnsupported,
@@ -22,7 +27,9 @@ class AiChatComposer extends StatelessWidget {
 
   final TextEditingController controller;
   final ChatImages images;
+  final ChatFiles? files;
   final AiImagePicker? pickImage;
+  final AiFilePicker? pickFile;
   final bool waiting;
   final bool compact;
   final bool visionUnsupported;
@@ -34,12 +41,22 @@ class AiChatComposer extends StatelessWidget {
 
   bool get _blocked => images.items.isNotEmpty && visionUnsupported;
   bool get _generating => onStop != null;
+  bool get _picking => images.picking || files?.picking == true;
+  bool get _hasFiles => files?.items.isNotEmpty == true;
+  bool get _hasAttachments => images.items.isNotEmpty || _hasFiles;
+  bool get _hasAttachButton =>
+      pickImage != null || (pickFile != null && files != null);
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: images,
-    builder: (context, _) => _content(context),
-  );
+  Widget build(BuildContext context) {
+    final listenable = files == null
+        ? images
+        : Listenable.merge([images, files!]);
+    return ListenableBuilder(
+      listenable: listenable,
+      builder: (context, _) => _content(context),
+    );
+  }
 
   Widget _content(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -54,21 +71,14 @@ class AiChatComposer extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (images.items.isNotEmpty) ChatImageStrip(images, _blocked),
+          if (files case final selected? when selected.items.isNotEmpty)
+            ChatFileStrip(selected),
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                if (pickImage case final picker?)
-                  IconButton(
-                    tooltip: '添加图片',
-                    icon: const Icon(Icons.add_photo_alternate_outlined),
-                    onPressed:
-                        images.picking ||
-                            images.items.length >= AiImageAttachment.maxCount
-                        ? null
-                        : () => images.pick(context, picker),
-                  ),
+                if (_hasAttachButton) _attachButton(context),
                 if (webSearchSupported)
                   IconButton(
                     key: const ValueKey('ai-web-search-toggle'),
@@ -107,6 +117,74 @@ class AiChatComposer extends StatelessWidget {
     );
   }
 
+  Widget _attachButton(BuildContext context) {
+    final imagePicker = pickImage;
+    final filePicker = files == null ? null : pickFile;
+    final canPickImage =
+        imagePicker != null &&
+        !images.picking &&
+        images.items.length < AiImageAttachment.maxCount;
+    final canPickFile =
+        filePicker != null &&
+        files!.picking == false &&
+        files!.items.length < ChatFiles.maxCount;
+
+    if (imagePicker != null && filePicker != null) {
+      return PopupMenuButton<_AttachKind>(
+        key: const ValueKey('ai-attach-menu'),
+        tooltip: '添加图片或文件',
+        enabled: canPickImage || canPickFile,
+        icon: const Icon(Icons.add_rounded),
+        onSelected: (kind) {
+          switch (kind) {
+            case _AttachKind.image:
+              images.pick(context, imagePicker);
+            case _AttachKind.file:
+              files!.pick(context, filePicker);
+          }
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem(
+            value: _AttachKind.image,
+            enabled: canPickImage,
+            child: const ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.add_photo_alternate_outlined),
+              title: Text('添加图片'),
+            ),
+          ),
+          PopupMenuItem(
+            value: _AttachKind.file,
+            enabled: canPickFile,
+            child: const ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.attach_file_rounded),
+              title: Text('添加文件'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (imagePicker != null) {
+      return IconButton(
+        tooltip: '添加图片',
+        icon: const Icon(Icons.add_rounded),
+        onPressed: canPickImage
+            ? () => images.pick(context, imagePicker)
+            : null,
+      );
+    }
+
+    return IconButton(
+      tooltip: '添加文件',
+      icon: const Icon(Icons.add_rounded),
+      onPressed: canPickFile ? () => files!.pick(context, filePicker) : null,
+    );
+  }
+
   Widget _input(BuildContext context) {
     return CallbackShortcuts(
       bindings: {
@@ -124,7 +202,7 @@ class AiChatComposer extends StatelessWidget {
           filled: false,
           isDense: true,
           contentPadding: EdgeInsets.fromLTRB(
-            pickImage == null ? 14 : 4,
+            _hasAttachButton ? 4 : 14,
             12,
             4,
             12,
@@ -142,8 +220,8 @@ class AiChatComposer extends StatelessWidget {
         tooltip: '发送',
         onPressed:
             _blocked ||
-                images.picking ||
-                (value.text.trim().isEmpty && images.items.isEmpty)
+                _picking ||
+                (value.text.trim().isEmpty && !_hasAttachments)
             ? null
             : onSend,
         icon: const Icon(Icons.arrow_upward_rounded),

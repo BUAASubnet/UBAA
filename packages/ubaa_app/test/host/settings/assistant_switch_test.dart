@@ -119,6 +119,7 @@ class _OfflineAssistant extends Fake implements AiService {
   Stream<String> chat(
     String prompt, {
     List<AiImageAttachment> images = const [],
+    List<BhpanLocalFile> files = const [],
     bool webSearch = true,
     required AiModelProfile expectedProfile,
     required String conversationId,

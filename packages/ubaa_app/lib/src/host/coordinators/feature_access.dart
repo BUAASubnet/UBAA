@@ -289,6 +289,9 @@ final class HostFeatureAccess {
           ? shell
           : AssistantEntry(
               pickImage: photoPicker?.assistantPicker,
+              pickFile: pickBhpanFile,
+              pickDownload: pickBhpanDownload,
+              previewFile: previewBhpanFile,
               onTaskLogin: onTaskLogin,
               key: ObjectKey(_session.assistantLifetime),
               service: assistant,

@@ -16,6 +16,9 @@ class AssistantEntry extends StatefulWidget {
     required this.child,
     this.device,
     this.pickImage,
+    this.pickFile,
+    this.pickDownload,
+    this.previewFile,
     this.scan,
     this.onTaskLogin,
     this.loadCgyyDefaults,
@@ -26,6 +29,9 @@ class AssistantEntry extends StatefulWidget {
   });
   final AiService service;
   final AiImagePicker? pickImage;
+  final AiFilePicker? pickFile;
+  final AiFileDownloadPicker? pickDownload;
+  final AiFileDownloadPicker? previewFile;
   final AssistantShell? Function()? device;
   final Widget child;
   final AiBusinessScan? scan;
@@ -198,6 +204,9 @@ class _AssistantEntryState extends State<AssistantEntry> {
           ? AiSettingsPage(service: service)
           : AiChatPage(
               pickImage: widget.pickImage,
+              pickFile: widget.pickFile,
+              pickDownload: widget.pickDownload,
+              previewFile: widget.previewFile,
               pages: _pages,
               service: service,
               initialDraft: draft,

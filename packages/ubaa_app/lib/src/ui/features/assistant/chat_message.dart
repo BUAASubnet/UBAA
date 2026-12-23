@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import 'chat_campus.dart';
+import 'chat_files.dart' show aiFileIcon;
 import 'chat_markdown.dart';
 import 'chat_tools.dart';
 import 'tool_steps.dart';
@@ -98,11 +99,13 @@ class AiChatPrompt extends StatelessWidget {
   const AiChatPrompt(
     this.text, {
     this.images = const [],
+    this.files = const [],
     this.onAskAgain,
     super.key,
   });
   final VoidCallback? onAskAgain;
   final List<AiImageAttachment> images;
+  final List<String> files;
   final String text;
 
   @override
@@ -111,6 +114,7 @@ class AiChatPrompt extends StatelessWidget {
     final colors = theme.colorScheme;
     final hasText = text.isNotEmpty;
     final hasImages = images.isNotEmpty;
+    final hasFiles = files.isNotEmpty;
     return LayoutBuilder(
       builder: (context, constraints) => Padding(
         padding: const EdgeInsets.only(top: 6, bottom: 10),
@@ -163,7 +167,52 @@ class AiChatPrompt extends StatelessWidget {
                           ),
                       ],
                     ),
-                  if (hasImages && hasText) const SizedBox(height: 8),
+                  if (hasImages && (hasFiles || hasText))
+                    const SizedBox(height: 8),
+                  if (hasFiles)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final name in files)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.surface.withValues(alpha: .55),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  aiFileIcon(name),
+                                  size: 15,
+                                  color: colors.onPrimaryContainer,
+                                ),
+                                const SizedBox(width: 4),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 180,
+                                  ),
+                                  child: Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          color: colors.onPrimaryContainer,
+                                        ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  if (hasFiles && hasText) const SizedBox(height: 8),
                   if (hasText)
                     SelectionArea(
                       child: Text(
@@ -173,7 +222,7 @@ class AiChatPrompt extends StatelessWidget {
                         ),
                       ),
                     )
-                  else if (!hasImages)
+                  else if (!hasImages && !hasFiles)
                     Icon(
                       Icons.image_outlined,
                       size: 20,
@@ -204,11 +253,18 @@ class AiChatPrompt extends StatelessWidget {
   }
 }
 
-String aiConversationTitle(String prompt, {int imageCount = 0}) {
+String aiConversationTitle(
+  String prompt, {
+  int imageCount = 0,
+  int fileCount = 0,
+}) {
   final first = prompt.split(RegExp(r'[。！？!?；;\r\n]')).first.trim();
   final title = (first.isEmpty ? prompt : first)
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
-  if (title.isEmpty) return imageCount > 0 ? '图片对话' : '新对话';
+  if (title.isEmpty) {
+    if (fileCount > 0) return '文件对话';
+    return imageCount > 0 ? '图片对话' : '新对话';
+  }
   return title.characters.length > 24 ? '${title.characters.take(24)}…' : title;
 }

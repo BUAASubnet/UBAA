@@ -96,6 +96,7 @@ final class AssistantChat {
     String id,
     AiTurnTools tools,
     List<AiImageAttachment> images, {
+    List<BhpanLocalFile> files = const [],
     bool webSearch = true,
   }) => _AssistantChat(
     this,
@@ -104,6 +105,7 @@ final class AssistantChat {
     id,
     tools,
     List.unmodifiable(images),
+    List.unmodifiable(files),
     webSearch: webSearch,
   ).output.stream;
 }
@@ -120,6 +122,38 @@ Future<BridgeAgentSession> openAgentSession(
   saved: history,
 );
 
+final class _AssistantTransferTask implements BhpanTransferTask {
+  _AssistantTransferTask(this.control);
+
+  final BridgeBhpanTransfer control;
+  bool _disposed = false;
+
+  @override
+  void cancel() {
+    if (_disposed) return;
+    control.cancel();
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    control.dispose();
+  }
+
+  @override
+  Future<BhpanTransferProgress> progress() async {
+    if (_disposed) {
+      return const BhpanTransferProgress(
+        phase: BhpanTransferPhase.cancelled,
+        bytes: 0,
+        total: 0,
+      );
+    }
+    return control.progress();
+  }
+}
+
 final class _AssistantChat {
   _AssistantChat(
     this.owner,
@@ -127,10 +161,12 @@ final class _AssistantChat {
     this.profile,
     this.id,
     this.tools,
-    this.images, {
+    this.images,
+    this.files, {
     this.webSearch = true,
   });
   final List<AiImageAttachment> images;
+  final List<BhpanLocalFile> files;
   final bool webSearch;
   AssistantChat owner;
   final String prompt;
@@ -269,6 +305,12 @@ final class _AssistantChat {
     kind: BridgeAgentTurnKind.userMessage,
     text: prompt,
     images: images.isEmpty ? null : [for (final image in images) image.bytes],
+    files: files.isEmpty
+        ? null
+        : [
+            for (final file in files)
+              BridgeLocalFileInput(path: file.path, name: file.name),
+          ],
     webSearch: webSearch,
   );
 
@@ -484,6 +526,71 @@ final class _AssistantChat {
           reason: item.reason,
         );
         tools.onTask(receipt(item));
+      case AgentFileDeliveryCardEvent(:final deliveryCard):
+        final boundSession = session;
+        tools.onTask(
+          AiFileDeliveryCard(
+            items: [
+              for (final item in deliveryCard.items)
+                AiFileDeliveryItem(
+                  deliveryId: item.deliveryId,
+                  name: item.name,
+                  sourceLabel: item.sourceLabel,
+                  sizeBytes: item.sizeBytes,
+                  sizeText: item.sizeText,
+                  isFolder: item.isFolder,
+                  canBatchZip: item.canBatchZip,
+                ),
+            ],
+            createTransfer: () => _AssistantTransferTask(BridgeBhpanTransfer()),
+            download:
+                (
+                  deliveryId,
+                  destPath, {
+                  required overwrite,
+                  required transfer,
+                }) async {
+                  if (transfer is! _AssistantTransferTask) {
+                    throw const AiException('传输控制句柄无效');
+                  }
+                  try {
+                    final result = await boundSession.downloadDeliveredFile(
+                      deliveryId: deliveryId,
+                      destPath: destPath,
+                      overwrite: overwrite,
+                      transfer: transfer.control,
+                    );
+                    return (bytes: result.bytes, batch: result.batch);
+                  } on Object catch (error) {
+                    throw assistantFailure(error);
+                  }
+                },
+            downloadBhpanZip:
+                (
+                  deliveryIds,
+                  zipName,
+                  destPath, {
+                  required overwrite,
+                  required transfer,
+                }) async {
+                  if (transfer is! _AssistantTransferTask) {
+                    throw const AiException('传输控制句柄无效');
+                  }
+                  try {
+                    final result = await boundSession.downloadDeliveredBhpanZip(
+                      deliveryIds: deliveryIds,
+                      zipName: zipName,
+                      destPath: destPath,
+                      overwrite: overwrite,
+                      transfer: transfer.control,
+                    );
+                    return (bytes: result.bytes, batch: result.batch);
+                  } on Object catch (error) {
+                    throw assistantFailure(error);
+                  }
+                },
+          ),
+        );
       case AgentFinishedEvent(
         :final usage,
         :final failure,

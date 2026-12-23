@@ -15,6 +15,51 @@ final class AiReadCard extends AiTaskEvent {
   final AiHistoryCard card;
 }
 
+final class AiFileDeliveryItem {
+  const AiFileDeliveryItem({
+    required this.deliveryId,
+    required this.name,
+    required this.sourceLabel,
+    this.sizeBytes,
+    this.sizeText,
+    this.isFolder = false,
+    this.canBatchZip = false,
+  });
+  final String deliveryId;
+  final String name;
+  final String sourceLabel;
+  final int? sizeBytes;
+  final String? sizeText;
+  final bool isFolder;
+  final bool canBatchZip;
+}
+
+final class AiFileDeliveryCard extends AiTaskEvent {
+  const AiFileDeliveryCard({
+    required this.items,
+    required this.download,
+    required this.downloadBhpanZip,
+    required this.createTransfer,
+  });
+  final List<AiFileDeliveryItem> items;
+  final Future<AiFileDownloadReceipt> Function(
+    String deliveryId,
+    String destPath, {
+    required bool overwrite,
+    required BhpanTransferTask transfer,
+  })
+  download;
+  final Future<AiFileDownloadReceipt> Function(
+    List<String> deliveryIds,
+    String zipName,
+    String destPath, {
+    required bool overwrite,
+    required BhpanTransferTask transfer,
+  })
+  downloadBhpanZip;
+  final BhpanTransferTask Function() createTransfer;
+}
+
 final class AiTextReset extends AiTaskEvent {
   const AiTextReset();
 }
@@ -106,6 +151,37 @@ final class AiAgendaProposal {
   bool get editable => action == 'create' || action == 'update';
 }
 
+enum AiFileWriteKind { uploadBhpan, submitSpoc }
+
+final class AiFileWriteProposal {
+  const AiFileWriteProposal({
+    required this.kind,
+    required this.needsLocalFile,
+    required this.destinationLabel,
+    this.sourceName,
+    this.sourceSize,
+    this.sourceOrigin,
+    this.resolvedName,
+    this.deadline,
+    this.allowedExtensions = const [],
+    this.existingSubmission,
+    this.courseName,
+    this.assignmentTitle,
+  });
+  final AiFileWriteKind kind;
+  final bool needsLocalFile;
+  final String destinationLabel;
+  final String? sourceName;
+  final int? sourceSize;
+  final String? sourceOrigin;
+  final String? resolvedName;
+  final String? deadline;
+  final List<String> allowedExtensions;
+  final String? existingSubmission;
+  final String? courseName;
+  final String? assignmentTitle;
+}
+
 final class AiApprovalItem {
   const AiApprovalItem({
     required this.target,
@@ -114,6 +190,7 @@ final class AiApprovalItem {
     this.tool = '',
     this.isLocal = false,
     this.agenda,
+    this.fileWrite,
   });
   final String target;
   final String consequence;
@@ -121,6 +198,7 @@ final class AiApprovalItem {
   final String tool;
   final bool isLocal;
   final AiAgendaProposal? agenda;
+  final AiFileWriteProposal? fileWrite;
 }
 
 final class AiApprovalEdit {
@@ -132,6 +210,8 @@ final class AiApprovalEdit {
     this.allDay,
     this.clearCourse = false,
     this.note,
+    this.localFilePath,
+    this.localFileName,
   });
   final int index;
   final String? title;
@@ -140,6 +220,8 @@ final class AiApprovalEdit {
   final bool? allDay;
   final bool clearCourse;
   final String? note;
+  final String? localFilePath;
+  final String? localFileName;
 }
 
 final class AiApprovalDecision {

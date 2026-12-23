@@ -153,8 +153,8 @@ extension _Timeline on _AiChatPageState {
     final live = _active == turn;
     final task = turn.task;
     Widget prompt(String text) => turn.replayable
-        ? _prompt(text, images: turn.images)
-        : AiChatPrompt(text, images: turn.images);
+        ? _prompt(text, images: turn.images, files: turn.files)
+        : AiChatPrompt(text, images: turn.images, files: turn.files);
     return Column(
       key: ObjectKey(turn),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -194,6 +194,10 @@ extension _Timeline on _AiChatPageState {
             onUndoAgenda: widget.device?.call()?.agendaAccess.service == null
                 ? null
                 : _undoAgenda,
+            pickFile: widget.pickFile,
+            pickDownload: widget.pickDownload,
+            previewFile: widget.previewFile,
+            onRetainLocalFile: (file) => _session.retainLocalFiles([file]),
           ),
         if (!_busy && _profile != null) ...[
           ?_nextPage(turn),
@@ -214,6 +218,7 @@ extension _Timeline on _AiChatPageState {
           item.target.startsWith('个人云盘')
               ? const ['drive']
               : const ['drive', 'printing'],
+        'submit_assignment' => const ['spoc'],
         'run_academic_action' => const ['boya', 'evaluation'],
         _ => const [],
       };

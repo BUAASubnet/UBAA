@@ -32,6 +32,27 @@ extension _Interaction on _AssistantChat {
                       courseName: item.agenda!.courseName,
                       note: item.agenda!.note,
                     ),
+              fileWrite: item.fileWrite == null
+                  ? null
+                  : AiFileWriteProposal(
+                      kind: switch (item.fileWrite!.kind) {
+                        BridgeConfirmationFileWriteKind.uploadBhpan =>
+                          AiFileWriteKind.uploadBhpan,
+                        BridgeConfirmationFileWriteKind.submitSpoc =>
+                          AiFileWriteKind.submitSpoc,
+                      },
+                      needsLocalFile: item.fileWrite!.needsLocalFile,
+                      destinationLabel: item.fileWrite!.destinationLabel,
+                      sourceName: item.fileWrite!.sourceName,
+                      sourceSize: item.fileWrite!.sourceSize,
+                      sourceOrigin: item.fileWrite!.sourceOrigin,
+                      resolvedName: item.fileWrite!.resolvedName,
+                      deadline: item.fileWrite!.deadline,
+                      allowedExtensions: item.fileWrite!.allowedExtensions,
+                      existingSubmission: item.fileWrite!.existingSubmission,
+                      courseName: item.fileWrite!.courseName,
+                      assignmentTitle: item.fileWrite!.assignmentTitle,
+                    ),
             ),
         ];
         final (operation, accept, reject) = _approvalLabels(items);
@@ -65,6 +86,8 @@ extension _Interaction on _AssistantChat {
                       allDay: edit.allDay,
                       clearCourse: edit.clearCourse,
                       note: edit.note,
+                      localFilePath: edit.localFilePath,
+                      localFileName: edit.localFileName,
                     ),
                 ],
         );
@@ -218,6 +241,13 @@ extension _Interaction on _AssistantChat {
     return ('更新 $count 项日程', '确认更新', '取消');
   }
   if (count == 1) {
+    final fileWrite = items.single.fileWrite;
+    if (fileWrite != null) {
+      return switch (fileWrite.kind) {
+        AiFileWriteKind.uploadBhpan => ('上传文件到北航云盘', '确认上传', '取消'),
+        AiFileWriteKind.submitSpoc => ('提交 SPOC 作业', '确认提交', '取消'),
+      };
+    }
     final label = items.single.consequence.trim();
     return (label.isEmpty ? '办理' : label, '确认办理', '不办理');
   }

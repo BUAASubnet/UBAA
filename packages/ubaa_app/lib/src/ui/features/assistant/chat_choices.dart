@@ -30,6 +30,7 @@ extension _InlineChoices on ChatTaskPanel {
       case AiTaskApproval() ||
           AiReasoningDelta() ||
           AiReadCard() ||
+          AiFileDeliveryCard() ||
           AiTextReset() ||
           AiLedgerReceipt() ||
           AiTaskProgress() ||
@@ -50,6 +51,8 @@ class _StatefulActionCard extends StatefulWidget {
     required this.openOriginal,
     this.softenFailed = false,
     this.onUndoAgenda,
+    this.pickFile,
+    this.onRetainLocalFile,
     super.key,
   });
 
@@ -64,6 +67,8 @@ class _StatefulActionCard extends StatefulWidget {
   onDecide;
   final VoidCallback? Function(String) openOriginal;
   final Future<bool> Function(String agendaId)? onUndoAgenda;
+  final AiFilePicker? pickFile;
+  final ValueChanged<BhpanLocalFile>? onRetainLocalFile;
 
   @override
   State<_StatefulActionCard> createState() => _StatefulActionCardState();
@@ -72,7 +77,9 @@ class _StatefulActionCard extends StatefulWidget {
 class _StatefulActionCardState extends State<_StatefulActionCard> {
   late Set<int> _selected;
   final _edits = <int, AiApprovalEdit>{};
+  final _pickedFiles = <int, BhpanLocalFile>{};
   final _undoing = <String>{};
+  bool _pickingFile = false;
 
   @override
   void initState() {
@@ -80,6 +87,117 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
     final count = widget.group.approval?.items.length ?? 0;
     _selected = {for (var i = 0; i < count; i++) i};
     _edits.addAll(widget.group.edits);
+  }
+
+  @override
+  void dispose() {
+    for (final file in _pickedFiles.values) {
+      unawaited(_safeReleaseFile(file));
+    }
+    _pickedFiles.clear();
+    super.dispose();
+  }
+
+  static Future<void> _safeReleaseFile(BhpanLocalFile file) async {
+    try {
+      await file.release();
+    } on Object {
+      // 忽略临时文件释放失败。
+    }
+  }
+
+  String? _fileExtensionError(int index, AiFileWriteProposal proposal) {
+    if (!proposal.needsLocalFile) return null;
+    final picked = _pickedFiles[index];
+    if (picked == null || proposal.allowedExtensions.isEmpty) return null;
+    final dot = picked.name.lastIndexOf('.');
+    final ext = dot >= 0 ? picked.name.substring(dot + 1) : '';
+    final ok = proposal.allowedExtensions.any(
+      (allowed) =>
+          allowed.replaceFirst(RegExp(r'^\.+'), '').toLowerCase() ==
+          ext.toLowerCase(),
+    );
+    return ok ? null : '文件格式不符，仅支持：${proposal.allowedExtensions.join('、')}';
+  }
+
+  bool _fileSelectionBlocked(List<AiApprovalItem> items, List<int> chosen) {
+    for (final index in chosen) {
+      final fw = items[index].fileWrite;
+      if (fw == null || !fw.needsLocalFile) continue;
+      if (_pickedFiles[index] == null) return true;
+      if (_fileExtensionError(index, fw) != null) return true;
+    }
+    return false;
+  }
+
+  Future<void> _pickLocalFile(int index) async {
+    final picker = widget.pickFile;
+    if (picker == null || _pickingFile) return;
+    setState(() => _pickingFile = true);
+    try {
+      final picked = await picker();
+      if (picked == null) return;
+      if (!mounted) {
+        unawaited(_safeReleaseFile(picked));
+        return;
+      }
+      final previous = _pickedFiles[index];
+      if (previous != null) unawaited(_safeReleaseFile(previous));
+      setState(() {
+        _pickedFiles[index] = picked;
+        final existing = _edits[index];
+        _edits[index] = AiApprovalEdit(
+          index: index,
+          title: existing?.title,
+          start: existing?.start,
+          end: existing?.end,
+          allDay: existing?.allDay,
+          clearCourse: existing?.clearCourse ?? false,
+          note: existing?.note,
+          localFilePath: picked.path,
+          localFileName: picked.name,
+        );
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      final message = error is UiError
+          ? error.message
+          : error is AiException
+          ? error.message
+          : '无法读取所选文件，请检查文件访问权限';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _pickingFile = false);
+    }
+  }
+
+  void _approveSelection(
+    AiTaskApproval approval, {
+    required bool multi,
+    required List<int> selectedList,
+  }) {
+    final chosen = multi
+        ? selectedList
+        : [for (var i = 0; i < approval.items.length; i++) i];
+    for (final index in chosen) {
+      final picked = _pickedFiles.remove(index);
+      if (picked != null) widget.onRetainLocalFile?.call(picked);
+    }
+    for (final leftover in _pickedFiles.values) {
+      unawaited(_safeReleaseFile(leftover));
+    }
+    _pickedFiles.clear();
+    widget.onDecide(
+      approval,
+      AiApprovalDecision(
+        approved: true,
+        selectedIndices: multi ? selectedList : null,
+        edits: _edits.values.toList(growable: false),
+      ),
+      Map.of(_edits),
+    );
   }
 
   AiAgendaProposal _effectiveAgenda(int index, AiAgendaProposal base) {
@@ -203,7 +321,16 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
         ? '${approval.accept}（${selectedList.length}）'
         : approval.accept;
     final isLocalAll = items.every((e) => e.isLocal);
-    final headerIcon = isLocalAll
+    final allFileWrite = items.every((e) => e.fileWrite != null);
+    final chosenIndices = multi
+        ? selectedList
+        : [for (var i = 0; i < items.length; i++) i];
+    final fileBlocked = _fileSelectionBlocked(items, chosenIndices);
+    final headerIcon = allFileWrite
+        ? (items.every((e) => e.fileWrite?.kind == AiFileWriteKind.submitSpoc)
+              ? Icons.assignment_turned_in_outlined
+              : Icons.cloud_upload_outlined)
+        : isLocalAll
         ? (items.every((e) => e.agenda?.isTask == true)
               ? Icons.checklist_rounded
               : Icons.event_outlined)
@@ -225,16 +352,12 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
         runSpacing: 8,
         children: [
           FilledButton.icon(
-            onPressed: multi && selectedList.isEmpty
+            onPressed: (multi && selectedList.isEmpty) || fileBlocked
                 ? null
-                : () => widget.onDecide(
+                : () => _approveSelection(
                     approval,
-                    AiApprovalDecision(
-                      approved: true,
-                      selectedIndices: multi ? selectedList : null,
-                      edits: _edits.values.toList(growable: false),
-                    ),
-                    Map.of(_edits),
+                    multi: multi,
+                    selectedList: selectedList,
                   ),
             icon: const Icon(Icons.check_rounded, size: 18),
             label: Text(primaryLabel),
@@ -267,10 +390,13 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final agenda = item.agenda;
+    final fileWrite = item.fileWrite;
     final checked = _selected.contains(index);
 
     Widget body;
-    if (agenda != null) {
+    if (fileWrite != null) {
+      body = _fileWriteBody(context, index, item, fileWrite);
+    } else if (agenda != null) {
       final view = _effectiveAgenda(index, agenda);
       final timeText = formatAgendaProposalTime(view);
       body = Column(
@@ -404,6 +530,207 @@ class _StatefulActionCardState extends State<_StatefulActionCard> {
             }
           }),
         ),
+      ],
+    );
+  }
+
+  Widget _fileWriteBody(
+    BuildContext context,
+    int index,
+    AiApprovalItem item,
+    AiFileWriteProposal fw,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isSpoc = fw.kind == AiFileWriteKind.submitSpoc;
+    final picked = _pickedFiles[index];
+    final extError = _fileExtensionError(index, fw);
+    final sourceSizeText = fw.sourceSize != null
+        ? bhpanBytes(fw.sourceSize!)
+        : null;
+    final resolvedRename =
+        fw.resolvedName != null &&
+        fw.resolvedName!.isNotEmpty &&
+        fw.resolvedName != fw.sourceName;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            _pill(
+              context,
+              isSpoc ? 'SPOC 作业提交' : '北航云盘上传',
+              isSpoc ? colors.tertiaryContainer : colors.primaryContainer,
+              isSpoc ? colors.onTertiaryContainer : colors.onPrimaryContainer,
+            ),
+            if (fw.sourceOrigin case final origin? when origin.isNotEmpty)
+              _pill(
+                context,
+                origin,
+                colors.secondaryContainer,
+                colors.onSecondaryContainer,
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          '目标：${fw.destinationLabel}',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (fw.deadline case final deadline? when deadline.isNotEmpty) ...[
+          const SizedBox(height: 3),
+          Text(
+            '截止时间：$deadline',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+        if (fw.existingSubmission case final prev? when prev.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: colors.errorContainer.withValues(alpha: .75),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 16,
+                  color: colors.onErrorContainer,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '将覆盖已有提交：$prev',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onErrorContainer,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: extError != null
+                  ? colors.error
+                  : colors.outlineVariant.withValues(alpha: .5),
+            ),
+          ),
+          child: fw.needsLocalFile
+              ? Row(
+                  children: [
+                    Icon(
+                      picked != null
+                          ? aiFileIcon(picked.name)
+                          : Icons.upload_file_outlined,
+                      size: 18,
+                      color: picked != null
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        picked?.name ?? '尚未选择本地文件',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: picked != null
+                              ? colors.onSurface
+                              : colors.onSurfaceVariant,
+                          fontWeight: picked != null ? FontWeight.w500 : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: widget.pickFile == null || _pickingFile
+                          ? null
+                          : () => _pickLocalFile(index),
+                      child: Text(picked == null ? '选择文件' : '更换'),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Icon(
+                      aiFileIcon(fw.sourceName ?? fw.resolvedName ?? ''),
+                      size: 18,
+                      color: colors.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            fw.sourceName ?? fw.resolvedName ?? '待上传文件',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          if (sourceSizeText != null || resolvedRename)
+                            Text(
+                              [
+                                ?sourceSizeText,
+                                if (resolvedRename) '保存为：${fw.resolvedName}',
+                              ].join(' · '),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+        if (fw.allowedExtensions.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            '允许格式：${fw.allowedExtensions.join('、')}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+        if (extError != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            extError,
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+          ),
+        ],
+        for (final conflict in item.conflicts)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '冲突：$conflict',
+              style: theme.textTheme.labelSmall?.copyWith(color: colors.error),
+            ),
+          ),
       ],
     );
   }

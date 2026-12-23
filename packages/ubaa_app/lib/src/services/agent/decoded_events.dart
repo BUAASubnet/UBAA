@@ -44,6 +44,11 @@ final class AgentReceiptCardEvent extends DecodedAgentEvent {
   final BridgeAgentReceiptView item;
 }
 
+final class AgentFileDeliveryCardEvent extends DecodedAgentEvent {
+  const AgentFileDeliveryCardEvent(super.turnId, this.deliveryCard);
+  final BridgeFileDeliveryCard deliveryCard;
+}
+
 final class AgentNeedEvent extends DecodedAgentEvent {
   const AgentNeedEvent(super.turnId, this.ticket, this.need);
   final BridgeAgentTicket ticket;
@@ -232,6 +237,10 @@ DecodedAgentEvent _decodeCard(int turnId, BridgeAgentCard card) =>
       },
       BridgeAgentCardKind.receipt => switch (card.receipt) {
         final receipt? => AgentReceiptCardEvent(turnId, receipt),
+        null => throw _protocolFailure,
+      },
+      BridgeAgentCardKind.fileDelivery => switch (card.fileDelivery) {
+        final delivery? => AgentFileDeliveryCardEvent(turnId, delivery),
         null => throw _protocolFailure,
       },
     };

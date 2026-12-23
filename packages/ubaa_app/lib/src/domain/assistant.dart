@@ -4,6 +4,7 @@ import 'dart:typed_data';
 export 'campus_guide.dart';
 import 'agenda/models.dart';
 import 'assistant_business.dart';
+import 'bhpan/models.dart';
 
 import 'assistant_profile.dart';
 export 'assistant_profile.dart';
@@ -11,6 +12,13 @@ export 'assistant_profile.dart';
 part 'assistant_task.dart';
 
 typedef AiImagePicker = Future<AiImageAttachment?> Function();
+typedef AiFilePicker = Future<BhpanLocalFile?> Function();
+typedef AiFileDownloadPicker =
+    Future<BhpanDownloadDestination?> Function(
+      String name,
+      bool Function() isCurrent,
+    );
+typedef AiFileDownloadReceipt = ({int bytes, bool batch});
 
 final class AiImageAttachment {
   const AiImageAttachment({
@@ -150,6 +158,7 @@ abstract interface class AiService {
   Stream<String> chat(
     String prompt, {
     List<AiImageAttachment> images = const [],
+    List<BhpanLocalFile> files = const [],
     bool webSearch = true,
     required AiModelProfile expectedProfile,
     required String conversationId,

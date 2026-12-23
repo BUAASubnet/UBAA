@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../bhpan/format.dart' show bhpanBytes;
 import '../spoc_classroom/classroom_format.dart' show mediaClock;
+import 'chat_file_delivery.dart';
+import 'chat_files.dart' show aiFileIcon;
 import 'chat_markdown.dart';
 import 'chat_message.dart';
 
@@ -21,6 +26,10 @@ class ChatTaskPanel extends StatelessWidget {
     required this.onLogin,
     required this.openOriginal,
     this.onUndoAgenda,
+    this.pickFile,
+    this.pickDownload,
+    this.previewFile,
+    this.onRetainLocalFile,
   });
 
   final AiChatTurn turn;
@@ -29,6 +38,10 @@ class ChatTaskPanel extends StatelessWidget {
   final ValueChanged<AiTaskAuthentication> onLogin;
   final VoidCallback? Function(String) openOriginal;
   final Future<bool> Function(String agendaId)? onUndoAgenda;
+  final AiFilePicker? pickFile;
+  final AiFileDownloadPicker? pickDownload;
+  final AiFileDownloadPicker? previewFile;
+  final ValueChanged<BhpanLocalFile>? onRetainLocalFile;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +60,13 @@ class ChatTaskPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        for (final delivery in task.fileDeliveries)
+          ChatFileDeliveryCard(
+            key: ObjectKey(delivery),
+            card: delivery,
+            pickDownload: pickDownload,
+            previewFile: previewFile,
+          ),
         for (final (index, group) in task.actionGroups.indexed)
           _StatefulActionCard(
             key: ObjectKey(group),
@@ -55,6 +75,8 @@ class ChatTaskPanel extends StatelessWidget {
             softenFailed: !hasUncertain && index < lastSucceededGroup,
             openOriginal: openOriginal,
             onUndoAgenda: onUndoAgenda,
+            pickFile: pickFile,
+            onRetainLocalFile: onRetainLocalFile,
             onDecide: (approval, decision, edits) => onAnswer(approval, () {
               task.settleApproval(
                 approval,

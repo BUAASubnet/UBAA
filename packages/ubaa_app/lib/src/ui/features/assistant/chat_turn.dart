@@ -7,10 +7,12 @@ final class AiChatTurn {
     this.profile,
     this.tools, {
     this.images = const [],
+    this.files = const [],
     required this.dedicated,
   });
   final String prompt;
   final List<AiImageAttachment> images;
+  final List<String> files;
   final AiModelProfile profile;
   final AiToolProgress tools;
   final bool dedicated;
@@ -84,6 +86,7 @@ final class ChatTaskView {
   final reasoning = StringBuffer();
   final trace = <AiTraceEntry>[];
   final reads = <AiHistoryCard>[];
+  final fileDeliveries = <AiFileDeliveryCard>[];
   final ledger = <int, AiLedgerReceipt>{};
   final actionGroups = <AiActionGroup>[];
   AiTaskPhase phase = AiTaskPhase.running;
@@ -109,6 +112,7 @@ final class ChatTaskView {
 
   bool get delivered =>
       reads.isNotEmpty ||
+      fileDeliveries.isNotEmpty ||
       ledger.isNotEmpty ||
       actionGroups.any((g) => g.stage == AiActionGroupStage.settled) ||
       finish != null ||
@@ -143,6 +147,8 @@ final class ChatTaskView {
             break;
           }
         }
+      case AiFileDeliveryCard():
+        fileDeliveries.add(event);
       case AiTextReset():
         break;
       case AiLedgerReceipt():

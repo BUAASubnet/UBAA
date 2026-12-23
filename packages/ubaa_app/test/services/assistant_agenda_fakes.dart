@@ -79,6 +79,12 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
     unawaited(replies.close());
   }
 
+  bool closed = false;
+  @override
+  Future<void> close() async {
+    closed = true;
+  }
+
   @override
   void dispose() {
     released = true;

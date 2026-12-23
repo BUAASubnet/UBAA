@@ -33,6 +33,28 @@ final class AssistantChatSession extends ChangeNotifier {
   final List<AiChatTurn> turns = <AiChatTurn>[];
   final ValueNotifier<int> chunks = ValueNotifier(0);
   final Map<int, int> indices = <int, int>{};
+  final List<BhpanLocalFile> _ownedFiles = <BhpanLocalFile>[];
+
+  void retainLocalFiles(Iterable<BhpanLocalFile> files) {
+    _ownedFiles.addAll(files);
+  }
+
+  void _releaseOwnedFiles() {
+    if (_ownedFiles.isEmpty) return;
+    final list = List<BhpanLocalFile>.of(_ownedFiles);
+    _ownedFiles.clear();
+    for (final file in list) {
+      unawaited(_safeRelease(file));
+    }
+  }
+
+  static Future<void> _safeRelease(BhpanLocalFile file) async {
+    try {
+      await file.release();
+    } on Object {
+      // 临时文件句柄释放失败不阻断会话清理。
+    }
+  }
 
   StreamSubscription<String>? _subscription;
   AiChatTurn? active;
@@ -110,6 +132,7 @@ final class AssistantChatSession extends ChangeNotifier {
   void reset({String draft = ''}) {
     if (_disposed) return;
     cancel();
+    _releaseOwnedFiles();
     sessionKey++;
     conversationId = null;
     title = null;
@@ -125,6 +148,7 @@ final class AssistantChatSession extends ChangeNotifier {
   void restoreHistory(AiConversation item, AiPreview nextPreview) {
     if (_disposed) return;
     cancel();
+    _releaseOwnedFiles();
     sessionKey++;
     turns.clear();
     indices.clear();
@@ -162,6 +186,7 @@ final class AssistantChatSession extends ChangeNotifier {
         title ??= aiConversationTitle(
           activeTurn.prompt,
           imageCount: activeTurn.images.length,
+          fileCount: activeTurn.files.length,
         );
       }
       await stop();
@@ -183,17 +208,20 @@ final class AssistantChatSession extends ChangeNotifier {
     AiModelProfile profile,
     String prompt,
     List<AiImageAttachment> images, {
+    List<BhpanLocalFile> files = const [],
     bool webSearch = true,
     required bool hasTaskLogin,
   }) async {
     if (_disposed) return;
     final currentService = _service;
+    retainLocalFiles(files);
     final turn = AiChatTurn(
       prompt,
       profile,
       AiToolProgress(),
       images: List.unmodifiable(images),
-      dedicated: images.isNotEmpty,
+      files: List.unmodifiable([for (final file in files) file.name]),
+      dedicated: images.isNotEmpty || files.isNotEmpty,
     );
     final tools = _turnTools(turn, currentService, hasTaskLogin: hasTaskLogin);
     draft = '';
@@ -206,6 +234,7 @@ final class AssistantChatSession extends ChangeNotifier {
         final nextTitle = aiConversationTitle(
           turn.prompt,
           imageCount: turn.images.length,
+          fileCount: turn.files.length,
         );
         final id = await currentService.createConversation(
           nextTitle,
@@ -222,6 +251,7 @@ final class AssistantChatSession extends ChangeNotifier {
           .chat(
             prompt,
             images: images,
+            files: files,
             webSearch: webSearch,
             expectedProfile: profile,
             conversationId: conversationId!,
@@ -354,12 +384,14 @@ final class AssistantChatSession extends ChangeNotifier {
       title ??= aiConversationTitle(
         turn.prompt,
         imageCount: turn.images.length,
+        fileCount: turn.files.length,
       );
     }
     if (turn.blocksReplay && task?.finish?.historySaved != false) {
       title ??= aiConversationTitle(
         turn.prompt,
         imageCount: turn.images.length,
+        fileCount: turn.files.length,
       );
     }
     if (title == null) conversationId = null;
@@ -389,6 +421,7 @@ final class AssistantChatSession extends ChangeNotifier {
       title ??= aiConversationTitle(
         turn.prompt,
         imageCount: turn.images.length,
+        fileCount: turn.files.length,
       );
     }
     final cancelled = cancel();
@@ -403,6 +436,7 @@ final class AssistantChatSession extends ChangeNotifier {
     _disposed = true;
     _host = null;
     cancel();
+    _releaseOwnedFiles();
     chunks.dispose();
     super.dispose();
   }
