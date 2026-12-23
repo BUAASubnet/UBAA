@@ -204,24 +204,26 @@ extension _Timeline on _AiChatPageState {
     );
   }
 
-  // 没有具体目标可定位时，只列出宿主实际开放的页面。
+  static List<String> _ledgerCommands(AiLedgerReceipt item) =>
+      switch (item.tool) {
+        'book_or_cancel_space' => const ['venues'],
+        'renew_library_loans' => const ['loans'],
+        'manage_agenda' => const ['agenda'],
+        'submit_exercise_checkin' => const ['ygdk'],
+        'manage_files' =>
+          item.target.startsWith('个人云盘')
+              ? const ['drive']
+              : const ['drive', 'printing'],
+        'run_academic_action' => const ['boya', 'evaluation'],
+        _ => const [],
+      };
+
+  // 有具体目标可定位时直达原页或缩小到对应业务页，否则仅列出宿主开放的业务页面。
   Widget? _nextPage(AiChatTurn turn) {
     final task = turn.task;
     final stop = task?.finish?.stop;
     final unresolved =
         task?.ledger.values.where((item) => item.attention).toList() ?? [];
-    if (unresolved.length == 1) {
-      final command = switch (unresolved.single.tool) {
-        'book_or_cancel_space' => 'venues',
-        'renew_library_loans' => 'loans',
-        'manage_agenda' => 'agenda',
-        _ => null,
-      };
-      final open = command == null ? null : _openOriginal(command);
-      if (open != null) {
-        return TextButton(onPressed: open, child: const Text('核对状态'));
-      }
-    }
     final check =
         unresolved.isNotEmpty ||
         task?.inFlight == true ||
@@ -231,8 +233,41 @@ extension _Timeline on _AiChatPageState {
     if (!check && stop != AiTaskStop.unsupported && turn.error == null) {
       return null;
     }
-    final links =
-        widget.device?.call()?.links.values ?? const <AssistantLink>[];
+    final shell = widget.device?.call();
+    if (shell == null) return null;
+
+    List<String> targetedCommands() {
+      if (unresolved.isEmpty) return const [];
+      final commands = <String>{};
+      for (final item in unresolved) {
+        final mapped = _ledgerCommands(item);
+        if (mapped.isEmpty) return const [];
+        for (final command in mapped) {
+          if (shell.destination(command) != null) {
+            commands.add(command);
+          }
+        }
+      }
+      return commands.toList(growable: false);
+    }
+
+    final targeted = targetedCommands();
+    if (targeted.length == 1) {
+      final open = _openOriginal(targeted.single);
+      if (open != null) {
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: open,
+            icon: const Icon(Icons.open_in_new, size: 18),
+            label: const Text('核对状态'),
+          ),
+        );
+      }
+    }
+    final links = targeted.isNotEmpty
+        ? [for (final command in targeted) ?shell.destination(command)]
+        : shell.businessLinks;
     if (links.isEmpty) return null;
     final owner = widget.service;
     return Align(

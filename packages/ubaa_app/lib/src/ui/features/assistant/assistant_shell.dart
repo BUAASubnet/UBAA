@@ -183,6 +183,24 @@ final class AssistantShell {
     return destinations;
   }
 
+  static const _nonBusinessCommands = {
+    'privacy',
+    'home',
+    'study',
+    'campus',
+    'me',
+    'diagnostics',
+    'sources',
+    'settings',
+    'about',
+  };
+
+  /// 仅供「核对状态 / 去原页办理」兜底选择使用的业务页面，排除一级标签、设置、隐私、关于与诊断页。
+  List<AssistantLink> get businessLinks => [
+    for (final MapEntry(:key, :value) in links.entries)
+      if (!_nonBusinessCommands.contains(key)) value,
+  ];
+
   AssistantLink? destination(String command) {
     final campus =
         account?.scope.effectiveCampus ?? initialAccountScope.effectiveCampus;

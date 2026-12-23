@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/ui/app/navigation/shell_utility.dart';
 import 'package:ubaa_app/src/ui/features/assistant/chat.dart';
 import 'package:ubaa_app/src/ui/features/assistant/entry.dart';
 import 'package:ubaa_app/src/ui/features/assistant/assistant_shell.dart';
@@ -108,5 +109,127 @@ void main() {
     await tapChatText(tester, '核对状态');
     expect(opened, [FeatureId.cgyy]);
     expect(service.prompts, ['预约研讨室']);
+  });
+
+  testWidgets('个人云盘结果未知时核对状态直达云盘页，不弹全量导航菜单', (tester) async {
+    final service = ChatTestService();
+    final utilities = <ShellUtility>[];
+    await _open(
+      tester,
+      service,
+      device: AssistantShell(
+        current: () => true,
+        hasBhpan: true,
+        hasCloudPrint: true,
+        tab: (_) {},
+        utility: utilities.add,
+        feature: (_) {},
+      ),
+    );
+    await askChat(tester, '帮我创建一个文件夹用于收软件大作业');
+    final emit = service.lastTools!.onTask;
+    emit(
+      const AiLedgerReceipt(
+        1,
+        'manage_files',
+        '个人云盘 / 软件大作业',
+        AiLedgerState.uncertain,
+        '请只读核对操作结果',
+      ),
+    );
+    emit(const AiTaskFinished(stop: AiTaskStop.unknown));
+    await service.output.close();
+    await tester.pumpAndSettle();
+
+    await tapChatText(tester, '核对状态');
+    expect(utilities, [ShellUtility.bhpan]);
+    expect(find.text('数据与隐私'), findsNothing);
+    expect(find.byType(AiChatPage), findsNothing);
+  });
+
+  testWidgets('文件写操作目标无法区分云盘或云打印时，核对状态仅列出云盘与云打印', (tester) async {
+    final service = ChatTestService();
+    final utilities = <ShellUtility>[];
+    await _open(
+      tester,
+      service,
+      device: AssistantShell(
+        current: () => true,
+        hasBhpan: true,
+        hasCloudPrint: true,
+        tab: (_) {},
+        utility: utilities.add,
+        feature: (_) {},
+      ),
+    );
+    await askChat(tester, '取消打印或重命名文件');
+    final emit = service.lastTools!.onTask;
+    emit(
+      const AiLedgerReceipt(
+        1,
+        'manage_files',
+        '实验报告.pdf',
+        AiLedgerState.uncertain,
+        '请只读核对操作结果',
+      ),
+    );
+    emit(const AiTaskFinished(stop: AiTaskStop.unknown));
+    await service.output.close();
+    await tester.pumpAndSettle();
+
+    await tapChatText(tester, '核对状态');
+    expect(find.text('云盘'), findsOneWidget);
+    expect(find.text('图书馆云打印'), findsOneWidget);
+    expect(find.text('数据与隐私'), findsNothing);
+    expect(find.text('设置'), findsNothing);
+    expect(find.text('首页'), findsNothing);
+    await tapChatText(tester, '图书馆云打印');
+    expect(utilities, [ShellUtility.cloudPrint]);
+  });
+
+  testWidgets('兜底去原页办理菜单过滤非业务页面，仅保留业务入口', (tester) async {
+    final service = ChatTestService()
+      ..sendError = const AiException('无法处理这项组合');
+    final utilities = <ShellUtility>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => AssistantEntry(
+            service: service,
+            device: () => AssistantShell(
+              current: () => true,
+              hasBhpan: true,
+              pages: AssistantPages(
+                context: context,
+                openHub: (_, [_]) {},
+                data: true,
+                loans: true,
+                diagnostics: () => 'diag',
+              ),
+              tab: (_) {},
+              utility: utilities.add,
+              feature: (_) {},
+            ),
+            child: Scaffold(body: Builder(builder: AssistantEntry.home)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await pressChatButton(tester, '打开 UBAA 助手');
+    await askChat(tester, '综合办理');
+    await tester.pumpAndSettle();
+
+    await tapChatText(tester, '去原页办理');
+    expect(find.text('数据与隐私'), findsNothing);
+    expect(find.text('诊断信息'), findsNothing);
+    expect(find.text('设置'), findsNothing);
+    expect(find.text('关于'), findsNothing);
+    expect(find.text('首页'), findsNothing);
+    expect(find.text('按来源浏览'), findsNothing);
+    expect(find.text('日程'), findsOneWidget);
+    expect(find.text('云盘'), findsOneWidget);
+    await tapChatText(tester, '云盘');
+    expect(utilities, [ShellUtility.bhpan]);
   });
 }
