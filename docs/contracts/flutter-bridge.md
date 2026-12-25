@@ -34,7 +34,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 - **发后不重试与写后失效。** 非幂等 POST 经 `retry::never()` 发送通道至多发送一次；发送前遇 401 或零字节/69 字节校园网拦截由 `CommandExecutor` 在命令入口级重认或切 WebVPN，进入 POST 后严禁跨路线或重发。写入成功后由 Core 立即调用 `repo.invalidate` 推进 `control.mutation_seq` 与 `scope_watermarks` 并触发 `ResourceUpdated`。
 - **SPOC 文件作业核对。** 最终提交可能已发出且无明确拒绝时，Core [原路只读核对一次](../protocol/parity/write-actions.md#2026-12-12-spoc-文件作业提交核对)。无法确认时返回 `OutcomeUnknown`，失效列表与目标详情并发送 `ResourceNeedsRefresh`。
 - **评教核对事件。** 有已提交项、结果未知项或已发送后批次出错时，Core 发送一次 `ResourceNeedsRefresh`，宿主撤下旧写权限并只读刷新。
-- **财务与遥测。** `BridgeFinanceIncome` 提供可空 `department`、`projectCode`、`projectName`；报销款对私查询通过独立 `financePrivateReimbursements` 读取 `FinancePrivateReimbursements`，只投影凭证日期、凭证编号、摘要、余额、对方单位和对方银行，不提供对方账号、回单图片、报销人或认证材料。`BridgeFinanceResult.savedForOffline` 仅在快照写入成功时为真，失败时由 `saveError` 返回 `BridgeCacheFailure`。Dart 崩溃只上报净化异常类型和可选仓库内栈帧；功能标识与 `app_service.schema.json` 同步（`library_loans` 等）。
+- **财务与遥测。** `BridgeFinanceIncome` 提供可空 `department`、`projectCode`、`projectName`；报销款对私查询通过独立 `financePrivateReimbursements` 读取 `FinancePrivateReimbursements`，只投影凭证日期、凭证编号、分录编号、摘要、报销金额、对方单位、对方银行与交易状态，不提供对方账号、回单图片或认证材料。`BridgeFinanceResult.savedForOffline` 仅在快照写入成功时为真，失败时由 `saveError` 返回 `BridgeCacheFailure`。Dart 崩溃只上报净化异常类型和可选仓库内栈帧；功能标识与 `app_service.schema.json` 同步（`library_loans` 等）。
 
 ## 校园助手
 
