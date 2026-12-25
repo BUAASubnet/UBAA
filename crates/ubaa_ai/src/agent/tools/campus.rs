@@ -339,7 +339,6 @@ fn campus_fields(scope: &str) -> Result<projection::Fields, ToolError> {
                 "year_month",
                 "project",
                 "project_name",
-                "project_code",
                 "department",
                 "description",
                 "amount_yuan",

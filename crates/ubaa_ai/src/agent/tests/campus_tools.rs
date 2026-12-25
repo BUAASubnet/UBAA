@@ -581,7 +581,7 @@ async fn 财务按关键词汇总所有匹配记录再分页且不暴露内部�
                 first = data["summary"].clone();
                 if scope == "finance" {
                     assert_eq!(item["year_month"], "2026-03");
-                    assert_eq!(item["project_code"], "A01");
+                    assert!(item.get("project_code").is_none());
                     assert_eq!(first["count"], 2);
                     assert_eq!(first["gross_total_yuan"], "0.98");
                     assert_eq!(first["tax_total_yuan"], "0.02");

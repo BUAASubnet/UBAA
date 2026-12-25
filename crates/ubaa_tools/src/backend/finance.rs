@@ -21,7 +21,6 @@ impl From<FinanceIncome> for IncomeFact {
                 .map(|(year, month)| format!("{year}-{month:0>2}")),
             project: row.project,
             project_name: row.project_name,
-            project_code: row.project_code,
             department: row.department,
             description: row.description,
             amount_yuan: row.amount_cents.map(format_yuan),
