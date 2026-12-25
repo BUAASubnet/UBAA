@@ -41,6 +41,7 @@ const SCOPES: &[&str] = &[
     "exercise_records",
     "app_status",
     "finance",
+    "reimbursements",
     "fitness",
     "dormitory",
 ];
@@ -49,7 +50,7 @@ impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "campus_info".try_into().unwrap(),
-            "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、收入、体测或宿舍与电表。单项用 scope，多项无参数快照用 scopes。体测用 term 指定年份。历史阳光打卡用单项 exercise_records，按 page、limit 分页。",
+            "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、财务、体测或宿舍与电表。单项用 scope，多项无参数快照用 scopes。finance 查学生收入（劳务、助学金等发放记录），reimbursements 查报销款。两者均可用 query 筛选关键词，用 page、limit 分页。summary 按整数分精确汇总全部匹配记录，报销仅计成功记录。体测用 term 指定年份。历史阳光打卡用单项 exercise_records，按 page、limit 分页。",
             json!({"type":"object","additionalProperties":false,"properties":{"scopes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":SNAPSHOTS}},"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"term":{"type":"string"}}}),
         )
     }
@@ -67,7 +68,7 @@ impl ToolHandler for Read {
                 })
             {
                 return Err(super::invalid_detail(format!(
-                    "scopes 请选择不重复的快照：{}。体测、指南和收入请分别用单项 scope 查询",
+                    "scopes 请选择不重复的快照：{}。体测、指南、学生收入和报销款请分别用单项 scope 查询",
                     SNAPSHOTS.join("、")
                 )));
             }
@@ -120,6 +121,17 @@ impl ToolHandler for Read {
                     .map(|item| projection::info(scope, item.clone())),
                 fields,
             )?;
+            if matches!(scope, "finance" | "reimbursements") {
+                let output = result
+                    .model_view
+                    .data
+                    .as_mut()
+                    .ok_or_else(ToolError::unavailable)?;
+                output["summary"] = data[format!("{scope}_summary")].clone();
+                if !crate::agent::protocol::safe(output) {
+                    return Err(ToolError::unavailable());
+                }
+            }
             if scope == "fitness"
                 && let Some(metrics) = data.get("fitness_metrics")
             {
@@ -192,14 +204,25 @@ async fn records(call: &Invocation<'_>) -> Result<ToolProjection, ToolError> {
 }
 async fn fetch(call: &Invocation<'_>, scope: &Value) -> Result<Value, ToolError> {
     let args = &call.arguments;
+    let parsed = parse(scope)?;
+    let scope = scope.as_str().ok_or_else(invalid)?;
+    let financial = matches!(scope, "finance" | "reimbursements");
+    let query = args["query"].as_str();
     let request = CampusInfoRequest {
-        scope: parse(scope)?,
-        query: args["query"].as_str().map(str::to_owned),
+        scope: parsed,
+        query: if financial {
+            None
+        } else {
+            query.map(str::to_owned)
+        },
         term: args["term"].as_str().map(str::to_owned),
         pagination: None,
     };
-    let scope = scope.as_str().ok_or_else(invalid)?;
-    let mut data = json!(call.context.read_info(request).await?);
+    let mut page = call.context.read_info(request).await?;
+    if financial {
+        page.select_finance(query);
+    }
+    let mut data = json!(page);
     if scope == "campus_card" && data[scope].is_object() {
         data[scope] = json!({"balance":data[scope]});
     }
@@ -310,8 +333,35 @@ fn campus_fields(scope: &str) -> Result<projection::Fields, ToolError> {
         ),
         "finance" => (
             "finance",
-            "查询收入",
-            ["date", "category", "amount", "paid"].as_slice(),
+            "查询学生收入",
+            &[
+                "date",
+                "year_month",
+                "project",
+                "project_name",
+                "project_code",
+                "department",
+                "description",
+                "amount_yuan",
+                "tax_yuan",
+                "paid_yuan",
+                "tax_rate",
+            ],
+        ),
+        "reimbursements" => (
+            "reimbursements",
+            "查询报销款",
+            &[
+                "voucher_date",
+                "voucher_number",
+                "entry_number",
+                "summary",
+                "amount_yuan",
+                "status",
+                "status_text",
+                "counterparty",
+                "counterparty_bank",
+            ],
         ),
         "fitness" => (
             "fitness",

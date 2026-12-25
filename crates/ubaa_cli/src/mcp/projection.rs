@@ -302,6 +302,82 @@ mod tests {
     }
 
     #[test]
+    fn mcp财务分别返回收入与报销明细和汇总() {
+        use ubaa_core::facade::{
+            FinanceIncome, FinancePrivateReimbursement, FinanceReimbursementStatus,
+        };
+        use ubaa_tools::backend::{CampusInfoPage, CampusInfoRequest, CampusInfoScope};
+
+        for (scope, field, total, expected) in [
+            ("finance", "paid_yuan", "paid_total_yuan", "100.00"),
+            (
+                "reimbursements",
+                "amount_yuan",
+                "succeeded_total_yuan",
+                "356.80",
+            ),
+        ] {
+            let request: CampusInfoRequest =
+                serde_json::from_value(json!({"scope":scope})).unwrap();
+            let mut page = CampusInfoPage::default();
+            match request.scope {
+                CampusInfoScope::Finance => {
+                    page.finance = Some(vec![
+                        FinanceIncome {
+                            id: "internal-income".into(),
+                            project: Some("助研".into()),
+                            project_code: None,
+                            project_name: None,
+                            year: None,
+                            month: None,
+                            recorded_date: None,
+                            department: None,
+                            description: None,
+                            paid_cents: Some(10000),
+                            tax_cents: None,
+                            amount_cents: None,
+                            tax_rate: None,
+                        }
+                        .into(),
+                    ]);
+                }
+                CampusInfoScope::Reimbursements => {
+                    page.reimbursements = Some(vec![
+                        FinancePrivateReimbursement {
+                            id: "internal-reimbursement".into(),
+                            voucher_date: None,
+                            voucher_number: Some("V01".into()),
+                            entry_number: "2".into(),
+                            summary: Some("差旅".into()),
+                            balance_cents: Some(35680),
+                            counterparty: None,
+                            counterparty_bank: None,
+                            status: FinanceReimbursementStatus::Success,
+                            status_text: None,
+                        }
+                        .into(),
+                    ]);
+                }
+                _ => panic!(),
+            }
+            page.select_finance(None);
+            let grant = McpScope {
+                campus_info: true,
+                ..Default::default()
+            };
+            let value = project(
+                output(CampusFacts::Info(Box::new(page)), &grant, None, "账号").unwrap(),
+                "账号",
+            );
+            assert_eq!(value[scope][0][field], expected);
+            assert_eq!(value[format!("{scope}_summary")][total], expected);
+            assert!(value[scope][0].get("id").is_none());
+            assert!(!value.to_string().contains("internal"));
+            assert!(!value.to_string().contains("balance"));
+        }
+    }
+
+    #[test]
     fn mcp宿舍信息只保留公开投影字段() {
         use ubaa_tools::backend::{CampusInfoPage, DormitoryFact, ElectricityMeterFact};
         let page = CampusInfoPage {

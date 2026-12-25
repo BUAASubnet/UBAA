@@ -2,7 +2,8 @@ use crate::common::assert_cli_schema;
 use ubaa_cli::command::{CliFeature, ResolvedRoutedJsonMeta, RoutedJsonEnvelope};
 use ubaa_core::facade::{
     ConnectionMode, DormitoryInfo, DormitorySnapshot, ElectricityMeter, FinanceIncome,
-    FinanceIncomes, MeterKind,
+    FinanceIncomes, FinancePrivateReimbursement, FinancePrivateReimbursements,
+    FinanceReimbursementStatus, MeterKind,
 };
 fn finance_incomes() -> FinanceIncomes {
     let populated = FinanceIncome {
@@ -41,6 +42,8 @@ fn 财务投影保留部门和可空项目字段() {
     );
     let value = serde_json::to_value(output).unwrap();
     assert_cli_schema(&value);
+    assert_eq!(value["schemaVersion"], 27);
+    assert_eq!(value["meta"]["feature"], "finance");
     let entries = value["data"]["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 2);
     for (key, expected) in [
@@ -51,6 +54,38 @@ fn 财务投影保留部门和可空项目字段() {
         assert_eq!(entries[0][key], expected);
         assert_eq!(entries[1].get(key), Some(&serde_json::Value::Null));
     }
+}
+
+#[test]
+fn 报销信封保留路线与整数分并符合版本27() {
+    let data = FinancePrivateReimbursements {
+        total: 1,
+        entries: vec![FinancePrivateReimbursement {
+            id: "synthetic".into(),
+            voucher_date: Some("2026-03-23".into()),
+            voucher_number: Some("V01".into()),
+            entry_number: "2".into(),
+            summary: Some("差旅".into()),
+            balance_cents: Some(35680),
+            counterparty: None,
+            counterparty_bank: None,
+            status: FinanceReimbursementStatus::Success,
+            status_text: Some("成功".into()),
+        }],
+    };
+    let output = RoutedJsonEnvelope::success(
+        data,
+        ResolvedRoutedJsonMeta::explicit(CliFeature::Finance, ConnectionMode::Direct),
+    );
+    let value = serde_json::to_value(output).unwrap();
+    assert_cli_schema(&value);
+    assert_eq!(value["schemaVersion"], 27);
+    assert_eq!(value["meta"]["feature"], "finance");
+    assert_eq!(value["meta"]["resolvedRoute"], "direct");
+    let row = &value["data"]["entries"][0];
+    assert_eq!(row["balanceCents"], 35680);
+    assert_eq!(row["status"], "success");
+    assert_eq!(row["entryNumber"], "2");
 }
 
 #[test]

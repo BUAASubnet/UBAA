@@ -72,7 +72,7 @@ pub(super) fn tools(scope: &McpScope) -> Vec<Tool> {
     if scope.campus_info {
         tools.push(tool::<CampusInfoRequest>(
             "campus_info",
-            "概况、一卡通、校园网、未读邮件数、打卡进度、财务、体测、宿舍与电表和校园指南",
+            "概况、一卡通、校园网、未读邮件数、打卡进度、学生收入与报销款、体测、宿舍与电表和校园指南",
         ));
     }
     if scope.files {

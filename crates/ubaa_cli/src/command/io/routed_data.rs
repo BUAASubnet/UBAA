@@ -19,6 +19,7 @@ routed_data! {
     PortalProfile(core::PortalProfile),
     CampusMetrics(core::CampusMetrics),
     FinanceIncomes(core::FinanceIncomes),
+    FinancePrivateReimbursements(core::FinancePrivateReimbursements),
     DormitorySnapshot(core::DormitorySnapshot),
     NetworkUsage(core::NetworkUsage),
     IhomeNotice(core::IhomeNotice),

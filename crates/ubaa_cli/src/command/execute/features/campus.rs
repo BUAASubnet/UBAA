@@ -39,6 +39,10 @@ pub(in crate::command::execute) async fn routed_finance(
         FinanceCommand::Incomes => {
             routed_readonly(client.finance_incomes().await, CliFeature::Finance)
         }
+        FinanceCommand::Reimbursements => routed_readonly(
+            client.finance_private_reimbursements().await,
+            CliFeature::Finance,
+        ),
     }
 }
 

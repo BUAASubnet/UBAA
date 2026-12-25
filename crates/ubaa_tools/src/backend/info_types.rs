@@ -12,6 +12,7 @@ pub enum CampusInfoScope {
     CampusGuide,
     AppStatus,
     Finance,
+    Reimbursements,
     Fitness,
     Dormitory,
 }
@@ -74,11 +75,66 @@ pub struct IncomeFact {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub date: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub category: Option<String>,
+    pub year_month: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub amount: Option<f64>,
+    pub project: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub paid: Option<f64>,
+    pub project_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub department: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amount_yuan: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tax_yuan: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paid_yuan: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tax_rate: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct IncomeSummary {
+    pub count: usize,
+    pub gross_total_yuan: Option<String>,
+    pub tax_total_yuan: Option<String>,
+    pub paid_total_yuan: Option<String>,
+    pub missing_amount_count: usize,
+    pub missing_tax_count: usize,
+    pub missing_paid_count: usize,
+}
+
+#[derive(Serialize)]
+pub struct ReimbursementFact {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voucher_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voucher_number: Option<String>,
+    pub entry_number: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amount_yuan: Option<String>,
+    pub status: ubaa_core::facade::FinanceReimbursementStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counterparty: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counterparty_bank: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ReimbursementSummary {
+    pub total_count: usize,
+    pub succeeded_count: usize,
+    pub failed_count: usize,
+    pub unknown_status_count: usize,
+    pub missing_amount_count: usize,
+    pub succeeded_total_yuan: Option<String>,
 }
 #[derive(Serialize)]
 pub struct FitnessFact {
@@ -148,6 +204,12 @@ pub struct CampusInfoPage {
     pub app_status: Option<AppStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finance: Option<Vec<IncomeFact>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finance_summary: Option<IncomeSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reimbursements: Option<Vec<ReimbursementFact>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reimbursements_summary: Option<ReimbursementSummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fitness: Option<Vec<FitnessFact>>,
     #[serde(skip_serializing_if = "Option::is_none")]

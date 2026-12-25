@@ -78,7 +78,7 @@ pub enum Command {
     Portal(PortalArgs),
     /// 网费流量只读查询。
     Network(NetworkArgs),
-    /// 学生财务收入查询。
+    /// 学生财务收入与报销款查询。
     Finance(FinanceArgs),
     /// 宿舍与电表只读查询。
     #[command(visible_alias = "dorm")]

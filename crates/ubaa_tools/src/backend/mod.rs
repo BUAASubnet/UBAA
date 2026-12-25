@@ -11,6 +11,8 @@ mod assignments;
 mod calendar;
 mod file_types;
 mod files;
+mod finance;
+pub use finance::format_yuan;
 mod grades;
 mod guide;
 mod ihome;
@@ -222,6 +224,7 @@ impl CampusClient {
                             | CampusInfoScope::Dormitory
                             | CampusInfoScope::CampusGuide
                             | CampusInfoScope::Finance
+                            | CampusInfoScope::Reimbursements
                             | CampusInfoScope::Profile
                             | CampusInfoScope::Network
                             | CampusInfoScope::UnreadMailCount

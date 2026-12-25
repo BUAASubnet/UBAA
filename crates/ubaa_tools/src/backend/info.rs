@@ -2,8 +2,8 @@ use super::{
     CampusClient, ReadError, ReadResult,
     info_types::{
         AppStatus, CampusInfoPage, CampusInfoRequest, CampusInfoScope, Department, DormitoryFact,
-        ElectricityMeterFact, ExerciseProgress, FitnessFact, FitnessMetrics, IncomeFact,
-        MetricAmount, NetworkFact,
+        ElectricityMeterFact, ExerciseProgress, FitnessFact, FitnessMetrics, MetricAmount,
+        NetworkFact,
     },
     route,
 };
@@ -45,31 +45,19 @@ impl CampusClient {
                 return Err(ReadError::Unavailable);
             };
             page.stale = true;
-            match request.scope {
-                CampusInfoScope::CampusCard => {
-                    page.campus_card = Some(amount(
-                        metrics.card_balance.ok_or(ReadError::Unavailable)?.value,
-                    ));
-                }
-                CampusInfoScope::UnreadMailCount => {
-                    page.unread_count = Some(
-                        metrics
-                            .unread_mail
-                            .ok_or(ReadError::Unavailable)?
-                            .value
-                            .try_into()
-                            .map_err(|_| ReadError::Unavailable)?,
-                    );
-                }
-                CampusInfoScope::Profile
-                | CampusInfoScope::Dormitory
-                | CampusInfoScope::Network
-                | CampusInfoScope::ExerciseProgress
-                | CampusInfoScope::ExerciseRecords
-                | CampusInfoScope::CampusGuide
-                | CampusInfoScope::AppStatus
-                | CampusInfoScope::Finance
-                | CampusInfoScope::Fitness => return Err(ReadError::Unavailable),
+            if matches!(request.scope, CampusInfoScope::CampusCard) {
+                page.campus_card = Some(amount(
+                    metrics.card_balance.ok_or(ReadError::Unavailable)?.value,
+                ));
+            } else {
+                page.unread_count = Some(
+                    metrics
+                        .unread_mail
+                        .ok_or(ReadError::Unavailable)?
+                        .value
+                        .try_into()
+                        .map_err(|_| ReadError::Unavailable)?,
+                );
             }
             return Ok(page);
         }
@@ -121,9 +109,17 @@ impl CampusClient {
             }
 
             CampusInfoScope::Finance => self.finance(&mut page).await?,
+            CampusInfoScope::Reimbursements => self.reimbursements(&mut page).await?,
 
             CampusInfoScope::Fitness => self.fitness(&mut page, request.term).await?,
             CampusInfoScope::Dormitory => self.dormitory(&mut page).await?,
+        }
+        if matches!(
+            request.scope,
+            CampusInfoScope::Finance | CampusInfoScope::Reimbursements
+        ) {
+            page.stale |= !self.online;
+            page.select_finance(request.query.as_deref());
         }
         Ok(page)
     }
@@ -280,24 +276,24 @@ impl CampusClient {
         };
         page.stale = stale;
         page.partial = data.entries.len() < data.total as usize;
-        let yuan = |cents: i64| {
-            cents
-                .to_string()
-                .parse::<f64>()
-                .ok()
-                .map(|value| value / 100.0)
+        page.finance = Some(data.entries.into_iter().map(Into::into).collect());
+        Ok(())
+    }
+
+    async fn reimbursements(&self, page: &mut CampusInfoPage) -> ReadResult<()> {
+        let (CachePayload::FinancePrivateReimbursements(data), stale) = self
+            .cached(CacheQuery::FinancePrivateReimbursements, 1800, async {
+                Ok(CachePayload::FinancePrivateReimbursements(
+                    self.client.finance_private_reimbursements().await?.data,
+                ))
+            })
+            .await?
+        else {
+            return Err(ReadError::Unavailable);
         };
-        page.finance = Some(
-            data.entries
-                .into_iter()
-                .map(|row| IncomeFact {
-                    date: row.recorded_date,
-                    category: row.project_name.or(row.project),
-                    amount: row.amount_cents.and_then(yuan),
-                    paid: row.paid_cents.and_then(yuan),
-                })
-                .collect(),
-        );
+        page.stale = stale;
+        page.partial = data.entries.len() < data.total as usize;
+        page.reimbursements = Some(data.entries.into_iter().map(Into::into).collect());
         Ok(())
     }
 

@@ -35,8 +35,11 @@ pub struct FinanceArgs {
 
 #[derive(Clone, Debug, Subcommand)]
 pub enum FinanceCommand {
-    /// 查询财务系统收入记录。
+    /// 查询学生收入记录。
     Incomes,
+    /// 查询报销款记录。
+    #[command(visible_alias = "reimburse")]
+    Reimbursements,
 }
 
 #[derive(Clone, Debug, Args)]
@@ -49,4 +52,26 @@ pub struct DormitoryArgs {
 pub enum DormitoryCommand {
     /// 查询宿舍位置与电表（剩余电量、预估电费）。
     Show,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FinanceCommand;
+    use crate::command::{Cli, CliFeature, Command};
+    use clap::Parser;
+
+    #[test]
+    fn 财务命令与别名解析到同一功能域() {
+        for action in ["incomes", "reimbursements", "reimburse"] {
+            let cli = Cli::try_parse_from(["ubaa-cli", "finance", action]).unwrap();
+            assert_eq!(cli.feature(), CliFeature::Finance);
+            let Command::Finance(args) = cli.command else {
+                panic!()
+            };
+            match action {
+                "incomes" => assert!(matches!(args.command, FinanceCommand::Incomes)),
+                _ => assert!(matches!(args.command, FinanceCommand::Reimbursements)),
+            }
+        }
+    }
 }

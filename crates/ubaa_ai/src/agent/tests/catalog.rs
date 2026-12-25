@@ -1,8 +1,9 @@
 use super::*;
 
 use ubaa_tools::backend::{
-    AcademicPage, AcademicTarget, BoyaFact, BoyaProgress, CampusInfoPage, CourseFact, Department,
-    EvaluationFact, FileEntry, FilesPage, FilesView, FitnessFact, GradeFact, IncomeFact,
+    AcademicPage, AcademicTarget, BoyaFact, BoyaProgress, CampusInfoPage, CampusInfoScope,
+    CourseFact, Department, EvaluationFact, FileEntry, FilesPage, FilesView, FitnessFact,
+    GradeFact, ReimbursementFact,
 };
 pub(super) fn files(view: FilesView) -> Vec<FileEntry> {
     [
@@ -51,6 +52,92 @@ fn sample_course() -> CourseFact {
         credits: None,
     }
 }
+fn campus_info(scope: CampusInfoScope) -> CampusInfoPage {
+    let mut page = CampusInfoPage::default();
+    match scope {
+        CampusInfoScope::Finance => {
+            page.finance = Some(
+                [("助研", 101), ("助研", -5), ("其他", 999)]
+                    .map(|(project, paid)| {
+                        ubaa_core::facade::FinanceIncome {
+                            id: "private-income".into(),
+                            recorded_date: Some("2026-03-31".into()),
+                            year: Some("2026".into()),
+                            month: Some("3".into()),
+                            project: Some(project.into()),
+                            project_code: Some("A01".into()),
+                            project_name: Some("本次明细".into()),
+                            department: Some("学院".into()),
+                            description: None,
+                            amount_cents: Some(paid + 1),
+                            tax_cents: Some(1),
+                            paid_cents: Some(paid),
+                            tax_rate: None,
+                        }
+                        .into()
+                    })
+                    .into(),
+            );
+        }
+        CampusInfoScope::Reimbursements => {
+            page.reimbursements = Some(
+                [
+                    ("差旅", 35680, true),
+                    ("差旅", 999, false),
+                    ("差旅", 1, true),
+                    ("其他", 200, true),
+                ]
+                .map(|(summary, cents, success)| {
+                    use ubaa_core::facade::{
+                        FinancePrivateReimbursement, FinanceReimbursementStatus,
+                    };
+                    ReimbursementFact::from(FinancePrivateReimbursement {
+                        id: "private-reimbursement".into(),
+                        voucher_date: Some("2026-03-31".into()),
+                        voucher_number: Some("V01".into()),
+                        entry_number: "2".into(),
+                        summary: Some(format!("本次明细{summary}")),
+                        balance_cents: Some(cents),
+                        status: if success {
+                            FinanceReimbursementStatus::Success
+                        } else {
+                            FinanceReimbursementStatus::Failed
+                        },
+                        status_text: None,
+                        counterparty: Some("示例单位".into()),
+                        counterparty_bank: Some("示例银行".into()),
+                    })
+                })
+                .into(),
+            );
+        }
+        _ => {
+            return CampusInfoPage {
+                profile: Some(Department {
+                    department: "学院".into(),
+                    campus: None,
+                }),
+                fitness_metrics: Some(ubaa_tools::backend::FitnessMetrics {
+                    year: 2026,
+                    height_cm: Some(175.0),
+                    available_years: vec![2026],
+                    ..Default::default()
+                }),
+                fitness: Some(vec![FitnessFact {
+                    term: "2026".into(),
+                    item: "本次明细".into(),
+                    score: None,
+                    level: None,
+                    result: None,
+                }]),
+                ..Default::default()
+            };
+        }
+    }
+    page.select_finance(None);
+    page
+}
+
 pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
     match query {
         ReadQuery::Academic(_) => CampusFacts::Academic(Box::new(AcademicPage {
@@ -98,32 +185,7 @@ pub(super) fn catalog(query: ReadQuery) -> CampusFacts {
             materials: Some(files(FilesView::Courses)),
             ..Default::default()
         })),
-        ReadQuery::Info(_) => CampusFacts::Info(Box::new(CampusInfoPage {
-            profile: Some(Department {
-                department: "学院".into(),
-                campus: None,
-            }),
-            finance: Some(vec![IncomeFact {
-                category: Some("本次明细".into()),
-                date: None,
-                amount: None,
-                paid: None,
-            }]),
-            fitness_metrics: Some(ubaa_tools::backend::FitnessMetrics {
-                year: 2026,
-                height_cm: Some(175.0),
-                available_years: vec![2026],
-                ..Default::default()
-            }),
-            fitness: Some(vec![FitnessFact {
-                term: "2026".into(),
-                item: "本次明细".into(),
-                score: None,
-                level: None,
-                result: None,
-            }]),
-            ..Default::default()
-        })),
+        ReadQuery::Info(request) => CampusFacts::Info(Box::new(campus_info(request.scope))),
         ReadQuery::Files(request) => CampusFacts::Files(FilesPage {
             items: files(request.view.unwrap_or(FilesView::Directory)),
             ..Default::default()
