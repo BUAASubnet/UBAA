@@ -10,6 +10,9 @@ pub(super) fn write<W: Write>(
     route: ConnectionMode,
     data: &Value,
 ) -> io::Result<bool> {
+    if feature == CliFeature::Dormitory {
+        return write_dormitory(stdout, data);
+    }
     if !matches!(feature, CliFeature::Portal | CliFeature::Network) {
         return Ok(false);
     }
@@ -76,12 +79,86 @@ pub(super) fn write<W: Write>(
     Ok(true)
 }
 
+fn write_dormitory<W: Write>(stdout: &mut W, data: &Value) -> io::Result<bool> {
+    let dorm = &data["dormitory"];
+    for (key, label) in [
+        ("campus", "校区"),
+        ("area", "区域"),
+        ("building", "楼宇"),
+        ("floor", "楼层"),
+        ("room", "房间"),
+        ("bed", "床位"),
+        ("bedCode", "床位编码"),
+    ] {
+        writeln!(
+            stdout,
+            "{label}：{}",
+            dorm[key].as_str().unwrap_or_default()
+        )?;
+    }
+    if let Some(notice) = data["meterNotice"].as_str().filter(|s| !s.is_empty()) {
+        writeln!(stdout, "电表提示：{notice}")?;
+    }
+    match data["meters"].as_array() {
+        Some(meters) if !meters.is_empty() => {
+            for meter in meters {
+                let kind = match meter["kind"].as_str() {
+                    Some("air_conditioning") => "空调电表",
+                    Some("lighting") => "照明电表",
+                    _ => "电表",
+                };
+                writeln!(
+                    stdout,
+                    "{kind}：剩余 {} 度，预估电费 {} 元，单价 {} 元/度",
+                    meter["remainingKwh"],
+                    fixed_i64(
+                        meter["referenceAmountCents"].as_i64().unwrap_or_default(),
+                        2
+                    ),
+                    fixed_u32(
+                        meter["unitPriceTenThousandths"]
+                            .as_u64()
+                            .unwrap_or_default(),
+                        4
+                    )
+                )?;
+                writeln!(
+                    stdout,
+                    "表号：{}，ID：{}，读数时间：{}",
+                    meter["meterNo"].as_str().unwrap_or_default(),
+                    meter["id"],
+                    meter["readingTime"].as_str().unwrap_or_default()
+                )?;
+            }
+        }
+        _ => writeln!(stdout, "电表：暂无可用数据")?,
+    }
+    Ok(true)
+}
+
 fn amount(value: &Value) -> String {
     format!(
         "{}{}",
         value["value"].as_str().unwrap_or_default(),
         value["unit"].as_str().unwrap_or_default()
     )
+}
+
+fn fixed_u32(value: u64, scale: usize) -> String {
+    let base = 10_u64.pow(u32::try_from(scale).expect("decimal scale fits u32"));
+    let whole = value / base;
+    let fraction = format!("{:0width$}", value % base, width = scale);
+    let fraction = fraction.trim_end_matches('0');
+    if fraction.len() < 2 {
+        format!("{whole}.{fraction:0<2}")
+    } else {
+        format!("{whole}.{fraction}")
+    }
+}
+
+fn fixed_i64(value: i64, scale: usize) -> String {
+    let sign = if value < 0 { "-" } else { "" };
+    format!("{sign}{}", fixed_u32(value.unsigned_abs(), scale))
 }
 
 #[cfg(test)]
@@ -184,5 +261,29 @@ mod tests {
                 assert!(output.contains(label), "缺少语义结果：{label}");
             }
         }
+    }
+
+    #[test]
+    fn 宿舍输出格式化定点金额并保留故障提示() {
+        let data = serde_json::json!({
+            "dormitory":{"campus":"杭州","area":"沙河","building":"A","floor":"3","room":"301","bed":"1","bedCode":"A-301-1"},
+            "meters":[{"kind":"lighting","remainingKwh":12.5,"unitPriceTenThousandths":4883,"referenceAmountCents":-5,"meterNo":"M","id":7,"readingTime":"2026-12-26T10:00:00"}],
+            "meterNotice":"空调电表暂不可用"
+        });
+        let mut output = Vec::new();
+        assert!(
+            write(
+                &mut output,
+                CliFeature::Dormitory,
+                ConnectionMode::Direct,
+                &data
+            )
+            .unwrap()
+        );
+        let output = String::from_utf8(output).unwrap();
+        assert!(!output.contains("查询路线"), "{output}");
+        assert!(output.contains("单价 0.4883 元/度"), "{output}");
+        assert!(output.contains("预估电费 -0.05 元"), "{output}");
+        assert!(output.contains("电表提示：空调电表暂不可用"), "{output}");
     }
 }

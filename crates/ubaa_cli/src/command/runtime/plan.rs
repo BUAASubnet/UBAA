@@ -123,6 +123,7 @@ impl CommandPlan {
             Command::Portal(_) => Some(RecoveryTarget::Portal),
             Command::Network(_) => Some(RecoveryTarget::Network),
             Command::Finance(_) => Some(RecoveryTarget::Finance),
+            Command::Dormitory(_) => Some(RecoveryTarget::Dormitory),
             Command::Ihome(_) => Some(RecoveryTarget::Ihome),
             Command::Schedule(_) => Some(RecoveryTarget::Schedule),
             Command::Exam(_) => Some(RecoveryTarget::Exam),
@@ -322,7 +323,7 @@ where
 
 #[cfg(test)]
 mod agenda_delivery_tests {
-    use super::parse;
+    use super::{CommandClass, RecoveryTarget, parse};
     #[test]
     fn 文件交付分享挑战显式激活门锁和写入均不进入只读重跑() {
         let target = |args: &[&str]| {
@@ -345,6 +346,18 @@ mod agenda_delivery_tests {
             &["bykc", "select", "--course-id", "42", "--confirm-write"],
         ] {
             assert_eq!(target(args), None, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn 宿舍命令及短别名映射只读恢复目标() {
+        for name in ["dormitory", "dorm"] {
+            let plan = parse(["ubaa-cli", name, "show"]).unwrap();
+            assert_eq!(
+                plan.requirements().recovery_target,
+                Some(RecoveryTarget::Dormitory)
+            );
+            assert_eq!(plan.requirements().class, CommandClass::Readonly);
         }
     }
 

@@ -1,7 +1,9 @@
 use super::{catalog::catalog, *};
 use crate::agent::tools::Campus;
 use ubaa_core::facade::{IhomeAppeal, IhomeEntry, IhomePage, YgdkRecord, YgdkRecordsPage};
-use ubaa_tools::backend::{AppealFacts, AppealQuery, CampusInfoPage, CampusInfoScope};
+use ubaa_tools::backend::{
+    AppealFacts, AppealQuery, CampusInfoPage, CampusInfoScope, DormitoryFact, ElectricityMeterFact,
+};
 
 #[tokio::test]
 async fn 自动打卡须人工确认且结果未知不重发() {
@@ -91,6 +93,64 @@ async fn 打卡历史只分页一次且不输出图片() {
         )
         .await["status"],
         "error"
+    );
+}
+
+#[tokio::test]
+async fn 宿舍查询支持单项与批量并标记电表部分失败() {
+    let (session, _) = session([]);
+    backend(&session, |query| {
+        let ReadQuery::Info(request) = query else {
+            panic!()
+        };
+        assert!(matches!(
+            request.scope,
+            CampusInfoScope::Dormitory | CampusInfoScope::CampusCard
+        ));
+        CampusFacts::Info(Box::new(CampusInfoPage {
+            campus_card: Some(ubaa_tools::backend::MetricAmount {
+                value: "10".into(),
+                unit: "元".into(),
+            }),
+            dormitory: Some(DormitoryFact {
+                campus: "杭州".into(),
+                area: "沙河".into(),
+                building: "A".into(),
+                floor: "3".into(),
+                room: "301".into(),
+                bed: "1".into(),
+                meters: vec![ElectricityMeterFact {
+                    kind: ubaa_core::facade::MeterKind::Lighting,
+                    remaining_kwh: 12.5,
+                    unit_price_yuan: "0.4883".into(),
+                    reference_amount_yuan: "42.24".into(),
+                    reading_time: "2026-12-26T10:00:00".into(),
+                }],
+                meter_notice: Some("空调电表不可用".into()),
+            }),
+            partial: matches!(request.scope, CampusInfoScope::Dormitory),
+            ..Default::default()
+        }))
+    });
+    let turn = automatic(&session, |_| panic!());
+    let tools = registry(Campus::Beijing);
+    let single = invoke(&tools, &turn, "campus_info", json!({"scope":"dormitory"})).await;
+    assert_eq!(single["status"], "ok", "{single}");
+    assert_eq!(single["coverage"]["missing_sources"], json!(["dormitory"]));
+    assert_eq!(single["data"]["items"][0]["meter_notice"], "空调电表不可用");
+    assert!(single.to_string().contains("0.4883"));
+    let batch = invoke(
+        &tools,
+        &turn,
+        "campus_info",
+        json!({"scopes":["campus_card","dormitory"]}),
+    )
+    .await;
+    assert_eq!(batch["status"], "ok", "{batch}");
+    assert_eq!(batch["coverage"]["missing_sources"], json!(["dormitory"]));
+    assert_eq!(
+        batch["data"]["dormitory"]["meters"][0]["unit_price_yuan"],
+        "0.4883"
     );
 }
 #[tokio::test]

@@ -300,6 +300,40 @@ mod tests {
             json!({"app_status":{"online":true,"campus":"北京","route":"direct"},"partial":false,"stale":false})
         );
     }
+
+    #[test]
+    fn mcp宿舍信息只保留公开投影字段() {
+        use ubaa_tools::backend::{CampusInfoPage, DormitoryFact, ElectricityMeterFact};
+        let page = CampusInfoPage {
+            dormitory: Some(DormitoryFact {
+                campus: "杭州".into(),
+                area: "沙河".into(),
+                building: "A".into(),
+                floor: "3".into(),
+                room: "301".into(),
+                bed: "1".into(),
+                meters: vec![ElectricityMeterFact {
+                    kind: ubaa_core::facade::MeterKind::Lighting,
+                    remaining_kwh: 1.0,
+                    unit_price_yuan: "0.48".into(),
+                    reference_amount_yuan: "42.24".into(),
+                    reading_time: "2026-12-26T10:00:00".into(),
+                }],
+                meter_notice: None,
+            }),
+            ..Default::default()
+        };
+        let value = output(
+            CampusFacts::Info(Box::new(page)),
+            &McpScope::default(),
+            None,
+            "账号",
+        )
+        .unwrap();
+        assert!(value["dormitory"]["meters"][0].get("meter_no").is_none());
+        assert!(value["dormitory"].get("bed_code").is_none());
+        assert!(value.to_string().contains("0.48"));
+    }
     #[test]
     fn 学期摘要不改变原有成绩输出() {
         use ubaa_tools::backend::{AcademicPage, GradeTotals};

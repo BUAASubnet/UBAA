@@ -44,6 +44,18 @@ Future<void> _open(
 }
 
 void main() {
+  test('助手宿舍查询入口随宿舍读取能力开放', () {
+    ShellUtility? opened;
+    final shell = AssistantShell(
+      current: () => true,
+      utility: (value) => opened = value,
+      hasDormitory: true,
+    );
+    expect(shell.links, contains('dormitory'));
+    shell.links['dormitory']!.open();
+    expect(opened, ShellUtility.dormitory);
+  });
+
   testWidgets('通过模型服务切换模型时保留待发草稿，对话框不展示模型或供应商名称', (tester) async {
     final service = _SwitchingService();
     await _open(tester, service);

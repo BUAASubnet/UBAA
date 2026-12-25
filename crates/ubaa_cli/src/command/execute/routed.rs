@@ -49,6 +49,9 @@ pub(crate) async fn execute_routed(
         Command::Finance(arguments) => {
             super::features::campus::routed_finance(arguments, client).await
         }
+        Command::Dormitory(arguments) => {
+            super::features::campus::routed_dormitory(arguments, client).await
+        }
         Command::Network(arguments) => {
             super::features::campus::routed_network(arguments, client).await
         }

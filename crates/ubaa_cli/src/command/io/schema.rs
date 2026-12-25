@@ -16,7 +16,7 @@ use super::routed_data::CliRoutedData;
 use crate::command::io::error::{CliJsonError, output_invariant_error};
 
 /// CLI 唯一支持的 JSON 架构版本。
-pub const CLI_JSON_SCHEMA_VERSION: u32 = 26;
+pub const CLI_JSON_SCHEMA_VERSION: u32 = 27;
 
 pub use contract::cli_json_schema;
 
@@ -117,6 +117,7 @@ pub enum CliFeature {
     /// 网费流量。
     Network,
     Finance,
+    Dormitory,
     /// iHome 校园服务。
     Ihome,
     /// 参数解析和进程启动。
@@ -161,6 +162,7 @@ impl CliFeature {
             Self::Portal => "portal",
             Self::Network => "network",
             Self::Finance => "finance",
+            Self::Dormitory => "dormitory",
             Self::Ihome => "ihome",
             Self::Cli => "cli",
             Self::Auth => "auth",

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// 本人宿舍位置信息，不包含姓名、学号、手机号或证件号。
 #[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DormitoryInfo {
     pub campus: String,
@@ -25,6 +26,7 @@ impl fmt::Debug for DormitoryInfo {
 
 /// 宿舍房间电表类型。
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum MeterKind {
     AirConditioning,
@@ -33,6 +35,7 @@ pub enum MeterKind {
 
 /// 单个匹配电表的剩余电量、电价与估算参考金额。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ElectricityMeter {
     pub id: i64,
@@ -48,6 +51,7 @@ pub struct ElectricityMeter {
 
 /// 宿舍位置及唯一匹配到的空调、照明电表快照。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DormitorySnapshot {
     pub dormitory: DormitoryInfo,

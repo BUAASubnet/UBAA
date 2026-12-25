@@ -38,3 +38,15 @@ pub enum FinanceCommand {
     /// 查询财务系统收入记录。
     Incomes,
 }
+
+#[derive(Clone, Debug, Args)]
+pub struct DormitoryArgs {
+    #[command(subcommand)]
+    pub command: DormitoryCommand,
+}
+
+#[derive(Clone, Debug, Subcommand)]
+pub enum DormitoryCommand {
+    /// 查询宿舍位置与电表（剩余电量、预估电费）。
+    Show,
+}

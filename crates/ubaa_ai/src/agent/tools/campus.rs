@@ -29,6 +29,7 @@ const SNAPSHOTS: &[&str] = &[
     "unread_mail_count",
     "exercise_progress",
     "app_status",
+    "dormitory",
 ];
 const SCOPES: &[&str] = &[
     "profile",
@@ -41,13 +42,14 @@ const SCOPES: &[&str] = &[
     "app_status",
     "finance",
     "fitness",
+    "dormitory",
 ];
 struct Read;
 impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "campus_info".try_into().unwrap(),
-            "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、收入或体测。单项用 scope，多项无参数快照用 scopes。体测用 term 指定年份。历史阳光打卡用单项 exercise_records，按 page、limit 分页。",
+            "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、收入、体测或宿舍与电表。单项用 scope，多项无参数快照用 scopes。体测用 term 指定年份。历史阳光打卡用单项 exercise_records，按 page、limit 分页。",
             json!({"type":"object","additionalProperties":false,"properties":{"scopes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":SNAPSHOTS}},"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"term":{"type":"string"}}}),
         )
     }
@@ -316,6 +318,41 @@ fn campus_fields(scope: &str) -> Result<projection::Fields, ToolError> {
             "查询体测",
             ["term", "item", "score", "level", "result"].as_slice(),
         ),
+        "dormitory" => (
+            "dormitory",
+            "查询宿舍与电表",
+            [
+                "campus",
+                "area",
+                "building",
+                "floor",
+                "room",
+                "bed",
+                "meters",
+                "meter_notice",
+            ]
+            .as_slice(),
+        ),
         _ => return Err(invalid()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::campus_fields;
+    use crate::agent::tools::projection;
+    use serde_json::json;
+
+    #[test]
+    fn dormitory_fields_keep_nested_meters_and_optional_notice() {
+        let (_, label, fields) = campus_fields("dormitory").unwrap();
+        assert_eq!(label, "查询宿舍与电表");
+        let value = projection::fields_for(
+            &json!({"campus":"杭州","meters":[{"kind":"lighting"}],"meter_notice":"电表异常","bed_code":"private"}),
+            fields,
+        );
+        assert_eq!(value["meters"][0]["kind"], "lighting");
+        assert_eq!(value["meter_notice"], "电表异常");
+        assert!(value.get("bed_code").is_none());
+    }
 }

@@ -95,6 +95,7 @@ const PAGES: &[&str] = &[
     "printing",
     "health",
     "finance",
+    "dormitory",
     "loans",
     "project",
     "feedback",
@@ -114,7 +115,7 @@ const SETTINGS: &[(&str, &[&str])] = &[
         &["resetRoute", "resetRecent", "resetBoya", "clearCache"],
     ),
 ];
-const PAGE_GUIDE: &str = "常用页面对照：home=首页、study=学业、agenda=日程、campus=校园、me=我的、settings=设置、models=模型服务、history=对话历史、memories=个人记忆、policy=隐私与授权、sources=日程来源与同步、schedule=课表、exam=考试、grades=成绩、boya=博雅、classroom=课堂回放、spoc=SPOC作业与课件、judge=Judge作业、libbook=图书馆座位预约、signin=课堂签到、venues=当前校区场馆预约、beijingRooms=北京研讨室、hangzhouSpaces=杭州空间预约、ygdk=阳光打卡、evaluation=教学评价、drive=北航云盘、printing=云打印、health=体测、finance=财务收入、loans=图书馆借阅、diagnostics=诊断、feedback=反馈、userGroup=用户群";
+const PAGE_GUIDE: &str = "常用页面对照：home=首页、study=学业、agenda=日程、campus=校园、me=我的、settings=设置、models=模型服务、history=对话历史、memories=个人记忆、policy=隐私与授权、sources=日程来源与同步、schedule=课表、exam=考试、grades=成绩、boya=博雅、classroom=课堂回放、spoc=SPOC作业与课件、judge=Judge作业、libbook=图书馆座位预约、signin=课堂签到、venues=当前校区场馆预约、beijingRooms=北京研讨室、hangzhouSpaces=杭州空间预约、ygdk=阳光打卡、evaluation=教学评价、drive=北航云盘、printing=云打印、health=体测、finance=财务收入、dormitory=宿舍查询、loans=图书馆借阅、diagnostics=诊断、feedback=反馈、userGroup=用户群";
 const SETTING_GUIDE: &str = "maintenance 可选含义：resetRoute=重置网络路线、resetRecent=清空近期状态、resetBoya=重置博雅缓存、clearCache=清空缓存";
 #[test]
 fn setting_choices_are_specific_to_the_setting() {

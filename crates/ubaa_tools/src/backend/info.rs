@@ -1,8 +1,9 @@
 use super::{
     CampusClient, ReadError, ReadResult,
     info_types::{
-        AppStatus, CampusInfoPage, CampusInfoRequest, CampusInfoScope, Department,
-        ExerciseProgress, FitnessFact, FitnessMetrics, IncomeFact, MetricAmount, NetworkFact,
+        AppStatus, CampusInfoPage, CampusInfoRequest, CampusInfoScope, Department, DormitoryFact,
+        ElectricityMeterFact, ExerciseProgress, FitnessFact, FitnessMetrics, IncomeFact,
+        MetricAmount, NetworkFact,
     },
     route,
 };
@@ -25,6 +26,9 @@ fn metric<T>(item: CampusMetric<T>) -> ReadResult<T> {
 impl CampusClient {
     pub(super) async fn info(&self, request: CampusInfoRequest) -> ReadResult<CampusInfoPage> {
         let mut page = CampusInfoPage::default();
+        if !self.online && matches!(request.scope, CampusInfoScope::Dormitory) {
+            return Err(ReadError::Unavailable);
+        }
         if !self.online
             && matches!(
                 request.scope,
@@ -58,6 +62,7 @@ impl CampusClient {
                     );
                 }
                 CampusInfoScope::Profile
+                | CampusInfoScope::Dormitory
                 | CampusInfoScope::Network
                 | CampusInfoScope::ExerciseProgress
                 | CampusInfoScope::ExerciseRecords
@@ -118,8 +123,36 @@ impl CampusClient {
             CampusInfoScope::Finance => self.finance(&mut page).await?,
 
             CampusInfoScope::Fitness => self.fitness(&mut page, request.term).await?,
+            CampusInfoScope::Dormitory => self.dormitory(&mut page).await?,
         }
         Ok(page)
+    }
+
+    async fn dormitory(&self, page: &mut CampusInfoPage) -> ReadResult<()> {
+        let snapshot = self.client.dormitory_snapshot().await?.data;
+        let dorm = snapshot.dormitory;
+        page.partial = snapshot.meter_notice.is_some();
+        page.dormitory = Some(DormitoryFact {
+            campus: dorm.campus,
+            area: dorm.area,
+            building: dorm.building,
+            floor: dorm.floor,
+            room: dorm.room,
+            bed: dorm.bed,
+            meters: snapshot
+                .meters
+                .into_iter()
+                .map(|meter| ElectricityMeterFact {
+                    kind: meter.kind,
+                    remaining_kwh: meter.remaining_kwh,
+                    unit_price_yuan: fixed_u32(u64::from(meter.unit_price_ten_thousandths), 4),
+                    reference_amount_yuan: fixed_i64(meter.reference_amount_cents, 2),
+                    reading_time: meter.reading_time,
+                })
+                .collect(),
+            meter_notice: snapshot.meter_notice,
+        });
+        Ok(())
     }
 
     async fn app_status(&self) -> AppStatus {
@@ -293,6 +326,23 @@ impl CampusClient {
         project_fitness(page, result.data)
     }
 }
+
+fn fixed_u32(value: u64, scale: usize) -> String {
+    let base = 10_u64.pow(u32::try_from(scale).expect("decimal scale fits u32"));
+    let whole = value / base;
+    let fraction = format!("{:0width$}", value % base, width = scale)
+        .trim_end_matches('0')
+        .to_owned();
+    if fraction.len() < 2 {
+        format!("{whole}.{fraction:0<2}")
+    } else {
+        format!("{whole}.{fraction}")
+    }
+}
+fn fixed_i64(value: i64, scale: usize) -> String {
+    let sign = if value < 0 { "-" } else { "" };
+    format!("{sign}{}", fixed_u32(value.unsigned_abs(), scale))
+}
 fn project_fitness(
     page: &mut CampusInfoPage,
     data: ubaa_core::facade::HealthCloudPage,
@@ -373,4 +423,12 @@ fn offline_status_never_polls_gateway() {
         result,
         Some((ConnectionMode::WebVpn, NetworkState::Unknown))
     );
+}
+
+#[test]
+fn dormitory_amounts_use_fixed_decimal_without_float_rounding() {
+    assert_eq!(fixed_u32(4883, 4), "0.4883");
+    assert_eq!(fixed_u32(4800, 4), "0.48");
+    assert_eq!(fixed_i64(4224, 2), "42.24");
+    assert_eq!(fixed_i64(-5, 2), "-0.05");
 }

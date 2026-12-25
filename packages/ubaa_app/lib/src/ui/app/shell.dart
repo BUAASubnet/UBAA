@@ -258,6 +258,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
       hasBhpan: _host.bhpanService != null,
       hasCloudPrint: _host.cloudPrintService != null,
       hasFinance: _host.financeService != null,
+      hasDormitory: _host.dormitoryRead != null,
       hasHealthCloud: _host.healthCloudRead != null,
       canSaveReminder: _host.saveYgdkReminder != null,
       classroomAccess: _host.classroomAccess,

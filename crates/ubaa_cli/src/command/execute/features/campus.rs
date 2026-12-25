@@ -1,6 +1,7 @@
 //! 校园账户命令分派。
 use crate::command::args::{
-    FinanceArgs, FinanceCommand, NetworkArgs, NetworkCommand, PortalArgs, PortalCommand,
+    DormitoryArgs, DormitoryCommand, FinanceArgs, FinanceCommand, NetworkArgs, NetworkCommand,
+    PortalArgs, PortalCommand,
 };
 use crate::command::execute::routed_readonly;
 use crate::command::io::schema::{CliFeature, CommandOutput};
@@ -37,6 +38,17 @@ pub(in crate::command::execute) async fn routed_finance(
     match arguments.command {
         FinanceCommand::Incomes => {
             routed_readonly(client.finance_incomes().await, CliFeature::Finance)
+        }
+    }
+}
+
+pub(in crate::command::execute) async fn routed_dormitory(
+    arguments: DormitoryArgs,
+    client: &UbaaClient,
+) -> RoutedResult<CommandOutput> {
+    match arguments.command {
+        DormitoryCommand::Show => {
+            routed_readonly(client.dormitory_snapshot().await, CliFeature::Dormitory)
         }
     }
 }

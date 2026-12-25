@@ -181,6 +181,10 @@ fn write_readonly<W: Write>(
     if feature == CliFeature::Finance {
         return super::finance::write(stdout, route, data);
     }
+    if feature == CliFeature::Dormitory {
+        super::campus::write(stdout, feature, route, data)?;
+        return Ok(());
+    }
     if !super::campus::write(stdout, feature, route, data)? {
         writeln!(stdout, "{} ({route:?}): {data}", feature.as_str())?;
     }
