@@ -28,6 +28,8 @@ struct Scenario {
     detail_business_reject_remaining: usize,
     override_response: Option<(&'static str, u16, Option<&'static str>, &'static str)>,
     relative_webvpn_callback: bool,
+    meter_http_redirects_to_https: bool,
+    meter_detail_http_redirects_to_https: bool,
 }
 
 fn handle_auth_route(
@@ -100,10 +102,26 @@ fn handle_auth_route(
     }
 }
 
+fn redirect_meter_to_https(url: &url::Url, webvpn: bool, response: &mut HttpResponse) {
+    let mut https = url.clone();
+    https.set_scheme("https").unwrap();
+    response.status = 302;
+    response.headers.insert(
+        "Location".into(),
+        vec![if webvpn {
+            crate::connection::to_webvpn_url(https.as_str()).unwrap()
+        } else {
+            https.into()
+        }],
+    );
+    response.body = b"<html><head><title>302 Found</title></head></html>".to_vec();
+}
+
 fn handle_data_route(
     scenario: &mut Scenario,
     request: &HttpRequest,
     url: &url::Url,
+    webvpn: bool,
     response: &mut HttpResponse,
 ) {
     match url.path() {
@@ -143,6 +161,10 @@ fn handle_data_route(
                 !request.headers.contains_key("Authorization"),
                 "公开电表目录绝不得携带认证头"
             );
+            if scenario.meter_http_redirects_to_https && url.scheme() == "http" {
+                redirect_meter_to_https(url, webvpn, response);
+                return;
+            }
             response.body = json!([
                 {"id": 101, "address": "3公寓中楼-2-250[空调]", "campus": "测试校区", "building": "测试3号公寓中楼", "floor": "2", "room": "250"},
                 {"id": 102, "address": "3公寓中楼-2-250[照明]", "campus": "测试校区", "building": "测试3号公寓中楼", "floor": "2", "room": "250"},
@@ -156,6 +178,13 @@ fn handle_data_route(
                 !request.headers.contains_key("token"),
                 "公开电表读数绝不得携带公寓 token"
             );
+            if (scenario.meter_http_redirects_to_https
+                || scenario.meter_detail_http_redirects_to_https)
+                && url.scheme() == "http"
+            {
+                redirect_meter_to_https(url, webvpn, response);
+                return;
+            }
             let id: i64 = url
                 .query_pairs()
                 .find(|(key, _)| key == "id")
@@ -209,7 +238,7 @@ fn mock_transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
         }
         let webvpn = request.url.starts_with("https://d.buaa.edu.cn/");
         if !handle_auth_route(&mut scenario, &request, &url, webvpn, &mut response) {
-            handle_data_route(&mut scenario, &request, &url, &mut response);
+            handle_data_route(&mut scenario, &request, &url, webvpn, &mut response);
         }
         Ok(response)
     })
@@ -484,4 +513,115 @@ async fn 上游服务异常保留可重试错误与状态码且拒绝未登记�
         error.diagnostic().reason.as_deref(),
         Some("host_not_allowed")
     );
+}
+
+#[tokio::test]
+async fn 公网入口电表接口302升级https并复用后续读数协议() {
+    for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let (mut runtime, state, _root) = fixture_runtime(
+            mode,
+            Scenario {
+                meter_http_redirects_to_https: true,
+                ..Scenario::default()
+            },
+        );
+        let snapshot = super::snapshot(&mut runtime).await.unwrap();
+        assert_eq!(snapshot.meters.len(), 2);
+
+        let meter_urls = state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .map(|req| crate::connection::from_webvpn_url(&req.url).unwrap())
+            .filter(|url| url.contains("shsd.buaa.edu.cn"))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            meter_urls,
+            vec![
+                "http://shsd.buaa.edu.cn/PubBuaa/QueryIdData",
+                "https://shsd.buaa.edu.cn/PubBuaa/QueryIdData",
+                "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
+                "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=102",
+            ]
+        );
+    }
+
+    // 目录直接返回 HTTP 200 而单表读数返回 302 -> HTTPS 时也应按白名单升级一次。
+    let (mut runtime, state, _root) = fixture_runtime(
+        ConnectionMode::Direct,
+        Scenario {
+            meter_detail_http_redirects_to_https: true,
+            ..Scenario::default()
+        },
+    );
+    let snapshot = super::snapshot(&mut runtime).await.unwrap();
+    assert_eq!(snapshot.meters.len(), 2);
+    let detail_urls = state
+        .lock()
+        .unwrap()
+        .requests
+        .iter()
+        .map(|req| req.url.clone())
+        .filter(|url| url.contains("/BuaaPay/Meter"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        detail_urls,
+        vec![
+            "http://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
+            "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
+            "http://shsd.buaa.edu.cn/BuaaPay/Meter?id=102",
+            "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=102",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn 电表重定向拒绝跨主机改路径改参数及循环跳转() {
+    for (path, location, expected_reason) in [
+        (
+            "/PubBuaa/QueryIdData",
+            "https://evil.example.invalid/PubBuaa/QueryIdData",
+            "target_not_allowed",
+        ),
+        (
+            "/PubBuaa/QueryIdData",
+            "https://shsd.buaa.edu.cn/PubBuaa/Other",
+            "target_not_allowed",
+        ),
+        (
+            "/PubBuaa/QueryIdData",
+            "http://shsd.buaa.edu.cn/PubBuaa/QueryIdData",
+            "target_not_allowed",
+        ),
+        (
+            "/BuaaPay/Meter",
+            "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=999",
+            "target_not_allowed",
+        ),
+        (
+            "/PubBuaa/QueryIdData",
+            "https://shsd.buaa.edu.cn/PubBuaa/QueryIdData",
+            "http_status_unexpected",
+        ),
+    ] {
+        let (mut runtime, _state, _root) = fixture_runtime(
+            ConnectionMode::Direct,
+            Scenario {
+                override_response: Some((path, 302, Some(location), "")),
+                ..Scenario::default()
+            },
+        );
+        let error = super::snapshot(&mut runtime).await.unwrap_err();
+        assert_eq!(
+            error.code,
+            ErrorCode::UpstreamChanged,
+            "{path} -> {location}"
+        );
+        assert_eq!(
+            error.diagnostic().reason.as_deref(),
+            Some(expected_reason),
+            "{path} -> {location}"
+        );
+    }
 }

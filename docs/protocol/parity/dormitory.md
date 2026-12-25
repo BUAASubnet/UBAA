@@ -16,7 +16,15 @@
 | 公寓 token | OAuth 回调建立会话后 `POST /appsys/buaaCASLogin/caslogin` | 最终 URL 保持该 API | 新 token 与学号封装为脱敏 `DormitoryCredential`，仅放当前路线内存 `CredentialState`，不写入 Bridge 或诊断导出 | JSON `{"t":毫秒时间戳}` | `Content-Type: application/json; charset=UTF-8`，Origin/Referer 为公寓站 | 无 | `code=0` 且非空 `token` | 路线内缓存；失效后清理并恢复一次 | 缺 token 或非零业务码为业务认证/协议错误；网关 302 `/login` 或 SSO 200 登录页触发主会话重认证 |
 | 当前学号 | 公寓 token 已就绪 | `GET /appsys/sys/user/info`，最终 URL 不变 | 请求头 `token` 仅发公寓域 | 无查询参数、无正文 | JSON Accept | 无 | `code=0`，读取 `user.username` 字符串 | 随 `DormitoryCredential` 在当前路线内存缓存复用 | 非零业务码或 HTTP 401 清理旧凭据；不把学号展示在页面或导出至脱敏诊断 |
 | 本人宿舍 | 已取得 `user.username` | `POST /appou/person/search/queryPersonDetailInfoByPersonsn`，最终 URL 不变 | 同一公寓 token 与 Cookie | URL 参数 `t=timestamp=毫秒时间戳`、`personsn`、`accessKey`；正文长度为 0 | 空正文，JSON 响应 | `MD5(personsn + "SQ" + Asia/Shanghai 当前时间 yyyyMMddHHmmss)`；四次独立样本验证 | `code=0`；`personvo.bedCode` 字符串；`dormitoryinfo` 按 `校区-区域-公寓-楼层-房间-床位` 六段解析 | 无离线缓存；不在后台刷新 | 结构变化报错；不保存或展示其他个人字段 |
-| 电表目录 | 不需要业务认证 | `GET http://shsd.buaa.edu.cn/PubBuaa/QueryIdData`，最终 URL 不变 | 公开目录，不发送公寓 token 或 SSO 凭据 | 无参数、无正文 | UTF-8 JSON 数组 | 无 | 每项读取 `id/address/campus/building/floor/room`；只保留结构，不提交原始全量目录 | 每次主动刷新读取；不匹配时不请求详情 | 校区、公寓数字、楼层和房间联合匹配；同类多项则提示人工核对 |
-| 电表读数 | 目录中已唯一匹配 ID | `GET http://shsd.buaa.edu.cn/BuaaPay/Meter?id=<id>`，最终 URL 不变 | 公开只读，不发送认证材料 | `id` 为目录整数 ID | UTF-8 JSON | 无 | 校验响应 `id/address` 与候选一致；读取 `meterNo/remain/price/readingTime`，地址后缀决定类型 | 最多空调、照明各一次只读请求；不发起购电 | HTTPS 同路径在 Direct 实测 TLS EOF，HTTP 返回 200，因此当前证据只支持 HTTP；不关闭 TLS 校验。读数异常不展示估算值 |
+| 电表目录 | 不需要业务认证 | `GET http://shsd.buaa.edu.cn/PubBuaa/QueryIdData`；校外公网出口会返回 302 升级至同路径 `https://shsd.buaa.edu.cn/PubBuaa/QueryIdData`（允许最多 1 次同主机、同路径、同查询参数 HTTPS 升级） | 公开目录，不发送公寓 token 或 SSO 凭据 | 无参数、无正文 | UTF-8 JSON 数组 | 无 | 每项读取 `id/address/campus/building/floor/room`；只保留结构，不提交原始全量目录 | 每次主动刷新读取；不匹配时不请求详情 | 校区、公寓数字、楼层和房间联合匹配；同类多项则提示人工核对；非同路径 HTTPS 跳转按协议错误处理 |
+| 电表读数 | 目录中已唯一匹配 ID | `GET http://shsd.buaa.edu.cn/BuaaPay/Meter?id=<id>`（目录已升级 HTTPS 时直接请求 `https://`；单表返回 302 升级至同路径同参数 HTTPS 时允许最多 1 次升级） | 公开只读，不发送认证材料 | `id` 为目录整数 ID | UTF-8 JSON | 无 | 校验响应 `id/address` 与候选一致；读取 `meterNo/remain/price/readingTime`，地址后缀决定类型 | 最多空调、照明各一次只读请求；不发起购电 | 校内直连 HTTPS 实测 TLS EOF、HTTP 返回 200；校外公网出口 HTTP 返回 302 跳转至有效 `*.buaa.edu.cn` 证书的 HTTPS 并返回 200；不关闭 TLS 校验。读数异常不展示估算值 |
 
 Direct 的 Python 协议链已用授权账号完成 SSO → OAuth → token → 宿舍详情，目录和两类电表详情均返回 200。Core Direct 与 WebVPN 路线均已通过 `core-live feature=dormitory` 真实账号只读验证，认证和快照均为 PASS，快照均返回两类电表。
+
+### 2026-12-26 公网出口电表接口 302 升级 HTTPS 实证
+
+2026-12-26 在非北航校内公网出口（外校校园网直连与 Android 真机）对两个无需认证的公开端点实测：
+
+- `GET http://shsd.buaa.edu.cn/PubBuaa/QueryIdData` 返回 `HTTP/1.1 302 Moved Temporarily`（`Server: none`，137 字节 HTML），`Location: https://shsd.buaa.edu.cn/PubBuaa/QueryIdData`；跟随至 `https://` 后校验 `CN=*.buaa.edu.cn`（GlobalSign）成功并返回 `200 OK` JSON 数组。
+- `GET http://shsd.buaa.edu.cn/BuaaPay/Meter?id=<id>` 返回 `HTTP/1.1 302 Moved Temporarily`（`Server: none`，137 字节 HTML），`Location: https://shsd.buaa.edu.cn/BuaaPay/Meter?id=<id>`；跟随至 `https://` 后返回 `200 OK` JSON。
+- 校内直连路径同期复测仍为 `http://` 直返 `200 OK`、`https://` 触发 TLS EOF，因此客户端维持以 `http://` 发起请求，并在收到 3xx 时严格校验同主机、同路径、同查询参数升级至 `https://`（最多 1 跳），目录已升级时同一快照内的后续单表请求直接复用 `https://`。

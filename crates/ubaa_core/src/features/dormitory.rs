@@ -14,6 +14,7 @@ use md5::{Digest, Md5};
 
 const PERSON_DETAIL: &str =
     "https://gy.buaa.edu.cn/appou/person/search/queryPersonDetailInfoByPersonsn";
+const METER_HOST: &str = "shsd.buaa.edu.cn";
 const METER_CATALOG: &str = "http://shsd.buaa.edu.cn/PubBuaa/QueryIdData";
 const METER_DETAIL: &str = "http://shsd.buaa.edu.cn/BuaaPay/Meter";
 
@@ -125,19 +126,10 @@ async fn fetch_meters(
     generation: u64,
 ) -> Result<(Vec<ElectricityMeter>, Option<String>)> {
     // 电表目录与读数接口为公开只读请求，绝不附带公寓 token 或 SSO 凭据。
-    let catalog_url = runtime.url(METER_CATALOG)?;
-    let response = runtime
-        .request_with_pre_send_check(HttpRequest::get(catalog_url.clone()), |runtime| {
-            auth::check(runtime, generation)
-        })
-        .await?;
-    auth::check_response(runtime, &response, &catalog_url, generation)?;
-    if response.status != 200 {
-        return Err(crate::features::http::http_status_error(
-            &response,
-            "宿舍电表目录",
-        ));
-    }
+    let catalog_url = url::Url::parse(METER_CATALOG)
+        .map_err(|_| parser::failure("meter_catalog", "url_invalid"))?;
+    let (response, upgraded_https) =
+        get_meter_resource(runtime, &catalog_url, generation, "宿舍电表目录").await?;
     let candidates = parser::candidates(&response.body)
         .map_err(|error| error.with_response(&response.body, Some(response.status)))?;
     let (selected, meter_notice) = parser::select_meters(dormitory, candidates);
@@ -145,27 +137,72 @@ async fn fetch_meters(
     for candidate in selected {
         let mut url = url::Url::parse(METER_DETAIL)
             .map_err(|_| parser::failure("meter_detail", "url_invalid"))?;
+        if upgraded_https {
+            url.set_scheme("https")
+                .map_err(|()| parser::failure("meter_detail", "url_invalid"))?;
+        }
         url.query_pairs_mut()
             .append_pair("id", &candidate.id.to_string());
-        let expected = runtime.url(url.as_str())?;
-        let response = runtime
-            .request_with_pre_send_check(HttpRequest::get(expected.clone()), |runtime| {
-                auth::check(runtime, generation)
-            })
-            .await?;
-        auth::check_response(runtime, &response, &expected, generation)?;
-        if response.status != 200 {
-            return Err(crate::features::http::http_status_error(
-                &response,
-                "宿舍电表读数",
-            ));
-        }
+        let (response, _) = get_meter_resource(runtime, &url, generation, "宿舍电表读数").await?;
         meters.push(
             parser::meter(&response.body, &candidate)
                 .map_err(|error| error.with_response(&response.body, Some(response.status)))?,
         );
     }
     Ok((meters, meter_notice))
+}
+
+async fn get_meter_resource(
+    runtime: &mut ClientRuntime,
+    direct_url: &url::Url,
+    generation: u64,
+    feature: &'static str,
+) -> Result<(crate::ports::HttpResponse, bool)> {
+    let expected = runtime.url(direct_url.as_str())?;
+    let response = runtime
+        .request_with_pre_send_check(HttpRequest::get(expected.clone()), |runtime| {
+            auth::check(runtime, generation)
+        })
+        .await?;
+    auth::check_response(runtime, &response, &expected, generation)?;
+    if response.status == 200 {
+        return Ok((response, direct_url.scheme() == "https"));
+    }
+    // 校外公网出口访问 shsd.buaa.edu.cn 时，HTTP 会 302 升级至同路径 HTTPS；
+    // 校内路径仍直接返回 HTTP 200（HTTPS 端可能 TLS EOF），因此仅在收到 3xx 时按白名单升级一次。
+    if direct_url.scheme() == "http" && matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+        let location = response.header_first("location").ok_or_else(|| {
+            parser::failure("meter_redirect", "location_missing").with_http_status(response.status)
+        })?;
+        let upgraded = auth::next_target(&response.final_url, location, runtime.mode())?;
+        if !is_valid_meter_https_upgrade(direct_url, &upgraded) {
+            return Err(parser::failure("meter_redirect", "target_not_allowed")
+                .with_http_status(response.status));
+        }
+        let upgraded_expected = runtime.url(upgraded.as_str())?;
+        let upgraded_response = runtime
+            .request_with_pre_send_check(HttpRequest::get(upgraded_expected.clone()), |runtime| {
+                auth::check(runtime, generation)
+            })
+            .await?;
+        auth::check_response(runtime, &upgraded_response, &upgraded_expected, generation)?;
+        if upgraded_response.status == 200 {
+            return Ok((upgraded_response, true));
+        }
+        return Err(crate::features::http::http_status_error(
+            &upgraded_response,
+            feature,
+        ));
+    }
+    Err(crate::features::http::http_status_error(&response, feature))
+}
+
+fn is_valid_meter_https_upgrade(origin: &url::Url, target: &url::Url) -> bool {
+    origin.scheme() == "http"
+        && crate::connection::is_valid_auth_target(target, &[METER_HOST], true, &[])
+        && target.fragment().is_none()
+        && target.path() == origin.path()
+        && target.query() == origin.query()
 }
 
 fn access_key(personsn: &str, sign_time: &str) -> String {
