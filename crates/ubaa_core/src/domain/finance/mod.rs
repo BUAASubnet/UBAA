@@ -45,7 +45,7 @@ pub enum FinanceReimbursementStatus {
     Unknown,
 }
 
-/// 报销款对私查询的可见投影，报销金额不计入学生收入。
+/// 报销款明细，报销金额不计入学生收入。
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,7 +67,7 @@ impl std::fmt::Debug for FinancePrivateReimbursement {
     }
 }
 
-/// 本次查询范围的完整报销款对私记录；与学生收入保持独立口径。
+/// 本次查询范围内的全部报销记录，与学生收入分开统计。
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

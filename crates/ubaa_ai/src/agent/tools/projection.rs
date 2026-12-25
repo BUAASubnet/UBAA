@@ -33,7 +33,10 @@ pub(super) fn project(
     for (item, record) in entries {
         let mut model = fields_for(&item, fields);
         if !filter.is_empty()
-            && !matches!(scope, "grades" | "campus_guide")
+            && !matches!(
+                scope,
+                "grades" | "campus_guide" | "finance" | "reimbursements"
+            )
             && !model.as_object().is_some_and(|values| {
                 values.values().any(|value| {
                     value

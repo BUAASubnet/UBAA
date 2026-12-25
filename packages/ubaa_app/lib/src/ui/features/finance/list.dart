@@ -8,7 +8,7 @@ String _statusLabel(FinancePrivateReimbursement entry) =>
         entry.statusText == null ? '状态未知' : '状态未知（${entry.statusText}）',
     };
 
-/// 财务时间流中的一条记录；收入与报销款对私保持各自的金额语义。
+/// 财务时间流中的一条记录；收入与报销款保持各自的金额语义。
 final class _FinanceStreamEntry {
   const _FinanceStreamEntry.income(FinanceIncome this.income)
     : reimbursement = null;
@@ -495,7 +495,7 @@ class _FinanceRow extends StatelessWidget {
 }
 
 String _privateTitle(FinancePrivateReimbursement entry) =>
-    uiNonBlank(entry.summary) ?? uiNonBlank(entry.voucherNumber) ?? '报销款对私记录';
+    uiNonBlank(entry.summary) ?? uiNonBlank(entry.voucherNumber) ?? '报销款记录';
 
 class _PrivateReimbursementRow extends StatelessWidget {
   const _PrivateReimbursementRow({required this.entry, required this.onTap});

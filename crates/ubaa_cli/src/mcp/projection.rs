@@ -300,6 +300,143 @@ mod tests {
             json!({"app_status":{"online":true,"campus":"北京","route":"direct"},"partial":false,"stale":false})
         );
     }
+
+    #[test]
+    fn mcp财务分别返回收入与报销明细和汇总() {
+        use ubaa_core::facade::{
+            FinanceIncome, FinancePrivateReimbursement, FinanceReimbursementStatus,
+        };
+        use ubaa_tools::backend::{CampusInfoPage, CampusInfoRequest, CampusInfoScope};
+
+        for (scope, field, total, expected) in [
+            ("finance", "paid_yuan", "paid_total_yuan", "100.00"),
+            (
+                "reimbursements",
+                "amount_yuan",
+                "succeeded_total_yuan",
+                "356.80",
+            ),
+        ] {
+            let request: CampusInfoRequest =
+                serde_json::from_value(json!({"scope":scope})).unwrap();
+            let mut page = CampusInfoPage::default();
+            match request.scope {
+                CampusInfoScope::Finance => {
+                    page.finance = Some(vec![
+                        FinanceIncome {
+                            id: "internal-income".into(),
+                            project: Some("助研".into()),
+                            project_code: None,
+                            project_name: None,
+                            year: None,
+                            month: None,
+                            recorded_date: None,
+                            department: None,
+                            description: None,
+                            paid_cents: Some(10000),
+                            tax_cents: None,
+                            amount_cents: None,
+                            tax_rate: None,
+                        }
+                        .into(),
+                    ]);
+                }
+                CampusInfoScope::Reimbursements => {
+                    page.reimbursements = Some(vec![
+                        FinancePrivateReimbursement {
+                            id: "internal-reimbursement".into(),
+                            voucher_date: None,
+                            voucher_number: Some("V01".into()),
+                            entry_number: "2".into(),
+                            summary: Some("差旅".into()),
+                            balance_cents: Some(35680),
+                            counterparty: None,
+                            counterparty_bank: None,
+                            status: FinanceReimbursementStatus::Success,
+                            status_text: None,
+                        }
+                        .into(),
+                    ]);
+                }
+                _ => panic!(),
+            }
+            page.select_finance(None);
+            let grant = McpScope {
+                campus_info: true,
+                ..Default::default()
+            };
+            let value = project(
+                output(CampusFacts::Info(Box::new(page)), &grant, None, "账号").unwrap(),
+                "账号",
+            );
+            assert_eq!(value[scope][0][field], expected);
+            assert_eq!(value[format!("{scope}_summary")][total], expected);
+            assert!(value[scope][0].get("id").is_none());
+            assert!(!value.to_string().contains("internal"));
+            assert!(!value.to_string().contains("balance"));
+        }
+    }
+
+    #[test]
+    fn mcp宿舍位置与电表分离投影且省略内部标识() {
+        use ubaa_tools::backend::{
+            CampusInfoPage, DormitoryFact, ElectricityFact, ElectricityMeterFact,
+        };
+        let dorm_page = CampusInfoPage {
+            dormitory: Some(DormitoryFact {
+                campus: "杭州".into(),
+                area: "沙河".into(),
+                building: "A".into(),
+                floor: "3".into(),
+                room: "301".into(),
+                bed: "1".into(),
+            }),
+            ..Default::default()
+        };
+        let dorm = output(
+            CampusFacts::Info(Box::new(dorm_page)),
+            &McpScope::default(),
+            None,
+            "账号",
+        )
+        .unwrap();
+        assert_eq!(dorm["dormitory"]["room"], "301");
+        assert!(dorm["dormitory"].get("bed_code").is_none());
+        assert!(dorm["dormitory"].get("meters").is_none());
+        assert!(dorm.get("electricity").is_none());
+
+        let meter_page = CampusInfoPage {
+            electricity: Some(ElectricityFact {
+                meters: vec![ElectricityMeterFact {
+                    kind: ubaa_core::facade::MeterKind::Lighting,
+                    remaining_kwh: 1.0,
+                    unit_price_yuan: "0.48".into(),
+                    estimated_fee_yuan: "42.24".into(),
+                    reading_time: "2026-12-26T10:00:00".into(),
+                }],
+                meter_notice: None,
+            }),
+            ..Default::default()
+        };
+        let electricity = output(
+            CampusFacts::Info(Box::new(meter_page)),
+            &McpScope::default(),
+            None,
+            "账号",
+        )
+        .unwrap();
+        assert!(
+            electricity["electricity"]["meters"][0]
+                .get("meter_no")
+                .is_none()
+        );
+        assert!(electricity["electricity"]["meters"][0].get("id").is_none());
+        assert_eq!(
+            electricity["electricity"]["meters"][0]["estimated_fee_yuan"],
+            "42.24"
+        );
+        assert!(electricity.get("dormitory").is_none());
+    }
     #[test]
     fn 学期摘要不改变原有成绩输出() {
         use ubaa_tools::backend::{AcademicPage, GradeTotals};

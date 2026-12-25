@@ -15,7 +15,8 @@ pub use agenda::{
 mod academic;
 mod campus;
 pub use campus::{
-    FinanceArgs, FinanceCommand, NetworkArgs, NetworkCommand, PortalArgs, PortalCommand,
+    DormitoryArgs, DormitoryCommand, FinanceArgs, FinanceCommand, NetworkArgs, NetworkCommand,
+    PortalArgs, PortalCommand,
 };
 mod assignments;
 mod auth;
@@ -77,8 +78,11 @@ pub enum Command {
     Portal(PortalArgs),
     /// 网费流量只读查询。
     Network(NetworkArgs),
-    /// 学生财务收入查询。
+    /// 学生财务收入与报销款查询。
     Finance(FinanceArgs),
+    /// 宿舍与电表只读查询。
+    #[command(visible_alias = "dorm")]
+    Dormitory(DormitoryArgs),
     /// iHome 校园服务只读查询。
     Ihome(IhomeArgs),
     /// 认证并管理持久化会话。
@@ -127,6 +131,7 @@ pub(crate) const fn command_feature(command: &Command) -> CliFeature {
         Command::Portal(_) => CliFeature::Portal,
         Command::Network(_) => CliFeature::Network,
         Command::Finance(_) => CliFeature::Finance,
+        Command::Dormitory(_) => CliFeature::Dormitory,
         Command::Auth(_) => CliFeature::Auth,
         Command::User(_) => CliFeature::User,
         Command::Schedule(_) => CliFeature::Schedule,

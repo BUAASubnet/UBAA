@@ -65,7 +65,7 @@ fn setup() -> (
 }
 
 #[tokio::test]
-async fn finance_学生收入与报销款对私并发读取单飞登录一次() {
+async fn finance_学生收入与报销款并发读取单飞登录一次() {
     let (client, http, _root) = setup();
     let mut income = Box::pin(client.finance_incomes());
     let release = http.pause_at(INCOME, income.as_mut());

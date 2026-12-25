@@ -1,7 +1,10 @@
 use super::{catalog::catalog, *};
 use crate::agent::tools::Campus;
 use ubaa_core::facade::{IhomeAppeal, IhomeEntry, IhomePage, YgdkRecord, YgdkRecordsPage};
-use ubaa_tools::backend::{AppealFacts, AppealQuery, CampusInfoPage, CampusInfoScope};
+use ubaa_tools::backend::{
+    AppealFacts, AppealQuery, CampusInfoPage, CampusInfoScope, DormitoryFact, ElectricityFact,
+    ElectricityMeterFact,
+};
 
 #[tokio::test]
 async fn 自动打卡须人工确认且结果未知不重发() {
@@ -91,6 +94,81 @@ async fn 打卡历史只分页一次且不输出图片() {
         )
         .await["status"],
         "error"
+    );
+}
+
+#[tokio::test]
+async fn 宿舍位置与电表查询分离并支持批量和电表部分失败() {
+    let (session, _) = session([]);
+    backend(&session, |query| {
+        let ReadQuery::Info(request) = query else {
+            panic!()
+        };
+        assert!(matches!(
+            request.scope,
+            CampusInfoScope::Dormitory | CampusInfoScope::Electricity | CampusInfoScope::CampusCard
+        ));
+        CampusFacts::Info(Box::new(CampusInfoPage {
+            campus_card: Some(ubaa_tools::backend::MetricAmount {
+                value: "10".into(),
+                unit: "元".into(),
+            }),
+            dormitory: Some(DormitoryFact {
+                campus: "杭州".into(),
+                area: "沙河".into(),
+                building: "A".into(),
+                floor: "3".into(),
+                room: "301".into(),
+                bed: "1".into(),
+            }),
+            electricity: Some(ElectricityFact {
+                meters: vec![ElectricityMeterFact {
+                    kind: ubaa_core::facade::MeterKind::Lighting,
+                    remaining_kwh: 12.5,
+                    unit_price_yuan: "0.4883".into(),
+                    estimated_fee_yuan: "42.24".into(),
+                    reading_time: "2026-12-26T10:00:00".into(),
+                }],
+                meter_notice: Some("空调电表不可用".into()),
+            }),
+            partial: matches!(request.scope, CampusInfoScope::Electricity),
+            ..Default::default()
+        }))
+    });
+    let turn = automatic(&session, |_| panic!());
+    let tools = registry(Campus::Beijing);
+    let dorm = invoke(&tools, &turn, "campus_info", json!({"scope":"dormitory"})).await;
+    assert_eq!(dorm["status"], "ok", "{dorm}");
+    assert!(dorm["coverage"].get("missing_sources").is_none(), "{dorm}");
+    assert_eq!(dorm["data"]["items"][0]["room"], "301");
+    assert!(dorm["data"]["items"][0].get("meters").is_none());
+
+    let single = invoke(&tools, &turn, "campus_info", json!({"scope":"electricity"})).await;
+    assert_eq!(single["status"], "ok", "{single}");
+    assert_eq!(
+        single["coverage"]["missing_sources"],
+        json!(["electricity"])
+    );
+    assert_eq!(single["data"]["items"][0]["meter_notice"], "空调电表不可用");
+    assert_eq!(
+        single["data"]["items"][0]["meters"][0]["estimated_fee_yuan"],
+        "42.24"
+    );
+
+    let batch = invoke(
+        &tools,
+        &turn,
+        "campus_info",
+        json!({"scopes":["dormitory","electricity"]}),
+    )
+    .await;
+    assert_eq!(batch["status"], "ok", "{batch}");
+    assert_eq!(batch["coverage"]["missing_sources"], json!(["electricity"]));
+    assert_eq!(batch["data"]["dormitory"]["room"], "301");
+    assert!(batch["data"]["dormitory"].get("meters").is_none());
+    assert_eq!(
+        batch["data"]["electricity"]["meters"][0]["unit_price_yuan"],
+        "0.4883"
     );
 }
 #[tokio::test]
@@ -470,7 +548,7 @@ async fn scopes_filters_and_privacy() {
             "invalid_args"
         );
     }
-    for scope in ["finance", "fitness", "profile"] {
+    for scope in ["finance", "reimbursements", "fitness", "profile"] {
         let result = invoke(&registry, &turn, "campus_info", json!({"scope":scope})).await;
         assert_eq!(result["status"], "ok");
         assert!(!result.to_string().contains("private"));
@@ -490,8 +568,69 @@ async fn scopes_filters_and_privacy() {
 }
 
 #[tokio::test]
+async fn 财务按关键词汇总所有匹配记录再分页且不暴露内部编号() {
+    let (session, _) = session([]);
+    backend(&session, catalog);
+    let turn = automatic(&session, |_| panic!());
+    let tools = registry(Campus::Beijing);
+    for (scope, query, count, total_key) in [
+        ("finance", "助研", 2, "paid_total_yuan"),
+        ("reimbursements", "差旅", 3, "succeeded_total_yuan"),
+    ] {
+        let mut first = Value::Null;
+        for page in 1..=count {
+            let result = invoke(
+                &tools,
+                &turn,
+                "campus_info",
+                json!({"scope":scope,"query":query,"page":page,"limit":1}),
+            )
+            .await;
+            assert_eq!(result["status"], "ok", "{result}");
+            let data = &result["data"];
+            assert_eq!(data["total_count"], count);
+            assert_eq!(data["items"].as_array().unwrap().len(), 1);
+            let item = &data["items"][0];
+            assert!(!result.to_string().contains("private"));
+            for key in ["id", "balance_cents", "account_id", "ref"] {
+                assert!(item.get(key).is_none());
+            }
+            if page == 1 {
+                first = data["summary"].clone();
+                if scope == "finance" {
+                    assert_eq!(item["year_month"], "2026-03");
+                    assert!(item.get("project_code").is_none());
+                    assert_eq!(first["count"], 2);
+                    assert_eq!(first["gross_total_yuan"], "0.98");
+                    assert_eq!(first["tax_total_yuan"], "0.02");
+                    assert_eq!(first[total_key], "0.96");
+                } else {
+                    assert_eq!(item["amount_yuan"], "356.80");
+                    assert_eq!(item["counterparty_bank"], "示例银行");
+                    assert_eq!(first["total_count"], 3);
+                    assert_eq!(first["failed_count"], 1);
+                    assert_eq!(first[total_key], "356.81");
+                }
+            } else {
+                assert_eq!(data["summary"], first);
+            }
+        }
+        let empty = invoke(
+            &tools,
+            &turn,
+            "campus_info",
+            json!({"scope":scope,"query":"private"}),
+        )
+        .await;
+        assert_eq!(empty["data"]["items"], json!([]));
+        assert_eq!(empty["data"]["summary"][total_key], "0.00");
+        assert_eq!(empty["coverage"]["state"], "empty");
+    }
+}
+
+#[tokio::test]
 async fn campus_reads_replay_only_visible_dialogue() {
-    for scope in ["finance", "fitness"] {
+    for scope in ["finance", "reimbursements", "fitness"] {
         let (session, http) = session([
             named_frame("campus_info", &[json!({"scope":scope})], ""),
             reply_frame(&[], "本轮专有结论"),

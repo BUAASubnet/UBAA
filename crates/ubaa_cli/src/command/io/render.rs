@@ -57,10 +57,7 @@ pub(crate) fn render_routed_result<O: Write, E: Write>(
                         feature,
                         ..
                     } => {
-                        let Ok(value) = serde_json::to_value(data) else {
-                            return ExitCode::Internal as i32;
-                        };
-                        if write_readonly(stdout, &value, feature, route).is_err() {
+                        if write_readonly(stdout, &data, feature, route).is_err() {
                             return ExitCode::Internal as i32;
                         }
                     }
@@ -174,13 +171,27 @@ fn render_startup_error_unflushed<O: Write, E: Write>(
 
 fn write_readonly<W: Write>(
     stdout: &mut W,
-    data: &Value,
+    data: &super::routed_data::CliRoutedData,
     feature: CliFeature,
     route: ConnectionMode,
 ) -> std::io::Result<()> {
-    if feature == CliFeature::Finance {
-        return super::finance::write(stdout, route, data);
+    use super::routed_data::CliRoutedData;
+    match data {
+        CliRoutedData::FinanceIncomes(incomes) => {
+            return super::finance::write_incomes(stdout, incomes);
+        }
+        CliRoutedData::FinancePrivateReimbursements(records) => {
+            return super::finance::write_reimbursements(stdout, records);
+        }
+        CliRoutedData::DormitoryInfo(info) => {
+            return super::campus::write_dormitory_info(stdout, info);
+        }
+        CliRoutedData::ElectricityMeters(meters) => {
+            return super::campus::write_dormitory_meters(stdout, meters);
+        }
+        _ => {}
     }
+    let data = &serde_json::to_value(data)?;
     if !super::campus::write(stdout, feature, route, data)? {
         writeln!(stdout, "{} ({route:?}): {data}", feature.as_str())?;
     }
@@ -207,6 +218,31 @@ mod tests {
         JudgeAssignmentsDiagnostics, NetworkState, RouteDiagnostic, RoutePolicy, SpocAssignments,
         SpocAssignmentsDiagnostics,
     };
+
+    #[test]
+    fn 财务空列表按命令区分且不显示路线() {
+        use ubaa_core::facade::{FinanceIncomes, FinancePrivateReimbursements};
+        for (data, expected) in [
+            (
+                CliRoutedData::from(FinanceIncomes {
+                    entries: vec![],
+                    total: 0,
+                }),
+                "收入记录：0 笔",
+            ),
+            (
+                CliRoutedData::from(FinancePrivateReimbursements {
+                    entries: vec![],
+                    total: 0,
+                }),
+                "报销记录：0 笔",
+            ),
+        ] {
+            let mut out = Vec::new();
+            write_readonly(&mut out, &data, CliFeature::Finance, ConnectionMode::Direct).unwrap();
+            assert_eq!(String::from_utf8(out).unwrap().trim(), expected);
+        }
+    }
 
     #[test]
     fn 诊断输出仅公开统计和业务结果且部分失败单独提示() {

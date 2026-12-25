@@ -52,6 +52,7 @@ final class AssistantShell {
     this.hasBhpan = false,
     this.hasCloudPrint = false,
     this.hasFinance = false,
+    this.hasDormitory = false,
     this.hasHealthCloud = false,
     this.canSaveReminder = false,
     this.classroomAccess,
@@ -76,6 +77,7 @@ final class AssistantShell {
   final bool hasBhpan;
   final bool hasCloudPrint;
   final bool hasFinance;
+  final bool hasDormitory;
   final bool hasHealthCloud;
   final bool canSaveReminder;
   final SpocClassroomAccess? classroomAccess;
@@ -150,6 +152,7 @@ final class AssistantShell {
         if (hasBhpan) 'drive': ShellUtility.bhpan,
         if (hasCloudPrint) 'printing': ShellUtility.cloudPrint,
         if (hasFinance) 'finance': ShellUtility.finance,
+        if (hasDormitory) 'dormitory': ShellUtility.dormitory,
         if (hasHealthCloud) 'health': ShellUtility.healthCloud,
         if (available?.loans == true) 'loans': ShellUtility.libraryLoans,
       };

@@ -771,3 +771,23 @@ async fn 电表重定向拒绝跨主机改路径改参数及循环跳转() {
         );
     }
 }
+
+#[tokio::test]
+async fn 仅查宿舍位置不请求电表服务而电表接口仅返回电表与提示() {
+    let (mut runtime, state, _root) = fixture_runtime(ConnectionMode::Direct, Scenario::default());
+    let info = super::info(&mut runtime).await.unwrap();
+    assert_eq!(info.room, "250Z");
+    assert!(
+        state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .all(|req| !req.url.contains("shsd.buaa.edu.cn")),
+        "dormitory_info 不应请求电表服务"
+    );
+
+    let meters = super::meters(&mut runtime).await.unwrap();
+    assert_eq!(meters.meters.len(), 2);
+    assert!(meters.meter_notice.is_none());
+}

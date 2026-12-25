@@ -2,7 +2,7 @@
 use super::schema::CliFeature;
 use serde_json::Value;
 use std::io::{self, Write};
-use ubaa_core::facade::ConnectionMode;
+use ubaa_core::facade::{ConnectionMode, DormitoryInfo, ElectricityMeters, MeterKind};
 
 pub(super) fn write<W: Write>(
     stdout: &mut W,
@@ -76,12 +76,79 @@ pub(super) fn write<W: Write>(
     Ok(true)
 }
 
+pub(super) fn write_dormitory_info<W: Write>(
+    stdout: &mut W,
+    dorm: &DormitoryInfo,
+) -> io::Result<()> {
+    for (label, value) in [
+        ("校区", dorm.campus.as_str()),
+        ("区域", dorm.area.as_str()),
+        ("楼宇", dorm.building.as_str()),
+        ("楼层", dorm.floor.as_str()),
+        ("房间", dorm.room.as_str()),
+        ("床位", dorm.bed.as_str()),
+        ("床位编码", dorm.bed_code.as_str()),
+    ] {
+        writeln!(stdout, "{label}：{value}")?;
+    }
+    Ok(())
+}
+
+pub(super) fn write_dormitory_meters<W: Write>(
+    stdout: &mut W,
+    data: &ElectricityMeters,
+) -> io::Result<()> {
+    if let Some(notice) = data.meter_notice.as_deref().filter(|s| !s.is_empty()) {
+        writeln!(stdout, "电表提示：{notice}")?;
+    }
+    if data.meters.is_empty() {
+        writeln!(stdout, "电表：暂无可用数据")?;
+        return Ok(());
+    }
+    for meter in &data.meters {
+        let kind = match meter.kind {
+            MeterKind::AirConditioning => "空调电表",
+            MeterKind::Lighting => "照明电表",
+        };
+        writeln!(
+            stdout,
+            "{kind}：剩余 {} 度，预估电费 {} 元，单价 {} 元/度",
+            meter.remaining_kwh,
+            fixed_i64(meter.reference_amount_cents, 2),
+            fixed_u32(u64::from(meter.unit_price_ten_thousandths), 4)
+        )?;
+        writeln!(
+            stdout,
+            "表号：{}，ID：{}，读数时间：{}",
+            meter.meter_no, meter.id, meter.reading_time
+        )?;
+    }
+    Ok(())
+}
+
 fn amount(value: &Value) -> String {
     format!(
         "{}{}",
         value["value"].as_str().unwrap_or_default(),
         value["unit"].as_str().unwrap_or_default()
     )
+}
+
+fn fixed_u32(value: u64, scale: usize) -> String {
+    let base = 10_u64.pow(u32::try_from(scale).expect("decimal scale fits u32"));
+    let whole = value / base;
+    let fraction = format!("{:0width$}", value % base, width = scale);
+    let fraction = fraction.trim_end_matches('0');
+    if fraction.len() < 2 {
+        format!("{whole}.{fraction:0<2}")
+    } else {
+        format!("{whole}.{fraction}")
+    }
+}
+
+fn fixed_i64(value: i64, scale: usize) -> String {
+    let sign = if value < 0 { "-" } else { "" };
+    format!("{sign}{}", fixed_u32(value.unsigned_abs(), scale))
 }
 
 #[cfg(test)]
@@ -184,5 +251,50 @@ mod tests {
                 assert!(output.contains(label), "缺少语义结果：{label}");
             }
         }
+    }
+
+    #[test]
+    fn 宿舍位置与电表输出独立渲染且不显示路线() {
+        let info = DormitoryInfo {
+            campus: "杭州".into(),
+            area: "沙河".into(),
+            building: "A".into(),
+            floor: "3".into(),
+            room: "301".into(),
+            bed: "1".into(),
+            bed_code: "A-301-1".into(),
+        };
+        let mut info_out = Vec::new();
+        write_dormitory_info(&mut info_out, &info).unwrap();
+        let info_out = String::from_utf8(info_out).unwrap();
+        assert!(!info_out.contains("查询路线"), "{info_out}");
+        assert!(info_out.contains("房间：301"), "{info_out}");
+        assert!(info_out.contains("床位编码：A-301-1"), "{info_out}");
+        assert!(!info_out.contains("电表"), "{info_out}");
+
+        let meters = ElectricityMeters {
+            meters: vec![ubaa_core::facade::ElectricityMeter {
+                kind: MeterKind::Lighting,
+                id: 7,
+                meter_no: "M".into(),
+                address: "A301[照明]".into(),
+                remaining_kwh: 12.5,
+                unit_price_ten_thousandths: 4883,
+                reference_amount_cents: -5,
+                reading_time: "2026-12-26T10:00:00".into(),
+            }],
+            meter_notice: Some("空调电表暂不可用".into()),
+        };
+        let mut meters_out = Vec::new();
+        write_dormitory_meters(&mut meters_out, &meters).unwrap();
+        let meters_out = String::from_utf8(meters_out).unwrap();
+        assert!(!meters_out.contains("查询路线"), "{meters_out}");
+        assert!(!meters_out.contains("床位编码"), "{meters_out}");
+        assert!(meters_out.contains("单价 0.4883 元/度"), "{meters_out}");
+        assert!(meters_out.contains("预估电费 -0.05 元"), "{meters_out}");
+        assert!(
+            meters_out.contains("电表提示：空调电表暂不可用"),
+            "{meters_out}"
+        );
     }
 }

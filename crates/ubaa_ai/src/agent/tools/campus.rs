@@ -29,6 +29,8 @@ const SNAPSHOTS: &[&str] = &[
     "unread_mail_count",
     "exercise_progress",
     "app_status",
+    "dormitory",
+    "electricity",
 ];
 const SCOPES: &[&str] = &[
     "profile",
@@ -40,14 +42,17 @@ const SCOPES: &[&str] = &[
     "exercise_records",
     "app_status",
     "finance",
+    "reimbursements",
     "fitness",
+    "dormitory",
+    "electricity",
 ];
 struct Read;
 impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "campus_info".try_into().unwrap(),
-            "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、收入或体测。单项用 scope，多项无参数快照用 scopes。体测用 term 指定年份。历史阳光打卡用单项 exercise_records，按 page、limit 分页。",
+            "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、财务、体测、宿舍位置或宿舍电表。单项用 scope，多项无参数快照用 scopes。dormitory 仅查宿舍位置，electricity 查宿舍电表（剩余电量、单价与预估电费）。finance 查学生收入（劳务、助学金等发放记录），reimbursements 查报销款。两者均可用 query 筛选关键词，用 page、limit 分页。summary 按整数分精确汇总全部匹配记录，报销仅计成功记录。体测用 term 指定年份。历史阳光打卡用单项 exercise_records，按 page、limit 分页。",
             json!({"type":"object","additionalProperties":false,"properties":{"scopes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":SNAPSHOTS}},"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"term":{"type":"string"}}}),
         )
     }
@@ -65,7 +70,7 @@ impl ToolHandler for Read {
                 })
             {
                 return Err(super::invalid_detail(format!(
-                    "scopes 请选择不重复的快照：{}。体测、指南和收入请分别用单项 scope 查询",
+                    "scopes 请选择不重复的快照：{}。体测、指南、学生收入和报销款请分别用单项 scope 查询",
                     SNAPSHOTS.join("、")
                 )));
             }
@@ -118,6 +123,17 @@ impl ToolHandler for Read {
                     .map(|item| projection::info(scope, item.clone())),
                 fields,
             )?;
+            if matches!(scope, "finance" | "reimbursements") {
+                let output = result
+                    .model_view
+                    .data
+                    .as_mut()
+                    .ok_or_else(ToolError::unavailable)?;
+                output["summary"] = data[format!("{scope}_summary")].clone();
+                if !crate::agent::protocol::safe(output) {
+                    return Err(ToolError::unavailable());
+                }
+            }
             if scope == "fitness"
                 && let Some(metrics) = data.get("fitness_metrics")
             {
@@ -190,14 +206,25 @@ async fn records(call: &Invocation<'_>) -> Result<ToolProjection, ToolError> {
 }
 async fn fetch(call: &Invocation<'_>, scope: &Value) -> Result<Value, ToolError> {
     let args = &call.arguments;
+    let parsed = parse(scope)?;
+    let scope = scope.as_str().ok_or_else(invalid)?;
+    let financial = matches!(scope, "finance" | "reimbursements");
+    let query = args["query"].as_str();
     let request = CampusInfoRequest {
-        scope: parse(scope)?,
-        query: args["query"].as_str().map(str::to_owned),
+        scope: parsed,
+        query: if financial {
+            None
+        } else {
+            query.map(str::to_owned)
+        },
         term: args["term"].as_str().map(str::to_owned),
         pagination: None,
     };
-    let scope = scope.as_str().ok_or_else(invalid)?;
-    let mut data = json!(call.context.read_info(request).await?);
+    let mut page = call.context.read_info(request).await?;
+    if financial {
+        page.select_finance(query);
+    }
+    let mut data = json!(page);
     if scope == "campus_card" && data[scope].is_object() {
         data[scope] = json!({"balance":data[scope]});
     }
@@ -308,14 +335,81 @@ fn campus_fields(scope: &str) -> Result<projection::Fields, ToolError> {
         ),
         "finance" => (
             "finance",
-            "查询收入",
-            ["date", "category", "amount", "paid"].as_slice(),
+            "查询学生收入",
+            &[
+                "date",
+                "year_month",
+                "project",
+                "project_name",
+                "department",
+                "description",
+                "amount_yuan",
+                "tax_yuan",
+                "paid_yuan",
+                "tax_rate",
+            ],
+        ),
+        "reimbursements" => (
+            "reimbursements",
+            "查询报销款",
+            &[
+                "voucher_date",
+                "voucher_number",
+                "entry_number",
+                "summary",
+                "amount_yuan",
+                "status",
+                "status_text",
+                "counterparty",
+                "counterparty_bank",
+            ],
         ),
         "fitness" => (
             "fitness",
             "查询体测",
             ["term", "item", "score", "level", "result"].as_slice(),
         ),
+        "dormitory" => (
+            "dormitory",
+            "查询宿舍位置",
+            ["campus", "area", "building", "floor", "room", "bed"].as_slice(),
+        ),
+        "electricity" => (
+            "electricity",
+            "查询宿舍电表",
+            ["meters", "meter_notice"].as_slice(),
+        ),
         _ => return Err(invalid()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::campus_fields;
+    use crate::agent::tools::projection;
+    use serde_json::json;
+
+    #[test]
+    fn dormitory_and_electricity_fields_are_separated() {
+        let (_, dorm_label, dorm_fields) = campus_fields("dormitory").unwrap();
+        assert_eq!(dorm_label, "查询宿舍位置");
+        let dorm = projection::fields_for(
+            &json!({"campus":"杭州","room":"301","meters":[{"kind":"lighting"}],"bed_code":"private"}),
+            dorm_fields,
+        );
+        assert_eq!(dorm["campus"], "杭州");
+        assert_eq!(dorm["room"], "301");
+        assert!(dorm.get("meters").is_none());
+        assert!(dorm.get("bed_code").is_none());
+
+        let (_, meter_label, meter_fields) = campus_fields("electricity").unwrap();
+        assert_eq!(meter_label, "查询宿舍电表");
+        let meters = projection::fields_for(
+            &json!({"campus":"杭州","meters":[{"kind":"lighting"}],"meter_notice":"电表异常"}),
+            meter_fields,
+        );
+        assert_eq!(meters["meters"][0]["kind"], "lighting");
+        assert_eq!(meters["meter_notice"], "电表异常");
+        assert!(meters.get("campus").is_none());
+    }
 }

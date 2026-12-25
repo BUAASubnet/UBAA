@@ -221,7 +221,7 @@ void main() {
     expect(find.text('¥40.00'), findsOneWidget);
   });
 
-  testWidgets('报销款对私混入同一时间流、汇总卡无横线双行对齐，列表聚焦摘要与金额', (tester) async {
+  testWidgets('报销款混入同一时间流、汇总卡无横线双行对齐，列表聚焦摘要与金额', (tester) async {
     tester.view.physicalSize = const Size(900, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -238,7 +238,8 @@ void main() {
     expect(find.text('2026年10月'), findsOneWidget);
     expect(find.text('国家助学金'), findsOneWidget);
     expect(find.text('合成报销'), findsOneWidget);
-    expect(find.text('报销'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '报销'), findsOneWidget);
+    expect(find.text('报销'), findsNWidgets(2));
     expect(find.textContaining('合成单位'), findsNothing);
     expect(find.text('全部实发合计'), findsOneWidget);
     expect(find.text('收入 1 笔'), findsOneWidget);
@@ -311,10 +312,10 @@ void main() {
     expect(find.text('往年差旅报销'), findsOneWidget);
     expect(find.text('报销 ¥450.00'), findsOneWidget);
 
-    // 切换到“报销对私”类别并查看全部年份：仅统计两笔成功报销（300 + 450 = 750 元）
+    // 切换到“报销”类别并查看全部年份：仅统计两笔成功报销（300 + 450 = 750 元）
     await tester.tap(find.widgetWithText(ChoiceChip, '全部'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, '报销对私'));
+    await tester.tap(find.widgetWithText(ChoiceChip, '报销'));
     await tester.pumpAndSettle();
     expect(find.text('全部报销合计'), findsOneWidget);
     expect(find.text('¥750.00'), findsOneWidget);
@@ -396,7 +397,7 @@ void main() {
     expect(tester.getRect(subtotal).right, lessThanOrEqualTo(360));
   });
 
-  testWidgets('报销款对私先失败且学生收入仍在加载时不提前整页报错，随后仅提示报销失败', (tester) async {
+  testWidgets('报销款先失败且学生收入仍在加载时不提前整页报错，随后仅提示报销失败', (tester) async {
     final pendingIncome = Completer<FinanceSnapshot>();
     final service = Service()
       ..onRefresh = (() => pendingIncome.future)
@@ -422,11 +423,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('国家助学金'), findsOneWidget);
-    expect(find.textContaining('报销款对私刷新失败：报销接口暂不可达'), findsOneWidget);
+    expect(find.textContaining('报销款刷新失败：报销接口暂不可达'), findsOneWidget);
     expect(find.textContaining('当前仅展示学生收入记录'), findsOneWidget);
   });
 
-  testWidgets('报销款对私先返回空列表且学生收入仍在加载时不闪现暂无记录，收入失败后展示错误态', (tester) async {
+  testWidgets('报销款先返回空列表且学生收入仍在加载时不闪现暂无记录，收入失败后展示错误态', (tester) async {
     final pendingIncome = Completer<FinanceSnapshot>();
     final service = Service()
       ..onRefresh = (() => pendingIncome.future)
@@ -457,7 +458,7 @@ void main() {
     expect(find.text('暂无收入记录'), findsNothing);
   });
 
-  testWidgets('学生收入失败但报销款对私成功时保留报销记录、隐藏实发合计并准确提示', (tester) async {
+  testWidgets('学生收入失败但报销款成功时保留报销记录、隐藏实发合计并准确提示', (tester) async {
     final service = Service()
       ..onRefresh = (() async => throw const UiError(
         code: UbaaErrorCode.networkError,
@@ -473,7 +474,7 @@ void main() {
     expect(find.textContaining('实发合计'), findsNothing);
     expect(find.text('全部报销合计'), findsOneWidget);
     expect(find.textContaining('学生收入刷新失败：收入接口超时'), findsOneWidget);
-    expect(find.textContaining('当前仅展示报销款对私记录'), findsOneWidget);
+    expect(find.textContaining('当前仅展示报销款记录'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '不存在的摘要');
     await tester.pumpAndSettle();
     expect(find.text('没有匹配的记录'), findsOneWidget);

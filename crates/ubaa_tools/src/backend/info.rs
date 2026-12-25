@@ -1,8 +1,9 @@
 use super::{
     CampusClient, ReadError, ReadResult,
     info_types::{
-        AppStatus, CampusInfoPage, CampusInfoRequest, CampusInfoScope, Department,
-        ExerciseProgress, FitnessFact, FitnessMetrics, IncomeFact, MetricAmount, NetworkFact,
+        AppStatus, CampusInfoPage, CampusInfoRequest, CampusInfoScope, Department, DormitoryFact,
+        ElectricityFact, ElectricityMeterFact, ExerciseProgress, FitnessFact, FitnessMetrics,
+        MetricAmount, NetworkFact,
     },
     route,
 };
@@ -41,30 +42,19 @@ impl CampusClient {
                 return Err(ReadError::Unavailable);
             };
             page.stale = true;
-            match request.scope {
-                CampusInfoScope::CampusCard => {
-                    page.campus_card = Some(amount(
-                        metrics.card_balance.ok_or(ReadError::Unavailable)?.value,
-                    ));
-                }
-                CampusInfoScope::UnreadMailCount => {
-                    page.unread_count = Some(
-                        metrics
-                            .unread_mail
-                            .ok_or(ReadError::Unavailable)?
-                            .value
-                            .try_into()
-                            .map_err(|_| ReadError::Unavailable)?,
-                    );
-                }
-                CampusInfoScope::Profile
-                | CampusInfoScope::Network
-                | CampusInfoScope::ExerciseProgress
-                | CampusInfoScope::ExerciseRecords
-                | CampusInfoScope::CampusGuide
-                | CampusInfoScope::AppStatus
-                | CampusInfoScope::Finance
-                | CampusInfoScope::Fitness => return Err(ReadError::Unavailable),
+            if matches!(request.scope, CampusInfoScope::CampusCard) {
+                page.campus_card = Some(amount(
+                    metrics.card_balance.ok_or(ReadError::Unavailable)?.value,
+                ));
+            } else {
+                page.unread_count = Some(
+                    metrics
+                        .unread_mail
+                        .ok_or(ReadError::Unavailable)?
+                        .value
+                        .try_into()
+                        .map_err(|_| ReadError::Unavailable)?,
+                );
             }
             return Ok(page);
         }
@@ -116,10 +106,53 @@ impl CampusClient {
             }
 
             CampusInfoScope::Finance => self.finance(&mut page).await?,
+            CampusInfoScope::Reimbursements => self.reimbursements(&mut page).await?,
 
             CampusInfoScope::Fitness => self.fitness(&mut page, request.term).await?,
+            CampusInfoScope::Dormitory => self.dormitory(&mut page).await?,
+            CampusInfoScope::Electricity => self.electricity(&mut page).await?,
+        }
+        if matches!(
+            request.scope,
+            CampusInfoScope::Finance | CampusInfoScope::Reimbursements
+        ) {
+            page.stale |= !self.online;
+            page.select_finance(request.query.as_deref());
         }
         Ok(page)
+    }
+
+    async fn dormitory(&self, page: &mut CampusInfoPage) -> ReadResult<()> {
+        let dorm = self.client.dormitory_info().await?.data;
+        page.dormitory = Some(DormitoryFact {
+            campus: dorm.campus,
+            area: dorm.area,
+            building: dorm.building,
+            floor: dorm.floor,
+            room: dorm.room,
+            bed: dorm.bed,
+        });
+        Ok(())
+    }
+
+    async fn electricity(&self, page: &mut CampusInfoPage) -> ReadResult<()> {
+        let snapshot = self.client.dormitory_meters().await?.data;
+        page.partial = snapshot.meter_notice.is_some();
+        page.electricity = Some(ElectricityFact {
+            meters: snapshot
+                .meters
+                .into_iter()
+                .map(|meter| ElectricityMeterFact {
+                    kind: meter.kind,
+                    remaining_kwh: meter.remaining_kwh,
+                    unit_price_yuan: fixed_u32(u64::from(meter.unit_price_ten_thousandths), 4),
+                    estimated_fee_yuan: fixed_i64(meter.reference_amount_cents, 2),
+                    reading_time: meter.reading_time,
+                })
+                .collect(),
+            meter_notice: snapshot.meter_notice,
+        });
+        Ok(())
     }
 
     async fn app_status(&self) -> AppStatus {
@@ -247,24 +280,24 @@ impl CampusClient {
         };
         page.stale = stale;
         page.partial = data.entries.len() < data.total as usize;
-        let yuan = |cents: i64| {
-            cents
-                .to_string()
-                .parse::<f64>()
-                .ok()
-                .map(|value| value / 100.0)
+        page.finance = Some(data.entries.into_iter().map(Into::into).collect());
+        Ok(())
+    }
+
+    async fn reimbursements(&self, page: &mut CampusInfoPage) -> ReadResult<()> {
+        let (CachePayload::FinancePrivateReimbursements(data), stale) = self
+            .cached(CacheQuery::FinancePrivateReimbursements, 1800, async {
+                Ok(CachePayload::FinancePrivateReimbursements(
+                    self.client.finance_private_reimbursements().await?.data,
+                ))
+            })
+            .await?
+        else {
+            return Err(ReadError::Unavailable);
         };
-        page.finance = Some(
-            data.entries
-                .into_iter()
-                .map(|row| IncomeFact {
-                    date: row.recorded_date,
-                    category: row.project_name.or(row.project),
-                    amount: row.amount_cents.and_then(yuan),
-                    paid: row.paid_cents.and_then(yuan),
-                })
-                .collect(),
-        );
+        page.stale = stale;
+        page.partial = data.entries.len() < data.total as usize;
+        page.reimbursements = Some(data.entries.into_iter().map(Into::into).collect());
         Ok(())
     }
 
@@ -292,6 +325,23 @@ impl CampusClient {
         }
         project_fitness(page, result.data)
     }
+}
+
+fn fixed_u32(value: u64, scale: usize) -> String {
+    let base = 10_u64.pow(u32::try_from(scale).expect("decimal scale fits u32"));
+    let whole = value / base;
+    let fraction = format!("{:0width$}", value % base, width = scale)
+        .trim_end_matches('0')
+        .to_owned();
+    if fraction.len() < 2 {
+        format!("{whole}.{fraction:0<2}")
+    } else {
+        format!("{whole}.{fraction}")
+    }
+}
+fn fixed_i64(value: i64, scale: usize) -> String {
+    let sign = if value < 0 { "-" } else { "" };
+    format!("{sign}{}", fixed_u32(value.unsigned_abs(), scale))
 }
 fn project_fitness(
     page: &mut CampusInfoPage,
@@ -373,4 +423,12 @@ fn offline_status_never_polls_gateway() {
         result,
         Some((ConnectionMode::WebVpn, NetworkState::Unknown))
     );
+}
+
+#[test]
+fn dormitory_amounts_use_fixed_decimal_without_float_rounding() {
+    assert_eq!(fixed_u32(4883, 4), "0.4883");
+    assert_eq!(fixed_u32(4800, 4), "0.48");
+    assert_eq!(fixed_i64(4224, 2), "42.24");
+    assert_eq!(fixed_i64(-5, 2), "-0.05");
 }
