@@ -80,6 +80,53 @@ async fn finance_学生收入与报销款对私并发读取单飞登录一次() 
 }
 
 #[tokio::test]
+async fn finance_并发401只重建一次财务登录且不触发主会话校验() {
+    let (client, http, _root) = setup();
+    http.state.lock().unwrap().unauthorized = 2;
+    let mut private = Box::pin(client.finance_private_reimbursements());
+    let release_private = http.pause_at(REIMBURSEMENT, private.as_mut());
+    let mut income = Box::pin(client.finance_incomes());
+    let release_login = http.pause_at("/api-zhcx/login", income.as_mut());
+
+    // 让报销的旧 401 在收入重新登录期间返回。
+    release_private.send(()).unwrap();
+    assert!(private.as_mut().now_or_never().is_none());
+    release_login.send(()).unwrap();
+    let (income, private) =
+        tokio::time::timeout(TEST_HANG_TIMEOUT, async { tokio::join!(income, private) })
+            .await
+            .unwrap();
+    assert_eq!(income.unwrap().data.total, 2);
+    assert_eq!(private.unwrap().data.total, 2);
+    let state = http.state.lock().unwrap();
+    assert_eq!(state.logins, 2);
+    assert!(
+        !state
+            .requests
+            .iter()
+            .any(|r| r.url.contains("/serviceValidate"))
+    );
+}
+
+#[tokio::test]
+async fn finance_迟到的401不淘汰另一查询刚取得的凭据() {
+    let (client, http, _root) = setup();
+    http.state.lock().unwrap().unauthorized = 1;
+    let mut income = Box::pin(client.finance_incomes());
+    let release_income = http.pause_at(INCOME, income.as_mut());
+
+    http.state.lock().unwrap().response = Some((REIMBURSEMENT, 200, r#"{"code":401}"#));
+    let mut private = Box::pin(client.finance_private_reimbursements());
+    let release_private = http.pause_at(REIMBURSEMENT, private.as_mut());
+    http.state.lock().unwrap().response = None;
+    release_private.send(()).unwrap();
+    assert_eq!(private.await.unwrap().data.total, 2);
+    release_income.send(()).unwrap();
+    assert_eq!(income.await.unwrap().data.total, 2);
+    assert_eq!(http.state.lock().unwrap().logins, 2);
+}
+
+#[tokio::test]
 async fn finance_同类查询依次完成且缓存保留后一次结果() {
     let (client, http, root) = setup();
     let cache = OfflineCache::open(

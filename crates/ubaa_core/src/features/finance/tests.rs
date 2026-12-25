@@ -628,10 +628,19 @@ async fn finance_webvpn_网关要求登录时返回认证失效且不跟随跳�
         );
         let error = super::incomes(&mut runtime).await.unwrap_err();
         assert_eq!(error.code, crate::error::ErrorCode::AuthenticationRequired);
+        assert!(error.is_main_session_invalidated());
+        let state = state.lock().unwrap();
+        assert_eq!(
+            state
+                .requests
+                .iter()
+                .filter(|r| url::Url::parse(&r.url).unwrap().path().ends_with(path))
+                .count(),
+            1,
+            "网关要求登录时应交由主会话恢复"
+        );
         assert!(
             state
-                .lock()
-                .unwrap()
                 .requests
                 .iter()
                 .all(|request| { url::Url::parse(&request.url).unwrap().path() != "/login" })
@@ -727,6 +736,7 @@ fn finance_登录跳转拒绝外站且失效后不可回写() {
     assert!(!state.store_credential(
         generation,
         crate::internal::route_state::FinanceCredential {
+            generation,
             user: "synthetic".into(),
             token: crate::domain::SecretValue::new("secret")
         }

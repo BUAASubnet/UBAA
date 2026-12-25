@@ -10,7 +10,7 @@ use url::Url;
 pub(super) fn check(runtime: &ClientRuntime, generation: u64) -> Result<()> {
     crate::features::require_session(runtime)?;
     if runtime.feature_state().finance.generation() != generation {
-        return Err(required());
+        return Err(required().with_business_authentication());
     }
     Ok(())
 }
@@ -177,6 +177,7 @@ pub(super) async fn ensure(runtime: &mut ClientRuntime) -> Result<FinanceCredent
     }
     .map_err(|e| e.with_business_response(&response.body, Some(response.status), "code"))?;
     let credential = FinanceCredential {
+        generation,
         user,
         token: SecretValue::new(token),
     };
@@ -184,9 +185,9 @@ pub(super) async fn ensure(runtime: &mut ClientRuntime) -> Result<FinanceCredent
         .finance
         .store_credential(generation, credential.clone())
     {
-        return Err(
-            required().with_diagnostic_default("authentication", "session_generation_changed")
-        );
+        return Err(required()
+            .with_business_authentication()
+            .with_diagnostic_default("authentication", "session_generation_changed"));
     }
     Ok(credential)
 }
