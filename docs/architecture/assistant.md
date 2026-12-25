@@ -37,7 +37,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 | `get_library_loans` | 查在借图书、应还日和续借条件 |
 | `ask_user` | 关键条件缺失时单独询问，提供一至三个选项，可允许自填或跳过。不能替代写入确认 |
 | `get_spaces` | 查空教室、京杭场馆、图书馆座位和已有预约 |
-| `get_campus_info` | 查个人概况、校园卡、网络、未读邮件数、打卡进度、财务、体测、校园指南和应用状态 |
+| `get_campus_info` | 查个人概况、校园卡、网络、未读邮件数、打卡进度、财务、体测、宿舍与电表、校园指南和应用状态 |
 | `list_files` | 列出云盘、云打印和教学文件 |
 | `get_item_detail` | 按 `target_ref` 的类型选择详情读取器，读取过往对话、作业要求、预约详情或支持的文件正文；用 `offset` 续读 |
 | `recall_memory` | 按中文相关性排序和分页检索个人记忆 |

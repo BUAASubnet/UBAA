@@ -63,7 +63,7 @@ ubaa-cli mcp status
 - `campus_agenda` 读取本机个人安排的时间和已有学校缓存。可按需返回课程、考试或作业名称及上课、考试地点，个人标题默认隐藏，需另加 `--include-personal-titles` 并由客户端明确请求。查询日期包含首尾两天，最多 31 天。缓存不完整或已过期时，不能据此断言没有安排。
 - 调用 `campus_spaces` 并指定 `scope: "free_classrooms"`，即可使用已有登录查询授权校区的空教室。跨节候选不保证课间开放。登录过期时，请先在 UBAA 中重新登录并授权。
 
-- `--spaces` 还允许查询该校区的场馆、图书馆座位和我的预约。`--academic`、`--loans`、`--campus-info`、`--files`、`--recordings` 分别开放学业、借阅、校园信息、文件与录播。`--all-readonly --campus 沙河` 一次开放所有只读域，包含成绩、财务和受限文件正文，不含个人标题。
+- `--spaces` 还允许查询该校区的场馆、图书馆座位和我的预约。`--academic`、`--loans`、`--campus-info`、`--files`、`--recordings` 分别开放学业、借阅、校园信息（含宿舍与电表）、文件与录播。桌面 CLI 也提供 `ubaa-cli dormitory show`。`--all-readonly --campus 沙河` 一次开放所有只读域，包含成绩、财务和受限文件正文，不含个人标题。
 - `--agenda-write` 允许客户端直接增删改本机日程、修改完成状态和校内事项的本地显示。仅写本机日程，若已开启日程云同步则可能随后自动同步至北航云盘。客户端不能办理校内业务或访问个人记忆。
 
 在客户端选择标准流（stdio），命令填 `ubaa-cli` 或其完整路径，参数依次填 `mcp`、`serve`。由客户端启动进程，无需配置端口、密钥或后台服务。
