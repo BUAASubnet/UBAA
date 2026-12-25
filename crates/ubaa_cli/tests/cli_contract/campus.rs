@@ -1,7 +1,7 @@
 use crate::common::assert_cli_schema;
 use ubaa_cli::command::{CliFeature, ResolvedRoutedJsonMeta, RoutedJsonEnvelope};
 use ubaa_core::facade::{
-    ConnectionMode, DormitoryInfo, DormitorySnapshot, ElectricityMeter, FinanceIncome,
+    ConnectionMode, DormitoryInfo, ElectricityMeter, ElectricityMeters, FinanceIncome,
     FinanceIncomes, FinancePrivateReimbursement, FinancePrivateReimbursements,
     FinanceReimbursementStatus, MeterKind,
 };
@@ -89,17 +89,27 @@ fn 报销信封保留路线与整数分并符合版本27() {
 }
 
 #[test]
-fn 宿舍快照信封符合内置json_schema() {
-    let snapshot = DormitorySnapshot {
-        dormitory: DormitoryInfo {
-            campus: "沙河校区".into(),
-            area: "沙河公寓区".into(),
-            building: "沙河3号公寓".into(),
-            floor: "4".into(),
-            room: "401".into(),
-            bed: "2".into(),
-            bed_code: "SH-3-401-2".into(),
-        },
+fn 宿舍位置与电表信封分别符合内置json_schema() {
+    let info = DormitoryInfo {
+        campus: "沙河校区".into(),
+        area: "沙河公寓区".into(),
+        building: "沙河3号公寓".into(),
+        floor: "4".into(),
+        room: "401".into(),
+        bed: "2".into(),
+        bed_code: "SH-3-401-2".into(),
+    };
+    let info_output = RoutedJsonEnvelope::success(
+        info,
+        ResolvedRoutedJsonMeta::explicit(CliFeature::Dormitory, ConnectionMode::Direct),
+    );
+    let info_value = serde_json::to_value(info_output).unwrap();
+    assert_cli_schema(&info_value);
+    assert_eq!(info_value["meta"]["feature"], "dormitory");
+    assert_eq!(info_value["data"]["bedCode"], "SH-3-401-2");
+    assert!(info_value["data"].get("meters").is_none());
+
+    let meters = ElectricityMeters {
         meters: vec![ElectricityMeter {
             kind: MeterKind::AirConditioning,
             id: 1001,
@@ -112,14 +122,17 @@ fn 宿舍快照信封符合内置json_schema() {
         }],
         meter_notice: Some("照明电表暂不可用".into()),
     };
-    let output = RoutedJsonEnvelope::success(
-        snapshot,
+    let meters_output = RoutedJsonEnvelope::success(
+        meters,
         ResolvedRoutedJsonMeta::explicit(CliFeature::Dormitory, ConnectionMode::Direct),
     );
-    let value = serde_json::to_value(output).unwrap();
-    assert_cli_schema(&value);
-    assert_eq!(value["meta"]["feature"], "dormitory");
-    assert_eq!(value["data"]["dormitory"]["bedCode"], "SH-3-401-2");
-    assert_eq!(value["data"]["meters"][0]["unitPriceTenThousandths"], 4883);
-    assert_eq!(value["data"]["meterNotice"], "照明电表暂不可用");
+    let meters_value = serde_json::to_value(meters_output).unwrap();
+    assert_cli_schema(&meters_value);
+    assert_eq!(meters_value["meta"]["feature"], "dormitory");
+    assert!(meters_value["data"].get("dormitory").is_none());
+    assert_eq!(
+        meters_value["data"]["meters"][0]["unitPriceTenThousandths"],
+        4883
+    );
+    assert_eq!(meters_value["data"]["meterNotice"], "照明电表暂不可用");
 }

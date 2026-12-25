@@ -2,7 +2,8 @@ use super::{catalog::catalog, *};
 use crate::agent::tools::Campus;
 use ubaa_core::facade::{IhomeAppeal, IhomeEntry, IhomePage, YgdkRecord, YgdkRecordsPage};
 use ubaa_tools::backend::{
-    AppealFacts, AppealQuery, CampusInfoPage, CampusInfoScope, DormitoryFact, ElectricityMeterFact,
+    AppealFacts, AppealQuery, CampusInfoPage, CampusInfoScope, DormitoryFact, ElectricityFact,
+    ElectricityMeterFact,
 };
 
 #[tokio::test]
@@ -97,7 +98,7 @@ async fn 打卡历史只分页一次且不输出图片() {
 }
 
 #[tokio::test]
-async fn 宿舍查询支持单项与批量并标记电表部分失败() {
+async fn 宿舍位置与电表查询分离并支持批量和电表部分失败() {
     let (session, _) = session([]);
     backend(&session, |query| {
         let ReadQuery::Info(request) = query else {
@@ -105,7 +106,7 @@ async fn 宿舍查询支持单项与批量并标记电表部分失败() {
         };
         assert!(matches!(
             request.scope,
-            CampusInfoScope::Dormitory | CampusInfoScope::CampusCard
+            CampusInfoScope::Dormitory | CampusInfoScope::Electricity | CampusInfoScope::CampusCard
         ));
         CampusFacts::Info(Box::new(CampusInfoPage {
             campus_card: Some(ubaa_tools::backend::MetricAmount {
@@ -119,37 +120,54 @@ async fn 宿舍查询支持单项与批量并标记电表部分失败() {
                 floor: "3".into(),
                 room: "301".into(),
                 bed: "1".into(),
+            }),
+            electricity: Some(ElectricityFact {
                 meters: vec![ElectricityMeterFact {
                     kind: ubaa_core::facade::MeterKind::Lighting,
                     remaining_kwh: 12.5,
                     unit_price_yuan: "0.4883".into(),
-                    reference_amount_yuan: "42.24".into(),
+                    estimated_fee_yuan: "42.24".into(),
                     reading_time: "2026-12-26T10:00:00".into(),
                 }],
                 meter_notice: Some("空调电表不可用".into()),
             }),
-            partial: matches!(request.scope, CampusInfoScope::Dormitory),
+            partial: matches!(request.scope, CampusInfoScope::Electricity),
             ..Default::default()
         }))
     });
     let turn = automatic(&session, |_| panic!());
     let tools = registry(Campus::Beijing);
-    let single = invoke(&tools, &turn, "campus_info", json!({"scope":"dormitory"})).await;
+    let dorm = invoke(&tools, &turn, "campus_info", json!({"scope":"dormitory"})).await;
+    assert_eq!(dorm["status"], "ok", "{dorm}");
+    assert!(dorm["coverage"].get("missing_sources").is_none(), "{dorm}");
+    assert_eq!(dorm["data"]["items"][0]["room"], "301");
+    assert!(dorm["data"]["items"][0].get("meters").is_none());
+
+    let single = invoke(&tools, &turn, "campus_info", json!({"scope":"electricity"})).await;
     assert_eq!(single["status"], "ok", "{single}");
-    assert_eq!(single["coverage"]["missing_sources"], json!(["dormitory"]));
+    assert_eq!(
+        single["coverage"]["missing_sources"],
+        json!(["electricity"])
+    );
     assert_eq!(single["data"]["items"][0]["meter_notice"], "空调电表不可用");
-    assert!(single.to_string().contains("0.4883"));
+    assert_eq!(
+        single["data"]["items"][0]["meters"][0]["estimated_fee_yuan"],
+        "42.24"
+    );
+
     let batch = invoke(
         &tools,
         &turn,
         "campus_info",
-        json!({"scopes":["campus_card","dormitory"]}),
+        json!({"scopes":["dormitory","electricity"]}),
     )
     .await;
     assert_eq!(batch["status"], "ok", "{batch}");
-    assert_eq!(batch["coverage"]["missing_sources"], json!(["dormitory"]));
+    assert_eq!(batch["coverage"]["missing_sources"], json!(["electricity"]));
+    assert_eq!(batch["data"]["dormitory"]["room"], "301");
+    assert!(batch["data"]["dormitory"].get("meters").is_none());
     assert_eq!(
-        batch["data"]["dormitory"]["meters"][0]["unit_price_yuan"],
+        batch["data"]["electricity"]["meters"][0]["unit_price_yuan"],
         "0.4883"
     );
 }

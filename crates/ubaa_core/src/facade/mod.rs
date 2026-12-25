@@ -45,7 +45,9 @@ mod dormitory;
 mod health_cloud;
 #[path = "read/ihome.rs"]
 mod ihome;
-pub use crate::domain::{DormitoryInfo, DormitorySnapshot, ElectricityMeter, MeterKind};
+pub use crate::domain::{
+    DormitoryInfo, DormitorySnapshot, ElectricityMeter, ElectricityMeters, MeterKind,
+};
 pub use crate::domain::{HealthCloudEvent, HealthCloudPage, HealthCloudReport, HealthCloudYear};
 mod interactive_auth;
 mod read;

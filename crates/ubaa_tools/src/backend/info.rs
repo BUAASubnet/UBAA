@@ -2,8 +2,8 @@ use super::{
     CampusClient, ReadError, ReadResult,
     info_types::{
         AppStatus, CampusInfoPage, CampusInfoRequest, CampusInfoScope, Department, DormitoryFact,
-        ElectricityMeterFact, ExerciseProgress, FitnessFact, FitnessMetrics, MetricAmount,
-        NetworkFact,
+        ElectricityFact, ElectricityMeterFact, ExerciseProgress, FitnessFact, FitnessMetrics,
+        MetricAmount, NetworkFact,
     },
     route,
 };
@@ -26,9 +26,6 @@ fn metric<T>(item: CampusMetric<T>) -> ReadResult<T> {
 impl CampusClient {
     pub(super) async fn info(&self, request: CampusInfoRequest) -> ReadResult<CampusInfoPage> {
         let mut page = CampusInfoPage::default();
-        if !self.online && matches!(request.scope, CampusInfoScope::Dormitory) {
-            return Err(ReadError::Unavailable);
-        }
         if !self.online
             && matches!(
                 request.scope,
@@ -113,6 +110,7 @@ impl CampusClient {
 
             CampusInfoScope::Fitness => self.fitness(&mut page, request.term).await?,
             CampusInfoScope::Dormitory => self.dormitory(&mut page).await?,
+            CampusInfoScope::Electricity => self.electricity(&mut page).await?,
         }
         if matches!(
             request.scope,
@@ -125,9 +123,7 @@ impl CampusClient {
     }
 
     async fn dormitory(&self, page: &mut CampusInfoPage) -> ReadResult<()> {
-        let snapshot = self.client.dormitory_snapshot().await?.data;
-        let dorm = snapshot.dormitory;
-        page.partial = snapshot.meter_notice.is_some();
+        let dorm = self.client.dormitory_info().await?.data;
         page.dormitory = Some(DormitoryFact {
             campus: dorm.campus,
             area: dorm.area,
@@ -135,6 +131,14 @@ impl CampusClient {
             floor: dorm.floor,
             room: dorm.room,
             bed: dorm.bed,
+        });
+        Ok(())
+    }
+
+    async fn electricity(&self, page: &mut CampusInfoPage) -> ReadResult<()> {
+        let snapshot = self.client.dormitory_meters().await?.data;
+        page.partial = snapshot.meter_notice.is_some();
+        page.electricity = Some(ElectricityFact {
             meters: snapshot
                 .meters
                 .into_iter()
@@ -142,7 +146,7 @@ impl CampusClient {
                     kind: meter.kind,
                     remaining_kwh: meter.remaining_kwh,
                     unit_price_yuan: fixed_u32(u64::from(meter.unit_price_ten_thousandths), 4),
-                    reference_amount_yuan: fixed_i64(meter.reference_amount_cents, 2),
+                    estimated_fee_yuan: fixed_i64(meter.reference_amount_cents, 2),
                     reading_time: meter.reading_time,
                 })
                 .collect(),

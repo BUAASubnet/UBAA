@@ -49,6 +49,15 @@ pub struct ElectricityMeter {
     pub reading_time: String,
 }
 
+/// 宿舍房间的空调、照明电表读数及故障提示。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ElectricityMeters {
+    pub meters: Vec<ElectricityMeter>,
+    pub meter_notice: Option<String>,
+}
+
 /// 宿舍位置及唯一匹配到的空调、照明电表快照。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

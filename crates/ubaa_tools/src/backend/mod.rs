@@ -221,7 +221,6 @@ impl CampusClient {
                     })
                     | ReadQuery::Info(CampusInfoRequest {
                         scope: CampusInfoScope::AppStatus
-                            | CampusInfoScope::Dormitory
                             | CampusInfoScope::CampusGuide
                             | CampusInfoScope::Finance
                             | CampusInfoScope::Reimbursements

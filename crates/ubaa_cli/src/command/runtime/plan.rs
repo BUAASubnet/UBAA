@@ -351,8 +351,13 @@ mod agenda_delivery_tests {
 
     #[test]
     fn 宿舍命令及短别名映射只读恢复目标() {
-        for name in ["dormitory", "dorm"] {
-            let plan = parse(["ubaa-cli", name, "show"]).unwrap();
+        for (name, action) in [
+            ("dormitory", "info"),
+            ("dorm", "info"),
+            ("dormitory", "electricity"),
+            ("dorm", "elec"),
+        ] {
+            let plan = parse(["ubaa-cli", name, action]).unwrap();
             assert_eq!(
                 plan.requirements().recovery_target,
                 Some(RecoveryTarget::Dormitory)

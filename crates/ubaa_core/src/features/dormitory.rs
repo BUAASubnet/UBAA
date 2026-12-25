@@ -5,7 +5,7 @@ mod parser;
 #[cfg(test)]
 mod tests;
 
-use crate::domain::{DormitoryInfo, DormitorySnapshot, ElectricityMeter};
+use crate::domain::{DormitoryInfo, DormitorySnapshot, ElectricityMeter, ElectricityMeters};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::internal::route_state::DormitoryCredential;
 use crate::ports::{HttpRequest, HttpResponse};
@@ -17,6 +17,29 @@ const PERSON_DETAIL: &str =
 const METER_HOST: &str = "shsd.buaa.edu.cn";
 const METER_CATALOG: &str = "http://shsd.buaa.edu.cn/PubBuaa/QueryIdData";
 const METER_DETAIL: &str = "http://shsd.buaa.edu.cn/BuaaPay/Meter";
+
+pub(crate) async fn info(runtime: &mut ClientRuntime) -> Result<DormitoryInfo> {
+    for attempt in 0..2 {
+        let result = read_info(runtime).await;
+        if let Err(error) = &result
+            && error.is_business_authentication()
+            && attempt == 0
+        {
+            runtime.feature_state().dormitory.clear();
+            continue;
+        }
+        return result;
+    }
+    Err(parser::failure("dormitory_auth", "recovery_exhausted"))
+}
+
+pub(crate) async fn meters(runtime: &mut ClientRuntime) -> Result<ElectricityMeters> {
+    let snapshot = snapshot(runtime).await?;
+    Ok(ElectricityMeters {
+        meters: snapshot.meters,
+        meter_notice: snapshot.meter_notice,
+    })
+}
 
 pub(crate) async fn snapshot(runtime: &mut ClientRuntime) -> Result<DormitorySnapshot> {
     for attempt in 0..2 {
@@ -31,6 +54,13 @@ pub(crate) async fn snapshot(runtime: &mut ClientRuntime) -> Result<DormitorySna
         return result;
     }
     Err(parser::failure("dormitory_auth", "recovery_exhausted"))
+}
+
+async fn read_info(runtime: &mut ClientRuntime) -> Result<DormitoryInfo> {
+    let had_cached = runtime.feature_state().dormitory.credential().is_some();
+    let credential = auth::ensure_credential(runtime).await?;
+    let generation = runtime.feature_state().dormitory.generation();
+    fetch_dormitory(runtime, &credential, generation, had_cached).await
 }
 
 async fn read(runtime: &mut ClientRuntime) -> Result<DormitorySnapshot> {

@@ -15,6 +15,7 @@ pub enum CampusInfoScope {
     Reimbursements,
     Fitness,
     Dormitory,
+    Electricity,
 }
 #[derive(schemars::JsonSchema, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -150,8 +151,14 @@ pub struct ElectricityMeterFact {
     pub kind: ubaa_core::facade::MeterKind,
     pub remaining_kwh: f64,
     pub unit_price_yuan: String,
-    pub reference_amount_yuan: String,
+    pub estimated_fee_yuan: String,
     pub reading_time: String,
+}
+#[derive(Serialize)]
+pub struct ElectricityFact {
+    pub meters: Vec<ElectricityMeterFact>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meter_notice: Option<String>,
 }
 #[derive(Serialize)]
 pub struct DormitoryFact {
@@ -161,9 +168,6 @@ pub struct DormitoryFact {
     pub floor: String,
     pub room: String,
     pub bed: String,
-    pub meters: Vec<ElectricityMeterFact>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub meter_notice: Option<String>,
 }
 #[derive(Serialize, Default)]
 pub struct FitnessMetrics {
@@ -212,6 +216,8 @@ pub struct CampusInfoPage {
     pub fitness: Option<Vec<FitnessFact>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dormitory: Option<DormitoryFact>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub electricity: Option<ElectricityFact>,
     pub partial: bool,
     pub stale: bool,
 }

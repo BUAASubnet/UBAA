@@ -30,6 +30,7 @@ const SNAPSHOTS: &[&str] = &[
     "exercise_progress",
     "app_status",
     "dormitory",
+    "electricity",
 ];
 const SCOPES: &[&str] = &[
     "profile",
@@ -44,13 +45,14 @@ const SCOPES: &[&str] = &[
     "reimbursements",
     "fitness",
     "dormitory",
+    "electricity",
 ];
 struct Read;
 impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "campus_info".try_into().unwrap(),
-            "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、财务、体测或宿舍与电表。单项用 scope，多项无参数快照用 scopes。finance 查学生收入（劳务、助学金等发放记录），reimbursements 查报销款。两者均可用 query 筛选关键词，用 page、limit 分页。summary 按整数分精确汇总全部匹配记录，报销仅计成功记录。体测用 term 指定年份。历史阳光打卡用单项 exercise_records，按 page、limit 分页。",
+            "查询院系、校园卡余额、流量、未读邮件数量、运动进度、指南、应用状态、财务、体测、宿舍位置或宿舍电表。单项用 scope，多项无参数快照用 scopes。dormitory 仅查宿舍位置，electricity 查宿舍电表（剩余电量、单价与预估电费）。finance 查学生收入（劳务、助学金等发放记录），reimbursements 查报销款。两者均可用 query 筛选关键词，用 page、limit 分页。summary 按整数分精确汇总全部匹配记录，报销仅计成功记录。体测用 term 指定年份。历史阳光打卡用单项 exercise_records，按 page、limit 分页。",
             json!({"type":"object","additionalProperties":false,"properties":{"scopes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":SNAPSHOTS}},"scope":{"type":"string","enum":SCOPES},"query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1},"term":{"type":"string"}}}),
         )
     }
@@ -369,18 +371,13 @@ fn campus_fields(scope: &str) -> Result<projection::Fields, ToolError> {
         ),
         "dormitory" => (
             "dormitory",
-            "查询宿舍与电表",
-            [
-                "campus",
-                "area",
-                "building",
-                "floor",
-                "room",
-                "bed",
-                "meters",
-                "meter_notice",
-            ]
-            .as_slice(),
+            "查询宿舍位置",
+            ["campus", "area", "building", "floor", "room", "bed"].as_slice(),
+        ),
+        "electricity" => (
+            "electricity",
+            "查询宿舍电表",
+            ["meters", "meter_notice"].as_slice(),
         ),
         _ => return Err(invalid()),
     })
@@ -393,15 +390,26 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn dormitory_fields_keep_nested_meters_and_optional_notice() {
-        let (_, label, fields) = campus_fields("dormitory").unwrap();
-        assert_eq!(label, "查询宿舍与电表");
-        let value = projection::fields_for(
-            &json!({"campus":"杭州","meters":[{"kind":"lighting"}],"meter_notice":"电表异常","bed_code":"private"}),
-            fields,
+    fn dormitory_and_electricity_fields_are_separated() {
+        let (_, dorm_label, dorm_fields) = campus_fields("dormitory").unwrap();
+        assert_eq!(dorm_label, "查询宿舍位置");
+        let dorm = projection::fields_for(
+            &json!({"campus":"杭州","room":"301","meters":[{"kind":"lighting"}],"bed_code":"private"}),
+            dorm_fields,
         );
-        assert_eq!(value["meters"][0]["kind"], "lighting");
-        assert_eq!(value["meter_notice"], "电表异常");
-        assert!(value.get("bed_code").is_none());
+        assert_eq!(dorm["campus"], "杭州");
+        assert_eq!(dorm["room"], "301");
+        assert!(dorm.get("meters").is_none());
+        assert!(dorm.get("bed_code").is_none());
+
+        let (_, meter_label, meter_fields) = campus_fields("electricity").unwrap();
+        assert_eq!(meter_label, "查询宿舍电表");
+        let meters = projection::fields_for(
+            &json!({"campus":"杭州","meters":[{"kind":"lighting"}],"meter_notice":"电表异常"}),
+            meter_fields,
+        );
+        assert_eq!(meters["meters"][0]["kind"], "lighting");
+        assert_eq!(meters["meter_notice"], "电表异常");
+        assert!(meters.get("campus").is_none());
     }
 }

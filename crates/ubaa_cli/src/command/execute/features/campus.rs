@@ -51,8 +51,11 @@ pub(in crate::command::execute) async fn routed_dormitory(
     client: &UbaaClient,
 ) -> RoutedResult<CommandOutput> {
     match arguments.command {
-        DormitoryCommand::Show => {
-            routed_readonly(client.dormitory_snapshot().await, CliFeature::Dormitory)
+        DormitoryCommand::Info => {
+            routed_readonly(client.dormitory_info().await, CliFeature::Dormitory)
+        }
+        DormitoryCommand::Electricity => {
+            routed_readonly(client.dormitory_meters().await, CliFeature::Dormitory)
         }
     }
 }

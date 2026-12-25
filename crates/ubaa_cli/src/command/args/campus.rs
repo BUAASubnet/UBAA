@@ -50,13 +50,16 @@ pub struct DormitoryArgs {
 
 #[derive(Clone, Debug, Subcommand)]
 pub enum DormitoryCommand {
-    /// 查询宿舍位置与电表（剩余电量、预估电费）。
-    Show,
+    /// 查询宿舍位置
+    Info,
+    /// 查询宿舍空调与照明电表（剩余电量、预估电费、单价）。
+    #[command(visible_alias = "elec")]
+    Electricity,
 }
 
 #[cfg(test)]
 mod tests {
-    use super::FinanceCommand;
+    use super::{DormitoryCommand, FinanceCommand};
     use crate::command::{Cli, CliFeature, Command};
     use clap::Parser;
 
@@ -71,6 +74,27 @@ mod tests {
             match action {
                 "incomes" => assert!(matches!(args.command, FinanceCommand::Incomes)),
                 _ => assert!(matches!(args.command, FinanceCommand::Reimbursements)),
+            }
+        }
+    }
+
+    #[test]
+    fn 宿舍位置与电表命令及别名解析到同一功能域() {
+        for (group, action) in [
+            ("dormitory", "info"),
+            ("dorm", "info"),
+            ("dormitory", "electricity"),
+            ("dorm", "electricity"),
+            ("dorm", "elec"),
+        ] {
+            let cli = Cli::try_parse_from(["ubaa-cli", group, action]).unwrap();
+            assert_eq!(cli.feature(), CliFeature::Dormitory);
+            let Command::Dormitory(args) = cli.command else {
+                panic!()
+            };
+            match action {
+                "info" => assert!(matches!(args.command, DormitoryCommand::Info)),
+                _ => assert!(matches!(args.command, DormitoryCommand::Electricity)),
             }
         }
     }

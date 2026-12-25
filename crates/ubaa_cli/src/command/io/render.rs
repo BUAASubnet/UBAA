@@ -183,13 +183,15 @@ fn write_readonly<W: Write>(
         CliRoutedData::FinancePrivateReimbursements(records) => {
             return super::finance::write_reimbursements(stdout, records);
         }
+        CliRoutedData::DormitoryInfo(info) => {
+            return super::campus::write_dormitory_info(stdout, info);
+        }
+        CliRoutedData::ElectricityMeters(meters) => {
+            return super::campus::write_dormitory_meters(stdout, meters);
+        }
         _ => {}
     }
     let data = &serde_json::to_value(data)?;
-    if feature == CliFeature::Dormitory {
-        super::campus::write(stdout, feature, route, data)?;
-        return Ok(());
-    }
     if !super::campus::write(stdout, feature, route, data)? {
         writeln!(stdout, "{} ({route:?}): {data}", feature.as_str())?;
     }
