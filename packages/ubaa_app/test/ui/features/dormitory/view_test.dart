@@ -7,6 +7,7 @@ import 'package:ubaa_app/src/ui/app/navigation/shell_utility.dart';
 import 'package:ubaa_app/src/ui/features/dormitory/view.dart';
 import 'package:ubaa_app/src/ui/features/home/shortcuts.dart';
 import 'package:ubaa_app/src/ui/shared/loading.dart';
+import 'package:ubaa_app/src/ui/theme.dart';
 
 DormitorySnapshot _fixture({
   String room = '250Z',
@@ -238,6 +239,92 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('测试03公寓 NEW-202'), findsOneWidget);
     expect(find.textContaining('OLD-101'), findsNothing);
+  });
+
+  testWidgets('使用应用主题时各卡片保持间距，宽屏并排展示两块电表', (tester) async {
+    const notice = '照明电表读数可能存在延迟';
+
+    // 窄屏：宿舍、空调、照明与提示卡片纵向排布，相邻卡片均有间距。
+    tester.view.physicalSize = const Size(420, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: DormitoryView(read: () async => _fixture(meterNotice: notice)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final dormCard = find.ancestor(
+      of: find.text('测试03公寓 250Z'),
+      matching: find.byType(Card),
+    );
+    final acCard = find.ancestor(
+      of: find.text('空调电表'),
+      matching: find.byType(Card),
+    );
+    final lightCard = find.ancestor(
+      of: find.text('照明电表'),
+      matching: find.byType(Card),
+    );
+    final noticeCard = find.ancestor(
+      of: find.text(notice),
+      matching: find.byType(Card),
+    );
+
+    final dormRect = tester.getRect(dormCard);
+    final acRect = tester.getRect(acCard);
+    final lightRect = tester.getRect(lightCard);
+    final noticeRect = tester.getRect(noticeCard);
+
+    expect(acRect.top - dormRect.bottom, greaterThanOrEqualTo(12));
+    expect(lightRect.top - acRect.bottom, greaterThanOrEqualTo(12));
+    expect(noticeRect.top - lightRect.bottom, greaterThanOrEqualTo(12));
+
+    // 手机竖屏下卡片内短字段采用双列排布，长编码单独占整行。
+    final bedLabel = tester.getRect(find.text('床位'));
+    final floorLabel = tester.getRect(find.text('楼层'));
+    final bedCodeLabel = tester.getRect(find.text('床位编码'));
+    expect(bedLabel.top, floorLabel.top);
+    expect(floorLabel.left, greaterThan(bedLabel.right));
+    expect(bedCodeLabel.top, greaterThan(bedLabel.bottom));
+
+    final acMeterId = tester.getRect(
+      find.descendant(of: acCard, matching: find.text('电表 ID')),
+    );
+    final acMeterNo = tester.getRect(
+      find.descendant(of: acCard, matching: find.text('电表号')),
+    );
+    final acPrice = tester.getRect(
+      find.descendant(of: acCard, matching: find.text('电价')),
+    );
+    final acTime = tester.getRect(
+      find.descendant(of: acCard, matching: find.text('读数时间')),
+    );
+    expect(acMeterId.top, acMeterNo.top);
+    expect(acMeterNo.left, greaterThan(acMeterId.right));
+    expect(acPrice.top, acTime.top);
+    expect(acTime.left, greaterThan(acPrice.right));
+    expect(acPrice.top, greaterThan(acMeterId.bottom));
+
+    // 宽屏：两块电表并排展示且保留水平间距。
+    tester.view.physicalSize = const Size(900, 1000);
+    await tester.pumpAndSettle();
+
+    final wideDormRect = tester.getRect(dormCard);
+    final wideAcRect = tester.getRect(acCard);
+    final wideLightRect = tester.getRect(lightCard);
+    final wideNoticeRect = tester.getRect(noticeCard);
+
+    expect(wideAcRect.top - wideDormRect.bottom, greaterThanOrEqualTo(12));
+    expect(wideAcRect.top, wideLightRect.top);
+    expect(wideLightRect.left - wideAcRect.right, greaterThanOrEqualTo(12));
+    expect(wideNoticeRect.top - wideAcRect.bottom, greaterThanOrEqualTo(12));
   });
 
   test('首页快捷入口包含宿舍查询并分发 ShellUtility.dormitory', () {
