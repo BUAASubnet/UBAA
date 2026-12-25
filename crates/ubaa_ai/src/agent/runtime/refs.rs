@@ -51,8 +51,13 @@ pub enum LocalObject {
     RecordingSession {
         kcid: String,
         course_id: String,
+        course_title: String,
         sub_id: String,
         title: String,
+        start_secs: i64,
+        end_secs: i64,
+        room: String,
+        lecturer: String,
         status: &'static str,
     },
     Conversation(String),

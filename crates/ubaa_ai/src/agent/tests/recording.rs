@@ -50,6 +50,11 @@ fn read(query: ReadQuery) -> CampusFacts {
             sub_id,
             options,
         } => stub_export_slides(&course_id, &sub_id, &options),
+        RecordingQuery::ExportNotes {
+            course_id,
+            sub_id,
+            options,
+        } => stub_export_notes(&course_id, &sub_id, &options),
         RecordingQuery::Summary { course_id, sub_id }
         | RecordingQuery::Overview { course_id, sub_id } => {
             assert_eq!((course_id.as_str(), sub_id.as_str()), ("901", "902"));
@@ -116,6 +121,55 @@ fn stub_export_slides(
         skipped_other_qr: usize::from(options.exclude_other_qr),
         failed_downloads: 0,
         byte_len: pdf.len() as u64,
+    })
+}
+
+fn stub_export_notes(
+    course_id: &str,
+    sub_id: &str,
+    options: &ubaa_tools::backend::RecordingNotesExportOptions,
+) -> RecordingFacts {
+    assert_eq!((course_id, sub_id), ("901", "902"));
+    let summary = ClassSummary {
+        summary: Some("导数核心摘要".into()),
+        keywords: vec!["导数".into()],
+        chapters: vec![ClassChapter {
+            start_ms: 60_000,
+            end_ms: 80_000,
+            headline: "求导".into(),
+            summary: "例题".into(),
+        }],
+        qa: vec![ClassQuestion {
+            question: "何时可导".into(),
+            answer: "看极限".into(),
+            start_ms: 77_000,
+        }],
+    };
+    let transcript = Transcript {
+        segments: vec![TranscriptSegment {
+            begin_ms: 65_000,
+            end_ms: 70_000,
+            text: "导数的定义".into(),
+        }],
+    };
+    let formatted = ubaa_core::facade::UbaaClient::format_classroom_notes(
+        &options.metadata,
+        Some(&summary),
+        Some(&transcript),
+        options.options,
+    )
+    .unwrap();
+    std::fs::write(&options.dest_path, formatted.content.as_bytes()).unwrap();
+    RecordingFacts::ExportedNotes(ubaa_tools::backend::ExportedRecordingNotes {
+        format: options.options.format,
+        suggested_filename: formatted.suggested_filename,
+        included_summary: formatted.included_summary,
+        included_chapters: formatted.included_chapters,
+        included_transcript: formatted.included_transcript,
+        chapter_count: formatted.chapter_count,
+        qa_count: formatted.qa_count,
+        transcript_segments: formatted.transcript_segments,
+        byte_len: formatted.content.len() as u64,
     })
 }
 
@@ -421,4 +475,99 @@ async fn 录播ppt导出返回交付卡且与课程课件区分() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].source_label, "SPOC 录播 PPT");
     assert_eq!(items[0].name, "导数_录播PPT.pdf");
+}
+
+#[tokio::test]
+async fn 录播笔记导出支持markdown与srt并返回交付卡与文件引用() {
+    let session = recording_session();
+    let deliveries = Arc::new(Mutex::new(Vec::new()));
+    let capture = deliveries.clone();
+    let turn = session
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                files: vec![],
+                images: vec![],
+                text: "导出录播笔记和字幕".into(),
+            },
+            move |event| {
+                if let AgentEvent::Card(UiCard::FileDelivery(card)) = event {
+                    capture.lock().unwrap().extend(card.items);
+                }
+            },
+        )
+        .unwrap();
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, Campus::Beijing);
+    let direct = invoke(
+        &tools,
+        &turn,
+        "recording_list",
+        json!({"course_query": "数"}),
+    )
+    .await;
+    let replay_ref = &direct["data"]["items"][0]["ref"];
+    let live_ref = &direct["data"]["items"][1]["ref"];
+
+    // 直播课节返回说明，不导出
+    let notice = invoke(
+        &tools,
+        &turn,
+        "recording_export_notes",
+        json!({"target_ref": live_ref}),
+    )
+    .await;
+    assert!(
+        notice["data"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("正在直播")
+    );
+
+    // SRT 与 summary 冲突时在计划阶段拒绝
+    let bad = invoke(
+        &tools,
+        &turn,
+        "recording_export_notes",
+        json!({"target_ref": replay_ref, "format": "srt", "sections": ["summary"]}),
+    )
+    .await;
+    assert_eq!(bad["status"], "error", "{bad}");
+
+    // 默认导出 Markdown 全部内容并推送交付卡
+    let md = invoke(
+        &tools,
+        &turn,
+        "recording_export_notes",
+        json!({"target_ref": replay_ref}),
+    )
+    .await;
+    assert_eq!(md["status"], "ok", "{md}");
+    assert_eq!(md["data"]["source"], "SPOC 录播笔记");
+    assert_eq!(md["data"]["format"], "markdown");
+    assert_eq!(md["data"]["name"], "数学_导数_课堂笔记.md");
+    assert_eq!(
+        md["data"]["included_sections"],
+        json!(["summary", "chapters", "transcript"])
+    );
+    assert_eq!(md["data"]["missing_sections"], json!([]));
+    assert!(md["data"]["ref"].as_str().unwrap().starts_with("obj_"));
+
+    // SRT 省略 sections 时默认仅导出逐字稿，并支持自定义文件名自动补齐扩展名
+    let srt = invoke(
+        &tools,
+        &turn,
+        "recording_export_notes",
+        json!({"target_ref": replay_ref, "format": "srt", "suggested_name": "导数字幕"}),
+    )
+    .await;
+    assert_eq!(srt["status"], "ok", "{srt}");
+    assert_eq!(srt["data"]["format"], "srt");
+    assert_eq!(srt["data"]["name"], "导数字幕.srt");
+    assert_eq!(srt["data"]["included_sections"], json!(["transcript"]));
+
+    let items = deliveries.lock().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].source_label, "SPOC 录播笔记");
+    assert_eq!(items[0].name, "数学_导数_课堂笔记.md");
+    assert_eq!(items[1].name, "导数字幕.srt");
 }

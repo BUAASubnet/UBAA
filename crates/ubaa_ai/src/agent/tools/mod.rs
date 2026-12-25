@@ -75,6 +75,7 @@ pub fn register_scoped(
     registry.register(recording::List);
     registry.register(recording::Read);
     registry.register(recording::ExportPpt);
+    registry.register(recording::ExportNotes);
     registry.register(loans::Loans);
     registry.register(loans::Renew);
     registry.register(spaces::MyBookings);

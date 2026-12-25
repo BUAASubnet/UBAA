@@ -27,7 +27,7 @@ impl ToolHandler for ReadFile {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "files_read".try_into().unwrap(),
-            "按引用读取本地附件、files_list 中的云盘文件、SPOC 课件/作业附件、扫描件、录播 PPT 或 web_fetch 返回的文件。overview 只看概况，页码从 1 开始，幻灯片或工作表各算一页。默认读 5 页，按原页范围用 next_offset 续读，或从 next_page 翻页。query 搜索正文。",
+            "按引用读取本地附件、files_list 中的云盘文件、SPOC 课件/作业附件、扫描件、录播 PPT、录播笔记或 web_fetch 返回的文件。overview 只看概况，页码从 1 开始，幻灯片或工作表各算一页。默认读 5 页，按原页范围用 next_offset 续读，或从 next_page 翻页。query 搜索正文。",
             json!({
                 "type":"object","additionalProperties":false,"required":["target_ref"],
                 "properties":{"target_ref":{"type":"string"},"overview":{"type":"boolean"},"page_start":{"type":"integer","minimum":1},"page_end":{"type":"integer","minimum":1},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":12000},"query":{"type":"string"}}
@@ -65,7 +65,7 @@ impl ToolHandler for Deliver {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "files_deliver".try_into().unwrap(),
-            "向用户展示下载卡，每项只传文件引用 target_ref（支持云盘文件/文件夹、SPOC 课件、录播 PPT、图书馆扫描件等）或链接 url 之一。用户自行选择保存位置。读取正文用 files_read。",
+            "向用户展示下载卡，每项只传文件引用 target_ref（支持云盘文件/文件夹、SPOC 课件、录播 PPT、录播笔记、图书馆扫描件等）或链接 url 之一。用户自行选择保存位置。读取正文用 files_read。",
             json!({
                 "type":"object","required":["items"],"additionalProperties":false,
                 "properties":{"items":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","additionalProperties":false,"properties":{"target_ref":{"type":"string"},"url":{"type":"string"},"suggested_name":{"type":"string"}}}}}

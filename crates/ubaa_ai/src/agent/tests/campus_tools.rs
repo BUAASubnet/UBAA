@@ -883,7 +883,7 @@ async fn app_dates_and_pages() {
         crate::agent::tools::Campus::Beijing,
         crate::agent::tools::AppCapabilities { enabled: true },
     );
-    assert_eq!(tools.definitions().len(), 37);
+    assert_eq!(tools.definitions().len(), 38);
     let turn = automatic(&session, |need| {
         match &need {
             AgentNeed::AppAction(AppActionRequest::ExportIcs {

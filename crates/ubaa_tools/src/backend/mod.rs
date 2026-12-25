@@ -1,7 +1,7 @@
 mod recording;
 pub use recording::{
-    ExportedRecordingSlides, RecordingFacts, RecordingQuery, RecordingSlideExportOptions,
-    SlideContent, SlidePage,
+    ExportedRecordingNotes, ExportedRecordingSlides, RecordingFacts, RecordingNotesExportOptions,
+    RecordingQuery, RecordingSlideExportOptions, SlideContent, SlidePage,
 };
 mod academic;
 mod write;

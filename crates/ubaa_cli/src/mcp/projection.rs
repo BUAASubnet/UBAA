@@ -88,7 +88,8 @@ fn recording(data: RecordingFacts, keyword: Option<&str>, owner: &str) -> Result
         }
         RecordingFacts::Overview(..)
         | RecordingFacts::Slides(..)
-        | RecordingFacts::ExportedSlides(..) => return Err(unavailable()),
+        | RecordingFacts::ExportedSlides(..)
+        | RecordingFacts::ExportedNotes(..) => return Err(unavailable()),
         RecordingFacts::Transcript(_, transcript) => {
             let term = keyword.ok_or_else(invalid)?;
             let hits: Vec<_> = transcript

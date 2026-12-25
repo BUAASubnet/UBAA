@@ -334,6 +334,9 @@ fn unsupported_page_message(action: &str) -> Option<&'static str> {
         "export_ppt" => {
             Some("请用 recording_list 找到课节后，调用 recording_export_ppt 导出录播 PPT。")
         }
+        "export_notes" | "export_transcript" | "export_summary" | "export_chapters" => Some(
+            "请用 recording_list 找到课节后，调用 recording_export_notes 导出录播摘要、章节或逐字稿。",
+        ),
         "copy_link" => Some(
             "请调用 files_list(scope=bhpan, view=shares)（可传对应文件或文件夹 target_ref）直接获取分享链接。",
         ),
@@ -350,7 +353,7 @@ impl ToolHandler for Drive {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "files_manage_drive".try_into().unwrap(),
-            "管理云盘。upload 和 create_folder 用 target_ref 指定文件夹，默认个人根目录。上传可用 source_ref 指向附件、聊天图片、云盘文件、SPOC 课件、录播 PPT 或扫描件，省略时在确认卡选文件。新建目录、改名须传 name，上传可指定 name。移动、复制须给 destination_ref。上传、新建、移动、复制返回的 created_ref 可直接交给 files_manage_share，无需重查。恢复或永久删除用回收站引用。",
+            "管理云盘。upload 和 create_folder 用 target_ref 指定文件夹，默认个人根目录。上传可用 source_ref 指向附件、聊天图片、云盘文件、SPOC 课件、录播 PPT、录播笔记或扫描件，省略时在确认卡选文件。新建目录、改名须传 name，上传可指定 name。移动、复制须给 destination_ref。上传、新建、移动、复制返回的 created_ref 可直接交给 files_manage_share，无需重查。恢复或永久删除用回收站引用。",
             json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{
                 "action":{"type":"string","enum":ACTIONS},
                 "target_ref":{"type":"string"},"source_ref":{"type":"string"},

@@ -1,7 +1,27 @@
 use super::{CampusClient, ReadError, ReadResult};
 use ubaa_core::facade::{
-    ClassSummary, ClassroomCatalog, ClassroomStatus, PlaybackKind, Transcript,
+    ClassSummary, ClassroomCatalog, ClassroomNotesExportOptions, ClassroomNotesFormat,
+    ClassroomNotesMetadata, ClassroomStatus, ErrorCode, PlaybackKind, Transcript,
 };
+
+pub struct RecordingNotesExportOptions {
+    pub metadata: ClassroomNotesMetadata,
+    pub options: ClassroomNotesExportOptions,
+    pub dest_path: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExportedRecordingNotes {
+    pub format: ClassroomNotesFormat,
+    pub suggested_filename: String,
+    pub included_summary: bool,
+    pub included_chapters: bool,
+    pub included_transcript: bool,
+    pub chapter_count: u32,
+    pub qa_count: u32,
+    pub transcript_segments: u32,
+    pub byte_len: u64,
+}
 
 #[allow(clippy::struct_excessive_bools)]
 pub struct RecordingSlideExportOptions {
@@ -45,6 +65,11 @@ pub enum RecordingQuery {
         sub_id: String,
         options: RecordingSlideExportOptions,
     },
+    ExportNotes {
+        course_id: String,
+        sub_id: String,
+        options: RecordingNotesExportOptions,
+    },
     Transcript {
         course_id: String,
         sub_id: String,
@@ -57,6 +82,7 @@ pub enum RecordingFacts {
     Overview(String, Option<ClassSummary>, Option<usize>),
     Slides(String, usize, Vec<SlidePage>),
     ExportedSlides(ExportedRecordingSlides),
+    ExportedNotes(ExportedRecordingNotes),
     Transcript(String, Transcript),
 }
 
@@ -78,6 +104,9 @@ impl CampusClient {
             | RecordingQuery::ExportSlides {
                 course_id, sub_id, ..
             }
+            | RecordingQuery::ExportNotes {
+                course_id, sub_id, ..
+            }
             | RecordingQuery::Transcript { course_id, sub_id } => {
                 (course_id.as_str(), sub_id.as_str())
             }
@@ -92,73 +121,104 @@ impl CampusClient {
         }
         let guid = session
             .sources
-            .into_iter()
+            .iter()
             .find(|source| source.kind == PlaybackKind::Teacher)
-            .and_then(|source| source.resource_guid)
+            .and_then(|source| source.resource_guid.as_deref())
             .filter(|value| !value.is_empty())
-            .ok_or(ReadError::Unavailable)?;
-        if let RecordingQuery::Slides { pages, .. } = &query {
-            let timeline = self
-                .client
-                .spoc_classroom_slides(course_id, sub_id, &guid)
-                .await?
-                .data;
-            let total = timeline.slides.len();
-            let rows = if let Some(pages) = pages {
-                images(&timeline.slides, pages).await?
-            } else {
-                let summary = self
+            .ok_or(ReadError::Unavailable)?
+            .to_owned();
+        match &query {
+            RecordingQuery::Catalog(_) => unreachable!(),
+            RecordingQuery::Slides { pages, .. } => {
+                self.recording_slides(course_id, sub_id, guid, pages.as_deref())
+                    .await
+            }
+            RecordingQuery::ExportSlides { options, .. } => {
+                self.recording_export_slides(course_id, sub_id, &guid, options)
+                    .await
+            }
+            RecordingQuery::ExportNotes { options, .. } => {
+                let exported = self.export_notes(sub_id, &guid, &session, options).await?;
+                Ok(RecordingFacts::ExportedNotes(exported))
+            }
+            RecordingQuery::Overview { .. } => {
+                let (summary, slides) = futures_util::future::join(
+                    self.client.spoc_classroom_summary(sub_id, &guid),
+                    self.client.spoc_classroom_slides(course_id, sub_id, &guid),
+                )
+                .await;
+                overview(
+                    guid,
+                    summary.map(|value| value.data).map_err(Into::into),
+                    slides
+                        .map(|value| value.data.slides.len())
+                        .map_err(Into::into),
+                )
+            }
+            RecordingQuery::Summary { .. } => {
+                let data = self
                     .client
                     .spoc_classroom_summary(sub_id, &guid)
-                    .await
-                    .map_or_else(|_| ClassSummary::default(), |value| value.data);
-                timeline_rows(&timeline.slides, &summary)
-            };
-            return Ok(RecordingFacts::Slides(guid, total, rows));
-        }
-        if let RecordingQuery::ExportSlides { options, .. } = &query {
-            let timeline = self
-                .client
-                .spoc_classroom_slides(course_id, sub_id, &guid)
-                .await?
-                .data;
-            if timeline.slides.is_empty() {
-                return Err(ReadError::Business(
-                    "该录播课节没有可导出的课堂幻灯片".into(),
-                ));
+                    .await?
+                    .data;
+                Ok(RecordingFacts::Summary(guid, data))
             }
-            let exported = export_slides_pdf(&timeline.slides, options).await?;
-            return Ok(RecordingFacts::ExportedSlides(exported));
+            RecordingQuery::Transcript { .. } => {
+                let data = self
+                    .client
+                    .spoc_classroom_transcript(sub_id, &guid)
+                    .await?
+                    .data;
+                Ok(RecordingFacts::Transcript(guid, data))
+            }
         }
-        if matches!(query, RecordingQuery::Overview { .. }) {
-            let (summary, slides) = futures_util::future::join(
-                self.client.spoc_classroom_summary(sub_id, &guid),
-                self.client.spoc_classroom_slides(course_id, sub_id, &guid),
-            )
-            .await;
-            return overview(
-                guid,
-                summary.map(|value| value.data).map_err(Into::into),
-                slides
-                    .map(|value| value.data.slides.len())
-                    .map_err(Into::into),
-            );
-        }
-        if matches!(query, RecordingQuery::Summary { .. }) {
-            let data = self
+    }
+
+    async fn recording_slides(
+        &self,
+        course_id: &str,
+        sub_id: &str,
+        guid: String,
+        pages: Option<&[u32]>,
+    ) -> ReadResult<RecordingFacts> {
+        let timeline = self
+            .client
+            .spoc_classroom_slides(course_id, sub_id, &guid)
+            .await?
+            .data;
+        let total = timeline.slides.len();
+        let rows = if let Some(pages) = pages {
+            images(&timeline.slides, pages).await?
+        } else {
+            let summary = self
                 .client
                 .spoc_classroom_summary(sub_id, &guid)
-                .await?
-                .data;
-            Ok(RecordingFacts::Summary(guid, data))
-        } else {
-            let data = self
-                .client
-                .spoc_classroom_transcript(sub_id, &guid)
-                .await?
-                .data;
-            Ok(RecordingFacts::Transcript(guid, data))
+                .await
+                .map_or_else(|_| ClassSummary::default(), |value| value.data);
+            timeline_rows(&timeline.slides, &summary)
+        };
+        Ok(RecordingFacts::Slides(guid, total, rows))
+    }
+
+    async fn recording_export_slides(
+        &self,
+        course_id: &str,
+        sub_id: &str,
+        guid: &str,
+        options: &RecordingSlideExportOptions,
+    ) -> ReadResult<RecordingFacts> {
+        let timeline = self
+            .client
+            .spoc_classroom_slides(course_id, sub_id, guid)
+            .await?
+            .data;
+        if timeline.slides.is_empty() {
+            return Err(ReadError::Business(
+                "该录播课节没有可导出的课堂幻灯片".into(),
+            ));
         }
+        let exported = export_slides_pdf(&timeline.slides, options).await?;
+        Ok(RecordingFacts::ExportedSlides(exported))
     }
 }
 
@@ -424,4 +484,215 @@ async fn export_slides_pdf(
         failed_downloads,
         byte_len: u64::try_from(receipt.byte_len).unwrap_or(0),
     })
+}
+
+impl CampusClient {
+    async fn export_notes(
+        &self,
+        sub_id: &str,
+        guid: &str,
+        session: &ubaa_core::facade::ClassroomSession,
+        request: &RecordingNotesExportOptions,
+    ) -> ReadResult<ExportedRecordingNotes> {
+        let mut metadata = request.metadata.clone();
+        if metadata.session_title.trim().is_empty() {
+            metadata.session_title.clone_from(&session.title);
+        }
+        if metadata.start_secs.is_none() {
+            metadata.start_secs = Some(session.start_secs);
+        }
+        if metadata.end_secs.is_none() {
+            metadata.end_secs = Some(session.end_secs);
+        }
+        let options = request.options;
+        let dest_path = &request.dest_path;
+        let want_summary = options.include_summary || options.include_chapters;
+        let want_transcript =
+            options.include_transcript || options.format == ClassroomNotesFormat::Srt;
+        // Markdown / TXT 仅导出逐字稿时也顺带尝试读取章节用于分段，失败则静默降级为平铺。
+        let fetch_summary = options.format != ClassroomNotesFormat::Srt;
+
+        let (summary_result, transcript_result) = match (fetch_summary, want_transcript) {
+            (true, true) => {
+                let (summary, transcript) = futures_util::future::join(
+                    self.client.spoc_classroom_summary(sub_id, guid),
+                    self.client.spoc_classroom_transcript(sub_id, guid),
+                )
+                .await;
+                (
+                    Some(summary.map(|value| value.data).map_err(ReadError::from)),
+                    Some(transcript.map(|value| value.data).map_err(ReadError::from)),
+                )
+            }
+            (true, false) => (
+                Some(
+                    self.client
+                        .spoc_classroom_summary(sub_id, guid)
+                        .await
+                        .map(|value| value.data)
+                        .map_err(ReadError::from),
+                ),
+                None,
+            ),
+            (false, true) => (
+                None,
+                Some(
+                    self.client
+                        .spoc_classroom_transcript(sub_id, guid)
+                        .await
+                        .map(|value| value.data)
+                        .map_err(ReadError::from),
+                ),
+            ),
+            (false, false) => (None, None),
+        };
+
+        let (summary, transcript) = resolve_notes_sources(
+            want_summary,
+            want_transcript,
+            summary_result,
+            transcript_result,
+        )?;
+        let summary = summary.map(|data| scrub_summary(data, guid));
+        let transcript = transcript.map(|data| scrub_transcript(data, guid));
+
+        let formatted = UbaaClient::format_classroom_notes(
+            &metadata,
+            summary.as_ref(),
+            transcript.as_ref(),
+            options,
+        )
+        .map_err(|error| {
+            if error.code == ErrorCode::InvalidInput {
+                ReadError::Business(error.message)
+            } else {
+                ReadError::from(error)
+            }
+        })?;
+
+        let bytes = formatted.content.as_bytes();
+        fs::write(dest_path, bytes).map_err(|_| ReadError::Unavailable)?;
+
+        Ok(ExportedRecordingNotes {
+            format: options.format,
+            suggested_filename: formatted.suggested_filename,
+            included_summary: formatted.included_summary,
+            included_chapters: formatted.included_chapters,
+            included_transcript: formatted.included_transcript,
+            chapter_count: formatted.chapter_count,
+            qa_count: formatted.qa_count,
+            transcript_segments: formatted.transcript_segments,
+            byte_len: bytes.len() as u64,
+        })
+    }
+}
+
+fn resolve_notes_sources(
+    want_summary: bool,
+    want_transcript: bool,
+    summary: Option<ReadResult<ClassSummary>>,
+    transcript: Option<ReadResult<Transcript>>,
+) -> ReadResult<(Option<ClassSummary>, Option<Transcript>)> {
+    if want_summary
+        && let Some(Err(error @ (ReadError::AuthRequired | ReadError::Stale))) = &summary
+    {
+        return Err(error.clone());
+    }
+    if want_transcript
+        && let Some(Err(error @ (ReadError::AuthRequired | ReadError::Stale))) = &transcript
+    {
+        return Err(error.clone());
+    }
+    let summary_failed = want_summary && matches!(summary, Some(Err(_)));
+    let transcript_failed = want_transcript && matches!(transcript, Some(Err(_)));
+    if (want_summary && !want_transcript && summary_failed)
+        || (want_transcript && !want_summary && transcript_failed)
+        || (want_summary && want_transcript && summary_failed && transcript_failed)
+    {
+        if want_summary && let Some(Err(error)) = &summary {
+            return Err(error.clone());
+        }
+        if want_transcript && let Some(Err(error)) = &transcript {
+            return Err(error.clone());
+        }
+    }
+    Ok((
+        summary.and_then(Result::ok),
+        transcript.and_then(Result::ok),
+    ))
+}
+
+fn scrub_text(text: String, guid: &str) -> String {
+    if guid.is_empty() || !text.contains(guid) {
+        text
+    } else {
+        text.replace(guid, "[已隐藏]")
+    }
+}
+
+fn scrub_summary(mut summary: ClassSummary, guid: &str) -> ClassSummary {
+    if guid.is_empty() {
+        return summary;
+    }
+    summary.summary = summary.summary.map(|text| scrub_text(text, guid));
+    for keyword in &mut summary.keywords {
+        *keyword = scrub_text(std::mem::take(keyword), guid);
+    }
+    for item in &mut summary.qa {
+        item.question = scrub_text(std::mem::take(&mut item.question), guid);
+        item.answer = scrub_text(std::mem::take(&mut item.answer), guid);
+    }
+    for chapter in &mut summary.chapters {
+        chapter.headline = scrub_text(std::mem::take(&mut chapter.headline), guid);
+        chapter.summary = scrub_text(std::mem::take(&mut chapter.summary), guid);
+    }
+    summary
+}
+
+fn scrub_transcript(mut transcript: Transcript, guid: &str) -> Transcript {
+    if guid.is_empty() {
+        return transcript;
+    }
+    for segment in &mut transcript.segments {
+        segment.text = scrub_text(std::mem::take(&mut segment.text), guid);
+    }
+    transcript
+}
+
+#[test]
+fn 笔记导出来源合并保留部分成功并在认证失效时中止() {
+    let summary = ClassSummary {
+        summary: Some("导数".into()),
+        ..ClassSummary::default()
+    };
+    let (got_summary, got_transcript) = resolve_notes_sources(
+        true,
+        true,
+        Some(Ok(summary)),
+        Some(Err(ReadError::Unavailable)),
+    )
+    .unwrap();
+    assert!(got_summary.is_some());
+    assert!(got_transcript.is_none());
+
+    assert_eq!(
+        resolve_notes_sources(
+            true,
+            true,
+            Some(Ok(ClassSummary::default())),
+            Some(Err(ReadError::AuthRequired)),
+        )
+        .unwrap_err(),
+        ReadError::AuthRequired
+    );
+    assert_eq!(
+        resolve_notes_sources(
+            false,
+            true,
+            Some(Err(ReadError::Unavailable)),
+            Some(Ok(Transcript { segments: vec![] })),
+        )
+        .map(|(summary, transcript)| (summary.is_none(), transcript.is_some())),
+        Ok((true, true))
+    );
 }

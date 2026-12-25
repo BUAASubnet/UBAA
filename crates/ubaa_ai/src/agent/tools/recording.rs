@@ -10,10 +10,12 @@ use rig_core::completion::ToolDefinition;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-use ubaa_core::facade::ClassroomStatus;
+use ubaa_core::facade::{
+    ClassroomNotesExportOptions, ClassroomNotesFormat, ClassroomNotesMetadata, ClassroomStatus,
+};
 use ubaa_tools::backend::{
-    CampusFacts, FilesRequest, FilesScope, FilesView, ReadQuery, RecordingFacts, RecordingQuery,
-    RecordingSlideExportOptions,
+    CampusFacts, FilesRequest, FilesScope, FilesView, ReadQuery, RecordingFacts,
+    RecordingNotesExportOptions, RecordingQuery, RecordingSlideExportOptions,
 };
 
 pub(super) struct List;
@@ -29,7 +31,7 @@ impl ToolHandler for List {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "recording_list".try_into().unwrap(),
-            "列出 SPOC 录播课程，传课程 target_ref 或 course_query 关键词查整学期课节。课节引用用于 recording_read 或 recording_export_ppt。教师上传的课件用 files_list(scope=spoc_files)。",
+            "列出 SPOC 录播课程，传课程 target_ref 或 course_query 关键词查整学期课节。课节引用用于 recording_read、recording_export_notes 或 recording_export_ppt。教师上传的课件用 files_list(scope=spoc_files)。",
             json!({"type":"object","additionalProperties":false,"properties":{"target_ref":{"type":"string"},"course_query":{"type":"string"},"page":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1}}}),
         )
     }
@@ -159,7 +161,7 @@ impl ToolHandler for Read {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition::new(
             "recording_read".try_into().unwrap(),
-            "按 recording_list 课节引用读录播。overview 查摘要、关键词、章节与问答；search_transcript 用 query 查逐字稿；read_transcript 按起止秒精读，offset 为字符偏移，用 next_offset 续读（最多一万字）。slides 默认列 PPT 时间轴，传 1 至 3 个从 1 开始的页码识别图片文字。整节导出用 recording_export_ppt。仅引用返回的时间点。",
+            "按 recording_list 课节引用读录播。overview 查摘要、关键词、章节与问答；search_transcript 用 query 查逐字稿；read_transcript 按起止秒精读，offset 为字符偏移，用 next_offset 续读（最多一万字）。slides 默认列 PPT 时间轴，传 1 至 3 个从 1 开始的页码识别图片文字。导出完整摘要/章节/逐字稿文件请直接调用 recording_export_notes（不要用 read_transcript 分页搬运），整节 PPT 导出用 recording_export_ppt。仅引用返回的时间点。",
             json!({"type":"object","additionalProperties":false,"required":["target_ref"],"properties":{"mode":{"enum":["overview","search_transcript","read_transcript","slides"],"default":"overview"},"target_ref":{"type":"string"},"query":{"type":"string","maxLength":80},"start_secs":{"type":"integer","minimum":0},"end_secs":{"type":"integer","minimum":0},"offset":{"type":"integer","minimum":0},"max_chars":{"type":"integer","minimum":1,"maximum":10000,"default":10000},"pages":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"integer","minimum":1}}}}),
         )
     }
@@ -303,7 +305,8 @@ impl ToolHandler for Read {
                 (
                     RecordingFacts::Catalog(_)
                     | RecordingFacts::Summary(..)
-                    | RecordingFacts::ExportedSlides(_),
+                    | RecordingFacts::ExportedSlides(_)
+                    | RecordingFacts::ExportedNotes(_),
                     _,
                 )
                 | (RecordingFacts::Slides(..) | RecordingFacts::Overview(..), Some(_)) => {
@@ -487,6 +490,281 @@ impl ToolHandler for ExportPpt {
     }
 }
 
+pub(super) struct ExportNotes;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportNotesInput {
+    target_ref: RefId,
+    sections: Option<Vec<String>>,
+    format: Option<String>,
+    include_timestamps: Option<bool>,
+    suggested_name: Option<String>,
+}
+
+const fn notes_extension(format: ClassroomNotesFormat) -> &'static str {
+    match format {
+        ClassroomNotesFormat::Markdown => "md",
+        ClassroomNotesFormat::Text => "txt",
+        ClassroomNotesFormat::Srt => "srt",
+    }
+}
+
+const fn notes_format_label(format: ClassroomNotesFormat) -> &'static str {
+    match format {
+        ClassroomNotesFormat::Markdown => "markdown",
+        ClassroomNotesFormat::Text => "txt",
+        ClassroomNotesFormat::Srt => "srt",
+    }
+}
+
+fn parse_notes_options(input: &ExportNotesInput) -> Result<ClassroomNotesExportOptions, ToolError> {
+    let format = match input.format.as_deref().unwrap_or("markdown") {
+        "markdown" => ClassroomNotesFormat::Markdown,
+        "txt" => ClassroomNotesFormat::Text,
+        "srt" => ClassroomNotesFormat::Srt,
+        _ => return Err(super::invalid_arg("format 须为 markdown、txt 或 srt")),
+    };
+    let (include_summary, include_chapters, include_transcript) = match input.sections.as_deref() {
+        None => match format {
+            ClassroomNotesFormat::Srt => (false, false, true),
+            ClassroomNotesFormat::Markdown | ClassroomNotesFormat::Text => (true, true, true),
+        },
+        Some([]) => {
+            return Err(super::invalid_arg(
+                "sections 不能为空，可选 summary、chapters、transcript",
+            ));
+        }
+        Some(list) => {
+            let (mut summary, mut chapters, mut transcript) = (false, false, false);
+            for item in list {
+                match item.as_str() {
+                    "summary" => summary = true,
+                    "chapters" => chapters = true,
+                    "transcript" => transcript = true,
+                    _ => {
+                        return Err(super::invalid_arg(
+                            "sections 仅支持 summary、chapters、transcript",
+                        ));
+                    }
+                }
+            }
+            if format == ClassroomNotesFormat::Srt && (summary || chapters || !transcript) {
+                return Err(super::invalid_arg(
+                    "srt 字幕格式仅支持导出逐字稿（transcript），请省略 sections 或仅传 [\"transcript\"]",
+                ));
+            }
+            (summary, chapters, transcript)
+        }
+    };
+    Ok(ClassroomNotesExportOptions {
+        format,
+        include_summary,
+        include_chapters,
+        include_transcript,
+        include_timestamps: input.include_timestamps.unwrap_or(true),
+    })
+}
+
+fn recording_notes_filename(
+    suggested: Option<&str>,
+    fallback: &str,
+    format: ClassroomNotesFormat,
+) -> String {
+    let ext = notes_extension(format);
+    if let Some(name) = suggested.map(str::trim).filter(|name| !name.is_empty()) {
+        let suffix = format!(".{ext}");
+        return if name.to_lowercase().ends_with(&suffix) {
+            name.to_owned()
+        } else {
+            format!("{name}{suffix}")
+        };
+    }
+    fallback.to_owned()
+}
+
+impl ToolHandler for ExportNotes {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(
+            "recording_export_notes".try_into().unwrap(),
+            "将 SPOC 录播的摘要（含总结、关键词与问答）、章节和逐字稿导出为 Markdown (.md)、纯文本 (.txt) 或字幕 (.srt) 文件，展示下载卡并返回可上传云盘或交付的文件引用 ref。导出完整逐字稿或笔记文件请直接调用本工具，不要用 recording_read(mode=read_transcript) 分页搬运。",
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["target_ref"],
+                "properties": {
+                    "target_ref": {"type": "string", "description": "recording_list 返回的录播课节引用"},
+                    "sections": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {"type": "string", "enum": ["summary", "chapters", "transcript"]},
+                        "description": "可选：要导出的内容，默认全部导出（summary=摘要/关键词/问答，chapters=章节，transcript=逐字稿）。format=srt 时仅支持 transcript"
+                    },
+                    "format": {
+                        "type": "string",
+                        "enum": ["markdown", "txt", "srt"],
+                        "default": "markdown",
+                        "description": "导出格式：markdown (.md)、txt (.txt) 或 srt (.srt 字幕)"
+                    },
+                    "include_timestamps": {
+                        "type": "boolean",
+                        "default": true,
+                        "description": "是否在 markdown 或 txt 中包含时间戳（srt 始终包含时间轴）"
+                    },
+                    "suggested_name": {"type": "string", "description": "可选：导出文件名（自动补齐对应扩展名）"}
+                }
+            }),
+        )
+    }
+
+    fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
+        let input: ExportNotesInput = parse(&args)?;
+        let _ = parse_notes_options(&input)?;
+        if input
+            .suggested_name
+            .as_deref()
+            .is_some_and(|name| !valid_name(name))
+        {
+            return Err(super::invalid_arg("suggested_name 不是有效文件名"));
+        }
+        Ok(plan(args, vec![input.target_ref], "导出录播笔记"))
+    }
+
+    fn read<'call>(&'call self, call: &'call Invocation<'_>) -> ToolFuture<'call, ToolProjection> {
+        Box::pin(async move {
+            let input: ExportNotesInput = parse(&call.arguments)?;
+            let options = parse_notes_options(&input)?;
+            let record = call.records.first().ok_or_else(invalid)?;
+            let OpaqueLocal::Object(LocalObject::RecordingSession {
+                course_id,
+                course_title,
+                sub_id,
+                title,
+                start_secs,
+                end_secs,
+                room,
+                lecturer,
+                status,
+                ..
+            }) = record.local_payload.clone()
+            else {
+                return Err(super::invalid_arg(
+                    "请使用 recording_list 返回的录播课节引用",
+                ));
+            };
+            if record.kind != RefKind::Object("recording".into()) {
+                return Err(super::invalid_arg(
+                    "请使用 recording_list 返回的录播课节引用",
+                ));
+            }
+            if status != "Replay" {
+                let reason = non_replay_reason(status);
+                return ToolProjection::new(ToolOutput::ok(json!({
+                    "status": status,
+                    "message": format!("该课节{reason}，暂无可导出的录播笔记与逐字稿")
+                })));
+            }
+
+            let placeholder = format!("recording_notes.{}", notes_extension(options.format));
+            let cached = call.context.allocate_workspace_file(&placeholder)?;
+            let query = RecordingQuery::ExportNotes {
+                course_id,
+                sub_id,
+                options: RecordingNotesExportOptions {
+                    metadata: ClassroomNotesMetadata {
+                        course_title,
+                        session_title: title,
+                        start_secs: (start_secs > 0).then_some(start_secs),
+                        end_secs: (end_secs > 0).then_some(end_secs),
+                        room: (!room.trim().is_empty()).then_some(room),
+                        lecturer: (!lecturer.trim().is_empty()).then_some(lecturer),
+                    },
+                    options,
+                    dest_path: cached.path.clone(),
+                },
+            };
+            let CampusFacts::Recording(RecordingFacts::ExportedNotes(exported)) = call
+                .context
+                .campus_facts(ReadQuery::Recording(query))
+                .await?
+            else {
+                return Err(ToolError::unavailable());
+            };
+
+            let file_name = recording_notes_filename(
+                input.suggested_name.as_deref(),
+                &exported.suggested_filename,
+                exported.format,
+            );
+            let (file_record, workspace_file) = call.context.register_generated_file(
+                cached,
+                file_name.clone(),
+                exported.byte_len,
+                "SPOC 录播笔记",
+            )?;
+            let delivery = call
+                .context
+                .deliver(workspace_file, Some(file_name.clone()))?;
+
+            let (included_sections, missing_sections) = split_notes_sections(options, &exported);
+
+            let mut projection = ToolProjection::new(ToolOutput::ok(json!({
+                "ref": file_record.ref_id,
+                "name": file_name,
+                "source": "SPOC 录播笔记",
+                "format": notes_format_label(exported.format),
+                "byte_len": exported.byte_len,
+                "included_sections": included_sections,
+                "missing_sections": missing_sections,
+                "chapter_count": exported.chapter_count,
+                "qa_count": exported.qa_count,
+                "transcript_segments": exported.transcript_segments,
+                "presented": 1
+            })))?;
+            projection
+                .ui_cards
+                .push(UiCard::FileDelivery(FileDeliveryCard {
+                    items: vec![delivery],
+                }));
+            Ok(projection)
+        })
+    }
+}
+
+fn split_notes_sections(
+    options: ClassroomNotesExportOptions,
+    exported: &ubaa_tools::backend::ExportedRecordingNotes,
+) -> (Vec<&'static str>, Vec<&'static str>) {
+    let mut included = Vec::new();
+    let mut missing = Vec::new();
+    for (requested, actual, label) in [
+        (
+            options.include_summary,
+            exported.included_summary,
+            "summary",
+        ),
+        (
+            options.include_chapters,
+            exported.included_chapters,
+            "chapters",
+        ),
+        (
+            options.include_transcript,
+            exported.included_transcript,
+            "transcript",
+        ),
+    ] {
+        if requested {
+            if actual {
+                included.push(label);
+            } else {
+                missing.push(label);
+            }
+        }
+    }
+    (included, missing)
+}
+
 fn list(
     kcid: &str,
     catalog: ubaa_core::facade::ClassroomCatalog,
@@ -506,8 +784,13 @@ fn list(
         let local = LocalObject::RecordingSession {
             kcid: kcid.into(),
             course_id: catalog.course_id.clone(),
+            course_title: catalog.title.chars().take(96).collect(),
             sub_id: session.sub_id.clone(),
             title: title.clone(),
+            start_secs: session.start_secs,
+            end_secs: session.end_secs,
+            room: session.room.clone(),
+            lecturer: session.lecturer.clone(),
             status,
         };
         let record = RefRecord::new(
