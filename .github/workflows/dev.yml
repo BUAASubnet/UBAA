@@ -75,14 +75,30 @@ jobs:
         with:
           linux_vault: true
       - uses: ./.github/actions/rust_cache
-      - name: 检查 Rust 格式、Clippy 和测试
+      - name: 检查 Rust 格式
+        run: cargo fmt --all -- --check
+      - name: 检查 Clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: 检查 Core 无默认 feature
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-        run: |-
-          cargo fmt --all -- --check
-          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-          just core-test-contract
-          cargo test --locked --workspace --exclude ubaa-core
+        run: cargo check --locked -p ubaa-core --no-default-features --all-targets
+      - name: 测试 Core 无默认 feature 行为
+        env:
+          UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
+        run: cargo test --locked -p ubaa-core --no-default-features --lib 未启用识别时首张图片直接交给用户
+      - name: 测试 Core 文档
+        run: cargo test --locked -p ubaa-core --no-default-features --doc
+      - name: 测试 Core 全部目标
+        env:
+          UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
+        run: cargo test --locked -p ubaa-core --features test-support --all-targets
+      - name: 检查 Bridge facade 合同
+        run: bash ./scripts/tests/facade-test-contract.sh
+      - name: 测试其余 Rust 工作区
+        env:
+          UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
+        run: cargo test --locked --workspace --exclude ubaa-core
   flutter:
     needs: changes
     if: needs.changes.outputs.flutter == 'true'
