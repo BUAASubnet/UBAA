@@ -25,11 +25,7 @@ for crate in "${prod_crates[@]}"; do
 done
 
 # 不能让 workspace 测试依赖的 feature 合并掩盖生产宿主误用测试构造器。
-cargo check --locked -p ubaa-tools --lib
-cargo check --locked -p ubaa-ai --lib
-cargo check --locked -p ubaa-cli --lib --bins
-cargo check --locked -p ubaa-core-live --bins
-cargo check --locked -p ubaa-bhpan-publish --bins
-cargo check --locked -p ubaa_flutter_bridge --lib
+# 用一次 Cargo 调用检查全部生产 crate 的默认目标，避免逐包启动 Cargo。
+cargo check --locked --workspace --exclude ubaa-core --exclude ubaa-test-support
 
 printf '%s\n' 'facade test-support compile gate passed'
