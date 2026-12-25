@@ -95,9 +95,11 @@ Rust `CommandControl` 控制异步尝试和输出队列。Core 的操作作用�
 | `--spaces --campus 校区` | `campus_spaces` | 学院路、沙河或杭州三选一，查询空教室、场馆、图书馆座位和我的预约，不返回门锁码 |
 | `--academic` | `campus_academic` | 课程、成绩与 GPA、学分、博雅、评教状态、课程资料。按空档筛选还须有日程读取许可 |
 | `--loans` | `campus_loans` | 在借图书、到期时间与续借条件 |
-| `--campus-info` | `campus_info` | 概况、一卡通、校园网、未读邮件数、打卡进度、财务、体测、宿舍与电表和静态指南 |
+| `--campus-info` | `campus_info` | 概况、一卡通、校园网、未读邮件数、打卡进度、学生收入与报销款、体测、宿舍与电表和静态指南 |
 | `--files` | `campus_files` | 北航云盘、云打印和 SPOC 列表。云盘和课程文件详情限 1 MiB 以内的 UTF-8 纯文本（txt、csv、md） |
 | `--recordings` | `campus_recordings` | 按课程列出录播，按单课节取摘要或搜索字幕。关键词 2～64 字符，最多返回 8 个带时间点的片段，每段至多 192 字符 |
+
+`campus_info` 的 `finance` 和 `reimbursements` 分别返回学生收入与报销款。两类明细都省略内部流水号，金额以两位小数的元字符串返回。`finance_summary` 分别合计应发、扣税和实发金额，`reimbursements_summary` 只合计成功且金额已知的报销款。两类记录使用独立的加密缓存，在线时 30 分钟内可复用，离线读取时标记 `stale`。
 
 `mcp-grant.v3` 绑定账号数据标识、登录代次和随机授权标识。旧版许可不生效。退出、切号、撤销或重新授权后必须重连。未授权工具不列出，按名称直接调用也会拒绝。在线读取只使用已有会话，不提交保存的密码。云盘列表和详情在同一连接内复用客户端句柄。
 
