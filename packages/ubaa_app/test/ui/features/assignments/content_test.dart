@@ -3,10 +3,12 @@ import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
     show AssignmentCard;
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/common/feature_detail.dart';
+import 'package:ubaa_app/src/ui/shared/refresh.dart' show PullToRefresh;
 import 'package:ubaa_test_support/navigation.dart';
 import '../../support/home_shell_harness.dart';
 
@@ -78,6 +80,121 @@ void main() {
     expect(find.text('B 作业'), findsOneWidget);
     expect(find.text('A 作业'), findsNothing);
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('SPOC 超长作业内容在下拉刷新容器内可正常上下滑动：$platform', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final longBody = List.generate(
+        80,
+        (i) => '第 ${i + 1} 段作业说明：请按实验指导书完成全部测试并附运行截图与分析总结。',
+      ).join('\n\n');
+      const query = FeatureQuery(
+        view: FeatureQueryView.spocDetail,
+        assignmentId: 'long-1',
+      );
+      var refreshes = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: platform),
+          home: Scaffold(
+            body: PullToRefresh(
+              onRefresh: () async => refreshes++,
+              child: AssignmentDetailView(
+                feature: FeatureId.spoc,
+                snapshot: FeatureSnapshot(
+                  feature: FeatureId.spoc,
+                  status: FeatureLoadStatus.success,
+                  readContext: FeatureReadContext(
+                    query: query,
+                    requestRevision: 1,
+                  ),
+                  details: [
+                    FeatureDetail(
+                      title: '超长作业标题',
+                      presentation: SpocAssignmentPresentation(
+                        courseId: 'c1',
+                        courseName: '计算机网络',
+                        assignmentId: 'long-1',
+                        status: AssignmentSubmissionStatus.unsubmitted,
+                        statusText: '未提交',
+                        isDetail: true,
+                        contentPlainText: longBody,
+                      ),
+                    ),
+                  ],
+                ),
+                query: query,
+                onBack: () {},
+                onRetry: () async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final listFinder = find.byType(ListView);
+      final position = tester
+          .state<ScrollableState>(
+            find
+                .descendant(of: listFinder, matching: find.byType(Scrollable))
+                .first,
+          )
+          .position;
+      expect(position.maxScrollExtent, greaterThan(1000));
+      expect(position.pixels, 0);
+
+      // 起点落在“作业内容”正文区域内向上滑，页面应流畅下滚。
+      await tester.dragFrom(const Offset(195, 650), const Offset(0, -450));
+      await tester.pumpAndSettle();
+      final afterDown = position.pixels;
+      expect(afterDown, greaterThan(300));
+
+      // 继续从屏幕中部正文区域向上滑，确认进入纯文本占满屏幕后仍可滑动。
+      await tester.dragFrom(const Offset(195, 500), const Offset(0, -450));
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(afterDown + 300));
+
+      // 在纯文本占满屏幕时向下滑回顶部，不应卡死。
+      final deepOffset = position.pixels;
+      await tester.dragFrom(const Offset(195, 300), const Offset(0, 450));
+      await tester.pumpAndSettle();
+      expect(position.pixels, lessThan(deepOffset - 300));
+
+      // 回到顶部后，在正文区域下拉仍可触发刷新，且长按正文仍可选择复制。
+      position.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(195, 650), const Offset(0, 330));
+      await tester.pumpAndSettle();
+      expect(refreshes, 1);
+
+      String? copied;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.longPressAt(const Offset(195, 650));
+      await tester.pumpAndSettle();
+      Actions.invoke(
+        tester.element(find.text(longBody)),
+        CopySelectionTextIntent.copy,
+      );
+      await tester.pump();
+      expect(copied, isNotNull);
+      expect(copied, isNotEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
 
 FeatureDetail judge(String course, {bool detail = false}) => FeatureDetail(

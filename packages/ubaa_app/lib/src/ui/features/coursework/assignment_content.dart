@@ -564,11 +564,13 @@ class _AssignmentDetail extends StatelessWidget {
           ]),
         if (p is SpocAssignmentPresentation)
           section('作业内容', [
-            SelectableText(
-              uiNonBlank(p.contentPlainText) ?? '暂无作业说明',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(height: 1.65),
+            SelectionArea(
+              child: Text(
+                uiNonBlank(p.contentPlainText) ?? '暂无作业说明',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(height: 1.65),
+              ),
             ),
           ]),
         if (p is JudgeAssignmentPresentation)

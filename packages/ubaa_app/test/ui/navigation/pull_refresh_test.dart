@@ -207,7 +207,11 @@ void main() {
               children: [
                 SizedBox(
                   height: 200,
-                  child: ListView(children: const [Text('内嵌列表')]),
+                  child: ListView(
+                    children: const [
+                      SizedBox(height: 400, child: Text('内嵌列表')),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 900),
               ],
@@ -220,6 +224,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, 0);
     await tester.dragFrom(const Offset(180, 300), const Offset(0, 250));
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+  });
+  testWidgets('内嵌 SelectableText 不继承强制可滚且不拦截外层列表滑动', (tester) async {
+    var calls = 0;
+    final body = List.generate(40, (i) => '第 ${i + 1} 行可复制长文本内容').join('\n');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PullToRefresh(
+            onRefresh: () async => calls++,
+            child: ListView(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: SelectableText(body),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final position = tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+    await tester.dragFrom(const Offset(180, 300), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(200));
+    await tester.dragFrom(const Offset(180, 200), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(position.pixels, 0);
+    await tester.dragFrom(const Offset(180, 200), const Offset(0, 330));
     await tester.pumpAndSettle();
     expect(calls, 1);
   });
