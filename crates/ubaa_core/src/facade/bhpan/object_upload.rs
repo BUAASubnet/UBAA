@@ -188,11 +188,10 @@ impl UbaaClient {
             authority.item.id.clone_from(docid);
             authority.item.kind = crate::domain::bhpan::BhpanItemKind::File;
             authority.item.name.clone_from(&upload.name);
-            authority.item.bytes = Some(upload.source.length);
             self.publish_bhpan_version(
                 authority,
                 rev.clone(),
-                upload.source.length,
+                i64::try_from(upload.source.length).unwrap_or(i64::MAX),
                 upload.name.clone(),
             )
         });

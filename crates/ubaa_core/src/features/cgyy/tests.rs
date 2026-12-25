@@ -9,10 +9,10 @@ use super::sign::sign;
 use super::write::{build_submit_form, validate_submit_request};
 use crate::domain::{CgyyReservationSelection, CgyyReservationSubmitRequest, ConnectionMode};
 use crate::error::ErrorCode;
-use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
+use crate::facade::testing::PanicTransport;
+use crate::ports::{HttpMethod, HttpResponse};
 use crate::runtime::ClientRuntime;
 use crate::session::FileSessionStore;
-use async_trait::async_trait;
 
 #[test]
 fn 签名排除冻结审计字段() {
@@ -202,7 +202,7 @@ fn web_vpn模式下场馆签名请求使用_webvpn地址() {
     let root = std::env::temp_dir().join(format!("ubaa-cgyy-url-{}", std::process::id()));
     let runtime = ClientRuntime::new(
         ConnectionMode::WebVpn,
-        NoNetworkTransport,
+        PanicTransport,
         FileSessionStore::new(&root).unwrap(),
     )
     .unwrap();
@@ -222,15 +222,6 @@ fn web_vpn模式下场馆签名请求使用_webvpn地址() {
         Some("cgyy.buaa.edu.cn")
     );
     let _ = std::fs::remove_dir_all(root);
-}
-
-pub(super) struct NoNetworkTransport;
-
-#[async_trait]
-impl HttpTransport for NoNetworkTransport {
-    async fn execute(&self, _request: HttpRequest) -> crate::error::Result<HttpResponse> {
-        panic!("请求构造测试不应访问网络");
-    }
 }
 
 #[test]

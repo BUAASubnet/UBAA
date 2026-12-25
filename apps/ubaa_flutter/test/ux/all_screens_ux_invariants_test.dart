@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ui.dart';
 
 import '../support/inspection/backend.dart';
 import 'ux_invariants.dart';
@@ -52,8 +52,9 @@ Future<void> _openAndReturn(
   }
 }
 
-Future<void> _checkNetworkRetry(WidgetTester tester, String screen) async {
-  final title = find.text('网络不可用').hitTestable();
+Future<void> _checkNetworkRetry(WidgetTester tester, FeatureId feature) async {
+  final screen = feature.title;
+  final title = find.text('$screen：网络不可用').hitTestable();
   final retry = find.widgetWithText(FilledButton, '重试').hitTestable();
   expect(title, findsOneWidget, reason: '$screen 应显示网络错误');
   expect(retry, findsOneWidget, reason: '$screen 应提供重试操作');
@@ -93,7 +94,7 @@ void main() {
     gate = Completer<void>();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     final beforeClear = reads;
-    await shell.cache.onClearBusinessCache!(shell.cache.cacheAccountId!);
+    await shell.host.clearBusinessCache!(shell.host.cacheAccountId!);
     await tester.pump();
     expect(reads, greaterThan(beforeClear));
     expect(skeleton, findsOneWidget);
@@ -260,24 +261,27 @@ void main() {
     await tester.pumpAndSettle();
     expectCleanSettledExperience(tester, screen: '宽屏首页-部分失败态');
 
-    for (final feature in const ['博雅课程', '成绩']) {
+    for (final (label, feature) in const [
+      ('博雅课程', FeatureId.bykc),
+      ('成绩', FeatureId.grades),
+    ]) {
       await _openAndReturn(
         tester,
-        feature,
-        check: (screen) => _checkNetworkRetry(tester, screen),
+        label,
+        check: (_) => _checkNetworkRetry(tester, feature),
       );
     }
     await _tapTab(tester, '学习');
     await _openAndReturn(
       tester,
       '考试',
-      check: (screen) => _checkNetworkRetry(tester, screen),
+      check: (_) => _checkNetworkRetry(tester, FeatureId.exam),
     );
     await _tapTab(tester, '校园');
     await _openAndReturn(
       tester,
       '研讨室预约',
-      check: (screen) => _checkNetworkRetry(tester, screen),
+      check: (_) => _checkNetworkRetry(tester, FeatureId.cgyy),
     );
 
     for (final tab in const <String>['学习', '日程', '校园', '我的', '设置']) {

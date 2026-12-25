@@ -1,0 +1,40 @@
+name: 准备 HarmonyOS 托管构建环境
+description: 安装系统依赖、释放磁盘空间、恢复 OHOS 与 Rust 缓存并引导工具链
+runs:
+  using: composite
+  steps:
+    - id: versions
+      uses: ./.github/actions/versions
+    - name: 安装 HarmonyOS 系统依赖并释放磁盘空间
+      shell: bash
+      run: |
+        sudo apt-get update --error-on=any && sudo apt-get install -y libgl1 libglu1-mesa libgtk-3-dev libsecret-1-dev ninja-build cmake unzip zip
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+    - name: 缓存 DevEco CLI SDK
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ubaa-ohos-sdk
+        key: >-
+          ohos-sdk-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.deveco_version }}-${{ steps.versions.outputs.deveco_sha256 }}
+    - name: 缓存 HarmonyOS Flutter SDK
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/flutter-ohos
+        key: ohos-flutter-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.ohos_flutter_commit }}
+    - name: 缓存 HarmonyOS Pub 依赖
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.pub-cache
+        key: >-
+          ohos-pub-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.ohos_flutter_commit }}-${{ hashFiles('apps/ubaa_ohos/pubspec.lock') }}
+        restore-keys: ohos-pub-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.ohos_flutter_commit }}-
+    - name: 缓存 OHPM 依赖
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.ohpm
+        key: >-
+          ohpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/ubaa_ohos/**/oh-package-lock.json5', 'packages/**/oh-package-lock.json5') }}
+    - uses: ./.github/actions/rust_cache
+    - name: 引导 HarmonyOS 工具链
+      shell: bash
+      run: bash scripts/bootstrap/ohos.sh

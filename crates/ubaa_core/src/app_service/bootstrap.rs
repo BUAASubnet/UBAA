@@ -41,7 +41,23 @@ CREATE TABLE app_service_read_announcements (
 
 const BOOTSTRAP_PATH: &str = "/v1/bootstrap";
 const BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(5);
-const REFRESH_INTERVAL_MS: i64 = 6 * 60 * 60 * 1000;
+const REFRESH_INTERVAL_MS: i64 = 2 * 60 * 60 * 1000;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AppUpdateCheckError {
+    Unavailable,
+    Unconsented,
+    Network,
+    HttpStatus(u16),
+    InvalidResponse,
+    StorageUnavailable,
+}
+
+impl From<AppServiceError> for AppUpdateCheckError {
+    fn from(_: AppServiceError) -> Self {
+        Self::StorageUnavailable
+    }
+}
 
 struct RefreshAttempt {
     serial: i64,
@@ -54,6 +70,8 @@ struct StoredBootstrap {
     minimum: Option<String>,
     gate_url: Option<String>,
     dismissed_version: Option<String>,
+    first_seen_version: Option<String>,
+    first_seen_at: Option<i64>,
 }
 
 impl AppService {
@@ -92,6 +110,7 @@ impl AppService {
                     release_notes: None,
                     gate_active,
                     available_dismissed: false,
+                    first_seen_at_ms: None,
                 }),
                 announcements: Vec::new(),
             });
@@ -121,6 +140,9 @@ impl AppService {
         }
         Ok(AppBootstrapView {
             update: Some(AppUpdateView {
+                first_seen_at_ms: stored
+                    .first_seen_at
+                    .filter(|_| stored.first_seen_version == update.latest_version),
                 status: update.status,
                 latest_version: update.latest_version,
                 min_supported_version: if gate_active {
@@ -175,7 +197,7 @@ impl AppService {
             })
     }
 
-    /// GUI 启动或重新同意时强制刷新，其他前台触发距上次尝试至少六小时。
+    /// GUI 启动或重新同意时强制刷新，其他前台触发距上次尝试至少两小时。
     /// 网络、超时、HTTP 或响应校验失败时保留上次成功结果。
     ///
     /// # Errors
@@ -193,13 +215,43 @@ impl AppService {
         transport: &dyn HttpTransport,
         force: bool,
     ) -> AppServiceResult<AppBootstrapView> {
-        let Some(config) = self
+        if let Err(AppUpdateCheckError::StorageUnavailable) =
+            self.request_bootstrap(transport, force).await
+        {
+            return Err(AppServiceError::StorageUnavailable);
+        }
+        self.bootstrap_view()
+    }
+
+    /// 立即检查当前渠道的更新，跳过前台节流。
+    ///
+    /// # Errors
+    /// 配置、同意、网络、响应或存储不可用时报告具体原因。
+    pub async fn check_update_now(&self) -> Result<AppBootstrapView, AppUpdateCheckError> {
+        let endpoint = self.endpoint().ok_or(AppUpdateCheckError::Unavailable)?;
+        let transport =
+            AppServiceTransport::new(endpoint).map_err(|_| AppUpdateCheckError::Unavailable)?;
+        self.check_update_now_with(&transport).await
+    }
+
+    pub(crate) async fn check_update_now_with(
+        &self,
+        transport: &dyn HttpTransport,
+    ) -> Result<AppBootstrapView, AppUpdateCheckError> {
+        self.request_bootstrap(transport, true).await?;
+        Ok(self.bootstrap_view()?)
+    }
+
+    async fn request_bootstrap(
+        &self,
+        transport: &dyn HttpTransport,
+        force: bool,
+    ) -> Result<(), AppUpdateCheckError> {
+        let config = self
             .config
             .available()
             .filter(|_| self.surface == Surface::Gui)
-        else {
-            return self.bootstrap_view();
-        };
+            .ok_or(AppUpdateCheckError::Unavailable)?;
         let mut url = config.url.clone();
         url.set_path(BOOTSTRAP_PATH);
         url.query_pairs_mut()
@@ -218,20 +270,29 @@ impl AppService {
             }))
         })
         .await?;
-        if let Some((attempt, first)) = started {
-            let response = match first {
-                Poll::Ready(result) => result,
-                Poll::Pending => pending.await,
+        let Some((attempt, first)) = started else {
+            return if force {
+                Err(AppUpdateCheckError::Unconsented)
+            } else {
+                Ok(())
             };
-            if let Ok(Ok(response)) = response
-                && (200..300).contains(&response.status)
-                && same_url(url.as_str(), &response.final_url)
-                && let Some(response) = parse_response(&response.body, config.channel)
-            {
-                self.save_bootstrap(config, &attempt, &response)?;
-            }
+        };
+        let response = match first {
+            Poll::Ready(result) => result,
+            Poll::Pending => pending.await,
         }
-        self.bootstrap_view()
+        .map_err(|_| AppUpdateCheckError::Network)?
+        .map_err(|_| AppUpdateCheckError::Network)?;
+        if !(200..300).contains(&response.status) {
+            return Err(AppUpdateCheckError::HttpStatus(response.status));
+        }
+        if !same_url(url.as_str(), &response.final_url) {
+            return Err(AppUpdateCheckError::InvalidResponse);
+        }
+        let parsed = parse_response(&response.body, config.channel)
+            .ok_or(AppUpdateCheckError::InvalidResponse)?;
+        self.save_bootstrap(config, &attempt, &parsed)?;
+        Ok(())
     }
 
     fn claim_bootstrap(
@@ -274,8 +335,13 @@ impl AppService {
         let update = &response.update;
         let changes_gate = update.status != AppUpdateStatus::Unknown;
         let sets_gate = update.status == AppUpdateStatus::UpdateRequired;
+        let clear = update.status == AppUpdateStatus::UpToDate;
+        let latest = update
+            .latest_version
+            .as_deref()
+            .filter(|_| changes_gate && !clear);
         self.store.write(|tx| {
-            // 撤回或更高版本政策使在途请求失效；同渠道旧尝试不能覆盖后发请求。
+            // 政策升级使在途请求失效；同渠道旧尝试不能覆盖后发请求。
             if consent_epoch(tx)? != attempt.consent_epoch {
                 return Ok(());
             }
@@ -283,7 +349,11 @@ impl AppService {
                 "UPDATE app_service_bootstrap
                     SET response_platform = ?1, response_version = ?2, response = ?3,
                         min_supported_version = CASE WHEN ?4 THEN ?5 ELSE min_supported_version END,
-                        gate_url = CASE WHEN ?4 THEN ?6 ELSE gate_url END
+                        gate_url = CASE WHEN ?4 THEN ?6 ELSE gate_url END,
+                        first_seen_version = CASE WHEN ?9 THEN NULL ELSE COALESCE(?10, first_seen_version) END,
+                        first_seen_at = CASE WHEN ?9 THEN NULL
+                            WHEN ?10 IS NOT NULL AND first_seen_version IS NOT ?10 THEN ?11
+                            ELSE first_seen_at END
                     WHERE channel = ?7 AND attempt = ?8",
                 params![
                     config.platform.wire(),
@@ -296,6 +366,9 @@ impl AppService {
                     sets_gate.then_some(update.url.as_deref()).flatten(),
                     config.channel.wire(),
                     attempt.serial,
+                    clear,
+                    latest,
+                    self.now().timestamp_millis(),
                 ],
             )?;
             Ok(())
@@ -372,7 +445,8 @@ fn load_bootstrap(
     Ok(tx
         .query_row(
             "SELECT CASE WHEN response_platform = ?1 AND response_version = ?2 THEN response END,
-                min_supported_version, gate_url, dismissed_version, response IS NOT NULL
+                min_supported_version, gate_url, dismissed_version, response IS NOT NULL,
+                first_seen_version, first_seen_at
              FROM app_service_bootstrap WHERE channel = ?3",
             params![
                 config.platform.wire(),
@@ -386,6 +460,8 @@ fn load_bootstrap(
                     gate_url: row.get(2)?,
                     dismissed_version: row.get(3)?,
                     has_response: row.get(4)?,
+                    first_seen_version: row.get(5)?,
+                    first_seen_at: row.get(6)?,
                 })
             },
         )

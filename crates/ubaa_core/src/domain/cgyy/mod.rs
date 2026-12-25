@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ActionEligibility;
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyVenueSite {
@@ -17,6 +18,7 @@ pub struct CgyyVenueSite {
     pub open_start_date: Option<String>,
     pub open_end_date: Option<String>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyPurposeType {
@@ -42,6 +44,7 @@ pub struct CgyyPurposeTypes {
     pub items: Vec<CgyyPurposeType>,
     pub source: CgyyPurposeSource,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyTimeSlot {
@@ -50,6 +53,7 @@ pub struct CgyyTimeSlot {
     pub end_time: String,
     pub label: String,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyySlotStatus {
@@ -72,6 +76,7 @@ pub struct CgyySlotStatus {
     #[serde(default)]
     pub admin_remark: Option<String>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyySpaceAvailability {
@@ -81,6 +86,7 @@ pub struct CgyySpaceAvailability {
     pub venue_space_group_id: Option<i32>,
     pub slots: Vec<CgyySlotStatus>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyDayInfo {
@@ -91,6 +97,7 @@ pub struct CgyyDayInfo {
     pub spaces: Vec<CgyySpaceAvailability>,
     pub reservation_total_num: Option<i32>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyOrder {
@@ -129,7 +136,40 @@ pub struct CgyyOrder {
     pub cancelled_target: Option<CgyyCancelOrderTarget>,
 }
 
+/// 北京研讨室的订单与审批结果。成立只说明状态，还须单独核对订单身份和实际时段。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CgyyOrderState {
+    Established,
+    Pending,
+    Rejected,
+    Cancelled,
+    Unknown,
+}
+
+impl CgyyOrderState {
+    /// 已取消的订单保留原审批值时，以取消为准。只有正常订单且明确通过审批才算成立。
+    #[must_use]
+    pub const fn from_statuses(order_status: Option<i32>, check_status: Option<i32>) -> Self {
+        match (order_status, check_status) {
+            (Some(2), _) => Self::Cancelled,
+            (_, Some(status)) if status < 0 => Self::Rejected,
+            (_, Some(2..=6)) => Self::Pending,
+            (Some(1), Some(1)) => Self::Established,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+impl CgyyOrder {
+    /// 按北京研讨室规则判断订单状态，独立于取消资格和日程占用。
+    #[must_use]
+    pub const fn state(&self) -> CgyyOrderState {
+        CgyyOrderState::from_statuses(self.order_status, self.check_status)
+    }
+}
+
 /// 研讨室订单列表分页。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyOrdersPage {
@@ -143,6 +183,7 @@ pub struct CgyyOrdersPage {
 }
 
 /// 研讨室预约提交结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyReservationResult {
@@ -152,6 +193,7 @@ pub struct CgyyReservationResult {
 }
 
 /// 研讨室门锁码的安全摘要。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyLockCode {
@@ -172,6 +214,7 @@ pub struct CgyyReservationSelection {
 ///
 /// `time_ordinal` 是该时段在上游完整 `spaceTimeInfo` 列表中的零基位置，
 /// 只用于本地 fresh authority 与相邻性判断，不进入最终上游表单。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyReservationTarget {
@@ -193,6 +236,7 @@ pub struct CgyyReservationPreflight {
 }
 
 /// 研讨室预约成功后的安全收据。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyReservationReceipt {
@@ -209,7 +253,8 @@ pub struct CgyyCancelOrderRequest {
     pub order_id: i32,
 }
 
-/// 由 Core 从 fresh 详情派生的研讨室订单取消目标。
+/// 由 Core 从具有明确订单编号的研讨室订单派生的取消目标。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyCancelOrderTarget {
@@ -228,6 +273,7 @@ pub struct CgyyCancelOrderPreflight {
 }
 
 /// 研讨室订单取消的固定安全结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyCancelOrderResult {
@@ -267,28 +313,6 @@ pub struct CgyyReservationSubmitRequest {
 impl CgyyReservationSubmitRequest {
     /// 一次北京研讨室预约允许选择的最大时段数。
     pub const MAX_SELECTIONS: usize = 2;
-
-    /// 注入调用方已经完成的验证码三元组；具体字段不会暴露给宿主读取。
-    #[must_use]
-    pub fn with_captcha_material(
-        mut self,
-        verification: impl Into<String>,
-        point_json: impl Into<String>,
-        token: impl Into<String>,
-    ) -> Self {
-        self.captcha_verification = verification.into();
-        self.captcha_point_json = point_json.into();
-        self.captcha_token = token.into();
-        self
-    }
-
-    /// 返回是否提供了完整的外部验证码材料，不返回材料本身。
-    #[must_use]
-    pub fn has_captcha_material(&self) -> bool {
-        !self.captcha_verification.is_empty()
-            && !self.captcha_point_json.is_empty()
-            && !self.captcha_token.is_empty()
-    }
 }
 
 impl fmt::Debug for CgyyReservationSubmitRequest {

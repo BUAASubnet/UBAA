@@ -373,7 +373,7 @@ fn entered_transaction_commits_or_rolls_back_before_deactivation() {
     use std::sync::mpsc;
     use std::time::Duration;
     for fail in [false, true] {
-        let root = crate::test_tmp::test_temp_dir("ubaa_core_agenda_storage").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_core_agenda_storage").unwrap();
         let root = root.canonicalize().unwrap();
         let store = open(&root);
         let item = event();

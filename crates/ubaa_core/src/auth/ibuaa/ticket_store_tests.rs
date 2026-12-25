@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn 票据绑定账号和密钥并拒绝篡改() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_ibuaa_ticket").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_ibuaa_ticket").unwrap();
     let _directory = crate::session::FileSessionStore::new(&root).unwrap();
     let store = TicketStore::new(&root);
     let ticket = Ticket::new(
@@ -52,7 +52,7 @@ fn 票据绑定账号和密钥并拒绝篡改() {
 #[cfg(unix)]
 #[test]
 fn 票据文件拒绝符号链接() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_ibuaa_ticket").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_ibuaa_ticket").unwrap();
     let _directory = crate::session::FileSessionStore::new(&root).unwrap();
     let target = root.join("synthetic-target");
     fs::write(&target, b"synthetic-data").unwrap();

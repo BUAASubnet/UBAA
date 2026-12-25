@@ -45,7 +45,7 @@ fn 借阅重新激活后仍被拒绝只清借阅业务_cookie() {
         drop(client);
         let mut reopened = ClientRuntime::new(
             ConnectionMode::Direct,
-            Transport(Arc::clone(&scenario)),
+            transport(Arc::clone(&scenario)),
             store,
         )
         .unwrap();
@@ -92,7 +92,7 @@ fn 借阅两类业务_cookie正常淘汰() {
         let reopen = || {
             ClientRuntime::new(
                 ConnectionMode::Direct,
-                Transport(scenario.clone()),
+                transport(scenario.clone()),
                 store.clone(),
             )
             .unwrap()

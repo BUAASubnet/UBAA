@@ -1,7 +1,7 @@
 //! 日程只组合公开云盘 facade，版本与 HTTP 协议继续由云盘维护。
 mod remote;
 mod scratch;
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 mod tests;
 use crate::{
     agenda::{
@@ -157,12 +157,8 @@ impl AgendaSyncService {
         let tracker = SyncPhaseTracker::from_handle(self.phase_handle());
         tracker.set(AgendaSyncPhase::Connecting);
         let _reset = PhaseResetGuard(self.phase_handle());
-        client
-            .runtime_for(ConnectionMode::Direct)
-            .ensure_primary_client()
-            .map_err(AgendaSyncError::Remote)?;
         let binding = Binding::capture(client);
-        let guard = client.shared_account_guard();
+        let guard = client.account_fence();
         if !self
             .store_blocking(move |store| Ok(store.matches_sync_guard(guard.as_ref())))
             .await?

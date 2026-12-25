@@ -1,17 +1,9 @@
-//! 教学评教安全公开投影与跨课程一致性校验。
-
+use crate::api::mirrors::{ActionEligibility, EvaluationCoursesResponse, EvaluationSubmitTarget};
 use std::collections::HashMap;
 
-use ubaa_core::facade as domain;
-
-use super::{
-    BridgeActionEligibility, BridgeEvaluationCourse, BridgeEvaluationCoursesResponse,
-    BridgeEvaluationProgress, BridgeEvaluationSubmitTarget,
-};
-
-pub(crate) fn map_evaluation(
-    response: domain::EvaluationCoursesResponse,
-) -> BridgeEvaluationCoursesResponse {
+pub(super) fn sanitize_evaluation(
+    mut response: EvaluationCoursesResponse,
+) -> EvaluationCoursesResponse {
     let mut target_counts = HashMap::new();
     for target in response
         .courses
@@ -19,59 +11,31 @@ pub(crate) fn map_evaluation(
         .filter_map(|course| course.submit_target.clone())
         .filter_map(normalize_evaluation_target_identity)
     {
-        *target_counts.entry(target).or_insert(0_usize) += 1;
+        *target_counts.entry(target).or_insert(0_u32) += 1;
     }
-    BridgeEvaluationCoursesResponse {
-        failed_scopes: response.failed_scopes,
-        courses: response
-            .courses
-            .into_iter()
-            .map(|course| map_evaluation_course(course, &target_counts))
-            .collect(),
-        progress: BridgeEvaluationProgress {
-            total_courses: response.progress.total_courses,
-            evaluated_courses: response.progress.evaluated_courses,
-            pending_courses: response.progress.pending_courses,
-        },
+    for course in &mut response.courses {
+        course.submit_target = course.submit_target.take().and_then(canonical_target);
+        let consistent = course.submit_target.as_ref().is_some_and(|target| {
+            !course.is_evaluated
+                && !course.kcmc.trim().is_empty()
+                && !course.bpmc.trim().is_empty()
+                && course.id == evaluation_course_id(target)
+                && target_counts.get(target) == Some(&1)
+        });
+        match course.submit_eligibility {
+            ActionEligibility::Allowed if consistent => {}
+            ActionEligibility::Denied | ActionEligibility::Unknown
+                if course.submit_target.is_none() => {}
+            _ => {
+                course.submit_eligibility = ActionEligibility::Unknown;
+                course.submit_target = None;
+            }
+        }
     }
+    response
 }
 
-fn map_evaluation_course(
-    course: domain::EvaluationCourse,
-    target_counts: &HashMap<BridgeEvaluationSubmitTarget, usize>,
-) -> BridgeEvaluationCourse {
-    let mut submit_eligibility = map_action_eligibility(course.submit_eligibility);
-    let submit_target = course.submit_target.and_then(map_evaluation_target);
-    let allowed_target_is_consistent = submit_target.as_ref().is_some_and(|target| {
-        !course.is_evaluated
-            && !course.kcmc.trim().is_empty()
-            && !course.bpmc.trim().is_empty()
-            && course.id == evaluation_course_id(target)
-            && target_counts.get(target) == Some(&1)
-    });
-    let submit_target = match submit_eligibility {
-        BridgeActionEligibility::Allowed if allowed_target_is_consistent => submit_target,
-        BridgeActionEligibility::Denied | BridgeActionEligibility::Unknown
-            if submit_target.is_none() =>
-        {
-            None
-        }
-        _ => {
-            submit_eligibility = BridgeActionEligibility::Unknown;
-            None
-        }
-    };
-    BridgeEvaluationCourse {
-        id: course.id,
-        kcmc: course.kcmc,
-        bpmc: course.bpmc,
-        is_evaluated: course.is_evaluated,
-        submit_eligibility,
-        submit_target,
-    }
-}
-
-fn evaluation_course_id(target: &BridgeEvaluationSubmitTarget) -> String {
+fn evaluation_course_id(target: &EvaluationSubmitTarget) -> String {
     format!(
         "{}_{}_{}_{}",
         target.rwid,
@@ -81,9 +45,7 @@ fn evaluation_course_id(target: &BridgeEvaluationSubmitTarget) -> String {
     )
 }
 
-fn map_evaluation_target(
-    target: domain::EvaluationSubmitTarget,
-) -> Option<BridgeEvaluationSubmitTarget> {
+fn canonical_target(target: EvaluationSubmitTarget) -> Option<EvaluationSubmitTarget> {
     let required = [&target.rwid, &target.wjid, &target.kcdm];
     if required
         .into_iter()
@@ -97,7 +59,7 @@ fn map_evaluation_target(
         Some(value) if value.trim() == value => Some(value),
         Some(_) => return None,
     };
-    Some(BridgeEvaluationSubmitTarget {
+    Some(EvaluationSubmitTarget {
         rwid: target.rwid,
         wjid: target.wjid,
         kcdm: target.kcdm,
@@ -106,8 +68,8 @@ fn map_evaluation_target(
 }
 
 fn normalize_evaluation_target_identity(
-    target: domain::EvaluationSubmitTarget,
-) -> Option<BridgeEvaluationSubmitTarget> {
+    target: EvaluationSubmitTarget,
+) -> Option<EvaluationSubmitTarget> {
     let rwid = target.rwid.trim().to_owned();
     let wjid = target.wjid.trim().to_owned();
     let kcdm = target.kcdm.trim().to_owned();
@@ -118,18 +80,10 @@ fn normalize_evaluation_target_identity(
         .bpdm
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty());
-    Some(BridgeEvaluationSubmitTarget {
+    Some(EvaluationSubmitTarget {
         rwid,
         wjid,
         kcdm,
         bpdm,
     })
-}
-
-fn map_action_eligibility(value: domain::ActionEligibility) -> BridgeActionEligibility {
-    match value {
-        domain::ActionEligibility::Allowed => BridgeActionEligibility::Allowed,
-        domain::ActionEligibility::Denied => BridgeActionEligibility::Denied,
-        domain::ActionEligibility::Unknown => BridgeActionEligibility::Unknown,
-    }
 }

@@ -7,6 +7,7 @@ pub(crate) mod campus_scope;
 pub(crate) mod cloud_print;
 pub(crate) mod finance;
 mod http;
+pub(crate) mod pdf_image;
 
 pub mod bykc;
 pub mod cgyy;
@@ -30,18 +31,6 @@ pub(crate) use http::{
     body, check_response, get_with_headers, get_with_redirects, post_form, post_json,
     require_session,
 };
-
-use crate::runtime::ClientRuntime;
-
-pub(crate) fn feature_result<T>(
-    runtime: &ClientRuntime,
-    data: T,
-) -> crate::domain::FeatureResult<T> {
-    crate::domain::FeatureResult {
-        data,
-        resolved_route: runtime.mode(),
-    }
-}
 
 #[cfg(test)]
 mod cloud_print_contract_tests;

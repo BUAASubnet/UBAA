@@ -1,4 +1,53 @@
-part of 'backend.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+import '../feature_adapter.dart';
+
+final class RoomTrace {
+  final roomReads = <FeatureQuery>[];
+  final preparedRooms = <CgyySubmitInput>[];
+  int commitCalls = 0;
+  bool emptyNext = false;
+}
+
+FakeBridgeAdapter createRoomAdapter({
+  String state = 'normal',
+  RoomTrace? trace,
+}) {
+  final log = trace ?? RoomTrace();
+  return featureAdapter(
+    read: (feature, query) {
+      if (feature != FeatureId.cgyy) {
+        return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+      }
+      log.roomReads.add(query);
+      if (log.emptyNext || state == 'empty') {
+        log.emptyNext = false;
+        return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+      }
+      return roomData(query, state);
+    },
+    configure: (client) {
+      client.onCgyySubmitReservation = (input) async {
+        log.preparedRooms.add(input);
+        log.commitCalls++;
+        return const ActionResult(
+          operation: WriteOperation.cgyySubmitReservation,
+          success: true,
+          message: '合成操作已提交',
+        );
+      };
+      client.onCgyyCancelOrder = (id) async {
+        log.commitCalls++;
+        return const ActionResult(
+          operation: WriteOperation.cgyyCancelOrder,
+          success: true,
+          message: '合成操作已提交',
+        );
+      };
+    },
+  );
+}
 
 FeatureResult roomData(FeatureQuery query, String state) {
   final suffix = state == 'long' ? '——跨学科协作学习与讨论空间长名称' : '';
@@ -13,7 +62,7 @@ FeatureResult roomData(FeatureQuery query, String state) {
             FeatureDetail(
               title: '兼容站点',
               fields: const [FeatureField(label: '站点 ID', value: '999')],
-              presentation: CgyySitePresentation(
+              space: CgyySiteRecord(
                 id: id,
                 siteName: '一层$suffix',
                 venueName: '${id == 7 ? '合成甲楼' : '合成乙楼'}$suffix',
@@ -53,7 +102,7 @@ FeatureResult roomData(FeatureQuery query, String state) {
         details: [
           FeatureDetail(
             title: '预约时间',
-            presentation: CgyyDayPresentation(
+            space: CgyyDayRecord(
               venueSiteId: site,
               reservationDate: date,
               availableDates: const ['2026-09-04', '2026-09-05'],
@@ -77,7 +126,7 @@ FeatureResult roomData(FeatureQuery query, String state) {
                           : '可预约',
                     ),
                   ],
-                  presentation: CgyySlotPresentation(
+                  space: CgyySlotRecord(
                     venueSiteId: site,
                     reservationDate: date,
                     spaceId: rooms[i].spaceId,
@@ -113,15 +162,18 @@ FeatureResult roomData(FeatureQuery query, String state) {
                 : [101, 102, 103])
           FeatureDetail(
             title: '合成订单',
-            presentation: CgyyOrderPresentation(
+            space: CgyyOrderRecord(
               id: id,
               venueSiteId: 7,
               reservationDate: '2026-09-04',
               reservationDateDetail: '2026-09-04 08:00–10:00',
               venueName: '合成甲楼$suffix',
               venueSpaceName: '合成研讨室 1$suffix',
-              theme: state == 'paged' ? '连续订单$id' : '课程讨论$suffix',
-              purposeTypeName: '学习类',
+              activity: (
+                theme: state == 'paged' ? '连续订单$id' : '课程讨论$suffix',
+                purposeTypeName: '学习类',
+                joinerNum: null,
+              ),
               orderStatus: id == 102 ? 2 : 1,
               checkStatus: id == 103 ? null : 1,
               statusText: id == 102
@@ -146,8 +198,11 @@ FeatureResult roomData(FeatureQuery query, String state) {
             actions: [
               CgyyCancelAction(
                 orderId: id,
-                orderStatus: id == 102 ? 2 : 1,
-                checkStatus: id == 103 ? null : 1,
+                state: id == 102
+                    ? CgyyOrderState.cancelled
+                    : id == 103
+                    ? CgyyOrderState.unknown
+                    : CgyyOrderState.established,
                 targetOrderId: id == 101 ? id : null,
                 cancelledTargetOrderId: id == 102 ? id : null,
                 eligibility: id == 101
@@ -163,11 +218,7 @@ FeatureResult roomData(FeatureQuery query, String state) {
         return FeatureResult.success(
           resolvedRoute: ConnectionMode.direct,
           details: all
-              .where(
-                (d) =>
-                    (d.presentation! as CgyyOrderPresentation).id ==
-                    query.orderId,
-              )
+              .where((d) => (d.space! as CgyyOrderRecord).id == query.orderId)
               .toList(),
         );
       }

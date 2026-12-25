@@ -1,6 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import '../support/mapping.dart' show bridgeToConnectionMode;
+import 'package:ubaa_app/domain.dart';
 
 AgendaTime fromAgendaTime(BridgeAgendaTime v) =>
     AgendaTime(rfc3339: v.rfc3339, timezone: v.timezone);
@@ -76,6 +75,7 @@ AgendaItem fromAgendaItem(BridgeAgendaItem v) => AgendaItem(
 AgendaOccurrence fromAgendaOccurrence(BridgeAgendaOccurrence v) =>
     AgendaOccurrence(
       itemId: v.itemId,
+      rrule: v.rrule,
       recurrenceId: v.recurrenceId,
       content: fromAgendaContent(v.content),
       completedAt: v.completedAt == null
@@ -97,26 +97,25 @@ SchoolAgendaKey fromSchoolAgendaKey(BridgeSchoolAgendaKey v) =>
     SchoolAgendaKey(source: v.source, upstreamId: v.upstreamId);
 BridgeSchoolAgendaKey toSchoolAgendaKey(SchoolAgendaKey v) =>
     BridgeSchoolAgendaKey(source: v.source, upstreamId: v.upstreamId);
-AgendaOverlayDraft fromAgendaOverlayDraft(BridgeAgendaOverlayDraft v) =>
-    AgendaOverlayDraft(
-      key: fromSchoolAgendaKey(v.key),
-      completedAt: v.completedAt == null
-          ? null
-          : fromAgendaTime(v.completedAt!),
-      completionOverride: v.completionOverride,
-      hidden: v.hidden,
-      note: v.note,
-    );
+AgendaOverlayDraft fromAgendaOverlayDraft(
+  SchoolAgendaKey key,
+  BridgeAgendaOverlayDraft v,
+) => AgendaOverlayDraft(
+  key: key,
+  completedAt: v.completedAt == null ? null : fromAgendaTime(v.completedAt!),
+  completionOverride: v.completionOverride,
+  hidden: v.hidden,
+  note: v.note,
+);
 BridgeAgendaOverlayDraft toAgendaOverlayDraft(AgendaOverlayDraft v) =>
     BridgeAgendaOverlayDraft(
-      key: toSchoolAgendaKey(v.key),
       completedAt: v.completedAt == null ? null : toAgendaTime(v.completedAt!),
       completionOverride: v.completionOverride,
       hidden: v.hidden,
       note: v.note,
     );
 AgendaOverlay fromAgendaOverlay(BridgeAgendaOverlay v) => AgendaOverlay(
-  value: fromAgendaOverlayDraft(v.value),
+  value: fromAgendaOverlayDraft(fromSchoolAgendaKey(v.key), v.value),
   updatedAt: fromAgendaTime(v.updatedAt),
   deletedAt: v.deletedAt == null ? null : fromAgendaTime(v.deletedAt!),
   locallyModified: v.locallyModified,
@@ -163,12 +162,6 @@ TeachingWeekRule fromTeachingWeekRule(BridgeTeachingWeekRule v) =>
       rrule: v.rrule,
       exdates: v.exdates.map((v) => fromAgendaTime(v)).toList(),
     );
-ConnectionMode fromConnectionMode(BridgeConnectionMode v) =>
-    bridgeToConnectionMode(v);
-BridgeConnectionMode toConnectionMode(ConnectionMode v) => switch (v) {
-  ConnectionMode.direct => BridgeConnectionMode.direct,
-  ConnectionMode.webvpn => BridgeConnectionMode.webVpn,
-};
 CacheMaintenanceFailure fromCacheFailure(BridgeCacheFailure v) => switch (v) {
   BridgeCacheFailure.unavailable => CacheMaintenanceFailure.unavailable,
   BridgeCacheFailure.invalidInput => CacheMaintenanceFailure.invalidInput,
@@ -191,3 +184,30 @@ BridgeCacheFailure toCacheFailure(CacheMaintenanceFailure v) => switch (v) {
   CacheMaintenanceFailure.capacity => BridgeCacheFailure.capacity,
   CacheMaintenanceFailure.busy => BridgeCacheFailure.busy,
 };
+
+BridgeAgendaItem toAgendaItem(AgendaItem item) => BridgeAgendaItem(
+  id: item.id,
+  content: toAgendaContent(item.content),
+  rrule: item.rrule,
+  exdates: item.exdates.map(toAgendaTime).toList(),
+  overrides: [
+    for (final o in item.overrides)
+      BridgeAgendaOverride(
+        recurrenceId: o.recurrenceId,
+        content: toAgendaContent(o.content),
+      ),
+  ],
+  completions: [
+    for (final c in item.completions)
+      BridgeAgendaCompletion(
+        recurrenceId: c.recurrenceId,
+        completedAt: c.completedAt == null
+            ? null
+            : toAgendaTime(c.completedAt!),
+      ),
+  ],
+  createdAt: toAgendaTime(item.createdAt),
+  updatedAt: toAgendaTime(item.updatedAt),
+  deletedAt: item.deletedAt == null ? null : toAgendaTime(item.deletedAt!),
+  locallyModified: item.locallyModified,
+);

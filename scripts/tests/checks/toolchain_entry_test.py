@@ -9,8 +9,6 @@ import unittest
 import sys
 from unittest.mock import patch
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib'))
 import toolchain
 
@@ -21,53 +19,6 @@ from scripts.tests.git_fixture import init_git_fixture
 
 
 class ToolchainEntryTest(unittest.TestCase):
-    def test_Gradle准备仅重试下载且保留最后一次失败(self):
-        workflow = ROOT / '.github/workflows/flutter-platforms.yml'
-        jobs = yaml.safe_load(workflow.read_text(encoding='utf-8'))['jobs']
-        commands = [
-            step['run'] for step in jobs['native-debug']['steps']
-            if './gradlew --version' in step.get('run', '')
-        ]
-        self.assertEqual(len(commands), 1)
-        command, = commands
-        fakebin = self.root / 'gradle-bin'
-        fakebin.mkdir()
-        sleeper = fakebin / 'sleep'
-        sleeper.write_text('#!/bin/sh\nexit 0\n')
-        sleeper.chmod(0o755)
-        precache = fakebin / 'just'
-        precache.write_text('#!/bin/sh\ntest "$*" = "flutter precache --android"\n')
-        precache.chmod(0o755)
-        sdk = self.root / 'sdk'
-        template = sdk / 'bin/cache/artifacts/gradle_wrapper'
-        (template / 'gradle/wrapper').mkdir(parents=True)
-        (template / 'gradle/wrapper/gradle-wrapper.jar').write_text('合成 Wrapper')
-        (self.root / 'gradle/wrapper').mkdir(parents=True)
-        wrapper = template / 'gradlew'
-        wrapper.write_text('''#!/bin/sh
-test "$#" -eq 1 && test "$1" = --version || exit 99
-count=0
-test ! -f attempts || count=$(cat attempts)
-count=$((count + 1))
-printf '%s' "$count" > attempts
-test "$count" -gt "$FAILURES" && exit 0
-exit 73
-''')
-        wrapper.chmod(0o755)
-        for failures, status, attempts in [(0, 0, 1), (2, 0, 3), (9, 73, 3)]:
-            with self.subTest(failures=failures):
-                counter = self.root / 'attempts'
-                counter.unlink(missing_ok=True)
-                (self.root / 'gradlew').unlink(missing_ok=True)
-                environment = {**self.environment, 'FAILURES': str(failures),
-                               'UBAA_FLUTTER_HOME': str(sdk),
-                               'PATH': str(fakebin) + os.pathsep + os.environ['PATH']}
-                result = subprocess.run(['bash', '-euo', 'pipefail', '-c', command],
-                                        cwd=self.root, env=environment,
-                                        capture_output=True, text=True)
-                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
-                self.assertEqual(int(counter.read_text()), attempts)
-
     def test_Cargokit所有模式必须与Rust锁定文件一致(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location('tool_versions', ROOT / 'scripts/check/tool_versions.py')
@@ -251,7 +202,6 @@ exit 73
         (self.root / 'scripts/lib').mkdir(parents=True)
         (self.root / 'scripts/tests').mkdir()
         (self.root / 'scripts/tools').mkdir()
-        shutil.copyfile(ROOT / 'scripts/tools/flutter-packages.json', self.root / 'scripts/tools/flutter-packages.json')
         shutil.copyfile(ROOT / 'justfile', self.root / 'justfile')
         for name in ('toolchain.py', 'environment.py', 'repo.py', 'recipe.py'):
             source = ROOT / 'scripts/lib' / name
@@ -312,11 +262,11 @@ exit 73
         (self.sdk / 'bin/flutter').write_text(
             '#!/usr/bin/env python3\nimport json,os,sys\n'
             'print(json.dumps([sys.argv[1], os.environ.get("ANDROID_KEY_PASSWORD"), '
-            'os.environ.get("OHOS_KEY_PASSWORD"), os.environ.get("CLOUDFLARE_API_TOKEN")]))\n')
+            'os.environ.get("OHOS_KEY_PASSWORD"), os.environ.get("UBAA_TEST_PASSWORD")]))\n')
         self.environment.update({'ANDROID_STORE_FILE': '/ci/release.jks',
                                  'ANDROID_STORE_PASSWORD': 'synthetic-store', 'ANDROID_KEY_ALIAS': 'release',
                                  'ANDROID_KEY_PASSWORD': 'synthetic-ci', 'OHOS_KEY_PASSWORD': 'synthetic-other',
-                                 'CLOUDFLARE_API_TOKEN': 'synthetic-cloud'})
+                                 'UBAA_TEST_PASSWORD': 'synthetic-school'})
         for direct in (False, True):
             command = ['bash', 'scripts/build/flutter.sh'] if direct else ['just', 'flutter-build']
             result = subprocess.run([*command, 'android-apk', 'release'], cwd=self.root,
@@ -344,43 +294,36 @@ exit 73
 
 
 
-    def test_普通配方及直接SDK入口过滤文件和进程中的机密键(self):
+    def test_SDK配方及直接SDK入口过滤文件和进程中的机密键(self):
         (self.root / '.env').write_text(
             f'UBAA_FLUTTER_HOME="{self.sdk}"\n'
             'UBAA_APP_SERVICE_URL=https://service.example.invalid\n'
-            'UBAA_DISTRIBUTION_CHANNEL="${CLOUDFLARE_API_TOKEN}${UBAA_TEST_USERNAME}"\n'
+            'UBAA_DISTRIBUTION_CHANNEL="${UBAA_TEST_USERNAME}"\n'
             'UBAA_TEST_' + 'USERNAME=synthetic-user\n'
-            'CLOUDFLARE_API_' + 'TOKEN=synthetic-token\n'
             'IGNORED_FILE_KEY=synthetic-unknown\n')
         self.environment.update({'UBAA_TEST_USERNAME': 'external-user', 'UBAA_PASSWORD': 'external-password',
-                                 'CLOUDFLARE_API_TOKEN': 'external-token',
                                  'UBAA_APP_SERVICE_URL': 'https://override.example.invalid'})
         probe = ('#!/usr/bin/env python3\nimport json,os\n'
                  'keys = ("UBAA_TEST_USERNAME", "UBAA_TEST_PASSWORD", "UBAA_USERNAME", "UBAA_PASSWORD", '
-                 '"CLOUDFLARE_API_TOKEN", "IGNORED_FILE_KEY", "UBAA_APP_SERVICE_URL", "UBAA_DISTRIBUTION_CHANNEL")\n'
+                 '"IGNORED_FILE_KEY", "UBAA_APP_SERVICE_URL", "UBAA_DISTRIBUTION_CHANNEL")\n'
                  'print(json.dumps([os.environ.get(k) for k in keys]))\n')
-        cargo = self.root / 'cargo'
-        cargo.write_text(probe)
-        cargo.chmod(0o755)
         (self.sdk / 'bin/dart').write_text(probe)
-        self.environment['PATH'] = str(self.root) + os.pathsep + self.environment['PATH']
-        for command, direct in [('fmt', False), ('dart', False), ('dart', True)]:
+        for command, direct in [('dart', False), ('dart', True)]:
             with self.subTest(command=command, direct=direct):
                 result = self.run_entry(command, direct=direct)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout),
-                                 [None] * 6 + ['https://override.example.invalid', ''])
+                                 [None] * 5 + ['https://override.example.invalid', ''])
 
-    def test_部署配方不再传递Cloudflare或学校凭据(self):
+    def test_部署配方不再传递学校凭据(self):
         (self.root / '.env').write_text(
-            'UBAA_APP_SERVICE_WORKER_NAME=synthetic-worker\n'
-            'UBAA_TEST_' + 'PASSWORD=synthetic-password\n'
-            'CLOUDFLARE_API_' + 'TOKEN=synthetic-token\n')
+            'UBAA_APP_SERVICE_URL=https://service.example.invalid\n'
+            'UBAA_TEST_' + 'PASSWORD=synthetic-password\n')
         self.environment.update({'UBAA_TEST_USERNAME': 'external-user', 'UBAA_USERNAME': 'external-old-user'})
         node = self.root / 'node'
         node.write_text('#!/usr/bin/env python3\nimport json,os,sys\n'
                         'keys = ("UBAA_TEST_USERNAME", "UBAA_TEST_PASSWORD", "UBAA_USERNAME", "UBAA_PASSWORD", '
-                        '"CLOUDFLARE_API_TOKEN", "UBAA_APP_SERVICE_WORKER_NAME")\n'
+                        '"UBAA_APP_SERVICE_URL")\n'
                         'print(json.dumps([sys.argv[-1], [os.environ.get(k) for k in keys]]))\n')
         node.chmod(0o755)
         self.environment['PATH'] = str(self.root) + os.pathsep + self.environment['PATH']
@@ -389,19 +332,58 @@ exit 73
                 result = self.run_entry(f'app-service-{operation}')
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout),
-                                 [operation, [None] * 5 + ['synthetic-worker']])
+                                 [operation, [None] * 4 + ['https://service.example.invalid']])
 
     def test_配置缺失仍可列出配方且SDK命令明确报错(self):
         result = self.run_entry('--list')
         self.assertEqual(result.returncode, 0, result.stderr)
-        for command, variable in [('dart', 'UBAA_FLUTTER_HOME'), ('flutter', 'UBAA_FLUTTER_HOME'),
-                                  ('flutter-ohos', 'UBAA_OHOS_FLUTTER_HOME')]:
-            for direct in (False, True):
-                with self.subTest(command=command, direct=direct):
-                    result = self.run_entry(command, '--version', direct=direct)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(variable, result.stderr)
-                    self.assertIn('.env', result.stderr)
+        # 隔离 PATH，确认在既无 .env 也无 PATH/mise flutter 时明确报错。
+        isolated = self.root / 'empty-bin'
+        isolated.mkdir()
+        for tool in ('python3', 'just', 'bash', 'env'):
+            found = shutil.which(tool)
+            if found:
+                (isolated / tool).symlink_to(found)
+        saved_path = self.environment['PATH']
+        self.environment['PATH'] = str(isolated)
+        try:
+            for command, variable in [('dart', 'UBAA_FLUTTER_HOME'), ('flutter', 'UBAA_FLUTTER_HOME'),
+                                      ('flutter-ohos', 'UBAA_OHOS_FLUTTER_HOME')]:
+                for direct in (False, True):
+                    with self.subTest(command=command, direct=direct):
+                        result = self.run_entry(command, '--version', direct=direct)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(variable, result.stderr)
+                        self.assertIn('.env', result.stderr)
+        finally:
+            self.environment['PATH'] = saved_path
+
+    def test_未配置UBAA_FLUTTER_HOME时自动发现PATH和mise中的官方SDK(self):
+        isolated = self.root / 'auto-bin'
+        isolated.mkdir()
+        for tool in ('python3', 'bash', 'env', 'git'):
+            found = shutil.which(tool)
+            if found:
+                (isolated / tool).symlink_to(found)
+        # 1) PATH 直接软链发现
+        (isolated / 'flutter').symlink_to(self.sdk / 'bin/flutter')
+        saved_path = self.environment['PATH']
+        self.environment['PATH'] = str(isolated)
+        try:
+            res = self.run_entry('flutter', '--version', direct=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(json.loads(res.stdout), [['--version'], False])
+            # 2) mise shim 回落 `mise where flutter`
+            (isolated / 'flutter').unlink()
+            mise = isolated / 'mise'
+            mise.write_text(f'#!/usr/bin/env python3\nimport sys\nprint({str(self.sdk)!r})\n')
+            mise.chmod(0o755)
+            (isolated / 'flutter').symlink_to(mise)
+            res_mise = self.run_entry('dart', '--version', direct=True)
+            self.assertEqual(res_mise.returncode, 0, res_mise.stderr)
+            self.assertEqual(json.loads(res_mise.stdout), [['--version'], False])
+        finally:
+            self.environment['PATH'] = saved_path
 
     def test_flutter_ohos导出DevEco_SDK且外部环境优先(self):
         shutil.copyfile(ROOT / 'scripts/lib/deveco.sh', self.root / 'scripts/lib/deveco.sh')

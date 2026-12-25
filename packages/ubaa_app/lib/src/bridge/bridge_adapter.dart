@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide HealthCloudPage, SpocSubmitAction;
+import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
 
@@ -31,17 +32,6 @@ final class RequestCancellation {
       listener();
     }
   }
-}
-
-/// 业务缓存和本地日程各自独立的变更水位。
-final class StorageWatermark {
-  const StorageWatermark({
-    required this.cacheMutationSeq,
-    required this.agendaChangeFingerprint,
-  });
-
-  final int cacheMutationSeq;
-  final int agendaChangeFingerprint;
 }
 
 /// Core/Bridge 单向推送事件领域投影。
@@ -118,7 +108,6 @@ final class BootstrapData {
     this.displayProfile,
     this.campusProfile,
     required this.mutationSeq,
-    this.agendaChangeFingerprint = 0,
     required this.accountEpoch,
     this.fetchedAt,
   });
@@ -133,7 +122,6 @@ final class BootstrapData {
   final PortalIdentity? campusProfile;
   final int mutationSeq;
   final int accountEpoch;
-  final int agendaChangeFingerprint;
   final DateTime? fetchedAt;
 
   UserSummary? get effectiveProfile => displayProfile ?? maskedProfile;
@@ -154,13 +142,13 @@ final class InteractiveLoginAttempt {
   });
 
   final LoginVerificationState verification;
-  final BridgeLoginReadiness readiness;
+  final LoginReadiness readiness;
   final Object? rawOutcome;
 
   bool get needsCaptcha {
     final requiredRoute = verification.requiredRoute;
     if (requiredRoute == null) {
-      if (readiness != BridgeLoginReadiness.noneReady) {
+      if (readiness != LoginReadiness.noneReady) {
         return false;
       }
       return verification.hasCaptcha;
@@ -172,8 +160,7 @@ final class InteractiveLoginAttempt {
     );
   }
 
-  bool get isReady =>
-      readiness != BridgeLoginReadiness.noneReady && !needsCaptcha;
+  bool get isReady => readiness != LoginReadiness.noneReady && !needsCaptcha;
 }
 
 /// 支持图片验证码交互登录的会话客户端能力（生产 `LiveBridgeSessionClient` 实现）。
@@ -202,19 +189,13 @@ abstract interface class InteractiveLoginSessionClient {
   void cancelInteractiveLogin(InteractiveLoginAttempt? current);
 }
 
-/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB v109 `BridgeClient`，测试使用 Fake）。
+/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB `BridgeClient`，测试使用 Fake）。
 abstract interface class BridgeSessionClient {
-  int get contractVersion;
-
   Stream<AppBridgeEvent> subscribeEvents();
 
   void supplyL0bCredential(String requestId, String password);
 
   void declineL0bCredential(String requestId);
-
-  Future<bool> hasSavedSession();
-
-  Future<BridgeLoginPreparation> prepareLogin();
 
   Future<BridgeLoginOutcome> login(String username, String password);
 
@@ -224,7 +205,7 @@ abstract interface class BridgeSessionClient {
     required List<int> cacheKey,
   });
 
-  Future<void> logout({BridgeSharedAccount? sharedScope});
+  Future<void> logout();
 
   Future<void> dispose();
 
@@ -232,28 +213,23 @@ abstract interface class BridgeSessionClient {
 
   Future<void> resetNetworkRouting();
 
-  Future<StorageWatermark> checkStorageWatermark();
-
-  Future<void> bindSharedAccount(
-    BridgeSharedAccount scope, {
+  void bindAccountGeneration({
+    required int generation,
+    required bool retainSession,
     String? expectedUsername,
   });
 
+  void revokeAccountGeneration();
+
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key});
-
-  Future<void> releaseSharedAccountForLogin();
-
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope);
-
-  Future<void> clearIbuaaTicket();
 
   Future<void> reauthenticateIbuaa(String username, String password);
 
   Future<String> exportRawDiagnostics();
 
-  void endLocalSession();
+  bool rawDiagnosticsEnabled();
 
-  void clearBusinessSessionCache();
+  void setRawDiagnosticsEnabled(bool enabled);
 
   Future<AccountScope> accountScope();
 
@@ -284,15 +260,10 @@ abstract interface class BridgeSessionClient {
 
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
     StudentKind? degree,
   });
 
   Future<CampusAccountSnapshot> readCachedCampusAccount();
-
-  Future<PortalIdentity> fetchPortalIdentity();
-
-  Future<NetworkUsage> fetchNetworkUsage();
 
   Future<FinanceSnapshot?> readCachedFinance();
 
@@ -346,11 +317,17 @@ abstract interface class BridgeSessionClient {
 
   Future<ActionResult> libbookCancelBooking(LibbookCancelAction action);
 
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request);
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  });
 
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input);
 
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input);
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  });
 
   Future<ActionResult> cgyyCancelOrder(int orderId);
 
@@ -379,6 +356,7 @@ abstract interface class BridgeSessionClient {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
+    required ConnectionMode expectedRoute,
   });
 
   Future<List<UiError?>> cloudPrintUpload({

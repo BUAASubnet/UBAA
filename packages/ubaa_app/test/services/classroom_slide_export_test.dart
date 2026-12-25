@@ -1,10 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_app/ubaa_app.dart' hide ClassroomSlideExportItem;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
   const slides = [
@@ -37,26 +35,26 @@ void main() {
       prepare: ({required urls, required workDir}) async {
         expect(urls, [slides[0].imageUrl, slides[1].imageUrl]);
         expect(workDir, stagingDir.path);
-        return BridgeClassroomSlideExportPlan(
+        return ClassroomSlideExportPlan(
           failedCount: 1,
           items: [
-            BridgeClassroomSlideExportItem(
+            ClassroomSlideExportItem(
               index: 0,
               localPath: file0.path,
               width: 1280,
               height: 720,
-              byteLen: BigInt.from(4),
+              byteLen: 4,
               isIclassSignin: false,
               hasOtherQr: false,
               isDarkBlank: false,
               duplicateOfNext: false,
             ),
-            BridgeClassroomSlideExportItem(
+            ClassroomSlideExportItem(
               index: 1,
               localPath: null,
               width: 0,
               height: 0,
-              byteLen: BigInt.zero,
+              byteLen: 0,
               isIclassSignin: false,
               hasOtherQr: false,
               isDarkBlank: false,
@@ -68,10 +66,7 @@ void main() {
       exportPdf: ({required imagePaths, required destPath}) async {
         exportedPaths = imagePaths;
         exportedDest = destPath;
-        return BridgeClassroomSlidePdfReceipt(
-          pageCount: 1,
-          byteLen: BigInt.from(256),
-        );
+        return ClassroomSlidePdfReceipt(pageCount: 1, byteLen: 256);
       },
     );
 
@@ -110,15 +105,15 @@ void main() {
       saver: cancelSaver,
       createStagingDir: () async => stagingDir,
       prepare: ({required urls, required workDir}) async =>
-          BridgeClassroomSlideExportPlan(
+          ClassroomSlideExportPlan(
             failedCount: 0,
             items: [
-              BridgeClassroomSlideExportItem(
+              ClassroomSlideExportItem(
                 index: 0,
                 localPath: file0.path,
                 width: 1280,
                 height: 720,
-                byteLen: BigInt.from(2),
+                byteLen: 2,
                 isIclassSignin: false,
                 hasOtherQr: false,
                 isDarkBlank: false,
@@ -127,7 +122,7 @@ void main() {
             ],
           ),
       exportPdf: ({required imagePaths, required destPath}) async =>
-          BridgeClassroomSlidePdfReceipt(pageCount: 1, byteLen: BigInt.one),
+          ClassroomSlidePdfReceipt(pageCount: 1, byteLen: 1),
     );
     expect(
       await cancelled.exportPdf(const [0], suggestedFileName: '课堂'),
@@ -147,15 +142,15 @@ void main() {
       saver: failSaver,
       createStagingDir: () async => failDir,
       prepare: ({required urls, required workDir}) async =>
-          BridgeClassroomSlideExportPlan(
+          ClassroomSlideExportPlan(
             failedCount: 0,
             items: [
-              BridgeClassroomSlideExportItem(
+              ClassroomSlideExportItem(
                 index: 0,
                 localPath: failFile.path,
                 width: 1280,
                 height: 720,
-                byteLen: BigInt.from(2),
+                byteLen: 2,
                 isIclassSignin: false,
                 hasOtherQr: false,
                 isDarkBlank: false,
@@ -185,9 +180,9 @@ void main() {
     await session.dispose();
   });
 
-  test('准备与 PDF 导出阶段实时透传并去重进度且释放控制柄', () async {
-    var current = const BridgeClassroomSlideExportProgress(
-      phase: BridgeClassroomSlideExportPhase.preparing,
+  test('进度轮询实时去重并释放控制柄', () async {
+    var current = const ClassroomSlideExportProgress(
+      phase: ClassroomSlideExportPhase.preparing,
       completed: 0,
       total: 0,
     );
@@ -200,20 +195,20 @@ void main() {
       disposeHandle: () => disposed = true,
       pollInterval: const Duration(milliseconds: 5),
       action: () async {
-        current = const BridgeClassroomSlideExportProgress(
-          phase: BridgeClassroomSlideExportPhase.downloading,
+        current = const ClassroomSlideExportProgress(
+          phase: ClassroomSlideExportPhase.downloading,
           completed: 1,
           total: 2,
         );
         await Future<void>.delayed(const Duration(milliseconds: 12));
-        current = const BridgeClassroomSlideExportProgress(
-          phase: BridgeClassroomSlideExportPhase.downloading,
+        current = const ClassroomSlideExportProgress(
+          phase: ClassroomSlideExportPhase.downloading,
           completed: 1,
           total: 2,
         );
         await Future<void>.delayed(const Duration(milliseconds: 12));
-        current = const BridgeClassroomSlideExportProgress(
-          phase: BridgeClassroomSlideExportPhase.completed,
+        current = const ClassroomSlideExportProgress(
+          phase: ClassroomSlideExportPhase.completed,
           completed: 2,
           total: 2,
         );
@@ -238,93 +233,6 @@ void main() {
       ),
       hasLength(1),
     );
-
-    final stagingDir = await Directory.systemTemp.createTemp(
-      'ubaa-slide-export-progress-',
-    );
-    final file0 = File('${stagingDir.path}/0000.jpg')
-      ..writeAsBytesSync(const [1, 2, 3]);
-    final saver = _MemorySaver('${stagingDir.path}/out.pdf');
-    final prepareEvents = <ClassroomSlideExportProgress>[];
-    final pdfEvents = <ClassroomSlideExportProgress>[];
-
-    final session = await prepareClassroomSlideExport(
-      slides: [slides.first],
-      saver: saver,
-      createStagingDir: () async => stagingDir,
-      onProgress: prepareEvents.add,
-      progressHooks: (
-        prepare: ({required urls, required workDir, onProgress}) async {
-          onProgress?.call(
-            const ClassroomSlideExportProgress(
-              phase: ClassroomSlideExportPhase.downloading,
-              completed: 1,
-              total: 1,
-            ),
-          );
-          onProgress?.call(
-            const ClassroomSlideExportProgress(
-              phase: ClassroomSlideExportPhase.analyzing,
-              completed: 1,
-              total: 1,
-            ),
-          );
-          return BridgeClassroomSlideExportPlan(
-            failedCount: 0,
-            items: [
-              BridgeClassroomSlideExportItem(
-                index: 0,
-                localPath: file0.path,
-                width: 1280,
-                height: 720,
-                byteLen: BigInt.from(3),
-                isIclassSignin: false,
-                hasOtherQr: false,
-                isDarkBlank: false,
-                duplicateOfNext: false,
-              ),
-            ],
-          );
-        },
-        exportPdf:
-            ({required imagePaths, required destPath, onProgress}) async {
-              onProgress?.call(
-                const ClassroomSlideExportProgress(
-                  phase: ClassroomSlideExportPhase.generatingPdf,
-                  completed: 1,
-                  total: 1,
-                ),
-              );
-              onProgress?.call(
-                const ClassroomSlideExportProgress(
-                  phase: ClassroomSlideExportPhase.writingPdf,
-                  completed: 1,
-                  total: 1,
-                ),
-              );
-              return BridgeClassroomSlidePdfReceipt(
-                pageCount: 1,
-                byteLen: BigInt.from(64),
-              );
-            },
-      ),
-    );
-
-    expect(prepareEvents.map((e) => e.phase), [
-      ClassroomSlideExportPhase.downloading,
-      ClassroomSlideExportPhase.analyzing,
-    ]);
-
-    await session.exportPdf(
-      const [0],
-      suggestedFileName: '进度测试',
-      onProgress: pdfEvents.add,
-    );
-    expect(pdfEvents.map((e) => e.phase), [
-      ClassroomSlideExportPhase.generatingPdf,
-      ClassroomSlideExportPhase.writingPdf,
-    ]);
-    await session.dispose();
   });
 }
 

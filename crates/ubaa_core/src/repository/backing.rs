@@ -1,74 +1,7 @@
-//! 存储后端分级：`SqliteBacked`（AES-GCM 持久）与 `MemoryOnly`（有界纯内存临时状态）。
-
+//! 独立于 SQLite 的短期只读缓冲。
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
-use crate::cache::CacheQuery;
-
-/// 缓存资源持久化策略分级。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum BackingMode {
-    SqliteBacked,
-    MemoryOnly,
-}
-
-impl BackingMode {
-    #[must_use]
-    pub(crate) const fn for_cache_query(query: &CacheQuery) -> Self {
-        match query {
-            CacheQuery::LibBookLibraries { .. }
-            | CacheQuery::LibBookAreas { .. }
-            | CacheQuery::LibBookAreaDetail { .. }
-            | CacheQuery::LibBookSeats { .. }
-            | CacheQuery::LibBookBookings { .. }
-            | CacheQuery::CgyyDay { .. }
-            | CacheQuery::Classrooms { .. }
-            | CacheQuery::BykcCourses { .. }
-            | CacheQuery::BykcDetail { .. }
-            | CacheQuery::YgdkRecordsSelection
-            | CacheQuery::YgdkRecords { .. }
-            | CacheQuery::ScheduleImport { .. } => Self::MemoryOnly,
-            CacheQuery::ImportedSchedules
-            | CacheQuery::MaskedProfile
-            | CacheQuery::DisplayProfile
-            | CacheQuery::EvaluationCurrent
-            | CacheQuery::ScheduleToday { .. }
-            | CacheQuery::ScheduleWeek { .. }
-            | CacheQuery::CgyySites
-            | CacheQuery::CgyyPurposes
-            | CacheQuery::CgyyOrders { .. }
-            | CacheQuery::CgyyDetail { .. }
-            | CacheQuery::BykcProfile
-            | CacheQuery::BykcChosen
-            | CacheQuery::BykcStatistics
-            | CacheQuery::ScheduleTerms
-            | CacheQuery::ExamTerms
-            | CacheQuery::ScheduleWeeks { .. }
-            | CacheQuery::Exams { .. }
-            | CacheQuery::Grades { .. }
-            | CacheQuery::GradesOverview
-            | CacheQuery::GradeScoreBaseline { .. }
-            | CacheQuery::JudgeLinkOverrides { .. }
-            | CacheQuery::SigninToday { .. }
-            | CacheQuery::SpocSelection
-            | CacheQuery::SpocTerm { .. }
-            | CacheQuery::SpocPage { .. }
-            | CacheQuery::SpocDetail { .. }
-            | CacheQuery::YgdkOverviewSelection { .. }
-            | CacheQuery::YgdkOverviewPeriod { .. }
-            | CacheQuery::JudgeCourses
-            | CacheQuery::JudgeCourseReview { .. }
-            | CacheQuery::JudgeAssignments { .. }
-            | CacheQuery::JudgeSummaries { .. }
-            | CacheQuery::JudgeDetail { .. }
-            | CacheQuery::CampusProfile
-            | CacheQuery::CampusMetrics
-            | CacheQuery::NetworkUsage
-            | CacheQuery::FinanceIncomes => Self::SqliteBacked,
-        }
-    }
-}
 
 /// 纯内存有界缓存键（绝不写入 SQLite 业务库）。
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]

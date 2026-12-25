@@ -1,0 +1,55 @@
+//! UBAA Core 的命令行解析与输出展示。
+
+pub mod agenda;
+pub mod bhpan;
+pub use args::{
+    BhpanArgs, BhpanCommand, BhpanLibraryKind, BhpanRecycleCommand, BhpanShareCommand,
+    BhpanShareOptions, bhpan_password,
+};
+mod args;
+pub use args::{
+    AgendaArgs, AgendaCommand, AgendaCompletion, AgendaCompletionOverride, AgendaOverlayCommand,
+    AgendaScope, AuthArgs, AuthCommand, BykcArgs, BykcCommand, CgyyArgs, CgyyCommand,
+    ClassroomArgs, ClassroomCommand, Cli, CliConnectionMode, Command, EvaluationArgs,
+    EvaluationCommand, ExamArgs, ExamCommand, GradesArgs, GradesCommand, JudgeArgs,
+    JudgeAssignmentCommand, JudgeCommand, LibBookArgs, LibBookCommand, LoginArgs, ScheduleArgs,
+    ScheduleCommand, SigninArgs, SigninCommand, SpocArgs, SpocAssignmentCommand, SpocCommand,
+    UserArgs, UserCommand, YgdkArgs, YgdkCommand,
+};
+pub use args::{NetworkArgs, NetworkCommand, PortalArgs, PortalCommand};
+mod execute;
+mod io;
+pub use io::error::CliJsonError;
+pub use io::render::render_startup_error;
+pub use io::schema::{
+    AggregateJsonEnvelope, AggregateJsonMeta, AggregateLogoutData, CLI_JSON_SCHEMA_VERSION,
+    CliFeature, ResolvedRoutedJsonMeta, RoutedJsonEnvelope, UnresolvedRoutedJsonMeta,
+    cli_json_schema,
+};
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use ubaa_core::facade::CgyyLockCode;
+
+    use crate::command::io::human::mask_sensitive;
+
+    #[test]
+    fn sensitive_mask_handles_unicode_without_byte_slicing() {
+        assert_eq!(mask_sensitive("ABCD1234"), "AB****34");
+        assert_eq!(mask_sensitive("北航用户甲乙"), "北航**甲乙");
+    }
+
+    #[test]
+    fn lock_code_cli_projection_does_not_expose_opaque_payload() {
+        let value = serde_json::to_value(CgyyLockCode { available: true }).unwrap();
+        assert_eq!(value, json!({"available": true}));
+    }
+}
+
+pub mod runtime;
+pub use runtime::{
+    AttemptOutcome, CommandClass, CommandControl, CommandPlan, CommandRequirements,
+    PreparedCommand, ResultHandle, StopReason, execute_attempt, execute_auth_attempt, parse,
+    prepare_input,
+};

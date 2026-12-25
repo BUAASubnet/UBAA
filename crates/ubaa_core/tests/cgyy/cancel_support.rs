@@ -5,11 +5,10 @@ use std::time::{Duration, UNIX_EPOCH};
 use async_trait::async_trait;
 use chrono::DateTime;
 use ubaa_core::facade::testing::{
-    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, SessionSnapshot, SessionStore,
-    from_webvpn_url,
+    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, from_webvpn_url,
 };
 use ubaa_core::facade::{
-    CgyyCancelOrderRequest, ConnectionMode, ErrorCode, ErrorKind, Result, RouteClient, UbaaError,
+    CgyyCancelOrderRequest, ConnectionMode, ErrorCode, ErrorKind, Result, UbaaError,
 };
 
 pub(super) const ORDER_ID: i32 = 77;
@@ -19,6 +18,7 @@ pub(super) const FIXED_NOW: &str = "2026-04-04T06:30:00Z";
 
 #[derive(Clone)]
 pub(super) struct Scenario {
+    pub(super) replace_after_login: Option<FileSessionStore>,
     state: Arc<Mutex<State>>,
 }
 
@@ -45,6 +45,7 @@ pub(super) enum CancelReply {
 impl Scenario {
     pub(super) fn new(details: impl IntoIterator<Item = String>) -> Self {
         Self {
+            replace_after_login: None,
             state: Arc::new(Mutex::new(State {
                 requests: Vec::new(),
                 details: details
@@ -61,6 +62,7 @@ impl Scenario {
 
     pub(super) fn with_detail_replies(details: impl IntoIterator<Item = DetailReply>) -> Self {
         Self {
+            replace_after_login: None,
             state: Arc::new(Mutex::new(State {
                 requests: Vec::new(),
                 details: details.into_iter().collect(),
@@ -120,12 +122,17 @@ impl HttpTransport for Scenario {
                 );
                 Ok(response)
             }
-            "/venue-zhjs-server/api/login" => Ok(HttpResponse::new(
-                200,
-                request.url,
-                br#"{"code":200,"data":{"token":{"access_token":"cancel-access-fixture"}}}"#
-                    .to_vec(),
-            )),
+            "/venue-zhjs-server/api/login" => {
+                if let Some(store) = &self.replace_after_login {
+                    store.save_dual(&store.load_dual()?.unwrap())?;
+                }
+                Ok(HttpResponse::new(
+                    200,
+                    request.url,
+                    br#"{"code":200,"data":{"token":{"access_token":"cancel-access-fixture"}}}"#
+                        .to_vec(),
+                ))
+            }
             DETAIL_PATH => match state.details.pop_front().unwrap_or_else(|| {
                 DetailReply::Response(200, detail_response(&allowed_order_row()))
             }) {
@@ -167,7 +174,10 @@ pub(super) fn request() -> CgyyCancelOrderRequest {
     CgyyCancelOrderRequest { order_id: ORDER_ID }
 }
 
-pub(super) fn client_for(name: &str, scenario: Scenario) -> (RouteClient, std::path::PathBuf) {
+pub(super) fn client_for(
+    name: &str,
+    scenario: Scenario,
+) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     client_for_at(name, scenario, FIXED_NOW)
 }
 
@@ -175,7 +185,7 @@ pub(super) fn client_for_at(
     name: &str,
     scenario: Scenario,
     now: &str,
-) -> (RouteClient, std::path::PathBuf) {
+) -> (ubaa_core::facade::UbaaClient, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!(
         "ubaa-cgyy-cancel-authority-{name}-{}-{:?}",
         std::process::id(),
@@ -184,12 +194,14 @@ pub(super) fn client_for_at(
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).expect("创建场馆取消测试会话存储");
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .expect("写入脱敏场馆取消测试会话");
     let timestamp = DateTime::parse_from_rfc3339(now)
         .expect("固定时间格式有效")
@@ -199,9 +211,14 @@ pub(super) fn client_for_at(
             u64::try_from(timestamp).expect("固定时间晚于 Unix epoch"),
         ))
         .expect("固定时间可表示");
-    let client =
-        RouteClient::with_transport_at(ConnectionMode::Direct, scenario, store, fixed_time)
+    let client = {
+        let http = scenario;
+        let client = ubaa_core::facade::UbaaClient::with_transports(http.clone(), http, store)
             .expect("创建场馆取消测试客户端");
+        ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        ubaa_core::facade::testing::set_test_clock(&client, fixed_time);
+        client
+    };
     (client, root)
 }
 

@@ -164,16 +164,6 @@ pub(super) struct BusinessSessionFile {
     path: PathBuf,
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_FILE_READ_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-pub(super) fn file_read_parse_calls() -> usize {
-    TEST_FILE_READ_PARSES.with(std::cell::Cell::get)
-}
-
 impl BusinessSessionFile {
     pub(super) fn new(directory: &Path) -> Self {
         Self {
@@ -241,8 +231,6 @@ impl BusinessSessionFile {
         if contents.len() as u64 > MAX_BYTES {
             return Ok(None);
         }
-        #[cfg(test)]
-        TEST_FILE_READ_PARSES.with(|count| count.set(count.get() + 1));
         Ok(serde_json::from_slice::<Document>(&contents)
             .ok()
             .filter(|document| document.schema == SCHEMA))
@@ -253,8 +241,7 @@ impl BusinessSessionFile {
         account: &str,
         route: ConnectionMode,
         nonce: Option<ClearNonce>,
-        changes: &[(BusinessScope, Option<BusinessMaterial>)],
-        saved_at: i64,
+        changes: &[(BusinessScope, Option<(BusinessMaterial, i64)>)],
         current: impl FnOnce() -> bool,
     ) -> Result<()> {
         let _lock = self.lock()?;
@@ -277,12 +264,12 @@ impl BusinessSessionFile {
             }
         }
         let entries = document.route(route);
-        for (scope, material) in changes {
-            if let Some(material) = material {
+        for (scope, entry) in changes {
+            if let Some((material, saved_at)) = entry {
                 entries.insert(
                     *scope,
                     Entry {
-                        saved_at,
+                        saved_at: *saved_at,
                         material: material.clone(),
                     },
                 );

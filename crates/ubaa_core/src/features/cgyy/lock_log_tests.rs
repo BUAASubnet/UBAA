@@ -34,7 +34,7 @@ fn 门锁响应不记录整包指纹或低熵密码() {
     let root = std::env::temp_dir().join(format!("ubaa-lock-log-{}", std::process::id()));
     let runtime = crate::runtime::ClientRuntime::new(
         crate::domain::ConnectionMode::WebVpn,
-        super::tests::NoNetworkTransport,
+        crate::facade::testing::PanicTransport,
         crate::session::FileSessionStore::new(&root).unwrap(),
     )
     .unwrap();
@@ -62,7 +62,7 @@ fn 登录订单与写入响应日志不派生敏感正文摘要() {
     let root = std::env::temp_dir().join(format!("ubaa-sensitive-log-{}", std::process::id()));
     let runtime = crate::runtime::ClientRuntime::new(
         crate::domain::ConnectionMode::Direct,
-        super::tests::NoNetworkTransport,
+        crate::facade::testing::PanicTransport,
         crate::session::FileSessionStore::new(&root).unwrap(),
     )
     .unwrap();

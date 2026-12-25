@@ -1,7 +1,5 @@
 //! Judge parser、批量调度与日期边界的单元合同。
 
-mod performance;
-
 use super::calendar::{six_month_cutoff_from_shanghai, started_before_cutoff};
 use super::parser::parse_assignment_list;
 use super::{Course, parse_courses, parse_detail};
@@ -47,7 +45,7 @@ impl HttpTransport for Arc<PausedCourseRead> {
 
 #[tokio::test]
 async fn 旧希冀读取晚于新代次完成时不能覆盖课程缓存() {
-    let path = crate::test_tmp::test_temp_dir("ubaa_judge_course_cache_scope").unwrap();
+    let path = ubaa_test_support::test_temp_dir("ubaa_judge_course_cache_scope").unwrap();
     let transport = Arc::new(PausedCourseRead {
         exchange: Barrier::new(2),
         requests: AtomicUsize::new(0),

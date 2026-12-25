@@ -31,16 +31,6 @@ impl UbaaClient {
         msa::slides_export::prepare_export_with_progress(urls, work_dir, progress).await
     }
 
-    /// 将选定的本地课堂 PPT 图片按原图比例无损打包写入 `dest_path`。
-    /// # Errors
-    /// 图片路径无效、包含符号链接或 PDF 写入失败时返回错误。
-    pub async fn export_classroom_slides_pdf(
-        image_paths: &[PathBuf],
-        dest_path: &Path,
-    ) -> Result<ClassroomSlidePdfReceipt> {
-        msa::slides_export::export_pdf(image_paths, dest_path).await
-    }
-
     /// 带实时进度与取消控制的课堂 PPT 打包写入 PDF 入口。
     /// # Errors
     /// 图片路径无效、已取消、包含符号链接或 PDF 写入失败时返回错误。

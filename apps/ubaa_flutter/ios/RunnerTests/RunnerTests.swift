@@ -1,8 +1,7 @@
 import Flutter
+import UIKit
 import XCTest
 @testable import Runner
-
-final class RunnerTests: XCTestCase {}
 
 /// 对齐 Android `WidgetScheduleTest.kt` 的选择逻辑合同。
 final class ScheduleWidgetSelectionTests: XCTestCase {

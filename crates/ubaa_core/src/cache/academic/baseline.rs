@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 
 /// 成绩来源的学段，作为独立于学期的缓存键。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GradeBaselineDegree {

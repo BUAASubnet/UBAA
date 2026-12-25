@@ -16,19 +16,18 @@ use chrono::{DateTime, FixedOffset};
 use crate::cache::{
     CacheError, CacheInvalidation, CacheObservation, CachePayload, CacheQuery, CacheRecord,
     CacheResult, CacheScope, CacheWriteMode, CommitOutcome, OfflineRepository, ReadFence,
-    StorageWatermark,
 };
 use crate::events::CoreEventBus;
-use crate::facade::SharedAccountGuard;
+use crate::facade::AccountFence;
 
-pub(crate) use backing::{BackingMode, MemoryOnlyStore, MemoryReadGeneration, MemoryResourceKey};
+pub(crate) use backing::{MemoryOnlyStore, MemoryReadGeneration, MemoryResourceKey};
 pub use bootstrap::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub(crate) use singleflight::{QuerySingleflight, SingleflightKey};
 
 /// `Repository` 为无 `&mut self` 的共享仓储入口，安全支持并发读与写后精确失效。
 pub(crate) struct Repository {
     sqlite: Mutex<Option<SqliteBinding>>,
-    pub(crate) shared_account: Arc<RwLock<Option<SharedAccountGuard>>>,
+    pub(crate) account_fence: Arc<RwLock<Option<AccountFence>>>,
     memory: MemoryOnlyStore,
     singleflight: QuerySingleflight,
     events: Arc<CoreEventBus>,
@@ -47,13 +46,14 @@ impl Repository {
     pub(crate) fn new(events: Arc<CoreEventBus>) -> Self {
         Self {
             sqlite: Mutex::default(),
-            shared_account: Arc::default(),
+            account_fence: Arc::default(),
             memory: MemoryOnlyStore::new(),
             singleflight: QuerySingleflight::new(),
             events,
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn bind_sqlite(&self, repo: OfflineRepository, owner: Option<Arc<str>>) {
         self.attach_shared_sqlite(Arc::new(Mutex::new(Some(repo))), owner);
     }
@@ -165,26 +165,23 @@ impl Repository {
         f: impl FnOnce(Option<&mut OfflineRepository>) -> CacheResult<T>,
     ) -> CacheResult<T> {
         let guard = self
-            .shared_account
+            .account_fence
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _permit = guard
-            .as_ref()
-            .map(SharedAccountGuard::acquire)
-            .transpose()
-            .map_err(|_| CacheError::Superseded)?;
         let binding = self
             .sqlite
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let Some(binding) = binding else {
+            AccountFence::check_delivery(guard.as_ref()).map_err(|_| CacheError::Superseded)?;
             return f(None);
         };
         let mut slot = binding
             .slot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        AccountFence::check_delivery(guard.as_ref()).map_err(|_| CacheError::Superseded)?;
         f(Some(slot.as_mut().ok_or(CacheError::Superseded)?))
     }
 
@@ -270,12 +267,9 @@ impl Repository {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn current_mutation_seq(&self) -> CacheResult<u64> {
         self.with_sqlite(|repo| repo.mutation_seq())
-    }
-
-    pub(crate) fn storage_watermark(&self) -> CacheResult<StorageWatermark> {
-        self.with_sqlite(|repo| repo.storage_watermark())
     }
 
     pub(crate) fn clear(&self) -> CacheResult<()> {

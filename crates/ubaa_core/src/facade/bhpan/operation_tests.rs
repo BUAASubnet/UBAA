@@ -49,13 +49,14 @@ fn 分享历史保留显式doc关联并支持更新_缺关联的单项记录拒�
     executor().block_on(async {
   let script=Script::default();let (mut client,root)=client(script.clone());
   script.add(HttpMethod::Get,"/api/doc-share/v1/docs-shared-with-anyone",None,br#"{"entries":[{"doc":{"id":"gns://fixture/target","type":"folder"},"link_configs":[{"id":"history-share","title":"old","allow":["display"],"expires_at":"1970-01-01T08:00:00+08:00","password":"","limited_times":-1}]}]}"#);
-  let share=client.bhpan_share_history().await.unwrap().remove(0);assert!(share.can_update);
+  let share=client.bhpan_share_history().await.unwrap().remove(0);assert!(share.can_update);assert_eq!(share.item_kind, Some(BhpanItemKind::Folder));
+  let delivery = client.bhpan_share_delivery(&share.handle).await.unwrap();assert_eq!(delivery.extract_code, None);assert!(delivery.link.ends_with("/link/history-share"));
   let settings=BhpanShareSettings {title:"new".into(),expires_at:share.expires_at.clone(),password:SecretValue::new(""),keep_password:false,limited_times:-1,permissions:vec![BhpanPermission::Display]};
   script.add(HttpMethod::Put,"/api/shared-link/v1/document/anonymous/history-share",Some(json!({"item":{"id":"gns://fixture/target","type":"folder","allow":["display"]},"title":"new","expires_at":"1970-01-01T08:00:00+08:00","password":"","limited_times":-1})),b"");
   let p=client.bhpan_prepare_write(BhpanWriteIntent::UpdateShare {share:share.handle,settings:settings.clone()}).await.unwrap();client.bhpan_commit_write(&p.handle).await.unwrap();
   let item=item(&mut client,BhpanScope::Personal);
   script.add(HttpMethod::Get,"/api/shared-link/v1/document/folder/gns%3A%2F%2Ffixture%2Ftarget?type=anonymous",None,br#"[{"id":"record-share","title":"old","item":{"allow":["display"]},"expires_at":"1970-01-01T08:00:00+08:00","password":"","limited_times":-1}]"#);
-  let share=client.bhpan_share_records(&item.handle).await.unwrap().remove(0);assert!(!share.can_update);
+  let share=client.bhpan_share_records(&item.handle).await.unwrap().remove(0);assert!(!share.can_update);assert_eq!(share.item_kind, Some(BhpanItemKind::Folder));
   assert!(client.bhpan_prepare_write(BhpanWriteIntent::UpdateShare {share:share.handle,settings}).await.is_err());script.done();drop(client);std::fs::remove_dir_all(root).unwrap();
  });
 }
@@ -73,6 +74,13 @@ fn update_share_keeps_history_password_without_public_projection() {
         );
         let share = client.bhpan_share_history().await.unwrap().remove(0);
         assert!(share.password_required);
+        assert_eq!(share.item_kind, Some(BhpanItemKind::Folder));
+        let delivery = client.bhpan_share_delivery(&share.handle).await.unwrap();
+        assert_eq!(
+            delivery.extract_code.as_deref(),
+            Some("fixture-original-password")
+        );
+        assert!(delivery.link.ends_with("/link/protected-share"));
 
         let settings = BhpanShareSettings {
             title: "new".into(),
@@ -113,7 +121,7 @@ fn update_share_keeps_history_password_without_public_projection() {
 fn 接收带密码分享使用临时授权浏览且另存使用双授权() {
     executor().block_on(async {
   let script=Script::default();
-  let push=|method,path,body,token,response:HttpResponse|script.steps.lock().unwrap().push_back(Step {method,path,body,token,secondary:None,response:Ok(response)});
+  let push=|method,path,body,token,response:HttpResponse|script.push_step(Step {method,path,body,token,secondary:None,response:Ok(response)});
   push(HttpMethod::Get,"/api/shared-link/v1/links/synthetic-share",None,None,HttpResponse::new(200,format!("{}/api/shared-link/v1/links/synthetic-share",wire::ORIGIN),br#"{"password_required":true}"#.to_vec()));
   let mut link=HttpResponse::new(200,format!("{}/link",wire::ORIGIN),Vec::new());link.headers.insert("Set-Cookie".into(),vec!["link_token:synthetic-share=share-fixture; Path=/; Secure".into()]);
   push(HttpMethod::Post,"/link",Some(json!({"id":"synthetic-share","type":"anonymous","password_required":true,"password":"fixture-password"})),None,link);
@@ -126,7 +134,7 @@ fn 接收带密码分享使用临时授权浏览且另存使用双授权() {
   assert!(client.bhpan_download_preparation(&[shared.handle.clone(),destination.handle.clone()],"mixed").await.is_err());
   // 个人目标的 copy 正文与来源分享的第二授权由 Core 组合。
   let source=client.lock_bhpan().item(&shared.handle).unwrap();assert_eq!(source.token.unwrap().expose_secret(),"share-fixture");
-  script.steps.lock().unwrap().push_back(Step {method:HttpMethod::Post,path:"/api/efast/v1/dir/copy",body:Some(json!({"docid":"gns://share/root","destparent":"gns://fixture/target","ondup":1})),token:Some("Bearer personal-fixture"),secondary:Some("Bearer share-fixture"),response:Ok(HttpResponse::new(200,format!("{}/api/efast/v1/dir/copy",wire::ORIGIN),br#"{"docid":"gns://fixture/copied"}"#.to_vec()))});
+  script.push_step(Step {method:HttpMethod::Post,path:"/api/efast/v1/dir/copy",body:Some(json!({"docid":"gns://share/root","destparent":"gns://fixture/target","ondup":1})),token:Some("Bearer personal-fixture"),secondary:Some("Bearer share-fixture"),response:Ok(HttpResponse::new(200,format!("{}/api/efast/v1/dir/copy",wire::ORIGIN),br#"{"docid":"gns://fixture/copied"}"#.to_vec()))});
   let prepared=client.bhpan_prepare_write(BhpanWriteIntent::Copy {item:shared.handle,destination:destination.handle}).await.unwrap();client.bhpan_commit_write(&prepared.handle).await.unwrap();
   script.done();drop(client);std::fs::remove_dir_all(root).unwrap();
  });

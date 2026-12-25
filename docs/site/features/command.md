@@ -15,10 +15,10 @@ Windows、macOS 和 Linux 的官方安装包都附带 `ubaa-cli`，不需要另�
 | 平台 | 命令位置 | 加入 PATH 的方式 |
 | --- | --- | --- |
 | Windows | 安装目录中的 `ubaa-cli.exe`，默认在 `%LOCALAPPDATA%\Programs\UBAA` | 把安装目录加入 PATH，或直接运行完整路径 |
-| macOS | `UBAA.app/Contents/MacOS/UBAA --command` | 按下文创建名为 `ubaa-cli` 的脚本 |
-| Linux | 解压目录 `bundle/` 中的 `ubaa-cli` | 把它链接到 PATH 中的目录，保留原目录和其中的 `lib/` |
+| macOS | `UBAA.app/Contents/MacOS/ubaa-cli` | 把该文件链接到 PATH 中的目录，或使用下面的脚本 |
+| Linux | 解压目录 `bundle/` 中的 `ubaa-cli` | 把它链接到 PATH 中的目录 |
 
-Windows 的 `ubaa-cli.exe` 需要与同目录的 DLL 和 `data/` 一起使用，不要单独复制。
+三端的 `ubaa-cli` 都可以独立运行，无需启动图形界面。也可以在应用主程序后加 `--command`，例如 `./UBAA --command --help`。Windows 脚本请直接调用 `ubaa-cli.exe`，便于等待命令结束并读取退出码。
 
 macOS 可以在 PATH 中的目录创建名为 `ubaa-cli` 的脚本，路径改为实际安装位置，再添加执行权限：
 
@@ -43,20 +43,51 @@ ubaa-cli agenda export --from 2026-11-01 --to 2026-11-08 --output ./agenda.ics
 - 本机日程的查询和导出不请求学校服务。
 - 命令结束只关闭当前进程，退出账号使用 `ubaa-cli auth logout`。
 
+## 为本机 MCP 客户端授权
+
+使用带有 `mcp` 子命令的桌面版。先在本机登录，确认当前账号允许恢复会话。UBAA 不需要配置模型，也不会沿用校园助手的模型授权。
+
+请由可信的本机操作员在独立终端运行 `grant`，不要交给 MCP 客户端代办。例如，同时允许查询日程和沙河校区的空教室：
+
+```bash
+ubaa-cli mcp grant --agenda-read --spaces --campus 沙河
+ubaa-cli mcp status
+```
+
+核对终端中的账号、工具和校区，输入“确认授权”。可以只保留 `--agenda-read` 或 `--spaces --campus 沙河`，校区可选学院路、沙河或杭州。重新授权会替换旧范围。管道输入不能批准授权。
+
+**授权不限定某个客户端。** 同一系统账户下能启动 `ubaa-cli` 的程序都能使用已授权工具。只给客户端 `mcp serve` 的标准流（stdio）访问权，协议不能调用 `grant` 或执行命令。能以该账户运行任意 Shell 命令并控制终端的程序与本机操作员属于同一信任域，也能代答确认。
+
+客户端可能把结果发送到外部服务。只向可信客户端开放必要的工具：
+
+- `campus_agenda` 读取本机个人安排的时间和已有学校缓存。可按需返回课程、考试或作业名称及上课、考试地点，个人标题默认隐藏，需另加 `--include-personal-titles` 并由客户端明确请求。查询日期包含首尾两天，最多 31 天。缓存不完整或已过期时，不能据此断言没有安排。
+- 调用 `campus_spaces` 并指定 `scope: "free_classrooms"`，即可使用已有登录查询授权校区的空教室。跨节候选不保证课间开放。登录过期时，请先在 UBAA 中重新登录并授权。
+
+- `--spaces` 还允许查询该校区的场馆、图书馆座位和我的预约。`--academic`、`--loans`、`--campus-info`、`--files`、`--recordings` 分别开放学业、借阅、校园信息、文件与录播。`--all-readonly --campus 沙河` 一次开放所有只读域，包含成绩、财务和受限文件正文，不含个人标题。
+- `--agenda-write` 允许客户端直接增删改本机日程、修改完成状态和校内事项的本地显示。仅写本机日程，若已开启日程云同步则可能随后自动同步至北航云盘。客户端不能办理校内业务或访问个人记忆。
+
+在客户端选择标准流（stdio），命令填 `ubaa-cli` 或其完整路径，参数依次填 `mcp`、`serve`。由客户端启动进程，无需配置端口、密钥或后台服务。
+
+运行 `ubaa-cli mcp revoke` 撤销授权，不会退出学校账号。退出账号、切换账号或重新授权后，旧连接无法继续查询；新授权需要重新连接。清除账号数据会删除该账号的授权记录。撤销无法收回客户端已经收到的数据。
+
 ## 修改与脚本调用
 
 - 学校写操作需要加 `--confirm-write`，本机日程修改需要加 `--confirm-local-write`。先用对应子命令的 `--help` 核对输入与目标。
 - 操作结果未知时，先查询记录，不要自动重复提交。
 - `--json` 返回结构化结果，例如 `ubaa-cli --json agenda unsynced`。脚本应同时检查退出码和返回内容里的业务结果，进程正常退出不等于提交成功。
 
-JSON 输出的完整格式见开发者文档中的 [命令 JSON 格式](https://github.com/BUAASubnet/UBAA/blob/main/docs/contracts/cli-json.schema.json)。
+运行 `ubaa-cli schema` 可在本机查看完整的 JSON 输出格式，无需登录或联网。
 
 ## 资料目录
 
 命令默认与图形界面使用同一个资料目录，也可以用 `--config-dir` 指定另一个目录。系统安全存储里的账号材料仍属于当前系统用户，单独换目录不等于隔离全部账号材料。
 
+桌面命令和窗口共用登录状态。用命令切号或重新登录后，即使用户名没变，也请在窗口里重新核实当前账号。旧窗口若显示“本机数据清除未完成”，请检查仍保留的数据，不要把退出登录当作清除成功。
+
 ## 平台说明
 
-Linux 命令需要当前系统用户可用且已解锁的 Secret Service（如 GNOME 钥匙环）。通过 SSH 登录、没有可用安全存储时，命令会说明原因。
+通过 SSH 使用 Linux 命令时，可以只复制匹配系统和架构的 `bundle/ubaa-cli`，保留执行权限。目标机需要 libsecret 和 GLib 运行库，不需要图形会话。访问账号时，当前系统用户必须有可用且已解锁的 Secret Service（如 GNOME 钥匙环）。远程主机不会继承本机登录状态。
+
+随应用安装的命令会随应用一起更新、卸载。手动创建的 PATH 链接或脚本和单独复制的命令需要自行维护。
 
 想自己从源码构建，见[参与开发](/tech/contributing)。

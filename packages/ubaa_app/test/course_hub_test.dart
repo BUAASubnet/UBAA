@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 void main() {
   const term = '2026-2027-1';
@@ -94,10 +94,7 @@ void main() {
       ],
       grades: [
         for (final code in [term, 'old'])
-          FeatureDetail(
-            title: '成绩',
-            presentation: GradePresentation(courseCode: 'A', termCode: code),
-          ),
+          GradeRecord(courseCode: 'A', termCode: code),
       ],
       statuses: const {
         CourseHubSource.grades: CourseHubSourceStatus(

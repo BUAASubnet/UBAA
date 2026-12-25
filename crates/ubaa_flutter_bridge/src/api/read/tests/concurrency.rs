@@ -4,20 +4,13 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
 };
 use tokio::sync::Notify;
-use ubaa_core::facade::{ConnectionMode, NetworkState, UbaaClient};
-use ubaa_test_support::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, Result, RouteConfig,
-    SessionSnapshot, SessionStore,
+use ubaa_core::facade::Result;
+use ubaa_core::facade::testing::{
+    FileSessionStore, HttpRequest, HttpResponse, HttpTransport, TestProbe,
 };
+use ubaa_core::facade::{ConnectionMode, NetworkState, UbaaClient};
 
 const VERIFIED_RESPONSE: &str = "https://sso.buaa.edu.cn/serviceValidate";
-
-struct NoProbe;
-impl GatewayProbe for NoProbe {
-    fn probe(&self, _: std::time::Duration) -> NetworkState {
-        panic!("固定路线不探测");
-    }
-}
 
 #[derive(Clone, Default)]
 struct Transport {
@@ -44,9 +37,9 @@ impl HttpTransport for Transport {
         if let Some(mut ticket) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
             let failure = self.verification_failure.load(Ordering::SeqCst);
             if failure == 3 {
-                return Err(ubaa_test_support::UbaaError::new(
-                    ubaa_test_support::ErrorCode::Timeout,
-                    ubaa_test_support::ErrorKind::Network,
+                return Err(ubaa_core::facade::UbaaError::new(
+                    ubaa_core::facade::ErrorCode::Timeout,
+                    ubaa_core::facade::ErrorKind::Network,
                     true,
                     "合成验票超时",
                 ));
@@ -117,17 +110,61 @@ impl HttpTransport for Transport {
 }
 
 #[tokio::test]
+async fn 并发指定读取路线互不覆盖且不改变客户端默认策略() {
+    use crate::api::read::{BridgeReadMode, BridgeReadOrigin};
+    use ubaa_core::facade::{ReadonlyFeature, RoutePolicy, Routed};
+
+    let root = ubaa_test_support::test_temp_dir("ubaa_read_route").unwrap();
+    let client = UbaaClient::with_routing(
+        Transport::default(),
+        Transport::default(),
+        FileSessionStore::new(&root).unwrap(),
+        None,
+        TestProbe::Never,
+    )
+    .unwrap();
+    let client = &client;
+    let read = |mode: BridgeReadMode| async move {
+        mode.online(async {
+            tokio::task::yield_now().await;
+            let resolution = client
+                .resolve_route_for_feature(ReadonlyFeature::Schedule)
+                .await;
+            Ok(Routed {
+                data: resolution.mode,
+                resolution,
+            })
+        })
+        .await
+        .unwrap()
+    };
+    let (direct, vpn) = tokio::join!(read(BridgeReadMode::Direct), read(BridgeReadMode::WebVpn));
+    for ((mode, meta), expected) in [
+        (direct, ConnectionMode::Direct),
+        (vpn, ConnectionMode::WebVpn),
+    ] {
+        assert_eq!(mode, expected);
+        assert_eq!(meta.route, expected);
+        assert_eq!(meta.origin, BridgeReadOrigin::Online);
+    }
+    assert_eq!(client.default_route_policy(), RoutePolicy::Auto);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn 瞬时核验失败仅在材料未变时保留路线采集() {
     for failure in [1, 2, 3] {
         let root = ubaa_test_support::test_temp_dir("ubaa_verification_diagnostics").unwrap();
         let store = FileSessionStore::new(&root).unwrap();
         store
-            .save(&SessionSnapshot {
-                mode: ConnectionMode::Direct,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
-            })
+            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+                Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                }),
+                None,
+            ))
             .unwrap();
         let transport = Transport::default();
         let bridge = BridgeClient::from_core(
@@ -135,22 +172,36 @@ async fn 瞬时核验失败仅在材料未变时保留路线采集() {
                 transport.clone(),
                 Transport::default(),
                 store,
-                RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
-                NoProbe,
+                Some(ubaa_core::facade::ConnectionMode::Direct),
+                TestProbe::Never,
             )
             .unwrap(),
         );
-        bridge.auth_status().await.unwrap();
+        bridge.set_raw_diagnostics_enabled(true);
+        bridge
+            .current_client()
+            .unwrap()
+            .auth_status()
+            .await
+            .unwrap();
         transport
             .verification_failure
             .store(failure, Ordering::SeqCst);
-        let result = bridge.auth_status().await.unwrap();
+        let result = bridge
+            .current_client()
+            .unwrap()
+            .auth_status()
+            .await
+            .unwrap();
         assert_eq!(
             result.readiness,
-            crate::api::client::BridgeLoginReadiness::NoneReady
+            ubaa_core::facade::LoginReadiness::NoneReady
         );
         transport.verification_failure.store(0, Ordering::SeqCst);
-        bridge.schedule_today().await.unwrap();
+        bridge
+            .schedule_today(crate::api::read::BridgeReadMode::Auto)
+            .await
+            .unwrap();
         let report = bridge.export_raw_diagnostics().await;
         assert!(report.contains(VERIFIED_RESPONSE));
         assert!(!report.contains("fixture-user"));
@@ -183,12 +234,14 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
     let root = ubaa_test_support::test_temp_dir("ubaa_logout_diagnostics").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: vec![],
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = Transport {
         logout_started: Some(Arc::new(Notify::new())),
@@ -199,20 +252,32 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
             transport.clone(),
             Transport::default(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
-            NoProbe,
+            Some(ubaa_core::facade::ConnectionMode::Direct),
+            TestProbe::Never,
         )
         .unwrap(),
     );
-    bridge.auth_status().await.unwrap();
-    bridge.schedule_today().await.unwrap();
+    bridge.set_raw_diagnostics_enabled(true);
+    bridge
+        .current_client()
+        .unwrap()
+        .auth_status()
+        .await
+        .unwrap();
+    bridge
+        .schedule_today(crate::api::read::BridgeReadMode::Auto)
+        .await
+        .unwrap();
     assert!(
         bridge
             .export_raw_diagnostics()
             .await
             .contains("teachingSchedule/detail.do")
     );
-    let exam = bridge.exam_arrangement("synthetic-term".into());
+    let exam = bridge.exam_arrangement(
+        "synthetic-term".into(),
+        crate::api::read::BridgeReadMode::Auto,
+    );
     tokio::pin!(exam);
     tokio::select! {
         () = transport.exam_started.notified() => {},
@@ -253,6 +318,7 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
     transport.finish_logout.notify_one();
     logout.await.unwrap();
     empty().await;
+    bridge.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -263,12 +329,14 @@ async fn 撤销门锁租约后课表可以在门锁响应前完成() {
     let root = ubaa_test_support::test_temp_dir("ubaa_cancel_lock_display").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: vec![],
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = Transport::default();
     let bridge = BridgeClient::from_core(
@@ -276,8 +344,8 @@ async fn 撤销门锁租约后课表可以在门锁响应前完成() {
             transport.clone(),
             transport.clone(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"").unwrap(),
-            NoProbe,
+            Some(ubaa_core::facade::ConnectionMode::Direct),
+            TestProbe::Never,
         )
         .unwrap(),
     );
@@ -295,7 +363,10 @@ async fn 撤销门锁租约后课表可以在门锁响应前完成() {
 
     lease.cancel();
     let schedule = tokio::time::timeout(crate::TEST_HANG_TIMEOUT, async {
-        let (lock, schedule) = tokio::join!(&mut lock_display, bridge.schedule_today());
+        let (lock, schedule) = tokio::join!(
+            &mut lock_display,
+            bridge.schedule_today(crate::api::read::BridgeReadMode::Auto)
+        );
         assert_eq!(lock.unwrap_err().code, BridgeErrorCode::InvalidInput);
         schedule.unwrap();
     })
@@ -314,12 +385,14 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
     let root = ubaa_test_support::test_temp_dir("ubaa_cancel_queued_lock_display").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: vec![],
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = Transport::default();
     let bridge = BridgeClient::from_core(
@@ -327,13 +400,16 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
             transport.clone(),
             transport.clone(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
-            NoProbe,
+            Some(ubaa_core::facade::ConnectionMode::Direct),
+            TestProbe::Never,
         )
         .unwrap(),
     );
     let lease = bridge.open_cgyy_lock_display().await.unwrap();
-    let exam = bridge.exam_arrangement("synthetic-term".into());
+    let exam = bridge.exam_arrangement(
+        "synthetic-term".into(),
+        crate::api::read::BridgeReadMode::Auto,
+    );
     tokio::pin!(exam);
     tokio::select! {
         () = transport.exam_started.notified() => {},
@@ -343,10 +419,13 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
     tokio::pin!(lock);
     assert!(lock.as_mut().now_or_never().is_none());
     // M2 下 `&self` 普通读取不阻塞在门锁读取之后，直接与在途考试并发完成。
-    tokio::time::timeout(crate::TEST_HANG_TIMEOUT, bridge.schedule_today())
-        .await
-        .expect("普通课表读取不应被门锁读取阻塞")
-        .unwrap();
+    tokio::time::timeout(
+        crate::TEST_HANG_TIMEOUT,
+        bridge.schedule_today(crate::api::read::BridgeReadMode::Auto),
+    )
+    .await
+    .expect("普通课表读取不应被门锁读取阻塞")
+    .unwrap();
 
     lease.cancel();
     let error = lock
@@ -367,43 +446,45 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
 async fn 换网与重置路由不取消健康在途读取并保持客户端可用() {
     use std::time::Duration;
 
-    struct OffCampusProbe;
-    impl GatewayProbe for OffCampusProbe {
-        fn probe(&self, _: Duration) -> NetworkState {
-            NetworkState::OffCampus
-        }
-    }
-
     for reset in [false, true] {
         let root =
             ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_read_concurrency").unwrap();
-        std::fs::write(root.join("config.toml"), "[route]\ndefault = \"direct\"\n").unwrap();
+        let config = Some(ubaa_core::facade::ConnectionMode::Direct);
         FileSessionStore::new(&root)
             .unwrap()
-            .save(&SessionSnapshot {
-                mode: ConnectionMode::Direct,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
-            })
+            .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+                Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                }),
+                None,
+            ))
             .unwrap();
         let transport = Transport::default();
         let core = ubaa_core::facade::testing::with_routing_in_config_directory(
             transport.clone(),
             transport.clone(),
             &root,
-            OffCampusProbe,
+            TestProbe::Fixed(ubaa_core::facade::NetworkState::OffCampus),
         )
         .unwrap();
+        ubaa_core::facade::testing::set_route_pin(&core, config);
         let bridge = BridgeClient::from_core(core);
         if reset {
             bridge.reset_network_routing().await.unwrap();
-            tokio::time::timeout(Duration::from_secs(1), bridge.schedule_today())
-                .await
-                .unwrap()
-                .unwrap();
+            tokio::time::timeout(
+                Duration::from_secs(1),
+                bridge.schedule_today(crate::api::read::BridgeReadMode::Auto),
+            )
+            .await
+            .unwrap()
+            .unwrap();
         } else {
-            let exam = bridge.exam_arrangement("synthetic-term".into());
+            let exam = bridge.exam_arrangement(
+                "synthetic-term".into(),
+                crate::api::read::BridgeReadMode::Auto,
+            );
             tokio::pin!(exam);
             tokio::select! {
                 () = transport.exam_started.notified() => {},
@@ -432,12 +513,14 @@ async fn 慢考试在途时签到和课表仍可完成() {
     let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = Transport::default();
     bridge.replace_core_for_test(
@@ -445,19 +528,30 @@ async fn 慢考试在途时签到和课表仍可完成() {
             transport.clone(),
             transport.clone(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"").unwrap(),
-            NoProbe,
+            Some(ubaa_core::facade::ConnectionMode::Direct),
+            TestProbe::Never,
         )
         .unwrap(),
     );
-    let exam = bridge.exam_arrangement("synthetic-term".into());
+    let exam = bridge.exam_arrangement(
+        "synthetic-term".into(),
+        crate::api::read::BridgeReadMode::Auto,
+    );
     tokio::pin!(exam);
     tokio::select! {
         () = transport.exam_started.notified() => {},
         result = &mut exam => panic!("考试应等待释放：{:?}", result.err()),
     }
-    let signin = tokio::time::timeout(crate::TEST_HANG_TIMEOUT, bridge.signin_today()).await;
-    let schedule = tokio::time::timeout(crate::TEST_HANG_TIMEOUT, bridge.schedule_today()).await;
+    let signin = tokio::time::timeout(
+        crate::TEST_HANG_TIMEOUT,
+        bridge.signin_today(crate::api::read::BridgeReadMode::Auto),
+    )
+    .await;
+    let schedule = tokio::time::timeout(
+        crate::TEST_HANG_TIMEOUT,
+        bridge.schedule_today(crate::api::read::BridgeReadMode::Auto),
+    )
+    .await;
     transport.finish_exam.notify_one();
     exam.await.unwrap();
     bridge.dispose().await.unwrap();
@@ -471,24 +565,32 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     let root = ubaa_test_support::test_temp_dir("ubaa_cancel_diagnostics_prepare").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: vec![],
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let bridge = Arc::new(BridgeClient::from_core(
         UbaaClient::with_routing(
             Transport::default(),
             Transport::default(),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
-            NoProbe,
+            Some(ubaa_core::facade::ConnectionMode::Direct),
+            TestProbe::Never,
         )
         .unwrap(),
     ));
-    bridge.auth_status().await.unwrap();
+    bridge.set_raw_diagnostics_enabled(true);
+    bridge
+        .current_client()
+        .unwrap()
+        .auth_status()
+        .await
+        .unwrap();
     assert!(
         bridge
             .export_raw_diagnostics()
@@ -506,7 +608,15 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     lock.try_lock().unwrap();
     let pending = tokio::spawn({
         let bridge = bridge.clone();
-        async move { bridge.prepare_interactive_login(&login).await }
+        async move {
+            bridge
+                .login(
+                    "fixture-user".into(),
+                    "synthetic-password".into(),
+                    Some(crate::frb_generated::RustAutoOpaque::new(login.clone())),
+                )
+                .await
+        }
     });
     // 旧记录清空说明准备已领取资格，文件锁仍阻止清理槽位完成。
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
@@ -533,6 +643,80 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
 }
 
 #[tokio::test]
+async fn 脱敏诊断默认开启且关闭会立即清空记录() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_raw_diag_opt_in").unwrap();
+    let store = FileSessionStore::new(&root).unwrap();
+    store
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
+        .unwrap();
+    let bridge = BridgeClient::from_core(
+        UbaaClient::with_routing(
+            Transport::default(),
+            Transport::default(),
+            store,
+            Some(ubaa_core::facade::ConnectionMode::Direct),
+            TestProbe::Never,
+        )
+        .unwrap(),
+    );
+    assert!(bridge.raw_diagnostics_enabled());
+    let initial: serde_json::Value =
+        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
+    assert_eq!(initial["enabled"], true);
+    assert_eq!(initial["records"], serde_json::json!([]));
+    assert_eq!(initial["max_bytes"], 4 * 1024 * 1024);
+
+    // 默认开启时发起请求即写入脱敏诊断缓冲。
+    bridge
+        .current_client()
+        .unwrap()
+        .auth_status()
+        .await
+        .unwrap();
+    bridge
+        .schedule_today(crate::api::read::BridgeReadMode::Auto)
+        .await
+        .unwrap();
+    let captured: serde_json::Value =
+        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
+    assert_eq!(captured["enabled"], true);
+    assert!(
+        captured["records"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    );
+
+    // 手动关闭后立即清空记录且不再采集。
+    bridge.set_raw_diagnostics_enabled(false);
+    assert!(!bridge.raw_diagnostics_enabled());
+    let cleared: serde_json::Value =
+        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
+    assert_eq!(cleared["enabled"], false);
+    assert_eq!(cleared["records"], serde_json::json!([]));
+    bridge
+        .schedule_today(crate::api::read::BridgeReadMode::Auto)
+        .await
+        .unwrap();
+    let still_empty: serde_json::Value =
+        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
+    assert_eq!(still_empty["enabled"], false);
+    assert_eq!(still_empty["records"], serde_json::json!([]));
+
+    // 重新开启后恢复采集。
+    bridge.set_raw_diagnostics_enabled(true);
+    assert!(bridge.raw_diagnostics_enabled());
+    bridge.dispose().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn pure_getters_and_reads_do_not_block_behind_inflight_read() {
     use futures_util::FutureExt;
 
@@ -540,10 +724,6 @@ async fn pure_getters_and_reads_do_not_block_behind_inflight_read() {
     let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
     let _client = bridge.current_client().unwrap();
 
-    assert!(
-        bridge.has_saved_session().is_ok(),
-        "has_saved_session must not block"
-    );
     assert!(
         bridge.account_scope().now_or_never().is_some(),
         "account_scope must not block"
@@ -560,16 +740,28 @@ async fn pure_getters_and_reads_do_not_block_behind_inflight_read() {
         "ihome_config must complete without blocking"
     );
     assert!(
-        tokio::time::timeout(wait, bridge.portal_profile())
-            .await
-            .is_ok(),
+        tokio::time::timeout(
+            wait,
+            bridge.portal_profile(crate::api::read::BridgeReadMode::Auto)
+        )
+        .await
+        .is_ok(),
         "portal_profile must complete without blocking"
     );
     assert!(
-        tokio::time::timeout(wait, bridge.finance_incomes())
+        tokio::time::timeout(
+            wait,
+            bridge.finance_incomes(crate::api::read::BridgeReadMode::Auto)
+        )
+        .await
+        .is_ok(),
+        "finance_incomes must complete without blocking"
+    );
+    assert!(
+        tokio::time::timeout(wait, bridge.dormitory_snapshot())
             .await
             .is_ok(),
-        "finance_incomes must complete without blocking"
+        "dormitory_snapshot must complete without blocking"
     );
     assert!(
         tokio::time::timeout(wait, bridge.health_cloud_page(None))
@@ -578,7 +770,12 @@ async fn pure_getters_and_reads_do_not_block_behind_inflight_read() {
         "health_cloud_page must complete without blocking"
     );
     assert!(
-        tokio::time::timeout(wait, bridge.user_info()).await.is_ok(),
+        tokio::time::timeout(
+            wait,
+            bridge.user_profile(crate::api::read::BridgeReadMode::Auto)
+        )
+        .await
+        .is_ok(),
         "user_info must complete without blocking"
     );
     assert!(
@@ -590,4 +787,126 @@ async fn pure_getters_and_reads_do_not_block_behind_inflight_read() {
 
     bridge.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 共享运行时在读取返回前拒绝旧代次即使客户端已重新绑定() {
+    use ubaa_core::facade::{RouteDiagnostic, RoutePolicy, RouteResolution, Routed};
+    let root = ubaa_test_support::test_temp_dir("runtime_delivery").unwrap();
+    let bridge = BridgeClient::from_core(
+        UbaaClient::with_routing(
+            Transport::default(),
+            Transport::default(),
+            FileSessionStore::new(root.join("core")).unwrap(),
+            None,
+            TestProbe::Never,
+        )
+        .unwrap(),
+    );
+    bridge
+        .bind_account_generation(1, true, Some("fixture-user".into()))
+        .unwrap();
+    let rebound = bridge.clone();
+    let result = crate::api::read::BridgeReadMode::Auto
+        .read(
+            &bridge.current_client().unwrap(),
+            Some(ubaa_core::facade::RecoveryTarget::Schedule),
+            move || {
+                let rebound = rebound.clone();
+                Box::pin(async move {
+                    rebound.bind_account_generation(2, true, None).unwrap();
+                    let mode = ConnectionMode::Direct;
+                    Ok(Routed {
+                        data: 7,
+                        resolution: RouteResolution {
+                            mode,
+                            policy: RoutePolicy::Direct,
+                            diagnostic: RouteDiagnostic::new(NetworkState::Campus, mode),
+                        },
+                    })
+                })
+            },
+        )
+        .await;
+    assert_eq!(
+        result.unwrap_err().code,
+        crate::api::client::BridgeErrorCode::OperationConflict
+    );
+}
+
+#[tokio::test]
+async fn 共享运行时读取只恢复一次且无许可或无目标不补跑() {
+    use ubaa_core::facade::RecoveryTarget;
+    use ubaa_core::facade::{
+        RouteDiagnostic, RoutePolicy, RouteResolution, RoutedError, UbaaError,
+    };
+    for (permit, target, expected) in [
+        (true, Some(RecoveryTarget::Schedule), 2),
+        (true, Some(RecoveryTarget::Finance), 2),
+        (true, Some(RecoveryTarget::Dormitory), 2),
+        (true, Some(RecoveryTarget::Ihome), 2),
+        (true, Some(RecoveryTarget::HealthCloud), 2),
+        (true, Some(RecoveryTarget::Bhpan), 2),
+        (false, Some(RecoveryTarget::Schedule), 1),
+        (true, None, 1),
+    ] {
+        let root = ubaa_test_support::test_temp_dir("runtime_schedule").unwrap();
+        let store = FileSessionStore::new(root.join("core")).unwrap();
+        let mode = ConnectionMode::Direct;
+        store
+            .save_dual(&{
+                let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                };
+                match mode {
+                    ConnectionMode::Direct => {
+                        ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                    }
+                    ConnectionMode::WebVpn => {
+                        ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                    }
+                }
+            })
+            .unwrap();
+        let bridge = BridgeClient::from_core(
+            UbaaClient::with_routing(
+                Transport::default(),
+                Transport::default(),
+                store,
+                Some(ubaa_core::facade::ConnectionMode::Direct),
+                TestProbe::Never,
+            )
+            .unwrap(),
+        );
+        bridge
+            .bind_account_generation(1, permit, Some("fixture-user".into()))
+            .unwrap();
+        let calls = Arc::new(AtomicU8::new(0));
+        let count = calls.clone();
+        let error = crate::api::read::BridgeReadMode::Auto
+            .read(&bridge.current_client().unwrap(), target, move || {
+                let count = count.clone();
+                Box::pin(async move {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    Err::<ubaa_core::facade::Routed<()>, _>(RoutedError {
+                        error: UbaaError::authentication_required("合成过期"),
+                        resolution: Some(RouteResolution {
+                            mode,
+                            policy: RoutePolicy::Direct,
+                            diagnostic: RouteDiagnostic::new(NetworkState::Campus, mode),
+                        }),
+                    })
+                })
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(calls.load(Ordering::SeqCst), expected, "{target:?}");
+        assert_eq!(
+            error.code,
+            crate::api::client::BridgeErrorCode::AuthenticationRequired
+        );
+        bridge.dispose().await.unwrap();
+    }
 }

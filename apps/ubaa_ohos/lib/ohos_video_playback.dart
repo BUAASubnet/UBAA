@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:video_player/video_player.dart';
 
 final class OhosVideoPlaybackCapability implements VideoPlaybackCapability {

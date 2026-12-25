@@ -1,53 +1,45 @@
-import 'package:ubaa_test_support/privacy.dart';
-import 'package:ubaa_test_support/ubaa_test_support.dart';
-
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../../support/schedule/navigation/backend.dart';
 
-class _EntryBackend extends ScheduleNavigationBackend {
+final class _EntryGates {
+  final trace = ScheduleTrace();
   final terms = Completer<void>(),
       weeks = Completer<void>(),
       courses = Completer<void>();
   final calls = <FeatureQueryView>[];
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) async =>
-      const FeatureResult.empty();
-  @override
-  Future<FeatureResult> loadFeatureQuery(
-    FeatureId feature,
-    FeatureQuery query,
-  ) async {
-    if (feature == FeatureId.schedule) {
-      calls.add(query.view);
-      switch (query.view) {
-        case FeatureQueryView.scheduleTerms:
-          await terms.future;
-        case FeatureQueryView.scheduleWeeks:
-          await weeks.future;
-        case FeatureQueryView.scheduleWeek:
-          await courses.future;
-        default:
-          break;
-      }
+  Future<void> wait(FeatureQueryView view) async {
+    calls.add(view);
+    switch (view) {
+      case FeatureQueryView.scheduleTerms:
+        await terms.future;
+      case FeatureQueryView.scheduleWeeks:
+        await weeks.future;
+      case FeatureQueryView.scheduleWeek:
+        await courses.future;
+      default:
+        break;
     }
-    return super.loadFeatureQuery(feature, query);
   }
 }
 
 void main() {
   testWidgets('首页空课表入口逐帧保留加载占位，索引不进入正文', (tester) async {
-    final backend = _EntryBackend();
+    final backend = _EntryGates();
     await tester.pumpWidget(
       UbaaFlutterApp(
         preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
+        backend: createScheduleNavigationAdapter(
+          trace: backend.trace,
+          beforeRead: backend.wait,
+        ),
         credentialVault: MemoryCredentialVault(),
         localAccountStore: MemoryLocalAccountStore(
           initialAccount: const LocalAccount(
@@ -101,7 +93,7 @@ void main() {
         FeatureQueryView.scheduleWeek,
       ]),
     );
-    expect(backend.scheduleReads.map((q) => (q.term, q.week)), [
+    expect(backend.trace.scheduleReads.map((q) => (q.term, q.week)), [
       ('2026-2027-1', 4),
     ]);
     final before = backend.calls.length;
@@ -114,15 +106,18 @@ void main() {
     expect(backend.calls.length, before);
   });
   testWidgets('自动定位失败可重试，恢复后直接显示课表', (tester) async {
-    final backend = _EntryBackend()
-      ..failOptions = FeatureQueryView.scheduleWeeks;
+    final backend = _EntryGates()
+      ..trace.failOptions = FeatureQueryView.scheduleWeeks;
     backend.terms.complete();
     backend.weeks.complete();
     backend.courses.complete();
     await tester.pumpWidget(
       UbaaFlutterApp(
         preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
+        backend: createScheduleNavigationAdapter(
+          trace: backend.trace,
+          beforeRead: backend.wait,
+        ),
         credentialVault: MemoryCredentialVault(),
         localAccountStore: MemoryLocalAccountStore(
           initialAccount: const LocalAccount(
@@ -136,21 +131,24 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.byTooltip('打开课表'));
     await tester.pumpAndSettle();
-    expect(backend.scheduleReads, isEmpty);
-    backend.failOptions = null;
+    expect(backend.trace.scheduleReads, isEmpty);
+    backend.trace.failOptions = null;
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
     expect(find.text('合成课程1'), findsOneWidget);
   });
 
   testWidgets('自动定位时取消学期选择仍能继续进入课表', (tester) async {
-    final backend = _EntryBackend();
+    final backend = _EntryGates();
     backend.weeks.complete();
     backend.courses.complete();
     await tester.pumpWidget(
       UbaaFlutterApp(
         preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
+        backend: createScheduleNavigationAdapter(
+          trace: backend.trace,
+          beforeRead: backend.wait,
+        ),
         credentialVault: MemoryCredentialVault(),
         localAccountStore: MemoryLocalAccountStore(
           initialAccount: const LocalAccount(
@@ -172,7 +170,7 @@ void main() {
     await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
     expect(find.text('合成课程1'), findsOneWidget);
-    expect(backend.scheduleReads.map((q) => (q.term, q.week)), [
+    expect(backend.trace.scheduleReads.map((q) => (q.term, q.week)), [
       ('2026-2027-1', 4),
     ]);
   });

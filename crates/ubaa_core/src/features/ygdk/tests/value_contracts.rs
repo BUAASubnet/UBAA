@@ -174,7 +174,8 @@ fn 阳光打卡上传正文匹配冻结_multipart_字段() {
 
 #[test]
 fn 完整上海时间被规范化为冻结_epoch与展示区间() {
-    let normalized = normalize_submit_request(&valid_submit_request()).expect("规范化提交输入");
+    let request = valid_submit_request();
+    let normalized = normalize_submit_request(&request).expect("规范化提交输入");
 
     assert_eq!(normalized.start_epoch_seconds, 1_775_001_600);
     assert_eq!(normalized.end_epoch_seconds, 1_775_005_200);

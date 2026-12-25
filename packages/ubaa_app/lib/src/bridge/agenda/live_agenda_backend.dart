@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PanicException;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../support/mapping.dart' show bridgeMapError;
@@ -20,14 +22,14 @@ final class LiveAgendaBackend
   LiveAgendaBackend({
     required String configDir,
     required BridgeClient Function() client,
-    BridgeSharedAccount? Function()? nativeAccount,
+    BridgeClient? Function()? boundClient,
   }) : _configDir = configDir,
        _client = client,
-       _nativeAccount = nativeAccount;
+       _boundClient = boundClient;
 
   final String _configDir;
   final BridgeClient Function() _client;
-  final BridgeSharedAccount? Function()? _nativeAccount;
+  final BridgeClient? Function()? _boundClient;
   BridgeAgendaStore? _handle;
   BridgeAgendaSyncService? _syncHandle;
   String? _account;
@@ -49,6 +51,11 @@ final class LiveAgendaBackend
         AgendaException(_mapAgendaFailure(e.failure)),
         stack,
       );
+    } on PanicException catch (_, stack) {
+      Error.throwWithStackTrace(
+        const AgendaException(AgendaFailure.unavailable),
+        stack,
+      );
     }
   }
 
@@ -59,23 +66,26 @@ final class LiveAgendaBackend
   Future<void> openAccount(String accountId) => _call(() async {
     close();
     final opening = _opening;
-    final native = _nativeAccount?.call();
-    final handle = native == null
-        ? await BridgeAgendaStore.open(
-            configDir: _configDir,
-            accountId: accountId,
-          )
-        : await BridgeAgendaStore.openShared(
-            configDir: _configDir,
-            accountId: accountId,
-            scope: native,
-          );
+    final opened = await BridgeAgendaStore.open(
+      configDir: _configDir,
+      accountId: accountId,
+    );
+    final bound = _boundClient?.call();
+    final BridgeAgendaStore handle;
+    if (bound != null) {
+      handle = opened.bindClient(client: bound);
+      opened.dispose();
+    } else {
+      handle = opened;
+    }
     try {
-      if (opening != _opening)
+      if (opening != _opening) {
         throw const AgendaException(AgendaFailure.superseded);
+      }
       await handle.activate();
-      if (opening != _opening)
+      if (opening != _opening) {
         throw const AgendaException(AgendaFailure.superseded);
+      }
       _handle = handle;
       _account = accountId;
       _opened = true;
@@ -85,15 +95,11 @@ final class LiveAgendaBackend
     }
   });
 
-  Future<void> bindSharedAccount(BridgeSharedAccount scope) async {
+  void bindClient(BridgeClient client) {
     _opening++;
     final handle = _handle;
     if (handle == null) return;
-    final rebound = await handle.withSharedAccount(scope: scope);
-    if (!identical(handle, _handle)) {
-      rebound.dispose();
-      return;
-    }
+    final rebound = handle.bindClient(client: client);
     _handle = rebound;
     _syncHandle?.dispose();
     _syncHandle = null;
@@ -202,15 +208,15 @@ final class LiveAgendaBackend
 
   @override
   Future<AgendaQueryResult> queryLocal(AgendaQuery query) => _call(() async {
-    final value = await _store.queryLocal(query: toAgendaQuery(query));
+    final value = await _store.query(query: toAgendaQuery(query));
     return fromAgendaQueryResult(value);
   });
 
   @override
   Future<AgendaQueryResult> query(AgendaQuery query) => _call(() async {
-    final value = await _store.queryWithClient(
-      client: _client(),
+    final value = await _store.query(
       query: toAgendaQuery(query),
+      client: _client(),
     );
     return fromAgendaQueryResult(value);
   });
@@ -220,16 +226,14 @@ final class LiveAgendaBackend
     AgendaQuery query,
     bool includeCompleted,
   ) => _call(() async {
-    final value = query.term.trim().isEmpty
-        ? await _store.exportIcs(
-            query: toAgendaQuery(query),
-            includeCompleted: includeCompleted,
-          )
-        : await _store.exportWithClient(
-            client: _client(),
-            query: toAgendaQuery(query),
-            includeCompleted: includeCompleted,
-          );
+    final options = BridgeAgendaExportOptions(
+      query: toAgendaQuery(query),
+      includeCompleted: includeCompleted,
+    );
+    final value = await _store.exportIcs(
+      options: options,
+      client: query.term.trim().isEmpty ? null : _client(),
+    );
     return AgendaExportResult(
       ics: value.ics,
       exportedCount: value.exportedCount,
@@ -276,12 +280,15 @@ final class LiveAgendaBackend
     String? rrule,
     AgendaTime now,
   ) => _call(
-    () => _store.edit(
+    () => _store.editDraft(
       itemId: itemId,
       scope: toAgendaEditScope(scope),
       at: at == null ? null : toAgendaTime(at),
-      content: toAgendaContent(content),
-      rrule: rrule,
+      draft: BridgeAgendaDraft(
+        content: toAgendaContent(content),
+        rrule: rrule,
+        exdates: const [],
+      ),
       now: toAgendaTime(now),
     ),
   );
@@ -319,7 +326,8 @@ final class LiveAgendaBackend
   @override
   Future<void> setOverlay(AgendaOverlayDraft value, AgendaTime now) => _call(
     () => _store.setOverlay(
-      overlay: toAgendaOverlayDraft(value),
+      key: toSchoolAgendaKey(value.key),
+      draft: toAgendaOverlayDraft(value),
       now: toAgendaTime(now),
     ),
   );
@@ -332,8 +340,9 @@ final class LiveAgendaBackend
 
   @override
   Future<void> clearOverlay(SchoolAgendaKey key, AgendaTime now) => _call(
-    () => _store.clearOverlay(
+    () => _store.setOverlay(
       key: toSchoolAgendaKey(key),
+      draft: null,
       now: toAgendaTime(now),
     ),
   );

@@ -3,9 +3,19 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart'
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PanicException;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    as rust
+    show
+        BridgeClient,
+        BridgeClassroomSlideExportProgressHandle,
+        BridgeError,
+        ClassroomSlideExportPlan,
+        ClassroomSlideExportProgress,
+        ClassroomSlidePdfReceipt;
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart'
     show BhpanFileSaver, createClassroomSlideStagingDir;
 
 import '../bridge/support/mapping.dart' show bridgeMapError;
@@ -15,26 +25,26 @@ typedef ClassroomSlideProgressCallback =
     void Function(ClassroomSlideExportProgress progress);
 
 typedef ClassroomSlidePrepareCall =
-    Future<BridgeClassroomSlideExportPlan> Function({
+    Future<rust.ClassroomSlideExportPlan> Function({
       required List<String> urls,
       required String workDir,
     });
 
 typedef ClassroomSlidePrepareWithProgressCall =
-    Future<BridgeClassroomSlideExportPlan> Function({
+    Future<rust.ClassroomSlideExportPlan> Function({
       required List<String> urls,
       required String workDir,
       ClassroomSlideProgressCallback? onProgress,
     });
 
 typedef ClassroomSlideExportPdfCall =
-    Future<BridgeClassroomSlidePdfReceipt> Function({
+    Future<rust.ClassroomSlidePdfReceipt> Function({
       required List<String> imagePaths,
       required String destPath,
     });
 
 typedef ClassroomSlideExportPdfWithProgressCall =
-    Future<BridgeClassroomSlidePdfReceipt> Function({
+    Future<rust.ClassroomSlidePdfReceipt> Function({
       required List<String> imagePaths,
       required String destPath,
       ClassroomSlideProgressCallback? onProgress,
@@ -66,7 +76,7 @@ Future<ClassroomSlideExportSession> prepareClassroomSlideExport({
       await (createStagingDir ?? createClassroomSlideStagingDir)();
   final urls = [for (final slide in slides) slide.imageUrl];
   final prepareWithProgress = progressHooks?.prepare;
-  final BridgeClassroomSlideExportPlan plan;
+  final rust.ClassroomSlideExportPlan plan;
   try {
     if (prepareWithProgress != null) {
       plan = await prepareWithProgress(
@@ -80,17 +90,23 @@ Future<ClassroomSlideExportSession> prepareClassroomSlideExport({
       plan = await _runBridgeWithProgress(
         onProgress: onProgress,
         action: (handle) =>
-            BridgeClient.prepareClassroomSlideExportWithProgress(
+            rust.BridgeClient.prepareClassroomSlideExportWithProgress(
               urls: urls,
               workDir: stagingDir.path,
               progress: handle,
             ),
       );
     }
-  } on BridgeError catch (error, stack) {
+  } on rust.BridgeError catch (error, stack) {
     await _deleteDirSafely(stagingDir);
     Error.throwWithStackTrace(
       UbaaErrorMapper.fromObject(bridgeMapError(error)),
+      stack,
+    );
+  } on PanicException catch (_, stack) {
+    await _deleteDirSafely(stagingDir);
+    Error.throwWithStackTrace(
+      UbaaErrorMapper.fromCode(UbaaErrorCode.internalError),
       stack,
     );
   } on Object {
@@ -116,7 +132,7 @@ Future<ClassroomSlideExportSession> prepareClassroomSlideExport({
 
 List<ClassroomSlideExportItem> _buildExportItems(
   List<ClassroomSlide> slides,
-  BridgeClassroomSlideExportPlan plan,
+  rust.ClassroomSlideExportPlan plan,
 ) {
   final items = <ClassroomSlideExportItem>[];
   for (var i = 0; i < slides.length; i++) {
@@ -132,7 +148,7 @@ List<ClassroomSlideExportItem> _buildExportItems(
         isAvailable: path != null,
         width: analyzed?.width ?? 0,
         height: analyzed?.height ?? 0,
-        byteLen: analyzed?.byteLen.toInt() ?? 0,
+        byteLen: analyzed?.byteLen ?? 0,
         isIclassSignin: analyzed?.isIclassSignin ?? false,
         hasOtherQr: analyzed?.hasOtherQr ?? false,
         isDarkBlank: analyzed?.isDarkBlank ?? false,
@@ -145,10 +161,12 @@ List<ClassroomSlideExportItem> _buildExportItems(
 
 Future<T> _runBridgeWithProgress<T>({
   required ClassroomSlideProgressCallback? onProgress,
-  required Future<T> Function(BridgeClassroomSlideExportProgressHandle handle)
+  required Future<T> Function(
+    rust.BridgeClassroomSlideExportProgressHandle handle,
+  )
   action,
 }) {
-  final handle = BridgeClassroomSlideExportProgressHandle();
+  final handle = rust.BridgeClassroomSlideExportProgressHandle();
   if (onProgress == null) {
     return action(handle).whenComplete(handle.dispose);
   }
@@ -164,17 +182,17 @@ Future<T> _runBridgeWithProgress<T>({
 @visibleForTesting
 Future<T> trackClassroomSlideExportProgress<T>({
   required ClassroomSlideProgressCallback onProgress,
-  required BridgeClassroomSlideExportProgress Function() readProgress,
+  required rust.ClassroomSlideExportProgress Function() readProgress,
   required void Function() disposeHandle,
   required Future<T> Function() action,
   Duration pollInterval = const Duration(milliseconds: 80),
 }) async {
   ClassroomSlideExportProgress? last;
   void emit() {
-    final mapped = _mapProgress(readProgress());
-    if (mapped == last) return;
-    last = mapped;
-    onProgress(mapped);
+    final current = readProgress();
+    if (current == last) return;
+    last = current;
+    onProgress(current);
   }
 
   emit();
@@ -187,28 +205,6 @@ Future<T> trackClassroomSlideExportProgress<T>({
     disposeHandle();
   }
 }
-
-ClassroomSlideExportProgress _mapProgress(
-  BridgeClassroomSlideExportProgress raw,
-) => ClassroomSlideExportProgress(
-  phase: switch (raw.phase) {
-    BridgeClassroomSlideExportPhase.preparing =>
-      ClassroomSlideExportPhase.preparing,
-    BridgeClassroomSlideExportPhase.downloading =>
-      ClassroomSlideExportPhase.downloading,
-    BridgeClassroomSlideExportPhase.analyzing =>
-      ClassroomSlideExportPhase.analyzing,
-    BridgeClassroomSlideExportPhase.generatingPdf =>
-      ClassroomSlideExportPhase.generatingPdf,
-    BridgeClassroomSlideExportPhase.writingPdf =>
-      ClassroomSlideExportPhase.writingPdf,
-    BridgeClassroomSlideExportPhase.completed =>
-      ClassroomSlideExportPhase.completed,
-    BridgeClassroomSlideExportPhase.failed => ClassroomSlideExportPhase.failed,
-  },
-  completed: raw.completed,
-  total: raw.total,
-);
 
 final class _BridgeClassroomSlideExportSession
     implements ClassroomSlideExportSession {
@@ -266,7 +262,7 @@ final class _BridgeClassroomSlideExportSession
     if (destination == null) return null;
 
     try {
-      final BridgeClassroomSlidePdfReceipt receipt;
+      final rust.ClassroomSlidePdfReceipt receipt;
       if (exportPdfWithProgressFn != null) {
         receipt = await exportPdfWithProgressFn!(
           imagePaths: imagePaths,
@@ -281,21 +277,25 @@ final class _BridgeClassroomSlideExportSession
       } else {
         receipt = await _runBridgeWithProgress(
           onProgress: onProgress,
-          action: (handle) => BridgeClient.exportClassroomSlidesPdfWithProgress(
-            imagePaths: imagePaths,
-            destPath: destination.path,
-            progress: handle,
-          ),
+          action: (handle) =>
+              rust.BridgeClient.exportClassroomSlidesPdfWithProgress(
+                imagePaths: imagePaths,
+                destPath: destination.path,
+                progress: handle,
+              ),
         );
       }
       await destination.deliver(() => !_disposed);
-      return ClassroomSlidePdfReceipt(
-        pageCount: receipt.pageCount,
-        byteLen: receipt.byteLen.toInt(),
-      );
-    } on BridgeError catch (error, stack) {
+      return receipt;
+    } on rust.BridgeError catch (error, stack) {
       await destination.discard();
       Error.throwWithStackTrace(bridgeMapError(error), stack);
+    } on PanicException catch (_, stack) {
+      await destination.discard();
+      Error.throwWithStackTrace(
+        UbaaErrorMapper.fromCode(UbaaErrorCode.internalError),
+        stack,
+      );
     } on Object {
       await destination.discard();
       rethrow;

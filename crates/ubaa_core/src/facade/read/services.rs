@@ -3,8 +3,8 @@
 use crate::facade::routing::read_with_fallback;
 
 use crate::cache::{
-    CacheCompleteness, CacheObservation, CachePayload, CacheQuery, CacheScope, CacheWriteMode,
-    CachedBykcChosen, CachedDisplayProfile, CachedMaskedProfile, CachedYgdkOverview,
+    CacheObservation, CachePayload, CacheQuery, CacheWriteMode, CachedBykcChosen,
+    CachedDisplayProfile, CachedMaskedProfile, CachedYgdkOverview,
 };
 use crate::domain::{
     BykcChosenCourse, BykcCourse, BykcCoursePage, BykcStatistics, BykcUserProfile, CgyyDayInfo,
@@ -16,9 +16,9 @@ use crate::domain::{
 use crate::features::user;
 
 use super::super::client::UbaaClient;
-use super::super::home_cache::ygdk;
 use super::super::routing::{invalid_input, routed_error};
 use super::super::types::{CallerPinned, Operation, RoutedResult};
+use crate::cache::ygdk;
 
 fn confirms_cgyy_purposes(
     result: &crate::error::Result<(Vec<CgyyPurposeType>, CgyyPurposeSource)>,
@@ -43,19 +43,19 @@ impl UbaaClient {
             user::get_user_info(&mut runtime, &mut clear_workflow).await
         });
         let routed = self.finish_routed(resolution, result)?;
-        self.persist_read_cache(
+        let _ = self.persist_read_cache(
             fence.as_ref(),
             routed.resolution.mode,
             CacheQuery::DisplayProfile,
             CachePayload::DisplayProfile(CachedDisplayProfile::from_profile(&routed.data)),
-            CacheCompleteness::Complete,
+            CacheWriteMode::ReplaceComplete,
         );
-        self.persist_read_cache(
+        let _ = self.persist_read_cache(
             fence.as_ref(),
             routed.resolution.mode,
             CacheQuery::MaskedProfile,
             CachePayload::MaskedProfile(CachedMaskedProfile::from_profile(&routed.data)),
-            CacheCompleteness::Complete,
+            CacheWriteMode::ReplaceComplete,
         );
         Ok(routed)
     }
@@ -69,21 +69,10 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
             .await?;
-        let fence = self.repository.begin_fence().ok().flatten();
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            crate::features::bykc::get_profile(&mut self.runtime_for(resolution.mode)).await
-        );
-        let routed = self.finish_routed(resolution, result)?;
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::BykcProfile,
-            CachePayload::BykcProfile(routed.data.clone()),
-            CacheCompleteness::Complete,
-        );
-        Ok(routed)
+        self.read_routed(resolution, |mut runtime| async move {
+            crate::features::bykc::get_profile(&mut runtime).await
+        })
+        .await
     }
 
     /// 查询博雅课程分页。
@@ -106,31 +95,10 @@ impl UbaaClient {
                 resolution,
             ));
         }
-        let fence = self.repository.begin_fence().ok().flatten();
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            crate::features::bykc::get_courses(
-                &mut self.runtime_for(resolution.mode),
-                page,
-                size,
-                all
-            )
-            .await
-        );
-        let routed = self.finish_routed(resolution, result)?;
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::BykcCourses { page, size, all },
-            CachePayload::BykcCourses(routed.data.clone().into()),
-            if routed.data.complete {
-                CacheCompleteness::Complete
-            } else {
-                CacheCompleteness::Partial
-            },
-        );
-        Ok(routed)
+        self.read_routed(resolution, |mut runtime| async move {
+            crate::features::bykc::get_courses(&mut runtime, page, size, all).await
+        })
+        .await
     }
 
     /// 查询博雅课程详情。
@@ -148,33 +116,13 @@ impl UbaaClient {
                 resolution,
             ));
         }
-        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::bykc::get_course_detail(&mut self.runtime_for(resolution.mode), id)
                 .await
         );
-        let routed = self.finish_routed(resolution, result)?;
-        if let Some(fence) = &fence {
-            let now = chrono::Utc::now().timestamp();
-            let _ = self.repository.modify_with_fence(
-                fence,
-                &CacheScope {
-                    route: routed.resolution.mode,
-                    query: CacheQuery::BykcDetail { course_id: id },
-                },
-                CacheObservation { source_at: now, attempted_at: now },
-                CacheWriteMode::ReplaceComplete,
-                |previous| {
-                    let has_supplement = previous.is_some_and(|record| {
-                        matches!(&record.payload, CachePayload::BykcDetail(detail) if detail.supplement.is_some())
-                    });
-                    Ok((!has_supplement).then(|| CachePayload::BykcDetail(routed.data.clone().into())))
-                },
-            );
-        }
-        Ok(routed)
+        self.finish_routed(resolution, result)
     }
 
     /// 查询博雅已选课程。
@@ -198,7 +146,7 @@ impl UbaaClient {
         let routed = self.finish_routed(resolution, result)?;
         let (semester_start, semester_end, courses) = routed.data;
         if !semester_start.trim().is_empty() && !semester_end.trim().is_empty() {
-            self.persist_read_cache(
+            let _ = self.persist_read_cache(
                 fence.as_ref(),
                 routed.resolution.mode,
                 CacheQuery::BykcChosen,
@@ -207,7 +155,7 @@ impl UbaaClient {
                     semester_end,
                     courses: courses.iter().cloned().map(Into::into).collect(),
                 }),
-                CacheCompleteness::Complete,
+                CacheWriteMode::ReplaceComplete,
             );
         }
         Ok(super::super::types::Routed {
@@ -225,21 +173,10 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
             .await?;
-        let fence = self.repository.begin_fence().ok().flatten();
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            crate::features::bykc::get_statistics(&mut self.runtime_for(resolution.mode)).await
-        );
-        let routed = self.finish_routed(resolution, result)?;
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::BykcStatistics,
-            CachePayload::BykcStatistics(routed.data.clone()),
-            CacheCompleteness::Complete,
-        );
-        Ok(routed)
+        self.read_routed(resolution, |mut runtime| async move {
+            crate::features::bykc::get_statistics(&mut runtime).await
+        })
+        .await
     }
 
     /// 查询研讨室站点。
@@ -265,29 +202,10 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
         Self::log_cgyy_route(resolution, "sites.list");
-        let fence = self.repository.begin_fence().ok().flatten();
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            crate::features::cgyy::get_sites_observed(&mut self.runtime_for(resolution.mode)).await
-        );
-        let (data, complete) = self.finish_routed(resolution, result)?.data;
-        let routed = super::super::types::Routed { data, resolution };
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::CgyySites,
-            CachePayload::CgyySites(routed.data.clone()),
-            if complete {
-                CacheCompleteness::Complete
-            } else {
-                CacheCompleteness::Partial
-            },
-        );
-        Ok(super::super::types::Routed {
-            data: (routed.data, complete),
-            resolution,
+        self.read_routed(resolution, |mut runtime| async move {
+            crate::features::cgyy::get_sites_observed(&mut runtime).await
         })
+        .await
     }
 
     /// 查询研讨室用途类型。
@@ -314,7 +232,6 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
         Self::log_cgyy_route(resolution, "purposes.list");
-        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -324,23 +241,10 @@ impl UbaaClient {
             )
             .await
         );
-        let routed = self.finish_routed(
+        self.finish_routed(
             resolution,
             result.map(|(items, source)| CgyyPurposeTypes { items, source }),
-        )?;
-        let completeness = if routed.data.source == CgyyPurposeSource::Upstream {
-            CacheCompleteness::Complete
-        } else {
-            CacheCompleteness::Partial
-        };
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::CgyyPurposes,
-            CachePayload::CgyyPurposes(routed.data.clone()),
-            completeness,
-        );
-        Ok(routed)
+        )
     }
 
     /// 查询研讨室日期可用性。
@@ -385,32 +289,19 @@ impl UbaaClient {
         if page < 0 || size <= 0 {
             return Err(routed_error(invalid_input("分页参数无效"), resolution));
         }
-        let fence = self.repository.begin_fence().ok().flatten();
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
+        self.read_and_cache(
             resolution,
-            crate::features::cgyy::get_orders_observed(
-                &mut self.runtime_for(resolution.mode),
-                page,
-                size
-            )
-            .await
-        );
-        let (data, observed) = self.finish_routed(resolution, result)?.data;
-        let completeness = if observed {
-            CacheCompleteness::Complete
-        } else {
-            CacheCompleteness::Partial
-        };
-        let routed = super::super::types::Routed { data, resolution };
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::CgyyOrders { page, size },
-            CachePayload::CgyyOrders(routed.data.clone().into()),
-            completeness,
-        );
-        Ok(routed)
+            Some(CacheQuery::CgyyOrders { page, size }),
+            |mut runtime| async move {
+                crate::features::cgyy::get_orders_observed(&mut runtime, page, size).await
+            },
+            |(orders, observed)| (CachePayload::CgyyOrders(orders.clone().into()), *observed),
+        )
+        .await
+        .map(|routed| super::super::types::Routed {
+            data: routed.data.0,
+            resolution: routed.resolution,
+        })
     }
 
     /// 查询杭州校区空间预约（hzsm）场馆站点。
@@ -518,22 +409,13 @@ impl UbaaClient {
                 resolution,
             ));
         }
-        let fence = self.repository.begin_fence().ok().flatten();
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
+        self.read_and_cache(
             resolution,
-            crate::features::cgyy::get_order_detail(&mut self.runtime_for(resolution.mode), id)
-                .await
-        );
-        let routed = self.finish_routed(resolution, result)?;
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::CgyyDetail { order_id: id },
-            CachePayload::CgyyDetail(routed.data.clone().into()),
-            CacheCompleteness::Complete,
-        );
-        Ok(routed)
+            Some(CacheQuery::CgyyDetail { order_id: id }),
+            |mut runtime| async move { crate::features::cgyy::get_order_detail(&mut runtime, id).await },
+            |order| (CachePayload::CgyyDetail(order.clone().into()), true),
+        )
+        .await
     }
 
     /// 在调用方显式固定的已认证路线查询研讨室订单详情，不执行策略解析或 Auto 回退。
@@ -706,33 +588,10 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
             .await?;
-        let fence = self.repository.begin_fence().ok().flatten();
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            crate::features::libbook::get_bookings_observed(
-                &mut self.runtime_for(resolution.mode),
-                page,
-                limit
-            )
-            .await
-        );
-        let (data, observed) = self.finish_routed(resolution, result)?.data;
-        let complete = observed && data.page == page && data.limit == limit;
-        let completeness = if complete {
-            CacheCompleteness::Complete
-        } else {
-            CacheCompleteness::Partial
-        };
-        let routed = super::super::types::Routed { data, resolution };
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::LibBookBookings { page, limit },
-            CachePayload::LibBookBookings(routed.data.clone().into()),
-            completeness,
-        );
-        Ok(routed)
+        self.read_routed(resolution, |mut runtime| async move {
+            crate::features::libbook::get_bookings(&mut runtime, page, limit).await
+        })
+        .await
     }
 
     /// 查询阳光打卡概览。
@@ -795,22 +654,6 @@ impl UbaaClient {
         Ok(routed)
     }
 
-    /// 在调用方固定的已认证路线查询阳光打卡概览，不执行 Auto 探测或回退。
-    ///
-    /// # Errors
-    ///
-    /// 会话所有权失效、指定路线未认证或上游读取失败时返回错误。
-    pub async fn ygdk_overview_on_route(
-        &self,
-        route: ConnectionMode,
-    ) -> crate::error::Result<CallerPinned<YgdkOverview>> {
-        self.guard_caller_pinned_route(route)?;
-        Box::pin(self.read_on_pinned_route(route, async |runtime| {
-            crate::features::ygdk::get_overview(runtime).await
-        }))
-        .await
-    }
-
     /// 查询阳光打卡历史记录。
     ///
     /// # Errors
@@ -837,23 +680,5 @@ impl UbaaClient {
             .await
         );
         self.finish_routed(resolution, result)
-    }
-
-    /// 在调用方固定的已认证路线查询阳光打卡记录，不执行 Auto 探测或回退。
-    ///
-    /// # Errors
-    ///
-    /// 会话所有权失效、指定路线未认证、分页无效或上游读取失败时返回错误。
-    pub async fn ygdk_records_on_route(
-        &self,
-        route: ConnectionMode,
-        page: i32,
-        size: i32,
-    ) -> crate::error::Result<CallerPinned<YgdkRecordsPage>> {
-        self.guard_caller_pinned_route(route)?;
-        Box::pin(self.read_on_pinned_route(route, async |runtime| {
-            crate::features::ygdk::get_records(runtime, page, size, None).await
-        }))
-        .await
     }
 }

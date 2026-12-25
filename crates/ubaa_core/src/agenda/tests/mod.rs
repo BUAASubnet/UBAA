@@ -9,7 +9,7 @@ fn d(raw: &str) -> NaiveDate {
 }
 #[test]
 fn 清除在同一事务核对另一句柄新增的未同步数量() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_agenda").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_agenda").unwrap();
     let alias = "0123456789abcdef0123456789abcdef";
     let one = AgendaStore::open(&root, alias).unwrap();
     let two = AgendaStore::open(&root, alias).unwrap();
@@ -88,8 +88,8 @@ fn teaching_even_weeks_and_holiday() {
         vec![d("2026-03-04"), d("2026-04-01"), d("2026-04-15")]
     );
 }
-pub(super) fn root() -> crate::test_tmp::TestTempDir {
-    crate::test_tmp::test_temp_dir("ubaa_core_agenda_plaintext").unwrap()
+pub(super) fn root() -> ubaa_test_support::TestTempDir {
+    ubaa_test_support::test_temp_dir("ubaa_core_agenda_plaintext").unwrap()
 }
 pub(super) const ACCOUNT: &str = "00000000000000000000000000000001";
 #[test]
@@ -105,7 +105,7 @@ fn persistent_account_data_survives_reopen() {
 }
 struct OpenedStore {
     store: AgendaStore,
-    _temp: crate::test_tmp::TestTempDir,
+    _temp: ubaa_test_support::TestTempDir,
 }
 
 impl std::ops::Deref for OpenedStore {
@@ -321,8 +321,8 @@ fn tombstones_keep_unsynced_and_purge_only_synced_after_180_days() {
 #[test]
 fn accounts_routes_logout_and_cache_rebuild_are_independent() {
     use crate::facade::{
-        CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
-        ConnectionMode, OfflineRepository,
+        CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, ConnectionMode,
+        OfflineRepository,
     };
     let root = root();
     let item = event();
@@ -342,20 +342,22 @@ fn accounts_routes_logout_and_cache_rebuild_are_independent() {
     )
     .unwrap();
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-        let ticket = cache
-            .begin_read(CacheScope {
-                route,
-                query: CacheQuery::ScheduleToday {
-                    date: "2026-01-31".into(),
-                },
-            })
-            .unwrap();
+        let fence = cache.begin_fence().unwrap();
         let _ = cache
-            .publish(
-                &ticket,
+            .commit_with_fence(
+                &fence,
+                &CacheScope {
+                    route,
+                    query: CacheQuery::ScheduleToday {
+                        date: "2026-01-31".into(),
+                    },
+                },
                 CachePayload::Today(Vec::new()),
-                1,
-                CacheCompleteness::Complete,
+                crate::cache::CacheObservation {
+                    source_at: 1,
+                    attempted_at: 1,
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete,
             )
             .unwrap();
         assert!(store.get(id).unwrap().is_some());
@@ -367,14 +369,7 @@ fn accounts_routes_logout_and_cache_rebuild_are_independent() {
     store.activate().unwrap();
     assert_eq!(reopened.get(id).unwrap(), Some(item));
     cache.activate().unwrap();
-    cache.clear_for_reopen().unwrap();
-    OfflineRepository::clear_or_rebuild(
-        &root,
-        ACCOUNT,
-        CacheKey::new([1; 32]),
-        CacheLimits::default(),
-    )
-    .unwrap();
+    cache.clear().unwrap();
     assert!(reopened.get(id).unwrap().is_some());
     assert_eq!(store.unsynced_count().unwrap(), 1);
     assert_eq!(store.clear_local_data().unwrap(), 1);

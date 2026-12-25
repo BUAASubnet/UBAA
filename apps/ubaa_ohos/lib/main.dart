@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_host/ubaa_host.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/host.dart';
+import 'package:ubaa_app/platform.dart';
 
 import 'ohos_video_playback.dart';
 import 'ohos_qr_scanner.dart';

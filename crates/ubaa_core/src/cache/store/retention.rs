@@ -100,10 +100,6 @@ pub(super) fn classify(record: &CacheRecord, context: &Context, now: i64) -> Pri
     if record.scope.query == CacheQuery::ImportedSchedules {
         return Priority::Imported;
     }
-    // 旧库曾把进度写到 entries。完整导入由 ImportedSchedules 单独保存。
-    if matches!(record.scope.query, CacheQuery::ScheduleImport { .. }) {
-        return Priority::Expired;
-    }
     let Some(utc) = DateTime::<Utc>::from_timestamp(now, 0) else {
         return Priority::Recent;
     };
@@ -153,11 +149,6 @@ pub(super) fn classify(record: &CacheRecord, context: &Context, now: i64) -> Pri
                 Priority::Recent,
             )
         })),
-        CachePayload::LibBookBookings(v) => best(
-            v.bookings
-                .iter()
-                .map(|v| ended(day_end(&v.day), now, Priority::Recent)),
-        ),
         CachePayload::GradeScoreBaseline(_) | CachePayload::JudgeLinkOverrides { .. } => {
             Priority::Active
         }
@@ -165,14 +156,10 @@ pub(super) fn classify(record: &CacheRecord, context: &Context, now: i64) -> Pri
         | CachePayload::GradesOverview(_)
         | CachePayload::Terms(_)
         | CachePayload::Weeks(_)
-        | CachePayload::JudgeCourses(_)
-        | CachePayload::JudgeAssignments(_)
-        | CachePayload::JudgeCourseReview(_)
         | CachePayload::MaskedProfile(_)
         | CachePayload::DisplayProfile(_)
         | CachePayload::CampusProfile(_)
-        | CachePayload::BykcChosen(_)
-        | CachePayload::BykcStatistics(_) => Priority::Stable,
+        | CachePayload::BykcChosen(_) => Priority::Stable,
         CachePayload::EvaluationCurrent(_) => Priority::Recent,
         _ => Priority::Ordinary,
     }
@@ -212,17 +199,6 @@ fn query_priority(record: &CacheRecord, context: &Context, today: NaiveDate) -> 
                 priority = Priority::Active;
             }
             return Some(priority);
-        }
-        CacheQuery::Classrooms { date, .. }
-        | CacheQuery::CgyyDay { date, .. }
-        | CacheQuery::LibBookSeats { day: date, .. }
-        | CacheQuery::LibBookLibraries { day: date }
-        | CacheQuery::LibBookAreas { day: date, .. } => {
-            return Some(if day(date).is_some_and(|date| date < today) {
-                Priority::Expired
-            } else {
-                Priority::Ordinary
-            });
         }
         _ => {}
     }

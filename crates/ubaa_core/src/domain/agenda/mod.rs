@@ -6,9 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 /// 带 IANA 时区标识的校园时间。序列化保留偏移量与时区。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct AgendaTime {
     pub datetime: DateTime<FixedOffset>,
+    #[cfg_attr(feature = "json-schema", schemars(with = "String"))]
     pub timezone: Tz,
 }
 impl AgendaTime {
@@ -35,6 +37,7 @@ impl AgendaTime {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgendaKind {
@@ -43,6 +46,7 @@ pub enum AgendaKind {
 }
 
 /// 可编辑内容；全天结束时间为不包含在事项内的次日零点。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct AgendaContent {
     pub kind: AgendaKind,
@@ -64,7 +68,9 @@ impl AgendaContent {
     pub fn anchor(&self) -> Option<AgendaTime> {
         self.start.or(self.due)
     }
-    pub(crate) fn valid(&self) -> bool {
+    /// 使用与保存事项相同的规则核对编辑草稿。
+    #[must_use]
+    pub fn valid(&self) -> bool {
         !self.title.trim().is_empty()
             && self.title.len() <= 4096
             && [
@@ -96,6 +102,7 @@ impl AgendaContent {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct AgendaItem {
     pub id: Uuid,
@@ -130,12 +137,14 @@ impl AgendaItem {
     }
 }
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct SchoolAgendaKey {
     pub source: String,
     pub upstream_id: String,
 }
 /// `记录存在且未删除时，completed_at=None` 表示明确重新挂起，优先于上游完成。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct SchoolAgendaOverlay {
     pub key: SchoolAgendaKey,
@@ -161,6 +170,7 @@ impl SchoolAgendaOverlay {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgendaOccurrence {
+    pub rrule: Option<String>,
     pub item_id: Uuid,
     pub recurrence_id: String,
     pub content: AgendaContent,

@@ -21,7 +21,7 @@ function buildSite(site, out) {
   return spawnSync(
     process.execPath,
     [
-      join(root, "node_modules/vitepress/bin/vitepress.js"),
+      join(root, "docs/site/node_modules/vitepress/bin/vitepress.js"),
       "build",
       site,
       "--outDir",
@@ -42,10 +42,18 @@ test("VitePress 构建的两页显示真实夹具正文并按时间筛选", () =
     mkdirSync(site, { recursive: true });
     cpSync(join(root, "docs/site"), site, {
       recursive: true,
-      filter: (path) => !/\/\.vitepress\/(dist|cache)(\/|$)/.test(path),
+      filter: (path) =>
+        !/\/(\.vitepress\/(dist|cache)|node_modules)(\/|$)/.test(
+          path.replaceAll("\\", "/"),
+        ),
     });
     symlinkSync(join(root, "scripts"), join(work, "scripts"), "dir");
     symlinkSync(join(root, "node_modules"), join(work, "node_modules"), "dir");
+    symlinkSync(
+      join(root, "docs/site/node_modules"),
+      join(site, "node_modules"),
+      "dir",
+    );
     for (const file of readdirSync(fixtures)) {
       cpSync(join(fixtures, file), join(site, "announcements", file));
     }

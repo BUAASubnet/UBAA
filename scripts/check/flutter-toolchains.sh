@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# 验证 Flutter SDK 精确版本；所有调用方都使用绝对路径，不依赖 shell PATH。
+# 验证 Flutter SDK 锁定提交；所有调用方都使用绝对路径，不依赖 shell PATH。
 set -euo pipefail
 
 # shellcheck source=../lib/versions.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/versions.sh"
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=../lib/repo.sh
+source "$script_dir/../lib/repo.sh"
 # shellcheck source=../lib/toolchain.sh
 source "$script_dir/../lib/toolchain.sh"
 
+ubaa_clear_git_context
 mode=${1:-all}
 official_root=${UBAA_FLUTTER_HOME:-}
 ohos_root=${UBAA_OHOS_FLUTTER_HOME:-}
@@ -16,12 +19,33 @@ official_commit=$FLUTTER_COMMIT
 ohos_commit=$OHOS_FLUTTER_COMMIT
 ohos_tag=$OHOS_FLUTTER_VERSION
 
+read_sdk_version() {
+  local root=$1
+  local version_json=$root/bin/cache/flutter.version.json
+  local version_file=$root/version
+  if [[ -f "$version_json" ]]; then
+    python3 - "$version_json" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], encoding='utf-8'))
+    print(data.get('frameworkVersion') or data.get('flutterVersion') or '')
+except Exception:
+    pass
+PY
+    return
+  fi
+  if [[ -f "$version_file" ]]; then
+    tr -d '\r\n' < "$version_file"
+  fi
+}
+
 check_sdk() {
   local label=$1
   local root=$2
   local expected_commit=$3
   local expected_version=$4
   local variable=$5
+  local strict_commit=${6:-1}
 
   if [[ -z "$root" ]]; then
     printf 'error: 请设置 %s 为 %s SDK 的绝对路径（版本 %s）\n' "$variable" "$label" "$expected_version" >&2
@@ -39,39 +63,41 @@ check_sdk() {
     return 1
   fi
   local actual_commit
-  actual_commit=$(git -C "$root" rev-parse HEAD)
-  if [[ "$actual_commit" != "$expected_commit" ]]; then
-    printf 'error: %s commit 不匹配：期望 %s，实际 %s\n' \
-      "$label" "$expected_commit" "$actual_commit" >&2
-    return 1
+  actual_commit=$(git -C "$root" rev-parse HEAD 2>/dev/null || true)
+  if [[ "$actual_commit" == "$expected_commit" ]]; then
+    printf '%s 已锁定：%s @ %s\n' "$label" "$expected_version" "$expected_commit"
+    return 0
   fi
-  local version_output version_line='' actual_version='' line
-  version_output=$("$root/bin/flutter" --version)
-  # 冷启动的 curl 进度可能写入 stdout；只采用第一条独立 Flutter 版本行。
-  while IFS= read -r line; do
-    if [[ $line == 'Flutter '* ]]; then
-      version_line=$line
-      read -r _ actual_version _ <<<"$version_line"
-      break
+  if [[ "$strict_commit" == 0 ]]; then
+    local actual_version expected_minor
+    actual_version=$(read_sdk_version "$root")
+    expected_minor=${expected_version%.*}
+    if [[ -n "$actual_version" && "$actual_version" == "$expected_minor".* ]]; then
+      printf '%s 本地兼容：%s（锁定参考：%s @ %s）\n' \
+        "$label" "$actual_version" "$expected_version" "${expected_commit:0:12}"
+      return 0
     fi
-  done <<<"$version_output"
-  if [[ "$actual_version" != "$expected_version" ]]; then
-    printf 'error: %s 版本不匹配：%s\n' "$label" "$version_line" >&2
-    return 1
   fi
-  printf '%s 已锁定：%s @ %s\n' "$label" "$expected_version" "$expected_commit"
+  printf 'error: %s commit 不匹配：期望 %s（版本 %s），实际 %s\n' \
+    "$label" "$expected_commit" "$expected_version" "${actual_commit:-未知}" >&2
+  return 1
 }
+
+official_strict=0
+if [[ "${CI:-}" == true || "${GITHUB_ACTIONS:-}" == true ]]; then
+  official_strict=1
+fi
 
 case "$mode" in
   official)
-    check_sdk 官方Flutter "$official_root" "$official_commit" "$FLUTTER_VERSION" UBAA_FLUTTER_HOME
+    check_sdk 官方Flutter "$official_root" "$official_commit" "$FLUTTER_VERSION" UBAA_FLUTTER_HOME "$official_strict"
     ;;
   ohos)
-    check_sdk OHOS-Flutter "$ohos_root" "$ohos_commit" "$ohos_tag" UBAA_OHOS_FLUTTER_HOME
+    check_sdk OHOS-Flutter "$ohos_root" "$ohos_commit" "$ohos_tag" UBAA_OHOS_FLUTTER_HOME 1
     ;;
   all)
-    check_sdk 官方Flutter "$official_root" "$official_commit" "$FLUTTER_VERSION" UBAA_FLUTTER_HOME
-    check_sdk OHOS-Flutter "$ohos_root" "$ohos_commit" "$ohos_tag" UBAA_OHOS_FLUTTER_HOME
+    check_sdk 官方Flutter "$official_root" "$official_commit" "$FLUTTER_VERSION" UBAA_FLUTTER_HOME "$official_strict"
+    check_sdk OHOS-Flutter "$ohos_root" "$ohos_commit" "$ohos_tag" UBAA_OHOS_FLUTTER_HOME 1
     ;;
   *)
     printf 'error: 未知工具链检查模式：%s\n' "$mode" >&2

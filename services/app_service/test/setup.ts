@@ -1,3 +1,4 @@
 import { afterAll } from "vitest";
-import { env } from "./runtime";
-afterAll(() => env.DB.close());
+import { closeRuntime } from "./runtime";
+
+afterAll(() => closeRuntime());

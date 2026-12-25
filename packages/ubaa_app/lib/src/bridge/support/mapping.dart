@@ -1,17 +1,26 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show
+        BridgeCacheFailure,
+        BridgeCacheUsage,
+        BridgeError,
+        BridgeErrorCode,
+        BridgeErrorKind,
+        BridgeReadMeta,
+        UserProfile;
+import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
 part 'cache_failures.dart';
 part 'time.dart';
 
 UserSummary? bridgeProfileSummary(
-  BridgeUserProfile profile, {
+  UserProfile profile, {
   bool allowSchoolIdIdentity = false,
 }) {
   final username =
       bridgeNonBlank(profile.username) ??
       (allowSchoolIdIdentity ? bridgeNonBlank(profile.schoolId) : null);
   if (username == null || username.isEmpty) return null;
+  // Intentionally omit profile.idCardNumber and profile.idCardType (PII).
   return UserSummary(
     username: username,
     displayName: bridgeNonBlank(profile.name),
@@ -22,17 +31,16 @@ UserSummary? bridgeProfileSummary(
   );
 }
 
-ConnectionMode bridgeToConnectionMode(BridgeConnectionMode mode) =>
-    switch (mode) {
-      BridgeConnectionMode.direct => ConnectionMode.direct,
-      BridgeConnectionMode.webVpn => ConnectionMode.webvpn,
-    };
-
-BridgeConnectionMode bridgeToBridgeConnectionMode(ConnectionMode mode) =>
-    switch (mode) {
-      ConnectionMode.direct => BridgeConnectionMode.direct,
-      ConnectionMode.webvpn => BridgeConnectionMode.webVpn,
-    };
+(T, BridgeReadMeta) bridgeRequireOnlineRead<T>((T, BridgeReadMeta)? read) {
+  if (read == null) {
+    throw const BackendException(
+      UbaaErrorCode.internalError,
+      kind: UbaaErrorKind.internal,
+      retryable: false,
+    );
+  }
+  return read;
+}
 
 FeatureResult bridgeCountResult(
   int count,
@@ -71,39 +79,62 @@ FeatureResult bridgeOnlineRead(
     complete: complete,
     savedForOffline: false,
   );
-  if (!complete) {
+  return bridgeWithEvidence(result, evidence, incomplete: !complete);
+}
+
+DataEvidence bridgePersistedEvidence(
+  int fetchedAtSeconds,
+  bool complete,
+  String accountId, {
+  String? scopeDate,
+}) => DataEvidence(
+  origin: DataOrigin.persisted,
+  fetchedAt: bridgeCacheTime(fetchedAtSeconds),
+  complete: complete,
+  savedForOffline: true,
+  accountId: accountId,
+  scopeDate: scopeDate,
+);
+
+FeatureResult bridgeWithEvidence(
+  FeatureResult res,
+  DataEvidence evidence, {
+  bool incomplete = false,
+}) {
+  if (incomplete || res.error != null) {
     return FeatureResult.partial(
       error:
-          result.error ??
+          res.error ??
           const UiError(
             code: UbaaErrorCode.upstreamUnavailable,
             title: '读取不完整',
             message: '学校只返回了部分数据。',
             retryable: true,
           ),
-      summary: result.summary,
-      overview: result.overview,
-      details: result.details,
-      resolvedRoute: result.resolvedRoute,
-      pagination: result.pagination,
+      summary: res.summary,
+      overview: res.overview,
+      details: res.details,
+      resolvedRoute: res.resolvedRoute,
+      pagination: res.pagination,
       evidence: evidence,
     );
   }
-  return result.isEmpty
-      ? FeatureResult.empty(
-          overview: result.overview,
-          resolvedRoute: result.resolvedRoute,
-          pagination: result.pagination,
-          evidence: evidence,
-        )
-      : FeatureResult.success(
-          summary: result.summary,
-          overview: result.overview,
-          details: result.details,
-          resolvedRoute: result.resolvedRoute,
-          pagination: result.pagination,
-          evidence: evidence,
-        );
+  if (res.isEmpty) {
+    return FeatureResult.empty(
+      overview: res.overview,
+      resolvedRoute: res.resolvedRoute,
+      pagination: res.pagination,
+      evidence: evidence,
+    );
+  }
+  return FeatureResult.success(
+    summary: res.summary,
+    overview: res.overview,
+    details: res.details,
+    resolvedRoute: res.resolvedRoute,
+    pagination: res.pagination,
+    evidence: evidence,
+  );
 }
 
 FeaturePagination bridgePagination({
@@ -149,28 +180,6 @@ String bridgeRequiredQueryValue(String? value, String label) {
   return trimmed;
 }
 
-int bridgeRequiredPositiveInt(int? value, String label) {
-  if (value == null || value <= 0) {
-    throw BackendException(UbaaErrorCode.invalidInput, detail: '$label 必须为正整数');
-  }
-  return value;
-}
-
-int bridgeRequiredPositiveQueryInt(String? value, String label) {
-  final trimmed = value?.trim();
-  final parsed = trimmed == null ? null : int.tryParse(trimmed);
-  if (parsed == null || parsed <= 0) {
-    throw BackendException(UbaaErrorCode.invalidInput, detail: '$label 必须为正整数');
-  }
-  return parsed;
-}
-
-String bridgeDateOnly(DateTime value) {
-  final month = value.month.toString().padLeft(2, '0');
-  final day = value.day.toString().padLeft(2, '0');
-  return '${value.year}-$month-$day';
-}
-
 String? bridgeNonBlank(String? value) {
   final trimmed = value?.trim();
   return trimmed == null || trimmed.isEmpty ? null : trimmed;
@@ -194,9 +203,7 @@ BackendException bridgeMapError(BridgeError error) {
     captchaRequired: error.code == BridgeErrorCode.captchaRequired,
     kind: _typedErrorKind(error.kind),
     retryable: error.retryable,
-    resolvedRoute: error.resolvedRoute == null
-        ? null
-        : bridgeToConnectionMode(error.resolvedRoute!),
+    resolvedRoute: error.resolvedRoute,
   );
 }
 
@@ -213,6 +220,7 @@ UbaaErrorCode bridgeTypedErrorCode(BridgeErrorCode code) => switch (code) {
   BridgeErrorCode.networkError => UbaaErrorCode.networkError,
   BridgeErrorCode.timeout => UbaaErrorCode.timeout,
   BridgeErrorCode.upstreamUnavailable => UbaaErrorCode.upstreamUnavailable,
+  BridgeErrorCode.outcomeUnknown => UbaaErrorCode.outcomeUnknown,
   BridgeErrorCode.unsupported => UbaaErrorCode.unsupported,
   BridgeErrorCode.businessUnavailable => UbaaErrorCode.businessUnavailable,
   BridgeErrorCode.businessRejected => UbaaErrorCode.businessRejected,
@@ -231,44 +239,4 @@ UbaaErrorKind _typedErrorKind(BridgeErrorKind kind) => switch (kind) {
   BridgeErrorKind.upstream => UbaaErrorKind.upstream,
   BridgeErrorKind.parse => UbaaErrorKind.parse,
   BridgeErrorKind.internal => UbaaErrorKind.internal,
-};
-
-UbaaErrorKind bridgeSafeErrorKind(String value) => switch (value) {
-  'input' => UbaaErrorKind.input,
-  'authentication' => UbaaErrorKind.authentication,
-  'network' => UbaaErrorKind.network,
-  'upstream' => UbaaErrorKind.upstream,
-  'parse' => UbaaErrorKind.parse,
-  'internal' => UbaaErrorKind.internal,
-  _ => UbaaErrorKind.unknown,
-};
-
-UbaaErrorCode bridgeErrorCode(String? code) => switch (code) {
-  'unsupported' => UbaaErrorCode.unsupported,
-  'invalidInput' || 'invalid_input' => UbaaErrorCode.invalidInput,
-  'authenticationRequired' ||
-  'authentication_required' => UbaaErrorCode.authenticationRequired,
-  'invalidCredentials' ||
-  'invalid_credentials' => UbaaErrorCode.invalidCredentials,
-  'passwordRiskConfirmationFailed' || 'password_risk_confirmation_failed' =>
-    UbaaErrorCode.passwordRiskConfirmationFailed,
-  'permissionDenied' || 'permission_denied' => UbaaErrorCode.permissionDenied,
-  'networkError' || 'network_error' => UbaaErrorCode.networkError,
-  'timeout' => UbaaErrorCode.timeout,
-  'upstreamUnavailable' ||
-  'upstream_unavailable' => UbaaErrorCode.upstreamUnavailable,
-  'businessUnavailable' ||
-  'business_unavailable' => UbaaErrorCode.businessUnavailable,
-  'businessRejected' || 'business_rejected' => UbaaErrorCode.businessRejected,
-  'upstreamChanged' || 'upstream_changed' => UbaaErrorCode.upstreamChanged,
-  'parseError' || 'parse_error' => UbaaErrorCode.parseError,
-  'clientDisposed' || 'client_disposed' => UbaaErrorCode.internalError,
-  'confirmationRequired' ||
-  'confirmation_required' => UbaaErrorCode.confirmationRequired,
-  'intentExpired' || 'intent_expired' => UbaaErrorCode.intentExpired,
-  'operationConflict' ||
-  'operation_conflict' => UbaaErrorCode.operationConflict,
-  'outcomeUnknown' || 'outcome_unknown' => UbaaErrorCode.outcomeUnknown,
-  'updateRequired' || 'update_required' => UbaaErrorCode.updateRequired,
-  _ => UbaaErrorCode.internalError,
 };

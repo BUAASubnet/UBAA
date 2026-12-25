@@ -1,25 +1,30 @@
 use super::*;
+use crate::api::mirrors::{CgyyReservationSelection, YgdkSubmitTarget};
 
-#[test]
-fn bridge签到坐标成对且两端包含在允许范围() {
-    use crate::api::write::validation::validate_bykc_sign_request;
-    for (lat, lng, kind, allowed) in [
-        (None, None, 1, true),
-        (Some(-90.0), Some(-180.0), 1, true),
-        (Some(90.0), Some(180.0), 2, true),
-        (Some(90.001), Some(180.0), 2, false),
-        (Some(-90.0), Some(-180.001), 1, false),
-        (Some(0.0), None, 1, false),
-        (None, None, 3, false),
+#[tokio::test]
+async fn bridge签到坐标非法时不解析路线() {
+    let root = test_root("bykc-coordinates");
+    let client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
+    for (lat, lng, sign_type) in [
+        (Some(90.001), Some(180.0), 2),
+        (Some(-90.0), Some(-180.001), 1),
+        (Some(0.0), None, 1),
+        (None, None, 3),
     ] {
-        let request = BridgeBykcSignCourseRequest {
-            course_id: 1,
-            lat,
-            lng,
-            sign_type: kind,
-        };
-        assert_eq!(validate_bykc_sign_request(&request).is_ok(), allowed);
+        let error = client
+            .bykc_sign_course(BykcSignRequest {
+                course_id: 1,
+                lat,
+                lng,
+                sign_type,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, BridgeErrorCode::InvalidInput);
+        assert!(error.resolved_route.is_none());
     }
+    client.dispose().await.unwrap();
+    let _ = std::fs::remove_dir_all(root);
 }
 
 async fn assert_ygdk_invalid(
@@ -31,8 +36,8 @@ async fn assert_ygdk_invalid(
     mime_type: &str,
 ) {
     let error = client
-        .ygdk_submit(BridgeYgdkSubmitRequest {
-            target: BridgeYgdkSubmitTarget {
+        .ygdk_submit(YgdkClockinSubmitRequest {
+            target: YgdkSubmitTarget {
                 classify_id: 3,
                 item_id: 1,
             },
@@ -40,7 +45,7 @@ async fn assert_ygdk_invalid(
             end_time: end_time.to_owned(),
             place: None,
             share_to_square: false,
-            photo: BridgePhotoUpload {
+            photo: YgdkPhotoUpload {
                 bytes,
                 file_name: file_name.to_owned(),
                 mime_type: mime_type.to_owned(),
@@ -128,41 +133,47 @@ async fn cgyy_submit_rejects_incomplete_request_before_route_resolution() {
     let _ = std::fs::remove_dir_all(&path);
     let client = BridgeClient::open(path.to_string_lossy().into_owned()).expect("open client");
     let error = client
-        .cgyy_submit_reservation(BridgeCgyySubmitReservationRequest {
-            venue_site_id: 4,
-            reservation_date: "2026-09-02".to_owned(),
-            selections: Vec::new(),
-            phone: "010-00000000".to_owned(),
-            theme: "测试预约".to_owned(),
-            purpose_type: 0,
-            joiner_num: 0,
-            activity_content: String::new(),
-            joiners: String::new(),
-            is_philosophy_social_sciences: false,
-            is_off_school_joiner: false,
-        })
+        .cgyy_submit_reservation(
+            BridgeCgyySubmitReservationRequest {
+                venue_site_id: 4,
+                reservation_date: "2026-09-02".to_owned(),
+                selections: Vec::new(),
+                phone: "010-00000000".to_owned(),
+                theme: "测试预约".to_owned(),
+                purpose_type: 0,
+                joiner_num: 0,
+                activity_content: String::new(),
+                joiners: String::new(),
+                is_philosophy_social_sciences: false,
+                is_off_school_joiner: false,
+            },
+            None,
+        )
         .await
         .expect_err("invalid Cgyy input must be rejected before routing");
     assert_eq!(error.code, BridgeErrorCode::InvalidInput);
 
     let invalid_group = client
-        .cgyy_submit_reservation(BridgeCgyySubmitReservationRequest {
-            venue_site_id: 4,
-            reservation_date: "2026-09-02".to_owned(),
-            selections: vec![BridgeCgyyReservationSelection {
-                space_id: 6,
-                time_id: 101,
-                venue_space_group_id: Some(0),
-            }],
-            phone: "010-00000000".to_owned(),
-            theme: "测试预约".to_owned(),
-            purpose_type: 1,
-            joiner_num: 1,
-            activity_content: "脱敏内容".to_owned(),
-            joiners: "脱敏参与者".to_owned(),
-            is_philosophy_social_sciences: false,
-            is_off_school_joiner: false,
-        })
+        .cgyy_submit_reservation(
+            BridgeCgyySubmitReservationRequest {
+                venue_site_id: 4,
+                reservation_date: "2026-09-02".to_owned(),
+                selections: vec![CgyyReservationSelection {
+                    space_id: 6,
+                    time_id: 101,
+                    venue_space_group_id: Some(0),
+                }],
+                phone: "010-00000000".to_owned(),
+                theme: "测试预约".to_owned(),
+                purpose_type: 1,
+                joiner_num: 1,
+                activity_content: "脱敏内容".to_owned(),
+                joiners: "脱敏参与者".to_owned(),
+                is_philosophy_social_sciences: false,
+                is_off_school_joiner: false,
+            },
+            None,
+        )
         .await
         .expect_err("非正数空间组必须在路线解析前拒绝");
     assert_eq!(invalid_group.code, BridgeErrorCode::InvalidInput);
@@ -172,9 +183,9 @@ async fn cgyy_submit_rejects_incomplete_request_before_route_resolution() {
 
 #[test]
 fn 阳光打卡照片与请求debug不泄露字节文件名地点和时间() {
-    use crate::api::write::validation::map_ygdk_receipt;
-    let request = BridgeYgdkSubmitRequest {
-        target: BridgeYgdkSubmitTarget {
+    use crate::api::write::map_ygdk_receipt;
+    let request = YgdkClockinSubmitRequest {
+        target: YgdkSubmitTarget {
             classify_id: 3,
             item_id: 1,
         },
@@ -182,7 +193,7 @@ fn 阳光打卡照片与请求debug不泄露字节文件名地点和时间() {
         end_time: "2026-04-01 09:00".to_owned(),
         place: Some("脱敏操场".to_owned()),
         share_to_square: false,
-        photo: BridgePhotoUpload {
+        photo: YgdkPhotoUpload {
             bytes: vec![255, 216, 255],
             file_name: "proof.jpg".to_owned(),
             mime_type: "image/jpeg".to_owned(),

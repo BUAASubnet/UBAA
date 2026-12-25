@@ -1,24 +1,26 @@
 import 'package:clock/clock.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-import '../parity/backend.dart';
+import '../../feature_adapter.dart';
 
-/// 成绩变化验收的显式内存backend；score由测试动作改变，不访问学校。
-class GradeWatchBackend extends GradesOldBackend {
-  GradeWatchBackend({super.state, this.multiple = false});
-  String score = '80';
-  String account = 'grade-watch-fixture';
-  ConnectionMode gradeRoute = ConnectionMode.direct;
-  bool emptyCurrent = false;
-  final bool multiple;
-  @override
-  Future<UserSummary?> userInfo() async =>
-      signedIn ? UserSummary(username: account, displayName: '合成成绩同学') : null;
-  @override
-  Future<FeatureResult> loadFeatureQuery(
-    FeatureId feature,
-    FeatureQuery query,
-  ) async {
+FakeBridgeAdapter createGradeWatchAdapter() => featureAdapter(
+  read: (feature, query) {
+    if (query.view == FeatureQueryView.scheduleTerms) {
+      return const FeatureResult.success(
+        resolvedRoute: ConnectionMode.direct,
+        details: [
+          FeatureDetail(
+            title: '合成当前学期',
+            presentation: TermPresentation(
+              code: '2026-2027-1',
+              selected: true,
+              index: 1,
+            ),
+          ),
+        ],
+      );
+    }
     if (feature == FeatureId.schedule) {
       final today = homeCampusTime(clock.now());
       if (query.view == FeatureQueryView.scheduleWeeks && query.term != null) {
@@ -62,66 +64,27 @@ class GradeWatchBackend extends GradesOldBackend {
         );
       }
     }
-    final result = await super.loadFeatureQuery(feature, query);
     if (feature != FeatureId.grades ||
-        result.overview is! GradesTermOverview ||
-        result.error != null) {
-      return result;
+        query.view == FeatureQueryView.gradesOverview) {
+      return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
     }
-    final original = result.overview! as GradesTermOverview;
-    final current = original.termCode == '2026-2027-1';
-    final grades = current && emptyCurrent
-        ? <GradePresentation>[]
-        : [
-            for (final grade in original.grades)
-              GradePresentation(
-                courseName: grade.courseName,
-                courseCode: grade.courseCode,
-                score: current && grade.courseCode == 'GRADE-SAFE'
-                    ? score
-                    : grade.score,
-                gradePoint: grade.gradePoint,
-                credit: grade.credit,
-                courseType: grade.courseType,
-                scoreType: grade.scoreType,
-                termCode: grade.termCode,
-              ),
-            if (current && multiple)
-              for (var i = 1; i <= 2; i++)
-                GradePresentation(
-                  courseCode: 'EXTRA-$i',
-                  courseName: '合成更多课程$i',
-                  score: score,
-                  credit: 1,
-                  termCode: original.termCode,
-                ),
-          ];
-    final overview = GradesTermOverview(
-      requestTerm: original.requestTerm,
-      termCode: original.termCode,
-      grades: grades,
+    final term = query.term ?? '2026-2027-1';
+    return projectGrades(
+      GradesTermOverview(
+        requestTerm: term,
+        termCode: term,
+        grades: [
+          GradeRecord(
+            courseName: '合成数学课程',
+            courseCode: 'GRADE-SAFE',
+            score: '80',
+            credit: 2,
+            termCode: term,
+          ),
+        ],
+      ),
+      query.view,
+      ConnectionMode.direct,
     );
-    final selected = grades.where(
-      (grade) => switch (query.view) {
-        FeatureQueryView.gradesScored => grade.score?.trim().isNotEmpty == true,
-        FeatureQueryView.gradesMissing =>
-          grade.score?.trim().isNotEmpty != true,
-        _ => true,
-      },
-    );
-    final details = selected
-        .map(
-          (grade) =>
-              FeatureDetail(title: grade.courseName!, presentation: grade),
-        )
-        .toList();
-    final route = current ? gradeRoute : result.resolvedRoute;
-    return details.isEmpty
-        ? FeatureResult.empty(overview: overview, resolvedRoute: route)
-        : FeatureResult.success(
-            overview: overview,
-            details: details,
-            resolvedRoute: route,
-          );
-  }
-}
+  },
+);

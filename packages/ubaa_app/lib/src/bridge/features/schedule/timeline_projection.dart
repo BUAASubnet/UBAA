@@ -1,7 +1,7 @@
 part of 'projection.dart';
 
 ScheduleWeekOverview bridgeScheduleOverview(
-  BridgeWeeklySchedule value,
+  WeeklySchedule value,
   List<FeatureDetail> details,
 ) => ScheduleWeekOverview(
   code: value.code,

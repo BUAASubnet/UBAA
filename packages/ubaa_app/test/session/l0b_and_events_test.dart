@@ -1,7 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -97,6 +99,36 @@ void main() {
     expect(session.needsInteraction.value, isNull);
   });
 
+  for (final changed in [false, true]) {
+    test('共享运行时：只给取钥前的账号代次回填，期间同号重登：$changed', () async {
+      final accounts = await savedAccounts() as LocalAccountStateStore;
+      final client = _CredentialClient();
+      final pause = AsyncPause();
+      final session = AppSession(
+        configDir: '/fixture',
+        bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+        localAccountStore: accounts,
+        credentialVault: _PausedVault(
+          const Credential(
+            username: 'fixture-user',
+            password: 'fixture',
+            autoLogin: true,
+          ),
+          pause,
+        ),
+      );
+      addTearDown(session.dispose);
+      await session.bootstrap(triggerStartupRevalidation: false);
+      client.emitEvent(const RequestL0bCredentialEvent(requestId: 'old'));
+      await pause.reached;
+      if (changed) await accounts.retain('fixture-user', retainSession: true);
+      pause.release();
+      await client.finished.future;
+      expect(client.suppliedL0bCredentials.length, changed ? 0 : 1);
+      expect(client.declinedL0bRequestIds, changed ? ['old'] : isEmpty);
+    });
+  }
+
   test('AsyncPause 并发：保险箱读取滞后且期间账号切换时丢弃旧 L0b 响应不泄漏', () async {
     final vaultPause = AsyncPause();
     final clientA = FakeBridgeSessionClient(accountId: 'user-a');
@@ -133,24 +165,31 @@ void main() {
   });
 }
 
-final class _PausedVault extends CredentialVault {
-  _PausedVault(this.value, this.pause);
+final class _PausedVault extends MemoryCredentialVault {
+  _PausedVault(Credential value, this.pause) : super(initial: value);
 
-  final Credential value;
   final AsyncPause pause;
 
   @override
-  bool get isAvailable => true;
-
-  @override
-  Future<void> clear() async {}
-
-  @override
   Future<Credential?> load() async {
+    final saved = await super.load();
     await pause.pause();
-    return value;
+    return saved;
+  }
+}
+
+final class _CredentialClient extends FakeBridgeSessionClient {
+  final finished = Completer<void>();
+
+  @override
+  void supplyL0bCredential(String requestId, String password) {
+    super.supplyL0bCredential(requestId, password);
+    finished.complete();
   }
 
   @override
-  Future<void> save(Credential credential) async {}
+  void declineL0bCredential(String requestId) {
+    super.declineL0bCredential(requestId);
+    finished.complete();
+  }
 }

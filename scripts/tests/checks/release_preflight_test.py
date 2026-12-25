@@ -25,10 +25,10 @@ class ReleasePreflightTest(unittest.TestCase):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, target)
-        for name in ("scripts/lib/toolchain.sh", "scripts/check/sensitive.sh"):
+        for name in ("scripts/lib/toolchain.sh", "scripts/check/sensitive.py"):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("#!/usr/bin/env bash\nexit 0\n" if "/check/" in name else "# 合成工具链\n")
+            target.write_text("" if "/check/" in name else "# 合成工具链\n")
         (self.root / "scripts/tools").mkdir()
         (self.root / "scripts/tools/python.sh").write_text('#!/usr/bin/env bash\nexec python3 "$@"\n')
         (self.root / "scripts/release/dependency_report.py").write_text(

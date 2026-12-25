@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 
 /// 从系统自带工具独立取得版本，不以待测的照片 capability 推导期望。
 Future<String> readMacOSProductVersion() async {

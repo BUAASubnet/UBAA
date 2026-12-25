@@ -8,7 +8,7 @@ use super::evaluation_support::{EvaluationMock, Scenario, route_client, runtime,
 #[test]
 fn direct_commit_uses_frozen_sequence_headers_query_and_envelope() {
     let transport = EvaluationMock::new(Scenario::one_course());
-    let (mut client, root) = route_client("protocol", transport.clone());
+    let (client, root) = route_client("protocol", transport.clone());
     let result = runtime()
         .block_on(
             client.evaluation_submit_courses(EvaluationSubmitCoursesRequest {
@@ -110,7 +110,7 @@ fn absent_bpdm_is_an_empty_topic_query_and_remains_part_of_the_typed_identity() 
         &json!(0),
     )]];
     let transport = EvaluationMock::new(scenario);
-    let (mut client, root) = route_client("optional-bpdm", transport.clone());
+    let (client, root) = route_client("optional-bpdm", transport.clone());
 
     let result = runtime()
         .block_on(

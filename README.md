@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="packages/ubaa_ui/assets/icons/app_icon.png" width="112" alt="UBAA 图标">
+<img src="packages/ubaa_app/assets/icons/app_icon.png" width="112" alt="UBAA 图标">
 
 # UBAA
 

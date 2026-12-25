@@ -1,11 +1,12 @@
 //! 门户资料与校园账户的在线只读入口。
 use super::super::types::Operation;
-use crate::cache::{CacheCompleteness, CachePayload, CacheQuery, CachedCampusMetrics};
+use crate::cache::{CachePayload, CacheQuery, CacheWriteMode, CachedCampusMetrics};
 use crate::domain::{
-    CampusMetrics, LibraryLoan, LibraryLoans, NetworkUsage, PortalProfile, ReadonlyFeature,
+    CampusMetrics, ConnectionMode, LibraryLoan, LibraryLoans, NetworkUsage, PortalProfile,
+    ReadonlyFeature,
 };
 use crate::facade::routing::read_with_fallback;
-use crate::facade::{RoutedResult, UbaaClient};
+use crate::facade::{CallerPinned, RoutedResult, UbaaClient};
 
 impl UbaaClient {
     /// 查询门户身份与学院。
@@ -21,21 +22,13 @@ impl UbaaClient {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Portal))
             .await?;
-        let fence = self.repository.begin_fence().ok().flatten();
-        let (route, result) = crate::facade::routing::read_with_fallback!(
-            self,
+        self.read_and_cache(
             route,
-            crate::features::campus::get_profile(&mut self.runtime_for(route.mode)).await
-        );
-        let routed = self.finish_routed(route, result)?;
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::CampusProfile,
-            CachePayload::CampusProfile(routed.data.clone()),
-            CacheCompleteness::Complete,
-        );
-        Ok(routed)
+            Some(CacheQuery::CampusProfile),
+            |mut runtime| async move { crate::features::campus::get_profile(&mut runtime).await },
+            |data| (CachePayload::CampusProfile(data.clone()), true),
+        )
+        .await
     }
 
     /// 查询五项校园账户指标，业务错误分别保留在对应项中。
@@ -98,18 +91,19 @@ impl UbaaClient {
             {
                 push_failure("cloud_storage_remaining", error);
             }
-            let completeness = if failed_subscopes.is_empty() && snapshot.is_complete() {
-                CacheCompleteness::Complete
+            let mode = if !failed_subscopes.is_empty() {
+                CacheWriteMode::MergeSubscopes(failed_subscopes)
+            } else if snapshot.is_complete() {
+                CacheWriteMode::ReplaceComplete
             } else {
-                CacheCompleteness::Partial
+                CacheWriteMode::PreservePreviousIfIncomplete
             };
-            self.persist_read_cache_with_failures(
+            let _ = self.persist_read_cache(
                 fence.as_ref(),
                 routed.resolution.mode,
                 CacheQuery::CampusMetrics,
                 CachePayload::CampusMetrics(snapshot),
-                completeness,
-                failed_subscopes,
+                mode,
             );
         }
         Ok(routed)
@@ -135,12 +129,12 @@ impl UbaaClient {
             operation => crate::features::campus::get_usage(&mut self.runtime_for(route.mode)).await
         );
         let routed = self.finish_routed(route, result)?;
-        self.persist_read_cache(
+        let _ = self.persist_read_cache(
             fence.as_ref(),
             routed.resolution.mode,
             CacheQuery::NetworkUsage,
             CachePayload::NetworkUsage(routed.data.clone()),
-            CacheCompleteness::Complete,
+            CacheWriteMode::ReplaceComplete,
         );
         Ok(routed)
     }
@@ -163,11 +157,31 @@ impl UbaaClient {
         self.finish_routed(route, result)
     }
 
+    /// 在原账号已认证的直连路线重新读取完整借阅列表，不探测或切换路线。
+    ///
+    /// # Errors
+    /// 非直连路线、会话所有权失效、未认证或列表读取失败时返回错误。
+    pub async fn library_loans_on_route(
+        &self,
+        route: ConnectionMode,
+    ) -> crate::error::Result<CallerPinned<LibraryLoans>> {
+        if route != ConnectionMode::Direct {
+            return Err(crate::error::UbaaError::library_webvpn_unsupported());
+        }
+        Box::pin(self.read_on_pinned_route(route, crate::features::campus::current_loans)).await
+    }
+
     /// 只读复核单本续借目标；不会发送写请求。
     ///
     /// # Errors
     /// 路线、会话、目标已变化或借阅响应无效时返回带路线信息的错误。
     pub async fn preflight_library_loan_renew(&self, loan_id: &str) -> RoutedResult<LibraryLoan> {
+        let loan_id =
+            crate::domain::LibraryLoanRenewRequest::normalized_id(loan_id).ok_or_else(|| {
+                crate::facade::RoutedError::unresolved(crate::error::UbaaError::invalid_input(
+                    "借阅记录标识无效",
+                ))
+            })?;
         self.guard_latest_routed()?;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Library))

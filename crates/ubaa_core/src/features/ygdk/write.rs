@@ -19,7 +19,7 @@ use super::upload::{upload_photo, validate_photo};
 const DATE_TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
 
 #[derive(Clone)]
-pub(super) struct NormalizedSubmitRequest {
+pub(super) struct NormalizedSubmitRequest<'photo> {
     pub(super) target: YgdkSubmitTarget,
     pub(super) start_time: String,
     pub(super) end_time: String,
@@ -28,10 +28,10 @@ pub(super) struct NormalizedSubmitRequest {
     pub(super) form_time_fmt: String,
     place: String,
     share_to_square: bool,
-    photo: YgdkPhotoUpload,
+    photo: &'photo YgdkPhotoUpload,
 }
 
-impl NormalizedSubmitRequest {
+impl NormalizedSubmitRequest<'_> {
     fn into_request(self) -> YgdkClockinSubmitRequest {
         YgdkClockinSubmitRequest {
             target: self.target,
@@ -39,7 +39,7 @@ impl NormalizedSubmitRequest {
             end_time: self.end_time,
             place: Some(self.place),
             share_to_square: self.share_to_square,
-            photo: self.photo,
+            photo: self.photo.clone(),
         }
     }
 }
@@ -52,7 +52,7 @@ struct SubmitPreflightContext {
 
 pub(super) fn normalize_submit_request(
     request: &YgdkClockinSubmitRequest,
-) -> Result<NormalizedSubmitRequest> {
+) -> Result<NormalizedSubmitRequest<'_>> {
     if request.target.classify_id <= 0 || request.target.item_id <= 0 {
         return Err(invalid_input("阳光打卡分类和项目标识必须为正数"));
     }
@@ -92,7 +92,7 @@ pub(super) fn normalize_submit_request(
             .unwrap_or("操场")
             .to_owned(),
         share_to_square: request.share_to_square,
-        photo: request.photo.clone(),
+        photo: &request.photo,
     })
 }
 
@@ -171,7 +171,7 @@ pub(crate) async fn submit_clockin(
         runtime,
         &context.credential,
         context.generation,
-        &normalized.photo,
+        normalized.photo,
     )
     .await?;
     ensure_active_credential(runtime, context.generation, &context.credential)?;

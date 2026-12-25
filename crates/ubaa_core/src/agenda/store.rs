@@ -46,7 +46,7 @@ struct Repository {
 pub struct AgendaStore {
     repository: Arc<Mutex<Repository>>,
     account_alias: Arc<str>,
-    guard: Option<crate::facade::SharedAccountGuard>,
+    guard: Option<crate::facade::AccountFence>,
 }
 impl AgendaStore {
     /// 打开按随机账号别名隔离的私有明文库，首次打开激活，后续保留退出状态。
@@ -70,26 +70,24 @@ impl AgendaStore {
     pub fn open_shared(
         root: &Path,
         account: &str,
-        guard: crate::facade::SharedAccountGuard,
+        guard: crate::facade::AccountFence,
     ) -> CacheResult<Self> {
-        let permit = guard.acquire().map_err(|_| CacheError::Superseded)?;
+        guard.check().map_err(|_| CacheError::Superseded)?;
         let store = Self::open(root, account)?;
-        drop(permit);
-        Ok(store.with_shared_account(guard))
+        Ok(store.with_account_fence(guard))
     }
-    /// 返回绑定固定共享代次的新句柄，原句柄保持原归属。
+    /// 返回绑定固定账号代次的新句柄，原句柄保持原归属。
     #[must_use]
-    pub fn with_shared_account(mut self, guard: crate::facade::SharedAccountGuard) -> Self {
+    pub fn with_account_fence(mut self, guard: crate::facade::AccountFence) -> Self {
         self.guard = Some(guard);
         self
     }
-    pub(crate) fn account_alias(&self) -> &str {
+    #[must_use]
+    pub fn account_alias(&self) -> &str {
         &self.account_alias
     }
-    pub(crate) fn matches_sync_guard(
-        &self,
-        guard: Option<&crate::facade::SharedAccountGuard>,
-    ) -> bool {
+    #[must_use]
+    pub fn matches_sync_guard(&self, guard: Option<&crate::facade::AccountFence>) -> bool {
         self.guard
             .as_ref()
             .zip(guard)
@@ -101,16 +99,12 @@ impl AgendaStore {
         write: bool,
         f: impl FnOnce(&mut AgendaData) -> CacheResult<T>,
     ) -> CacheResult<T> {
-        let _permit = self
-            .guard
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()
-            .map_err(|_| CacheError::Superseded)?;
         let mut repository = self
             .repository
             .lock()
             .map_err(|_| CacheError::Unavailable)?;
+        crate::facade::AccountFence::check_delivery(self.guard.as_ref())
+            .map_err(|_| CacheError::Superseded)?;
         let Repository { db, cached } = &mut *repository;
         if !write {
             let data_version: i64 = db.pragma_query_value(None, "data_version", |r| r.get(0))?;
@@ -190,6 +184,31 @@ impl AgendaStore {
     /// 已退出或本地存储不可用时返回稳定错误。
     pub fn get(&self, id: Uuid) -> CacheResult<Option<AgendaItem>> {
         self.access(true, false, |data| Ok(data.items.get(&id).cloned()))
+    }
+
+    /// 同一次读取返回本账号的事项和版本，供本机复查同秒编辑。
+    /// 与 `get` 一样保留删除标记，由调用方判断事项是否仍可操作。
+    /// # Errors
+    /// 账号不符、已退出、缺少版本或存储不可用。
+    pub fn get_versioned(
+        &self,
+        alias: &str,
+        id: Uuid,
+    ) -> CacheResult<Option<super::AgendaSyncItem>> {
+        if self.account_alias() != alias {
+            return Err(CacheError::InvalidInput);
+        }
+        self.access(true, false, |data| {
+            let Some(item) = data.items.get(&id) else {
+                return Ok(None);
+            };
+            let stamp = data.sync.items.get(&id).ok_or(CacheError::Corrupt)?;
+            Ok(Some(super::AgendaSyncItem {
+                device_id: stamp.device_id,
+                sequence: stamp.sequence,
+                item: item.clone(),
+            }))
+        })
     }
     /// 先查询待同步记录数，删除标记也计入。
     ///

@@ -1,5 +1,6 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
+import '../../../store/resource_keys.dart';
 import '../../support/mapping.dart'
     show bridgeCompactFields, bridgeCountResult, bridgeField, bridgePagination;
 part 'cache_projection.dart';
@@ -8,117 +9,108 @@ part 'day_projection.dart';
 part 'hangzhou_projection.dart';
 
 FeatureResult bridgeMapCgyyOrdersResult(
-  BridgeCgyyOrdersPage data,
-  ConnectionMode resolvedRoute,
-) {
-  final details = data.content
-      .map(
-        (item) => FeatureDetail(
-          title: item.theme ?? item.siteName ?? '研讨室订单 ${item.id}',
-          subtitle: item.venueSpaceName ?? item.venueName,
-          presentation: _cgyyOrderPresentation(item),
-          readNavigation: item.id <= 0
-              ? null
-              : FeatureReadNavigation(
-                  feature: FeatureId.cgyy,
-                  query: FeatureQuery(
-                    view: FeatureQueryView.cgyyOrderDetail,
-                    orderId: item.id,
-                  ),
-                ),
-          fields: bridgeCompactFields(<FeatureField?>[
-            bridgeField('订单编号', '${item.id}'),
-            bridgeField(
-              '日期',
-              item.reservationDateDetail ?? item.reservationDate,
-            ),
-            bridgeField('开始', item.reservationStartDate),
-            bridgeField('结束', item.reservationEndDate),
-            bridgeField('用途', item.purposeTypeName),
-            item.joinerNum == null
-                ? null
-                : bridgeField('参与人数', '${item.joinerNum}'),
-            bridgeField('订单状态', item.orderStatus?.toString()),
-            bridgeField('审核状态', item.checkStatus?.toString()),
-            bridgeField(
-              '订单状态说明',
-              _cgyyOrderStatusText(item.orderStatus, item.checkStatus),
-            ),
-            bridgeField('审核状态说明', _cgyyCheckStatusText(item.checkStatus)),
-          ]),
-          actions: _cgyyCancelActions(item),
+  CgyyOrdersPage data,
+  ConnectionMode route,
+) => _orders(
+  [
+    for (final item in data.content)
+      _orderDetail(
+        _cgyyOrderRecord(item),
+        cgyyOrderState(
+          orderStatus: item.orderStatus,
+          checkStatus: item.checkStatus,
         ),
-      )
-      .toList(growable: false);
-  return bridgeCountResult(
-    data.content.length,
-    '条研讨室订单',
-    details: details,
-    pagination: bridgePagination(
-      page: data.number + 1,
-      size: data.size,
-      total: data.totalElements,
-      totalPages: data.totalPages,
-    ),
-    resolvedRoute: resolvedRoute,
-  );
-}
-
-FeatureResult bridgeMapCgyyOrderDetailResult(
-  BridgeCgyyOrder item,
-  ConnectionMode resolvedRoute,
-) => FeatureResult.success(
-  summary: '订单详情',
-  details: <FeatureDetail>[
-    FeatureDetail(
-      title: item.theme ?? item.siteName ?? '研讨室订单 ${item.id}',
-      subtitle: item.venueSpaceName ?? item.venueName,
-      presentation: _cgyyOrderPresentation(item),
-      fields: bridgeCompactFields(<FeatureField?>[
-        bridgeField('订单编号', '${item.id}'),
-        bridgeField('校区', item.campusName),
-        bridgeField('日期', item.reservationDateDetail ?? item.reservationDate),
-        bridgeField('开始', item.reservationStartDate),
-        bridgeField('结束', item.reservationEndDate),
-        bridgeField('用途', item.purposeTypeName),
-        item.joinerNum == null
-            ? null
-            : bridgeField('参与人数', '${item.joinerNum}'),
-        bridgeField('订单状态', item.orderStatus?.toString()),
-        bridgeField('审核状态', item.checkStatus?.toString()),
-        bridgeField(
-          '订单状态说明',
-          _cgyyOrderStatusText(item.orderStatus, item.checkStatus),
-        ),
-        bridgeField('审核状态说明', _cgyyCheckStatusText(item.checkStatus)),
-      ]),
-      actions: _cgyyCancelActions(item),
-    ),
+        online: item,
+        navigate: true,
+      ),
   ],
-  resolvedRoute: resolvedRoute,
+  route,
+  bridgePagination(
+    page: data.number + 1,
+    size: data.size,
+    total: data.totalElements,
+    totalPages: data.totalPages,
+  ),
 );
 
-List<FeatureAction> _cgyyCancelActions(BridgeCgyyOrder item) {
-  if (item.id <= 0) return const <FeatureAction>[];
-  return <FeatureAction>[
-    CgyyCancelAction(
-      orderId: item.id,
+FeatureResult bridgeMapCgyyOrderDetailResult(
+  CgyyOrder item,
+  ConnectionMode route,
+) => _orderResult(
+  _orderDetail(
+    _cgyyOrderRecord(item),
+    cgyyOrderState(
       orderStatus: item.orderStatus,
       checkStatus: item.checkStatus,
-      targetOrderId: item.cancelTarget?.orderId,
-      cancelledTargetOrderId: item.cancelledTarget?.orderId,
-      eligibility: _toCgyyActionEligibility(item.cancelEligibility),
     ),
-  ];
-}
+    online: item,
+  ),
+  route,
+);
 
-ActionEligibility _toCgyyActionEligibility(
-  BridgeActionEligibility eligibility,
-) => switch (eligibility) {
-  BridgeActionEligibility.allowed => ActionEligibility.allowed,
-  BridgeActionEligibility.denied => ActionEligibility.denied,
-  BridgeActionEligibility.unknown => ActionEligibility.unknown,
-};
+FeatureResult _orders(
+  List<FeatureDetail> details,
+  ConnectionMode route,
+  FeaturePagination? pagination,
+) => bridgeCountResult(
+  details.length,
+  '条研讨室订单',
+  details: details,
+  pagination: pagination,
+  resolvedRoute: route,
+);
+
+FeatureResult _orderResult(FeatureDetail detail, ConnectionMode route) =>
+    FeatureResult.success(
+      summary: '订单详情',
+      details: [detail],
+      resolvedRoute: route,
+    );
+
+FeatureDetail _orderDetail(
+  CgyyOrderRecord item,
+  CgyyOrderState state, {
+  CgyyOrder? online,
+  bool navigate = false,
+}) => FeatureDetail(
+  title: item.activity?.theme ?? item.siteName ?? '研讨室订单 ${item.id}',
+  subtitle: item.venueSpaceName ?? item.venueName,
+  space: item,
+  readNavigation: !navigate || item.id <= 0
+      ? null
+      : FeatureReadNavigation(
+          feature: FeatureId.cgyy,
+          query: FeatureQuery(
+            view: FeatureQueryView.cgyyOrderDetail,
+            orderId: item.id,
+          ),
+        ),
+  fields: bridgeCompactFields(<FeatureField?>[
+    bridgeField('订单编号', '${item.id}'),
+    if (!navigate) bridgeField('校区', item.campusName),
+    bridgeField('日期', item.reservationDateDetail ?? item.reservationDate),
+    bridgeField('开始', item.reservationStartDate),
+    bridgeField('结束', item.reservationEndDate),
+    bridgeField('用途', item.activity?.purposeTypeName),
+    item.activity?.joinerNum == null
+        ? null
+        : bridgeField('参与人数', '${item.activity?.joinerNum}'),
+    bridgeField('订单状态', item.orderStatus?.toString()),
+    bridgeField('审核状态', item.checkStatus?.toString()),
+    bridgeField('订单状态说明', item.statusText),
+    bridgeField('审核状态说明', item.checkStatusText),
+  ]),
+  actions: [
+    if (item.id > 0)
+      CgyyCancelAction(
+        orderId: item.id,
+        state: state,
+        targetOrderId: online?.cancelTarget?.orderId,
+        cancelledTargetOrderId: online?.cancelledTarget?.orderId,
+        eligibility: online?.cancelEligibility ?? ActionEligibility.unknown,
+      ),
+  ],
+);
 
 String? _cgyyCheckStatusText(int? status) => switch (status) {
   1 => '审批通过',
@@ -135,22 +127,17 @@ String? _cgyyCheckStatusText(int? status) => switch (status) {
   _ => null,
 };
 
-String _cgyyOrderStatusText(int? orderStatus, int? checkStatus) {
-  if ((checkStatus ?? 0) < 0) {
-    return _cgyyCheckStatusText(checkStatus) ?? '审批驳回';
-  }
-  return switch (orderStatus) {
-    2 => '已取消',
-    1 when checkStatus == 1 => '审批通过',
-    1 when (checkStatus ?? 0) > 0 => '待审批',
-    3 => '占用',
-    1 => '正常',
-    final value => value == null ? '未知' : '未知($value)',
-  };
-}
+String _orderStatusText(CgyyOrderState state, int? checkStatus) =>
+    switch (state) {
+      CgyyOrderState.established => '审批通过',
+      CgyyOrderState.pending => '待审批',
+      CgyyOrderState.rejected => _cgyyCheckStatusText(checkStatus) ?? '审批驳回',
+      CgyyOrderState.cancelled => '已取消',
+      CgyyOrderState.unknown => '状态待核对',
+    };
 
-CgyyOrderPresentation _cgyyOrderPresentation(BridgeCgyyOrder item) =>
-    CgyyOrderPresentation(
+CgyyOrderRecord _cgyyOrderRecord(CgyyOrder item, {String? statusText}) =>
+    CgyyOrderRecord(
       id: item.id,
       venueSiteId: item.venueSiteId,
       reservationDate: item.reservationDate,
@@ -163,9 +150,19 @@ CgyyOrderPresentation _cgyyOrderPresentation(BridgeCgyyOrder item) =>
       reservationEndDate: item.reservationEndDate,
       orderStatus: item.orderStatus,
       checkStatus: item.checkStatus,
-      theme: item.theme,
-      purposeTypeName: item.purposeTypeName,
-      joinerNum: item.joinerNum,
-      statusText: _cgyyOrderStatusText(item.orderStatus, item.checkStatus),
+      activity: (
+        theme: item.theme,
+        purposeTypeName: item.purposeTypeName,
+        joinerNum: item.joinerNum,
+      ),
+      statusText:
+          statusText ??
+          _orderStatusText(
+            cgyyOrderState(
+              orderStatus: item.orderStatus,
+              checkStatus: item.checkStatus,
+            ),
+            item.checkStatus,
+          ),
       checkStatusText: _cgyyCheckStatusText(item.checkStatus),
     );

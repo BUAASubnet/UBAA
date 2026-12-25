@@ -1,6 +1,11 @@
+//! 宿舍位置与电表读数的最小只读投影。
+
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+/// 本人宿舍位置信息，不包含姓名、学号、手机号或证件号。
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DormitoryInfo {
     pub campus: String,
@@ -12,6 +17,13 @@ pub struct DormitoryInfo {
     pub bed_code: String,
 }
 
+impl fmt::Debug for DormitoryInfo {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("DormitoryInfo([已隐藏])")
+    }
+}
+
+/// 宿舍房间电表类型。
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MeterKind {
@@ -19,19 +31,21 @@ pub enum MeterKind {
     Lighting,
 }
 
+/// 单个匹配电表的剩余电量、电价与估算参考金额。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ElectricityMeter {
-    pub id: u64,
+    pub id: i64,
     pub meter_no: String,
     pub kind: MeterKind,
     pub address: String,
     pub remaining_kwh: f64,
     pub unit_price_cents: u32,
-    pub reference_amount_cents: u64,
+    pub reference_amount_cents: i64,
     pub reading_time: String,
 }
 
+/// 宿舍位置及唯一匹配到的空调、照明电表快照。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DormitorySnapshot {

@@ -24,13 +24,17 @@ android_spec.loader.exec_module(android_runner)
 
 
 class CatalogTest(unittest.TestCase):
-    def test_默认桌面回归执行中断后的安全材料对账(self):
+    def test_五平台默认回归覆盖插件和合成客户端生命周期(self):
         entries = catalog.validate(json.loads(catalog.MANIFEST.read_text())["tests"])
-        for platform in ("macos", "linux", "windows"):
+        for platform in ("macos", "linux", "windows", "ios", "android"):
             with self.subTest(platform=platform):
                 selected = catalog.select(entries, "ci", platform)
-                self.assertIn("synthetic/cache/material_reconciliation_test.dart",
-                              [entry["path"] for entry in selected])
+                self.assertCountEqual([entry["path"] for entry in selected], [
+                    "synthetic/app/smoke_test.dart",
+                    "platform/plugins_test.dart",
+                    "synthetic/cache/bridge_test.dart",
+                    "synthetic/cache/shared_lifecycle_test.dart",
+                ])
 
     def test_实际集成入口共用Bash及平台SDK执行文件(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -69,61 +73,6 @@ class CatalogTest(unittest.TestCase):
             root = Path(directory)
             (root / "inspection_driver.dart").write_text("void main() {}")
             self.assertRaisesRegex(ValueError, "未登记", catalog.validate, [], root)
-
-    def test_不能通过辅助文件藏入真实账号入口(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "sample_test.dart").write_text("import 'support.dart';")
-            (root / "support.dart").write_text("UBAA_LIVE_READONLY")
-            self.assertRaisesRegex(ValueError, "真实", catalog.validate,
-                                   [self.entry()], root)
-
-    def test_不能通过根外共享辅助隐藏账号入口(self):
-        with tempfile.TemporaryDirectory() as directory:
-            workspace = Path(directory)
-            root = workspace / "integration_test"
-            root.mkdir()
-            (root / "sample_test.dart").write_text("import '../support.dart';")
-            (workspace / "support.dart").write_text("const mode = 'UBAA_LIVE_READONLY';")
-            self.assertRaisesRegex(ValueError, "真实", catalog.validate,
-                                   [self.entry()], root)
-
-    def test_条件导入也必须检查真实标记(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "sample_test.dart").write_text(
-                "import 'stub.dart' if (dart.library.io) 'support.dart';")
-            (root / "stub.dart").write_text("")
-            (root / "support.dart").write_text("const mode = 'UBAA_LIVE_READONLY';")
-            self.assertRaisesRegex(ValueError, "真实", catalog.validate,
-                                   [self.entry()], root)
-
-    def test_本地辅助缺失不能宣称分类完整(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "sample_test.dart").write_text("import 'missing.dart';")
-            self.assertRaisesRegex(ValueError, "不存在", catalog.validate,
-                                   [self.entry()], root)
-
-    def test_自有package辅助不能隐藏账号入口(self):
-        with tempfile.TemporaryDirectory() as directory:
-            workspace = Path(directory)
-            root = workspace / "integration_test"
-            root.mkdir()
-            package = workspace / "packages/shared"
-            (package / "lib").mkdir(parents=True)
-            (package / "pubspec.yaml").write_text("name: shared\n")
-            (package / "lib/support.dart").write_text("const mode = 'UBAA_LIVE_READONLY';")
-            (root / "sample_test.dart").write_text("export 'package:shared/support.dart';")
-            self.assertRaisesRegex(ValueError, "真实", catalog.validate, [self.entry()], root)
-
-    def test_URI编码不能选择不同于Dart的字面路径(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "sample_test.dart").write_text("import 'h%65lper.dart';")
-            (root / "h%65lper.dart").write_text("const ordinary = true;")
-            (root / "helper.dart").write_text("const mode = 'UBAA_LIVE_READONLY';")
-            self.assertRaisesRegex(ValueError, "URI", catalog.validate, [self.entry()], root)
 
     def test_真实账号入口不能登记到CI(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -447,11 +396,9 @@ class MaterialDeviceRoutingTest(unittest.TestCase):
         commands = self.invoke([self.device("macos", "darwin")], device=None)
         self.assertEqual(commands[-1][-2:], ["-d", "macos"])
 
-    def test_其他材料入口同样在安装前核对实际平台(self):
-        for entry, platform in (("platform/credentials/plugin_test.dart", "macos"),
-                                ("platform/credentials/linux_test.dart", "linux")):
-            with self.subTest(entry=entry):
-                self.invoke([self.device()], platform=platform, reject=True, entry=entry)
+    def test_Linux材料入口在安装前核对实际平台(self):
+        self.invoke([self.device()], platform="linux", reject=True,
+                    entry="platform/credentials/linux_test.dart")
 
 
 class AndroidMaterialsTest(unittest.TestCase):

@@ -4,7 +4,7 @@
 
 ## 2026-11-12：Issue #123
 
-按 [冻结参考](../references.md) 的两个固定提交核对。旧版的 `LibBookApi.kt`、`LocalLibBookApi.kt`、`LocalLibBookApiBackendTest.kt` 只处理座位；`buaa-api` 的 `src/api/cloud/` 处理北航云盘，`src/api/sso/`、`src/request.rs` 和 `src/store/cookies.rs` 没有云打印适配。对下表**每一项**，两个冻结来源的九列均不适用：不能借用座位或云盘的 URL、认证材料、DTO、重试或错误语义。协议依据为北航图书馆的官方网页、同源静态脚本与脱敏的直接观察。
+按 [总则](general.md#当前规则与冻结版本) 的两个固定提交核对。旧版的 `LibBookApi.kt`、`LocalLibBookApi.kt`、`LocalLibBookApiBackendTest.kt` 只处理座位；`buaa-api` 的 `src/api/cloud/` 处理北航云盘，`src/api/sso/`、`src/request.rs` 和 `src/store/cookies.rs` 没有云打印适配。对下表**每一项**，两个冻结来源的九列均不适用：不能借用座位或云盘的 URL、认证材料、DTO、重试或错误语义。协议依据为北航图书馆的官方网页、同源静态脚本与脱敏的直接观察。
 
 | 操作 | 引导 URL 与 service | 跳转与最终 URL | 会话 | 方法与参数 | 头和编码 | 加密与签名 | DTO 与解析 | 缓存、并发、重试 | 错误与产品语义 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

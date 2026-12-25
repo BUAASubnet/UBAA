@@ -3,23 +3,53 @@
 use std::sync::{Arc, atomic::Ordering};
 
 use crate::domain::{
-    AuthStatus, ConnectionMode, DualLoginInput, DualLoginPreparation, InteractiveLoginHandle,
-    LoginInput, LoginOutcome, LoginReadiness, RequiredRecoveryControl, RouteLoginResult,
-    RouteLoginState, SafeError, UserProfile,
+    AuthStatus, ConnectionMode, DualLoginInput, InteractiveLoginHandle, LoginInput, LoginOutcome,
+    LoginReadiness, RouteLoginResult, RouteLoginState, SafeError, UserProfile,
 };
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::events::CoreEvent;
 
 use super::client::UbaaClient;
-use super::types::{CallerPinned, Operation, RoutedError, RoutedResult};
-
-#[derive(Clone, Copy)]
-pub(super) enum RequiredLoginKind<'a> {
-    Explicit(Option<&'a InteractiveLoginHandle>),
-    BoundRecovery,
-}
+#[cfg(any(test, feature = "test-support"))]
+use super::types::CallerPinned;
+use super::types::{Operation, RoutedError, RoutedResult};
 
 impl UbaaClient {
+    /// 重新检测当前网络并核验所需连接；Auto 校外准备 `WebVPN` 会话。
+    /// # Errors
+    /// 缺少会话、认证或所有权失败保留实际需要的路线。
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn recover_connection_session(&self) -> RoutedResult<AuthStatus> {
+        self.check_school_requests()
+            .map_err(|error| super::RoutedError {
+                error: error.for_facade(),
+                resolution: None,
+            })?;
+        self.routing.invalidate_probe();
+        let resolved = self
+            .resolve_operation(super::types::Operation::ConnectionRecovery)
+            .await;
+        self.recover_session_for_resolution(resolved).await
+    }
+
+    /// 在云盘专用路线能力通过后读取学校身份。
+    /// # Errors
+    /// 未支持路线或认证失败时保留原错误。
+    pub async fn recover_bhpan_session(&self) -> RoutedResult<AuthStatus> {
+        let resolved = self.resolve_operation(super::types::Operation::Bhpan).await;
+        self.recover_session_for_resolution(resolved).await
+    }
+
+    /// 校验用户资料所需路线，不提交密码。
+    /// # Errors
+    /// 路线不可用或会话过期时保留原错误。
+    pub async fn recover_user_session(&self) -> RoutedResult<AuthStatus> {
+        let resolved = self
+            .resolve_recovery_operation(super::types::Operation::User)
+            .await;
+        self.recover_session_for_resolution(resolved).await
+    }
+
     /// 校验当前任务所需路线。会话失效时自动使用 L0a iBUAA / L0b 单向凭据通道或 L1 单飞重认证。
     ///
     /// # Errors
@@ -38,28 +68,14 @@ impl UbaaClient {
         &self,
         resolved: std::result::Result<super::RouteResolution, RoutedError>,
     ) -> RoutedResult<AuthStatus> {
-        self.recover_session_for_resolution_with_control(resolved, None)
-            .await
-    }
-
-    pub(super) async fn recover_session_for_resolution_with_control(
-        &self,
-        resolved: std::result::Result<super::RouteResolution, RoutedError>,
-        control: Option<&RequiredRecoveryControl>,
-    ) -> RoutedResult<AuthStatus> {
         match resolved {
-            Ok(resolution) => {
-                self.recover_resolved_session_with_control(resolution, control)
-                    .await
-            }
+            Ok(resolution) => self.recover_resolved_session(resolution).await,
             Err(RoutedError {
                 error,
                 resolution: Some(resolution),
-            }) if error.code == ErrorCode::AuthenticationRequired => self.finish_session_recovery(
-                resolution,
-                Err(error),
-                self.read_recovery_batch.active_epoch(),
-            ),
+            }) if error.code == ErrorCode::AuthenticationRequired => {
+                self.finish_session_recovery(resolution, Err(error))
+            }
             Err(error) => Err(error),
         }
     }
@@ -68,67 +84,10 @@ impl UbaaClient {
         &self,
         resolution: super::RouteResolution,
     ) -> RoutedResult<AuthStatus> {
-        self.recover_resolved_session_with_control(resolution, None)
-            .await
-    }
-
-    async fn recover_resolved_session_with_control(
-        &self,
-        resolution: super::RouteResolution,
-        control: Option<&RequiredRecoveryControl>,
-    ) -> RoutedResult<AuthStatus> {
-        let epoch = self.read_recovery_batch.active_epoch();
-        if crate::facade::operation_control::current().is_some() {
-            return self
-                .recover_resolved_session_inner(resolution, epoch, control)
-                .await;
-        }
-        let fast_connect = resolution.policy == super::RoutePolicy::Auto
-            && resolution.mode == ConnectionMode::Direct
-            && resolution.diagnostic.network != crate::connection::NetworkState::Campus;
-        let network = self.network_control();
-        match network
-            .run_read(
-                resolution.mode,
-                fast_connect,
-                Box::pin(async {
-                    Ok(self
-                        .recover_resolved_session_inner(resolution, epoch, control)
-                        .await)
-                }),
-            )
-            .await
-        {
-            Ok(inner) => inner,
-            Err(error) => Err(RoutedError {
-                error,
-                resolution: Some(resolution),
-            }),
-        }
-    }
-
-    async fn recover_resolved_session_inner(
-        &self,
-        resolution: super::RouteResolution,
-        epoch: Option<u64>,
-        control: Option<&RequiredRecoveryControl>,
-    ) -> RoutedResult<AuthStatus> {
-        if let Some(status) = self.cached_recovery_status(resolution.mode) {
-            return self.finish_routed(resolution, Ok(status));
-        }
-        let lock = self.read_recovery_batch.route_probe_lock(resolution.mode);
-        let _probe_guard = match &lock {
-            Some(lock) => Some(lock.lock().await),
-            None => None,
-        };
-        if let Some(status) = self.cached_recovery_status(resolution.mode) {
-            return self.finish_routed(resolution, Ok(status));
-        }
         let fast_connect = resolution.policy == super::RoutePolicy::Auto
             && resolution.mode == ConnectionMode::Direct
             && resolution.diagnostic.network != crate::connection::NetworkState::Campus;
         let mut rt = self.open_call(resolution.mode, fast_connect);
-        rt.set_required_recovery_scope(control.cloned());
         let observed_gen = self.auth_tree.l1_gate(resolution.mode).current_gen();
         let status_res = crate::facade::operation_control::with_fast_connect(fast_connect, async {
             let mut clear = || ();
@@ -143,10 +102,7 @@ impl UbaaClient {
         let result = match status_res {
             Ok(status) => Ok(status),
             Err(err) if err.permits_primary_reauth() => {
-                if self.is_readonly_fork
-                    || self.forked_direct_auth_gen.is_some()
-                    || self.guard_latest_session_ownership().is_err()
-                {
+                if self.guard_latest_session_ownership().is_err() {
                     Err(err)
                 } else if let Err(reauth_err) =
                     self.auth_tree.ensure_l1_reauth(&mut rt, observed_gen).await
@@ -173,14 +129,13 @@ impl UbaaClient {
             }
             Err(err) => Err(err),
         };
-        self.finish_session_recovery(resolution, result, epoch)
+        self.finish_session_recovery(resolution, result)
     }
 
     fn finish_session_recovery(
         &self,
         resolution: super::RouteResolution,
         result: Result<AuthStatus>,
-        epoch: Option<u64>,
     ) -> RoutedResult<AuthStatus> {
         let result = result.and_then(|status| {
             if self
@@ -196,11 +151,6 @@ impl UbaaClient {
             Ok(status)
         });
         let mut result = self.finish_routed(resolution, result);
-        if let Ok(routed) = &result
-            && let Some(epoch) = epoch
-        {
-            self.remember_recovery_status(routed.resolution.mode, epoch, &routed.data);
-        }
         if let Err(err) = &mut result
             && err.error.code == ErrorCode::AuthenticationRequired
             && err.resolution.is_none()
@@ -210,6 +160,7 @@ impl UbaaClient {
         result
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     /// 只登录明确指定的路线。
     ///
     /// # Errors
@@ -219,42 +170,32 @@ impl UbaaClient {
         route: ConnectionMode,
         input: LoginInput,
     ) -> Result<CallerPinned<UserProfile>> {
-        self.login_required_route_with_kind(route, input, RequiredLoginKind::Explicit(None))
-            .await
+        self.login_required_route_inner(route, input, None).await
     }
 
     /// 在交互登录意图下只登录明确指定的路线。
     ///
     /// # Errors
     /// 当交互句柄失效、认证失败或网络不可达时返回错误。
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn login_required_route_for(
         &self,
         login: &InteractiveLoginHandle,
         route: ConnectionMode,
         input: LoginInput,
     ) -> Result<CallerPinned<UserProfile>> {
-        self.login_required_route_with_kind(route, input, RequiredLoginKind::Explicit(Some(login)))
+        self.login_required_route_inner(route, input, Some(login))
             .await
     }
 
-    pub(super) async fn login_required_route_with_kind(
+    #[cfg(any(test, feature = "test-support"))]
+    async fn login_required_route_inner(
         &self,
         route: ConnectionMode,
         input: LoginInput,
-        kind: RequiredLoginKind<'_>,
+        login: Option<&InteractiveLoginHandle>,
     ) -> Result<CallerPinned<UserProfile>> {
-        self.login_required_route_with_kind_and_control(route, input, kind, None)
-            .await
-    }
-
-    pub(super) async fn login_required_route_with_kind_and_control(
-        &self,
-        route: ConnectionMode,
-        input: LoginInput,
-        kind: RequiredLoginKind<'_>,
-        control: Option<&RequiredRecoveryControl>,
-    ) -> Result<CallerPinned<UserProfile>> {
-        if let RequiredLoginKind::Explicit(Some(login)) = kind {
+        if let Some(login) = login {
             login.ensure_owner(&self.interactive.cancellation)?;
             login.ensure_active()?;
         }
@@ -267,8 +208,7 @@ impl UbaaClient {
             );
         }
         let mut rt = self.open_call(route, false);
-        rt.set_required_recovery_scope(control.cloned());
-        if let RequiredLoginKind::Explicit(Some(login)) = kind {
+        if let Some(login) = login {
             rt.set_interactive_login_scope(Some(login.clone()));
         }
         let attempt = rt.begin_diagnostic_verification(self.raw_diagnostics.generation());
@@ -293,13 +233,7 @@ impl UbaaClient {
                     );
                 }
                 rt.confirm_diagnostic_identity(attempt, &profile, || {
-                    let explicit_ok = match kind {
-                        RequiredLoginKind::Explicit(Some(login)) => login.is_active(),
-                        RequiredLoginKind::Explicit(None) | RequiredLoginKind::BoundRecovery => {
-                            true
-                        }
-                    };
-                    explicit_ok && control.is_none_or(|c| c.check().is_ok())
+                    login.is_none_or(InteractiveLoginHandle::is_active)
                 });
                 if let Some(school_id) = profile.school_id.as_deref() {
                     self.repository.identify_bound_sqlite(school_id);
@@ -317,37 +251,6 @@ impl UbaaClient {
             }
             Ok(Err(error)) => self.finish_caller_pinned(route, Err(error)),
             Err(error) => Err(error.for_facade()),
-        }
-    }
-
-    /// 预取两条路线的 SSO 登录页，清除先前未完成的待提交状态。
-    pub async fn prepare_login(&self) -> DualLoginPreparation {
-        if self.is_readonly_fork || self.forked_direct_auth_gen.is_some() {
-            return failed_preparation(&UbaaError::invalid_input("只读实例不能执行登录"));
-        }
-        if let Err(error) = self
-            .guard_latest_session_ownership()
-            .and_then(|()| self.check_school_requests())
-        {
-            return failed_preparation(&error);
-        }
-        self.clear_interactive_context().await;
-        let mut routes = Vec::with_capacity(2);
-        for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-            let preparation = self.prepare_route(route).await;
-            routes.push(match preparation {
-                Ok(()) => ready_route(route),
-                Err(error) => failed_route(route, &error),
-            });
-            if self.sessions.is_conflicted() {
-                break;
-            }
-        }
-        if let Err(error) = self.clear_on_session_conflict() {
-            return failed_preparation(&error);
-        }
-        DualLoginPreparation {
-            routes: fixed_route_results(routes),
         }
     }
 
@@ -394,13 +297,9 @@ impl UbaaClient {
         input: DualLoginInput,
         login: Option<&InteractiveLoginHandle>,
     ) -> Result<LoginOutcome> {
-        if self.is_readonly_fork || self.forked_direct_auth_gen.is_some() {
-            return Err(UbaaError::invalid_input("只读实例不能执行登录"));
-        }
         let generation = self.begin_explicit_login_diagnostics(login)?;
         self.guard_latest_session_ownership()?;
         self.check_school_requests()?;
-        self.invalidate_read_recovery_batch();
         self.reset_campus_preference_for_login(&input.username);
         if login.is_some() {
             self.clear_interactive_state().await;
@@ -499,7 +398,6 @@ impl UbaaClient {
         self.clear_login_routes()?;
         self.repository.unbind_sqlite();
         self.route_generation.fetch_add(1, Ordering::AcqRel);
-        self.invalidate_read_recovery_batch();
         self.reset_campus_preference();
         self.bhpan_token.clear();
         Ok(())
@@ -585,19 +483,12 @@ impl UbaaClient {
     /// # Errors
     /// 只读衍生实例拒绝注销，或清除凭据票据存储失败时返回错误。
     pub async fn logout(&self) -> Result<()> {
-        if self.is_readonly_fork || self.forked_direct_auth_gen.is_some() {
-            return Err(UbaaError::invalid_input("只读实例不能执行注销"));
-        }
         self.raw_diagnostics.end_local_session();
         self.guard_latest_session_ownership()?;
-        self.invalidate_read_recovery_batch();
         let cache_result = self.deactivate_bound_repository();
-        let shared = self.shared_account_guard();
+        let shared = self.account_fence();
         let ticket_result = {
-            let _permit = shared
-                .as_ref()
-                .map(super::SharedAccountGuard::acquire)
-                .transpose()?;
+            super::AccountFence::check_delivery(shared.as_ref())?;
             if let Err(error) = self.sessions.revoke_business_for_logout(
                 crate::session::business_cache::Invalidation::RevokeAll,
             )? {
@@ -620,6 +511,7 @@ impl UbaaClient {
         let _direct_l1_guard = self.auth_tree.l1_gate(ConnectionMode::Direct).lock().await;
         let _webvpn_l1_guard = self.auth_tree.l1_gate(ConnectionMode::WebVpn).lock().await;
         let _l0_guard = self.auth_tree.lock_l0().await;
+        super::AccountFence::check_delivery(shared.as_ref())?;
         self.auth_tree.l1_gate(ConnectionMode::Direct).bump_gen();
         self.auth_tree.l1_gate(ConnectionMode::WebVpn).bump_gen();
         *self
@@ -629,7 +521,9 @@ impl UbaaClient {
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
             let mut rt = self.open_call(route, false);
             let mut wf = self.auth_tree.l1_gate(route).workflow.lock().await;
+            super::AccountFence::check_delivery(shared.as_ref())?;
             let () = wf.remote_logout(&mut rt).await;
+            super::AccountFence::check_delivery(shared.as_ref())?;
             rt.clear_memory();
             wf.clear();
         }
@@ -705,12 +599,6 @@ impl UbaaClient {
         })
     }
 
-    async fn prepare_route(&self, route: ConnectionMode) -> Result<()> {
-        let mut rt = self.open_call(route, false);
-        let mut wf = self.auth_tree.l1_gate(route).workflow.lock().await;
-        wf.prepare_login(&mut rt).await
-    }
-
     async fn login_route_with_attempt(
         &self,
         route: ConnectionMode,
@@ -760,15 +648,6 @@ impl UbaaClient {
     }
 }
 
-fn failed_preparation(error: &UbaaError) -> DualLoginPreparation {
-    DualLoginPreparation {
-        routes: [
-            failed_route(ConnectionMode::Direct, error),
-            failed_route(ConnectionMode::WebVpn, error),
-        ],
-    }
-}
-
 fn fixed_route_results(routes: Vec<RouteLoginResult>) -> [RouteLoginResult; 2] {
     let mut iter = routes.into_iter();
     [
@@ -781,14 +660,6 @@ fn fixed_route_results(routes: Vec<RouteLoginResult>) -> [RouteLoginResult; 2] {
     ]
 }
 
-fn ready_route(route: ConnectionMode) -> RouteLoginResult {
-    RouteLoginResult {
-        route,
-        state: RouteLoginState::Ready,
-        error: None,
-    }
-}
-
 fn failed_route(route: ConnectionMode, error: &UbaaError) -> RouteLoginResult {
     RouteLoginResult {
         route,
@@ -798,19 +669,11 @@ fn failed_route(route: ConnectionMode, error: &UbaaError) -> RouteLoginResult {
 }
 
 pub(super) fn safe_error(error: &UbaaError) -> SafeError {
-    let code = serde_json::to_string(&error.code)
-        .unwrap_or_else(|_| "\"internal_error\"".into())
-        .trim_matches('"')
-        .to_owned();
-    let kind = serde_json::to_string(&error.kind)
-        .unwrap_or_else(|_| "\"internal\"".into())
-        .trim_matches('"')
-        .to_owned();
     SafeError {
         context: Some(error.diagnostic().clone()),
         diagnostic: error.auth_diagnostic(),
-        code,
-        kind,
+        code: error.code,
+        kind: error.kind,
         retryable: error.facade_retryable(),
         message: error.message.clone(),
     }

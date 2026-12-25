@@ -46,7 +46,7 @@ fn document(row: &Value, scans: bool) -> Result<PrintDocument> {
             field(row, "dwCreateTime")?,
             None,
             pages.and_then(|p| u32::try_from(p).ok()),
-            Some(natural(row, "dwCopies")?),
+            Some(u32::try_from(natural(row, "dwCopies")?).map_err(|_| invalid())?),
             false,
         )
     };
@@ -125,7 +125,7 @@ pub(crate) async fn scan_download(
         .map_err(|error| error.with_http_status(response.status))
 }
 
-fn scan_payload(mut body: Vec<u8>, mime: &str, listed_size: Option<u64>) -> Result<Vec<u8>> {
+fn scan_payload(mut body: Vec<u8>, mime: &str, listed_size: Option<i64>) -> Result<Vec<u8>> {
     if mime.starts_with("text/html") || mime.contains("json") {
         return Err(invalid());
     }
@@ -305,7 +305,7 @@ pub(crate) async fn records(
             Ok(PrintRecord {
                 date: field(row, "dwDate")?,
                 time: field(row, "dwTime")?,
-                pages: natural(row, "dwPages")?,
+                pages: u32::try_from(natural(row, "dwPages")?).map_err(|_| invalid())?,
                 paper: match row.get("dwPaperID").and_then(integer) {
                     Some(9) => Some("A4".into()),
                     Some(8) => Some("A3".into()),
@@ -349,9 +349,12 @@ fn number(value: &Value, field: &'static str) -> Result<i64> {
         .ok_or_else(|| invalid().with_json_field(field, "integer", value.get(field)))
 }
 
-fn natural(value: &Value, field: &'static str) -> Result<u64> {
-    u64::try_from(number(value, field)?)
-        .map_err(|_| invalid().with_diagnostic("parse", "negative_integer"))
+fn natural(value: &Value, field: &'static str) -> Result<i64> {
+    let value = number(value, field)?;
+    if value < 0 {
+        return Err(invalid().with_diagnostic("parse", "negative_integer"));
+    }
+    Ok(value)
 }
 
 fn field(value: &Value, field: &'static str) -> Result<String> {
@@ -372,7 +375,7 @@ mod scan_tests {
     fn cloud_print_scan_discards_small_suffix_only_after_complete_pdf() {
         const MIME: &str = "application/octet-stream";
         let original = b"%PDF-1.7\nsynthetic body\n%%EOF\n";
-        let listed_size = Some(original.len() as u64);
+        let listed_size = Some(i64::try_from(original.len()).unwrap());
         let download = [original.as_slice(), b"fixture!"].concat();
 
         assert_eq!(
@@ -380,7 +383,14 @@ mod scan_tests {
             original
         );
         assert!(scan_payload(download.clone(), "text/html", listed_size).is_err());
-        assert!(scan_payload(download, MIME, Some(original.len() as u64 - 3)).is_err());
+        assert!(
+            scan_payload(
+                download,
+                MIME,
+                Some(i64::try_from(original.len()).unwrap() - 3)
+            )
+            .is_err()
+        );
         assert!(scan_payload(original[..original.len() - 1].to_vec(), MIME, listed_size).is_err());
         let excess = [original.as_slice(), &[42; 17]].concat();
         assert!(scan_payload(excess, MIME, listed_size).is_err());

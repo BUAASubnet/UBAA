@@ -245,20 +245,14 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use async_trait::async_trait;
-
     use crate::domain::ConnectionMode;
     use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
     use crate::runtime::ClientRuntime;
-    use crate::session::{FileSessionStore, SessionSnapshot, SessionStore};
+    use crate::session::FileSessionStore;
 
-    struct DuplicateSpocTransport {
-        page_calls: Arc<AtomicUsize>,
-    }
-
-    #[async_trait]
-    impl HttpTransport for DuplicateSpocTransport {
-        async fn execute(&self, request: HttpRequest) -> crate::error::Result<HttpResponse> {
+    use crate::facade::testing::FnTransport;
+    fn duplicate_spoc_transport(page_calls: Arc<AtomicUsize>) -> impl HttpTransport + Clone {
+        FnTransport(move |request: HttpRequest| {
             let url = url::Url::parse(&request.url).unwrap();
             let path = url.path();
             if path.ends_with("/spocnewht/cas") {
@@ -280,7 +274,7 @@ mod tests {
                         .to_owned()
                 }
                 "/spocnewht/inco/ht/queryListByPage" => {
-                    let call = self.page_calls.fetch_add(1, Ordering::SeqCst);
+                    let call = page_calls.fetch_add(1, Ordering::SeqCst);
                     if call == 0 {
                         r#"{"code":200,"content":{"pageNum":1,"pageSize":15,"pages":2,"hasNextPage":true,"list":[{"zyid":"dup-1","zymc":"作业一","sskcid":"c1","tjzt":"未做"},{"zyid":"dup-1","zymc":"作业一","sskcid":"c1","tjzt":"未做"}]}}"#.to_owned()
                     } else {
@@ -290,7 +284,7 @@ mod tests {
                 _ => "{}".to_owned(),
             };
             Ok(HttpResponse::new(200, request.url, body.into_bytes()))
-        }
+        })
     }
 
     #[test]
@@ -303,23 +297,23 @@ mod tests {
         ));
         std::fs::create_dir_all(&root).unwrap();
         let store = FileSessionStore::new(&root).unwrap();
-        let current = store.load_versioned().unwrap();
+        let current = store.load_dual_versioned().unwrap();
         let _ = store
-            .compare_exchange(
+            .compare_exchange_dual(
                 current.revision,
-                Some(&SessionSnapshot {
-                    mode: ConnectionMode::Direct,
-                    cookies: Vec::new(),
-                    authenticated_at: 1000,
-                    last_activity: 1000,
-                }),
+                Some(&crate::session::DualSessionSnapshot::new(
+                    Some(crate::session::RouteSessionSnapshot {
+                        cookies: Vec::new(),
+                        authenticated_at: 1000,
+                        last_activity: 1000,
+                    }),
+                    None,
+                )),
             )
             .unwrap();
         let mut runtime = ClientRuntime::new(
             ConnectionMode::Direct,
-            DuplicateSpocTransport {
-                page_calls: Arc::new(AtomicUsize::new(0)),
-            },
+            duplicate_spoc_transport(Arc::new(AtomicUsize::new(0))),
             store,
         )
         .unwrap();

@@ -6,7 +6,9 @@ repo_root=$(pwd)
 # shellcheck source=../../tools/versions.env
 source scripts/tools/versions.env
 cd apps/ubaa_flutter
-just flutter pub get --enforce-lockfile
+if [[ "${UBAA_ANDROID_SKIP_PUB_GET:-0}" != "1" ]]; then
+  just flutter pub get --enforce-lockfile
+fi
 just flutter build apk --release --target-platform="$ANDROID_TARGET" \
   --dart-define="UBAA_APP_SERVICE_URL=$UBAA_APP_SERVICE_URL" \
   --dart-define=UBAA_DISTRIBUTION_CHANNEL=github

@@ -1,8 +1,6 @@
 //! 协议和会话代码使用的可注入宿主端口。
 
 pub(crate) mod diagnostics;
-#[cfg(feature = "ux-sim")]
-pub(crate) mod loopback_sim;
 mod object_transfer;
 mod stream_download;
 pub(crate) use stream_download::StreamDownload;
@@ -116,7 +114,7 @@ impl fmt::Debug for HttpResponse {
 
 impl HttpResponse {
     /// 构造不含响应头的响应。
-    #[cfg(any(test, feature = "test-contract"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(status: u16, final_url: impl Into<String>, body: Vec<u8>) -> Self {
         Self {
             status,
@@ -143,26 +141,9 @@ impl HttpResponse {
     }
 }
 
-/// 写入端口只在同步交付请求时持有本地许可。
+/// 写入端口在首次交付请求前核对发送资格。
 #[doc(hidden)]
-pub type WritePermit<'a> = dyn Fn() -> Result<Option<Box<dyn Send>>> + Sync + 'a;
-
-async fn start_checked_write<F: std::future::Future>(
-    future: F,
-    permit: &WritePermit<'_>,
-) -> Result<F::Output> {
-    let mut future = std::pin::pin!(future);
-    let mut first_poll = true;
-    std::future::poll_fn(|cx| {
-        let _permit = if std::mem::take(&mut first_poll) {
-            permit()?
-        } else {
-            None
-        };
-        future.as_mut().poll(cx).map(Ok)
-    })
-    .await
-}
+pub type WritePermit<'a> = dyn Fn() -> Result<()> + Sync + 'a;
 
 /// 可替换的 HTTP 传输。重定向和 Cookie 仍由 Core 负责。
 #[async_trait]
@@ -187,14 +168,15 @@ pub trait HttpTransport: Send + Sync {
     async fn execute_write(&self, request: HttpRequest) -> Result<HttpResponse> {
         self.execute(request).await
     }
-    /// 在连接池初始化后取得许可，并持有至请求首次交给传输层。
+    /// 连接池初始化后，在首次交付请求前检查发送资格。
     #[doc(hidden)]
     async fn execute_write_checked(
         &self,
         request: HttpRequest,
         permit: &WritePermit<'_>,
     ) -> Result<HttpResponse> {
-        start_checked_write(self.execute_write(request), permit).await?
+        permit()?;
+        self.execute_write(request).await
     }
     /// 上传只发送一次，并以有界缓冲读取文件区间。
     async fn upload(

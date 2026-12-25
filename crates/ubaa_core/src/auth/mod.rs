@@ -16,6 +16,7 @@ use crate::upstream::{
 const MAX_REDIRECTS: usize = 10;
 
 pub(crate) mod automatic;
+#[cfg(feature = "ocr")]
 mod captcha;
 pub(crate) mod captcha_image;
 mod gateway;
@@ -101,25 +102,21 @@ impl LoginState {
 pub(crate) struct AuthWorkflow {
     state: LoginState,
     pub(crate) manual_captcha: Option<automatic::PendingManualCaptcha>,
-    #[cfg(feature = "test-contract")]
+    #[cfg(feature = "test-support")]
     pub(crate) captcha_recognizer: Option<std::sync::Arc<CaptchaRecognizer>>,
 }
 
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 type CaptchaRecognizer = dyn Fn(&crate::domain::CaptchaFrame) -> Option<String> + Send + Sync;
 
 impl AuthWorkflow {
-    #[cfg(all(test, feature = "test-contract"))]
-    pub(crate) fn has_pending_login(&self) -> bool {
-        self.state.page().is_some() || self.state.execution().is_some()
-    }
-
+    #[cfg(any(test, feature = "test-support", not(feature = "ocr")))]
     pub(crate) fn has_captcha_recognizer(&self) -> bool {
-        #[cfg(feature = "test-contract")]
+        #[cfg(feature = "test-support")]
         {
             self.captcha_recognizer.is_some()
         }
-        #[cfg(not(feature = "test-contract"))]
+        #[cfg(not(feature = "test-support"))]
         {
             let _ = self;
             false
@@ -127,7 +124,6 @@ impl AuthWorkflow {
     }
 
     pub(crate) async fn prepare_login(&mut self, runtime: &mut ClientRuntime) -> Result<()> {
-        runtime.ensure_primary_client()?;
         self.state.clear();
         let response = runtime
             .request(HttpRequest::get(runtime.url(SSO_LOGIN_URL)?))
@@ -208,7 +204,6 @@ impl AuthWorkflow {
         runtime: &mut ClientRuntime,
         input: LoginInput,
     ) -> Result<PlainLoginOutcome> {
-        runtime.ensure_primary_client()?;
         if input.username.trim().is_empty() || input.password.expose_secret().is_empty() {
             return Err(UbaaError::new(
                 ErrorCode::InvalidInput,
@@ -277,12 +272,6 @@ impl AuthWorkflow {
         runtime.confirm_route_identity(&profile);
         self.state.clear();
         profile
-    }
-
-    pub(crate) async fn logout(&mut self, runtime: &mut ClientRuntime) -> Result<()> {
-        runtime.ensure_primary_client()?;
-        self.remote_logout(runtime).await;
-        runtime.clear_with(|| self.state.clear())
     }
 
     pub(crate) async fn remote_logout(&mut self, runtime: &mut ClientRuntime) {

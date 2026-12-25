@@ -27,9 +27,7 @@
 `pubspec.yaml` 只依赖共享层：
 
 - `ubaa_bindings`：同一 FRB Dart API 与 OHOS arm64 native 构建接线；
-- `ubaa_app`：启动、登录、首页 bootstrap 与依赖注入；
-- `ubaa_ui`：旧版风格的 Material 3 页面和组件；
-- `ubaa_platform`：安全存储、遥测和安全错误投影接口。
+- `ubaa_app`：单一 Dart 核心包（启动、登录、首页、平台能力、会话存储与 Material 3 页面）；
 
 `lib/main.dart` 只是 composition root，执行 `RustLib.init` 后，生产入口通过 `AppSession` 与 `LiveBridgeAdapter` 接入单槽 FRB `BridgeClient`，初始化失败时安全显示
 `unsupported`，不会回退到 Demo 数据。测试替身只允许在测试代码中显式注入。
@@ -75,8 +73,7 @@ OHOS 宿主使用独立的 `pubspec.lock`（Dart 3.12.2），必须在本目录�
 ```sh
 cd apps/ubaa_ohos
 just flutter-ohos test --no-pub \
-  ../../packages/ubaa_platform/test/contracts/platform_channel_contract_test.dart \
-  ../../packages/ubaa_platform/test/schedule_widgets/gateway_test.dart
+  ../../packages/ubaa_app/test/platform/schedule_widgets/gateway_test.dart
 ```
 
 卡片模型、启动通道和存储的 Node 替身测试使用三端共用样例

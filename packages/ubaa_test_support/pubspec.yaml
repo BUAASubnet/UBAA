@@ -17,9 +17,3 @@ dependencies:
     path: ../ubaa_app
   ubaa_bindings:
     path: ../ubaa_bindings
-  ubaa_domain:
-    path: ../ubaa_domain
-  ubaa_platform:
-    path: ../ubaa_platform
-  ubaa_ui:
-    path: ../ubaa_ui

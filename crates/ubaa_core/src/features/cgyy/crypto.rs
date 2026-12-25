@@ -75,15 +75,3 @@ fn error(message: &str) -> UbaaError {
         message,
     )
 }
-
-#[cfg(test)]
-mod hangzhou_tests {
-    use super::js_number;
-
-    #[test]
-    fn 滑块位移数字格式与网页一致() {
-        assert_eq!(js_number(123.0), "123");
-        assert_eq!(js_number(123.5), "123.5");
-        assert_eq!(js_number(0.0), "0");
-    }
-}

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::ActionEligibility;
 
 /// 博雅用户资料。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BykcUserProfile {
@@ -14,6 +15,7 @@ pub struct BykcUserProfile {
 }
 
 /// 博雅课程列表项。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BykcCourse {
@@ -37,6 +39,7 @@ pub struct BykcCourse {
 }
 
 /// 博雅课程状态。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BykcCourseStatus {
@@ -56,6 +59,7 @@ pub enum BykcCourseStatus {
 }
 
 /// 博雅课程分页结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BykcCoursePage {
@@ -120,6 +124,7 @@ pub struct BykcCourseAttendanceDisplay {
 }
 
 /// 博雅已选课程记录。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BykcChosenCourse {
@@ -153,6 +158,7 @@ pub struct BykcChosenCourse {
 }
 
 /// 博雅课程一级分类。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum BykcCourseCategory {
     /// 博雅课程。
@@ -164,6 +170,7 @@ pub enum BykcCourseCategory {
 }
 
 /// 博雅课程二级分类。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum BykcCourseSubCategory {
     /// 德育。
@@ -187,6 +194,7 @@ pub enum BykcCourseSubCategory {
 }
 
 /// 博雅签到配置。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BykcSignConfig {
@@ -198,6 +206,7 @@ pub struct BykcSignConfig {
 }
 
 /// 博雅签到地理位置。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct BykcSignPoint {
     pub lat: f64,
@@ -206,6 +215,7 @@ pub struct BykcSignPoint {
 }
 
 /// 博雅统计明细。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BykcStatistic {
@@ -217,6 +227,7 @@ pub struct BykcStatistic {
 }
 
 /// 博雅统计结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BykcStatistics {
@@ -225,6 +236,7 @@ pub struct BykcStatistics {
 }
 
 /// 博雅课程写操作结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BykcActionResult {

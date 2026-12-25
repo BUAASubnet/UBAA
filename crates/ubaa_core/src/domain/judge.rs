@@ -27,6 +27,7 @@ pub struct Assignment {
 }
 
 /// 希冀提交状态。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum JudgeSubmissionStatus {
@@ -42,6 +43,7 @@ pub enum JudgeSubmissionStatus {
 }
 
 /// 希冀作业摘要。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JudgeAssignmentSummary {
@@ -72,6 +74,7 @@ pub struct JudgeAssignmentSummary {
 }
 
 /// 一次希冀列表操作的安全解析诊断。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JudgeAssignmentsDiagnostics {
@@ -96,6 +99,7 @@ pub struct JudgeAssignmentKey {
 }
 
 /// 希冀题目详情。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JudgeProblem {
@@ -112,6 +116,7 @@ pub struct JudgeProblem {
 }
 
 /// 希冀作业详情。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JudgeAssignmentDetail {

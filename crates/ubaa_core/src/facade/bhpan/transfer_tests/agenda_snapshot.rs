@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     agenda::AgendaStore,
     agenda::sync::publication::Publication,
-    facade::{AgendaSyncAction, AgendaSyncService, AgendaSyncStatus, SharedAccountGuard},
+    facade::{AccountFence, AgendaSyncAction, AgendaSyncService, AgendaSyncStatus},
 };
 fn t(value: &str) -> crate::domain::agenda::AgendaTime {
     crate::domain::agenda::AgendaTime::new(value.parse().unwrap())
@@ -27,18 +27,11 @@ fn event() -> crate::domain::agenda::AgendaItem {
     )
 }
 fn store(f: &mut Fixture) -> AgendaStore {
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(f.root.join(name), value).unwrap();
-    }
-    let guard = SharedAccountGuard::new(&f.root, 1).unwrap();
+    let guard = AccountFence::new(1);
     let store =
         AgendaStore::open_shared(&f.root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", guard.clone())
             .unwrap();
-    f.client.bind_shared_account(Some(guard));
+    f.client.bind_account_fence(Some(guard));
     // 共享账号绑定会撤销旧云盘资格，在新的账号代次中恢复夹具的已登录状态。
     let mut bhpan = f.client.lock_bhpan();
     bhpan.binding = Some(f.client.bhpan_binding());
@@ -49,7 +42,7 @@ fn entry(id: &str, name: &str, size: i64) -> serde_json::Value {
     json!({"id":id,"name":name,"size":size,"rev":"r","created_at":"2026-11-05T01:00:00Z","modified_at":"2026-11-05T01:00:00Z"})
 }
 fn locate(f: &Fixture, files: &[serde_json::Value], dirs: &[serde_json::Value]) {
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Get,
         "/api/efast/v1/owned-doc-lib",
         None,
@@ -65,14 +58,14 @@ fn locate(f: &Fixture, files: &[serde_json::Value], dirs: &[serde_json::Value]) 
             vec![entry("gns://fixture/target", "agenda_snapshots", -1)],
         ),
     ] {
-        f.transport.script.add(
+        f.transport.add(
             HttpMethod::Get,
             path,
             None,
             &serde_json::to_vec(&json!({"dirs":items,"files":[],"next_marker":""})).unwrap(),
         );
     }
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Get,
         "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Ftarget/sub_objects?limit=1000",
         None,
@@ -116,7 +109,7 @@ async fn 拉取已有快照合并日程并清理临时正文() {
         ],
         &[],
     );
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Post,
         "/api/efast/v1/file/metadata",
         Some(json!({"docid":"gns://fixture/created"})),
@@ -125,8 +118,8 @@ async fn 拉取已有快照合并日程并清理临时正文() {
         )
         .unwrap(),
     );
-    f.transport.script.add(HttpMethod::Post,"/api/efast/v1/file/osdownload",Some(json!({"docid":"gns://fixture/created","rev":"snapshot-r","authtype":"QUERY_STRING"})),&serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"snapshot-r","name":name,"size":length,"authrequest":["GET",OBJECT,"Authorization: object-only"]})).unwrap());
-    f.transport.objects.lock().unwrap().push_back(ObjectStep {
+    f.transport.add(HttpMethod::Post,"/api/efast/v1/file/osdownload",Some(json!({"docid":"gns://fixture/created","rev":"snapshot-r","authtype":"QUERY_STRING"})),&serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"snapshot-r","name":name,"size":length,"authrequest":["GET",OBJECT,"Authorization: object-only"]})).unwrap());
+    f.transport.push_object(ObjectStep {
         status: 200,
         etag: None,
         length: None,
@@ -187,14 +180,10 @@ async fn 快照发布只新建独立文件并在最终登记后读取当前版�
     let body = identity.encode(sent.document()).unwrap();
     let length = body.len() as u64;
     locate(&f, &[], &[]);
-    f.transport.script.add(HttpMethod::Post,"/api/efast/v1/file/osbeginupload",Some(json!({"docid":"gns://fixture/target","length":length,"name":name,"ondup":1})),&serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","authrequest":["PUT",OBJECT,"Authorization: object-only"]})).unwrap());
-    f.transport
-        .objects
-        .lock()
-        .unwrap()
-        .push_back(ObjectStep::ok(length));
+    f.transport.add(HttpMethod::Post,"/api/efast/v1/file/osbeginupload",Some(json!({"docid":"gns://fixture/target","length":length,"name":name,"ondup":1})),&serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","authrequest":["PUT",OBJECT,"Authorization: object-only"]})).unwrap());
+    f.transport.push_object(ObjectStep::ok(length));
     f.end(b"{}");
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Get,
         "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Ftarget/sub_objects?limit=1000",
         None,
@@ -209,9 +198,9 @@ async fn 快照发布只新建独立文件并在最终登记后读取当前版�
         }))
         .unwrap(),
     );
-    f.transport.script.add(HttpMethod::Post,"/api/efast/v1/file/metadata",Some(json!({"docid":"gns://fixture/created"})),&serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","name":name,"size":length})).unwrap());
-    f.transport.script.add(HttpMethod::Post,"/api/efast/v1/file/osdownload",Some(json!({"docid":"gns://fixture/created","rev":"upload-revision","authtype":"QUERY_STRING"})),&serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","name":name,"size":length,"authrequest":["GET",OBJECT,"Authorization: object-only"]})).unwrap());
-    f.transport.objects.lock().unwrap().push_back(ObjectStep {
+    f.transport.add(HttpMethod::Post,"/api/efast/v1/file/metadata",Some(json!({"docid":"gns://fixture/created"})),&serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","name":name,"size":length})).unwrap());
+    f.transport.add(HttpMethod::Post,"/api/efast/v1/file/osdownload",Some(json!({"docid":"gns://fixture/created","rev":"upload-revision","authtype":"QUERY_STRING"})),&serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","name":name,"size":length,"authrequest":["GET",OBJECT,"Authorization: object-only"]})).unwrap());
+    f.transport.push_object(ObjectStep {
         status: 200,
         etag: None,
         length: None,
@@ -285,50 +274,46 @@ async fn 确认创建两级目录后直接复用句柄不再重复从根查找()
     let body = identity.encode(sent.document()).unwrap();
     let length = body.len() as u64;
     // 初始探测：个人根存在，缺少 UBAA 与 agenda_snapshots。
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Get,
         "/api/efast/v1/owned-doc-lib",
         None,
         r#"[{"id":"gns://fixture/root","name":"个人"}]"#.as_bytes(),
     );
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Get,
         "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Froot/sub_objects?limit=1000",
         None,
         br#"{"dirs":[],"files":[],"next_marker":""}"#,
     );
     // 连续创建两级目录后直接列举新建的 agenda_snapshots，不重查个人根和根目录。
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Post,
         "/api/efast/v1/dir/create",
         Some(json!({"docid":"gns://fixture/root","name":"UBAA","ondup":1})),
         br#"{"docid":"gns://fixture/ubaa"}"#,
     );
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Post,
         "/api/efast/v1/dir/create",
         Some(json!({"docid":"gns://fixture/ubaa","name":"agenda_snapshots","ondup":1})),
         br#"{"docid":"gns://fixture/target"}"#,
     );
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Get,
         "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Ftarget/sub_objects?limit=1000",
         None,
         br#"{"dirs":[],"files":[],"next_marker":""}"#,
     );
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Post,
         "/api/efast/v1/file/osbeginupload",
         Some(json!({"docid":"gns://fixture/target","length":length,"name":name,"ondup":1})),
         &serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","authrequest":["PUT",OBJECT,"Authorization: object-only"]})).unwrap(),
     );
-    f.transport
-        .objects
-        .lock()
-        .unwrap()
-        .push_back(ObjectStep::ok(length));
+    f.transport.push_object(ObjectStep::ok(length));
     f.end(b"{}");
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Get,
         "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Ftarget/sub_objects?limit=1000",
         None,
@@ -339,7 +324,7 @@ async fn 确认创建两级目录后直接复用句柄不再重复从根查找()
         }))
         .unwrap(),
     );
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Post,
         "/api/efast/v1/file/metadata",
         Some(json!({"docid":"gns://fixture/created"})),
@@ -348,13 +333,13 @@ async fn 确认创建两级目录后直接复用句柄不再重复从根查找()
         )
         .unwrap(),
     );
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Post,
         "/api/efast/v1/file/osdownload",
         Some(json!({"docid":"gns://fixture/created","rev":"upload-revision","authtype":"QUERY_STRING"})),
         &serde_json::to_vec(&json!({"docid":"gns://fixture/created","rev":"upload-revision","name":name,"size":length,"authrequest":["GET",OBJECT,"Authorization: object-only"]})).unwrap(),
     );
-    f.transport.objects.lock().unwrap().push_back(ObjectStep {
+    f.transport.push_object(ObjectStep {
         status: 200,
         etag: None,
         length: None,
@@ -375,7 +360,7 @@ async fn 确认创建两级目录后直接复用句柄不再重复从根查找()
 }
 
 fn script_metadata(f: &Fixture, docid: &str, rev: &str, name: &str, size: u64) {
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Post,
         "/api/efast/v1/file/metadata",
         Some(json!({"docid": docid})),
@@ -386,7 +371,7 @@ fn script_metadata(f: &Fixture, docid: &str, rev: &str, name: &str, size: u64) {
 
 fn script_download(f: &Fixture, docid: &str, rev: &str, name: &str, bytes: Vec<u8>) {
     let size = bytes.len() as u64;
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Post,
         "/api/efast/v1/file/osdownload",
         Some(json!({"docid": docid, "rev": rev, "authtype": "QUERY_STRING"})),
@@ -399,7 +384,7 @@ fn script_download(f: &Fixture, docid: &str, rev: &str, name: &str, bytes: Vec<u
         }))
         .unwrap(),
     );
-    f.transport.objects.lock().unwrap().push_back(ObjectStep {
+    f.transport.push_object(ObjectStep {
         status: 200,
         etag: None,
         length: None,
@@ -408,7 +393,7 @@ fn script_download(f: &Fixture, docid: &str, rev: &str, name: &str, bytes: Vec<u
 }
 
 fn script_upload(f: &Fixture, docid: &str, name: &str, len: u64, end_body: &[u8]) {
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Post,
         "/api/efast/v1/file/osbeginupload",
         Some(json!({"docid": "gns://fixture/target", "length": len, "name": name, "ondup": 1})),
@@ -419,12 +404,8 @@ fn script_upload(f: &Fixture, docid: &str, name: &str, len: u64, end_body: &[u8]
         }))
         .unwrap(),
     );
-    f.transport
-        .objects
-        .lock()
-        .unwrap()
-        .push_back(ObjectStep::ok(len));
-    f.transport.script.add(
+    f.transport.push_object(ObjectStep::ok(len));
+    f.transport.add(
         HttpMethod::Post,
         "/api/efast/v1/file/osendupload",
         Some(json!({"docid": docid, "rev": "upload-revision"})),
@@ -433,7 +414,7 @@ fn script_upload(f: &Fixture, docid: &str, name: &str, len: u64, end_body: &[u8]
 }
 
 fn script_target_sub_objects(f: &Fixture, files: &[serde_json::Value]) {
-    f.transport.script.add(
+    f.transport.add(
         HttpMethod::Get,
         "/api/efast/v1/folders/gns%3A%2F%2Ffixture%2Ftarget/sub_objects?limit=1000",
         None,
@@ -624,27 +605,27 @@ async fn 确认上传后只将超出保留上限的本设备旧快照移入回�
 fn script_retention_cleanup(f: &Fixture, seq: u64) {
     if seq == 4 {
         // 保留 4, 3, 2；尝试清理 1，故意让它失败以保留到 seq 5 验证。
-        f.transport.script.add(
+        f.transport.add(
             HttpMethod::Post,
             "/api/efast/v1/file/delete",
             Some(json!({"docid": "gns://fixture/own-1"})),
             b"{}",
         );
-        f.transport.script.status(500);
+        f.transport.status(500);
     } else if seq == 5 {
         // 保留 5, 4, 3；清理 2 成功，1 失败，仍保留整个同步为 UpToDate。
-        f.transport.script.add(
+        f.transport.add(
             HttpMethod::Post,
             "/api/efast/v1/file/delete",
             Some(json!({"docid": "gns://fixture/own-2"})),
             b"{}",
         );
-        f.transport.script.add(
+        f.transport.add(
             HttpMethod::Post,
             "/api/efast/v1/file/delete",
             Some(json!({"docid": "gns://fixture/own-1"})),
             b"{}",
         );
-        f.transport.script.status(500);
+        f.transport.status(500);
     }
 }

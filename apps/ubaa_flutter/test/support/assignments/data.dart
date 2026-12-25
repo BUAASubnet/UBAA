@@ -1,11 +1,24 @@
-part of 'backend.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+import '../feature_adapter.dart';
+
+FakeBridgeAdapter createCourseworkAdapter({String state = 'normal'}) =>
+    featureAdapter(
+      read: (feature, query) => _courseworkData(state, feature, query),
+      configure: (client) {
+        client.onWrite = (_) async => throw StateError('本测试不允许提交写入');
+        client.onPrepareSigninScan = () async => FakeSigninScanHandle(
+          onCommit: (_) async => throw StateError('本测试不允许提交写入'),
+        );
+      },
+    );
 
 FeatureResult _courseworkData(
-  CourseworkBackend backend,
+  String state,
   FeatureId feature,
   FeatureQuery query,
 ) {
-  final state = backend.state;
   final empty = state == 'empty';
   final count = state == 'many' ? 42 : 2;
   String title(String base) =>

@@ -2,16 +2,19 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../bridge/bridge_adapter.dart';
+import 'package:ubaa_app/platform.dart' show LocalDiagnostics;
+
 import 'dynamic_slot_registry.dart';
+import 'resource_diagnostics.dart';
 import 'home_todo_coordinator.dart';
 import 'resource_keys.dart';
 import 'resource_slot.dart';
+import 'local_slot_hydrator.dart';
 import 'resource_store_helpers.dart';
 import 'resource_store_slots.dart';
-import 'storage_watermark_sync.dart';
 
 export 'resource_store_helpers.dart' show HomeTodosReadiness;
 
@@ -19,10 +22,14 @@ export 'resource_store_helpers.dart' show HomeTodosReadiness;
 final class ResourceStore with CoreResourceSlots {
   ResourceStore({
     BridgeSessionClient? client,
+    String? accountId,
+    LocalDiagnostics? diagnostics,
     Duration dynamicEvictionDuration = const Duration(seconds: 60),
     DateTime Function()? now,
     this.onDynamicEvicted,
-  }) : _client = client,
+  }) : diagnostics = diagnostics ?? LocalDiagnostics(),
+       _boundClient = client,
+       _accountId = accountId,
        _now = now ?? clock.now {
     _dynamicRegistry = DynamicSlotRegistry(
       evictionDuration: dynamicEvictionDuration,
@@ -30,21 +37,30 @@ final class ResourceStore with CoreResourceSlots {
       onEvicted: onDynamicEvicted,
     );
     for (final id in CoreSlotId.values) {
-      _coreSlots[id] = createCoreResourceSlot(id);
+      _coreSlots[id] = createCoreResourceSlot(id)
+        ..onFailure = resourceFailure(this.diagnostics, id);
     }
   }
 
   static const Duration defaultEvictionDuration = Duration(seconds: 60);
 
-  BridgeSessionClient? _client;
+  final LocalDiagnostics diagnostics;
+  final BridgeSessionClient? _boundClient;
+  BridgeSessionClient? get _client => _stopped ? null : _boundClient;
+  bool _stopped = false;
   final DateTime Function() _now;
   final void Function(DynamicResourceKey key)? onDynamicEvicted;
   void Function(CoreSlotId id, Object data)? onCoreDataUpdated;
+  void Function(AccountScope scope)? onAccountScopeUpdated;
   Future<void> Function({required bool forceRefresh})? onLoadCourseHub;
   void Function(UiError error)? onUpdateRequired;
   VoidCallback? onBusinessCacheCleared;
   VoidCallback? onExternalAgendaChanged;
-  AgendaService? agendaService;
+  AgendaService? get agendaService => _homeTodos.agendaService;
+  set agendaService(AgendaService? service) =>
+      _homeTodos.setAgendaService(service);
+  void setAgendaService(AgendaService? service, {AgendaFailure? failure}) =>
+      _homeTodos.setAgendaService(service, failure: failure);
 
   final Map<CoreSlotId, ResourceSlot<dynamic>> _coreSlots =
       <CoreSlotId, ResourceSlot<dynamic>>{};
@@ -57,14 +73,13 @@ final class ResourceStore with CoreResourceSlots {
     session: _currentSession,
     refreshCoreSlot: refreshCoreSlot,
   );
-  late final _watermarkSync = StorageWatermarkSync(
+  late final _slotHydrator = LocalSlotHydrator(
     _coreSlots,
     _dynamicRegistry,
     _homeTodos,
     session: _currentSession,
     now: _now,
     onCoreDataUpdated: (id, data) => onCoreDataUpdated?.call(id, data),
-    onExternalAgendaChanged: () => onExternalAgendaChanged?.call(),
     rebuildCourseHubSnapshot: rebuildCourseHubSnapshot,
     refreshCoreSlot: refreshCoreSlot,
     loadDynamicSlot: _loadDynamicEntry,
@@ -72,12 +87,12 @@ final class ResourceStore with CoreResourceSlots {
 
   int _accountEpoch = 0;
   int _sessionGeneration = 0;
-  String? _accountId;
-  AccountScope _accountScope = AccountScope.initial;
+  final String? _accountId;
+  AccountScope _accountScope = initialAccountScope;
   final CourseHubState courseHubState = CourseHubState();
   bool _disposed = false;
 
-  int get lastSeenMutationSeq => _watermarkSync.lastSeenMutationSeq;
+  int get lastSeenMutationSeq => _slotHydrator.lastSeenMutationSeq;
   int get accountEpoch => _accountEpoch;
   int get sessionGeneration => _sessionGeneration;
   int get activeDynamicSlotCount => _dynamicRegistry.count;
@@ -131,34 +146,25 @@ final class ResourceStore with CoreResourceSlots {
     BridgeSessionClient client,
     CoreSlotId id,
     int epoch,
-  ) => _watermarkSync.reloadOneLocalSlot(client, id, epoch);
+  ) => _slotHydrator.reloadOneLocalSlot(client, id, epoch);
   bool hasDynamicSlot(DynamicResourceKey key) => _dynamicRegistry.contains(key);
 
   void setYgdkReminderSettings(YgdkReminderSettings settings) =>
       _homeTodos.setReminderSettings(settings);
 
+  @override
   ResourceSlot<dynamic> coreSlot(CoreSlotId id) => _coreSlots[id]!;
 
   /// 无订阅的槽位在宽限期结束后回收，仍新鲜的数据保留至自身时效结束。
   ResourceSlot<T> dynamicSlot<T>(DynamicResourceKey key) =>
-      _dynamicRegistry.slot<T>(key);
-
-  void attachClient(BridgeSessionClient? client, {String? accountId}) {
-    _sessionGeneration++;
-    _homeTodos.reset();
-    _client = client;
-    if (accountId != null) {
-      _accountId = accountId;
-    } else if (client == null) {
-      _accountId = null;
-    }
-  }
+      _dynamicRegistry.slot<T>(key)
+        ..onFailure ??= resourceFailure(diagnostics, key);
 
   /// 在切入 `AppPhase.home` 前同步灌入冷启动快照（零网络、零骨架闪屏）。
   void seedFromBootstrap(BootstrapData snapshot) {
     if (_disposed) return;
     final at = snapshot.fetchedAt ?? _now();
-    _watermarkSync.seedFromBootstrap(snapshot);
+    _slotHydrator.seedFromBootstrap(snapshot);
     _accountEpoch = snapshot.accountEpoch;
     if (snapshot.todaySchedule case final today?) {
       scheduleToday.seed(
@@ -194,10 +200,11 @@ final class ResourceStore with CoreResourceSlots {
   Future<void> revalidateHomeOnStartup() async {
     if (_disposed || _client == null) return;
     final epoch = _sessionGeneration;
-    final startup = filterSlotsForAccountScope(
-      kHomeStartupSlots,
-      _accountScope,
-    );
+    const scopeGatedSlots = <CoreSlotId>{
+      CoreSlotId.ygdk,
+      CoreSlotId.bykcChosen,
+      CoreSlotId.cgyyOrders,
+    };
     Future<void> loadSlot(CoreSlotId id, bool silent) => refreshCoreSlot(
       id,
       userInitiated: false,
@@ -211,10 +218,44 @@ final class ResourceStore with CoreResourceSlots {
       if (_disposed || epoch != _sessionGeneration) return;
       final silent = homeTodos.value.hasData || scheduleToday.value.hasData;
       final todoTasks = <Future<void>>[];
-      for (final id in startup) {
-        (kHomeTodoSourceSlots.contains(id) ? todoTasks : otherTasks).add(
-          loadSlot(id, silent),
+      if (homeAccountScopeResolved(_accountScope)) {
+        final startup = filterSlotsForAccountScope(
+          kHomeStartupSlots,
+          _accountScope,
         );
+        for (final id in startup) {
+          (kHomeTodoSourceSlots.contains(id) ? todoTasks : otherTasks).add(
+            loadSlot(id, silent),
+          );
+        }
+      } else {
+        for (final id in kHomeStartupSlots) {
+          if (scopeGatedSlots.contains(id)) continue;
+          (kHomeTodoSourceSlots.contains(id) ? todoTasks : otherTasks).add(
+            loadSlot(id, silent),
+          );
+        }
+        // 新登录未识别学段/校区时先查门户身份，再只拉当前账号适用的业务槽位，
+        // 避免研究生/杭州账号首屏先拉不适用功能并闪现“部分更新失败”。
+        todoTasks.add(() async {
+          await loadSlot(CoreSlotId.portalIdentity, silent);
+          if (_disposed || epoch != _sessionGeneration) return;
+          try {
+            final resolved = await client.accountScope();
+            if (_disposed || epoch != _sessionGeneration) return;
+            setAccountScope(resolved);
+            onAccountScopeUpdated?.call(resolved);
+          } on Object {
+            // 读取范围失败时沿用已有范围继续加载。
+          }
+          final gated = filterSlotsForAccountScope(
+            scopeGatedSlots,
+            _accountScope,
+          );
+          await Future.wait<void>([
+            for (final id in gated) loadSlot(id, silent),
+          ]);
+        }());
       }
       await Future.wait<void>(todoTasks);
       if (_disposed || epoch != _sessionGeneration) return;
@@ -224,6 +265,19 @@ final class ResourceStore with CoreResourceSlots {
     if (otherTasks.isNotEmpty) {
       await Future.wait<void>(otherTasks);
       if (!_disposed && epoch == _sessionGeneration) rebuildCourseHubSnapshot();
+    }
+    // 首页启动数据就绪后，后台静默确保本学期完整课表已落本地 SQLite，
+    // 让后续打开课表、切周与学习页都能直接命中整学期缓存。
+    if (!_disposed &&
+        epoch == _sessionGeneration &&
+        !importedSchedule.value.hasData) {
+      unawaited(
+        refreshCoreSlot(
+          CoreSlotId.importedSchedule,
+          userInitiated: false,
+          forceRefresh: false,
+        ),
+      );
     }
   }
 
@@ -270,8 +324,9 @@ final class ResourceStore with CoreResourceSlots {
     }
   }
 
-  /// 前台恢复核对 SQLite `control.mutation_seq`；若 CLI 推进水位则立即重读本地仓储并标脏被删槽位。
-  Future<bool> syncMutationSeq() => _watermarkSync.syncMutationSeq();
+  /// 进程内助手变更学校缓存后，重读本地 SQLite 槽位并将动态槽位标脏或回填。
+  Future<void> reloadAllLocalAndMarkDynamicStale() =>
+      _slotHydrator.reloadAllLocalAndMarkDynamicStale();
 
   Future<void> reloadSqliteBackedFromLocalCache([
     Iterable<CoreSlotId>? targets,
@@ -279,7 +334,7 @@ final class ResourceStore with CoreResourceSlots {
     bool allowDuringInFlight = false,
     bool markStaleOnMissing = false,
     String? scopeKey,
-  ]) => _watermarkSync.reloadSqliteBackedFromLocalCache(
+  ]) => _slotHydrator.reloadSqliteBackedFromLocalCache(
     targets,
     markStale,
     allowDuringInFlight,
@@ -293,7 +348,7 @@ final class ResourceStore with CoreResourceSlots {
     required int mutationSeq,
     required bool batchFinal,
     String? scopeKey,
-  }) => _watermarkSync.onResourceUpdated(
+  }) => _slotHydrator.onResourceUpdated(
     resource,
     mutationSeq: mutationSeq,
     batchFinal: batchFinal,
@@ -323,7 +378,7 @@ final class ResourceStore with CoreResourceSlots {
       return;
     }
     if (id == CoreSlotId.importedSchedule) {
-      scopeKey = _watermarkSync.selectScheduleImportScope(scopeKey);
+      scopeKey = _slotHydrator.selectScheduleImportScope(scopeKey);
     }
     await _loadCoreSlot(
       id,
@@ -355,11 +410,27 @@ final class ResourceStore with CoreResourceSlots {
       rebuildCourseHubSnapshot();
       if ((id == CoreSlotId.spocAssignments ||
               id == CoreSlotId.judgeSummaries) &&
-          courseHubState.courseHubEntered &&
           agendaService != null) {
         unawaited(refreshCourseHubAssignmentOverrides(agendaService));
       }
     }
+  }
+
+  Future<void> hydrateDynamicIfEmpty<T>(DynamicResourceKey key) async {
+    final client = _client;
+    if (_disposed ||
+        client == null ||
+        key.backing != ResourceBacking.sqliteBacked) {
+      return;
+    }
+    final slot = dynamicSlot<T>(key);
+    if (slot.value.hasData) return;
+    await _slotHydrator.hydrateDynamicIfEmpty(
+      client,
+      key,
+      slot,
+      _sessionGeneration,
+    );
   }
 
   Future<void> refreshDynamicSlot<T>(
@@ -433,7 +504,7 @@ final class ResourceStore with CoreResourceSlots {
     if (!forceRefresh &&
         !slot.value.hasData &&
         key.backing == ResourceBacking.sqliteBacked) {
-      await _watermarkSync.hydrateDynamicIfEmpty(client, key, slot, epoch);
+      await _slotHydrator.hydrateDynamicIfEmpty(client, key, slot, epoch);
     }
     if (_disposed || epoch != _sessionGeneration || slot.isDisposed) return;
     Future<void> loadTyped<T>() => (slot as ResourceSlot<T>).load(
@@ -459,11 +530,19 @@ final class ResourceStore with CoreResourceSlots {
   }
 
   void _reportSlotError(ResourceSlot<dynamic> slot) {
-    if (updateRequiredIssue(slot) case final issue?)
+    if (updateRequiredIssue(slot) case final issue?) {
       onUpdateRequired?.call(issue);
+    }
   }
 
   /// 仅用当前客户端本地槽位与离线日程重算 `homeTodos`，零网络请求。
+  /// 日程页和助手共用同一条本地刷新路径，不额外请求学校数据。
+  void notifyAgendaChanged() {
+    if (_disposed) return;
+    unawaited(recomputeHomeTodosLocal());
+    onExternalAgendaChanged?.call();
+  }
+
   Future<void> recomputeHomeTodosLocal() => _homeTodos.recomputeLocal();
 
   /// 写操作完成后按资源域就地重刷活跃的动态槽位，并将保活中或由页面流控接管的槽位标脏。
@@ -536,31 +615,30 @@ final class ResourceStore with CoreResourceSlots {
     onBusinessCacheCleared?.call();
   }
 
-  /// 清空全部槽位状态并取消所有动态槽位回收计时器（退出/切号零泄漏）。
-  void resetAll() {
+  void stopAcceptingRequests() => _stopped = true;
+
+  bool _cancelled = false;
+  void stopRequests() {
+    if (_cancelled) return;
+    _cancelled = true;
+    stopAcceptingRequests();
     _sessionGeneration++;
-    _homeTodos.reset();
-    _dynamicRegistry.clear();
-    for (final slot in _coreSlots.values) {
-      slot.reset();
+    for (final slot in [
+      ..._coreSlots.values,
+      ..._dynamicRegistry.entries.map((entry) => entry.value),
+    ]) {
+      if (slot.hasInFlight) slot.cancelInFlight();
     }
-    _watermarkSync.reset();
-    _accountEpoch = 0;
-    _homeTodos.setReminderSettings(const YgdkReminderSettings());
-    _accountScope = AccountScope.initial;
-    courseHubState.reset();
+    _dynamicRegistry.dispose();
   }
 
   void dispose() {
     if (_disposed) return;
+    stopRequests();
     _disposed = true;
-    _sessionGeneration++;
-    _client = null;
-    _dynamicRegistry.dispose();
     for (final slot in _coreSlots.values) {
       slot.dispose();
     }
-    _coreSlots.clear();
     _homeTodos.dispose();
   }
 }
@@ -568,5 +646,33 @@ final class ResourceStore with CoreResourceSlots {
 extension ResourceStoreWrites on ResourceStore {
   /// 撤下受影响的旧操作，并只读核对学校结果。
   Future<void> reconcileAfterWrite(String resource, {int? mutationSeq}) =>
-      _watermarkSync.reconcileAfterWrite(resource, mutationSeq: mutationSeq);
+      _slotHydrator.reconcileAfterWrite(resource, mutationSeq: mutationSeq);
+}
+
+/// 日程页与助手使用同一份当前学期判断。
+extension AgendaTerm on ResourceStore {
+  String get currentAgendaTerm {
+    final weeks = scheduleWeeks.value.data?.details;
+    if (weeks != null) {
+      for (final detail in weeks) {
+        final p = detail.presentation;
+        if (p is WeekPresentation && p.responseTerm.trim().isNotEmpty) {
+          return p.responseTerm.trim();
+        }
+        if (p is WeekPresentation && p.requestTerm.trim().isNotEmpty) {
+          return p.requestTerm.trim();
+        }
+      }
+    }
+    final terms = scheduleTerms.value.data?.details;
+    if (terms != null) {
+      for (final detail in terms) {
+        final p = detail.presentation;
+        if (p is TermPresentation && p.selected && p.code.trim().isNotEmpty) {
+          return p.code.trim();
+        }
+      }
+    }
+    return '';
+  }
 }

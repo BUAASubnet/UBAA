@@ -123,14 +123,6 @@ pub(crate) async fn get_course_sign_config_for_write(
         .and_then(parse_sign_config))
 }
 
-pub(crate) async fn get_chosen_courses(
-    runtime: &mut crate::runtime::ClientRuntime,
-) -> Result<Vec<BykcChosenCourse>> {
-    get_chosen_courses_observed(runtime)
-        .await
-        .map(|(_, _, courses)| courses)
-}
-
 pub(crate) async fn get_chosen_courses_for_write(
     runtime: &mut crate::runtime::ClientRuntime,
 ) -> Result<Vec<BykcChosenCourse>> {
@@ -171,14 +163,23 @@ async fn get_chosen_data_observed(
     runtime: &mut crate::runtime::ClientRuntime,
     write_preflight: bool,
 ) -> Result<(String, String, Value)> {
-    let config = request_for_purpose(
-        runtime,
-        "getAllConfig",
-        serde_json::json!({}),
-        write_preflight,
-    )
-    .await?;
-    let (start, end) = resolve_current_semester(&config, super::campus_now())?;
+    let (start, end) =
+        if !write_preflight && let Some(cached) = runtime.feature_state().cached_bykc_semester() {
+            cached
+        } else {
+            let config = request_for_purpose(
+                runtime,
+                "getAllConfig",
+                serde_json::json!({}),
+                write_preflight,
+            )
+            .await?;
+            let bounds = resolve_current_semester(&config, super::campus_now())?;
+            runtime
+                .feature_state()
+                .seed_bykc_semester(bounds.0.clone(), bounds.1.clone());
+            bounds
+        };
     let body = request_for_purpose(
         runtime,
         "queryChosenCourse",

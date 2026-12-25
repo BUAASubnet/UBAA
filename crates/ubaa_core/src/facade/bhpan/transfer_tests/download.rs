@@ -42,7 +42,8 @@ async fn 取消或截断下载清理临时文件且不覆盖原文件() {
         });
         let transfer = BhpanTransfer::new();
         if cancel {
-            *f.transport.stop.lock().unwrap() = Some(transfer.clone());
+            *f.transport.transfer.lock().unwrap() = Some(transfer.clone());
+            f.transport.cancel_during_transfer();
         }
         assert!(
             f.client
@@ -74,8 +75,8 @@ async fn 取消或截断下载清理临时文件且不覆盖原文件() {
 async fn 目录打包使用本次_api返回地址并以_get完整交付() {
     let f = Fixture::new();
     let path = f.root.join("bundle.zip");
-    f.transport.script.add(HttpMethod::Post,"/api/efast/v1/file/batchdownload",Some(json!({"name":"bundle.zip","reqhost":"bhpan.buaa.edu.cn","dirs":["gns://fixture/target"],"files":[]})),serde_json::to_vec(&json!({"url":OBJECT})).unwrap().as_slice());
-    f.transport.objects.lock().unwrap().push_back(ObjectStep {
+    f.transport.add(HttpMethod::Post,"/api/efast/v1/file/batchdownload",Some(json!({"name":"bundle.zip","reqhost":"bhpan.buaa.edu.cn","dirs":["gns://fixture/target"],"files":[]})),serde_json::to_vec(&json!({"url":OBJECT})).unwrap().as_slice());
+    f.transport.push_object(ObjectStep {
         status: 200,
         etag: None,
         length: Some(0),
@@ -97,7 +98,7 @@ async fn 目录打包使用本次_api返回地址并以_get完整交付() {
     assert_eq!(transfer.progress().total, 0);
     assert_eq!(
         transfer.progress().bytes,
-        b"synthetic zip body".len() as u64
+        i64::try_from(b"synthetic zip body".len()).unwrap()
     );
     assert_eq!(std::fs::read(path).unwrap(), b"synthetic zip body");
     f.finish();

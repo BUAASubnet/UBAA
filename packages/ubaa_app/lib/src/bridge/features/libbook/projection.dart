@@ -1,5 +1,6 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
+import '../../../store/resource_keys.dart';
 import '../../support/mapping.dart'
     show
         bridgeCompactFields,
@@ -8,15 +9,6 @@ import '../../support/mapping.dart'
         bridgePagination,
         bridgeRequiredQueryValue;
 part 'cache_projection.dart';
-part 'cached_models.dart';
-
-ActionEligibility _toLibbookActionEligibility(
-  BridgeActionEligibility eligibility,
-) => switch (eligibility) {
-  BridgeActionEligibility.allowed => ActionEligibility.allowed,
-  BridgeActionEligibility.denied => ActionEligibility.denied,
-  BridgeActionEligibility.unknown => ActionEligibility.unknown,
-};
 
 String _libbookEligibilityLabel(ActionEligibility eligibility) =>
     switch (eligibility) {

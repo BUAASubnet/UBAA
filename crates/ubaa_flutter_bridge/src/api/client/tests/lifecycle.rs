@@ -1,6 +1,6 @@
 use super::super::events::EventSink;
 use super::super::{BridgeClient, BridgeErrorCode, BridgeEvent, BridgeEventKind};
-use crate::api::shared_account::BridgeSharedAccount;
+use crate::api::mirrors::SpocSubmitAction;
 use chrono::Timelike;
 use std::sync::{
     Arc, Mutex,
@@ -8,26 +8,19 @@ use std::sync::{
 };
 use std::time::Duration;
 use tokio::sync::Notify;
-use ubaa_core::facade::{
-    AgendaContent, AgendaItem, AgendaKind, AgendaStore, AgendaTime, CacheCompleteness,
-    CacheInvalidation, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, ConnectionMode,
-    NetworkState, OfflineRepository, TodayClass, UbaaClient, UserProfile,
-};
-use ubaa_test_support::{
+use ubaa_core::facade::testing::{
     DualSessionSnapshot, FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport,
-    RouteConfig, RouteSessionSnapshot,
+    RouteSessionSnapshot,
+};
+use ubaa_core::facade::{
+    AgendaContent, AgendaItem, AgendaKind, AgendaStore, AgendaTime, CacheInvalidation, CacheKey,
+    CacheLimits, CachePayload, CacheQuery, CacheScope, ConnectionMode, NetworkState,
+    OfflineRepository, TodayClass, UbaaClient, UserProfile,
 };
 
 fn fixture() -> ubaa_test_support::TestTempDir {
     let root =
         ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_client_lifecycle").unwrap();
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), value).unwrap();
-    }
     FileSessionStore::new(root.join("core"))
         .unwrap()
         .save_dual(&DualSessionSnapshot::new(
@@ -97,7 +90,7 @@ impl HttpTransport for StubTransport {
     }
 }
 
-fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: [u8; 32]) -> u64 {
+fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: [u8; 32]) -> i64 {
     let mut repo = OfflineRepository::open(
         root,
         account_id,
@@ -114,29 +107,32 @@ fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: 
         route: ConnectionMode::Direct,
         query: CacheQuery::ScheduleToday { date: today },
     };
-    let ticket = repo.begin_read(scope).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &ticket,
+        .commit_with_fence(
+            &fence,
+            &scope,
             CachePayload::Today(vec![TodayClass {
                 biz_name: "高等数学".to_owned(),
                 place: Some("主M101".to_owned()),
                 time: Some("08:00".to_owned()),
                 short_name: Some("高数".to_owned()),
             }]),
-            now.timestamp(),
-            CacheCompleteness::Complete,
+            ubaa_core::facade::CacheObservation {
+                source_at: now.timestamp(),
+                attempted_at: now.timestamp(),
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
-    let profile_ticket = repo
-        .begin_read(CacheScope {
-            route: ConnectionMode::Direct,
-            query: CacheQuery::DisplayProfile,
-        })
-        .unwrap();
+    let profile_fence = repo.begin_fence().unwrap();
     let _ = repo
-        .publish(
-            &profile_ticket,
+        .commit_with_fence(
+            &profile_fence,
+            &CacheScope {
+                route: ConnectionMode::Direct,
+                query: CacheQuery::DisplayProfile,
+            },
             CachePayload::DisplayProfile(ubaa_core::facade::CachedDisplayProfile::from_profile(
                 &UserProfile {
                     username: Some("student-1".to_owned()),
@@ -144,8 +140,11 @@ fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: 
                     ..Default::default()
                 },
             )),
-            now.timestamp(),
-            CacheCompleteness::Complete,
+            ubaa_core::facade::CacheObservation {
+                source_at: now.timestamp(),
+                attempted_at: now.timestamp(),
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     let store = AgendaStore::open(root, account_id).unwrap();
@@ -167,7 +166,7 @@ fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: 
             AgendaTime::new(now),
         ))
         .unwrap();
-    repo.mutation_seq().unwrap()
+    repo.mutation_seq().unwrap().try_into().unwrap()
 }
 
 #[tokio::test]
@@ -207,29 +206,20 @@ async fn open_account_loads_bootstrap_snapshot_and_rejects_bad_keys() {
         raw_key.to_vec(),
     )
     .unwrap();
-    assert_eq!(opened.snapshot.mutation_seq, seq);
+    assert_eq!(opened.1.mutation_seq, seq);
+    assert_eq!(opened.1.today_schedule.as_ref().unwrap().classes.len(), 1);
     assert_eq!(
-        opened
-            .snapshot
-            .today_schedule
-            .as_ref()
-            .unwrap()
-            .classes
-            .len(),
-        1
-    );
-    assert_eq!(
-        opened.snapshot.today_schedule.as_ref().unwrap().classes[0].biz_name,
+        opened.1.today_schedule.as_ref().unwrap().classes[0].biz_name,
         "高等数学"
     );
-    assert!(opened.snapshot.home_todos.iter().any(|item| {
+    assert!(opened.1.home_todos.iter().any(|item| {
         item.local
             .as_ref()
             .is_some_and(|entry| entry.content.title == "提交实验报告")
     }));
     assert_eq!(
         opened
-            .client
+            .0
             .current_client()
             .unwrap()
             .known_account_username()
@@ -237,21 +227,12 @@ async fn open_account_loads_bootstrap_snapshot_and_rejects_bad_keys() {
         Some("student-1"),
         "open_account 必须记住账号用户名，避免冷启动后 L0b 报 l0b_missing_username"
     );
-    assert_eq!(
-        opened
-            .client
-            .check_storage_watermark()
-            .await
-            .unwrap()
-            .cache_mutation_seq,
-        seq
-    );
-    opened.client.dispose().await.unwrap();
+    opened.0.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
-async fn activate_account_and_cross_process_mutation_seq_sync_and_invalidate() {
+async fn activate_account_checks_identity_and_rejects_inactive_cache() {
     let root = ubaa_test_support::test_temp_dir("ubaa_bridge_activate_account").unwrap();
     let account_id = "fedcba9876543210fedcba9876543210".to_owned();
     let raw_key = [0x55u8; 32];
@@ -262,23 +243,25 @@ async fn activate_account_and_cross_process_mutation_seq_sync_and_invalidate() {
         CacheLimits::default(),
     )
     .unwrap();
-    let profile_ticket = external_repo
-        .begin_read(CacheScope {
-            route: ConnectionMode::Direct,
-            query: CacheQuery::DisplayProfile,
-        })
-        .unwrap();
+    let profile_fence = external_repo.begin_fence().unwrap();
     let _ = external_repo
-        .publish(
-            &profile_ticket,
+        .commit_with_fence(
+            &profile_fence,
+            &CacheScope {
+                route: ConnectionMode::Direct,
+                query: CacheQuery::DisplayProfile,
+            },
             CachePayload::DisplayProfile(ubaa_core::facade::CachedDisplayProfile::from_profile(
                 &UserProfile {
                     username: Some("student-2".to_owned()),
                     ..Default::default()
                 },
             )),
-            1000,
-            CacheCompleteness::Complete,
+            ubaa_core::facade::CacheObservation {
+                source_at: 1000,
+                attempted_at: 1000,
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     external_repo.deactivate().unwrap();
@@ -298,50 +281,16 @@ async fn activate_account_and_cross_process_mutation_seq_sync_and_invalidate() {
         .activate_account(account_id, "student-2".to_owned(), raw_key.to_vec())
         .await
         .unwrap();
-    let initial_seq = bridge
-        .check_storage_watermark()
-        .await
-        .unwrap()
-        .cache_mutation_seq;
-    assert_eq!(snapshot.mutation_seq, initial_seq);
-
+    let initial_seq = u64::try_from(snapshot.mutation_seq).unwrap();
+    assert_eq!(initial_seq, external_repo.mutation_seq().unwrap());
     external_repo
         .invalidate(ConnectionMode::Direct, &CacheInvalidation::Evaluation)
         .unwrap();
-    let bumped_seq = external_repo.mutation_seq().unwrap();
-    assert!(bumped_seq > initial_seq);
-    assert_eq!(
-        bridge
-            .check_storage_watermark()
-            .await
-            .unwrap()
-            .cache_mutation_seq,
-        bumped_seq
-    );
-
-    let (sink, events, notify) = MockEventSink::new();
-    let core_client = bridge.current_client().unwrap();
-    bridge.event_pump.start(&core_client, sink).await;
-    drop(core_client);
+    assert!(external_repo.mutation_seq().unwrap() > initial_seq);
     external_repo.deactivate().unwrap();
-    drop(external_repo);
-    let err = bridge.check_storage_watermark().await.unwrap_err();
+    let err = bridge.cache_usage().await.unwrap_err();
     assert_eq!(err.code, BridgeErrorCode::AuthenticationRequired);
-    tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            if events
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .iter()
-                .any(|e| e.kind == BridgeEventKind::AccountInvalidated)
-            {
-                break;
-            }
-            notify.notified().await;
-        }
-    })
-    .await
-    .unwrap();
+    drop(external_repo);
     bridge.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -364,29 +313,31 @@ async fn subscribe_events_l0b_supply_decline_and_dispose_cleanup() {
 
     assert_eq!(
         bridge
-            .supply_l0b_credential("not-a-number".to_owned(), "secret".to_owned())
+            .respond_l0b_credential("not-a-number".to_owned(), Some("secret".to_owned()))
             .unwrap_err()
             .code,
         BridgeErrorCode::InvalidInput
     );
     assert_eq!(
         bridge
-            .supply_l0b_credential("42".to_owned(), String::new())
+            .respond_l0b_credential("42".to_owned(), Some(String::new()))
             .unwrap_err()
             .code,
         BridgeErrorCode::InvalidInput
     );
     assert_eq!(
         bridge
-            .decline_l0b_credential("not-a-number".to_owned())
+            .respond_l0b_credential("not-a-number".to_owned(), None)
             .unwrap_err()
             .code,
         BridgeErrorCode::InvalidInput
     );
     bridge
-        .supply_l0b_credential("42".to_owned(), "secret".to_owned())
+        .respond_l0b_credential("42".to_owned(), Some("secret".to_owned()))
         .unwrap();
-    bridge.decline_l0b_credential("42".to_owned()).unwrap();
+    bridge
+        .respond_l0b_credential("42".to_owned(), None)
+        .unwrap();
 
     bridge.dispose().await.unwrap();
     assert_eq!(bridge.event_pump.active_task_count(), 0);
@@ -404,10 +355,11 @@ async fn concurrent_event_starts_leave_one_pump_and_replay_pending_l0b_once() {
         StubTransport,
         StubTransport,
         FileSessionStore::new(&root).unwrap(),
-        RouteConfig::default(),
+        None,
         CountingProbe::default(),
     )
     .unwrap();
+    client.bind_account_fence(Some(ubaa_core::facade::AccountFence::new(1)));
     client.enable_interactive_l0b();
     client.remember_account_username("24000001");
     let bridge = BridgeClient::from_core_at(root.to_path_buf(), client);
@@ -490,7 +442,7 @@ impl HttpTransport for BlockingSpoc {
 
 #[tokio::test]
 async fn spoc_submission_stays_registered_while_waiting_for_core() {
-    use crate::api::{bhpan::BridgeBhpanTransfer, read::spoc_files::BridgeSpocSubmitAction};
+    use crate::api::bhpan::BridgeBhpanTransfer;
     let root = ubaa_test_support::test_temp_dir("ubaa_bridge_spoc_registered").unwrap();
     let entered = Arc::new(Notify::new());
     let store = FileSessionStore::new(&root).unwrap();
@@ -509,13 +461,13 @@ async fn spoc_submission_stays_registered_while_waiting_for_core() {
         BlockingSpoc(Arc::clone(&entered)),
         StubTransport,
         store,
-        RouteConfig::default(),
+        None,
         CountingProbe::default(),
     )
     .unwrap();
     let bridge = BridgeClient::from_core_at(root.to_path_buf(), client);
     let transfer = BridgeBhpanTransfer::new();
-    let action = BridgeSpocSubmitAction {
+    let action = SpocSubmitAction {
         assignment_id: "fixture-assignment".into(),
         course_id: "fixture-course".into(),
         allowed_extensions: vec!["txt".into()],
@@ -550,7 +502,7 @@ async fn spoc_submission_stays_registered_while_waiting_for_core() {
 }
 
 #[tokio::test]
-async fn 共享代次变化立即阻断已激活缓存并通知宿主() {
+async fn 账号代次变化立即阻断已激活缓存并通知宿主() {
     let root = fixture();
     let account = "fedcba9876543210fedcba9876543210";
     let key = [0x55; 32];
@@ -560,15 +512,14 @@ async fn 共享代次变化立即阻断已激活缓存并通知宿主() {
     external.deactivate().unwrap();
     drop(external);
     let bridge = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
-    let scope = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
     bridge
-        .bind_shared_account(&scope, Some("fixture-user".into()))
+        .bind_account_generation(1, true, Some("fixture-user".into()))
         .unwrap();
     bridge
-        .activate_account_shared(account.into(), "fixture-user".into(), key.to_vec(), &scope)
+        .activate_account(account.into(), "fixture-user".into(), key.to_vec())
         .await
         .unwrap();
-    assert!(bridge.check_storage_watermark().await.is_ok());
+    assert!(bridge.cache_usage().await.is_ok());
     let term = "2026-2027-1";
     bridge
         .set_judge_link(term.into(), "fixture-course".into(), false)
@@ -581,13 +532,9 @@ async fn 共享代次变化立即阻断已激活缓存并通知宿主() {
     let (sink, events, notify) = MockEventSink::new();
     let core = bridge.current_client().unwrap();
     bridge.event_pump.start(&core, sink).await;
-    std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+    bridge.revoke_account_generation();
     assert_eq!(
-        bridge
-            .check_storage_watermark()
-            .await
-            .unwrap_err()
-            .cache_failure,
+        bridge.cache_usage().await.unwrap_err().cache_failure,
         Some(crate::api::cache::BridgeCacheFailure::Superseded)
     );
     assert_eq!(
@@ -636,35 +583,28 @@ async fn 共享代次变化立即阻断已激活缓存并通知宿主() {
 }
 
 #[tokio::test]
-async fn routing_controls_and_shared_account_isolation() {
+async fn routing_controls_and_account_fence_isolation() {
     let root = fixture();
     let probe = CountingProbe::default();
     let core_client = UbaaClient::with_routing(
         StubTransport,
         StubTransport,
         FileSessionStore::new(root.join("core")).unwrap(),
-        RouteConfig::default(),
+        None,
         probe.clone(),
     )
     .unwrap();
     let bridge = BridgeClient::from_core_at(root.join("core"), core_client);
-    let scope = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
-    bridge.bind_shared_account(&scope, None).unwrap();
-    assert!(
-        bridge
-            .current_client()
-            .unwrap()
-            .shared_account_guard()
-            .is_some()
-    );
+    bridge.bind_account_generation(1, true, None).unwrap();
+    assert!(bridge.current_client().unwrap().account_fence().is_some());
     bridge.on_network_changed(true).unwrap();
     bridge.reset_network_routing().await.unwrap();
     assert!(probe.0.load(Ordering::SeqCst) >= 1);
 
-    std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+    bridge.revoke_account_generation();
     let current = bridge.current_client().unwrap();
-    let rejected = current.shared_account_guard().unwrap().check().is_err();
-    assert!(rejected, "撤销代次后应拒绝共享账号操作");
+    let rejected = current.account_fence().unwrap().check().is_err();
+    assert!(rejected, "撤销代次后应拒绝旧账号操作");
     bridge.dispose().await.unwrap();
     assert_eq!(
         bridge.reset_network_routing().await.unwrap_err().code,
@@ -674,6 +614,47 @@ async fn routing_controls_and_shared_account_isolation() {
         bridge.on_network_changed(true).unwrap_err().code,
         BridgeErrorCode::ClientDisposed
     );
-    drop((bridge, scope, current));
+    drop((bridge, current));
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 共享运行时关闭恢复许可时不向宿主取凭据() {
+    let root = fixture();
+    let client = UbaaClient::with_routing(
+        StubTransport,
+        StubTransport,
+        FileSessionStore::new(root.join("empty")).unwrap(),
+        None,
+        CountingProbe::default(),
+    )
+    .unwrap();
+    let bridge = BridgeClient::from_core_at(root.join("empty"), client);
+    bridge
+        .bind_account_generation(1, false, Some("fixture-user".into()))
+        .unwrap();
+    let core = bridge.current_client().unwrap();
+    core.remember_account_username("fixture-user");
+    let (sink, events, notify) = MockEventSink::new();
+    bridge.event_pump.start(&core, sink).await;
+    let task = tokio::spawn(async move { core.get_user_info().await });
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            {
+                let log = events.lock().unwrap();
+                assert!(!log.iter().any(|e| e.request_id.is_some()));
+                if log
+                    .iter()
+                    .any(|e| matches!(e.kind, BridgeEventKind::AuthNeedsInteraction))
+                {
+                    break;
+                }
+            }
+            notify.notified().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(task.await.unwrap().is_err());
+    bridge.dispose().await.unwrap();
 }

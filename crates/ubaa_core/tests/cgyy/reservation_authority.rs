@@ -45,7 +45,7 @@ fn 场馆预约槽位把缺失畸形和未知状态保留为_typed_unknown() {
 
     for (case, slot, expected_status) in cases {
         let scenario = Scenario::new([day_body(RESERVATION_DATE, standard_spaces(slot))]);
-        let (mut client, root) = client_for(case, scenario);
+        let (client, root) = client_for(case, scenario);
         let result = runtime()
             .block_on(client.cgyy_day_info(SITE_ID, RESERVATION_DATE))
             .expect("typed unknown 仍应作为安全只读结果返回")
@@ -67,7 +67,7 @@ fn 场馆预约槽位把缺失畸形和未知状态保留为_typed_unknown() {
 #[test]
 fn 场馆预约明确允许时产生完整且不可反向猜测的_typed_target() {
     let scenario = Scenario::new([day_body(RESERVATION_DATE, standard_spaces(allowed_slot()))]);
-    let (mut client, root) = client_for("typed-target", scenario);
+    let (client, root) = client_for("typed-target", scenario);
 
     let result = runtime()
         .block_on(client.cgyy_day_info(SITE_ID, RESERVATION_DATE))
@@ -179,7 +179,7 @@ fn 场馆预约拒绝无效选择和不唯一_fresh_target_且不进入写阶段
 
     for (case, selections, spaces) in cases {
         let scenario = Scenario::new([day_body(RESERVATION_DATE, spaces)]);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
         let result = runtime()
             .block_on(client.cgyy_submit_reservation(external_captcha_request(selections)));
         if result.is_ok() {
@@ -227,7 +227,7 @@ fn 重复时段身份和站点错配都只能产生_unknown_且不得授权预�
 
     for (case, day) in cases {
         let read_scenario = Scenario::new([day.clone()]);
-        let (mut read_client, read_root) = client_for(&format!("{case}-read"), read_scenario);
+        let (read_client, read_root) = client_for(&format!("{case}-read"), read_scenario);
         let info = runtime()
             .block_on(read_client.cgyy_day_info(SITE_ID, RESERVATION_DATE))
             .expect("身份冲突仍应保留安全只读投影")
@@ -242,7 +242,7 @@ fn 重复时段身份和站点错配都只能产生_unknown_且不得授权预�
         cleanup(read_root);
 
         let write_scenario = Scenario::new([day]);
-        let (mut write_client, write_root) =
+        let (write_client, write_root) =
             client_for(&format!("{case}-write"), write_scenario.clone());
         runtime()
             .block_on(
@@ -269,7 +269,7 @@ fn 展示字段残缺的同_id_时段也参与身份计数并阻止完整行授�
         standard_spaces(allowed_slot()),
     );
     let scenario = Scenario::new([day]);
-    let (mut client, root) = client_for("duplicate-time-incomplete-row", scenario);
+    let (client, root) = client_for("duplicate-time-incomplete-row", scenario);
 
     let info = runtime()
         .block_on(client.cgyy_day_info(SITE_ID, RESERVATION_DATE))
@@ -300,7 +300,7 @@ fn canonical_与非_canonical_同_display_id_仍视为重复身份() {
         standard_spaces(allowed_slot()),
     );
     let scenario = Scenario::new([day]);
-    let (mut client, root) = client_for("mixed-canonical-time-identity", scenario);
+    let (client, root) = client_for("mixed-canonical-time-identity", scenario);
 
     let info = runtime()
         .block_on(client.cgyy_day_info(SITE_ID, RESERVATION_DATE))
@@ -340,7 +340,7 @@ fn space_动态时段键的非_canonical_alias_会阻断写_authority() {
         })],
     );
     let read_scenario = Scenario::new([day.clone()]);
-    let (mut read_client, read_root) = client_for("space-slot-alias-read", read_scenario);
+    let (read_client, read_root) = client_for("space-slot-alias-read", read_scenario);
 
     let info = runtime()
         .block_on(read_client.cgyy_day_info(SITE_ID, RESERVATION_DATE))
@@ -356,8 +356,7 @@ fn space_动态时段键的非_canonical_alias_会阻断写_authority() {
     cleanup(read_root);
 
     let write_scenario = Scenario::new([day]);
-    let (mut write_client, write_root) =
-        client_for("space-slot-alias-write", write_scenario.clone());
+    let (write_client, write_root) = client_for("space-slot-alias-write", write_scenario.clone());
     runtime()
         .block_on(
             write_client.cgyy_submit_reservation(external_captcha_request(vec![selection(
@@ -427,7 +426,7 @@ fn 非_canonical_字符串身份只供兼容展示且绝不产生预约_target()
             time_slots,
             spaces,
         )]);
-        let (mut client, root) = client_for(&format!("noncanonical-{case}"), scenario);
+        let (client, root) = client_for(&format!("noncanonical-{case}"), scenario);
         let info = runtime()
             .block_on(client.cgyy_day_info(SITE_ID, RESERVATION_DATE))
             .expect("兼容只读解析不应丢弃可展示身份")
@@ -475,11 +474,11 @@ fn 场馆预约必填字段不完整时在任何网络请求前失败关闭() {
 
     for (case, request) in cases {
         let scenario = Scenario::new([]);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
         let error = runtime()
             .block_on(client.cgyy_submit_reservation(request))
             .expect_err("必填输入缺失必须失败关闭");
-        assert_eq!(error.code, ErrorCode::InvalidInput, "{case}");
+        assert_eq!(error.error.code, ErrorCode::InvalidInput, "{case}");
         assert!(scenario.requests().is_empty(), "{case}");
         cleanup(root);
     }
@@ -488,7 +487,7 @@ fn 场馆预约必填字段不完整时在任何网络请求前失败关闭() {
 #[test]
 fn 请求日期不存在时首键回退只供展示且绝不授权预约() {
     let scenario = Scenario::new([day_body(OTHER_DATE, standard_spaces(allowed_slot()))]);
-    let (mut client, root) = client_for("date-fallback", scenario.clone());
+    let (client, root) = client_for("date-fallback", scenario.clone());
 
     let error = runtime()
         .block_on(
@@ -500,7 +499,7 @@ fn 请求日期不存在时首键回退只供展示且绝不授权预约() {
         )
         .expect_err("请求日期没有精确键时不得预约");
 
-    assert_eq!(error.code, ErrorCode::UpstreamChanged);
+    assert_eq!(error.error.code, ErrorCode::UpstreamChanged);
     assert_eq!(scenario.write_phase_count(), 0);
     cleanup(root);
 }
@@ -511,7 +510,7 @@ fn 场馆预约_prepare_与_commit_分别执行_fresh_authority_且不复用旧�
         day_body(RESERVATION_DATE, standard_spaces(allowed_slot())),
         day_body(RESERVATION_DATE, standard_spaces(denied_slot())),
     ]);
-    let (mut client, root) = client_for("fresh-authority", scenario.clone());
+    let (client, root) = client_for("fresh-authority", scenario.clone());
     let request = reservation_request(vec![selection(SPACE_ID, FIRST_TIME_ID, Some(GROUP_ID))]);
     let test_runtime = runtime();
 
@@ -568,16 +567,16 @@ fn 场馆预约发送后歧义与传输异常均不可重试且最终_submit_只
     for (case, submit, expected_code) in cases {
         let scenario = Scenario::new([day_body(RESERVATION_DATE, standard_spaces(allowed_slot()))])
             .with_submit(submit);
-        let (mut client, root) = client_for(case, scenario.clone());
+        let (client, root) = client_for(case, scenario.clone());
         let result = runtime().block_on(client.cgyy_submit_reservation(external_captcha_request(
             vec![selection(SPACE_ID, FIRST_TIME_ID, Some(GROUP_ID))],
         )));
         match result {
             Ok(_) => violations.push(format!("{case}: 歧义响应被当作成功")),
-            Err(error) if (error.code, error.retryable) != (expected_code, false) => {
+            Err(error) if (error.error.code, error.error.retryable) != (expected_code, false) => {
                 violations.push(format!(
                     "{case}: 得到 {:?}/retryable={}，预期 {:?}/false",
-                    error.code, error.retryable, expected_code
+                    error.error.code, error.error.retryable, expected_code
                 ));
             }
             Err(_) => {}
@@ -599,8 +598,7 @@ fn 场馆验证码最多三轮但最终_submit_不得重新进入循环() {
     let retry_scenario =
         Scenario::new([day_body(RESERVATION_DATE, standard_spaces(allowed_slot()))])
             .with_captcha_checks([false, false, true]);
-    let (mut retry_client, retry_root) =
-        client_for("captcha-preflight-retry", retry_scenario.clone());
+    let (retry_client, retry_root) = client_for("captcha-preflight-retry", retry_scenario.clone());
     let result = runtime()
         .block_on(retry_client.cgyy_submit_reservation(reservation_request(selections.clone())))
         .expect("第三轮验证码通过后应提交成功")
@@ -624,14 +622,14 @@ fn 场馆验证码最多三轮但最终_submit_不得重新进入循环() {
         Scenario::new([day_body(RESERVATION_DATE, standard_spaces(allowed_slot()))])
             .with_captcha_checks([true, true, true])
             .with_submit(Submit::TransportError);
-    let (mut failure_client, failure_root) =
+    let (failure_client, failure_root) =
         client_for("submit-outside-captcha-loop", submit_failure.clone());
     let error = runtime()
         .block_on(failure_client.cgyy_submit_reservation(reservation_request(selections)))
         .expect_err("最终发送失败不得重新进入验证码循环");
 
     assert_eq!(
-        (error.code, error.retryable),
+        (error.error.code, error.error.retryable),
         (ErrorCode::NetworkError, false)
     );
     assert_eq!(
@@ -659,7 +657,7 @@ fn 场馆预约错误和成功收据都不透传_raw_message_或个人数据() {
     for (index, raw_message) in raw_messages.into_iter().enumerate() {
         let day = json!({"code": 500, "message": raw_message, "data": null}).to_string();
         let scenario = Scenario::new([day]);
-        let (mut client, root) = client_for(&format!("raw-error-{index}"), scenario.clone());
+        let (client, root) = client_for(&format!("raw-error-{index}"), scenario.clone());
         let error = runtime()
             .block_on(
                 client.cgyy_submit_reservation(external_captcha_request(vec![selection(
@@ -669,13 +667,13 @@ fn 场馆预约错误和成功收据都不透传_raw_message_或个人数据() {
                 )])),
             )
             .expect_err("非成功信封应返回固定安全错误");
-        assert!(!error.message.contains("example.test"));
-        assert!(!error.message.contains("010-12345678"));
-        assert!(!error.message.contains("raw-one"));
-        assert!(!error.message.contains("raw-two"));
-        assert!(!error.message.chars().any(char::is_control));
+        assert!(!error.error.message.contains("example.test"));
+        assert!(!error.error.message.contains("010-12345678"));
+        assert!(!error.error.message.contains("raw-one"));
+        assert!(!error.error.message.contains("raw-two"));
+        assert!(!error.error.message.chars().any(char::is_control));
         assert_eq!(scenario.write_phase_count(), 0);
-        safe_messages.push(error.message);
+        safe_messages.push(error.error.message);
         cleanup(root);
     }
     assert_eq!(safe_messages[0], safe_messages[1]);
@@ -699,7 +697,7 @@ fn 场馆预约错误和成功收据都不透传_raw_message_或个人数据() {
     .to_string();
     let scenario = Scenario::new([day_body(RESERVATION_DATE, standard_spaces(allowed_slot()))])
         .with_submit(Submit::Response(200, submit_body));
-    let (mut client, root) = client_for("safe-receipt", scenario);
+    let (client, root) = client_for("safe-receipt", scenario);
     let result = runtime()
         .block_on(
             client.cgyy_submit_reservation(external_captcha_request(vec![selection(
@@ -756,7 +754,7 @@ fn 明确成功收据的站点错配时只丢弃可选站点字段() {
     .to_string();
     let scenario = Scenario::new([day_body(RESERVATION_DATE, standard_spaces(allowed_slot()))])
         .with_submit(Submit::Response(200, submit_body));
-    let (mut client, root) = client_for("receipt-site-mismatch", scenario);
+    let (client, root) = client_for("receipt-site-mismatch", scenario);
 
     let result = runtime()
         .block_on(
@@ -792,7 +790,7 @@ fn 明确不可预约槽位返回_denied_且不产生_target() {
         ),
     ] {
         let scenario = Scenario::new([day_body(RESERVATION_DATE, standard_spaces(raw))]);
-        let (mut client, root) = client_for(case, scenario);
+        let (client, root) = client_for(case, scenario);
         let result = runtime()
             .block_on(client.cgyy_day_info(SITE_ID, RESERVATION_DATE))
             .expect("明确不可预约仍是有效只读结果")

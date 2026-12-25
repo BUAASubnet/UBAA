@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::cache::{
-    CacheCompleteness, CacheObservation, CachePayload, CacheQuery, CacheRecord, CacheResult,
-    CacheScope, CacheWriteMode, CommitOutcome, ReadFence,
+    CacheCompleteness, CacheError, CacheObservation, CachePayload, CacheResult, CacheScope,
+    CacheWriteMode, CommitOutcome, ReadFence,
 };
 use crate::error::{Result, UbaaError};
 use crate::events::CoreEvent;
@@ -51,7 +51,6 @@ pub(super) struct ScanSession<'a> {
     fence: &'a ScanFence<'a>,
     scope: CacheScope,
     resource: &'static str,
-    scope_key: Option<String>,
     select_current_spoc: bool,
     observation: CacheObservation,
     had_complete_cache: bool,
@@ -66,32 +65,19 @@ impl<'a> ScanSession<'a> {
         resource: &'static str,
         now_secs: i64,
     ) -> Self {
-        let (complete_scope, scope_key) = if let CacheQuery::ScheduleImport { term } = &scope.query
-        {
-            (
-                CacheScope {
-                    route: scope.route,
-                    query: CacheQuery::ImportedSchedules,
-                },
-                Some(term.clone()),
-            )
-        } else {
-            (scope.clone(), None)
-        };
-        let had_complete_cache = fence.storage
-            .and_then(|fence| repo.read_cache_with_fence(fence, &complete_scope, now_secs).ok().flatten())
-            .is_some_and(|record| {
-                record.completeness == CacheCompleteness::Complete
-                    && scope_key.as_ref().is_none_or(|term| {
-                        matches!(record.payload, CachePayload::ImportedSchedules(values) if values.iter().any(|value| value.term_code == *term))
-                    })
-            });
+        let had_complete_cache = fence
+            .storage
+            .and_then(|fence| {
+                repo.read_cache_with_fence(fence, &scope, now_secs)
+                    .ok()
+                    .flatten()
+            })
+            .is_some_and(|record| record.completeness == CacheCompleteness::Complete);
         Self {
             repo,
             fence,
             scope,
             resource,
-            scope_key,
             select_current_spoc: false,
             observation: CacheObservation {
                 source_at: now_secs,
@@ -104,17 +90,6 @@ impl<'a> ScanSession<'a> {
 
     pub(super) fn track_spoc_selection(&mut self) {
         self.select_current_spoc = true;
-    }
-
-    pub(super) fn observe_revision(&self) -> i64 {
-        self.fence
-            .storage
-            .and_then(|fence| {
-                self.repo
-                    .with_sqlite(|repo| repo.revision_with_fence(fence))
-                    .ok()
-            })
-            .unwrap_or_default()
     }
 
     pub(super) fn stage_partial(
@@ -163,32 +138,12 @@ impl<'a> ScanSession<'a> {
         })
     }
 
-    pub(super) fn modify_final(
-        &self,
-        modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
-    ) -> Result<()> {
-        self.fence.with_current(|| {
-            let fence = self
-                .fence
-                .storage
-                .ok_or_else(|| import_error(crate::cache::CacheError::Unavailable))?;
-            let outcome = self
-                .repo
-                .with_sqlite(|repo| {
-                    repo.finish_schedule_import(fence, &self.scope, self.observation, modify)
-                })
-                .map_err(import_error)?;
-            self.emit_after_commit(Ok(outcome), true);
-            Ok(())
-        })?
-    }
-
     fn emit_after_commit(&self, result: CacheResult<CommitOutcome>, batch_final: bool) -> bool {
         match result {
             Ok(outcome) => {
                 self.repo.events().emit(CoreEvent::ResourceUpdated {
                     resource: self.resource.to_owned(),
-                    scope_key: self.scope_key.clone(),
+                    scope_key: None,
                     mutation_seq: outcome.mutation_seq,
                     batch_final,
                 });
@@ -202,17 +157,23 @@ impl<'a> ScanSession<'a> {
     }
 }
 
-pub(super) fn import_error(error: crate::cache::CacheError) -> UbaaError {
-    if matches!(
-        error,
-        crate::cache::CacheError::Inactive | crate::cache::CacheError::Superseded
-    ) {
-        return UbaaError::replaced_session();
-    }
+#[must_use]
+pub fn import_error(error: CacheError) -> UbaaError {
+    let reason = match error {
+        CacheError::Inactive | CacheError::Superseded => return UbaaError::replaced_session(),
+        CacheError::Capacity => "cache_capacity_exceeded",
+        CacheError::Busy => "cache_busy",
+        CacheError::Corrupt => "cache_corrupt",
+        CacheError::UnsupportedVersion => "cache_version_unsupported",
+        CacheError::InvalidInput => "cache_input_invalid",
+        CacheError::Unavailable => "cache_unavailable",
+    };
     UbaaError::new(
         crate::error::ErrorCode::InternalError,
         crate::error::ErrorKind::Internal,
-        error == crate::cache::CacheError::Busy,
+        error == CacheError::Busy,
         format!("课表保存失败：{error}"),
     )
+    .with_cache_error(error)
+    .with_diagnostic("cache", reason)
 }

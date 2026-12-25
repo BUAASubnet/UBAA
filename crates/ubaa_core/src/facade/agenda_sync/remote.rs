@@ -38,10 +38,12 @@ const COMPONENTS: [&str; 2] = ["UBAA", "agenda_snapshots"];
 pub(super) struct BhpanRemote<'a> {
     client: &'a UbaaClient,
     binding: Binding,
+    components: [&'static str; 2],
+    names_only: bool,
     scratch_root: &'a Path,
     creation: Option<(String, Vec<String>)>,
     folder: Option<String>,
-    known_versions: HashMap<(String, Option<u64>), BhpanFileVersion>,
+    known_versions: HashMap<(String, Option<i64>), BhpanFileVersion>,
     last_listed_files: Vec<(Publication, String)>,
     last_published_name: Option<String>,
 }
@@ -50,6 +52,8 @@ impl<'a> BhpanRemote<'a> {
         Self {
             client,
             binding,
+            components: COMPONENTS,
+            names_only: false,
             scratch_root,
             creation: None,
             folder: None,
@@ -78,6 +82,10 @@ impl<'a> BhpanRemote<'a> {
             .iter()
             .map(|(identity, file)| (*identity, file.handle.clone()))
             .collect();
+        if self.names_only {
+            self.folder = Some(folder_handle);
+            return Ok(RemoteLocation::Found(Vec::new()));
+        }
         let mut publishers = BTreeSet::new();
         let mut versions = Vec::new();
         for (identity, file) in publications.into_iter().rev() {
@@ -152,10 +160,6 @@ impl<'a> BhpanRemote<'a> {
 impl SyncRemote for BhpanRemote<'_> {
     type Version = BhpanFileVersion;
     fn check_current(&self) -> Result<(), RemoteError> {
-        self.client
-            .runtime_for(crate::domain::ConnectionMode::Direct)
-            .ensure_primary_client()
-            .map_err(core_error)?;
         if Binding::capture(self.client) != self.binding {
             return Err(RemoteError::Superseded);
         }
@@ -193,7 +197,7 @@ impl SyncRemote for BhpanRemote<'_> {
         }
         let result = self
             .client
-            .bhpan_lookup_personal_path_complete(&COMPONENTS.map(str::to_owned))
+            .bhpan_lookup_personal_path_complete(&self.components.map(str::to_owned))
             .await
             .map_err(core_error)?;
         self.check_current()?;
@@ -222,8 +226,8 @@ impl SyncRemote for BhpanRemote<'_> {
         if remaining.is_empty() {
             return None;
         }
-        let length = COMPONENTS.len().checked_sub(remaining.len())? + 1;
-        serde_json::to_string(&COMPONENTS[..length]).ok()
+        let length = self.components.len().checked_sub(remaining.len())? + 1;
+        serde_json::to_string(&self.components[..length]).ok()
     }
     fn needs_locate_after_directory_create(&self) -> bool {
         self.creation.is_none()
@@ -276,10 +280,10 @@ impl SyncRemote for BhpanRemote<'_> {
         let components: Vec<String> =
             serde_json::from_str(target).map_err(|_| RemoteError::Failed)?;
         if components.is_empty()
-            || components.len() > COMPONENTS.len()
+            || components.len() > self.components.len()
             || !components
                 .iter()
-                .zip(COMPONENTS)
+                .zip(self.components)
                 .all(|(actual, expected)| actual == expected)
         {
             return Err(RemoteError::Failed);
@@ -293,7 +297,7 @@ impl SyncRemote for BhpanRemote<'_> {
             BhpanPathLookup::Found(item) if item.kind == BhpanItemKind::Folder))
     }
     async fn read_version(&mut self, version: &Self::Version) -> Result<Vec<u8>, RemoteError> {
-        if version.bytes > scratch::LIMIT {
+        if version.bytes > i64::from(scratch::LIMIT) {
             return Err(RemoteError::Core(UbaaError::invalid_input(
                 "日程同步正文超过容量上限",
             )));
@@ -448,32 +452,17 @@ mod tests {
 
     #[tokio::test]
     async fn 同步目录里的非快照杂散文件和子目录不会误报本机损坏() {
-        struct UnusedTransport;
-        #[async_trait::async_trait]
-        impl crate::ports::HttpTransport for UnusedTransport {
-            async fn execute(
-                &self,
-                _: crate::ports::HttpRequest,
-            ) -> crate::error::Result<crate::ports::HttpResponse> {
-                unreachable!()
-            }
-        }
-        struct UnusedProbe;
-        impl crate::connection::GatewayProbe for UnusedProbe {
-            fn probe(&self, _: std::time::Duration) -> crate::connection::NetworkState {
-                crate::connection::NetworkState::Campus
-            }
-        }
-        let root = crate::test_tmp::test_temp_dir("ubaa_remote_stray_files").unwrap();
-        let config = crate::config::RouteConfig::default();
+        use crate::facade::testing::PanicTransport;
+        use crate::facade::testing::TestProbe;
+        let root = ubaa_test_support::test_temp_dir("ubaa_remote_stray_files").unwrap();
         let client = UbaaClient::build_with_probe(
-            UnusedTransport,
-            UnusedTransport,
+            PanicTransport,
+            PanicTransport,
             crate::session::FileSessionStore::new(&root).unwrap(),
-            config,
-            crate::connection::CachingGatewayProbe::with_default_ttl(
-                Box::new(UnusedProbe) as Box<dyn crate::connection::GatewayProbe>
-            ),
+            crate::connection::CachingGatewayProbe::with_default_ttl(Box::new(TestProbe::Fixed(
+                crate::facade::NetworkState::Campus,
+            ))
+                as Box<dyn crate::connection::GatewayProbe>),
             (crate::facade::RawDiagnostics::default(), None, None),
         )
         .unwrap();

@@ -31,7 +31,22 @@ pub(super) fn encrypt_reserve_request(request: &LibBookReserveRequest) -> Result
     }
     let key_text = format!("{digits}{}", digits.chars().rev().collect::<String>());
     let key = key_text.as_bytes();
-    let plain = serde_json::to_vec(&EncryptedReserveBody {
+    let plain = reserve_plaintext(request)?;
+    let cipher =
+        cbc::Encryptor::<Aes128>::new_from_slices(key, b"ZZWBKJ_ZHIHUAWEI").map_err(|_| {
+            UbaaError::new(
+                ErrorCode::InternalError,
+                ErrorKind::Internal,
+                false,
+                "图书馆 AES 密钥无效",
+            )
+        })?;
+    let encrypted = cipher.encrypt_padded_vec::<Pkcs7>(&plain);
+    Ok(STANDARD.encode(encrypted))
+}
+
+fn reserve_plaintext(request: &LibBookReserveRequest) -> Result<Vec<u8>> {
+    serde_json::to_vec(&EncryptedReserveBody {
         seat_id: &request.seat_id,
         segment: &request.segment,
         day: &request.day,
@@ -45,16 +60,5 @@ pub(super) fn encrypt_reserve_request(request: &LibBookReserveRequest) -> Result
             false,
             "图书馆预约参数无效",
         )
-    })?;
-    let cipher =
-        cbc::Encryptor::<Aes128>::new_from_slices(key, b"ZZWBKJ_ZHIHUAWEI").map_err(|_| {
-            UbaaError::new(
-                ErrorCode::InternalError,
-                ErrorKind::Internal,
-                false,
-                "图书馆 AES 密钥无效",
-            )
-        })?;
-    let encrypted = cipher.encrypt_padded_vec::<Pkcs7>(&plain);
-    Ok(STANDARD.encode(encrypted))
+    })
 }

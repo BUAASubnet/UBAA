@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:ubaa_flutter/media_kit_playback.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -17,6 +17,21 @@ void main() {
     );
     expect(capability.isAvailable, isFalse);
     expect(capability.unavailableReason, contains('请安装 libmpv'));
+  });
+
+  test('离线回放仅交付本地文件，不把原始地址交给播放器', () async {
+    final driver = _Player();
+    final capability = MediaKitVideoPlaybackCapability(
+      createPlayer: () => Player(platformPlayer: driver),
+      buildVideo: (_) => const SizedBox.shrink(),
+      localFile: (url) async => File('/tmp/fixture.mp4'),
+    );
+    final playback = await capability.open(
+      Uri.https('example.invalid', '/video.mp4'),
+    );
+    addTearDown(playback.dispose);
+    expect(driver.media?.uri, contains('/tmp/fixture.mp4'));
+    expect(driver.media?.uri, isNot(contains('example.invalid')));
   });
 
   test('media_kit 映射状态，释放后取消订阅和操作', () async {

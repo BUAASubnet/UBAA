@@ -1,16 +1,17 @@
 part of 'projection.dart';
 
 FeatureResult bridgeProjectCgyySites(
-  List<BridgeCgyyVenueSite> data,
+  List<CgyyVenueSite> data,
   ConnectionMode route,
   String today,
+  CgyySitesKey key,
 ) {
   final details = data
       .map(
         (item) => FeatureDetail(
           title: item.siteName,
           subtitle: item.venueName,
-          presentation: CgyySitePresentation(
+          space: CgyySiteRecord(
             id: item.id,
             siteName: item.siteName,
             venueName: item.venueName,
@@ -24,7 +25,9 @@ FeatureResult bridgeProjectCgyySites(
           readNavigation: item.id <= 0
               ? null
               : FeatureReadNavigation(
-                  feature: FeatureId.cgyy,
+                  feature: key.hangzhou
+                      ? FeatureId.hangzhouCgyy
+                      : FeatureId.cgyy,
                   query: FeatureQuery(
                     view: FeatureQueryView.cgyyDayInfo,
                     siteId: item.id,
@@ -32,7 +35,9 @@ FeatureResult bridgeProjectCgyySites(
                   ),
                 ),
           fields: bridgeCompactFields(<FeatureField?>[
-            bridgeField('站点 ID', '${item.id}'),
+            key.hangzhou
+                ? bridgeField('场馆', item.venueName)
+                : bridgeField('站点 ID', '${item.id}'),
             bridgeField('校区', item.campusName),
             item.seatCount == null
                 ? null
@@ -48,19 +53,17 @@ FeatureResult bridgeProjectCgyySites(
       .toList(growable: false);
   return bridgeCountResult(
     data.length,
-    '个研讨室预约站点',
+    key.hangzhou ? '个杭州场馆' : '个研讨室预约站点',
     details: details,
     resolvedRoute: route,
   );
 }
 
 FeatureResult bridgeProjectCgyyPurposes(
-  BridgeCgyyPurposeTypes data,
+  CgyyPurposeTypes data,
   ConnectionMode route,
 ) {
-  final source = data.source == BridgeCgyyPurposeSource.upstream
-      ? '学校提供'
-      : '预设类型';
+  final source = data.source == CgyyPurposeSource.upstream ? '学校提供' : '预设类型';
   final details = data.items
       .map(
         (item) => FeatureDetail(
@@ -68,8 +71,7 @@ FeatureResult bridgeProjectCgyyPurposes(
           presentation: CgyyPurposePresentation(
             key: item.key,
             name: item.name,
-            isStaticFallback:
-                data.source == BridgeCgyyPurposeSource.staticFallback,
+            isStaticFallback: data.source == CgyyPurposeSource.staticFallback,
           ),
           fields: <FeatureField>[
             FeatureField(label: '用途编号', value: '${item.key}'),

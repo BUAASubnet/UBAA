@@ -3,22 +3,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use super::{
-    AuthHostPolicy, CachingGatewayProbe, GatewayProbe, NetworkState, RouteDiagnostic,
-    from_webvpn_url, is_allowed_auth_host, resolve_redirect, resolve_route,
+    AuthHostPolicy, CachingGatewayProbe, GatewayProbe, NetworkState, from_webvpn_url,
+    is_allowed_auth_host, resolve_redirect,
 };
-use crate::config::FeatureRouteConfig;
-use crate::domain::{ConnectionMode, ReadonlyFeature, RoutePolicy};
+use crate::domain::ConnectionMode;
 use crate::error::ErrorCode;
 use crate::ports::HttpResponse;
-
-#[derive(Clone)]
-struct ProbeResult(NetworkState);
-
-impl GatewayProbe for ProbeResult {
-    fn probe(&self, _budget: Duration) -> NetworkState {
-        self.0
-    }
-}
 
 #[test]
 fn auth_host_policy_accepts_only_verified_sso_uc_and_gateway_hosts() {
@@ -140,119 +130,6 @@ fn redirects_reject_non_http_schemes_even_on_verified_hosts() {
         assert_eq!(error.code, ErrorCode::PermissionDenied);
         assert_eq!(error.message, "redirect scheme is not allowed");
     }
-}
-
-#[test]
-fn auto_route_maps_three_gateway_states_and_exposes_diagnostic() {
-    let row = FeatureRouteConfig::for_feature(ReadonlyFeature::Schedule);
-    let campus = resolve_route(RoutePolicy::Auto, row, &ProbeResult(NetworkState::Campus));
-    assert_eq!(campus.mode, ConnectionMode::Direct);
-    assert_eq!(
-        campus.diagnostic,
-        RouteDiagnostic::new(NetworkState::Campus, ConnectionMode::Direct)
-    );
-
-    let off_campus = resolve_route(
-        RoutePolicy::Auto,
-        row,
-        &ProbeResult(NetworkState::OffCampus),
-    );
-    assert_eq!(off_campus.mode, ConnectionMode::Direct);
-
-    let unknown = resolve_route(RoutePolicy::Auto, row, &ProbeResult(NetworkState::Unknown));
-    assert_eq!(unknown.mode, ConnectionMode::Direct);
-    assert_eq!(unknown.diagnostic.network, NetworkState::Unknown);
-}
-
-#[test]
-fn effective_策略只在_auto_时调用网关探针() {
-    struct CountingStateProbe {
-        calls: Arc<AtomicUsize>,
-        state: NetworkState,
-    }
-
-    impl GatewayProbe for CountingStateProbe {
-        fn probe(&self, _budget: Duration) -> NetworkState {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            self.state
-        }
-    }
-
-    for effective in [RoutePolicy::Direct, RoutePolicy::WebVpn, RoutePolicy::Auto] {
-        let calls = Arc::new(AtomicUsize::new(0));
-        let resolved = resolve_route(
-            effective,
-            FeatureRouteConfig::for_feature(ReadonlyFeature::Schedule),
-            &CountingStateProbe {
-                calls: calls.clone(),
-                state: NetworkState::OffCampus,
-            },
-        );
-        let (mode, network, expected_calls) = match effective {
-            RoutePolicy::Direct => (ConnectionMode::Direct, NetworkState::Unknown, 0),
-            RoutePolicy::WebVpn => (ConnectionMode::WebVpn, NetworkState::Unknown, 0),
-            RoutePolicy::Auto => (ConnectionMode::Direct, NetworkState::OffCampus, 1),
-        };
-        assert_eq!(resolved.policy, effective);
-        assert_eq!(resolved.mode, mode);
-        assert_eq!(resolved.diagnostic, RouteDiagnostic::new(network, mode));
-        assert_eq!(calls.load(Ordering::SeqCst), expected_calls);
-    }
-}
-
-#[test]
-fn auto_route_gives_the_gateway_probe_one_500ms_total_budget() {
-    struct BudgetProbe(Arc<std::sync::Mutex<Option<Duration>>>);
-
-    impl GatewayProbe for BudgetProbe {
-        fn probe(&self, budget: Duration) -> NetworkState {
-            *self.0.lock().expect("budget observation") = Some(budget);
-            NetworkState::OffCampus
-        }
-    }
-
-    let observed = Arc::new(std::sync::Mutex::new(None));
-    let _ = resolve_route(
-        RoutePolicy::Auto,
-        FeatureRouteConfig::for_feature(ReadonlyFeature::Schedule),
-        &BudgetProbe(observed.clone()),
-    );
-
-    assert_eq!(
-        *observed.lock().expect("budget observation"),
-        Some(Duration::from_millis(500))
-    );
-}
-
-#[test]
-fn judge_auto_follows_the_common_gateway_route_contract_after_direct_revalidation() {
-    struct CountingProbe(Arc<AtomicUsize>);
-
-    impl GatewayProbe for CountingProbe {
-        fn probe(&self, _budget: Duration) -> NetworkState {
-            self.0.fetch_add(1, Ordering::SeqCst);
-            NetworkState::OffCampus
-        }
-    }
-
-    let row = FeatureRouteConfig::for_feature(ReadonlyFeature::Judge);
-    let cases = [
-        (NetworkState::Campus, ConnectionMode::Direct),
-        (NetworkState::OffCampus, ConnectionMode::Direct),
-        (NetworkState::Unknown, ConnectionMode::Direct),
-    ];
-    for (network, expected_mode) in cases {
-        let resolved = resolve_route(RoutePolicy::Auto, row, &ProbeResult(network));
-
-        assert_eq!(resolved.policy, RoutePolicy::Auto);
-        assert_eq!(resolved.mode, expected_mode);
-        assert_eq!(resolved.diagnostic.network, network);
-    }
-
-    let calls = Arc::new(AtomicUsize::new(0));
-    let explicit_direct = resolve_route(RoutePolicy::Direct, row, &CountingProbe(calls.clone()));
-    assert_eq!(explicit_direct.mode, ConnectionMode::Direct);
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
 #[test]

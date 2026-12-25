@@ -1,4 +1,5 @@
 use super::*;
+use ubaa_core::facade::testing::FnTransport;
 
 #[path = "recovery/identity.rs"]
 mod identity;
@@ -28,7 +29,12 @@ fn required_session_recovers_only_the_requested_feature_route() {
         } else {
             "webvpn"
         };
-        let config = RouteConfig::parse(&format!("[route]\ndefault = \"{policy}\"\n")).unwrap();
+        let config = match policy {
+            "direct" => Some(ubaa_core::facade::ConnectionMode::Direct),
+            "webvpn" => Some(ubaa_core::facade::ConnectionMode::WebVpn),
+            "auto" => None,
+            _ => unreachable!(),
+        };
         let transport = RecoveryTransport {
             calls: calls.clone(),
             response,
@@ -39,7 +45,7 @@ fn required_session_recovers_only_the_requested_feature_route() {
                 CountingTransport(other.clone()),
                 store,
                 config,
-                NeverProbe,
+                TestProbe::Never,
             )
         } else {
             UbaaClient::with_routing(
@@ -47,7 +53,7 @@ fn required_session_recovers_only_the_requested_feature_route() {
                 transport,
                 store,
                 config,
-                NeverProbe,
+                TestProbe::Never,
             )
         }
         .unwrap();
@@ -64,101 +70,6 @@ fn required_session_recovers_only_the_requested_feature_route() {
             Some("fixture-user")
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert_eq!(other.load(Ordering::SeqCst), 0);
-        let _ = std::fs::remove_dir_all(root);
-    }
-}
-
-#[test]
-fn 首页批次同路线只校验一次且结束后重新校验() {
-    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-        let root = test_root("required-session");
-        let store = FileSessionStore::new(&root).unwrap();
-        let slot = RouteSessionSnapshot {
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        };
-        store
-            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
-            .unwrap();
-        let calls = Arc::new(AtomicUsize::new(0));
-        let other = Arc::new(AtomicUsize::new(0));
-        let response = ubaa_core::facade::testing::sso_fixture_response(
-            200,
-            "https://sso.buaa.edu.cn/serviceValidate?service=https%3A%2F%2Fbyxt.buaa.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do%3FcontextPath%3D%2Fjwapp&ticket=ST-fixture&format=JSON",
-            include_bytes!("../../../../fixtures/auth/userinfo-success.json").to_vec(),
-        );
-        let policy = if route == ConnectionMode::Direct {
-            "direct"
-        } else {
-            "webvpn"
-        };
-        let config = RouteConfig::parse(&format!("[route]\ndefault = \"{policy}\"\n")).unwrap();
-        let transport = RecoveryTransport {
-            calls: calls.clone(),
-            response,
-        };
-        let client = if route == ConnectionMode::Direct {
-            UbaaClient::with_routing(
-                transport,
-                CountingTransport(other.clone()),
-                store,
-                config,
-                NeverProbe,
-            )
-        } else {
-            UbaaClient::with_routing(
-                CountingTransport(other.clone()),
-                transport,
-                store,
-                config,
-                NeverProbe,
-            )
-        }
-        .unwrap();
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let batch = client.begin_read_recovery_batch();
-        let recovered = runtime
-            .block_on(client.recover_required_session(ReadonlyFeature::Signin))
-            .unwrap();
-        assert_eq!(recovered.resolution.mode, route);
-        assert_eq!(
-            recovered.data.user.username.as_deref(),
-            Some("fixture-user")
-        );
-        runtime
-            .block_on(client.recover_required_session(ReadonlyFeature::Spoc))
-            .unwrap();
-        runtime
-            .block_on(client.recover_required_session(ReadonlyFeature::Judge))
-            .unwrap();
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        client.end_read_recovery_batch(batch);
-        runtime
-            .block_on(client.recover_required_session(ReadonlyFeature::Signin))
-            .unwrap();
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
-        let previous = client.begin_read_recovery_batch();
-        let current = client.begin_read_recovery_batch();
-        let reader = client.fork_parallel_readonly().unwrap();
-        runtime
-            .block_on(client.recover_required_session(ReadonlyFeature::Signin))
-            .unwrap();
-        client.end_read_recovery_batch(previous);
-        runtime
-            .block_on(reader.recover_required_session(ReadonlyFeature::Spoc))
-            .unwrap();
-        assert_eq!(calls.load(Ordering::SeqCst), 3);
-        client.invalidate_read_recovery_batch();
-        runtime
-            .block_on(client.recover_required_session(ReadonlyFeature::Judge))
-            .unwrap();
-        assert_eq!(calls.load(Ordering::SeqCst), 4);
-        client.end_read_recovery_batch(current);
         assert_eq!(other.load(Ordering::SeqCst), 0);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -172,8 +83,8 @@ fn required_session_without_saved_material_never_contacts_upstream() {
         CountingTransport(calls.clone()),
         CountingTransport(calls.clone()),
         FileSessionStore::new(&root).unwrap(),
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
-        NeverProbe,
+        Some(ubaa_core::facade::ConnectionMode::Direct),
+        TestProbe::Never,
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -232,8 +143,8 @@ fn required_session_distinguishes_expiration_from_temporary_failure() {
             },
             CountingTransport(Arc::new(AtomicUsize::new(0))),
             store,
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
-            NeverProbe,
+            Some(ubaa_core::facade::ConnectionMode::Direct),
+            TestProbe::Never,
         )
         .unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -260,12 +171,14 @@ fn required_session_auto_preserves_core_feature_route_without_guessing() {
     let root = test_root("required-session-auto");
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1_000,
-            last_activity: 1_001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1_000,
+                last_activity: 1_001,
+            }),
+            None,
+        ))
         .unwrap();
     let probe_calls = Arc::new(AtomicUsize::new(0));
     let client = UbaaClient::with_routing(
@@ -276,7 +189,7 @@ fn required_session_auto_preserves_core_feature_route_without_guessing() {
         ) },
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         store,
-        RouteConfig::default(),
+        None,
         CountingProbe(probe_calls.clone()),
     )
     .unwrap();
@@ -307,21 +220,9 @@ fn required_route_login_failure_never_contacts_the_sibling_route() {
         let untouched = CountingTransport(sibling.clone());
         let store = FileSessionStore::new(&root).unwrap();
         let client = if route == ConnectionMode::Direct {
-            UbaaClient::with_routing(
-                failing,
-                untouched,
-                store,
-                RouteConfig::default(),
-                NeverProbe,
-            )
+            UbaaClient::with_routing(failing, untouched, store, None, TestProbe::Never)
         } else {
-            UbaaClient::with_routing(
-                untouched,
-                failing,
-                store,
-                RouteConfig::default(),
-                NeverProbe,
-            )
+            UbaaClient::with_routing(untouched, failing, store, None, TestProbe::Never)
         }
         .unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -344,15 +245,14 @@ fn required_route_login_failure_never_contacts_the_sibling_route() {
     }
 }
 
-#[derive(Clone)]
-struct ExistingSsoTransport(Arc<std::sync::Mutex<Vec<HttpRequest>>>);
-#[async_trait]
-impl HttpTransport for ExistingSsoTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+fn existing_sso_transport(
+    requests: Arc<std::sync::Mutex<Vec<HttpRequest>>>,
+) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
         if let Some(response) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
             return Ok(response);
         }
-        self.0.lock().unwrap().push(request.clone());
+        requests.lock().unwrap().push(request.clone());
         assert_eq!(request.method, ubaa_core::facade::testing::HttpMethod::Get);
         let response = match request.url.as_str() {
             "https://sso.buaa.edu.cn/login" => {
@@ -376,7 +276,7 @@ impl HttpTransport for ExistingSsoTransport {
             _ => panic!("不应增加认证请求"),
         };
         Ok(response)
-    }
+    })
 }
 #[test]
 fn required_route_login_reuses_valid_sso_and_returns_the_pinned_profile() {
@@ -384,11 +284,11 @@ fn required_route_login_reuses_valid_sso_and_returns_the_pinned_profile() {
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let sibling = Arc::new(AtomicUsize::new(0));
     let client = UbaaClient::with_routing(
-        ExistingSsoTransport(requests.clone()),
+        existing_sso_transport(requests.clone()),
         CountingTransport(sibling.clone()),
         FileSessionStore::new(&root).unwrap(),
-        RouteConfig::default(),
-        NeverProbe,
+        None,
+        TestProbe::Never,
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -410,4 +310,73 @@ fn required_route_login_reuses_valid_sso_and_returns_the_pinned_profile() {
     assert_eq!(requests.lock().unwrap().len(), 2);
     assert_eq!(client.active_routes(), vec![ConnectionMode::Direct]);
     let _ = std::fs::remove_dir_all(root);
+}
+
+mod fast_connect {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use ubaa_core::facade::testing::{
+        DualSessionSnapshot, FileSessionStore, HttpRequest, HttpResponse, HttpTransport,
+        RouteSessionSnapshot,
+    };
+    use ubaa_core::facade::{ReadonlyFeature, Result, UbaaClient};
+    #[derive(Clone, Default)]
+    struct Transport(Arc<AtomicUsize>);
+    #[async_trait::async_trait]
+    impl HttpTransport for Transport {
+        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+            if let Some(response) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
+                return Ok(response);
+            }
+            Ok(ubaa_core::facade::testing::sso_fixture_response(
+                200,
+                request.url,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../fixtures/auth/userinfo-success.json"
+                ))
+                .to_vec(),
+            ))
+        }
+        async fn execute_with_fast_connect(&self, request: HttpRequest) -> Result<HttpResponse> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            self.execute(request).await
+        }
+    }
+    #[tokio::test]
+    async fn 校外直连前置会话校验使用快速连接超时() {
+        use ubaa_core::facade::testing::TestProbe;
+        let root = std::env::temp_dir()
+            .join("ubaa-required-recovery-core")
+            .join(uuid::Uuid::new_v4().simple().to_string());
+        let store = FileSessionStore::new(&root).unwrap();
+        let slot = RouteSessionSnapshot {
+            cookies: Vec::new(),
+            authenticated_at: 1000,
+            last_activity: 1001,
+        };
+        store
+            .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+            .unwrap();
+        let transport = Transport::default();
+        let client = UbaaClient::with_routing(
+            transport.clone(),
+            transport.clone(),
+            store,
+            None,
+            TestProbe::Fixed(ubaa_core::facade::NetworkState::OffCampus),
+        )
+        .unwrap();
+        client
+            .recover_required_session(ReadonlyFeature::Bykc)
+            .await
+            .unwrap();
+        assert!(
+            transport.0.load(Ordering::SeqCst) > 0,
+            "校外自动策略下的直连前置会话校验必须启用 fast_connect"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

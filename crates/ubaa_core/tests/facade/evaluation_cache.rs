@@ -107,12 +107,14 @@ impl HttpTransport for CacheTransport {
 fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
     let store = FileSessionStore::new(root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode: ConnectionMode::Direct,
-            cookies: Vec::new(),
-            authenticated_at: 1000,
-            last_activity: 1001,
-        })
+        .save_dual(&ubaa_core::facade::testing::DualSessionSnapshot::new(
+            Some(ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
         .unwrap();
     let transport = CacheTransport {
         mode: Arc::new(AtomicUsize::new(0)),
@@ -123,8 +125,8 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
         transport.clone(),
         CountingTransport(Arc::new(AtomicUsize::new(0))),
         store,
-        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
-        NeverProbe,
+        Some(ubaa_core::facade::ConnectionMode::Direct),
+        TestProbe::Never,
     )
     .unwrap();
     let cache = OfflineCache::open(
@@ -150,16 +152,18 @@ fn 评教持久快照剥离资格且部分失败不清空旧课程() {
         .unwrap();
     let fresh = runtime.block_on(client.scan_evaluation()).unwrap();
     assert_eq!(fresh.data.courses.len(), 1);
-    let old = cache
-        .read_evaluation(ConnectionMode::Direct)
-        .unwrap()
-        .unwrap();
+    let scope = ubaa_core::facade::CacheScope {
+        route: ConnectionMode::Direct,
+        query: ubaa_core::facade::CacheQuery::EvaluationCurrent,
+    };
+    let now = chrono::Utc::now().timestamp();
+    let old = cache.read(&scope, now).unwrap().unwrap();
     let CachePayload::EvaluationCurrent(saved) = &old.payload else {
         panic!("必须为评教")
     };
     assert_eq!(saved.courses.len(), 1);
     assert_eq!(saved.progress.evaluated_courses, 1);
-    let json = serde_json::to_string(saved).unwrap();
+    let json = serde_json::to_string(&saved).unwrap();
     for forbidden in [
         "submit_eligibility",
         "submit_target",
@@ -172,7 +176,13 @@ fn 评教持久快照剥离资格且部分失败不清空旧课程() {
     }
     assert!(
         cache
-            .read_evaluation(ConnectionMode::WebVpn)
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::WebVpn,
+                    query: ubaa_core::facade::CacheQuery::EvaluationCurrent
+                },
+                chrono::Utc::now().timestamp()
+            )
             .unwrap()
             .is_some()
     );
@@ -190,22 +200,14 @@ fn 评教持久快照剥离资格且部分失败不清空旧课程() {
             }
         }
         assert_eq!(
-            cache
-                .read_evaluation(ConnectionMode::Direct)
-                .unwrap()
-                .unwrap()
-                .payload,
+            cache.read(&scope, now).unwrap().unwrap().payload,
             old.payload
         );
     }
     transport.mode.store(2, Ordering::SeqCst);
     let empty = runtime.block_on(client.scan_evaluation()).unwrap();
     assert_eq!(empty.data.courses.len(), 0);
-    let CachePayload::EvaluationCurrent(saved) = cache
-        .read_evaluation(ConnectionMode::Direct)
-        .unwrap()
-        .unwrap()
-        .payload
+    let CachePayload::EvaluationCurrent(saved) = cache.read(&scope, now).unwrap().unwrap().payload
     else {
         panic!("必须为评教")
     };
@@ -216,15 +218,11 @@ fn 评教持久快照剥离资格且部分失败不清空旧课程() {
     transport.mode.store(8, Ordering::SeqCst);
     assert!(runtime.block_on(client.scan_evaluation()).is_err());
     assert_eq!(
-        cache
-            .read_evaluation(ConnectionMode::Direct)
-            .unwrap()
-            .unwrap()
-            .payload,
+        cache.read(&scope, now).unwrap().unwrap().payload,
         CachePayload::EvaluationCurrent(saved)
     );
     cache.deactivate().unwrap();
-    assert!(cache.read_evaluation(ConnectionMode::Direct).is_err());
+    assert!(cache.read(&scope, now).is_err());
     drop(cache);
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
@@ -240,7 +238,13 @@ async fn 评教扫描期间缓存清理后不恢复条目也不广播() {
     assert_eq!(result.data.courses.len(), 1);
     assert!(
         cache
-            .read_evaluation(ConnectionMode::Direct)
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: ubaa_core::facade::CacheQuery::EvaluationCurrent
+                },
+                chrono::Utc::now().timestamp()
+            )
             .unwrap()
             .is_none()
     );
@@ -270,7 +274,13 @@ async fn 评教区分不同问卷并降级重复目标的提交资格() {
         }));
         assert_eq!(
             cache
-                .read_evaluation(ConnectionMode::Direct)
+                .read(
+                    &ubaa_core::facade::CacheScope {
+                        route: ConnectionMode::Direct,
+                        query: ubaa_core::facade::CacheQuery::EvaluationCurrent
+                    },
+                    chrono::Utc::now().timestamp()
+                )
                 .unwrap()
                 .unwrap()
                 .completeness,
@@ -289,7 +299,13 @@ async fn 激活失败不能把整份评教结果报告为空成功() {
     assert!(client.evaluation_all().await.is_err());
     assert!(
         cache
-            .read_evaluation(ConnectionMode::Direct)
+            .read(
+                &ubaa_core::facade::CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: ubaa_core::facade::CacheQuery::EvaluationCurrent
+                },
+                chrono::Utc::now().timestamp()
+            )
             .unwrap()
             .is_some()
     );

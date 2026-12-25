@@ -1,9 +1,10 @@
+use crate::facade::testing::FnTransport;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use super::*;
 use crate::auth::sso_identity;
-use crate::session::{DualSessionCoordinator, FileSessionStore, SessionSnapshot, StoredCookie};
+use crate::session::{DualSessionCoordinator, FileSessionStore, StoredCookie};
 
 struct SharedProfile(std::path::PathBuf);
 
@@ -17,8 +18,7 @@ impl SharedProfile {
         route
             .compare_exchange(
                 0,
-                Some(&SessionSnapshot {
-                    mode: ConnectionMode::Direct,
+                Some(&crate::session::RouteSessionSnapshot {
                     cookies: vec![StoredCookie {
                         max_age,
                         ..StoredCookie::fixture("SESSION", "fixture")
@@ -43,9 +43,8 @@ impl SharedProfile {
         let coordinator = DualSessionCoordinator::new(self.store()).unwrap();
         let mode = ConnectionMode::Direct;
         let coordinated = coordinator.route_store(mode);
-        let persisted = coordinated.load_versioned().unwrap();
         let time = Arc::clone(time);
-        let transport: Arc<dyn HttpTransport> = Arc::new(IdentityTransport(cookie));
+        let transport: Arc<dyn HttpTransport> = Arc::new(identity_transport(cookie));
         let hub = Arc::new(TransportHub::from_transports(
             transport.clone(),
             transport.clone(),
@@ -54,9 +53,7 @@ impl SharedProfile {
         let state = RouteSessionState::from_versioned(
             mode,
             hub,
-            Arc::new(coordinated.clone()),
-            Some(coordinated),
-            persisted,
+            coordinated,
             Arc::new(move || UNIX_EPOCH + Duration::from_secs(time.load(Ordering::Relaxed))),
         )
         .unwrap();
@@ -72,15 +69,12 @@ impl Drop for SharedProfile {
     }
 }
 
-struct IdentityTransport(Option<&'static str>);
-
-#[async_trait::async_trait]
-impl HttpTransport for IdentityTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+fn identity_transport(cookie: Option<&'static str>) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
         if request.url.starts_with("https://sso.buaa.edu.cn/login?") {
             let mut response = HttpResponse::new(302, request.url, Vec::new());
             response.headers.insert("Location".into(), vec!["https://byxt.buaa.edu.cn/jwapp/sys/homeapp/index.do?contextPath=/jwapp&ticket=fixture".into()]);
-            if let Some(cookie) = self.0 {
+            if let Some(cookie) = cookie {
                 response
                     .headers
                     .insert("Set-Cookie".into(), vec![cookie.into()]);
@@ -97,7 +91,7 @@ impl HttpTransport for IdentityTransport {
             request.url,
             br#"{"user":"fixture","attributes":{"employeeNumber":["fixture"]}}"#.to_vec(),
         ))
-    }
+    })
 }
 
 #[tokio::test]
@@ -297,8 +291,7 @@ async fn 主会话持久化与加载过滤研讨室业务cookie() {
     route
         .compare_exchange(
             loaded.revision,
-            Some(&SessionSnapshot {
-                mode: ConnectionMode::Direct,
+            Some(&crate::session::RouteSessionSnapshot {
                 cookies: legacy_cookies,
                 authenticated_at: 1_000,
                 last_activity: 1_100,

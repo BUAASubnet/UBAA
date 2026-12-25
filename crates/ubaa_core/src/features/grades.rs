@@ -83,22 +83,28 @@ pub fn parse_scores(term_code: &str, body: &str) -> Result<GradeData> {
         .with_business_response(body.as_bytes(), None, "e"));
     }
     let scores = response.data.ok_or_else(parse_error)?;
+    let grades: Vec<_> = scores
+        .into_values()
+        .map(|course| Grade {
+            course_name: clean(course.kcmc),
+            course_code: clean(course.kch),
+            credit: value_text(course.xf).and_then(|v| v.parse().ok()),
+            score: value_text(course.kccj),
+            grade_point: None,
+            course_type: clean(course.kclx),
+            score_type: clean(course.fslx),
+            term_code: Some(term_code.to_string()),
+        })
+        .collect();
     Ok(GradeData {
         statistics: None,
+        undergraduate_statistics: Some(crate::domain::summarize_undergraduate_grades(
+            grades
+                .iter()
+                .map(|grade| (grade.credit, grade.score.as_deref())),
+        )),
         term_code: term_code.to_string(),
-        grades: scores
-            .into_values()
-            .map(|course| Grade {
-                course_name: clean(course.kcmc),
-                course_code: clean(course.kch),
-                credit: value_text(course.xf).and_then(|v| v.parse().ok()),
-                score: value_text(course.kccj),
-                grade_point: None,
-                course_type: clean(course.kclx),
-                score_type: clean(course.fslx),
-                term_code: Some(term_code.to_string()),
-            })
-            .collect(),
+        grades,
     })
 }
 
@@ -116,6 +122,7 @@ pub(crate) async fn get_grades(
         crate::features::academic::require_term(term_code)?;
         let overview = crate::features::academic::grades(runtime).await?;
         return Ok(GradeData {
+            undergraduate_statistics: None,
             statistics: Some(
                 overview
                     .terms

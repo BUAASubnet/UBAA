@@ -1,6 +1,5 @@
 //! 聚合客户端的唯一纯 `Auto` 软路由解析、L1 单飞重认证兜底与操作收尾（全部 `&self`）。
 
-use crate::auth::AuthWorkflow;
 use crate::connection::{NetworkState, RouteResolution};
 use crate::domain::{ConnectionMode, ReadonlyFeature};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
@@ -17,16 +16,6 @@ use crate::routing::domains::{is_allowed_domain, is_direct_only_domain};
 /// 2. 仅当非 `DIRECT_ONLY` 且 `Auto` 遇到 0 字节连接失败或明确 69 字节校园网拦截页时，
 ///    记录域名至纯内存 `DomainRoutes`（`TTL = 900s`）并回退到 `WebVPN` 执行。
 macro_rules! read_with_fallback {
-    ($client:ident, $resolution:ident, owner = $owner:expr, $read:expr) => {
-        $crate::facade::routing::read_with_fallback!(
-            $client,
-            $resolution,
-            |result: &crate::error::Result<_>| result.is_ok(),
-            true,
-            Some($owner),
-            $read
-        )
-    };
     ($client:ident, $resolution:ident, $read:expr) => {
         $crate::facade::routing::read_with_fallback!(
             $client,
@@ -53,19 +42,8 @@ macro_rules! read_with_fallback {
             $read
         )
     };
-    ($client:ident, $resolution:ident, $confirms_success:expr, $allow_fallback:expr, $read:expr) => {
-        $crate::facade::routing::read_with_fallback!(
-            $client,
-            $resolution,
-            $confirms_success,
-            $allow_fallback,
-            None,
-            $read
-        )
-    };
-    ($client:ident, $resolution:ident, $confirms_success:expr, $allow_fallback:expr, $expected:expr, $read:expr) => {{
+    ($client:ident, $resolution:ident, $confirms_success:expr, $allow_fallback:expr, $read:expr) => {{
         let confirms_success = $confirms_success;
-        let expected = $expected;
         let mut $resolution = $resolution;
         let initial_resolution = $resolution;
         let allow_fallback = $allow_fallback;
@@ -80,17 +58,13 @@ macro_rules! read_with_fallback {
             $crate::transport::context::with_task_observation(Box::pin(network.run_read(
                 $resolution.mode,
                 fast_connect,
-                Box::pin(
-                    $client.read_on_verified_route_for($resolution.mode, expected, async { $read }),
-                ),
+                Box::pin($client.read_on_verified_route($resolution.mode, async { $read })),
             )))
             .await;
 
         let result = if first_result
             .as_ref()
             .is_err_and(|error| error.permits_primary_reauth())
-            && !$client.is_readonly_fork
-            && $client.forked_direct_auth_gen.is_none()
             && $client.guard_latest_session_ownership().is_ok()
             && $client
                 .try_l1_reauth_for_read($resolution.mode, observed_gen)
@@ -100,11 +74,7 @@ macro_rules! read_with_fallback {
                 $crate::transport::context::with_task_observation(Box::pin(network.run_read(
                     $resolution.mode,
                     fast_connect,
-                    Box::pin($client.read_on_verified_route_for(
-                        $resolution.mode,
-                        expected,
-                        async { $read },
-                    )),
+                    Box::pin($client.read_on_verified_route($resolution.mode, async { $read })),
                 )))
                 .await;
             obs = replay_obs;
@@ -147,19 +117,16 @@ macro_rules! read_with_fallback {
                             network.run_read(
                                 $resolution.mode,
                                 false,
-                                Box::pin($client.read_on_verified_route_for(
-                                    $resolution.mode,
-                                    expected,
-                                    async { $read },
-                                )),
+                                Box::pin(
+                                    $client
+                                        .read_on_verified_route($resolution.mode, async { $read }),
+                                ),
                             ),
                         ))
                         .await;
                     let fallback_result = if vpn_first
                         .as_ref()
                         .is_err_and(|error| error.permits_primary_reauth())
-                        && !$client.is_readonly_fork
-                        && $client.forked_direct_auth_gen.is_none()
                         && $client.guard_latest_session_ownership().is_ok()
                         && $client
                             .try_l1_reauth_for_read($resolution.mode, vpn_gen)
@@ -170,11 +137,11 @@ macro_rules! read_with_fallback {
                                 network.run_read(
                                     $resolution.mode,
                                     false,
-                                    Box::pin($client.read_on_verified_route_for(
-                                        $resolution.mode,
-                                        expected,
-                                        async { $read },
-                                    )),
+                                    Box::pin(
+                                        $client.read_on_verified_route($resolution.mode, async {
+                                            $read
+                                        }),
+                                    ),
                                 ),
                             ))
                             .await;
@@ -215,71 +182,6 @@ macro_rules! read_with_fallback {
 }
 pub(super) use read_with_fallback;
 mod route_owner;
-
-pub(super) struct RouteExecution<'a> {
-    runtime: &'a mut ClientRuntime,
-    auth: &'a mut AuthWorkflow,
-}
-
-impl<'a> RouteExecution<'a> {
-    pub(super) fn new(runtime: &'a mut ClientRuntime, auth: &'a mut AuthWorkflow) -> Self {
-        Self { runtime, auth }
-    }
-
-    pub(super) fn guard_session_ownership(&mut self) -> Result<()> {
-        let clear = || ();
-        let generation = self.runtime.authentication_generation();
-        if let Err(error) = self.runtime.ensure_session_revision() {
-            if error.is_session_conflict() || error.is_shared_account_conflict() {
-                if self.runtime.authentication_generation() == generation {
-                    self.runtime.clear_memory();
-                    if self.runtime.shared.coordinated_store.is_none() {
-                        let _ = self.runtime.sync_empty_session_revision();
-                    }
-                    clear();
-                    self.auth.clear();
-                }
-            } else if error.code == ErrorCode::AuthenticationRequired {
-                self.runtime.clear_feature_state();
-            }
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    pub(super) fn cleanup_result<T>(&mut self, result: &Result<T>) -> Result<()> {
-        if should_clear_invalidated_route(result) {
-            self.runtime.clear_with(|| self.auth.clear())?;
-            return Ok(());
-        }
-        if result
-            .as_ref()
-            .is_err_and(|error| error.code == ErrorCode::InternalError)
-            && !self.runtime.has_local_session()
-        {
-            self.runtime.clear_memory();
-            self.auth.clear();
-        }
-        if let Err(error) = self.runtime.ensure_session_revision()
-            && (error.is_session_conflict() || error.is_shared_account_conflict())
-        {
-            self.runtime.clear_memory();
-            self.auth.clear();
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    pub(super) fn cleanup_sent_write<T>(&mut self, result: &Result<T>) -> bool {
-        if !self.runtime.take_non_idempotent_boundary_crossed() {
-            return false;
-        }
-        if should_clear_invalidated_route(result) {
-            let _ = self.runtime.clear_with(|| self.auth.clear());
-        }
-        true
-    }
-}
 
 impl UbaaClient {
     pub(super) async fn try_l1_reauth_for_read(
@@ -336,7 +238,7 @@ impl UbaaClient {
 
     pub(super) async fn prepare_webvpn_fallback(&self, domain: Option<&str>) -> Result<()> {
         self.guard_latest_session_ownership()?;
-        if !self.webvpn_state.has_local_session() && !self.is_readonly_fork {
+        if !self.webvpn_state.has_local_session() {
             let observed = self.auth_tree.l1_gate(ConnectionMode::WebVpn).current_gen();
             let _ = self
                 .try_l1_reauth_for_read(ConnectionMode::WebVpn, observed)
@@ -451,27 +353,7 @@ impl UbaaClient {
         Ok(resolution)
     }
 
-    pub(super) fn has_stale_fork(&self) -> bool {
-        if self.is_readonly_fork
-            && [&self.direct_state, &self.webvpn_state]
-                .into_iter()
-                .any(|state| {
-                    state
-                        .readonly_parent
-                        .as_ref()
-                        .is_none_or(|parent| !parent.is_current())
-                })
-        {
-            return true;
-        }
-        self.forked_direct_auth_gen
-            .is_some_and(|auth_gen| auth_gen != self.direct_state.authentication_generation())
-    }
-
     pub(super) fn guard_latest_session_ownership(&self) -> Result<()> {
-        if self.has_stale_fork() {
-            return Err(authentication_required());
-        }
         if self.sessions.is_conflicted() || self.session_conflict_seen.load(Ordering::Acquire) {
             self.session_conflict_seen.store(true, Ordering::Release);
             self.clear_all_memory();
@@ -479,8 +361,6 @@ impl UbaaClient {
         }
         let direct_rt = self.open_call(ConnectionMode::Direct, false);
         let webvpn_rt = self.open_call(ConnectionMode::WebVpn, false);
-        direct_rt.ensure_readonly_generation()?;
-        webvpn_rt.ensure_readonly_generation()?;
         let direct_check = direct_rt.ensure_session_revision();
         let webvpn_check = webvpn_rt.ensure_session_revision();
         if let Err(err) = direct_check.and(webvpn_check) {
@@ -518,6 +398,9 @@ impl UbaaClient {
         }
         if let Err(error) = self.guard_latest_session_ownership() {
             return Err(routed_error(error, resolution));
+        }
+        if result.is_ok() {
+            self.persist_business_session(resolution.mode);
         }
         result
             .map(|data| Routed { data, resolution })
@@ -570,6 +453,9 @@ impl UbaaClient {
     ) -> Result<CallerPinned<T>> {
         self.cleanup_route_result(pinned_route, &result)?;
         self.guard_latest_session_ownership()?;
+        if result.is_ok() {
+            self.persist_business_session(pinned_route);
+        }
         result
             .map(|data| CallerPinned { data, pinned_route })
             .map_err(UbaaError::for_facade)
@@ -582,17 +468,15 @@ impl UbaaClient {
         result: Result<T>,
     ) -> RoutedResult<T> {
         let _ = self.cleanup_route_result(resolution.mode, &result);
-        let _ = self.guard_latest_session_ownership();
+        if self.guard_latest_session_ownership().is_ok() && result.is_ok() {
+            self.persist_business_session(resolution.mode);
+        }
         result
             .map(|data| Routed { data, resolution })
             .map_err(|error| routed_error(error, resolution))
     }
 
     fn cleanup_route_result<T>(&self, route: ConnectionMode, result: &Result<T>) -> Result<()> {
-        if self.has_stale_fork() {
-            return Err(authentication_required());
-        }
-        self.invalidate_recovery_on_error(result);
         if let Some(session) = result.as_ref().err().and_then(UbaaError::invalid_session) {
             let mut rt = self.open_call(route, false);
             if let Ok(mut workflow) = self.auth_tree.l1_gate(route).workflow.try_lock() {
@@ -605,11 +489,6 @@ impl UbaaClient {
     }
 
     pub(super) fn clear_all_memory(&self) {
-        if self.is_readonly_fork {
-            self.direct_state.clear_memory();
-            self.webvpn_state.clear_memory();
-            return;
-        }
         if self
             .business_sessions
             .invalidate(Invalidation::RevokeAll)
@@ -621,7 +500,6 @@ impl UbaaClient {
     }
 
     pub(super) fn clear_runtime_memory(&self) {
-        self.invalidate_read_recovery_batch();
         self.reset_campus_preference();
         self.bhpan_token.clear();
         self.direct_state.clear_memory();
@@ -649,12 +527,6 @@ pub(super) fn read_fallback_domain<'a, T>(
     failure_domain.filter(|domain| is_allowed_domain(domain) && !is_direct_only_domain(domain))
 }
 
-fn should_clear_invalidated_route<T>(result: &Result<T>) -> bool {
-    result
-        .as_ref()
-        .is_err_and(UbaaError::is_main_session_invalidated)
-}
-
 #[track_caller]
 pub(super) fn authentication_required() -> UbaaError {
     UbaaError::new(
@@ -677,6 +549,6 @@ pub(super) fn routed_error(error: UbaaError, resolution: RouteResolution) -> Rou
     }
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 #[path = "routing/tests/business_revocation.rs"]
 mod business_revocation;

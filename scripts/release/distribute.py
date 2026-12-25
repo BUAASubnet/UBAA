@@ -9,7 +9,6 @@ import subprocess
 import sys
 import tomllib
 import urllib.parse
-import urllib.request
 
 
 def prepare_draft(tag, sha, version):

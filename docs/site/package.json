@@ -1,0 +1,22 @@
+{
+  "name": "ubaa-docs-site",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26.13.1"
+  },
+  "scripts": {
+    "dev": "vitepress dev .",
+    "build": "npm run test && vitepress build .",
+    "preview": "vitepress preview .",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@vue/compiler-dom": "3.5.47",
+    "@vue/compiler-sfc": "3.5.47",
+    "artalk": "2.10.1",
+    "vite": "8.4.1",
+    "vitepress": "2.0.0-alpha.21",
+    "vue": "3.5.47"
+  }
+}

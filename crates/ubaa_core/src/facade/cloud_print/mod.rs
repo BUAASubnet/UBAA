@@ -59,9 +59,9 @@ pub struct PrintDocument {
     pub name: String,
     pub date: String,
     pub time: String,
-    pub bytes: Option<u64>,
+    pub bytes: Option<i64>,
     pub pages: Option<u32>,
-    pub copies: Option<u64>,
+    pub copies: Option<u32>,
     pub expired: bool,
 }
 
@@ -76,7 +76,7 @@ pub struct PrintStation {
 pub struct PrintRecord {
     pub date: String,
     pub time: String,
-    pub pages: u64,
+    pub pages: u32,
     pub paper: Option<String>,
     pub free_cents: i64,
     pub card_cents: i64,
@@ -124,7 +124,6 @@ impl UbaaClient {
         let _login = self.cloud_print_login.lock().await;
         Box::pin(self.ensure_route_owner(mode)).await?;
         let parent = self.runtime_for(mode);
-        parent.ensure_primary_client()?;
         crate::features::require_session(&parent)?;
         let generation = parent.authentication_generation();
         {
@@ -413,7 +412,7 @@ async fn merge_scan_batch(runtime: &mut ClientRuntime, ids: &[String]) -> Result
     let jobs = read::documents(runtime, true).await?;
     let mut seen = std::collections::HashSet::new();
     let mut targets = Vec::with_capacity(ids.len());
-    let mut size = 0_u64;
+    let mut size = 0_i64;
     for id in ids {
         let job = find(&jobs, id)?;
         if !seen.insert(id) || job.expired {
@@ -593,22 +592,15 @@ where
     results.into_iter().map(|(_, result)| result).collect()
 }
 
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
-    use crate::connection::{GatewayProbe, NetworkState};
-    use crate::facade::testing::{
-        FileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
-    };
+
+    use crate::facade::testing::{FileSessionStore, HttpRequest, HttpResponse, HttpTransport};
     use std::sync::Arc;
     use tokio::sync::Notify;
 
-    struct Campus;
-    impl GatewayProbe for Campus {
-        fn probe(&self, _: std::time::Duration) -> NetworkState {
-            NetworkState::Campus
-        }
-    }
+    use crate::facade::testing::TestProbe;
 
     #[derive(Clone)]
     struct PrintTransport {
@@ -633,7 +625,7 @@ mod tests {
 
     #[tokio::test]
     async fn print_read_rejects_a_response_after_logout() {
-        let root = crate::test_tmp::test_temp_dir("ubaa_print_logout_ownership").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_print_logout_ownership").unwrap();
         let entered = Arc::new(Notify::new());
         let release = Arc::new(Notify::new());
         let transport = PrintTransport {
@@ -644,8 +636,8 @@ mod tests {
             transport.clone(),
             transport,
             FileSessionStore::new(&root).unwrap(),
-            RouteConfig::default(),
-            Campus,
+            None,
+            TestProbe::Fixed(crate::facade::NetworkState::Campus),
         )
         .unwrap();
         let mut parent = client.runtime_for(ConnectionMode::Direct);

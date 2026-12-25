@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -51,61 +51,12 @@ void main() {
       expect(client.networkChangedCalls, [true]);
       await Future<void>.delayed(Duration.zero);
 
-      // scheduleToday 过期且可见 -> 重验；exams 未超 30m 且不 stale -> 不刷新
       expect(client.fetchedCoreSlots, [CoreSlotId.scheduleToday]);
 
       session.store.scheduleToday.setPinnedVisible(false);
       session.store.exams.setPinnedVisible(false);
     },
   );
-
-  test('CLI 写入后 GUI 切回前台通过 checkMutationSeq 立即同步 SqliteBacked 槽位', () async {
-    var clock = DateTime.utc(2026, 9, 21, 9, 0);
-    final client = FakeBridgeSessionClient(accountId: 'cli-sync-user')
-      ..mutationSeq = 10
-      ..localCoreData[CoreSlotId.cgyyOrders] = const FeatureResult.success(
-        summary: '1条最新预约',
-        details: <FeatureDetail>[FeatureDetail(title: 'CLI 新建预约 #99')],
-      );
-    final adapter = FakeBridgeAdapter(
-      accountClientFactory: (_, _) => client,
-      bootstrapByAccount: <String, BootstrapData>{
-        'cli-sync-user': sampleBootstrapData(
-          accountId: 'cli-sync-user',
-          mutationSeq: 10,
-          fetchedAt: clock,
-        ),
-      },
-    );
-    final accounts = MemoryLocalAccountStore(
-      initialAccount: const LocalAccount(
-        id: 'id-cli',
-        username: 'cli-sync-user',
-      ),
-    );
-    final session = AppSession(
-      configDir: '/tmp/ubaa-cli-sync',
-      bridge: adapter,
-      localAccountStore: accounts,
-      now: () => clock,
-    );
-    addTearDown(session.dispose);
-
-    await session.bootstrap(triggerStartupRevalidation: false);
-    expect(session.store.lastSeenMutationSeq, 10);
-
-    // 模拟另一个进程（CLI）完成一次写入并推进 mutation_seq
-    client.mutationSeq = 11;
-    clock = clock.add(const Duration(minutes: 1));
-    await session.onForegroundResumed();
-
-    expect(client.checkMutationSeqCalls, 1);
-    expect(session.store.lastSeenMutationSeq, 11);
-    expect(
-      session.store.cgyyOrders.value.data?.details.single.title,
-      'CLI 新建预约 #99',
-    );
-  });
 
   test('resetNetworkRouting 调用 Bridge 重置并重验可见超期槽位', () async {
     final client = FakeBridgeSessionClient(accountId: 'route-user');

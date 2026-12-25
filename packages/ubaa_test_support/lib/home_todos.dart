@@ -1,4 +1,4 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 /// 界面测试的已投影结果替身：只搬运合成标题和导航，不实现学校筛选或时间算法。
 Future<HomeTodoProjection> homeTodoFixture(
@@ -18,7 +18,7 @@ Future<HomeTodoProjection> homeTodoFixture(
                     SigninPhase.completedOpen,
           _ => true,
         })
-          if (_navigation(source.feature, detail.presentation)
+          if (_navigation(source.feature, detail.space ?? detail.presentation)
               case final navigation?)
             HomeTodo(
               id: '${source.feature.name}:${detail.title}',
@@ -48,7 +48,7 @@ Future<HomeTodoProjection> homeTodoFixture(
                   : null,
             ),
 ]);
-FeatureReadNavigation? _navigation(FeatureId feature, FeaturePresentation? p) {
+FeatureReadNavigation? _navigation(FeatureId feature, Object? p) {
   final query = switch (p) {
     BykcChosenPresentation p => FeatureQuery(
       view: FeatureQueryView.bykcDetail,
@@ -63,9 +63,7 @@ FeatureReadNavigation? _navigation(FeatureId feature, FeaturePresentation? p) {
       courseId: p.courseId,
       assignmentId: p.assignmentId,
     ),
-    CgyyOrderPresentation() => const FeatureQuery(
-      view: FeatureQueryView.cgyyOrders,
-    ),
+    CgyyOrderRecord() => const FeatureQuery(view: FeatureQueryView.cgyyOrders),
     SigninPresentation() => const FeatureQuery(
       view: FeatureQueryView.signinPending,
     ),

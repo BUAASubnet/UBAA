@@ -2,11 +2,79 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
+class _SignClient extends FakeBridgeSessionClient {
+  final signs = <(int, BykcSignKind, double?, double?)>[];
+
+  @override
+  Future<ActionResult> bykcSignCourse({
+    required int courseId,
+    required BykcSignKind kind,
+    double? lat,
+    double? lng,
+  }) {
+    signs.add((courseId, kind, lat, lng));
+    return super.bykcSignCourse(courseId: courseId, kind: kind);
+  }
+}
+
 void main() {
+  test('AppSession 直接调用也拒绝缺点、失效和无编号的动作，有效动作不传坐标', () async {
+    final client = _SignClient()
+      ..remoteCoreData[CoreSlotId.bykcChosen] = const FeatureResult.success(
+        summary: '已选 1 门',
+      );
+    final session = AppSession(
+      configDir: '/tmp/ubaa-test-bykc-sign',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    for (final (id, eligibility, needsCoordinates) in [
+      (6, ActionEligibility.allowed, true),
+      (6, ActionEligibility.denied, false),
+      (6, ActionEligibility.unknown, false),
+      (0, ActionEligibility.allowed, false),
+    ]) {
+      await expectLater(
+        session.current.bykcSignCourse(
+          BykcSignAction(
+            courseId: id,
+            kind: BykcSignKind.signIn,
+            eligibility: eligibility,
+            requiresCoordinates: needsCoordinates,
+          ),
+        ),
+        throwsA(
+          isA<BackendException>().having(
+            (e) => e.code,
+            'code',
+            UbaaErrorCode.invalidInput,
+          ),
+        ),
+      );
+    }
+    expect(client.signs, isEmpty);
+    expect(session.current.featureMutations, isEmpty);
+    final result = await session.current.bykcSignCourse(
+      const BykcSignAction(
+        courseId: 6,
+        kind: BykcSignKind.signOut,
+        eligibility: ActionEligibility.allowed,
+        requiresCoordinates: false,
+      ),
+    );
+    expect(result.success, isTrue);
+    expect(client.signs, [(6, BykcSignKind.signOut, null, null)]);
+    expect(session.current.featureMutations[FeatureId.bykc], 1);
+    await Future<void>.delayed(Duration.zero);
+    expect(client.fetchedCoreSlots, contains(CoreSlotId.bykcChosen));
+  });
+
   test('评教回执立即撤销旧资格，续借不改变其他功能的写代次', () async {
     final client = FakeBridgeSessionClient();
     final session = AppSession(
@@ -22,13 +90,13 @@ void main() {
       const FeatureResult.empty(),
       updatedAt: DateTime.now(),
     );
-    await session.evaluationSubmitCourses(const [
+    await session.current.evaluationSubmitCourses(const [
       EvaluationSubmitTarget(rwid: 'r', wjid: 'w', kcdm: 'k'),
     ]);
     expect(session.store.evaluation.value.stale, isTrue);
-    expect(session.featureMutations, {FeatureId.evaluation: 1});
-    await session.libraryLoanRenew(
-      LibraryLoanRenewRequest.fromLoan(
+    expect(session.current.featureMutations, {FeatureId.evaluation: 1});
+    await session.current.libraryLoanRenew(
+      libraryLoanRenewRequestFromLoan(
         const LibraryLoan(
           id: 'book',
           title: '合成图书',
@@ -36,7 +104,7 @@ void main() {
         ),
       ),
     );
-    expect(session.featureMutations, {FeatureId.evaluation: 1});
+    expect(session.current.featureMutations, {FeatureId.evaluation: 1});
     expect(client.fetchedCoreSlots, isNot(contains(CoreSlotId.campusMetrics)));
   });
 
@@ -60,7 +128,7 @@ void main() {
 
       await session.bootstrap(triggerStartupRevalidation: false);
 
-      final bykcRes = await session.bykcSelectCourse(
+      final bykcRes = await session.current.bykcSelectCourse(
         const BykcSelectAction(
           courseId: 42,
           eligibility: ActionEligibility.allowed,
@@ -72,13 +140,13 @@ void main() {
       expect(client.fetchedCoreSlots, contains(CoreSlotId.bykcChosen));
 
       final scan = await session.prepareSigninScan();
-      final qr = session.parseSigninScanQr('raw-qr');
+      final qr = session.current.parseSigninScanQr('raw-qr');
       expect(qr.courseId, '1');
       final scanRes = await scan.commit('raw-qr');
       expect(scanRes.operation, WriteOperation.signinCommitScan);
       expect(scanRes.success, isTrue);
 
-      final ygdkRes = await session.ygdkSubmit(
+      final ygdkRes = await session.current.ygdkSubmit(
         YgdkSubmitInput(
           action: const YgdkSubmitAction(
             classifyId: 1,
@@ -99,7 +167,7 @@ void main() {
       expect(ygdkRes.operation, WriteOperation.ygdkSubmit);
       expect(ygdkRes.success, isTrue);
 
-      final cgyyRes = await session.cgyySubmitReservation(
+      final cgyyRes = await session.current.cgyySubmitReservation(
         const CgyySubmitInput(
           actions: <CgyyReserveAction>[
             CgyyReserveAction(
@@ -147,7 +215,9 @@ void main() {
 
     await session.bootstrap(triggerStartupRevalidation: false);
     await expectLater(
-      session.libraryLoanRenew(const LibraryLoanRenewRequest(loanId: 'loan-1')),
+      session.current.libraryLoanRenew(
+        const LibraryLoanRenewRequest(loanId: 'loan-1'),
+      ),
       throwsA(
         isA<BackendException>().having(
           (e) => e.code,

@@ -19,6 +19,34 @@ impl std::fmt::Debug for VerifiedLoginIdentity {
     }
 }
 impl UbaaClient {
+    /// # Errors
+    /// 只允许未绑定账号的新客户端在内存中准备登录。
+    pub fn begin_login_candidate(&self) -> Result<()> {
+        if self.account_fence().is_some() {
+            return Err(unverified());
+        }
+        self.sessions.begin_candidate()?;
+        self.auth_tree.ibuaa.set_candidate(true);
+        self.clear_login_routes()
+    }
+
+    /// # Errors
+    /// 仅在宿主确认归属后绑定当前版本并提交候选路线。
+    pub fn activate_account_fence(
+        &self,
+        guard: &crate::facade::AccountFence,
+        username: Option<String>,
+    ) -> Result<()> {
+        guard.with_current(|| {
+            self.bind_account_fence_with_diagnostics(Some(guard.clone()), username);
+            if self.sessions.commit_candidate()? {
+                self.auth_tree.ibuaa.set_candidate(false);
+                self.auth_tree.ibuaa.discard_ticket_binding()?;
+            }
+            Ok(())
+        })?
+    }
+
     pub(super) fn login_generations(&self) -> (Uuid, Uuid) {
         (
             self.direct_state.authentication_generation(),
@@ -158,7 +186,7 @@ mod tests {
     #[test]
     fn 过期身份能力拒绝登记() {
         let root =
-            crate::test_tmp::test_temp_dir("ubaa_core_facade_auth_verified_identity").unwrap();
+            ubaa_test_support::test_temp_dir("ubaa_core_facade_auth_verified_identity").unwrap();
         let client = UbaaClient::open(&root).unwrap();
         let nonce = Uuid::new_v4();
         *client.verified_login_generations.write().unwrap() = Some(client.login_generations());

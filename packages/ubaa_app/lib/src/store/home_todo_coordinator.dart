@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../controller/error_mapper.dart';
@@ -46,6 +46,8 @@ final class HomeTodoCoordinator {
   _refreshCoreSlot;
 
   final _readiness = ValueNotifier(HomeTodosReadiness.waiting);
+  AgendaService? _agendaService;
+  AgendaFailure? _agendaOpenFailure;
   int _loadsInFlight = 0;
   int _projectionInput = 0;
   Future<void>? _queuedProjection;
@@ -56,6 +58,22 @@ final class HomeTodoCoordinator {
       _coreSlots[CoreSlotId.homeTodos]! as ResourceSlot<List<HomeTodo>>;
 
   ValueListenable<HomeTodosReadiness> get readiness => _readiness;
+  AgendaService? get agendaService => _agendaService;
+
+  // 只有当前账号的打开操作结束后宿主才回报结果。未回报与打开失败要分开。
+  set agendaService(AgendaService? service) => setAgendaService(service);
+
+  void setAgendaService(AgendaService? service, {AgendaFailure? failure}) {
+    invalidateInputs();
+    _agendaService = service;
+    _agendaOpenFailure = service == null
+        ? (failure ?? AgendaFailure.inactive)
+        : null;
+  }
+
+  bool get _needsAgendaStore =>
+      _agendaService == null && _session().client?.agendaBackend != null;
+
   bool get isHomeVisible => _homeVisible;
   void setHomeVisible(bool visible) => _homeVisible = visible;
   void setReminderSettings(YgdkReminderSettings settings) {
@@ -70,8 +88,8 @@ final class HomeTodoCoordinator {
   }
 
   void seedFromBootstrap(BootstrapData snapshot, DateTime at) {
-    if (snapshot.homeOverlayFailure != null) {
-      _homeTodos.recordFailure(homeOverlayIssue);
+    if (snapshot.homeOverlayFailure case final failure?) {
+      _homeTodos.recordFailure(agendaOverlayIssue(failure));
       updateReadiness();
     } else if (snapshot.homeTodos.isNotEmpty) {
       _homeTodos.seed(snapshot.homeTodos, updatedAt: at, stale: false);
@@ -127,6 +145,11 @@ final class HomeTodoCoordinator {
   }
 
   void updateReadiness() {
+    // 缓存中非空的待办可以继续显示，但新的学校数据不能替代本机日程核对。
+    if (_needsAgendaStore && _homeTodos.value.data?.isNotEmpty == true) {
+      _readiness.value = HomeTodosReadiness.cached;
+      return;
+    }
     _readiness.value = homeReadinessFromSlots(
       _coreSlots,
       _accountScope(),
@@ -148,6 +171,13 @@ final class HomeTodoCoordinator {
   }) async {
     final input = ++_projectionInput;
     bool isCurrent() => _isCurrent(epoch) && input == _projectionInput;
+    if (_needsAgendaStore) {
+      if (_agendaOpenFailure != null && _homeTodos.value.issue == null) {
+        _homeTodos.recordFailure(agendaOverlayIssue(_agendaOpenFailure!));
+      }
+      if (_loadsInFlight == 0) updateReadiness();
+      return;
+    }
     final request = buildHomeTodoRequestFromSlots(
       _coreSlots,
       now: _now(),
@@ -158,8 +188,8 @@ final class HomeTodoCoordinator {
     try {
       final projection = await client.projectHomeTodos(request: request);
       if (!isCurrent()) return;
-      if (projection?.overlayFailure != null) {
-        _homeTodos.recordFailure(homeOverlayIssue);
+      if (projection?.overlayFailure case final failure?) {
+        _homeTodos.recordFailure(agendaOverlayIssue(failure));
       } else if (projection != null) {
         final previous = _homeTodos.value;
         final at = homeObservationTime(_coreSlots, _accountScope());

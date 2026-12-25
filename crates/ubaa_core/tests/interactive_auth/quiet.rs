@@ -1,7 +1,7 @@
 use super::flows::*;
 use super::*;
 use ubaa_core::facade::testing::{HttpMethod, set_captcha_recognizer};
-use ubaa_core::facade::{LoginInput, NetworkState, RequiredRecoveryControl, RoutePolicy};
+use ubaa_core::facade::{LoginInput, NetworkState, RoutePolicy};
 
 fn refuse(transport: &ScenarioTransport) {
     let mut state = transport.state.lock().unwrap();
@@ -169,16 +169,15 @@ async fn 静默恢复成功或失败都保留恢复前的诊断() {
             fixture.direct.state.lock().unwrap().post_content_location = Some(RECOVERY_RESPONSE);
         }
         let credentials = input();
-        let control = RequiredRecoveryControl::new(std::time::Duration::from_secs(10)).unwrap();
+
         let result = fixture
             .client
-            .login_required_route_controlled(
+            .login_required_route(
                 ConnectionMode::Direct,
                 LoginInput {
                     username: credentials.username,
                     password: credentials.password,
                 },
-                control.claim().unwrap(),
             )
             .await;
         assert_eq!(result.is_err(), failed);
@@ -211,16 +210,15 @@ async fn 静默恢复核验出不同身份时只丢弃恢复期间的诊断() {
             state.post_content_location = Some(RECOVERY_RESPONSE);
         }
         let credentials = input();
-        let control = RequiredRecoveryControl::new(std::time::Duration::from_secs(10)).unwrap();
+
         let result = fixture
             .client
-            .login_required_route_controlled(
+            .login_required_route(
                 route,
                 LoginInput {
                     username: credentials.username,
                     password: credentials.password,
                 },
-                control.claim().unwrap(),
             )
             .await;
         let error = result.unwrap_err();
@@ -482,63 +480,6 @@ async fn 校外任一路线已就绪即可继续且另一条验证码不强制�
             .unwrap();
         assert_eq!(fixture.client.default_route_policy(), RoutePolicy::Auto);
     }
-}
-
-#[tokio::test]
-async fn 会话恢复耗尽后沿原路线交接人工且保留自动路线策略() {
-    let mut fixture = Fixture::new(RoutePolicy::Auto);
-    refuse(&fixture.webvpn);
-    set_captcha_recognizer(&mut fixture.client, |_| Some("a2b3c4".into()));
-    let credentials = input();
-    let control = RequiredRecoveryControl::new(std::time::Duration::from_secs(10)).unwrap();
-    let error = fixture
-        .client
-        .login_required_route_controlled(
-            ConnectionMode::WebVpn,
-            LoginInput {
-                username: credentials.username,
-                password: credentials.password,
-            },
-            control.claim().unwrap(),
-        )
-        .await
-        .unwrap_err();
-    assert!(error.is_captcha_required());
-    assert_eq!(posts(&fixture), 3);
-    let before = fixture.count();
-    let login = fixture
-        .client
-        .interactive_login_cancellation()
-        .begin(SYNTHETIC_USERNAME)
-        .unwrap();
-    let outcome = fixture
-        .client
-        .resume_required_captcha(&login, ConnectionMode::WebVpn)
-        .await
-        .unwrap();
-    assert_eq!(fixture.count(), before, "交接已有图片不重启识别或请求");
-    assert_eq!(outcome.required_route, Some(ConnectionMode::WebVpn));
-    {
-        let mut state = fixture.webvpn.state.lock().unwrap();
-        state.post_status = 200;
-        state.post_body = "synthetic-authenticated".into();
-    }
-    fixture
-        .client
-        .submit_interactive_login(
-            &login,
-            input(),
-            vec![answer(outcome.routes[1].challenge.as_ref().unwrap())],
-        )
-        .await
-        .unwrap();
-    fixture
-        .client
-        .continue_interactive_login(&login, ConnectionMode::WebVpn, false)
-        .await
-        .unwrap();
-    assert_eq!(fixture.client.default_route_policy(), RoutePolicy::Auto);
-    assert_eq!(posts(&fixture), 4);
 }
 
 #[tokio::test]

@@ -1,9 +1,5 @@
 //! CLI 与未来绑定层使用的稳定 facade。
 mod auth;
-mod required_recovery;
-pub use crate::domain::{
-    RequiredRecoveryControl, RequiredRecoveryInterruption, RequiredRecoveryOperation,
-};
 pub use crate::repository::scanners::judge::JudgeScanOutcome;
 pub use crate::repository::scanners::spoc::SpocScanOutcome;
 #[path = "auth/verified_identity.rs"]
@@ -13,6 +9,7 @@ mod agenda_sync;
 pub mod bhpan;
 pub mod cloud_print;
 pub use crate::agenda::sync::{AgendaSyncError, AgendaSyncPhase};
+pub use cloud_print::{PrintDocument, PrintRecord, PrintRecords, PrintStation};
 #[path = "client/app_service.rs"]
 pub mod app_service;
 pub use crate::app_service::APP_SERVICE_SCHEMA_VERSION;
@@ -24,35 +21,31 @@ pub(crate) mod operation_control;
 pub use crate::domain::bhpan::{
     BhpanCapabilities, BhpanCapability, BhpanDownloadPreparation, BhpanDownloadReceipt,
     BhpanFileVersion, BhpanItem, BhpanItemKind, BhpanListRange, BhpanPage, BhpanPathLookup,
-    BhpanPermission, BhpanPreparedWrite, BhpanRootKind, BhpanScope, BhpanShare, BhpanShareSettings,
-    BhpanSize, BhpanTransferPhase, BhpanTransferProgress, BhpanVersionDownloadReceipt,
-    BhpanVersionUploadOutcome, BhpanWriteIntent, BhpanWriteReceipt,
+    BhpanPermission, BhpanPreparedWrite, BhpanRootKind, BhpanScope, BhpanShare, BhpanShareDelivery,
+    BhpanShareSettings, BhpanSize, BhpanTransferPhase, BhpanTransferProgress,
+    BhpanVersionDownloadReceipt, BhpanVersionUploadOutcome, BhpanWriteIntent, BhpanWriteReceipt,
 };
+pub use crate::domain::{
+    UndergraduateGradeStatistics, buaa_numeric_gpa, summarize_undergraduate_grades,
+};
+pub use crate::routing::with_read_route;
 pub use operation_control::{with_command_route_owner, with_operation_control};
-mod shared_account;
-pub(crate) use shared_account::SharedAccountPermit;
-pub use shared_account::{ClientCloseControl, SharedAccountGuard};
-mod diagnostic;
+mod account_fence;
+mod read_recovery;
 pub use crate::ports::diagnostics::RawDiagnostics;
-mod academic_cache;
-mod bykc_cache;
-mod cgyy_cache;
+pub use account_fence::{AccountFence, ClientCloseControl};
+pub use read_recovery::{ReadAttempt, ReadFailure, RecoveryTarget, read_with_recovery};
+mod offline;
 #[path = "client/readonly.rs"]
 mod readonly_client;
-pub use bykc_cache::{BykcCacheQuery, BykcReadData};
-pub use cgyy_cache::{CgyyCacheQuery, CgyyReadData, CgyyRefresh};
-mod home_cache;
-mod offline;
-pub use academic_cache::AcademicQuery;
-pub use home_cache::{HomeQuery, HomeReadData, HomeRefresh};
-pub(super) use offline::begin_refresh_async;
-pub use offline::{CachedRefresh, OfflineCache, OfflineReadError, OfflineRefresh};
+pub use offline::OfflineCache;
 #[path = "read/dormitory.rs"]
 mod dormitory;
 #[path = "read/health_cloud.rs"]
 mod health_cloud;
 #[path = "read/ihome.rs"]
 mod ihome;
+pub use crate::domain::{DormitoryInfo, DormitorySnapshot, ElectricityMeter, MeterKind};
 pub use crate::domain::{HealthCloudEvent, HealthCloudPage, HealthCloudReport, HealthCloudYear};
 mod interactive_auth;
 mod read;
@@ -61,32 +54,31 @@ pub use crate::domain::{
     IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply, IhomeScope,
 };
 mod routing;
-#[path = "client/observation.rs"]
-mod write_observation;
-pub use write_observation::WriteBoundaryObservation;
-#[cfg(feature = "test-contract")]
+#[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod testing;
 mod types;
 mod write;
+pub use crate::features::cgyy::{normalize_cgyy_submit_request, validate_hangzhou_cgyy_form};
+pub use write::pending_targets_from_response;
 
-pub use crate::domain::CgyyLockDisplay;
 pub use crate::domain::{AccountScope, CampusArea, CampusPreference, StudentKind, detect_campus};
 pub use crate::domain::{
     CampusAmount, CampusMetric, CampusMetrics, LibraryLoan, LibraryLoanRenewRequest,
-    LibraryLoanRenewResult, LibraryLoanStatus, LibraryLoans, NetworkProductUsage, NetworkUsage,
-    PortalProfile,
+    LibraryLoanRenewResult, LibraryLoanStatus, LibraryLoans, LibraryRenewStatus,
+    NetworkProductUsage, NetworkUsage, PortalProfile,
 };
 pub use crate::domain::{
     CaptchaAnswer, CaptchaChallenge, CaptchaFrame, InteractiveLoginCancellation,
     InteractiveLoginHandle, InteractiveLoginOutcome, InteractiveRouteResult, InteractiveRouteState,
 };
+pub use crate::domain::{CgyyLockDisplay, CgyyOrderState};
 pub use crate::events::{CoreEvent, CoreEventReceiver};
 pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub use client::UbaaClient;
-pub use diagnostic::RouteClient;
+pub use read::webpage::{CampusWebpageOutcome, extract_html_redirect_url, is_campus_webpage_url};
 mod sensitive;
-pub use sensitive::CgyyLockDisplayLease;
+pub use sensitive::{CgyyLockDisplayLease, contains_credentials_or_local_path};
 pub use types::{CallerPinned, Routed, RoutedError, RoutedResult};
 
 // 逐项列出宿主稳定合同，避免新增领域实现时被通配重导出意外纳入公共 API。
@@ -108,8 +100,8 @@ pub use crate::domain::{
     CgyyReservationReceipt, CgyyReservationResult, CgyyReservationSelection,
     CgyyReservationSubmitRequest, CgyyReservationTarget, CgyySlotStatus, CgyySpaceAvailability,
     CgyyTimeSlot, CgyyVenueSite, ClassroomInfo, ClassroomQuery, ConnectionMode, Course,
-    CourseClass, DualLoginInput, DualLoginPreparation, EvaluationBatchResult, EvaluationCourse,
-    EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse, EvaluationProgress,
+    CourseClass, DualLoginInput, EvaluationBatchResult, EvaluationCourse, EvaluationCourseOutcome,
+    EvaluationCourseResult, EvaluationCoursesResponse, EvaluationProgress,
     EvaluationSubmitCoursesRequest, EvaluationSubmitPreflight, EvaluationSubmitTarget, Exam,
     ExamArrangement, FeatureResult, Grade, GradeData, GradeOverview, GradeStatistics,
     GradeTermStatistics, HangzhouCgyyCancelPreflight, HangzhouCgyyCancelRequest,
@@ -124,51 +116,35 @@ pub use crate::domain::{
     ScannedSigninQr, SecretValue, SectionTime, SigninActionResult, SigninClass, SigninQr,
     SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments, SpocAssignmentsDiagnostics,
     SpocAttachment, SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocDownloadTarget,
-    SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt, SpocSubmitSummary,
-    SpocSubmittedFile, Term, TodayClass, UserInfoResponse, UserProfile, Week, WeeklySchedule,
-    YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkItem, YgdkOverview, YgdkPhotoUpload,
-    YgdkRecord, YgdkRecordsPage, YgdkSubmitPreflight, YgdkSubmitTarget, YgdkTermSummary,
+    SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt, SpocSubmittedFile, Term, TodayClass,
+    UserInfoResponse, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
+    YgdkClockinSubmitResult, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
+    YgdkSubmitPreflight, YgdkSubmitTarget, YgdkTermSummary,
 };
 pub use crate::error::{
     ErrorCode, ErrorDiagnostic, ErrorKind, InitializationFailure, Result, UbaaError,
 };
-pub use crate::features::spoc::submit::SpocPreparedSubmission;
 
 // 这些类型是宿主可见的安全路线诊断投影；其余 connection 实现仍属于 Core 内部。
-pub use crate::connection::control::{ClientNetworkChange, ClientNetworkControl};
+pub use crate::connection::control::ClientNetworkControl;
 pub use crate::connection::{NetworkState, RouteDiagnostic, RouteResolution};
 
 // 独立本地仓库不获取 UbaaClient 网络锁；载荷白名单不包含学校写入资格。
 pub use crate::cache::{
-    CACHE_SCHEMA_VERSION, CacheClearReport, CacheCompleteness, CacheError, CacheInvalidation,
+    CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheInvalidation,
     CacheInvalidationReport, CacheKey, CacheLimits, CacheObservation, CachePayload,
-    CachePublication, CacheQuery, CacheReadTicket, CacheRecord, CacheRecovery, CacheResult,
-    CacheScope, CacheUsage, CacheWriteMode, CachedBykcChosen, CachedBykcChosenCourse,
-    CachedBykcCourse, CachedBykcCoursePage, CachedBykcSignDisplay, CachedBykcSignWindow,
-    CachedBykcSupplement, CachedCampusItem, CachedCampusMetrics, CachedCgyyDayInfo,
-    CachedCgyyOrder, CachedCgyyOrdersPage, CachedCgyySlotStatus, CachedCgyySpaceAvailability,
-    CachedDisplayProfile, CachedEvaluationCourse, CachedEvaluationCourses,
-    CachedGradeScoreBaseline, CachedGradeScoreEntry, CachedLibBookBooking,
-    CachedLibBookBookingsPage, CachedLibBookSeat, CachedMaskedProfile, CachedSemesterSchedule,
-    CachedSigninClass, CachedYgdkItem, CachedYgdkOverview, CachedYgdkRecord, CachedYgdkRecordsPage,
-    CachedYgdkRecordsSelection, CommitOutcome, GradeBaselineDegree, JudgeCourseReview,
-    OfflineRepository, ReadFence, StorageWatermark, SubscopeFailure,
+    CachePublication, CacheQuery, CacheRecord, CacheResult, CacheScope, CacheUsage, CacheWriteMode,
+    CachedBykcChosen, CachedBykcChosenCourse, CachedBykcSignWindow, CachedCampusItem,
+    CachedCampusMetrics, CachedCgyyOrder, CachedCgyyOrdersPage, CachedDisplayProfile,
+    CachedEvaluationCourse, CachedEvaluationCourses, CachedGradeScoreBaseline,
+    CachedGradeScoreEntry, CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass,
+    CachedYgdkItem, CachedYgdkOverview, CommitOutcome, GradeBaselineDegree, OfflineRepository,
+    ReadFence, SubscopeFailure,
 };
 
-mod libbook_cache;
-pub use libbook_cache::{LibBookCacheQuery, LibBookReadData, LibBookRefresh};
-
-mod ygdk_cache;
-pub use ygdk_cache::YgdkRecordsRefresh;
-
 mod finance;
-pub use crate::domain::{DormitoryInfo, DormitorySnapshot, ElectricityMeter, MeterKind};
 pub use crate::domain::{FinanceIncome, FinanceIncomes};
-mod profile_cache;
-
-#[path = "campus/cache.rs"]
-mod campus_cache;
-pub use campus_cache::{CampusCacheQuery, CampusMetricsRead, CampusReadData, CampusRefresh};
+pub use finance::FinanceRead;
 
 pub(crate) mod agenda;
 pub use crate::agenda::{

@@ -31,24 +31,17 @@ pub(super) fn open(config_dir: &str) -> Result<UbaaClient, BridgeInitializationE
             failure: BridgeInitializationFailure::Configuration,
         });
     }
-    std::panic::catch_unwind(|| UbaaClient::open(config_dir))
-        .map_err(|_| BridgeInitializationError {
-            code: BridgeErrorCode::InternalError,
-            failure: BridgeInitializationFailure::ComponentUnavailable,
-        })?
-        .map_err(|error| BridgeInitializationError {
-            code: error.code.into(),
-            failure: match error.initialization_failure() {
-                Some(InitializationFailure::Configuration) => {
-                    BridgeInitializationFailure::Configuration
-                }
-                Some(InitializationFailure::Session) => BridgeInitializationFailure::Session,
-                Some(InitializationFailure::ResourceBusy) => {
-                    BridgeInitializationFailure::ResourceBusy
-                }
-                _ => BridgeInitializationFailure::ComponentUnavailable,
-            },
-        })
+    UbaaClient::open(config_dir).map_err(|error| BridgeInitializationError {
+        code: error.code.into(),
+        failure: match error.initialization_failure() {
+            Some(InitializationFailure::Configuration) => {
+                BridgeInitializationFailure::Configuration
+            }
+            Some(InitializationFailure::Session) => BridgeInitializationFailure::Session,
+            Some(InitializationFailure::ResourceBusy) => BridgeInitializationFailure::ResourceBusy,
+            _ => BridgeInitializationFailure::ComponentUnavailable,
+        },
+    })
 }
 
 pub(super) fn map_cache_init_error(
@@ -90,20 +83,21 @@ mod tests {
     fn 配置与会话错误分类不依赖正文且不丢弃损坏材料() {
         let root = std::env::temp_dir().join(format!("ubaa-init-category-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
-        for (file, expected) in [
-            ("config.toml", BridgeInitializationFailure::Configuration),
-            ("session.json", BridgeInitializationFailure::Session),
-        ] {
-            let path = root.join(file);
-            std::fs::write(&path, "合成损坏数据").unwrap();
-            let Err(error) = open(root.to_str().unwrap()) else {
-                panic!("损坏数据必须失败");
-            };
-            assert_eq!(error.failure, expected);
-            assert!(!error.to_string().contains(root.to_str().unwrap()));
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), "合成损坏数据");
-            std::fs::remove_file(path).unwrap();
-        }
+        let Err(error) = open("relative/path") else {
+            panic!("相对目录必须失败");
+        };
+        assert_eq!(error.failure, BridgeInitializationFailure::Configuration);
+        let file = "session.json";
+        let expected = BridgeInitializationFailure::Session;
+        let path = root.join(file);
+        std::fs::write(&path, "合成损坏数据").unwrap();
+        let Err(error) = open(root.to_str().unwrap()) else {
+            panic!("损坏数据必须失败");
+        };
+        assert_eq!(error.failure, expected);
+        assert!(!error.to_string().contains(root.to_str().unwrap()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "合成损坏数据");
+        std::fs::remove_file(path).unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
 }

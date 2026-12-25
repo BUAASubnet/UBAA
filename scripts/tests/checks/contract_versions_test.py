@@ -14,20 +14,12 @@ class ContractVersionsTest(unittest.TestCase):
     def fixture(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         files = {
-            'crates/ubaa_command/src/io/schema.rs':
+            'crates/ubaa_cli/src/command/io/schema.rs':
                 'pub const CLI_JSON_SCHEMA_VERSION: u32 = 18;\n',
-            'crates/ubaa_flutter_bridge/src/api/client.rs':
-                'pub const BRIDGE_CONTRACT_VERSION: u32 = 78;\n',
-            'packages/ubaa_app/lib/src/bridge/contract_version.dart':
-                'const supportedBridgeContractVersion = 78;\n',
             'crates/ubaa_core/src/app_service/mod.rs':
                 'pub const APP_SERVICE_SCHEMA_VERSION: u32 = 1;\n',
             'services/app_service/src/schema.ts':
                 'export const APP_SERVICE_SCHEMA_VERSION = 1;\n',
-            'docs/contracts/cli-json.schema.json': json.dumps({
-                '$id': 'urn:ubaa:cli:json:schema:18',
-                'properties': {'schemaVersion': {'const': 18}},
-            }, indent=2),
             'docs/contracts/app-service.schema.json': json.dumps({'$defs': {
                 'schemaVersion': {'const': 1},
                 'telemetryRequest': {'properties': {'schema': {'$ref': '#/$defs/schemaVersion'}}},
@@ -70,31 +62,17 @@ class ContractVersionsTest(unittest.TestCase):
         result = self.run_checker(self.fixture())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_rust_schema_dart_and_service_versions_must_match(self):
-        cases = {
-            'packages/ubaa_app/lib/src/bridge/contract_version.dart':
-                'const supportedBridgeContractVersion = 77;\n',
-            'services/app_service/src/schema.ts': 'export const APP_SERVICE_SCHEMA_VERSION = 2;\n',
-            'docs/contracts/cli-json.schema.json': json.dumps({'oneOf': [
-                {'properties': {'schemaVersion': {'const': 18}}},
-                {'properties': {'schemaVersion': {'const': 17}}},
-            ]}, indent=2),
-        }
-        for relative, contents in cases.items():
-            with self.subTest(relative=relative):
-                root = self.fixture()
-                (root / relative).write_text(contents)
-                self.assert_rejected(root, relative)
+    def test_rust_schema_and_service_versions_must_match(self):
+        root = self.fixture()
+        relative = 'services/app_service/src/schema.ts'
+        (root / relative).write_text('export const APP_SERVICE_SCHEMA_VERSION = 2;\n')
+        self.assert_rejected(root, relative)
 
-    def test_cli_schema_id_must_match(self):
-        for schema_id in (None, 'urn:ubaa:cli:json:schema:17'):
-            with self.subTest(schema_id=schema_id):
-                root = self.fixture()
-                path = root / 'docs/contracts/cli-json.schema.json'
-                schema = json.loads(path.read_text())
-                schema['$id'] = schema_id
-                path.write_text(json.dumps(schema))
-                self.assert_rejected(root, '$id')
+    def test_cli_version_must_be_unique(self):
+        root = self.fixture()
+        path = root / 'crates/ubaa_cli/src/command/io/schema.rs'
+        path.write_text(path.read_text() * 2)
+        self.assert_rejected(root, 'CLI_JSON_SCHEMA_VERSION')
 
     def test_app_service_schema_versions_and_references_must_match(self):
         for definition, field in (

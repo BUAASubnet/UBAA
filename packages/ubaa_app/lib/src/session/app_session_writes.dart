@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart' show DiagnosticOperation;
 
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
+import '../controller/diagnostic_calls.dart';
 import '../store/course_hub_store.dart';
 import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
@@ -13,8 +15,26 @@ import '../write/ygdk_validation.dart';
 
 /// 领域直接写入能力（无两阶段 WriteIntent / OutcomeUnknown）。
 mixin AppSessionWrites {
+  ValueListenable<bool> get offline;
+  final _writes = <Future<void>>{};
+
+  Future<T> trackWrite<T>(Future<T> action) {
+    final settled = action.then<void>((_) {}, onError: (Object _) {});
+    _writes.add(settled);
+    unawaited(settled.whenComplete(() => _writes.remove(settled)));
+    return action;
+  }
+
+  Future<void> drainWrites() => Future.wait(_writes);
+
   @protected
   BridgeSessionClient requireActiveWriteClient();
+
+  @protected
+  Future<T> runService<T>(
+    DiagnosticOperation operation,
+    Future<T> Function(BridgeSessionClient client) call,
+  );
 
   @protected
   ResourceStore get writeStore;
@@ -22,9 +42,28 @@ mixin AppSessionWrites {
   @protected
   void markMutationCommitted(FeatureId? feature);
 
+  Future<ActionResult> _write(
+    WriteOperation operation,
+    Future<ActionResult> Function() send,
+  ) {
+    final generation = writeStore.sessionGeneration;
+    return trackWrite(
+      writeStore.diagnostics.observeWrite(
+        operation,
+        send,
+        isCurrent: () =>
+            !writeStore.isDisposed &&
+            generation == writeStore.sessionGeneration,
+      ),
+    );
+  }
+
   Future<ActionResult> bykcSelectCourse(BykcSelectAction action) async {
     final client = requireActiveWriteClient();
-    final res = await client.bykcSelectCourse(action.courseId);
+    final res = await _write(
+      WriteOperation.bykcSelectCourse,
+      () => client.bykcSelectCourse(action.courseId),
+    );
     if (res.success) {
       markMutationCommitted(res.operation.feature);
       unawaited(
@@ -41,7 +80,10 @@ mixin AppSessionWrites {
 
   Future<ActionResult> bykcDeselectCourse(BykcDeselectAction action) async {
     final client = requireActiveWriteClient();
-    final res = await client.bykcDeselectCourse(action.courseId);
+    final res = await _write(
+      WriteOperation.bykcDeselectCourse,
+      () => client.bykcDeselectCourse(action.courseId),
+    );
     if (res.success) {
       markMutationCommitted(res.operation.feature);
       unawaited(
@@ -56,17 +98,14 @@ mixin AppSessionWrites {
     return res;
   }
 
-  Future<ActionResult> bykcSignCourse(
-    BykcSignAction action, {
-    double? lat,
-    double? lng,
-  }) async {
+  Future<ActionResult> bykcSignCourse(BykcSignAction action) async {
+    if (!action.canSubmit) {
+      throw const BackendException(UbaaErrorCode.invalidInput);
+    }
     final client = requireActiveWriteClient();
-    final res = await client.bykcSignCourse(
-      courseId: action.courseId,
-      kind: action.kind,
-      lat: lat,
-      lng: lng,
+    final res = await _write(
+      WriteOperation.bykcSignCourse,
+      () => client.bykcSignCourse(courseId: action.courseId, kind: action.kind),
     );
     if (res.success) {
       markMutationCommitted(res.operation.feature);
@@ -86,7 +125,10 @@ mixin AppSessionWrites {
       requireActiveWriteClient().parseSigninScanQr(raw);
 
   Future<ActionResult> libbookReserve(LibbookReserveAction action) async {
-    final res = await requireActiveWriteClient().libbookReserve(action);
+    final res = await _write(
+      WriteOperation.libbookReserve,
+      () => requireActiveWriteClient().libbookReserve(action),
+    );
     if (res.success) {
       markMutationCommitted(res.operation.feature);
       writeStore.invalidateDynamicMatching('libbook');
@@ -95,7 +137,10 @@ mixin AppSessionWrites {
   }
 
   Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) async {
-    final res = await requireActiveWriteClient().libbookCancelBooking(action);
+    final res = await _write(
+      WriteOperation.libbookCancelBooking,
+      () => requireActiveWriteClient().libbookCancelBooking(action),
+    );
     if (res.success) {
       markMutationCommitted(res.operation.feature);
       writeStore.invalidateDynamicMatching('libbook');
@@ -103,11 +148,17 @@ mixin AppSessionWrites {
     return res;
   }
 
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) async {
+  Future<ActionResult> libraryLoanRenew(
+    LibraryLoanRenewRequest request, {
+    ConnectionMode? expectedRoute,
+  }) async {
     final client = requireActiveWriteClient();
     final ActionResult res;
     try {
-      res = await client.libraryLoanRenew(request);
+      res = await _write(
+        WriteOperation.libraryLoanRenew,
+        () => client.libraryLoanRenew(request, expectedRoute: expectedRoute),
+      );
     } on BackendException catch (error) {
       if (error.code == UbaaErrorCode.outcomeUnknown &&
           identical(client, writeStore.activeBridgeClient)) {
@@ -174,8 +225,10 @@ mixin AppSessionWrites {
   }
 
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) async {
-    final res = await requireActiveWriteClient().ygdkSubmit(
-      validateYgdkSubmitInput(input),
+    final res = await _write(
+      WriteOperation.ygdkSubmit,
+      () =>
+          requireActiveWriteClient().ygdkSubmit(validateYgdkSubmitInput(input)),
     );
     if (res.success) {
       markMutationCommitted(res.operation.feature);
@@ -191,9 +244,16 @@ mixin AppSessionWrites {
     return res;
   }
 
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) async {
-    final res = await requireActiveWriteClient().cgyySubmitReservation(
-      validateCgyySubmitInput(input),
+  Future<ActionResult> cgyySubmitReservation(
+    CgyySubmitInput input, {
+    ConnectionMode? expectedRoute,
+  }) async {
+    final res = await _write(
+      WriteOperation.cgyySubmitReservation,
+      () => requireActiveWriteClient().cgyySubmitReservation(
+        validateCgyySubmitInput(input),
+        expectedRoute: expectedRoute,
+      ),
     );
     if (res.success) {
       markMutationCommitted(res.operation.feature);
@@ -213,8 +273,9 @@ mixin AppSessionWrites {
     if (!action.hasCanonicalTarget) {
       throw const BackendException(UbaaErrorCode.invalidInput);
     }
-    final res = await requireActiveWriteClient().cgyyCancelOrder(
-      action.targetOrderId!,
+    final res = await _write(
+      WriteOperation.cgyyCancelOrder,
+      () => requireActiveWriteClient().cgyyCancelOrder(action.targetOrderId!),
     );
     if (res.success) {
       markMutationCommitted(res.operation.feature);
@@ -236,8 +297,11 @@ mixin AppSessionWrites {
   Future<ActionResult> hangzhouCgyySubmitReservation(
     HangzhouCgyySubmitInput input,
   ) async {
-    final res = await requireActiveWriteClient().hangzhouCgyySubmitReservation(
-      validateHangzhouCgyySubmitInput(input),
+    final res = await _write(
+      WriteOperation.hangzhouCgyySubmitReservation,
+      () => requireActiveWriteClient().hangzhouCgyySubmitReservation(
+        validateHangzhouCgyySubmitInput(input),
+      ),
     );
     if (res.success) {
       markMutationCommitted(res.operation.feature);
@@ -253,9 +317,12 @@ mixin AppSessionWrites {
     if (!action.isUsable) {
       throw const BackendException(UbaaErrorCode.invalidInput);
     }
-    final res = await requireActiveWriteClient().hangzhouCgyyCancelOrder(
-      orderId: action.orderId,
-      reason: validateHangzhouCgyyCancelReason(reason),
+    final res = await _write(
+      WriteOperation.hangzhouCgyyCancelOrder,
+      () => requireActiveWriteClient().hangzhouCgyyCancelOrder(
+        orderId: action.orderId,
+        reason: validateHangzhouCgyyCancelReason(reason),
+      ),
     );
     if (res.success) {
       markMutationCommitted(res.operation.feature);
@@ -268,8 +335,19 @@ mixin AppSessionWrites {
     List<EvaluationSubmitTarget> targets,
   ) async {
     final client = requireActiveWriteClient();
-    final result = await client.evaluationSubmitCourses(targets);
-    if (identical(client, writeStore.activeBridgeClient)) {
+    final result = await _write(
+      WriteOperation.evaluationSubmitCourses,
+      () => client.evaluationSubmitCourses(targets),
+    );
+    final batch = result.evaluationResult;
+    final changed =
+        result.success ||
+        batch?.outcomeUnknown == true ||
+        batch?.items.any(
+              (item) => item.outcome == EvaluationCourseOutcome.success,
+            ) ==
+            true;
+    if (changed && identical(client, writeStore.activeBridgeClient)) {
       writeStore.evaluation.markStale();
       markMutationCommitted(FeatureId.evaluation);
     }
@@ -281,10 +359,13 @@ mixin AppSessionWrites {
     required String path,
     required String name,
   }) async {
-    final res = await requireActiveWriteClient().spocSubmitAssignment(
-      action: action,
-      path: path,
-      name: name,
+    final res = await _write(
+      WriteOperation.spocSubmitAssignment,
+      () => requireActiveWriteClient().spocSubmitAssignment(
+        action: action,
+        path: path,
+        name: name,
+      ),
     );
     if (res.success) {
       markMutationCommitted(res.operation.feature);
@@ -304,11 +385,18 @@ mixin AppSessionWrites {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
+    required ConnectionMode expectedRoute,
   }) async {
-    await requireActiveWriteClient().ihomeSetReaction(
-      id: id,
-      reaction: reaction,
-      enabled: enabled,
+    await trackWrite(
+      runService(
+        DiagnosticOperation.ihomeReaction,
+        (client) => client.ihomeSetReaction(
+          id: id,
+          reaction: reaction,
+          enabled: enabled,
+          expectedRoute: expectedRoute,
+        ),
+      ),
     );
   }
 
@@ -316,9 +404,11 @@ mixin AppSessionWrites {
     required List<PrintSource> files,
     required PrintOptions options,
   }) async {
-    final res = await requireActiveWriteClient().cloudPrintUpload(
-      files: files,
-      options: options,
+    final res = await trackWrite(
+      runService(
+        DiagnosticOperation.cloudPrintUpload,
+        (client) => client.cloudPrintUpload(files: files, options: options),
+      ),
     );
     return res;
   }
@@ -327,15 +417,20 @@ mixin AppSessionWrites {
     required bool scans,
     required List<String> ids,
   }) async {
-    final res = await requireActiveWriteClient().cloudPrintDelete(
-      scans: scans,
-      ids: ids,
+    final res = await trackWrite(
+      runService(
+        DiagnosticOperation.cloudPrintDelete,
+        (client) => client.cloudPrintDelete(scans: scans, ids: ids),
+      ),
     );
     return res;
   }
 
   Future<ActionResult> bhpanWrite(BhpanMutation request) async {
-    final res = await requireActiveWriteClient().bhpanWrite(request);
+    final res = await _write(
+      WriteOperation.bhpan,
+      () => requireActiveWriteClient().bhpanWrite(request),
+    );
     return res;
   }
 
@@ -344,10 +439,13 @@ mixin AppSessionWrites {
     required String path,
     required String name,
   }) async {
-    final res = await requireActiveWriteClient().bhpanUpload(
-      parent: parent,
-      path: path,
-      name: name,
+    final res = await _write(
+      WriteOperation.bhpan,
+      () => requireActiveWriteClient().bhpanUpload(
+        parent: parent,
+        path: path,
+        name: name,
+      ),
     );
     return res;
   }
@@ -358,13 +456,15 @@ mixin AppSessionWrites {
     required bool linked,
   }) async {
     if ((writeStore.activeTermCode ?? '').trim() == term.trim()) {
-      await writeStore.setCourseHubJudgeLink('', courseId, linked);
+      await trackWrite(writeStore.setCourseHubJudgeLink('', courseId, linked));
       return;
     }
-    await requireActiveWriteClient().setCourseHubLink(
-      term: term,
-      courseId: courseId,
-      linked: linked,
+    await trackWrite(
+      requireActiveWriteClient().setCourseHubLink(
+        term: term,
+        courseId: courseId,
+        linked: linked,
+      ),
     );
   }
 }

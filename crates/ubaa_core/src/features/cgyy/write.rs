@@ -74,14 +74,14 @@ pub(crate) async fn preflight_cancel_order(
     })
 }
 
-/// 重新读取取消资格后，只发送一次研讨室取消请求。
+/// 使用调用方确认的订单编号提交一次研讨室取消请求。
 pub(crate) async fn cancel_order(
     runtime: &mut ClientRuntime,
     request: CgyyCancelOrderRequest,
 ) -> Result<CgyyCancelOrderResult> {
-    let preflight = preflight_cancel_order(runtime, &request).await?;
+    let request = normalize_cancel_order_request(request)?;
     let access_token = ensure_login(runtime).await?;
-    let path = format!("/api/orders/new/cancel/{}", preflight.target.order_id);
+    let path = format!("/api/orders/new/cancel/{}", request.order_id);
     let http_request = signed_request(
         runtime,
         HttpMethod::Post,
@@ -382,7 +382,7 @@ async fn submit_order(
     })
 }
 
-pub(super) fn validate_submit_request(request: &CgyyReservationSubmitRequest) -> Result<()> {
+pub(crate) fn validate_submit_request(request: &CgyyReservationSubmitRequest) -> Result<()> {
     if request.venue_site_id <= 0 || request.reservation_date.trim().is_empty() {
         return Err(invalid_input("研讨室站点和预约日期不能为空"));
     }
@@ -461,7 +461,7 @@ pub(super) fn validate_submit_request(request: &CgyyReservationSubmitRequest) ->
     Ok(())
 }
 
-fn normalize_submit_request(
+pub fn normalize_submit_request(
     request: &CgyyReservationSubmitRequest,
 ) -> Result<CgyyReservationSubmitRequest> {
     validate_submit_request(request)?;

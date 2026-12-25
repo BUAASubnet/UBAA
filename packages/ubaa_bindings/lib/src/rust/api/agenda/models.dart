@@ -196,6 +196,7 @@ class BridgeAgendaItem {
 enum BridgeAgendaKind { event, task }
 
 class BridgeAgendaOccurrence {
+  final String? rrule;
   final String itemId;
   final String recurrenceId;
   final BridgeAgendaContent content;
@@ -203,6 +204,7 @@ class BridgeAgendaOccurrence {
   final bool overridden;
 
   const BridgeAgendaOccurrence({
+    this.rrule,
     required this.itemId,
     required this.recurrenceId,
     required this.content,
@@ -212,6 +214,7 @@ class BridgeAgendaOccurrence {
 
   @override
   int get hashCode =>
+      rrule.hashCode ^
       itemId.hashCode ^
       recurrenceId.hashCode ^
       content.hashCode ^
@@ -223,6 +226,7 @@ class BridgeAgendaOccurrence {
       identical(this, other) ||
       other is BridgeAgendaOccurrence &&
           runtimeType == other.runtimeType &&
+          rrule == other.rrule &&
           itemId == other.itemId &&
           recurrenceId == other.recurrenceId &&
           content == other.content &&
@@ -231,12 +235,14 @@ class BridgeAgendaOccurrence {
 }
 
 class BridgeAgendaOverlay {
+  final BridgeSchoolAgendaKey key;
   final BridgeAgendaOverlayDraft value;
   final BridgeAgendaTime updatedAt;
   final BridgeAgendaTime? deletedAt;
   final bool locallyModified;
 
   const BridgeAgendaOverlay({
+    required this.key,
     required this.value,
     required this.updatedAt,
     this.deletedAt,
@@ -245,6 +251,7 @@ class BridgeAgendaOverlay {
 
   @override
   int get hashCode =>
+      key.hashCode ^
       value.hashCode ^
       updatedAt.hashCode ^
       deletedAt.hashCode ^
@@ -255,6 +262,7 @@ class BridgeAgendaOverlay {
       identical(this, other) ||
       other is BridgeAgendaOverlay &&
           runtimeType == other.runtimeType &&
+          key == other.key &&
           value == other.value &&
           updatedAt == other.updatedAt &&
           deletedAt == other.deletedAt &&
@@ -262,14 +270,12 @@ class BridgeAgendaOverlay {
 }
 
 class BridgeAgendaOverlayDraft {
-  final BridgeSchoolAgendaKey key;
   final BridgeAgendaTime? completedAt;
   final bool completionOverride;
   final bool hidden;
   final String? note;
 
   const BridgeAgendaOverlayDraft({
-    required this.key,
     this.completedAt,
     required this.completionOverride,
     required this.hidden,
@@ -278,7 +284,6 @@ class BridgeAgendaOverlayDraft {
 
   @override
   int get hashCode =>
-      key.hashCode ^
       completedAt.hashCode ^
       completionOverride.hashCode ^
       hidden.hashCode ^
@@ -289,7 +294,6 @@ class BridgeAgendaOverlayDraft {
       identical(this, other) ||
       other is BridgeAgendaOverlayDraft &&
           runtimeType == other.runtimeType &&
-          key == other.key &&
           completedAt == other.completedAt &&
           completionOverride == other.completionOverride &&
           hidden == other.hidden &&

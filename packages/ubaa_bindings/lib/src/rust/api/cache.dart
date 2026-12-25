@@ -6,8 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `activate_account_impl`, `attach_account_cache_impl`, `bind_account_cache_impl`, `cache_error`, `local_task`, `map_cache_usage`, `open_account_impl`, `profile_matches_identity`, `verify_profile_identity`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `activate_account_impl`, `cache_error`, `local_task`, `map_cache_usage`, `open_account_impl`, `profile_matches_identity`, `verify_profile_identity`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `from`
 
 /// 本地缓存故障不表示学校读取失败。
 enum BridgeCacheFailure {
@@ -23,12 +23,12 @@ enum BridgeCacheFailure {
 
 /// 当前账号 SQLite v9 用量（仅数值，不含业务正文或文件路径）。
 class BridgeCacheUsage {
-  final BigInt entryCount;
-  final BigInt contentBytes;
-  final BigInt databaseBytes;
-  final BigInt reusableBytes;
-  final BigInt softLimitBytes;
-  final BigInt hardLimitBytes;
+  final PlatformInt64 entryCount;
+  final PlatformInt64 contentBytes;
+  final PlatformInt64 databaseBytes;
+  final PlatformInt64 reusableBytes;
+  final PlatformInt64 softLimitBytes;
+  final PlatformInt64 hardLimitBytes;
 
   const BridgeCacheUsage({
     required this.entryCount,
@@ -59,60 +59,4 @@ class BridgeCacheUsage {
           reusableBytes == other.reusableBytes &&
           softLimitBytes == other.softLimitBytes &&
           hardLimitBytes == other.hardLimitBytes;
-}
-
-enum BridgeGradeBaselineDegree { undergraduate, graduate }
-
-/// 成绩变化基线（持久保存在不可淘汰 `user_state`）。
-class BridgeGradeScoreBaseline {
-  final String termCode;
-  final String termName;
-  final List<BridgeGradeScoreEntry> scores;
-
-  const BridgeGradeScoreBaseline({
-    required this.termCode,
-    required this.termName,
-    required this.scores,
-  });
-
-  @override
-  int get hashCode => termCode.hashCode ^ termName.hashCode ^ scores.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeGradeScoreBaseline &&
-          runtimeType == other.runtimeType &&
-          termCode == other.termCode &&
-          termName == other.termName &&
-          scores == other.scores;
-}
-
-/// 成绩变化基线单科条目。
-class BridgeGradeScoreEntry {
-  final String key;
-  final String? courseName;
-  final String? courseCode;
-  final String? score;
-
-  const BridgeGradeScoreEntry({
-    required this.key,
-    this.courseName,
-    this.courseCode,
-    this.score,
-  });
-
-  @override
-  int get hashCode =>
-      key.hashCode ^ courseName.hashCode ^ courseCode.hashCode ^ score.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeGradeScoreEntry &&
-          runtimeType == other.runtimeType &&
-          key == other.key &&
-          courseName == other.courseName &&
-          courseCode == other.courseCode &&
-          score == other.score;
 }

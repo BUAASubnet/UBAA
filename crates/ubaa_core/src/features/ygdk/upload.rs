@@ -16,7 +16,7 @@ pub(super) fn build_upload_body(
     photo: &YgdkPhotoUpload,
     boundary: &str,
 ) -> Result<Vec<u8>> {
-    validate_photo(photo)?;
+    let mime = validate_photo(photo)?;
     let mut body = Vec::new();
     let mut field = |name: &str, value: &str| {
         body.extend_from_slice(
@@ -31,7 +31,7 @@ pub(super) fn build_upload_body(
     body.extend_from_slice(
         format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
-            photo.file_name, photo.mime_type
+            photo.file_name, mime
         )
         .as_bytes(),
     );
@@ -41,17 +41,16 @@ pub(super) fn build_upload_body(
     Ok(body)
 }
 
-pub(super) fn validate_photo(photo: &YgdkPhotoUpload) -> Result<()> {
+pub(super) fn validate_photo(photo: &YgdkPhotoUpload) -> Result<&str> {
     if !(1..=YgdkPhotoUpload::MAX_BYTES).contains(&photo.bytes.len()) {
         return Err(invalid_photo("打卡照片大小必须在 1 字节至 10 MiB 之间"));
     }
     if !YgdkPhotoUpload::is_valid_file_name(&photo.file_name) {
         return Err(invalid_photo("打卡照片文件名无效"));
     }
-    if photo.normalized_mime_type().is_none() {
-        return Err(invalid_photo("打卡照片 MIME 类型无效"));
-    }
-    Ok(())
+    photo
+        .normalized_mime_type()
+        .ok_or_else(|| invalid_photo("打卡照片 MIME 类型无效"))
 }
 
 #[track_caller]

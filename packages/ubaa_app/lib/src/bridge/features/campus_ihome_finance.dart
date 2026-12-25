@@ -1,85 +1,88 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PanicException;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    as rust
+    show
+        BridgeClient,
+        BridgeError,
+        BridgeReadMeta,
+        BridgeReadMode,
+        NetworkUsage,
+        PortalProfile;
+import 'package:ubaa_app/domain.dart';
 
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
+import '../bridge_exceptions.dart' show BackendException;
 import '../live_bridge_mappers.dart';
-import '../support/mapping.dart' show bridgeMapError, bridgeToConnectionMode;
+import '../support/mapping.dart' show bridgeMapError, bridgeRequireOnlineRead;
 
 Future<CampusAccountSnapshot> bridgeReadCachedCampusAccount(
-  BridgeClient client,
+  rust.BridgeClient client,
 ) async {
-  Future<BridgeCachedCampusSection?> readSection(
-    BridgeCampusCacheQuery q,
+  Future<(T, rust.BridgeReadMeta)?> safeRead<T>(
+    Future<(T, rust.BridgeReadMeta)?> Function() call,
   ) async {
     try {
-      return await client.readCampusCached(query: q);
-    } on BridgeError {
+      return await call();
+    } on rust.BridgeError {
+      return null;
+    } on PanicException {
       return null;
     }
   }
 
-  final results = await Future.wait<BridgeCachedCampusSection?>([
-    readSection(BridgeCampusCacheQuery.profile),
-    readSection(BridgeCampusCacheQuery.metrics),
-    readSection(BridgeCampusCacheQuery.networkUsage),
-  ]);
-  final profile = results[0];
-  final metrics = results[1];
-  final network = results[2];
+  final profile = await safeRead(
+    () => client.portalProfile(mode: rust.BridgeReadMode.cached),
+  );
+  final metrics = await safeRead(
+    () => client.campusMetrics(mode: rust.BridgeReadMode.cached),
+  );
+  final network = await safeRead(
+    () => client.networkUsage(mode: rust.BridgeReadMode.cached),
+  );
   return CampusAccountSnapshot(
-    identity: profile?.data.profile == null
-        ? null
-        : mapBridgePortalIdentity(profile!.data.profile!),
-    metrics: metrics?.data.metrics == null
-        ? null
-        : mapBridgeCampusMetrics(metrics!.data.metrics!),
-    network: network?.data.networkUsage == null
-        ? null
-        : mapBridgeNetworkUsage(network!.data.networkUsage!),
+    identity: profile == null ? null : mapBridgePortalIdentity(profile.$1),
+    metrics: metrics == null ? null : mapBridgeCampusMetrics(metrics.$1),
+    network: network == null ? null : mapBridgeNetworkUsage(network.$1),
   );
 }
 
-PortalIdentity mapBridgePortalIdentity(BridgePortalProfile value) =>
+PortalIdentity mapBridgePortalIdentity(rust.PortalProfile value) =>
     PortalIdentity(
       identity: value.identity,
       department: value.department,
       fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-        value.fetchedAt.toInt() * 1000,
+        value.fetchedAt * 1000,
         isUtc: true,
       ),
     );
 
-NetworkUsage mapBridgeNetworkUsage(BridgeNetworkUsage data) => NetworkUsage(
-  products: [
-    for (final p in data.products)
-      NetworkProductUsage(
-        productName: p.productName,
-        used: CampusAmount(value: p.used.value, unit: p.used.unit),
-        freeRemaining: switch (p.freeRemaining) {
-          final a? => CampusAmount(value: a.value, unit: a.unit),
-          null => null,
-        },
-        billableRemaining: switch (p.billableRemaining) {
-          final a? => CampusAmount(value: a.value, unit: a.unit),
-          null => null,
-        },
-      ),
-  ],
+NetworkUsage mapBridgeNetworkUsage(rust.NetworkUsage data) => NetworkUsage(
+  products: data.products,
   remainingExcludesPackages: data.remainingExcludesPackages,
   fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-    data.fetchedAt.toInt() * 1000,
+    data.fetchedAt * 1000,
     isUtc: true,
   ),
 );
 
-Future<FinanceSnapshot?> bridgeReadCachedFinance(BridgeClient client) async {
+Future<FinanceSnapshot?> bridgeReadCachedFinance(
+  rust.BridgeClient client,
+) async {
   try {
-    final cached = await client.readFinanceCached();
+    final cached = await client.financeIncomes(
+      mode: rust.BridgeReadMode.cached,
+    );
     if (cached == null) return null;
-    return _mapFinance(
-      cached.data,
-      cached.sourceRoute,
-      cached.fetchedAt.toInt(),
+    final (data, meta) = cached;
+    return FinanceSnapshot(
+      entries: data.entries,
+      total: data.total,
+      route: meta.route,
+      fetchedAt: DateTime.fromMillisecondsSinceEpoch(
+        (meta.fetchedAt ?? 0) * 1000,
+        isUtc: true,
+      ),
       fromCache: true,
       savedForOffline: true,
     );
@@ -88,102 +91,104 @@ Future<FinanceSnapshot?> bridgeReadCachedFinance(BridgeClient client) async {
   }
 }
 
-Future<FinanceSnapshot> bridgeFetchFinanceIncomes(BridgeClient client) async {
+Future<FinanceSnapshot> bridgeFetchFinanceIncomes(
+  rust.BridgeClient client,
+) async {
   try {
-    final res = await client.financeIncomes();
-    return _mapFinance(
-      res.data,
-      res.route.resolvedRoute,
-      DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    final (data, meta) = bridgeRequireOnlineRead(
+      await client.financeIncomes(mode: rust.BridgeReadMode.auto),
+    );
+    return FinanceSnapshot(
+      entries: data.entries,
+      total: data.total,
+      route: meta.route,
+      fetchedAt: DateTime.fromMillisecondsSinceEpoch(
+        (meta.fetchedAt ?? DateTime.now().millisecondsSinceEpoch ~/ 1000) *
+            1000,
+        isUtc: true,
+      ),
       fromCache: false,
-      savedForOffline: true,
+      savedForOffline: meta.complete,
     );
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
 }
 
-FinanceSnapshot _mapFinance(
-  BridgeFinanceIncomes v,
-  BridgeConnectionMode route,
-  int fetchedAtSeconds, {
-  required bool fromCache,
-  required bool savedForOffline,
-}) => FinanceSnapshot(
-  entries: [
-    for (final e in v.entries)
-      FinanceIncome(
-        id: e.id,
-        project: e.project,
-        description: e.description,
-        department: e.department,
-        projectCode: e.projectCode,
-        projectName: e.projectName,
-        amountCents: e.amountCents?.toInt(),
-        taxCents: e.taxCents?.toInt(),
-        paidCents: e.paidCents?.toInt(),
-        taxRate: e.taxRate,
-        recordedDate: e.recordedDate,
-        year: e.year,
-        month: e.month,
-      ),
-  ],
-  total: v.total,
-  route: bridgeToConnectionMode(route),
-  fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-    fetchedAtSeconds * 1000,
-    isUtc: true,
-  ),
-  fromCache: fromCache,
-  savedForOffline: savedForOffline,
-);
-
 Future<HealthCloudPage> bridgeFetchHealthCloudPage(
-  BridgeClient client, {
+  rust.BridgeClient client, {
   String? year,
 }) async {
   try {
-    final page = await client.healthCloudPage(year: year);
-    final report = page.report;
+    final (page, meta) = await client.healthCloudPage(year: year);
     return HealthCloudPage(
-      years: [for (final y in page.years) HealthCloudYear(y.year, y.key)],
+      years: page.years,
       selectedYear: page.selectedYear,
-      route: bridgeToConnectionMode(page.route.resolvedRoute),
-      report: report == null
-          ? null
-          : HealthCloudReport(
-              weightKg: report.weightKg,
-              heightCm: report.heightCm,
-              lungMl: report.lungMl,
-              reachCm: report.reachCm,
-              events: [
-                for (final e in report.events)
-                  HealthCloudEvent(
-                    e.name,
-                    result: e.result,
-                    score: e.score,
-                    grade: e.grade,
-                  ),
-              ],
-            ),
+      route: meta.route,
+      report: page.report,
     );
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
 }
 
-/// iHome Bridge 服务直连适配器（v105 `ihomeSetReaction` 无 `expectedRoute`）。
+Future<DormitorySnapshot> bridgeFetchDormitorySnapshot(
+  rust.BridgeClient client,
+) async {
+  try {
+    final (snapshot, _) = await client.dormitorySnapshot();
+    return snapshot;
+  } on Object catch (error, stack) {
+    throwMappedBridgeError(error, stack);
+  }
+}
+
+/// 普通页面和助手都使用目标读取时的路线。写后回执冲突只能只读核对。
+Future<IhomeResult<IhomeAppeal>> bridgeSetIhomeReaction(
+  rust.BridgeClient client,
+  int id,
+  IhomeReaction reaction,
+  bool enabled,
+  ConnectionMode expectedRoute,
+) async {
+  final (data, meta) = await client.ihomeSetReaction(
+    id: id,
+    reaction: reaction,
+    enabled: enabled,
+    expectedRoute: expectedRoute,
+  );
+  final route = meta.route;
+  final state = reaction == IhomeReaction.follow
+      ? data.isFollowed
+      : data.isSupported;
+  if (route != expectedRoute || data.id != id || state != enabled) {
+    throw BackendException(
+      UbaaErrorCode.outcomeUnknown,
+      resolvedRoute: route,
+      retryable: false,
+    );
+  }
+  return IhomeResult(data, route);
+}
+
 final class LiveIhomeService implements IhomeService {
   const LiveIhomeService(this._client);
 
-  final BridgeClient _client;
+  final rust.BridgeClient _client;
 
   Future<T> _call<T>(Future<T> Function() call) async {
     try {
       return await call();
-    } on BridgeError catch (e, stack) {
+    } on BackendException catch (e, stack) {
+      Error.throwWithStackTrace(UbaaErrorMapper.fromException(e), stack);
+    } on rust.BridgeError catch (e, stack) {
       Error.throwWithStackTrace(
         UbaaErrorMapper.fromException(bridgeMapError(e)),
+        stack,
+      );
+    } on PanicException catch (_, stack) {
+      Error.throwWithStackTrace(
+        UbaaErrorMapper.fromCode(UbaaErrorCode.internalError),
         stack,
       );
     }
@@ -191,75 +196,33 @@ final class LiveIhomeService implements IhomeService {
 
   @override
   Future<IhomeResult<IhomePage>> page(IhomeQuery q) => _call(() async {
-    final r = await _client.ihomePage(
-      query: BridgeIhomeQuery(
-        scope: switch (q.scope) {
-          IhomeScope.public => BridgeIhomeScope.public,
-          IhomeScope.mine => BridgeIhomeScope.mine,
-          IhomeScope.followed => BridgeIhomeScope.followed,
-          IhomeScope.appraised => BridgeIhomeScope.appraised,
-        },
-        page: q.page,
-        limit: q.limit,
-        keyword: q.keyword,
-        filter: switch (q.filter) {
-          IhomeFilter.all => BridgeIhomeFilter.all,
-          IhomeFilter.newest => BridgeIhomeFilter.newest,
-          IhomeFilter.oldest => BridgeIhomeFilter.oldest,
-          IhomeFilter.replied => BridgeIhomeFilter.replied,
-          IhomeFilter.unreplied => BridgeIhomeFilter.unreplied,
-          IhomeFilter.replyTime => BridgeIhomeFilter.replyTime,
-        },
-        categoryId: q.categoryId,
-      ),
-    );
-    return IhomeResult(
-      _mapIhomePage(r.data),
-      bridgeToConnectionMode(r.route.resolvedRoute),
-    );
+    final (data, meta) = await _client.ihomePage(query: q);
+    return IhomeResult(data, meta.route);
   });
 
   @override
   Future<IhomeResult<IhomeAppeal>> detail(int id, {bool mine = false}) =>
       _call(() async {
-        final r = await _client.ihomeDetail(id: id, mine: mine);
-        return IhomeResult(
-          _mapIhomeAppeal(r.data),
-          bridgeToConnectionMode(r.route.resolvedRoute),
-        );
+        final (data, meta) = await _client.ihomeDetail(id: id, mine: mine);
+        return IhomeResult(data, meta.route);
       });
 
   @override
   Future<IhomeResult<IhomeConfig>> config() => _call(() async {
-    final r = await _client.ihomeConfig();
-    return IhomeResult(
-      IhomeConfig(
-        supportEnabled: r.data.supportEnabled,
-        supportLabel: r.data.supportLabel,
-        categories: [
-          for (final c in r.data.categories)
-            IhomeCategory(id: c.id.toInt(), name: c.name),
-        ],
-      ),
-      bridgeToConnectionMode(r.route.resolvedRoute),
-    );
+    final (data, meta) = await _client.ihomeConfig();
+    return IhomeResult(data, meta.route);
   });
 
   @override
   Future<IhomeResult<List<IhomeNotice>>> notices() => _call(() async {
-    final r = await _client.ihomeNotices();
-    return IhomeResult([
-      for (final n in r.data) _mapIhomeNotice(n),
-    ], bridgeToConnectionMode(r.route.resolvedRoute));
+    final (data, meta) = await _client.ihomeNotices();
+    return IhomeResult(data, meta.route);
   });
 
   @override
   Future<IhomeResult<IhomeNotice>> notice(int id) => _call(() async {
-    final r = await _client.ihomeNotice(id: id);
-    return IhomeResult(
-      _mapIhomeNotice(r.data),
-      bridgeToConnectionMode(r.route.resolvedRoute),
-    );
+    final (data, meta) = await _client.ihomeNotice(id: id);
+    return IhomeResult(data, meta.route);
   });
 
   @override
@@ -268,75 +231,7 @@ final class LiveIhomeService implements IhomeService {
     IhomeReaction reaction,
     bool enabled,
     ConnectionMode expectedRoute,
-  ) => _call(() async {
-    final r = await _client.ihomeSetReaction(
-      id: id,
-      reaction: switch (reaction) {
-        IhomeReaction.follow => BridgeIhomeReaction.follow,
-        IhomeReaction.support => BridgeIhomeReaction.support,
-      },
-      enabled: enabled,
-    );
-    return IhomeResult(
-      _mapIhomeAppeal(r.data),
-      bridgeToConnectionMode(r.route.resolvedRoute),
-    );
-  });
+  ) => _call(
+    () => bridgeSetIhomeReaction(_client, id, reaction, enabled, expectedRoute),
+  );
 }
-
-IhomePage _mapIhomePage(BridgeIhomePage v) => IhomePage(
-  entries: [
-    for (final e in v.entries)
-      IhomeEntry(
-        appeal: _mapIhomeAppeal(e.appeal),
-        evaluation: e.evaluation == null ? null : _mapEval(e.evaluation!),
-      ),
-  ],
-  page: v.page,
-  lastPage: v.lastPage,
-  total: v.total,
-);
-
-IhomeAppeal _mapIhomeAppeal(BridgeIhomeAppeal v) => IhomeAppeal(
-  id: v.id.toInt(),
-  content: v.content,
-  status: v.status,
-  category: v.category,
-  publishedAt: v.publishedAt,
-  departments: v.departments,
-  isMine: v.isMine,
-  isFollowed: v.isFollowed,
-  isSupported: v.isSupported,
-  followCount: v.followCount,
-  supportCount: v.supportCount,
-  replies: [
-    for (final r in v.replies)
-      IhomeReply(
-        content: r.content,
-        department: r.department,
-        createdAt: r.createdAt,
-      ),
-  ],
-  evaluations: [for (final e in v.evaluations) _mapEval(e)],
-  history: [
-    for (final h in v.history)
-      IhomeHistory(content: h.content, createdAt: h.createdAt),
-  ],
-);
-
-IhomeEvaluation _mapEval(BridgeIhomeEvaluation v) => IhomeEvaluation(
-  id: v.id.toInt(),
-  department: v.department,
-  speed: v.speed,
-  satisfaction: v.satisfaction,
-  degree: v.degree,
-  content: v.content,
-  createdAt: v.createdAt,
-);
-
-IhomeNotice _mapIhomeNotice(BridgeIhomeNotice v) => IhomeNotice(
-  id: v.id.toInt(),
-  title: v.title,
-  content: v.content,
-  date: v.date,
-);

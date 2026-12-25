@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// 客户端所有请求使用的网络路线。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ConnectionMode {
@@ -24,6 +25,7 @@ pub enum RoutePolicy {
 }
 
 /// 注册到路由矩阵中的只读功能名称。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReadonlyFeature {

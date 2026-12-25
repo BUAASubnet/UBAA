@@ -4,6 +4,7 @@ use std::{
     collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex},
 };
+use ubaa_core::facade::testing::TestProbe;
 
 use async_trait::async_trait;
 use hmac::{Hmac, KeyInit as _, Mac as _};
@@ -52,9 +53,7 @@ async fn 今日签到读取向主客户端共享内存凭据() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let case = Case::new(route, true, [], Submit::Malformed).await;
         let client = case.client;
-        let worker = client.fork_parallel_readonly().unwrap();
-        worker.signin_today().await.unwrap();
-        worker.persist_business_session(route);
+        client.signin_today().await.unwrap();
 
         client.prepare_signin_scan().await.unwrap();
         assert_eq!(
@@ -408,9 +407,15 @@ impl Case {
             ConnectionMode::Direct => RoutePolicy::Direct,
             ConnectionMode::WebVpn => RoutePolicy::WebVpn,
         };
-        let mut config = ubaa_core::facade::testing::RouteConfig::default();
-        config.default = policy;
-        config.save(&fixture.root).unwrap();
+        let config = match policy {
+            ubaa_core::facade::RoutePolicy::Direct => {
+                Some(ubaa_core::facade::ConnectionMode::Direct)
+            }
+            ubaa_core::facade::RoutePolicy::WebVpn => {
+                Some(ubaa_core::facade::ConnectionMode::WebVpn)
+            }
+            ubaa_core::facade::RoutePolicy::Auto => None,
+        };
         let transport = ScanTransport {
             sso: fixture.sso.clone(),
             state: state.clone(),
@@ -420,10 +425,11 @@ impl Case {
             transport.clone(),
             transport,
             &fixture.root,
-            OffCampus,
+            TestProbe::Fixed(ubaa_core::facade::NetworkState::OffCampus),
         )
         .unwrap()
         .with_ibuaa_transport(fixture.native.clone());
+        ubaa_core::facade::testing::set_route_pin(&client, config);
         let diagnostics = client.raw_diagnostics();
         #[cfg(feature = "local-maintainer-diagnostics")]
         diagnostics.enable_local_maintainer_capture();
@@ -597,13 +603,6 @@ fn query(url: &Url) -> BTreeMap<String, String> {
     fields
 }
 
-struct OffCampus;
-impl ubaa_core::facade::testing::GatewayProbe for OffCampus {
-    fn probe(&self, _: std::time::Duration) -> ubaa_core::facade::NetworkState {
-        ubaa_core::facade::NetworkState::OffCampus
-    }
-}
-
 async fn submit_prepared(
     client: &mut ubaa_core::facade::UbaaClient,
 ) -> ubaa_core::facade::RoutedResult<ubaa_core::facade::SigninActionResult> {
@@ -755,7 +754,7 @@ async fn 仅_webvpn_有会话时也能执行原生重认证且未登录时拒绝
 }
 
 #[tokio::test]
-async fn 原生重认证期间共享账号代次变化时拒绝覆盖票据() {
+async fn 原生重认证期间账号代次变化时拒绝覆盖票据() {
     let mut case = Case::new(
         ConnectionMode::Direct,
         true,
@@ -763,21 +762,17 @@ async fn 原生重认证期间共享账号代次变化时拒绝覆盖票据() {
         Submit::Business(r#"{"STATUS":0}"#),
     )
     .await;
-    std::fs::write(case.fixture.root.join("materials.lock"), "").unwrap();
-    std::fs::write(case.fixture.root.join("transaction.v1"), "UBAA1:C").unwrap();
-    std::fs::write(case.fixture.root.join("account-generation.v1"), "UBAA1:1").unwrap();
-    let guard = ubaa_core::facade::SharedAccountGuard::new(&case.fixture.root, 1).unwrap();
-    case.client.bind_shared_account_with_diagnostics(
-        Some(guard),
+    let guard = ubaa_core::facade::AccountFence::new(1);
+    case.client.bind_account_fence_with_diagnostics(
+        Some(guard.clone()),
         Some(super::ibuaa_fixture::ACCOUNT.into()),
     );
     Fixture::bind(&mut case.client);
     let original_ticket = std::fs::read(case.fixture.ticket()).unwrap();
 
-    let root = case.fixture.root.to_path_buf();
     case.fixture.native.hook(move |command| {
         if command == 5006 {
-            std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+            guard.revoke();
         }
     });
 

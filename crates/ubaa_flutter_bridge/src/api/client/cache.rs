@@ -2,8 +2,9 @@
 
 use super::client::{
     BridgeBootstrapSnapshot, BridgeClient, BridgeError, BridgeErrorCode, BridgeErrorKind,
-    BridgeOpenAccountResult, mappers::map_bootstrap_snapshot,
+    mappers::map_bootstrap_snapshot,
 };
+use crate::api::mirrors::{CachedGradeScoreBaseline, GradeBaselineDegree};
 use std::path::PathBuf;
 use std::sync::Arc;
 use ubaa_core::facade as core;
@@ -39,92 +40,22 @@ impl From<core::CacheError> for BridgeCacheFailure {
 /// 当前账号 SQLite v9 用量（仅数值，不含业务正文或文件路径）。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeCacheUsage {
-    pub entry_count: u64,
-    pub content_bytes: u64,
-    pub database_bytes: u64,
-    pub reusable_bytes: u64,
-    pub soft_limit_bytes: u64,
-    pub hard_limit_bytes: u64,
+    pub entry_count: i64,
+    pub content_bytes: i64,
+    pub database_bytes: i64,
+    pub reusable_bytes: i64,
+    pub soft_limit_bytes: i64,
+    pub hard_limit_bytes: i64,
 }
 
 pub(crate) fn map_cache_usage(value: core::CacheUsage) -> BridgeCacheUsage {
     BridgeCacheUsage {
-        entry_count: value.entry_count,
-        content_bytes: value.content_bytes,
-        database_bytes: value.database_bytes,
-        reusable_bytes: value.reusable_bytes,
-        soft_limit_bytes: value.soft_limit_bytes,
-        hard_limit_bytes: value.hard_limit_bytes,
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeGradeBaselineDegree {
-    Undergraduate,
-    Graduate,
-}
-
-impl From<BridgeGradeBaselineDegree> for core::GradeBaselineDegree {
-    fn from(value: BridgeGradeBaselineDegree) -> Self {
-        match value {
-            BridgeGradeBaselineDegree::Undergraduate => Self::Undergraduate,
-            BridgeGradeBaselineDegree::Graduate => Self::Graduate,
-        }
-    }
-}
-
-/// 成绩变化基线单科条目。
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BridgeGradeScoreEntry {
-    pub key: String,
-    pub course_name: Option<String>,
-    pub course_code: Option<String>,
-    pub score: Option<String>,
-}
-
-/// 成绩变化基线（持久保存在不可淘汰 `user_state`）。
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BridgeGradeScoreBaseline {
-    pub term_code: String,
-    pub term_name: String,
-    pub scores: Vec<BridgeGradeScoreEntry>,
-}
-
-impl From<BridgeGradeScoreBaseline> for core::CachedGradeScoreBaseline {
-    fn from(value: BridgeGradeScoreBaseline) -> Self {
-        Self {
-            term_code: value.term_code,
-            term_name: value.term_name,
-            scores: value
-                .scores
-                .into_iter()
-                .map(|entry| core::CachedGradeScoreEntry {
-                    key: entry.key,
-                    course_name: entry.course_name,
-                    course_code: entry.course_code,
-                    score: entry.score,
-                })
-                .collect(),
-        }
-    }
-}
-
-impl From<core::CachedGradeScoreBaseline> for BridgeGradeScoreBaseline {
-    fn from(value: core::CachedGradeScoreBaseline) -> Self {
-        Self {
-            term_code: value.term_code,
-            term_name: value.term_name,
-            scores: value
-                .scores
-                .into_iter()
-                .map(|entry| BridgeGradeScoreEntry {
-                    key: entry.key,
-                    course_name: entry.course_name,
-                    course_code: entry.course_code,
-                    score: entry.score,
-                })
-                .collect(),
-        }
+        entry_count: i64::try_from(value.entry_count).unwrap_or(i64::MAX),
+        content_bytes: i64::try_from(value.content_bytes).unwrap_or(i64::MAX),
+        database_bytes: i64::try_from(value.database_bytes).unwrap_or(i64::MAX),
+        reusable_bytes: i64::try_from(value.reusable_bytes).unwrap_or(i64::MAX),
+        soft_limit_bytes: i64::try_from(value.soft_limit_bytes).unwrap_or(i64::MAX),
+        hard_limit_bytes: i64::try_from(value.hard_limit_bytes).unwrap_or(i64::MAX),
     }
 }
 
@@ -143,9 +74,7 @@ pub(crate) fn cache_error(error: core::CacheError) -> BridgeError {
     use BridgeErrorKind as Kind;
     let (code, kind, reason) = match error {
         core::CacheError::Busy => {
-            let mut mapped = BridgeError::from_core(core::UbaaError::cache_busy(), None);
-            mapped.cache_failure = Some(BridgeCacheFailure::Busy);
-            return mapped;
+            return BridgeError::from_core(core::UbaaError::cache_busy(), None);
         }
         core::CacheError::Superseded => {
             (Code::OperationConflict, Kind::Input, "cache_scope_changed")
@@ -178,11 +107,13 @@ pub(crate) fn cache_error(error: core::CacheError) -> BridgeError {
 impl BridgeClient {
     pub(crate) fn open_account_impl(
         config_dir: &str,
-        app_service: Option<&super::app_service::BridgeAppService>,
         account_id: &str,
         expected_identity: &str,
         mut cache_key: Vec<u8>,
-    ) -> Result<BridgeOpenAccountResult, super::initialization::BridgeInitializationError> {
+    ) -> Result<
+        (BridgeClient, BridgeBootstrapSnapshot),
+        super::initialization::BridgeInitializationError,
+    > {
         let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
         cache_key.fill(0);
         let bytes = bytes.map_err(|_| {
@@ -205,9 +136,7 @@ impl BridgeClient {
         .map_err(super::initialization::map_cache_init_error)?;
         let client = super::initialization::open(config_dir)?;
         client.enable_interactive_l0b();
-        if let Some(service) = app_service {
-            client.bind_app_service(service.core());
-        }
+
         client
             .bind_offline_cache(&cache)
             .map_err(super::initialization::map_cache_init_error)?;
@@ -235,39 +164,14 @@ impl BridgeClient {
             .expected_identity
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(trimmed_identity.to_owned());
-        Ok(BridgeOpenAccountResult {
-            client: bridge,
-            snapshot,
-        })
+        Ok((bridge, snapshot))
     }
 
     pub(crate) async fn activate_account_impl(
         &self,
         account_id: String,
         expected_identity: String,
-        cache_key: Vec<u8>,
-    ) -> Result<BridgeBootstrapSnapshot, BridgeError> {
-        self.bind_account_cache_impl(account_id, expected_identity, cache_key, true)
-            .await
-    }
-
-    pub(crate) async fn attach_account_cache_impl(
-        &self,
-        account_id: String,
-        expected_identity: String,
-        cache_key: Vec<u8>,
-    ) -> Result<(), BridgeError> {
-        self.bind_account_cache_impl(account_id, expected_identity, cache_key, false)
-            .await
-            .map(|_| ())
-    }
-
-    async fn bind_account_cache_impl(
-        &self,
-        account_id: String,
-        expected_identity: String,
         mut cache_key: Vec<u8>,
-        activate: bool,
     ) -> Result<BridgeBootstrapSnapshot, BridgeError> {
         let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
         cache_key.fill(0);
@@ -283,7 +187,7 @@ impl BridgeClient {
         local_task(move || {
             let key = core::CacheKey::new(bytes);
             let limits = core::CacheLimits::default();
-            let cache = if let Some(guard) = client.shared_account_guard() {
+            let cache = if let Some(guard) = client.account_fence() {
                 core::OfflineCache::open_shared(
                     &config_dir,
                     &account_id,
@@ -296,9 +200,7 @@ impl BridgeClient {
                 core::OfflineCache::open(&config_dir, &account_id, &trimmed_identity, key, limits)
             }
             .map_err(cache_error)?;
-            if activate {
-                cache.activate().map_err(cache_error)?;
-            }
+            cache.activate().map_err(cache_error)?;
             client.bind_offline_cache(&cache).map_err(cache_error)?;
             client.remember_account_username(&trimmed_identity);
             let snapshot = client
@@ -334,7 +236,7 @@ impl BridgeClient {
     /// 读取当前账号 SQLite v9 用量（通过统一 `UbaaClient` 仓储）。
     ///
     /// # Errors
-    /// 客户端已销毁、未绑定仓储、共享代次撤销或存储损坏时返回稳定缓存错误。
+    /// 客户端已销毁、未绑定仓储、账号代次撤销或存储损坏时返回稳定缓存错误。
     pub async fn cache_usage(&self) -> Result<BridgeCacheUsage, BridgeError> {
         let client = self.current_client()?;
         local_task(move || {
@@ -349,9 +251,13 @@ impl BridgeClient {
     /// 清理可淘汰业务缓存（保留 `user_state`：导入课表、成绩基线、希冀覆盖）。
     ///
     /// # Errors
-    /// 客户端已销毁、未绑定仓储、共享代次撤销或存储错误时返回稳定缓存错误。
-    pub async fn clear_cache(&self) -> Result<(), BridgeError> {
+    /// 客户端已销毁、未绑定仓储、账号代次撤销或存储错误时返回稳定缓存错误。
+    pub async fn clear_cache(&self, include_business_session: bool) -> Result<(), BridgeError> {
         let client = self.current_client()?;
+        if include_business_session {
+            client.clear_business_session_cache();
+            self.hangzhou_challenges.clear();
+        }
         local_task(move || client.clear_cache().map_err(cache_error)).await
     }
 
@@ -390,17 +296,12 @@ impl BridgeClient {
     pub async fn read_grade_score_baseline(
         &self,
         term: String,
-        degree: Option<BridgeGradeBaselineDegree>,
-    ) -> Result<Option<BridgeGradeScoreBaseline>, BridgeError> {
+        degree: Option<GradeBaselineDegree>,
+    ) -> Result<Option<CachedGradeScoreBaseline>, BridgeError> {
         let client = self.current_client()?;
         local_task(move || {
             client
-                .read_grade_score_baseline(
-                    core::ConnectionMode::Direct,
-                    &term,
-                    degree.map(Into::into),
-                )
-                .map(|value| value.map(Into::into))
+                .read_grade_score_baseline(core::ConnectionMode::Direct, &term, degree)
                 .map_err(cache_error)
         })
         .await
@@ -412,20 +313,13 @@ impl BridgeClient {
     /// 未绑定仓储、输入非法或账号退出时返回缓存错误。
     pub async fn update_grade_score_baseline(
         &self,
-        latest: BridgeGradeScoreBaseline,
-        legacy: Option<BridgeGradeScoreBaseline>,
-        degree: Option<BridgeGradeBaselineDegree>,
-    ) -> Result<Option<BridgeGradeScoreBaseline>, BridgeError> {
+        latest: CachedGradeScoreBaseline,
+        degree: Option<GradeBaselineDegree>,
+    ) -> Result<Option<CachedGradeScoreBaseline>, BridgeError> {
         let client = self.current_client()?;
         local_task(move || {
             client
-                .update_grade_score_baseline(
-                    core::ConnectionMode::Direct,
-                    latest.into(),
-                    legacy.map(Into::into),
-                    degree.map(Into::into),
-                )
-                .map(|value| value.map(Into::into))
+                .update_grade_score_baseline(core::ConnectionMode::Direct, latest, degree)
                 .map_err(cache_error)
         })
         .await
@@ -461,6 +355,7 @@ pub(crate) fn verify_profile_identity(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::mirrors::CachedGradeScoreEntry;
 
     #[tokio::test]
     async fn 缓存用量与清理独立于网络写锁且保留用户状态() {
@@ -475,40 +370,41 @@ mod tests {
             core::CacheLimits::default(),
         )
         .unwrap();
-        let ticket = repo
-            .begin_read(core::CacheScope {
-                route: core::ConnectionMode::Direct,
-                query: core::CacheQuery::ScheduleTerms,
-            })
-            .unwrap();
+        let fence = repo.begin_fence().unwrap();
         let _ = repo
-            .publish(
-                &ticket,
+            .commit_with_fence(
+                &fence,
+                &core::CacheScope {
+                    route: core::ConnectionMode::Direct,
+                    query: core::CacheQuery::ScheduleTerms,
+                },
                 core::CachePayload::Terms(vec![core::Term {
                     item_code: "2026-2027-1".into(),
                     item_name: "2026秋".into(),
                     selected: true,
                     item_index: 1,
                 }]),
-                1000,
-                core::CacheCompleteness::Complete,
+                ubaa_core::facade::CacheObservation {
+                    source_at: 1000,
+                    attempted_at: 1000,
+                },
+                ubaa_core::facade::CacheWriteMode::ReplaceComplete,
             )
             .unwrap();
         drop(repo);
 
-        let opened = BridgeClient::open_account(
+        let (client, _) = BridgeClient::open_account(
             root.to_string_lossy().into_owned(),
             account,
             "synthetic".into(),
             raw_key.to_vec(),
         )
         .unwrap();
-        let client = opened.client;
 
-        let baseline = BridgeGradeScoreBaseline {
+        let baseline = CachedGradeScoreBaseline {
             term_code: "2026-2027-1".into(),
             term_name: "2026秋".into(),
-            scores: vec![BridgeGradeScoreEntry {
+            scores: vec![CachedGradeScoreEntry {
                 key: "code:synthetic".into(),
                 course_name: None,
                 course_code: Some("synthetic".into()),
@@ -518,7 +414,7 @@ mod tests {
         assert!(
             tokio::time::timeout(
                 crate::TEST_HANG_TIMEOUT,
-                client.update_grade_score_baseline(baseline.clone(), None, None),
+                client.update_grade_score_baseline(baseline.clone(), None),
             )
             .await
             .expect("user_state write must not wait on network write lock")
@@ -540,7 +436,7 @@ mod tests {
         let usage_before = client.cache_usage().await.unwrap();
         assert_eq!(usage_before.entry_count, 1);
 
-        tokio::time::timeout(crate::TEST_HANG_TIMEOUT, client.clear_cache())
+        tokio::time::timeout(crate::TEST_HANG_TIMEOUT, client.clear_cache(false))
             .await
             .expect("clear_cache must not wait on network lock")
             .unwrap();

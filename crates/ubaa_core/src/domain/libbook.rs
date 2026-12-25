@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ActionEligibility;
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibBookLibrary {
@@ -11,6 +12,7 @@ pub struct LibBookLibrary {
     pub total_num: i32,
     pub storeys: Vec<LibBookStorey>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibBookStorey {
@@ -19,6 +21,7 @@ pub struct LibBookStorey {
     pub free_num: i32,
     pub total_num: i32,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibBookArea {
@@ -30,13 +33,12 @@ pub struct LibBookArea {
     pub free_num: i32,
     pub total_num: i32,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibBookAreaDetail {
     pub id: String,
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub schedule: Option<LibBookAreaSchedule>,
     pub available_dates: Vec<String>,
     pub time_slots: Vec<LibBookTimeSlot>,
 }
@@ -61,6 +63,7 @@ pub struct LibBookDaySchedule {
     pub book_close: Option<String>,
     pub time_slots: Vec<LibBookTimeSlot>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibBookTimeSlot {
@@ -69,6 +72,7 @@ pub struct LibBookTimeSlot {
     pub end: String,
     pub label: String,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibBookSeat {
@@ -80,6 +84,7 @@ pub struct LibBookSeat {
     pub reserve_eligibility: ActionEligibility,
     pub reserve_target: Option<String>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibBookBooking {
@@ -95,6 +100,7 @@ pub struct LibBookBooking {
     pub cancel_eligibility: ActionEligibility,
     pub cancel_target: Option<String>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibBookBookingsPage {
@@ -132,6 +138,7 @@ pub struct LibBookReservePreflight {
     pub end_time: String,
 }
 /// 图书馆预约结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibBookReserveResult {
@@ -164,6 +171,7 @@ pub struct LibBookCancelPreflight {
     pub end_time: String,
 }
 /// 图书馆取消结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibBookCancelResult {

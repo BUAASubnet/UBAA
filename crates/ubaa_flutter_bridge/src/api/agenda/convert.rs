@@ -165,6 +165,7 @@ impl From<core::AgendaOccurrence> for BridgeAgendaOccurrence {
     fn from(v: core::AgendaOccurrence) -> Self {
         Self {
             item_id: v.item_id.to_string(),
+            rrule: v.rrule,
             recurrence_id: v.recurrence_id,
             content: v.content.into(),
             completed_at: v.completed_at.map(Into::into),
@@ -175,8 +176,8 @@ impl From<core::AgendaOccurrence> for BridgeAgendaOccurrence {
 impl From<core::SchoolAgendaOverlay> for BridgeAgendaOverlay {
     fn from(v: core::SchoolAgendaOverlay) -> Self {
         Self {
+            key: v.key.into(),
             value: BridgeAgendaOverlayDraft {
-                key: v.key.into(),
                 completed_at: v.completed_at.map(Into::into),
                 completion_override: v.completion_override,
                 hidden: v.hidden,

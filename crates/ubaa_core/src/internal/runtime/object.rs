@@ -1,6 +1,6 @@
 use super::{
-    Arc, AtomicBool, ClientRuntime, HttpRequest, HttpResponse, Ordering, Result, SessionStore,
-    UbaaError, Weak, session_conflict,
+    Arc, AtomicBool, ClientRuntime, HttpRequest, HttpResponse, Ordering, Result, UbaaError,
+    session_conflict,
 };
 use crate::domain::bhpan::transfer::BhpanTransfer;
 use crate::ports::{HttpFileRange, HttpTransferObserver};
@@ -14,8 +14,8 @@ struct Observer {
     operation: Option<crate::facade::operation_control::OperationCheck>,
     transfer: BhpanTransfer,
     closed: Arc<AtomicBool>,
-    shared: Option<crate::facade::SharedAccountGuard>,
-    store: Arc<dyn SessionStore>,
+    shared: Option<crate::facade::AccountFence>,
+    store: crate::session::CoordinatedRouteSessionStore,
     revision: u64,
 }
 
@@ -88,18 +88,13 @@ impl ClientRuntime {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let shared = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let shared = self.account_fence.clone();
         Arc::new(Observer {
             operation: crate::facade::operation_control::current(),
             transfer: transfer.clone(),
             closed,
             shared,
-            store: Arc::clone(&self.shared.store),
+            store: self.shared.store.clone(),
             revision: self.current_session_revision(),
         })
     }
@@ -132,20 +127,11 @@ impl ClientRuntime {
         transfer: &BhpanTransfer,
         pre_send: impl FnOnce() -> Result<()>,
     ) -> Result<HttpResponse> {
-        self.ensure_primary_client()?;
         self.ensure_session_revision()?;
         transfer.ensure_active()?;
         let observer = self.object_observer(transfer);
-        let shared_account = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let permit = shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
+        let account_fence = self.account_fence.clone();
+        crate::facade::AccountFence::check_delivery(account_fence.as_ref())?;
         self.check_operation_controls()?;
         transfer.ensure_active()?;
         pre_send()?;
@@ -153,16 +139,6 @@ impl ClientRuntime {
         transfer.ensure_active()?;
         let prev_crossed = self.ctx.non_idempotent_boundary_crossed;
         self.ctx.non_idempotent_boundary_crossed = true;
-        if let Some(observer) = self
-            .shared
-            .write_observer
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .and_then(Weak::upgrade)
-        {
-            observer.store(true, Ordering::SeqCst);
-        }
         let expected = body.as_ref().map(|range| range.length);
         let before = transfer.progress().bytes;
         let transport = self.transport();
@@ -176,7 +152,6 @@ impl ClientRuntime {
                 }
             }
         };
-        drop(permit);
         let response = tokio::select! {
             biased;
             error = transfer.cancelled() => return Err(error),
@@ -187,12 +162,13 @@ impl ClientRuntime {
                 self.ctx.non_idempotent_boundary_crossed = prev_crossed;
             }
         })?;
-        if expected
-            .is_some_and(|length| transfer.progress().bytes.checked_sub(before) != Some(length))
-        {
+        if expected.is_some_and(|length| {
+            transfer.progress().bytes.checked_sub(before)
+                != Some(i64::try_from(length).unwrap_or(i64::MAX))
+        }) {
             return Err(UbaaError::network_error("对象上传分片未完整发送"));
         }
-        if let Some(shared) = &shared_account {
+        if let Some(shared) = &account_fence {
             shared.check()?;
         }
         if !self
@@ -211,31 +187,21 @@ impl ClientRuntime {
         file: std::fs::File,
         transfer: &BhpanTransfer,
     ) -> Result<HttpResponse> {
-        self.ensure_primary_client()?;
         self.ensure_session_revision()?;
         transfer.ensure_active()?;
         let observer = self.object_observer(transfer);
-        let shared_account = self
-            .shared
-            .shared_account
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let permit = shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
+        let account_fence = self.account_fence.clone();
+        crate::facade::AccountFence::check_delivery(account_fence.as_ref())?;
         self.check_school_requests_async().await?;
         transfer.ensure_active()?;
         let transport = self.transport();
         let pending = Box::pin(async move { transport.download(request, file, observer).await });
-        drop(permit);
         let response = tokio::select! {
             biased;
             error = transfer.cancelled() => return Err(error),
             response = self.capture_transport(pending) => response,
         }?;
-        self.ensure_session_revision()?;
+        self.check_account_and_session()?;
         transfer.ensure_active()?;
         Ok(response)
     }

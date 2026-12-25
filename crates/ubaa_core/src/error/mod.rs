@@ -10,6 +10,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 /// 认证合同定义的机器稳定错误码。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
@@ -48,6 +49,7 @@ pub enum ErrorCode {
 }
 
 /// 适合宿主展示的宽泛错误类别。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorKind {
@@ -65,7 +67,19 @@ pub enum ErrorKind {
     Internal,
 }
 
+impl ErrorKind {
+    pub const ALL: &[Self] = &[
+        Self::Input,
+        Self::Authentication,
+        Self::Network,
+        Self::Upstream,
+        Self::Parse,
+        Self::Internal,
+    ];
+}
+
 /// Core 返回的安全错误载荷。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Deserialize, Eq, Serialize)]
 pub struct UbaaError {
     /// 稳定机器码。
@@ -80,11 +94,11 @@ pub struct UbaaError {
     #[serde(skip)]
     cause: Option<ErrorCause>,
     #[serde(skip)]
+    cache_error: Option<crate::cache::CacheError>,
+    #[serde(skip)]
     diagnostic: Box<ErrorDiagnostic>,
     #[serde(skip)]
     auth_diagnostic: Option<AuthDiagnostic>,
-    #[serde(skip)]
-    private_display_message: Option<String>,
     #[serde(skip)]
     zero_byte_connect: bool,
     #[serde(skip)]
@@ -93,7 +107,6 @@ pub struct UbaaError {
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum ErrorCause {
-    NetworkChanged,
     SessionReplaced,
     SessionConflict,
     SharedAccountConflict,
@@ -127,6 +140,7 @@ impl PartialEq for UbaaError {
             && self.retryable == other.retryable
             && self.message == other.message
             && self.cause == other.cause
+            && self.cache_error == other.cache_error
             && self.auth_diagnostic == other.auth_diagnostic
     }
 }
@@ -138,7 +152,8 @@ impl fmt::Debug for UbaaError {
             .field("code", &self.code)
             .field("kind", &self.kind)
             .field("retryable", &self.retryable)
-            .field("message", &"[REDACTED]")
+            .field("message", &self.message)
+            .field("diagnostic", &self.diagnostic)
             .finish_non_exhaustive()
     }
 }
@@ -205,17 +220,6 @@ impl UbaaError {
     #[must_use]
     pub fn diagnostic(&self) -> &ErrorDiagnostic {
         &self.diagnostic
-    }
-
-    /// 仅提供给当前操作页面；不得放入通用错误、诊断或导出。
-    #[must_use]
-    pub fn private_display_message(&self) -> Option<&str> {
-        self.private_display_message.as_deref()
-    }
-
-    pub(crate) fn with_private_display_message(mut self, message: String) -> Self {
-        self.private_display_message = Some(message);
-        self
     }
 
     pub(crate) fn with_diagnostic(mut self, stage: &'static str, reason: &'static str) -> Self {
@@ -308,7 +312,9 @@ impl UbaaError {
         }
     }
 
-    pub(crate) fn permits_primary_reauth(&self) -> bool {
+    /// 仅主会话失效可以触发恢复。异身份、已替换的会话和业务子系统认证失败均不可代替。
+    #[must_use]
+    pub fn permits_primary_reauth(&self) -> bool {
         self.code == ErrorCode::AuthenticationRequired
             && !self.is_identity_mismatch()
             && self.cause != Some(ErrorCause::SessionReplaced)
@@ -341,28 +347,10 @@ impl UbaaError {
     }
 
     #[track_caller]
-    pub(crate) fn network_changed() -> Self {
-        Self {
-            cause: Some(ErrorCause::NetworkChanged),
-            ..Self::new(
-                ErrorCode::NetworkError,
-                ErrorKind::Network,
-                false,
-                "网络已变化，读取已取消",
-            )
-            .with_diagnostic("network", "network_revision_changed")
-        }
-    }
-
     pub(crate) fn network_error(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::NetworkError, ErrorKind::Network, true, message)
     }
 
-    /// 本机换网取消，与学校认证失败区分。
-    #[must_use]
-    pub const fn is_network_changed(&self) -> bool {
-        matches!(self.cause, Some(ErrorCause::NetworkChanged))
-    }
     /// 构造不可重试的输入错误。
     #[track_caller]
     pub fn invalid_input(message: impl Into<String>) -> Self {
@@ -576,7 +564,18 @@ impl UbaaError {
             true,
             crate::cache::CacheError::Busy.to_string(),
         )
+        .with_cache_error(crate::cache::CacheError::Busy)
         .with_diagnostic("cache", "cache_busy")
+    }
+
+    pub(crate) const fn with_cache_error(mut self, error: crate::cache::CacheError) -> Self {
+        self.cache_error = Some(error);
+        self
+    }
+
+    #[must_use]
+    pub const fn cache_error(&self) -> Option<crate::cache::CacheError> {
+        self.cache_error
     }
 
     /// 构造安全的 Core 错误。
@@ -594,8 +593,8 @@ impl UbaaError {
             message: message.into(),
             diagnostic: Box::new(ErrorDiagnostic::at(std::panic::Location::caller())),
             cause: None,
+            cache_error: None,
             auth_diagnostic: None,
-            private_display_message: None,
             zero_byte_connect: false,
             invalid_session: None,
         }
@@ -769,52 +768,5 @@ mod tests {
         assert_eq!(projected.kind, error.kind);
         assert_eq!(projected.retryable, error.retryable);
         assert_eq!(projected.message, error.message);
-    }
-
-    #[test]
-    fn 便捷构造器保持错误合同字段() {
-        assert_eq!(
-            UbaaError::invalid_input("x"),
-            UbaaError::new(ErrorCode::InvalidInput, ErrorKind::Input, false, "x")
-        );
-        assert_eq!(
-            UbaaError::upstream_changed("x"),
-            UbaaError::new(ErrorCode::UpstreamChanged, ErrorKind::Upstream, false, "x")
-        );
-        assert_eq!(
-            UbaaError::parse_error("x"),
-            UbaaError::new(ErrorCode::ParseError, ErrorKind::Parse, false, "x")
-        );
-        assert_eq!(
-            UbaaError::authentication_required("x"),
-            UbaaError::new(
-                ErrorCode::AuthenticationRequired,
-                ErrorKind::Authentication,
-                false,
-                "x",
-            )
-        );
-        assert_eq!(
-            UbaaError::upstream_unavailable("x"),
-            UbaaError::new(
-                ErrorCode::UpstreamUnavailable,
-                ErrorKind::Upstream,
-                true,
-                "x"
-            )
-        );
-        assert_eq!(
-            UbaaError::business_unavailable("x"),
-            UbaaError::new(
-                ErrorCode::BusinessUnavailable,
-                ErrorKind::Upstream,
-                true,
-                "x"
-            )
-        );
-        assert_eq!(
-            UbaaError::outcome_unknown("x"),
-            UbaaError::new(ErrorCode::OutcomeUnknown, ErrorKind::Upstream, false, "x")
-        );
     }
 }

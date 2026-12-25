@@ -1,14 +1,14 @@
 //! 云盘操作借用现有主客户端锁，退出和路线重开会撤销 Core 句柄。
 #![allow(clippy::missing_errors_doc)]
+use crate::api::mirrors::{
+    BhpanCapabilities, BhpanDownloadPreparation, BhpanPage, BhpanShare, BhpanShareDelivery,
+    BhpanSize, BhpanTransferProgress, BhpanWriteReceipt,
+};
 pub(crate) mod convert;
 pub mod models;
 mod transfer;
-use crate::api::client::{BridgeClient, BridgeError, catch_panic, disposed_error};
-use models::{
-    BridgeBhpanCapabilities, BridgeBhpanDownloadPreparation, BridgeBhpanPage, BridgeBhpanQuery,
-    BridgeBhpanReadView, BridgeBhpanReceipt, BridgeBhpanShare, BridgeBhpanSize,
-    BridgeBhpanTransferProgress, BridgeBhpanWrite,
-};
+use crate::api::client::{BridgeClient, BridgeError, disposed_error};
+use models::{BridgeBhpanQuery, BridgeBhpanReadView, BridgeBhpanWrite};
 use ubaa_core::facade as c;
 
 /// 进度与取消不等待主客户端网络锁。
@@ -29,17 +29,41 @@ impl BridgeBhpanTransfer {
     }
     #[flutter_rust_bridge::frb(sync)]
     #[must_use]
-    pub fn progress(&self) -> BridgeBhpanTransferProgress {
-        convert::progress(&self.control.progress())
+    pub fn progress(&self) -> BhpanTransferProgress {
+        self.control.progress()
     }
 }
+#[flutter_rust_bridge::frb(ignore)]
 impl Default for BridgeBhpanTransfer {
     fn default() -> Self {
         Self::new()
     }
 }
 fn error(e: c::UbaaError) -> BridgeError {
-    BridgeError::from_core(e, Some(crate::api::client::BridgeConnectionMode::Direct))
+    BridgeError::from_core(e, Some(crate::api::mirrors::ConnectionMode::Direct))
+}
+
+// 只补跑不依赖旧句柄的账号元数据。依赖句柄或分享口令的查询只校验交付代次。
+async fn metadata<T, F: Future<Output = c::Result<T>> + Send>(
+    client: &c::UbaaClient,
+    target: Option<c::RecoveryTarget>,
+    call: impl Fn() -> F + Sync,
+) -> Result<T, BridgeError> {
+    let network = client.network_control();
+    c::read_with_recovery(client, target, || async {
+        let resolution = client.resolve_bhpan_route()?.resolution;
+        let data = network
+            .run_read(c::ConnectionMode::Direct, false, Box::pin(call()))
+            .await
+            .map_err(|error| c::RoutedError {
+                error,
+                resolution: Some(resolution),
+            })?;
+        Ok(c::Routed { data, resolution })
+    })
+    .await
+    .map(|value| value.data)
+    .map_err(BridgeError::from_routed)
 }
 
 impl BridgeClient {
@@ -70,122 +94,76 @@ impl BridgeClient {
         &self,
         handles: Vec<String>,
         name: String,
-    ) -> Result<BridgeBhpanDownloadPreparation, BridgeError> {
+    ) -> Result<BhpanDownloadPreparation, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let p = client
-                .bhpan_download_preparation(&handles, &name)
-                .await
-                .map_err(error)?;
-            Ok(BridgeBhpanDownloadPreparation {
-                host: p.host,
-                port: p.port,
-                method: p.method,
-                header_names: p.header_names,
-                batch: p.batch,
-                destination_verified: p.destination_verified,
-            })
-        })
-        .await
+        let p = client
+            .bhpan_download_preparation(&handles, &name)
+            .await
+            .map_err(error)?;
+        Ok(p)
     }
 
-    pub async fn bhpan_capabilities(&self) -> Result<BridgeBhpanCapabilities, BridgeError> {
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "保留 FRB 异步调度，首次轮询即可读取云盘能力"
+    )]
+    pub async fn bhpan_capabilities(&self) -> Result<BhpanCapabilities, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let c = client.bhpan_capabilities();
-            Ok(BridgeBhpanCapabilities {
-                direct_metadata: c.direct_metadata.into(),
-                fast_upload: c.fast_upload.into(),
-                webvpn: c.webvpn.into(),
-                object_transfer: c.object_transfer.into(),
-                conditional_replace: c.conditional_replace.into(),
-                limitations: c.limitations,
-            })
-        })
-        .await
+        Ok(client.bhpan_capabilities())
     }
     pub async fn bhpan_login(&self) -> Result<(), BridgeError> {
         self.cancel_bhpan_transfers();
         let client = self.current_client()?;
-        catch_panic(Box::pin(async move {
+        Box::pin(async move {
             client
                 .network_control()
                 .run_read(c::ConnectionMode::Direct, false, client.bhpan_login())
                 .await
                 .map_err(error)
-        }))
-        .await
-    }
-    pub async fn bhpan_read(
-        &self,
-        query: BridgeBhpanQuery,
-    ) -> Result<BridgeBhpanPage, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let network = client.network_control();
-            let p = network
-                .run_read(
-                    c::ConnectionMode::Direct,
-                    false,
-                    Box::pin(async {
-                        let required = |v: Option<String>| {
-                            v.filter(|s| !s.is_empty())
-                                .ok_or_else(|| c::UbaaError::invalid_input("云盘读取输入缺失"))
-                        };
-                        match query.view {
-                            BridgeBhpanReadView::PersonalRoot => client.bhpan_personal_root().await,
-                            BridgeBhpanReadView::Roots => {
-                                client
-                                    .bhpan_roots(
-                                        query
-                                            .root
-                                            .ok_or_else(|| {
-                                                c::UbaaError::invalid_input("文档库分类缺失")
-                                            })?
-                                            .into(),
-                                    )
-                                    .await
-                            }
-                            BridgeBhpanReadView::List => {
-                                client.bhpan_list(&required(query.target)?).await
-                            }
-                            BridgeBhpanReadView::Recycle => client.bhpan_recycle().await,
-                            BridgeBhpanReadView::OpenShare => {
-                                client
-                                    .bhpan_open_share(
-                                        &required(query.link)?,
-                                        query.password.map(c::SecretValue::new),
-                                    )
-                                    .await
-                            }
-                        }
-                    }),
-                )
-                .await
-                .map_err(error)?;
-            Ok(p.into())
         })
         .await
     }
-    pub async fn bhpan_size(&self, item: String) -> Result<BridgeBhpanSize, BridgeError> {
+    pub async fn bhpan_read(&self, query: BridgeBhpanQuery) -> Result<BhpanPage, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let s = client
-                .network_control()
-                .run_read(
-                    c::ConnectionMode::Direct,
-                    false,
-                    Box::pin(client.bhpan_size(&item)),
-                )
-                .await
-                .map_err(error)?;
-            Ok(BridgeBhpanSize {
-                folders: s.folders,
-                files: s.files,
-                bytes: s.bytes,
-            })
-        })
-        .await
+        let required = |value: Option<String>| {
+            value
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| error(c::UbaaError::invalid_input("云盘读取输入缺失")))
+        };
+        let account = Some(c::RecoveryTarget::Bhpan);
+        let page = match query.view {
+            BridgeBhpanReadView::PersonalRoot => {
+                metadata(&client, account, || client.bhpan_personal_root()).await?
+            }
+            BridgeBhpanReadView::Roots => {
+                let root = query
+                    .root
+                    .ok_or_else(|| error(c::UbaaError::invalid_input("文档库分类缺失")))?;
+                metadata(&client, account, || client.bhpan_roots(root)).await?
+            }
+            BridgeBhpanReadView::Recycle => {
+                metadata(&client, account, || client.bhpan_recycle()).await?
+            }
+            BridgeBhpanReadView::List => {
+                let item = required(query.target)?;
+                metadata(&client, None, || client.bhpan_list(&item)).await?
+            }
+            BridgeBhpanReadView::OpenShare => {
+                let link = required(query.link)?;
+                let password = query.password.map(c::SecretValue::new);
+                metadata(&client, None, || {
+                    client.bhpan_open_share(&link, password.clone())
+                })
+                .await?
+            }
+        };
+        Ok(page)
+    }
+    pub async fn bhpan_size(&self, item: String) -> Result<BhpanSize, BridgeError> {
+        let client = self.current_client()?;
+        let s = metadata(&client, None, || client.bhpan_size(&item)).await?;
+        Ok(s)
     }
     pub async fn bhpan_suggest_name(
         &self,
@@ -193,75 +171,47 @@ impl BridgeClient {
         name: String,
     ) -> Result<String, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            client
-                .network_control()
-                .run_read(
-                    c::ConnectionMode::Direct,
-                    false,
-                    Box::pin(client.bhpan_suggest_name(&parent, &name)),
-                )
-                .await
-                .map_err(error)
-        })
-        .await
+        metadata(&client, None, || client.bhpan_suggest_name(&parent, &name)).await
     }
-    pub async fn bhpan_shares(
-        &self,
-        item: Option<String>,
-    ) -> Result<Vec<BridgeBhpanShare>, BridgeError> {
+    pub async fn bhpan_shares(&self, item: Option<String>) -> Result<Vec<BhpanShare>, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let network = client.network_control();
-            let s = network
-                .run_read(
-                    c::ConnectionMode::Direct,
-                    false,
-                    Box::pin(async {
-                        match item {
-                            Some(item) => client.bhpan_share_records(&item).await,
-                            None => client.bhpan_share_history().await,
-                        }
-                    }),
-                )
-                .await
-                .map_err(error)?;
-            Ok(s.into_iter().map(Into::into).collect())
-        })
+        let shares = match item {
+            Some(item) => metadata(&client, None, || client.bhpan_share_records(&item)).await?,
+            None => {
+                metadata(&client, Some(c::RecoveryTarget::Bhpan), || {
+                    client.bhpan_share_history()
+                })
+                .await?
+            }
+        };
+        Ok(shares)
+    }
+    pub async fn bhpan_share_delivery(
+        &self,
+        share: String,
+    ) -> Result<BhpanShareDelivery, BridgeError> {
+        let client = self.current_client()?;
+        Box::pin(
+            async move { metadata(&client, None, || client.bhpan_share_delivery(&share)).await },
+        )
         .await
     }
     pub async fn bhpan_share_link(&self, share: String) -> Result<String, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(Box::pin(async move {
-            client
-                .network_control()
-                .run_read(
-                    c::ConnectionMode::Direct,
-                    false,
-                    client.bhpan_share_link(&share),
-                )
-                .await
-                .map_err(error)
-        }))
-        .await
+        Box::pin(async move { metadata(&client, None, || client.bhpan_share_link(&share)).await })
+            .await
     }
     /// 直接执行云盘写操作（新建目录、重命名、移动、复制、删除、还原、分享等），不经过两阶段意图或 `OutcomeUnknown` 包装。
     pub async fn bhpan_write(
         &self,
         request: BridgeBhpanWrite,
-    ) -> Result<BridgeBhpanReceipt, BridgeError> {
+    ) -> Result<BhpanWriteReceipt, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let r = client
-                .bhpan_execute_write(request.try_into().map_err(error)?)
-                .await
-                .map_err(error)?;
-            Ok(BridgeBhpanReceipt {
-                item: r.item.map(Into::into),
-                share: r.share.map(Into::into),
-            })
-        })
-        .await
+        let r = client
+            .bhpan_execute_write(request.try_into().map_err(error)?)
+            .await
+            .map_err(error)?;
+        Ok(r)
     }
     /// 直接上传文件到云盘（含分片上传与取消），不经过两阶段确认意图。
     pub async fn bhpan_upload(
@@ -270,26 +220,20 @@ impl BridgeClient {
         path: String,
         name: String,
         transfer: &BridgeBhpanTransfer,
-    ) -> Result<BridgeBhpanReceipt, BridgeError> {
+    ) -> Result<BhpanWriteReceipt, BridgeError> {
         let _guard = self.register_bhpan_transfer(transfer.control.clone())?;
         let client = self.current_client()?;
-        catch_panic(async move {
-            let r = tokio::select! {
-                biased;
-                interruption = transfer.control.cancelled() => return Err(error(interruption)),
-                res = client.bhpan_upload_file(
-                    &parent,
-                    std::path::PathBuf::from(path),
-                    &name,
-                    transfer.control.clone(),
-                ) => res.map_err(error)?,
-            };
-            Ok(BridgeBhpanReceipt {
-                item: r.item.map(Into::into),
-                share: r.share.map(Into::into),
-            })
-        })
-        .await
+        let r = tokio::select! {
+            biased;
+            interruption = transfer.control.cancelled() => return Err(error(interruption)),
+            res = client.bhpan_upload_file(
+                &parent,
+                std::path::PathBuf::from(path),
+                &name,
+                transfer.control.clone(),
+            ) => res.map_err(error)?,
+        };
+        Ok(r)
     }
 }
 

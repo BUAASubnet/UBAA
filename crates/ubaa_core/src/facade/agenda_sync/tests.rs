@@ -1,60 +1,37 @@
 use super::*;
+use crate::facade::testing::{PanicTransport, TestProbe};
 use crate::{
     agenda::sync::coordinator::{
         BeforeCommit, RemoteCommit, RemoteError, RemoteLocation, SyncCoordinator, SyncRemote,
     },
-    domain::RoutePolicy,
-    error::{ErrorCode, ErrorKind, Result, UbaaError},
+    error::{ErrorCode, ErrorKind, UbaaError},
     facade::{
-        NetworkState, SharedAccountGuard,
-        testing::{
-            FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
-        },
+        AccountFence, NetworkState,
+        testing::{FileSessionStore, GatewayProbe},
     },
 };
 use async_trait::async_trait;
-struct NeverNetwork;
-#[async_trait]
-impl HttpTransport for NeverNetwork {
-    async fn execute(&self, _: HttpRequest) -> Result<HttpResponse> {
-        panic!("未验证同步不得发送请求")
-    }
-}
-struct NeverProbe;
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _: std::time::Duration) -> NetworkState {
-        panic!("固定路线不得探测")
-    }
-}
-fn root() -> crate::test_tmp::TestTempDir {
-    crate::test_tmp::test_temp_dir("ubaa_core_facade_agenda_sync").unwrap()
+fn root() -> ubaa_test_support::TestTempDir {
+    ubaa_test_support::test_temp_dir("ubaa_core_facade_agenda_sync").unwrap()
 }
 fn now() -> AgendaTime {
     AgendaTime::new(chrono::DateTime::parse_from_rfc3339("2026-03-01T00:00:00+08:00").unwrap())
 }
-fn fixture() -> (crate::test_tmp::TestTempDir, AgendaStore, UbaaClient) {
+fn fixture() -> (ubaa_test_support::TestTempDir, AgendaStore, UbaaClient) {
     let root = root();
-    for (name, value) in [
-        ("materials.lock", ""),
-        ("transaction.v1", "UBAA1:C"),
-        ("account-generation.v1", "UBAA1:1"),
-    ] {
-        std::fs::write(root.join(name), value).unwrap();
-    }
-    let owner = SharedAccountGuard::new(&root, 1).unwrap();
+    let owner = AccountFence::new(1);
     let store =
         AgendaStore::open_shared(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", owner.clone()).unwrap();
-    let mut config = RouteConfig::default();
-    config.default = RoutePolicy::Direct;
+    let config = Some(crate::facade::ConnectionMode::Direct);
     let mut client = UbaaClient::with_routing(
-        NeverNetwork,
-        NeverNetwork,
+        PanicTransport,
+        PanicTransport,
         FileSessionStore::new(&root).unwrap(),
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
-    client.bind_shared_account(Some(owner));
+    client.bind_account_fence(Some(owner));
     client.config_dir = Some(root.to_path_buf());
     (root, store, client)
 }
@@ -75,18 +52,16 @@ fn 独立快照使用本身作用域而旧共享条件覆盖能力保持关闭()
     std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
-fn 不同材料域或共享代次不能绑定同一同步库() {
+fn 不同客户端或账号代次不能绑定同一同步库() {
     let root = root();
-    let first = SharedAccountGuard::new(&root, 1).unwrap();
+    let first = AccountFence::new(1);
     let store = AgendaStore::open(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
         .unwrap()
-        .with_shared_account(first.clone());
+        .with_account_fence(first.clone());
     assert!(store.matches_sync_guard(Some(&first)));
     assert!(!store.matches_sync_guard(None));
-    assert!(!store.matches_sync_guard(Some(&SharedAccountGuard::new(&root, 2).unwrap())));
-    assert!(!store.matches_sync_guard(Some(
-        &SharedAccountGuard::new(&root.join("other"), 1).unwrap()
-    )));
+    assert!(!store.matches_sync_guard(Some(&AccountFence::new(2))));
+    assert!(!store.matches_sync_guard(Some(&AccountFence::new(1))));
     drop((store, first));
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -188,11 +163,10 @@ fn auto_client(
         campus: campus.into(),
         calls: 0.into(),
     });
-    let mut config = RouteConfig::default();
-    config.default = RoutePolicy::Auto;
+    let config = None;
     let client = UbaaClient::with_routing_and_probe_ttl(
-        NeverNetwork,
-        NeverNetwork,
+        PanicTransport,
+        PanicTransport,
         FileSessionStore::new(root).unwrap(),
         config,
         network.clone(),
@@ -408,84 +382,6 @@ async fn auto下bhpan_scope不触发网关探测并仍校验策略与确认路�
     }
 }
 
-#[test]
-fn fork_primary_lane共享同作用域云盘token并在代次变化后隔离() {
-    let root = root();
-    let (primary, _network) = auto_client(&root, true, std::time::Duration::from_secs(60));
-    let lane_a = primary.fork_primary_lane().unwrap();
-    let lane_b = primary.fork_primary_lane().unwrap();
-    lane_a.bhpan_scope().unwrap();
-    lane_b.bhpan_scope().unwrap();
-    let binding_a = lane_a.bhpan_binding();
-    let token = crate::domain::SecretValue::new("synthetic-bhpan-token");
-    lane_a.bhpan_token.set(binding_a.clone(), token.clone());
-    assert_eq!(
-        lane_b
-            .bhpan_token
-            .get(&lane_b.bhpan_binding())
-            .map(|value| value.expose_secret().to_owned()),
-        Some("synthetic-bhpan-token".to_owned())
-    );
-    let rejected = lane_b.finish_bhpan_oauth_call::<()>(
-        Some(&token),
-        Err(UbaaError::new(
-            ErrorCode::PermissionDenied,
-            ErrorKind::Authentication,
-            false,
-            "expired",
-        )),
-    );
-    assert_eq!(rejected.unwrap_err().code, ErrorCode::PermissionDenied);
-    assert!(lane_a.bhpan_token.get(&binding_a).is_none());
-    lane_a.bhpan_token.set(binding_a, token);
-    primary
-        .state_for(ConnectionMode::Direct)
-        .renew_authentication_generation();
-    assert!(!lane_b.synchronize_primary_lane(&primary).unwrap());
-    let lane_c = primary.fork_primary_lane().unwrap();
-    assert!(lane_c.bhpan_token.get(&lane_c.bhpan_binding()).is_none());
-    drop((lane_a, lane_b, lane_c, primary));
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn synchronize_primary_lane_propagates_rotated_jar_and_account_name() {
-    let root = root();
-    let (primary, _network) = auto_client(&root, true, std::time::Duration::from_secs(60));
-    let lane = primary.fork_primary_lane().unwrap();
-    assert_eq!(lane.state_for(ConnectionMode::Direct).account_name(), None);
-
-    primary
-        .runtime_for(ConnectionMode::Direct)
-        .remember_account_name(Some("24000001"));
-    primary
-        .runtime_for(ConnectionMode::Direct)
-        .set_scoped_cookie(
-            "CASTGC=rotated-ticket; Path=/; Secure",
-            "https://sso.buaa.edu.cn/login",
-        )
-        .unwrap();
-    primary
-        .runtime_for(ConnectionMode::Direct)
-        .refresh_authentication(&mut || {})
-        .unwrap();
-
-    assert!(lane.synchronize_primary_lane(&primary).unwrap());
-    assert_eq!(
-        lane.state_for(ConnectionMode::Direct).account_name(),
-        Some("24000001".to_owned())
-    );
-    assert_eq!(
-        lane.runtime_for(ConnectionMode::Direct)
-            .cookie_value("CASTGC", "https://sso.buaa.edu.cn/login")
-            .unwrap()
-            .as_deref(),
-        Some("rotated-ticket")
-    );
-    drop((lane, primary));
-    std::fs::remove_dir_all(root).unwrap();
-}
-
 #[tokio::test]
 async fn reset_network_routing_preserves_account_name_on_authenticated_route() {
     let (root, store, client) = fixture();
@@ -505,11 +401,7 @@ async fn reset_network_routing_preserves_account_name_on_authenticated_route() {
         client.state_for(ConnectionMode::WebVpn).account_name(),
         None
     );
-    let child = client.fork_parallel_readonly().unwrap();
-    assert_eq!(
-        child.state_for(ConnectionMode::Direct).account_name(),
-        Some("24000001".to_owned())
-    );
-    drop((child, store, client));
+    drop(client);
+    drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }

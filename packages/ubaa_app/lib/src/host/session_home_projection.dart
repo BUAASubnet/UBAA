@@ -1,0 +1,475 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_app/domain.dart';
+
+import 'session_bindings_campus.dart';
+
+/// 组合首页来源与本地待办，保留上游来源各自的加载结果。
+final class SessionHomeProjection {
+  SessionHomeProjection(
+    this._session,
+    this._now,
+    List<Listenable> features,
+    this._featureActivities,
+  ) {
+    _init(features);
+  }
+
+  final _dateRevision = ValueNotifier<int>(0);
+  Timer? _boundaryTimer;
+  String? _visibleDate;
+  bool _visible = false;
+  bool _cacheCleared = false;
+  final AppSession _session;
+  final DateTime Function() _now;
+  final Iterable<SyncActivity> Function() _featureActivities;
+  late final _store = _session.store;
+  late final ComputedListenable<HomeState> homeState;
+  late final ComputedListenable<SyncActivity> homeActivity;
+
+  void _init(List<Listenable> features) {
+    final deps = <Listenable>[
+      _dateRevision,
+      _store.scheduleToday,
+      _store.scheduleWeek,
+      _store.scheduleWeeks,
+      _store.importedSchedule,
+      _store.homeTodos,
+      _store.homeTodosReadiness,
+      _store.spocAssignments,
+      _store.judgeSummaries,
+      _store.ygdk,
+      _store.bykcChosen,
+      _store.cgyyOrders,
+      _store.signinToday,
+      _store.exams,
+      _session.offline,
+      _session.accountScope,
+    ];
+    homeState = ComputedListenable<HomeState>(
+      dependencies: deps,
+      compute: _computeHomeState,
+    );
+    homeActivity = ComputedListenable<SyncActivity>(
+      dependencies: [...deps, ...features],
+      compute: _computeHomeActivity,
+    );
+    _store.scheduleToday.addListener(_onScheduleOrSigninChanged);
+    _store.signinToday.addListener(_onScheduleOrSigninChanged);
+  }
+
+  void _onScheduleOrSigninChanged() {
+    if (_visible) _scheduleNextBoundary();
+  }
+
+  HomeState _computeHomeState() {
+    final rawNow = _now();
+    // 按分钟对齐时间戳，避免毫秒跳变使 ComputedListenable 去重失效。
+    final now = DateTime(
+      rawNow.year,
+      rawNow.month,
+      rawNow.day,
+      rawNow.hour,
+      rawNow.minute,
+    );
+    final campusNow = homeCampusTime(rawNow);
+    final today = homeDateKey(campusNow);
+    final scheduleState = _resolveScheduleState(campusNow, today);
+    final scheduleSnap = scheduleState.snapshot;
+    final scope = _session.accountScope.value;
+    final allowYgdk = featureAudience(FeatureId.ygdk).matches(scope);
+    final allowBykc = featureAudience(FeatureId.bykc).matches(scope);
+    final allowCgyy = featureAudience(FeatureId.cgyy).matches(scope);
+    final rawSources = <FeatureId, FeatureSnapshot>{
+      FeatureId.spoc: slotToFeatureSnapshot(
+        FeatureId.spoc,
+        _store.spocAssignments.value,
+      ),
+      FeatureId.judge: slotToFeatureSnapshot(
+        FeatureId.judge,
+        _store.judgeSummaries.value,
+      ),
+      if (allowYgdk)
+        FeatureId.ygdk: slotToFeatureSnapshot(
+          FeatureId.ygdk,
+          _store.ygdk.value,
+        ),
+      if (allowBykc)
+        FeatureId.bykc: slotToFeatureSnapshot(
+          FeatureId.bykc,
+          _store.bykcChosen.value,
+        ),
+      if (allowCgyy)
+        FeatureId.cgyy: slotToFeatureSnapshot(
+          FeatureId.cgyy,
+          _store.cgyyOrders.value,
+        ),
+      FeatureId.signin: slotToFeatureSnapshot(
+        FeatureId.signin,
+        _store.signinToday.value,
+      ),
+      FeatureId.exam: slotToFeatureSnapshot(FeatureId.exam, _store.exams.value),
+    };
+    final todosSlot = _store.homeTodos.value;
+    final todoSources = [
+      _store.spocAssignments.value,
+      _store.judgeSummaries.value,
+      if (allowYgdk) _store.ygdk.value,
+      if (allowBykc) _store.bykcChosen.value,
+      if (allowCgyy) _store.cgyyOrders.value,
+      _store.signinToday.value,
+      _store.exams.value,
+      _store.scheduleWeeks.value,
+    ];
+    final slots = [...todoSources, todosSlot];
+    final busy = slots.any((slot) => slot.isBusy);
+    final weeks = _store.scheduleWeeks.value;
+    final projectionFailure =
+        todosSlot.issue ?? weeks.issue ?? weeks.data?.error;
+    final readiness = _store.homeTodosReadiness.value;
+    final projected = switch (readiness) {
+      HomeTodosReadiness.cached => true,
+      HomeTodosReadiness.settled || HomeTodosReadiness.failed => !busy,
+      HomeTodosReadiness.waiting => false,
+    };
+    return HomeState(
+      now: now,
+      sources: rawSources,
+      schedule: scheduleState,
+      week: _store.scheduleWeeks.value.data,
+      todos: todosSlot.data ?? const <HomeTodo>[],
+      projected: projected,
+      hasCachedTodos: readiness == HomeTodosReadiness.cached,
+      projectionFailure: projectionFailure ?? _sourceFailure(todoSources),
+      busy: busy || _store.scheduleToday.value.isBusy,
+      offline: _session.offline.value,
+      refining: slots.any(
+        (s) => s.activity == SyncActivity.silentRevalidating && s.hasData,
+      ),
+      updatedAt: todosSlot.updatedAt ?? scheduleSnap.updatedAt,
+    );
+  }
+
+  HomeScheduleState _resolveScheduleState(DateTime campusNow, String today) {
+    final todaySnap = _todaySnapshot(today);
+    final todayCourses = todaySnap.details
+        .where((d) => d.presentation is TodayCoursePresentation)
+        .toList(growable: false);
+    final todayResolved =
+        todaySnap.error == null &&
+        todaySnap.evidence?.complete != false &&
+        (todaySnap.status == FeatureLoadStatus.success ||
+            todaySnap.status == FeatureLoadStatus.empty ||
+            (todaySnap.status == FeatureLoadStatus.stale &&
+                todaySnap.updatedAt != null));
+    final shouldRollover =
+        todayResolved &&
+        (todayCourses.isEmpty ||
+            homeCoursesFinished(todayCourses, campusNow, campusNow));
+    if (!shouldRollover) {
+      return HomeScheduleState(date: today, snapshot: todaySnap);
+    }
+    final tomorrowDate = DateTime(
+      campusNow.year,
+      campusNow.month,
+      campusNow.day + 1,
+    );
+    final tomorrowKey = homeDateKey(tomorrowDate);
+    final weeks =
+        _store.scheduleWeeks.value.data?.details
+            .map((d) => d.presentation)
+            .whereType<WeekPresentation>()
+            .toList(growable: false) ??
+        const <WeekPresentation>[];
+    final tomorrowWeek = homeWeekOn(weeks, tomorrowDate);
+    final projected = _projectTomorrowSchedule(
+      campusNow: campusNow,
+      tomorrowDate: tomorrowDate,
+      weeks: weeks,
+      tomorrowWeek: tomorrowWeek,
+    );
+    if (projected == null || projected.error != null) {
+      return HomeScheduleState(date: today, snapshot: todaySnap);
+    }
+    final todaySlot = _store.scheduleToday.value;
+    final tomorrowSnap = slotToFeatureSnapshot(
+      FeatureId.schedule,
+      SlotState<FeatureResult>(
+        data: projected,
+        activity: todaySlot.activity,
+        updatedAt: projected.evidence?.fetchedAt ?? todaySnap.updatedAt,
+        stale: todaySlot.stale,
+      ),
+    );
+    return HomeScheduleState(
+      date: tomorrowKey,
+      tomorrow: true,
+      remote: true,
+      snapshot: tomorrowSnap,
+    );
+  }
+
+  FeatureResult? _projectTomorrowSchedule({
+    required DateTime campusNow,
+    required DateTime tomorrowDate,
+    required List<WeekPresentation> weeks,
+    required WeekPresentation? tomorrowWeek,
+  }) {
+    final imported = _store.importedSchedule.value;
+    if (imported.data case final hubWeeks? when hubWeeks.isNotEmpty) {
+      final day = DateTime(
+        tomorrowDate.year,
+        tomorrowDate.month,
+        tomorrowDate.day,
+      );
+      for (final (index, week) in hubWeeks.indexed) {
+        final start = homeParseDate(week.startDate);
+        final end = homeParseDate(week.endDate);
+        if (start != null &&
+            end != null &&
+            !day.isBefore(start) &&
+            !day.isAfter(end)) {
+          final weekMeta =
+              tomorrowWeek ??
+              WeekPresentation(
+                number: index + 1,
+                startDate: week.startDate,
+                endDate: week.endDate,
+                current: false,
+                requestTerm: '',
+                responseTerm: '',
+              );
+          final weekly = FeatureResult.success(
+            details: week.slots,
+            evidence: DataEvidence(
+              accountId: _session.localAccountId ?? '',
+              origin: DataOrigin.persisted,
+              fetchedAt: imported.updatedAt ?? campusNow,
+              complete: true,
+              savedForOffline: true,
+            ),
+          );
+          return homeProjectScheduleDay(weekly, weekMeta, tomorrowDate);
+        }
+      }
+    }
+    final currentWeek = homeWeekOn(weeks, campusNow);
+    final weeklySlot = _store.scheduleWeek.value;
+    if (tomorrowWeek != null &&
+        currentWeek != null &&
+        currentWeek.number == tomorrowWeek.number &&
+        weeklySlot.data != null) {
+      return homeProjectScheduleDay(
+        weeklySlot.data!,
+        tomorrowWeek,
+        tomorrowDate,
+      );
+    }
+    return null;
+  }
+
+  FeatureSnapshot _todaySnapshot(String today) {
+    final slot = _store.scheduleToday.value;
+    final scopeDate = slot.data?.evidence?.scopeDate;
+    if (slot.hasData && scopeDate != null && scopeDate != today) {
+      return slotToFeatureSnapshot(
+        FeatureId.schedule,
+        SlotState<FeatureResult>(activity: slot.activity, issue: slot.issue),
+      );
+    }
+    return slotToFeatureSnapshot(FeatureId.schedule, slot);
+  }
+
+  UiError? _sourceFailure(List<SlotState<FeatureResult>> sources) {
+    for (final source in sources) {
+      final issue = source.issue ?? (source.isBusy ? null : source.data?.error);
+      if (issue != null) return issue;
+      if (!source.isBusy && source.data?.evidence?.complete == false) {
+        return const UiError(
+          code: UbaaErrorCode.upstreamUnavailable,
+          title: '待办来源不完整',
+          message: '部分待办来源尚未读取完整。',
+          retryable: true,
+        );
+      }
+    }
+    return null;
+  }
+
+  SyncActivity _computeHomeActivity() {
+    final scope = _session.accountScope.value;
+    final activities = [
+      _store.scheduleToday.value.activity,
+      _store.homeTodos.value.activity,
+      _store.spocAssignments.value.activity,
+      _store.judgeSummaries.value.activity,
+      if (featureAudience(FeatureId.ygdk).matches(scope))
+        _store.ygdk.value.activity,
+      if (featureAudience(FeatureId.bykc).matches(scope))
+        _store.bykcChosen.value.activity,
+      if (featureAudience(FeatureId.cgyy).matches(scope))
+        _store.cgyyOrders.value.activity,
+      _store.signinToday.value.activity,
+      _store.exams.value.activity,
+      _store.scheduleWeeks.value.activity,
+      ..._featureActivities(),
+    ];
+    if (activities.contains(SyncActivity.userRefreshing)) {
+      return SyncActivity.userRefreshing;
+    }
+    if (activities.contains(SyncActivity.initialLoading)) {
+      return SyncActivity.initialLoading;
+    }
+    if (activities.contains(SyncActivity.silentRevalidating)) {
+      return SyncActivity.silentRevalidating;
+    }
+    return SyncActivity.idle;
+  }
+
+  Future<void> refresh() => Future.wait([
+    _store.refreshCoreSlot(
+      CoreSlotId.scheduleToday,
+      userInitiated: true,
+      forceRefresh: true,
+    ),
+    _store.refreshCoreSlot(
+      CoreSlotId.homeTodos,
+      userInitiated: true,
+      forceRefresh: true,
+    ),
+  ]);
+
+  void onCacheCleared() {
+    _cacheCleared = true;
+    onVisibilityChanged(_visible);
+  }
+
+  void onVisibilityChanged(bool visible) {
+    _visible = visible;
+    _store.setHomeVisible(visible);
+    _boundaryTimer?.cancel();
+    if (!visible) return;
+    if (_cacheCleared) {
+      _cacheCleared = false;
+      unawaited(refresh());
+      _scheduleNextBoundary();
+    } else {
+      onForegroundResumed();
+    }
+  }
+
+  void onForegroundResumed() {
+    if (!_visible) return;
+    final today = homeDateKey(homeCampusTime(_now()));
+    final state = _store.scheduleToday.value;
+    final dayChanged = _visibleDate != null && _visibleDate != today;
+    _visibleDate = today;
+    _dateRevision.value++;
+    unawaited(_store.recomputeHomeTodosLocal());
+    final scopeDate = state.data?.evidence?.scopeDate;
+    if (!_session.offline.value &&
+        (dayChanged ||
+            (state.hasData && scopeDate != null && scopeDate != today))) {
+      unawaited(
+        _store.refreshCoreSlot(
+          CoreSlotId.scheduleToday,
+          userInitiated: false,
+          forceRefresh: true,
+          supersedeInFlight: true,
+        ),
+      );
+    }
+    _scheduleNextBoundary();
+  }
+
+  void _scheduleNextBoundary() {
+    _boundaryTimer?.cancel();
+    final campusNow = homeCampusTime(_now());
+    DateTime asFixedWallUtc(DateTime wall) => DateTime.utc(
+      wall.year,
+      wall.month,
+      wall.day,
+      wall.hour,
+      wall.minute,
+      wall.second,
+      wall.millisecond,
+      wall.microsecond,
+    );
+    final campusNowUtc = asFixedWallUtc(campusNow);
+    var nextUtc = DateTime.utc(
+      campusNow.year,
+      campusNow.month,
+      campusNow.day + 1,
+    );
+    void consider(DateTime candidate) {
+      final candidateUtc = asFixedWallUtc(candidate);
+      if (candidateUtc.isAfter(campusNowUtc) &&
+          candidateUtc.isBefore(nextUtc)) {
+        nextUtc = candidateUtc;
+      }
+    }
+
+    for (final detail
+        in _store.scheduleToday.value.data?.details ??
+            const <FeatureDetail>[]) {
+      final p = detail.presentation;
+      if (p is TodayCoursePresentation) {
+        final period = homeCoursePeriod(p.time, campusNow);
+        if (period != null) {
+          consider(period.start);
+          consider(period.end);
+        }
+      }
+    }
+    for (final detail
+        in _store.signinToday.value.data?.details ?? const <FeatureDetail>[]) {
+      final p = detail.presentation;
+      if (p is SigninPresentation) {
+        final range = homeCoursePeriod(
+          '${p.classBeginTime}-${p.classEndTime}',
+          campusNow,
+        );
+        if (range != null) {
+          consider(range.start.subtract(const Duration(minutes: 10)));
+          consider(range.start);
+          consider(range.end);
+        }
+      }
+    }
+    final delay = nextUtc.difference(campusNowUtc);
+    _boundaryTimer = Timer(
+      delay < const Duration(seconds: 1) ? const Duration(seconds: 1) : delay,
+      onForegroundResumed,
+    );
+  }
+
+  void resetVisibility() {
+    onVisibilityChanged(false);
+    _visibleDate = null;
+    _cacheCleared = false;
+  }
+
+  void dispose() {
+    _store.scheduleToday.removeListener(_onScheduleOrSigninChanged);
+    _store.signinToday.removeListener(_onScheduleOrSigninChanged);
+    resetVisibility();
+    homeState.dispose();
+    _dateRevision.dispose();
+    homeActivity.dispose();
+  }
+}
+
+const Map<FeatureId, CoreSlotId> homeCoreSlots = <FeatureId, CoreSlotId>{
+  FeatureId.schedule: CoreSlotId.scheduleToday,
+  FeatureId.spoc: CoreSlotId.spocAssignments,
+  FeatureId.judge: CoreSlotId.judgeSummaries,
+  FeatureId.ygdk: CoreSlotId.ygdk,
+  FeatureId.bykc: CoreSlotId.bykcChosen,
+  FeatureId.cgyy: CoreSlotId.cgyyOrders,
+  FeatureId.signin: CoreSlotId.signinToday,
+  FeatureId.exam: CoreSlotId.exams,
+  FeatureId.evaluation: CoreSlotId.evaluation,
+  FeatureId.grades: CoreSlotId.grades,
+};

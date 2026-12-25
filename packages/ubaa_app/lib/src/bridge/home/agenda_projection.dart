@@ -1,5 +1,7 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PanicException;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide YgdkOverview;
+import 'package:ubaa_app/domain.dart';
 
 import '../agenda/school.dart';
 
@@ -25,6 +27,12 @@ Future<HomeTodoProjection> projectLiveHomeTodos(
       const [],
       request,
       overlayFailure: bridgeAgendaFailure(error.failure),
+    );
+  } on PanicException {
+    return bridgeHomeTodoProjection(
+      const [],
+      request,
+      overlayFailure: AgendaFailure.unavailable,
     );
   }
 }
@@ -91,7 +99,7 @@ final class _AgendaCollector {
     FeatureDetail detail,
     FeatureQuery? query,
   ) {
-    final p = detail.presentation;
+    final p = detail.space ?? detail.presentation;
     switch ((snapshot.feature, p)) {
       case (FeatureId.bykc, BykcChosenPresentation p):
         bykc.add(_homeBykc(p));
@@ -119,7 +127,7 @@ final class _AgendaCollector {
             statusText: p.statusText,
           ),
         );
-      case (FeatureId.cgyy, CgyyOrderPresentation p):
+      case (FeatureId.cgyy, CgyyOrderRecord p):
         cgyy.add(_homeCgyy(p));
       case (FeatureId.signin, SigninPresentation p):
         signin.add(_homeSignin(snapshot, p, detail.title, date));
@@ -157,13 +165,13 @@ BridgeHomeBykc _homeBykc(BykcChosenPresentation p) => BridgeHomeBykc(
   pass: p.pass,
 );
 
-BridgeHomeCgyy _homeCgyy(CgyyOrderPresentation p) => BridgeHomeCgyy(
+BridgeHomeCgyy _homeCgyy(CgyyOrderRecord p) => BridgeHomeCgyy(
   orderId: p.id,
   venue: p.venueName,
   space: p.venueSpaceName,
   site: p.siteName,
-  theme: p.theme,
-  purpose: p.purposeTypeName,
+  theme: p.activity?.theme,
+  purpose: p.activity?.purposeTypeName,
   start: p.reservationStartDate,
   end: p.reservationEndDate,
   orderStatus: p.orderStatus,
@@ -266,7 +274,7 @@ BridgeHomeAgendaContext bridgeHomeAgendaContext(HomeTodoRequest r) {
     ),
     currentWeek: w == null
         ? null
-        : BridgeWeek(
+        : Week(
             startDate: w.startDate,
             endDate: w.endDate,
             term: w.responseTerm,

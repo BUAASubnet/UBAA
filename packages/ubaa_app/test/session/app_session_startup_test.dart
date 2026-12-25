@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/recovery.dart' as offline;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -24,9 +24,9 @@ void main() {
       const FeatureResult.empty(),
       updatedAt: DateTime.now(),
     );
-    final first = session.checkSigninSigned('fixture-course');
+    final first = session.current.checkSigninSigned('fixture-course');
     await pause.reached;
-    final second = session.checkSigninSigned('fixture-course');
+    final second = session.current.checkSigninSigned('fixture-course');
     expect(
       session.store.signinToday.value.activity,
       SyncActivity.silentRevalidating,
@@ -212,28 +212,6 @@ void main() {
     expect(session.store.scheduleToday.value.hasData, isTrue);
   });
 
-  test('Contract 版本不匹配拒绝打开登录客户端', () async {
-    final badClient = FakeBridgeSessionClient(contractVersion: 99);
-    final adapter = FakeBridgeAdapter(openClientFactory: () => badClient);
-    final session = AppSession(
-      configDir: '/tmp/ubaa-bad-contract',
-      bridge: adapter,
-    );
-    addTearDown(session.dispose);
-
-    await expectLater(
-      session.bootstrap(),
-      throwsA(
-        isA<InitializationException>().having(
-          (e) => e.failure,
-          'failure',
-          InitializationFailure.bridgeIncompatible,
-        ),
-      ),
-    );
-    expect(badClient.disposeCalls, 1);
-  });
-
   test('取消记住密码后冷启动进入登录页', () async {
     final accounts = MemoryLocalAccountStore();
     final adapter = FakeBridgeAdapter();
@@ -262,7 +240,7 @@ void main() {
     () async {
       final materials = syntheticMaterials(offline.MemoryMaterials());
       await materials.probe();
-      final accounts = SecureLocalAccountStore(materials);
+      final accounts = LocalAccountStateStore(materials);
       final vault = PlatformCredentialVault(
         store: MaterialCredentialStore(materials),
       );

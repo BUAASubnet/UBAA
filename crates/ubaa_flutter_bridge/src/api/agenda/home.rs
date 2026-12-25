@@ -7,7 +7,7 @@ use super::{
     school::{BridgeAgendaEntry, BridgeAgendaSubmission},
     task,
 };
-use crate::api::read::BridgeWeek;
+use crate::api::mirrors::Week;
 use ubaa_core::facade as core;
 #[derive(Clone, Debug)]
 pub struct BridgeHomeAgendaInput {
@@ -95,7 +95,7 @@ pub struct BridgeHomeYgdk {
 #[derive(Clone, Debug)]
 pub struct BridgeHomeAgendaContext {
     pub now: BridgeAgendaTime,
-    pub current_week: Option<BridgeWeek>,
+    pub current_week: Option<Week>,
     pub ygdk_enabled: bool,
     pub ygdk_week_done: bool,
     pub ygdk_term_done: bool,
@@ -120,14 +120,7 @@ fn inputs(values: BridgeHomeAgendaInput) -> Result<Vec<core::HomeAgendaRead>, Br
 fn context(v: BridgeHomeAgendaContext) -> Result<core::SchoolAgendaContext, BridgeAgendaError> {
     Ok(core::SchoolAgendaContext {
         now: v.now.try_into()?,
-        current_week: v.current_week.map(|w| core::Week {
-            start_date: w.start_date,
-            end_date: w.end_date,
-            term: w.term,
-            cur_week: w.cur_week,
-            serial_number: w.serial_number,
-            name: w.name,
-        }),
+        current_week: v.current_week,
         ygdk: core::YgdkAgendaSettings {
             enabled: v.ygdk_enabled,
             week_done: v.ygdk_week_done,
@@ -146,16 +139,6 @@ fn project(
         .into_iter()
         .map(|e| projection::entry(e, context.now))
         .collect())
-}
-/// 无日程句柄时立即投影在线或离线读结果，不等待安全材料。
-///
-/// # Errors
-/// 校园时间、日期非法或结果超限时返回本地错误。
-pub async fn agenda_project_home(
-    values: BridgeHomeAgendaInput,
-    context: BridgeHomeAgendaContext,
-) -> Result<Vec<BridgeAgendaEntry>, BridgeAgendaError> {
-    task(move || project(values, context, None)).await
 }
 impl BridgeAgendaStore {
     /// 用同账号日程覆盖合并已取得读结果，不重新读取学校缓存。

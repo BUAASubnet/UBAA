@@ -1,13 +1,10 @@
-import 'package:ubaa_test_support/privacy.dart';
-import 'package:ubaa_test_support/recovery.dart' show pumpRecoveryUntil;
-import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:flutter/material.dart';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import '../../support/grades/watch/backend.dart';
 
@@ -23,7 +20,7 @@ void main() {
       await tester.pumpWidget(
         UbaaFlutterApp(
           preferenceValues: acceptedPrivacyPreferences(),
-          backend: GradeWatchBackend(),
+          backend: createGradeWatchAdapter(),
           localAccountStore: accounts,
           credentialVault: MemoryCredentialVault(),
           gradeScoreStore: _FailingClearStore(),

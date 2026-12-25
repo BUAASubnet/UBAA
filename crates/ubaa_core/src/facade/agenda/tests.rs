@@ -1,6 +1,7 @@
 use super::*;
 
 mod school_refresh;
+mod selected_sources;
 
 #[test]
 fn cached_export_uses_existing_projection_and_preserves_route_evidence() {
@@ -145,8 +146,8 @@ fn t(raw: &str) -> AgendaTime {
 fn d(raw: &str) -> NaiveDate {
     raw.parse().unwrap()
 }
-fn opened(account: &str) -> (crate::test_tmp::TestTempDir, OfflineCache, AgendaStore) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_agenda").unwrap();
+fn opened(account: &str) -> (ubaa_test_support::TestTempDir, OfflineCache, AgendaStore) {
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_facade_agenda").unwrap();
     let cache = OfflineCache::open(
         &root,
         account,
@@ -174,8 +175,17 @@ fn publish(cache: &OfflineCache, query: CacheQuery, payload: CachePayload, fetch
     };
     let _ = cache
         .repository(|r| {
-            let ticket = r.begin_read(scope)?;
-            r.publish(&ticket, payload, fetched_at, CacheCompleteness::Complete)
+            let fence = r.begin_fence()?;
+            r.commit_with_fence(
+                &fence,
+                &scope,
+                payload,
+                crate::cache::CacheObservation {
+                    source_at: fetched_at,
+                    attempted_at: fetched_at,
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete,
+            )
         })
         .unwrap();
 }
@@ -491,15 +501,12 @@ fn imported_semester_projects_only_requested_dates_and_keeps_original_freshness(
         100,
     )
     .unwrap();
-    let _ = cache
-        .repository(|r| {
-            let ticket = r.begin_read(CacheScope {
-                route: q.route,
-                query: CacheQuery::ImportedSchedules,
-            })?;
-            r.publish_imported_semester(&ticket, semester)
-        })
-        .unwrap();
+    publish(
+        &cache,
+        CacheQuery::ImportedSchedules,
+        CachePayload::ImportedSchedules(vec![semester]),
+        100,
+    );
     let mut q = q;
     q.from = d("2026-03-24");
     q.to = d("2026-03-25");
@@ -852,15 +859,12 @@ fn query_agenda_decrypts_imported_schedules_at_most_once() {
         100,
     )
     .unwrap();
-    let _ = cache
-        .repository(|r| {
-            let ticket = r.begin_read(CacheScope {
-                route: q.route,
-                query: CacheQuery::ImportedSchedules,
-            })?;
-            r.publish_imported_semester(&ticket, semester)
-        })
-        .unwrap();
+    publish(
+        &cache,
+        CacheQuery::ImportedSchedules,
+        CachePayload::ImportedSchedules(vec![semester]),
+        100,
+    );
 
     let mut q = q;
     q.from = d("2026-03-02");

@@ -1,0 +1,64 @@
+[package]
+name = "ubaa-cli"
+description = "UBAA 桌面命令入口"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
+serde.workspace = true
+schemars.workspace = true
+serde_json.workspace = true
+ubaa-tools = { path = "../ubaa_tools" }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+tracing.workspace = true
+ubaa-core = { path = "../ubaa_core", features = ["json-schema"] }
+uuid.workspace = true
+zeroize = { workspace = true, features = ["serde"] }
+base64.workspace = true
+hex.workspace = true
+rand.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["termios"] }
+
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
+nix = { version = "0.32.0", features = ["user"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3.7.0" }
+security-framework-sys = { version = "2.17.0" }
+
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+libsecret = { version = "0.9.0" }
+glib = { version = "=0.22.8" }
+gio = { version = "=0.22.8" }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1.11"
+windows-dpapi = { version = "=0.2.0" }
+winsafe = { version = "=0.0.29", features = ["advapi", "shell"] }
+
+[build-dependencies]
+cc = "1.12.0"
+pkg-config = "0.3.34"
+
+[dev-dependencies]
+ubaa-core = { path = "../ubaa_core", features = ["test-support"] }
+jsonschema.workspace = true
+rusqlite.workspace = true
+ubaa-test-support = { path = "../ubaa_test_support" }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "mcp_stdio"
+harness = false

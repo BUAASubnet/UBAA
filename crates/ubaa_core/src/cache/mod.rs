@@ -1,28 +1,20 @@
 //! 与网络客户端锁独立的本地业务缓存，不保存认证材料或写入资格。
 mod cgyy;
-pub use cgyy::{
-    CachedCgyyDayInfo, CachedCgyyOrder, CachedCgyyOrdersPage, CachedCgyySlotStatus,
-    CachedCgyySpaceAvailability,
-};
+pub use cgyy::{CachedCgyyOrder, CachedCgyyOrdersPage};
 mod bykc;
-pub use bykc::{
-    CachedBykcChosen, CachedBykcChosenCourse, CachedBykcCourse, CachedBykcCoursePage,
-    CachedBykcSignDisplay, CachedBykcSignWindow, CachedBykcSupplement,
-};
+pub use bykc::{CachedBykcChosen, CachedBykcChosenCourse, CachedBykcSignWindow};
 pub(crate) mod crypto;
 pub(crate) mod files;
 mod home;
+pub(crate) mod ygdk;
 pub(crate) use home::retain_ygdk_counts;
 pub use home::{CachedSigninClass, CachedYgdkItem, CachedYgdkOverview};
 mod store;
 mod types;
 
 pub use crypto::CacheKey;
-pub use store::{
-    CacheClearReport, CacheInvalidation, CacheInvalidationReport, CacheRecovery, CacheUsage,
-    OfflineRepository,
-};
-pub(crate) use store::{ReadBatch, SharedReadRecovery};
+pub(crate) use store::ReadBatch;
+pub use store::{CacheInvalidation, CacheInvalidationReport, CacheUsage, OfflineRepository};
 pub use types::*;
 
 #[cfg(test)]
@@ -31,17 +23,8 @@ mod tests;
 #[cfg(test)]
 mod cgyy_tests;
 
-#[cfg(test)]
-mod libbook_tests;
-
-mod libbook;
-pub use libbook::{CachedLibBookBooking, CachedLibBookBookingsPage, CachedLibBookSeat};
-
 mod evaluation;
 pub use evaluation::{CachedEvaluationCourse, CachedEvaluationCourses};
-
-mod ygdk_records;
-pub use ygdk_records::{CachedYgdkRecord, CachedYgdkRecordsPage, CachedYgdkRecordsSelection};
 
 mod profile;
 pub use profile::{CachedDisplayProfile, CachedMaskedProfile};

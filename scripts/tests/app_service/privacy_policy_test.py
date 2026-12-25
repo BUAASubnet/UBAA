@@ -11,7 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 CHECKER = ROOT / 'scripts/check/app_service/privacy_policy.py'
 SOURCE = 'docs/site/tech/privacy-policy.md'
-OUTPUT = 'packages/ubaa_domain/lib/src/privacy/bundled_policy.dart'
+OUTPUT = 'packages/ubaa_app/lib/src/domain/privacy/bundled_policy.dart'
 BODY = '''
 # 合成隐私政策
 
@@ -69,7 +69,7 @@ class PrivacyPolicyTest(unittest.TestCase):
         self.assert_generation_succeeds()
         previous = self.output.read_bytes()
         self.write_source(changes='\n  - 更新保留期')
-        result = self.run_checker()
+        result = self.run_checker('--check')
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('应用内隐私政策与来源不一致', result.stderr)
         self.assertEqual(self.output.read_bytes(), previous)

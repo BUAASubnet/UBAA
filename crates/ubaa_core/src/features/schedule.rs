@@ -10,8 +10,8 @@ use serde::Deserialize;
 mod access;
 mod graduate;
 pub(crate) use access::{
-    get_terms, get_today, get_today_for_date, get_week, get_week_for_import, get_weeks,
-    get_weeks_for_import,
+    fetch_graduate_semester_for_import, get_terms, get_today, get_week, get_week_for_import,
+    get_weeks, get_weeks_for_import,
 };
 
 use crate::domain::{Exam, ExamArrangement, Term, TodayClass, Week, WeeklySchedule};
@@ -128,12 +128,26 @@ async fn get_weeks_undergraduate(
 async fn get_weeks_for_import_undergraduate(
     runtime: &mut crate::runtime::ClientRuntime,
     term: &str,
+    portal_ready: bool,
 ) -> Result<Vec<Week>> {
-    let body = weeks_body(runtime, term).await?;
+    let body = match weeks_body_inner(runtime, term, portal_ready).await {
+        Ok(body) => body,
+        Err(error) if portal_ready && error.code == ErrorCode::AuthenticationRequired => {
+            weeks_body_inner(runtime, term, false).await?
+        }
+        Err(error) => return Err(error),
+    };
     require_complete_import(&body)?;
     parse_weeks(&body)
 }
 async fn weeks_body(runtime: &mut crate::runtime::ClientRuntime, term: &str) -> Result<String> {
+    weeks_body_inner(runtime, term, false).await
+}
+async fn weeks_body_inner(
+    runtime: &mut crate::runtime::ClientRuntime,
+    term: &str,
+    portal_ready: bool,
+) -> Result<String> {
     if term.trim().is_empty() {
         return Err(UbaaError::new(
             ErrorCode::InvalidInput,
@@ -142,7 +156,9 @@ async fn weeks_body(runtime: &mut crate::runtime::ClientRuntime, term: &str) -> 
             "学期不能为空",
         ));
     }
-    ensure_undergraduate_portal(runtime).await?;
+    if !portal_ready {
+        ensure_undergraduate_portal(runtime).await?;
+    }
     let mut url = url::Url::parse(&runtime.url(WEEKS_URL)?).map_err(|_| invalid_url())?;
     url.query_pairs_mut().append_pair("termCode", term);
     let referer = runtime.url(SCHEDULE_REFERER_URL)?;
@@ -174,8 +190,15 @@ async fn get_week_for_import_undergraduate(
     runtime: &mut crate::runtime::ClientRuntime,
     term: &str,
     week: i32,
+    portal_ready: bool,
 ) -> Result<WeeklySchedule> {
-    let body = week_body(runtime, term, week).await?;
+    let body = match week_body_inner(runtime, term, week, portal_ready).await {
+        Ok(body) => body,
+        Err(error) if portal_ready && error.code == ErrorCode::AuthenticationRequired => {
+            week_body_inner(runtime, term, week, false).await?
+        }
+        Err(error) => return Err(error),
+    };
     require_complete_import(&body)?;
     parse_weekly_schedule(&body)
 }
@@ -184,7 +207,17 @@ async fn week_body(
     term: &str,
     week: i32,
 ) -> Result<String> {
-    ensure_undergraduate_portal(runtime).await?;
+    week_body_inner(runtime, term, week, false).await
+}
+async fn week_body_inner(
+    runtime: &mut crate::runtime::ClientRuntime,
+    term: &str,
+    week: i32,
+    portal_ready: bool,
+) -> Result<String> {
+    if !portal_ready {
+        ensure_undergraduate_portal(runtime).await?;
+    }
     let url = runtime.url(WEEK_URL)?;
     let referer = runtime.url(SCHEDULE_REFERER_URL)?;
     let response = super::post_form(

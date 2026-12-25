@@ -140,28 +140,11 @@ mod cas {
     use crate::domain::ConnectionMode;
     use crate::ports::{HttpMethod, HttpRequest, HttpTransport};
     use crate::runtime::ClientRuntime;
-    use crate::session::{
-        CookieJar, SessionMutation, SessionSnapshot, SessionStore, VersionedSession,
-    };
+    use crate::session::CookieJar;
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use serde_json::{Value, json};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::SystemTime;
-
-    #[derive(Clone)]
-    struct Store(VersionedSession);
-    impl SessionStore for Store {
-        fn load_versioned(&self) -> crate::error::Result<VersionedSession> {
-            Ok(self.0.clone())
-        }
-        fn compare_exchange(
-            &self,
-            _: u64,
-            _: Option<&SessionSnapshot>,
-        ) -> crate::error::Result<SessionMutation> {
-            panic!("云打印不能持久化学校或打印站 Cookie");
-        }
-    }
 
     const CALLBACK: &str = "/api/client/Auth/SSOLogin";
 
@@ -352,25 +335,34 @@ mod cas {
         response.headers.insert("Set-Cookie".into(), vec![cookie]);
         jar.store_response(&response, &origin, SystemTime::now())
             .unwrap();
-        let parent = ClientRuntime::new(
-            mode,
-            Transport(AtomicUsize::new(0), mode),
-            Store(VersionedSession {
-                revision: 1,
-                snapshot: Some(SessionSnapshot {
-                    mode,
+        let root = ubaa_test_support::test_temp_dir("cloud-print").unwrap();
+        let store = crate::session::FileSessionStore::new(&root).unwrap();
+        store
+            .save_dual(&{
+                let slot = crate::session::RouteSessionSnapshot {
                     authenticated_at: 1,
                     last_activity: 1,
                     cookies: jar.cookies().to_vec(),
-                }),
-            }),
-        )
-        .unwrap();
+                };
+                match mode {
+                    ConnectionMode::Direct => {
+                        crate::session::DualSessionSnapshot::new(Some(slot), None)
+                    }
+                    ConnectionMode::WebVpn => {
+                        crate::session::DualSessionSnapshot::new(None, Some(slot))
+                    }
+                }
+            })
+            .unwrap();
+        let before = store.load_dual_versioned().unwrap();
+        let parent =
+            ClientRuntime::new(mode, Transport(AtomicUsize::new(0), mode), store.clone()).unwrap();
         let mut print = parent.fork_with_cookie_filter(|_| webvpn);
         let mut sso = (!webvpn).then(|| parent.fork_with_cookie_filter(|_| true));
         super::super::cloud_print::auth::login(&mut print, sso.as_mut())
             .await
             .unwrap();
+        assert_eq!(store.load_dual_versioned().unwrap(), before);
     }
 }
 

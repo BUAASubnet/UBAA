@@ -1,0 +1,430 @@
+use super::{BridgeClient, BridgeErrorCode};
+use async_trait::async_trait;
+use std::sync::Arc;
+use ubaa_core::facade as core;
+use ubaa_core::facade::testing::{
+    ExpectedRequest, FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
+    MockTransport, PanicTransport, TestProbe, to_webvpn_url,
+};
+
+#[derive(Clone)]
+struct WaitingTransport(Arc<tokio::sync::Notify>);
+#[async_trait]
+impl HttpTransport for WaitingTransport {
+    async fn execute(&self, _: HttpRequest) -> core::Result<HttpResponse> {
+        self.0.notify_one();
+        std::future::pending().await
+    }
+}
+fn fixture() -> std::path::PathBuf {
+    let root = std::env::temp_dir().join(format!("ubaa-scoped-logout-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+#[tokio::test]
+async fn 票据绑定校验密钥并把文件清理交给核心() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_ibuaa_ticket").unwrap();
+    let client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
+    let ticket = root.join("ibuaa_ticket.enc");
+    std::fs::write(&ticket, b"synthetic sealed bytes").unwrap();
+
+    client
+        .bind_ibuaa_ticket_key(Some("fixture-user".into()), Some(vec![8; 32]))
+        .await
+        .unwrap();
+    assert!(ticket.is_file());
+    for (account, key) in [
+        (Some("fixture-user".into()), Some(vec![8; 31])),
+        (Some("fixture-user".into()), Some(vec![8; 33])),
+        (Some("fixture-user".into()), None),
+        (None, Some(vec![8; 32])),
+        (Some(" ".into()), Some(vec![8; 32])),
+    ] {
+        let error = client
+            .bind_ibuaa_ticket_key(account, key)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, BridgeErrorCode::InvalidInput);
+        assert!(ticket.is_file());
+    }
+    client.bind_ibuaa_ticket_key(None, None).await.unwrap();
+    assert!(ticket.is_file());
+}
+
+#[tokio::test]
+async fn 已销毁客户端拒绝绑定和清理票据() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_closed_ibuaa_ticket").unwrap();
+    let client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
+    let ticket = root.join("ibuaa_ticket.enc");
+    std::fs::write(&ticket, b"synthetic sealed bytes").unwrap();
+    client.dispose().await.unwrap();
+
+    for error in [
+        client
+            .bind_ibuaa_ticket_key(Some("fixture-user".into()), Some(vec![8; 32]))
+            .await
+            .unwrap_err(),
+        client
+            .reauthenticate_ibuaa("fixture-user".into(), "synthetic-password".into())
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(error.code, BridgeErrorCode::ClientDisposed);
+    }
+    assert!(ticket.is_file());
+}
+
+#[tokio::test]
+async fn 原生重认证拒绝空用户名或空密码() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_reauth_input").unwrap();
+    let client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
+    for (username, password) in [("", "pw"), (" ", "pw"), ("user", "")] {
+        let error = client
+            .reauthenticate_ibuaa(username.into(), password.into())
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, BridgeErrorCode::InvalidInput);
+    }
+    client.dispose().await.unwrap();
+}
+
+#[tokio::test]
+async fn 旧代次撤销和非法绑定不影响新绑定中的交互登录() {
+    let root = fixture();
+    let client = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
+    client.bind_account_generation(1, false, None).unwrap();
+    let stale = client.account_fence();
+    client
+        .bind_account_generation(2, true, Some("fixture-user".into()))
+        .unwrap();
+    assert!(stale.check().is_err());
+    let login = client
+        .begin_interactive_login("fixture-user".into())
+        .unwrap();
+    assert!(login.inner.is_active());
+
+    for generation in [0, -1] {
+        let error = client
+            .bind_account_generation(generation, true, None)
+            .unwrap_err();
+        assert_eq!(error.code, BridgeErrorCode::InvalidInput);
+    }
+    stale.revoke();
+    assert!(login.inner.is_active());
+    client
+        .current_client()
+        .unwrap()
+        .account_fence()
+        .unwrap()
+        .check()
+        .unwrap();
+    client.dispose().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[tokio::test]
+async fn 切换账号不把旧缓存交给新代次() {
+    let root = ubaa_test_support::test_temp_dir("bridge_switch_cache").unwrap();
+    let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
+    bridge
+        .bind_account_generation(1, true, Some("first".into()))
+        .unwrap();
+    bridge
+        .activate_account("a".repeat(32), "first".into(), vec![7; 32])
+        .await
+        .unwrap();
+    let original = bridge.local_cache().unwrap().unwrap();
+    bridge
+        .bind_account_generation(2, true, Some("first".into()))
+        .unwrap();
+    assert!(original.usage().is_err());
+    assert!(bridge.local_cache().unwrap().unwrap().usage().is_ok());
+    bridge
+        .bind_account_generation(3, true, Some("second".into()))
+        .unwrap();
+    assert!(bridge.local_cache().unwrap().is_none());
+    assert!(bridge.expected_identity().is_none());
+    assert!(bridge.cache_usage().await.is_err());
+    bridge.dispose().await.unwrap();
+}
+
+#[tokio::test]
+async fn 退出期间绑定下一代次立即撤销清理许可() {
+    let root = ubaa_test_support::test_temp_dir("bridge_logout_rebind").unwrap();
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let bridge = Arc::new(BridgeClient::from_core(
+        core::UbaaClient::with_routing(
+            WaitingTransport(entered.clone()),
+            PanicTransport,
+            FileSessionStore::new(&root).unwrap(),
+            None,
+            TestProbe::Never,
+        )
+        .unwrap(),
+    ));
+    bridge
+        .bind_account_generation(1, true, Some("first".into()))
+        .unwrap();
+    let worker = bridge.clone();
+    let task = tokio::spawn(async move { worker.logout().await });
+    entered.notified().await;
+    let client = bridge.current_client().unwrap();
+    let cleanup = client.account_fence().unwrap();
+    bridge
+        .bind_account_generation(2, true, Some("second".into()))
+        .unwrap();
+    assert!(cleanup.check().is_err());
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    let active = client.account_fence().unwrap();
+    active.check().unwrap();
+    assert!(active.same_scope(&bridge.account_fence()));
+    bridge.dispose().await.unwrap();
+}
+
+#[tokio::test]
+async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
+    let root = fixture();
+    let url = "https://sso.buaa.edu.cn/logout";
+    let routed = to_webvpn_url(url).unwrap();
+    let direct = MockTransport::new([ExpectedRequest::new(
+        HttpMethod::Get,
+        url,
+        HttpResponse::new(200, url, Vec::new()),
+    )]);
+    let web = MockTransport::new([ExpectedRequest::new(
+        HttpMethod::Get,
+        &routed,
+        HttpResponse::new(200, &routed, Vec::new()),
+    )]);
+    let bridge = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
+    bridge.replace_core_for_test(
+        core::UbaaClient::with_routing(
+            direct.clone(),
+            web.clone(),
+            FileSessionStore::new(root.join("core")).unwrap(),
+            None,
+            TestProbe::Never,
+        )
+        .unwrap(),
+    );
+    bridge.bind_account_generation(1, true, None).unwrap();
+    bridge
+        .activate_account(
+            "0123456789abcdef0123456789abcdef".into(),
+            "synthetic-user".into(),
+            vec![7; 32],
+        )
+        .await
+        .unwrap();
+    assert_eq!(bridge.cache_usage().await.unwrap().entry_count, 0);
+    bridge.revoke_account_generation();
+    bridge.logout().await.unwrap();
+    let mut cache = core::OfflineRepository::open(
+        &root.join("core"),
+        "0123456789abcdef0123456789abcdef",
+        core::CacheKey::new([7; 32]),
+        core::CacheLimits::default(),
+    )
+    .unwrap();
+    assert!(matches!(
+        cache.begin_fence(),
+        Err(core::CacheError::Inactive)
+    ));
+    drop(cache);
+    assert_eq!(direct.requests().unwrap().len(), 1);
+    assert_eq!(web.requests().unwrap().len(), 1);
+    direct.assert_exhausted().unwrap();
+    web.assert_exhausted().unwrap();
+    assert!(
+        bridge
+            .current_client()
+            .unwrap()
+            .account_fence()
+            .unwrap()
+            .check()
+            .is_err()
+    );
+    let before = direct.requests().unwrap().len();
+    assert!(
+        bridge
+            .bykc_chosen_courses(crate::api::read::BridgeReadMode::Auto)
+            .await
+            .is_err()
+    );
+    assert_eq!(direct.requests().unwrap().len(), before);
+    assert!(bridge.cache_usage().await.is_err());
+    // 受限 RPC 结束后，普通客户端仍持旧票据，不能重新打开实际缓存。
+    assert!(bridge.account_fence().check().is_err());
+    assert!(
+        bridge
+            .activate_account(
+                "0123456789abcdef0123456789abcdef".into(),
+                "synthetic-user".into(),
+                vec![7; 32],
+            )
+            .await
+            .is_err()
+    );
+    bridge.dispose().await.unwrap();
+    drop(bridge);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[tokio::test]
+async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
+    let root = fixture();
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let bridge = Arc::new(BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap());
+    bridge.replace_core_for_test(
+        core::UbaaClient::with_routing(
+            WaitingTransport(entered.clone()),
+            MockTransport::new([]),
+            FileSessionStore::new(root.join("core")).unwrap(),
+            None,
+            TestProbe::Never,
+        )
+        .unwrap(),
+    );
+    bridge.bind_account_generation(1, true, None).unwrap();
+    bridge
+        .activate_account(
+            "0123456789abcdef0123456789abcdef".into(),
+            "synthetic-user".into(),
+            vec![7; 32],
+        )
+        .await
+        .unwrap();
+    assert_eq!(bridge.cache_usage().await.unwrap().entry_count, 0);
+    bridge.revoke_account_generation();
+    let worker = bridge.clone();
+    let task = tokio::spawn(async move { worker.logout().await });
+    entered.notified().await;
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    assert!(
+        bridge
+            .current_client()
+            .unwrap()
+            .account_fence()
+            .unwrap()
+            .check()
+            .is_err()
+    );
+    assert!(bridge.cache_usage().await.is_err());
+    // 受限 RPC 结束后，普通客户端仍持旧票据，不能重新打开实际缓存。
+    assert!(bridge.account_fence().check().is_err());
+    assert!(
+        bridge
+            .activate_account(
+                "0123456789abcdef0123456789abcdef".into(),
+                "synthetic-user".into(),
+                vec![7; 32],
+            )
+            .await
+            .is_err()
+    );
+    bridge.dispose().await.unwrap();
+    drop(bridge);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() {
+    for panic in [false, true] {
+        let root = fixture();
+        let bridge = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
+        let session = FileSessionStore::new(root.join("core")).unwrap();
+        let client = if panic {
+            core::UbaaClient::with_routing(
+                PanicTransport,
+                MockTransport::new([]),
+                session,
+                None,
+                TestProbe::Never,
+            )
+        } else {
+            // 空脚本在任何请求时返回错误，绝不访问真实 HTTP。
+            core::UbaaClient::with_routing(
+                MockTransport::new([]),
+                MockTransport::new([]),
+                session,
+                None,
+                TestProbe::Never,
+            )
+        }
+        .unwrap();
+        bridge.replace_core_for_test(client);
+        bridge.bind_account_generation(1, true, None).unwrap();
+        bridge
+            .activate_account(
+                "0123456789abcdef0123456789abcdef".into(),
+                "synthetic-user".into(),
+                vec![7; 32],
+            )
+            .await
+            .unwrap();
+        bridge.revoke_account_generation();
+        if panic {
+            let client = bridge.clone();
+            crate::api::simple::panic_wire::async_panic(async move {
+                let _ = client.logout().await;
+            });
+        } else {
+            bridge.logout().await.unwrap();
+        }
+        assert!(bridge.account_fence().check().is_err());
+        assert!(bridge.cache_usage().await.is_err());
+        assert!(
+            bridge
+                .activate_account(
+                    "0123456789abcdef0123456789abcdef".into(),
+                    "synthetic-user".into(),
+                    vec![7; 32],
+                )
+                .await
+                .is_err()
+        );
+        bridge.dispose().await.unwrap();
+        drop(bridge);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[derive(Clone)]
+struct RevokeTransport(Arc<std::sync::atomic::AtomicU64>);
+#[async_trait]
+impl HttpTransport for RevokeTransport {
+    async fn execute(&self, request: HttpRequest) -> core::Result<HttpResponse> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        Ok(HttpResponse::new(200, request.url, Vec::new()))
+    }
+}
+#[tokio::test]
+async fn 受限退出本地失败也恢复旧归属不采纳更新版本() {
+    let root = fixture();
+    let bridge = BridgeClient::open(root.join("core").to_string_lossy().into()).unwrap();
+    bridge.replace_core_for_test(
+        core::UbaaClient::with_routing(
+            RevokeTransport(bridge.fence_epoch.clone()),
+            MockTransport::new([]),
+            FileSessionStore::new(root.join("core")).unwrap(),
+            None,
+            TestProbe::Never,
+        )
+        .unwrap(),
+    );
+    bridge.bind_account_generation(1, true, None).unwrap();
+    bridge.revoke_account_generation();
+    assert!(bridge.logout().await.is_err());
+    assert!(
+        bridge
+            .current_client()
+            .unwrap()
+            .account_fence()
+            .unwrap()
+            .check()
+            .is_err()
+    );
+    bridge.dispose().await.unwrap();
+    drop(bridge);
+    std::fs::remove_dir_all(root).unwrap();
+}

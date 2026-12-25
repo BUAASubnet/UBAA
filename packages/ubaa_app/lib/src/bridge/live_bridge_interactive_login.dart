@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../controller/error_mapper.dart';
 import 'bridge_adapter.dart';
@@ -17,10 +18,10 @@ Future<InteractiveLoginAttempt> startLiveInteractiveLogin(
 ) async {
   try {
     final login = client.beginInteractiveLogin(username: username);
-    final outcome = await client.loginQuietly(
-      login: login,
+    final outcome = await client.login(
       username: username,
       password: password,
+      handle: login,
     );
     return _mapInteractiveAttempt(outcome);
   } on Object catch (error, stack) {
@@ -46,7 +47,7 @@ Future<InteractiveLoginAttempt> submitLiveInteractiveCaptcha(
         challenge == null) {
       continue;
     }
-    final mode = bridgeToConnectionMode(route.route);
+    final mode = route.route;
     final answer = answers[mode]?.trim() ?? '';
     if (answer.isNotEmpty) {
       payload.add(BridgeCaptchaAnswer(challenge: challenge, answer: answer));
@@ -77,9 +78,7 @@ Future<InteractiveLoginAttempt> refreshLiveInteractiveCaptcha(
   try {
     final next = await client.refreshInteractiveCaptcha(
       login: raw.login,
-      route: route == ConnectionMode.direct
-          ? BridgeConnectionMode.direct
-          : BridgeConnectionMode.webVpn,
+      route: route,
     );
     return _mapInteractiveAttempt(next);
   } on Object catch (error, stack) {
@@ -101,7 +100,7 @@ Future<BridgeLoginOutcome> completeLiveInteractiveLogin(
           .where((item) => item.state == BridgeInteractiveRouteState.ready)
           .map((item) => item.route)
           .firstOrNull ??
-      BridgeConnectionMode.direct;
+      ConnectionMode.direct;
   try {
     final completion = await client.continueInteractiveLogin(
       login: raw.login,
@@ -121,7 +120,9 @@ void cancelLiveInteractiveLogin(
   current?.verification.releaseFrames();
   try {
     client.cancelInteractiveLogin();
-  } on Object {}
+  } on Exception catch (error) {
+    debugPrint('cancelInteractiveLogin failed: ${error.runtimeType}');
+  }
 }
 
 InteractiveLoginAttempt _mapInteractiveAttempt(
@@ -130,7 +131,7 @@ InteractiveLoginAttempt _mapInteractiveAttempt(
   final routes = <LoginRouteVerification>[
     for (final item in outcome.routes)
       LoginRouteVerification(
-        route: bridgeToConnectionMode(item.route),
+        route: item.route,
         status: switch (item.state) {
           BridgeInteractiveRouteState.prepared =>
             LoginRouteVerificationStatus.prepared,
@@ -152,7 +153,7 @@ InteractiveLoginAttempt _mapInteractiveAttempt(
         validFor: Duration(milliseconds: item.validForMillis),
         error: item.error == null
             ? null
-            : UbaaErrorMapper.fromCode(bridgeErrorCode(item.error!.code)),
+            : UbaaErrorMapper.fromCode(bridgeTypedErrorCode(item.error!.code)),
       ),
   ];
   return InteractiveLoginAttempt(
@@ -161,9 +162,7 @@ InteractiveLoginAttempt _mapInteractiveAttempt(
       profile: outcome.profile == null
           ? null
           : bridgeProfileSummary(outcome.profile!, allowSchoolIdIdentity: true),
-      requiredRoute: outcome.requiredRoute == null
-          ? null
-          : bridgeToConnectionMode(outcome.requiredRoute!),
+      requiredRoute: outcome.requiredRoute,
     ),
     readiness: outcome.readiness,
     rawOutcome: outcome,

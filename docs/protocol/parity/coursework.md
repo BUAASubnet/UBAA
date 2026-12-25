@@ -6,6 +6,18 @@
 
 ## 当前规则
 
+### SPOC 过期令牌与 `queryKclb` HTTP 500 恢复（2026-12-23）
+
+**实证来源（Direct，维护者当前会话授权只读实测）：** 2026-12-23 在 Direct 路线执行 `just verify-live feature=spoc route=direct`（新会话全部 `PASS`）并核查失效令牌在各只读接口的响应：
+- SPOC `sys/casLogin` 签发的 JWT 采用 `{"alg":"HS256","zip":"DEF"}`（zlib 压缩载荷），声明含 `exp`/`iat`，有效期 18000 秒（5 小时）。
+- 传入失效/过期令牌时，各接口行为不一致：`POST /spocnewht/inco/ht/queryOne` 仍返回 HTTP 200（不校验令牌）；`GET /spocnewht/jxkj/queryKclb` 与 `POST /spocnewht/sys/casLogin` 返回 **HTTP 500** 与 66 字节 JSON 对象 `{"code":0,"msg":"未知异常错误","msg_en":null,"content":null}`；`POST /spocnewht/inco/ht/queryListByPage` 返回 HTTP 200 `code=403`；`queryKczyInfoByid`、`queryXsSubmitKczyInfo`、`kcwj/queryListPageXs` 返回 HTTP 200 `code=401`。
+
+**缓存、重试与错误语义：**
+- 内存 `CredentialState` 与旁车 `business_session.json` 共享不可变签发时间与截止时间；写回旁车时保留原 `issued_at`，不再用当前时间给超过本地 TTL 的旧内存凭据续期。SPOC 令牌同时按 JWT `exp`（预留 120 秒安全余量）和本地 3 小时 TTL 取较小值判定过期，过期即视为缺失。
+- `with_spoc_auth_retry` 区分缓存凭据与新签发凭据：仅当本次只读调用使用**缓存凭据**且收到 `UpstreamUnavailable` + HTTP 500 JSON 响应时，淘汰内存与旁车旧凭据并重新 CAS 登录重试一次；若新凭据仍返回 HTTP 500，原样返回 `UpstreamUnavailable`，不进入 UC 主会话仲裁，不清理主会话，也不对非幂等写操作自动重试。
+- `check_business_response` 标注 `#[track_caller]`，诊断定位到具体调用接口。
+- WebVPN 路线本轮未授权实测；重跑条件为维护者授权后执行 `just verify-live feature=spoc route=webvpn`。
+
 ### SPOC 课程元数据（2026-11-27）
 
 **DTO 与解析。** 维护者从浏览器观察到 SPOC 官方前端以 `GET /spocnewht/jxkj/queryKclb?xnxq=2026-20271&lx=1` 获得 `code=200`。15 行均包含非空字符串 `jw_kcdm`，值为 10 位大写字母或数字，与同一账号课表 `getMyScheduleDetail.do` 的 `courseCode` 逐字相等。理论班和实验班可共用课程代码，但 `kcid` 不同。
@@ -253,7 +265,7 @@ JSON。详情测试保留上游 ID 校验、摘要回退、可选提交信息、
 - 冻结旧版 `examples/ubaa_old`：`1f4b8f8412272b6a423d4ad92b396e3db721e6f3`。核对 `shared/src/commonMain/kotlin/cn/edu/ubaa/api/feature/JudgeApi.kt`（接口）、`model/dto/Judge.kt`、`api/local/LocalJudgeApi.kt`（请求、解析、Cookie worker、缓存与错误）、`shared/src/commonTest/kotlin/cn/edu/ubaa/api/LocalJudgeApiBackendTest.kt` 和 `JudgeApiTest.kt`。
 - 固定 `examples/buaa-api`：`a63712fa2ae0a6c8066197063ddee98e3a6b5b81`。`src/api.rs` 无 Judge 模块；最邻近的 `api/spoc/{core,data}.rs` 使用 SPOC token/AES JSON 协议，与希冀 HTML 不等价。另核对 `api/sso/auth.rs`、`request.rs`、`context.rs`、`store/{cookies,cred}.rs` 的认证、重定向、凭证及错误边界；不能借用 SPOC URL、加密常量、字段或错误语义，TLS 仍严格验证。
 
-> 本段的聊天与 `docs/_audit/` 属于当时的仓库外补充材料，当前克隆无法复现；只保留历史来源说明，不将其登记为新的冻结引用。可复现的协议依据仍按[冻结参考](../references.md)与本页实际受跟踪的测试定位核对。
+> 本段的聊天与 `docs/_audit/` 属于当时的仓库外补充材料，当前克隆无法复现；只保留历史来源说明，不将其登记为新的冻结引用。可复现的协议依据仍按[总则](general.md#当前规则与冻结版本)与本页实际受跟踪的测试定位核对。
 
 - 用户引用的聊天 `01a15d06-1f02-7723-a877-ffbccbceb335` 已实际读取。其 UBAA 工作区审计 `docs/_audit/2026-10-21-judge-login-har.md` 记录 HTTPS service、原生登录页误判、历史整课排除与 WebVPN 网关共享课程状态。另仓库 HEAD 为 `d6dd8f2e5c8121e43f22cd1fbf15152ae87100e9` 且含未提交优化，仅作补充证据，未修改或替换冻结引用。
 - 本轮新鲜公共上游观察：GET `https://judge.buaa.edu.cn/indexcs/simple.jsp` 返回 HTTP 200，含 `cgstuloginbtn`，其 SSO `/login` 链接的 service 为 `https://judge.buaa.edu.cn/`。只输出状态、固定路径与公开 service，不保存原始页面。

@@ -3,7 +3,9 @@ members = [
   "tools/core_live",
   "tools/bhpan_publish",
   "crates/ubaa_core",
-  "crates/ubaa_command",
+  "crates/ubaa_ai",
+  "crates/ubaa_tools",
+  "crates/ubaa_cli",
   "crates/ubaa_flutter_bridge",
   "crates/ubaa_test_support",
 ]
@@ -28,12 +30,15 @@ chrono-tz = { version = "0.10.4", features = ["serde"] }
 cipher = { version = "0.5.2", features = ["block-padding"] }
 clap = { version = "4.6.10", features = ["derive"] }
 cookie_store = { version = "0.22.1", default-features = false }
+dom_smoothie = "0.20.0"
 ecb = { version = "0.2.1", features = ["alloc"] }
+encoding_rs = "0.8.44"
 flate2 = "1.1.11"
 fs2 = "=0.4.3"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 hex = "0.4.3"
 hmac = "0.13.0"
+htmd = "0.8.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 icalendar = { version = "=0.17.17", default-features = false }
 jni = "=0.22.4"
@@ -43,19 +48,19 @@ lopdf = { version = "0.48.0", default-features = false }
 md-5 = "0.11.0"
 rand = "0.10.4"
 rqrr = { version = "0.11.0", default-features = false }
+office_oxide = "0.1.17"
 reqwest = { version = "0.13.5", features = ["gzip"] }
 rrule = "=0.14.0"
 rsa = { version = "0.10.0", features = ["pkcs1v15"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
-same-file = "=1.0.6"
 scraper = "0.29.0"
+schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
 rustls-platform-verifier = "=0.7.1"
 tokio = { version = "1.54.1" }
-toml = "1.2.3"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false }
 tract-onnx = { version = "=0.23.11", default-features = false }

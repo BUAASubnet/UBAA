@@ -1,92 +1,13 @@
 use super::*;
-use crate::domain::RoutePolicy;
 use crate::domain::bhpan::{
     BhpanItem, BhpanItemKind, BhpanPermission, BhpanShareSettings, BhpanTransferPhase,
     BhpanWriteIntent,
 };
 use crate::error::ErrorCode;
-use crate::facade::NetworkState;
 use crate::facade::testing::{
-    FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
+    FakeBhpanTransport as Script, FileSessionStore, HttpRequest, HttpResponse, TestProbe,
+    bhpan::Step,
 };
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-
-pub(super) struct NeverProbe;
-impl GatewayProbe for NeverProbe {
-    fn probe(&self, _: std::time::Duration) -> NetworkState {
-        panic!("固定路线不能探测网关")
-    }
-}
-#[derive(Clone, Default)]
-pub(super) struct Script {
-    steps: Arc<Mutex<VecDeque<Step>>>,
-}
-struct Step {
-    method: HttpMethod,
-    path: &'static str,
-    body: Option<serde_json::Value>,
-    token: Option<&'static str>,
-    secondary: Option<&'static str>,
-    response: Result<HttpResponse>,
-}
-#[async_trait::async_trait]
-impl HttpTransport for Script {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        let step = self
-            .steps
-            .lock()
-            .unwrap()
-            .pop_front()
-            .expect("不得额外发送请求或自动重试");
-        assert_eq!(request.method, step.method);
-        if step.path.starts_with("https://sso.buaa.edu.cn/") {
-            assert_eq!(request.url.split('?').next(), step.path.split('?').next());
-            let mut response = step.response?;
-            response.final_url = request.url;
-            return Ok(response);
-        }
-        if step.path == "/api/efast/v1/entry-item" {
-            let cookie = request.headers.get("Cookie").map_or_default(String::as_str);
-            assert!(cookie.contains("link_token:synthetic-share=share-fixture"));
-            assert!(!cookie.contains("personal-cookie"));
-        } else {
-            assert!(
-                !request.headers.contains_key("Cookie"),
-                "Bearer API 不得携带个人或其他分享 Cookie"
-            );
-        }
-        assert_eq!(
-            request.url,
-            format!("{}{path}", wire::ORIGIN, path = step.path)
-        );
-        assert_eq!(
-            request.headers.get("Authorization").map(String::as_str),
-            step.token
-        );
-        assert_eq!(
-            request
-                .headers
-                .get("x-as-authorization")
-                .map(String::as_str),
-            step.secondary
-        );
-        if let Some(body) = step.body {
-            let mut actual = serde_json::from_slice::<serde_json::Value>(&request.body).unwrap();
-            if step.path.ends_with("/dupload") || step.path.ends_with("/osbeginupload") {
-                assert!(
-                    actual
-                        .get("client_mtime")
-                        .and_then(serde_json::Value::as_u64)
-                        .is_some()
-                );
-                actual.as_object_mut().unwrap().remove("client_mtime");
-            }
-            assert_eq!(actual, body);
-        }
-        step.response
-    }
-}
 impl Script {
     pub(super) fn add(
         &self,
@@ -95,7 +16,7 @@ impl Script {
         body: Option<serde_json::Value>,
         response: &[u8],
     ) {
-        self.steps.lock().unwrap().push_back(Step {
+        self.push_step(Step {
             method,
             path,
             body,
@@ -110,7 +31,7 @@ impl Script {
     }
     fn oauth_unavailable(&self) {
         let path = "/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal";
-        self.steps.lock().unwrap().push_back(Step {
+        self.push_step(Step {
             method: HttpMethod::Get,
             path,
             body: None,
@@ -145,16 +66,15 @@ fn executor() -> tokio::runtime::Runtime {
         .build()
         .unwrap()
 }
-fn client(script: Script) -> (UbaaClient, crate::test_tmp::TestTempDir) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_bhpan").unwrap();
-    let mut config = RouteConfig::default();
-    config.replace_default_policy(RoutePolicy::Direct);
+fn client(script: Script) -> (UbaaClient, ubaa_test_support::TestTempDir) {
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_facade_bhpan").unwrap();
+    let config = Some(crate::facade::ConnectionMode::Direct);
     let client = UbaaClient::with_routing(
         script,
         Script::default(),
         FileSessionStore::new(&root).unwrap(),
         config,
-        NeverProbe,
+        TestProbe::Never,
     )
     .unwrap();
     client
@@ -222,7 +142,7 @@ fn 目录请求与字段解析保持来源语义() {
 fn 写确认消费一次且网络响应丢失保持结果未知() {
     executor().block_on(async {
         let script = Script::default();
-        script.steps.lock().unwrap().push_back(Step {
+        script.push_step(Step {
             method: HttpMethod::Post,
             path: "/api/efast/v1/file/delete",
             body: Some(json!({"docid":"gns://fixture/target"})),
@@ -466,7 +386,7 @@ fn 秒传成功与响应丢失分别记账且不重放() {
             script.add(HttpMethod::Post,"/api/efast/v1/file/predupload",Some(json!({"length":5,"slice_md5":"5d41402abc4b2a76b9719d911017c592"})),br#"{"match":true}"#);
             let step=Step {method:HttpMethod::Post,path:"/api/efast/v1/file/dupload",body:Some(json!({"crc32":"3610a686","docid":"gns://fixture/target","length":5,"md5":"5d41402abc4b2a76b9719d911017c592","name":"notes.txt","ondup":1})),token:Some("Bearer personal-fixture"),secondary:None,
                 response:if lost {Err(UbaaError::new(ErrorCode::NetworkError,crate::error::ErrorKind::Network,true,"synthetic"))}else{Ok(HttpResponse::new(200,format!("{}/api/efast/v1/file/dupload",wire::ORIGIN),br#"{"success":true}"#.to_vec()))}};
-            script.steps.lock().unwrap().push_back(step);
+            script.push_step(step);
             let (mut client,root)=client(script.clone());let parent=item(&mut client,BhpanScope::Personal);let path=root.join("upload.fixture");std::fs::write(&path,b"hello").unwrap();let transfer=super::BhpanTransfer::new();
             let p=client.bhpan_prepare_fast_upload(&parent.handle,path,"notes.txt",transfer.clone()).await.unwrap();
             let result=client.bhpan_commit_write(&p.handle).await;
@@ -769,7 +689,7 @@ async fn oauth_and_main_session_recovery_preserve_directory_handles() {
         assert!(client.bhpan_token.get(&client.bhpan_binding()).is_some());
         assert_eq!(client.bhpan_list(&target.handle).await.unwrap().items, []);
     };
-    tokio::time::timeout(crate::test_timeout::TEST_HANG_TIMEOUT, async {
+    tokio::time::timeout(crate::facade::testing::TEST_HANG_TIMEOUT, async {
         tokio::join!(reply, read);
     })
     .await
@@ -811,26 +731,23 @@ fn add_sso_recovery(script: &Script) {
 
 #[tokio::test]
 async fn external_session_change_blocks_oauth_read_retry() {
-    struct LogoutTransport;
-    #[async_trait::async_trait]
-    impl HttpTransport for LogoutTransport {
-        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-            assert_eq!(
-                crate::facade::testing::from_webvpn_url(&request.url).unwrap(),
-                "https://sso.buaa.edu.cn/logout"
-            );
-            Ok(HttpResponse::new(200, request.url, Vec::new()))
-        }
-    }
+    use crate::facade::testing::FnTransport;
+    let logout_transport = FnTransport(|request: HttpRequest| {
+        assert_eq!(
+            crate::facade::testing::from_webvpn_url(&request.url).unwrap(),
+            "https://sso.buaa.edu.cn/logout"
+        );
+        Ok(HttpResponse::new(200, request.url, Vec::new()))
+    });
 
     for logout in [true, false] {
-        let root = crate::test_tmp::test_temp_dir("bhpan_external_session_change").unwrap();
+        let root = ubaa_test_support::test_temp_dir("bhpan_external_session_change").unwrap();
         let client = UbaaClient::with_routing(
-            LogoutTransport,
-            LogoutTransport,
+            logout_transport.clone(),
+            logout_transport.clone(),
             FileSessionStore::new(&root).unwrap(),
-            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
-            NeverProbe,
+            Some(crate::facade::ConnectionMode::Direct),
+            TestProbe::Never,
         )
         .unwrap();
         client

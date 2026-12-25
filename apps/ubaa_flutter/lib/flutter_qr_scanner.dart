@@ -4,8 +4,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' show BridgeClient;
+import 'package:ubaa_app/platform.dart';
 
 PlatformQrScanner createFlutterQrScanner(
   GlobalKey<NavigatorState> navigatorKey, {

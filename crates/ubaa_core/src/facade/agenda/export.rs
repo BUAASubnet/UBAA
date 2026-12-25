@@ -23,7 +23,7 @@ impl OfflineCache {
         if !self.matches_agenda_account(agenda) {
             return Err(CacheError::InvalidInput);
         }
-        let (school, sources) = self.school_agenda(query)?;
+        let (school, sources) = self.school_agenda(query, super::SCHOOL_SOURCES)?;
         let snapshot = agenda.export_with_school(
             &AgendaExportOptions {
                 from: query.from,

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_ohos/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
   testWidgets('OHOS 薄宿主使用共享登录界面', (tester) async {
@@ -37,16 +36,10 @@ final class _OhosTestBridgeAdapter implements BridgeAdapter {
 
 final class _OhosTestClient implements BridgeSessionClient {
   @override
-  int get contractVersion => supportedBridgeContractVersion;
-
-  @override
   Stream<AppBridgeEvent> subscribeEvents() => const Stream.empty();
 
   @override
   Future<void> dispose() async {}
-
-  @override
-  Future<bool> hasSavedSession() async => false;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

@@ -1,7 +1,9 @@
 import 'dart:async';
 
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
+import 'package:ubaa_app/platform.dart' show DiagnosticOperation;
+import '../controller/diagnostic_calls.dart';
 import '../bridge/bridge_adapter.dart';
 import 'resource_keys.dart';
 import 'resource_store.dart';
@@ -71,9 +73,126 @@ extension CourseHubResourceStore on ResourceStore {
         courseHubState.assignmentCompletionOverrides = overrides;
       }
       rebuildCourseHubSnapshot();
-    } on Object {
+    } on Object catch (error, stack) {
+      if (isDisposed || epoch != sessionGeneration) return;
+      diagnostics.capture(
+        DiagnosticOperation.courseHub,
+        error,
+        stack,
+        background: true,
+      );
       // 日程服务尚未打开或暂时不可用时保留现有本地待办。
     }
+  }
+
+  bool _ready(CoreSlotId id) {
+    final slot = coreSlot(id);
+    final state = slot.value;
+    final data = state.data;
+    return state.hasData &&
+        !state.isBusy &&
+        state.issue == null &&
+        !slot.isStale(currentTimestamp()) &&
+        !(data is FeatureResult &&
+            (data.error != null || data.evidence?.complete == false));
+  }
+
+  String? get _selectedTerm => scheduleTerms.value.data?.details
+      .map((d) => d.presentation)
+      .whereType<TermPresentation>()
+      .where((t) => t.selected)
+      .singleOrNull
+      ?.code
+      .trim();
+
+  // 课表导入会分批更新资源槽。只有覆盖当前学期全部教学周，才能据此判断课程是否重名。
+  bool _coversTerm(String term) {
+    final weeks = scheduleWeeks.value.data?.details
+        .map((d) => d.presentation)
+        .whereType<WeekPresentation>();
+    final loaded = importedSchedule.value.data;
+    if (weeks == null ||
+        weeks.isEmpty ||
+        loaded == null ||
+        weeks.length != loaded.length) {
+      return false;
+    }
+    final ranges = {for (final w in loaded) (w.startDate, w.endDate)};
+    return weeks.every(
+      (w) =>
+          (w.responseTerm.isEmpty ? w.requestTerm : w.responseTerm).trim() ==
+              term &&
+          ranges.remove((w.startDate, w.endDate)),
+    );
+  }
+
+  String? get courseCatalogTerm {
+    if (!_ready(CoreSlotId.spocCourses)) return null;
+    if (effectiveGraduate == true) {
+      final overview = spocAssignments.value.data?.overview;
+      return _ready(CoreSlotId.spocAssignments) && overview is SpocTermOverview
+          ? overview.termCode.trim()
+          : null;
+    }
+    final term = _selectedTerm;
+    if (effectiveGraduate != false ||
+        term == null ||
+        term.isEmpty ||
+        !_ready(CoreSlotId.scheduleTerms) ||
+        !_ready(CoreSlotId.scheduleWeeks) ||
+        !_ready(CoreSlotId.importedSchedule) ||
+        !_coversTerm(term)) {
+      return null;
+    }
+    return term;
+  }
+
+  /// 仅补齐定位课程所需的数据，不启动整个学习页的成绩、考试和希冀查询。
+  Future<void> ensureCourseCatalog(Future<bool> Function() valid) async {
+    final client = activeBridgeClient;
+    if (isDisposed || client == null) return;
+    if (courseCatalogTerm != null) {
+      rebuildCourseHubSnapshot();
+      return;
+    }
+    final epoch = sessionGeneration;
+    Future<bool> current() async =>
+        await valid() && !isDisposed && epoch == sessionGeneration;
+    if (effectiveGraduate == null) {
+      await _resolveCourseHubIdentity(client, epoch);
+    }
+    if (!await current() || effectiveGraduate == null) return;
+    Future<bool> load(CoreSlotId id) async {
+      if (_ready(id)) return true;
+      await _ensureCourseHubSlot(id, forceRefresh: coreSlot(id).value.hasData);
+      return await current() && _ready(id);
+    }
+
+    if (effectiveGraduate == true) {
+      if (!await load(CoreSlotId.spocAssignments)) return;
+    } else {
+      if (!await load(CoreSlotId.scheduleTerms)) return;
+      final term = _selectedTerm;
+      if (term == null ||
+          term.isEmpty ||
+          !await load(CoreSlotId.scheduleWeeks) ||
+          currentAgendaTerm != term) {
+        return;
+      }
+      if (!importedSchedule.value.hasData) {
+        await reloadLocalCoreSlot(client, CoreSlotId.importedSchedule, epoch);
+        if (!await current()) return;
+      }
+      if (!_ready(CoreSlotId.importedSchedule) || !_coversTerm(term)) {
+        await refreshCoreSlot(
+          CoreSlotId.importedSchedule,
+          scopeKey: term,
+          userInitiated: false,
+        );
+        if (!await current() || !_coversTerm(term)) return;
+      }
+    }
+    if (await load(CoreSlotId.spocCourses)) rebuildCourseHubSnapshot();
   }
 
   Future<void> ensureCourseHubLoaded({
@@ -101,29 +220,41 @@ extension CourseHubResourceStore on ResourceStore {
     final isGrad = effectiveGraduate == true;
     final academicTasks = <Future<void>>[];
     if (!isGrad) {
-      await _ensureCourseHubSlot(
-        CoreSlotId.scheduleTerms,
-        forceRefresh: forceRefresh,
-      );
-      if (isDisposed || epoch != sessionGeneration) return;
-      final selectedTerms = scheduleTerms.value.data?.details
-          .map((d) => d.presentation)
-          .whereType<TermPresentation>()
-          .where((t) => t.selected)
-          .toList(growable: false);
-      final hasUniqueTerm = selectedTerms != null && selectedTerms.length == 1;
-      if (hasUniqueTerm) {
-        academicTasks.add(
-          _ensureCourseHubSlot(
-            CoreSlotId.scheduleWeeks,
-            forceRefresh: forceRefresh,
-          ),
+      final knownTerm = activeTermCode;
+      if (knownTerm != null && !forceRefresh) {
+        // 学期已就绪时直接并发拉取整学期课表与课程数据，不串行卡在 scheduleTerms 后。
+        academicTasks.addAll([
+          _ensureCourseHubSlot(CoreSlotId.scheduleTerms, forceRefresh: false),
+          _ensureCourseHubSlot(CoreSlotId.scheduleWeeks, forceRefresh: false),
+          for (final id in kCourseHubAcademicDataSlots)
+            _ensureCourseHubSlot(id, forceRefresh: false),
+        ]);
+      } else {
+        await _ensureCourseHubSlot(
+          CoreSlotId.scheduleTerms,
+          forceRefresh: forceRefresh,
         );
+        if (isDisposed || epoch != sessionGeneration) return;
+        final selectedTerms = scheduleTerms.value.data?.details
+            .map((d) => d.presentation)
+            .whereType<TermPresentation>()
+            .where((t) => t.selected)
+            .toList(growable: false);
+        final hasUniqueTerm =
+            selectedTerms != null && selectedTerms.length == 1;
+        if (hasUniqueTerm) {
+          academicTasks.add(
+            _ensureCourseHubSlot(
+              CoreSlotId.scheduleWeeks,
+              forceRefresh: forceRefresh,
+            ),
+          );
+        }
+        academicTasks.addAll([
+          for (final id in kCourseHubAcademicDataSlots)
+            _ensureCourseHubSlot(id, forceRefresh: forceRefresh),
+        ]);
       }
-      academicTasks.addAll([
-        for (final id in kCourseHubAcademicDataSlots)
-          _ensureCourseHubSlot(id, forceRefresh: forceRefresh),
-      ]);
     }
     rebuildCourseHubSnapshot();
     await Future.wait<void>([...independentTasks, ...academicTasks]);
@@ -185,7 +316,14 @@ extension CourseHubResourceStore on ResourceStore {
         userInitiated: false,
         forceRefresh: false,
       );
-    } on Object {
+    } on Object catch (error, stack) {
+      if (isDisposed || epoch != sessionGeneration) return;
+      diagnostics.capture(
+        DiagnosticOperation.courseHub,
+        error,
+        stack,
+        background: true,
+      );
       // 身份解析失败时安全降级，不阻塞其余学习数据加载。
     } finally {
       courseHubState.identityLoading = false;
@@ -227,7 +365,14 @@ extension CourseHubResourceStore on ResourceStore {
       courseHubState.judgeOverridesTerm = term;
       courseHubState.judgeOverrides = overrides.toSet();
       courseHubState.judgeLinksAvailable = true;
-    } on Object {
+    } on Object catch (error, stack) {
+      if (isDisposed || epoch != sessionGeneration) return;
+      diagnostics.capture(
+        DiagnosticOperation.courseHub,
+        error,
+        stack,
+        background: true,
+      );
       courseHubState.judgeLinksAvailable = false;
     }
   }

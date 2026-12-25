@@ -43,8 +43,8 @@ class RecipeArgsTest(unittest.TestCase):
     def test_positional_and_named_forms_are_equivalent(self):
         self.assertEqual(recipe.values('flutter-build', ['linux', 'debug']),
                          recipe.values('flutter-build', ['mode=debug', 'platform=linux']))
-        self.assertEqual(recipe.values('flutter-test', ['package=ubaa_ui', 'path=test/有 空格']),
-                         ['ubaa_ui', 'test/有 空格'])
+        self.assertEqual(recipe.values('flutter-test', ['package=ubaa_app', 'path=test/有 空格']),
+                         ['ubaa_app', 'test/有 空格'])
         self.assertEqual(recipe.values('release-preflight', ['report_dir=/tmp/a=b']), ['/tmp/a=b', 'strict'])
         self.assertEqual(recipe.values('check-plan', []), ['', 'commit'])
         self.assertEqual(recipe.values('check-changed', ['mode=full', 'base=HEAD~2']), ['HEAD~2', 'full'])

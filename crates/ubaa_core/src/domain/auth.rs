@@ -78,6 +78,7 @@ impl fmt::Debug for LoginInput {
 }
 
 /// 两条独立路线会话的登录就绪状态。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LoginReadiness {
@@ -90,6 +91,7 @@ pub enum LoginReadiness {
 }
 
 /// 聚合登录期间单条路线的安全状态。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RouteLoginState {
@@ -100,6 +102,7 @@ pub enum RouteLoginState {
 }
 
 /// 聚合认证公开且不含敏感信息的错误投影。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SafeError {
@@ -109,9 +112,9 @@ pub struct SafeError {
     #[serde(skip)]
     pub diagnostic: Option<crate::error::AuthDiagnostic>,
     /// 稳定的机器错误代码。
-    pub code: String,
+    pub code: crate::error::ErrorCode,
     /// 稳定的错误类别。
-    pub kind: String,
+    pub kind: crate::error::ErrorKind,
     /// 重试是否可能成功。
     pub retryable: bool,
     /// 可安全展示给用户的消息。
@@ -119,6 +122,7 @@ pub struct SafeError {
 }
 
 /// 聚合登录操作中单条路线的结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteLoginResult {
@@ -132,6 +136,7 @@ pub struct RouteLoginResult {
 }
 
 /// 按固定 Direct、`WebVPN` 顺序排列的聚合登录结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginOutcome {
@@ -142,14 +147,6 @@ pub struct LoginOutcome {
     /// 任一认证成功路线返回的资料。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<UserProfile>,
-}
-
-/// 准备两条路线登录页的结果。
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DualLoginPreparation {
-    /// 固定 Direct、`WebVPN` 状态顺序。
-    pub routes: [RouteLoginResult; 2],
 }
 
 /// 聚合登录凭据。
@@ -173,6 +170,7 @@ impl fmt::Debug for DualLoginInput {
 }
 
 /// 从旧版 `UserInfo` DTO 映射的用户中心资料。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserProfile {

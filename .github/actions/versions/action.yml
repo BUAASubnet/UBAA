@@ -10,6 +10,27 @@ outputs:
   node:
     value: ${{ steps.versions.outputs.NODE_VERSION }}
     description: Node 版本
+  deveco_version:
+    value: ${{ steps.versions.outputs.DEVECO_CLI_VERSION }}
+    description: DevEco CLI 版本
+  deveco_sha256:
+    value: ${{ steps.versions.outputs.DEVECO_CLI_LINUX_SHA256 }}
+    description: DevEco CLI Linux 归档 SHA256
+  ohos_flutter_commit:
+    value: ${{ steps.versions.outputs.OHOS_FLUTTER_COMMIT }}
+    description: HarmonyOS Flutter SDK 提交
+  android_api:
+    value: ${{ steps.versions.outputs.ANDROID_API }}
+    description: Android API 版本
+  android_build_tools:
+    value: ${{ steps.versions.outputs.ANDROID_BUILD_TOOLS }}
+    description: Android Build-Tools 版本
+  android_ndk:
+    value: ${{ steps.versions.outputs.ANDROID_NDK }}
+    description: Android NDK 版本
+  android_cmake:
+    value: ${{ steps.versions.outputs.ANDROID_CMAKE }}
+    description: Android CMake 版本
 runs:
   using: composite
   steps:
@@ -17,5 +38,15 @@ runs:
       shell: bash
       run: |
         source scripts/tools/versions.env
-        printf 'RUST_VERSION=%s\nJUST_VERSION=%s\nNODE_VERSION=%s\n' \
-          "$RUST_VERSION" "$JUST_VERSION" "$NODE_VERSION" >> "$GITHUB_OUTPUT"
+        {
+          printf 'RUST_VERSION=%s\n' "$RUST_VERSION"
+          printf 'JUST_VERSION=%s\n' "$JUST_VERSION"
+          printf 'NODE_VERSION=%s\n' "$NODE_VERSION"
+          printf 'DEVECO_CLI_VERSION=%s\n' "$DEVECO_CLI_VERSION"
+          printf 'DEVECO_CLI_LINUX_SHA256=%s\n' "$DEVECO_CLI_LINUX_SHA256"
+          printf 'OHOS_FLUTTER_COMMIT=%s\n' "$OHOS_FLUTTER_COMMIT"
+          printf 'ANDROID_API=%s\n' "$ANDROID_API"
+          printf 'ANDROID_BUILD_TOOLS=%s\n' "$ANDROID_BUILD_TOOLS"
+          printf 'ANDROID_NDK=%s\n' "$ANDROID_NDK"
+          printf 'ANDROID_CMAKE=%s\n' "$ANDROID_CMAKE"
+        } >> "$GITHUB_OUTPUT"

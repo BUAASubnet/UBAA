@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -86,12 +85,16 @@ void main() {
       store.coreSlot(id).seed(cached, updatedAt: at);
     }
     store.setAccountScope(
-      const AccountScope(academic: StudentKind.undergraduate),
+      const AccountScope(
+        campusPreference: CampusPreference.auto,
+        academic: StudentKind.undergraduate,
+      ),
     );
     await store.recomputeHomeTodosLocal();
     expect(store.homeTodosReadiness.value, HomeTodosReadiness.waiting);
     store.setAccountScope(
       const AccountScope(
+        campusPreference: CampusPreference.auto,
         academic: StudentKind.undergraduate,
         detectedCampus: CampusArea.beijing,
       ),
@@ -120,7 +123,10 @@ void main() {
     await store.recomputeHomeTodosLocal();
     expect(store.homeTodos.value.data, same(previous.data));
     expect(store.homeTodos.value.updatedAt, previous.updatedAt);
-    expect(store.homeTodos.value.issue?.retryable, isTrue);
+    final issue = store.homeTodos.value.issue;
+    expect(issue?.code, UbaaErrorCode.timeout);
+    expect(issue?.kind, UbaaErrorKind.internal);
+    expect(issue?.retryable, isTrue);
   });
 
   test('同轮多个首页资源事件合并后应用全部来源', () async {
@@ -220,8 +226,8 @@ void main() {
     expect(activities.where((a) => a == SyncActivity.idle), hasLength(1));
   });
 
-  test('SWR staleTime 策略：3-5 分钟内前台切回跳过重复刷新，超期仅重验可见槽位，手动强制刷新穿透', () async {
-    var clock = DateTime.utc(2026, 9, 21, 8, 0);
+  test('SWR 策略：仅重验失效的可见槽位，手动刷新仍可强制读取', () async {
+    final clock = DateTime.utc(2026, 9, 21, 8, 0);
     final client = FakeBridgeSessionClient();
     client.remoteCoreData[CoreSlotId.scheduleToday] =
         const FeatureResult.success(
@@ -241,8 +247,8 @@ void main() {
     // grades 无监听者（不可见）
     store.grades.seed(
       const FeatureResult.empty(),
-      updatedAt: clock.subtract(const Duration(hours: 2)),
-      stale: false,
+      updatedAt: clock,
+      stale: true,
     );
 
     // 首次拉取 scheduleToday 与 exams
@@ -255,16 +261,15 @@ void main() {
     expect(store.scheduleToday.value.data?.details.single.title, '编译原理');
     expect(store.scheduleToday.value.showsSpinner, isFalse);
 
-    // 2 分钟后前台恢复：scheduleToday(4m) 和 exams(30m) 均未过期，全部跳过
-    clock = clock.add(const Duration(minutes: 2));
     client.fetchedCoreSlots.clear();
+    store.scheduleToday.markStale();
+    store.exams.markStale();
     await store.revalidateStaleVisible();
-    expect(client.fetchedCoreSlots, isEmpty);
-
-    // 再过 3 分钟（累计 5 分钟 > 4m）：只有 scheduleToday 超期且可见，exams(30m) 和不可见的 grades 不刷新
-    clock = clock.add(const Duration(minutes: 3));
-    await store.revalidateStaleVisible();
-    expect(client.fetchedCoreSlots, [CoreSlotId.scheduleToday]);
+    expect(
+      client.fetchedCoreSlots,
+      unorderedEquals([CoreSlotId.scheduleToday, CoreSlotId.exams]),
+    );
+    expect(client.fetchedCoreSlots, isNot(contains(CoreSlotId.grades)));
 
     // 刚刷完 scheduleToday，手动下拉刷新应穿透 staleTime 强制拉取并进入 userRefreshing 态
     client.fetchedCoreSlots.clear();
@@ -325,9 +330,9 @@ void main() {
     expect(store.cgyyOrders.value.data?.isEmpty, isTrue);
   });
 
-  test('checkMutationSeq 发现 CLI 写入推进水位后立即重读受影响的 SqliteBacked 槽位', () async {
+  test('reloadAllLocalAndMarkDynamicStale 立即重读受影响的 SqliteBacked 槽位', () async {
     final clock = DateTime.utc(2026, 9, 21, 9, 0);
-    final client = FakeBridgeSessionClient()..mutationSeq = 5;
+    final client = FakeBridgeSessionClient();
     client.localCoreData[CoreSlotId.cgyyOrders] = const FeatureResult.success(
       summary: '1条预约',
       details: <FeatureDetail>[FeatureDetail(title: '沙河研讨室 201')],
@@ -337,14 +342,7 @@ void main() {
     addTearDown(store.dispose);
     store.seedFromBootstrap(sampleBootstrapData(mutationSeq: 5));
 
-    // 水位未变化时跳过本地重读
-    expect(await store.syncMutationSeq(), isFalse);
-    expect(client.localReadCoreSlots, isEmpty);
-
-    // CLI 完成写操作推进 mutationSeq 到 6
-    client.mutationSeq = 6;
-    expect(await store.syncMutationSeq(), isTrue);
-    expect(store.lastSeenMutationSeq, 6);
+    await store.reloadAllLocalAndMarkDynamicStale();
     expect(client.localReadCoreSlots, contains(CoreSlotId.cgyyOrders));
     expect(store.cgyyOrders.value.data?.details.single.title, '沙河研讨室 201');
   });
@@ -450,9 +448,9 @@ void main() {
   );
 
   test(
-    '空待办 BootstrapSnapshot 启动重验后 3 分钟内前台恢复不触发冗余刷新，且刷新后重算 homeTodos',
+    '空待办 BootstrapSnapshot 启动重验后重算 homeTodos，清业务槽保留 importedSchedule',
     () async {
-      var clock = DateTime.utc(2026, 9, 21, 8, 0);
+      final clock = DateTime.utc(2026, 9, 21, 8, 0);
       final client = FakeBridgeSessionClient(accountId: 'todo-user');
       client.onProjectHomeTodos = (req) async {
         final hasSpoc =
@@ -499,11 +497,6 @@ void main() {
       await store.revalidateHomeOnStartup();
       expect(store.homeTodos.value.data, isEmpty);
       expect(store.homeTodos.value.stale, isFalse);
-
-      client.fetchedCoreSlots.clear();
-      clock = clock.add(const Duration(minutes: 1));
-      await store.revalidateStaleVisible();
-      expect(client.fetchedCoreSlots, isEmpty);
 
       // 当 SPOC 更新并刷新 homeTodos 时，recompute 生成最新待办并保留 importedSchedule 于清理后
       client.remoteCoreData[CoreSlotId.spocAssignments] =
@@ -608,50 +601,48 @@ void main() {
     expect(store.spocAssignments.value.activity, SyncActivity.idle);
   });
 
-  test(
-    'P0-5 & P1-1: syncMutationSeq 标脏 CLI 删除的缓存槽位，resetAll 清空 accountScope',
-    () async {
-      final clock = DateTime.utc(2026, 9, 21, 10, 0);
-      final client = FakeBridgeSessionClient(accountId: 'cli-sync');
-      final store = ResourceStore(client: client, now: () => clock);
-      addTearDown(store.dispose);
+  test('P0-5 & P1-1: reloadAllLocalAndMarkDynamicStale 标脏已被清理的缓存槽位', () async {
+    final clock = DateTime.utc(2026, 9, 21, 10, 0);
+    final client = FakeBridgeSessionClient(accountId: 'local-sync');
+    final store = ResourceStore(client: client, now: () => clock);
+    addTearDown(store.dispose);
 
-      store.cgyyOrders.seed(
-        const FeatureResult.success(
-          summary: '1条预约',
-          details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
-        ),
-        updatedAt: clock,
-        stale: false,
-      );
-      const dynKey = CgyyOrdersKey(hangzhou: false, page: 1, size: 10);
-      final dynSlot = store.dynamicSlot<FeatureResult>(dynKey);
-      dynSlot.seed(
-        const FeatureResult.success(
-          summary: '1条预约',
-          details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
-        ),
-        updatedAt: clock,
-        stale: false,
-      );
+    store.cgyyOrders.seed(
+      const FeatureResult.success(
+        summary: '1条预约',
+        details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
+      ),
+      updatedAt: clock,
+      stale: false,
+    );
+    const dynKey = CgyyOrdersKey(hangzhou: false, page: 1, size: 10);
+    final dynSlot = store.dynamicSlot<FeatureResult>(dynKey);
+    dynSlot.seed(
+      const FeatureResult.success(
+        summary: '1条预约',
+        details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
+      ),
+      updatedAt: clock,
+      stale: false,
+    );
 
-      client.mutationSeq = 5;
-      // 本地缓存已被 CLI 删除，readLocalCoreSlot / readLocalDynamicSlot 均返回 null。
-      final changed = await store.syncMutationSeq();
-      expect(changed, isTrue);
-      expect(store.cgyyOrders.value.stale, isTrue);
-      expect(dynSlot.value.stale, isTrue);
+    // 本地缓存为空时，readLocalCoreSlot / readLocalDynamicSlot 均返回 null 并标脏槽位。
+    await store.reloadAllLocalAndMarkDynamicStale();
+    expect(store.cgyyOrders.value.stale, isTrue);
+    expect(dynSlot.value.stale, isTrue);
 
-      store.setAccountScope(
-        const AccountScope(
-          academic: StudentKind.graduate,
-          detectedCampus: CampusArea.hangzhou,
-        ),
-      );
-      store.resetAll();
-      expect(store.accountScopeSnapshot, AccountScope.initial);
-    },
-  );
+    store.setAccountScope(
+      const AccountScope(
+        campusPreference: CampusPreference.auto,
+        academic: StudentKind.graduate,
+        detectedCampus: CampusArea.hangzhou,
+      ),
+    );
+    store.dispose();
+    final next = ResourceStore();
+    addTearDown(next.dispose);
+    expect(next.accountScopeSnapshot, initialAccountScope);
+  });
 }
 
 final class _OverlayClient extends FakeBridgeSessionClient {
@@ -662,6 +653,6 @@ final class _OverlayClient extends FakeBridgeSessionClient {
     required HomeTodoRequest request,
   }) async => HomeTodoProjection(
     const [],
-    overlayFailure: overlayFailed ? AgendaFailure.unavailable : null,
+    overlayFailure: overlayFailed ? AgendaFailure.busy : null,
   );
 }

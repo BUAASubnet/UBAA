@@ -15,7 +15,7 @@ UBAA 2 作为旧版更新发布。Android、iOS、macOS、Linux 和 OHOS 的产�
 - 平台构建使用现有入口，签名和商店上传使用平台原生工具。
 - Android/OHOS 项目构建入口从根 `.env` 或同名进程变量读取签名参数，证书文件保存在 `.sign/`；原生 IDE 保留既有配置方式。
 - Apple 等平台使用下文的原生配置入口；Release 工作流负责六平台打包与分发。
-- 完整发布验收见[发布手册](flutter-release.md)，命令见[开发命令](../development/commands.md)。
+- 完整发布验收见[发布手册](flutter-release.md)，命令见[环境与命令](../development/setup-and-commands.md)。
 
 ### 先确认应用身份
 
@@ -172,7 +172,7 @@ Linux 普通压缩包和 AppImage 不强制代码签名。可以用 GPG 提供�
 
 ### 配置完成后的检查
 
-签名前按[开发命令](../development/commands.md#检查选择与完成条件)完成对应候选的检查，签名后按[发布流程](flutter-release.md)完成发布验收。重点核对最终包的应用标识、签名证书、版本号、权限，以及旧正式版本覆盖安装后的启动、数据保留和回退行为。
+签名前按[环境与命令](../development/setup-and-commands.md#检查选择与完成条件)完成对应候选的检查，签名后按[发布流程](flutter-release.md)完成发布验收。重点核对最终包的应用标识、签名证书、版本号、权限，以及旧正式版本覆盖安装后的启动、数据保留和回退行为。
 
 同包名和正确签名仅满足升级身份条件。旧版 Kotlin 与新版 Flutter/Rust 的配置、数据库和凭据格式可能不同，仍需检查数据兼容；首次启动要求重新登录或无法回退的情况必须明确告知用户。不要通过先卸载旧版来替代覆盖升级验收。
 

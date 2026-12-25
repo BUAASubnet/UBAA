@@ -3,7 +3,7 @@ use super::super::{CacheCompleteness, helpers::build_merged_record};
 use super::{
     CacheError, CacheObservation, CachePayload, CacheQuery, CacheRecord, CacheResult, CacheScope,
     CacheWriteMode, ReadFence, check_watermarks, decrypt_and_validate_record, load_body_for,
-    retention::Admission, shared_read, write_record,
+    retention::Admission, write_record,
 };
 
 pub(super) struct Selection {
@@ -72,12 +72,7 @@ impl Selection {
 
     pub(super) fn finish(self, storage: &Admission<'_>) -> CacheResult<()> {
         if let Some(record) = self.update {
-            write_record(
-                storage,
-                &self.key,
-                &record,
-                shared_read::ReadStamp::default(),
-            )?;
+            write_record(storage, &self.key, &record)?;
         }
         let has_pair = storage
             .db

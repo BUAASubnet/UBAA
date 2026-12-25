@@ -1,4 +1,5 @@
 use super::parser;
+use crate::facade::testing::FnTransport;
 use serde_json::json;
 #[test]
 fn finance_金额零值小数与缺失分别保留() {
@@ -89,10 +90,9 @@ fn finance_旧缓存缺部门和项目字段仍可读取() {
 }
 
 use crate::domain::ConnectionMode;
-use crate::error::Result;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::{FileSessionStore, SessionSnapshot, SessionStore};
+use crate::session::FileSessionStore;
 use std::sync::{Arc, Mutex};
 #[derive(Default)]
 struct Scenario {
@@ -104,13 +104,41 @@ struct Scenario {
     redirect: Option<(&'static str, &'static str)>,
     response: Option<(&'static str, u16, &'static str)>,
 }
-struct Transport(Arc<Mutex<Scenario>>);
-#[async_trait::async_trait]
-impl HttpTransport for Transport {
-    async fn execute(&self, r: HttpRequest) -> Result<HttpResponse> {
+impl Scenario {
+    fn income_page(&mut self, request: &HttpRequest, response: &mut HttpResponse) {
+        assert_eq!(
+            request.headers.get("Authorization").unwrap(),
+            "Bearer fixture-token"
+        );
+        let query: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(query["userId"], "SYNTHETIC");
+        assert_eq!(query["limit"], 100);
+        if self.unauthorized > 0 {
+            self.unauthorized -= 1;
+            response.status = 401;
+            return;
+        }
+        let page = query["currentPage"].as_u64().unwrap();
+        let rows = if page == 2 && self.empty_second {
+            json!([])
+        } else {
+            json!([{"lsh":if self.duplicate {"1".into()}else{page.to_string()},"je":100,"sfje":0,"yhzh":"不得投影"}])
+        };
+        response.body = json!({"code":200,"data":{"mx":rows,"total":2}})
+            .to_string()
+            .into_bytes();
+    }
+}
+
+fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
+    FnTransport(move |r: HttpRequest| {
+        #[cfg(feature = "test-support")]
+        if let Some(ticket) = crate::facade::testing::sso_fixture_ticket(&r) {
+            return Ok(ticket);
+        }
         let direct = crate::connection::from_webvpn_url(&r.url)?;
         let u = url::Url::parse(&direct).unwrap();
-        let mut s = self.0.lock().unwrap();
+        let mut s = shared.lock().unwrap();
         s.requests.push(r.clone());
         let mut response = HttpResponse {
             status: 200,
@@ -135,6 +163,12 @@ impl HttpTransport for Transport {
             return Ok(response);
         }
         let location = match u.path() {
+            "/serviceValidate" => {
+                response.body =
+                    br#"{"user":"synthetic","attributes":{"employeeNumber":["synthetic"]}}"#
+                        .to_vec();
+                None
+            }
             "/login" => {
                 assert_eq!(
                     u.query_pairs().find(|(k, _)| k == "service").unwrap().1,
@@ -159,27 +193,7 @@ impl HttpTransport for Transport {
                 None
             }
             "/api-zhcx/getStudentSRCX" => {
-                assert_eq!(
-                    r.headers.get("Authorization").unwrap(),
-                    "Bearer fixture-token"
-                );
-                let query: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
-                assert_eq!(query["userId"], "SYNTHETIC");
-                assert_eq!(query["limit"], 100);
-                if s.unauthorized > 0 {
-                    s.unauthorized -= 1;
-                    response.status = 401;
-                    return Ok(response);
-                }
-                let page = query["currentPage"].as_u64().unwrap();
-                let rows = if page == 2 && s.empty_second {
-                    json!([])
-                } else {
-                    json!([{"lsh":if s.duplicate {"1".into()}else{page.to_string()},"je":100,"sfje":0,"yhzh":"不得投影"}])
-                };
-                response.body = json!({"code":200,"data":{"mx":rows,"total":2}})
-                    .to_string()
-                    .into_bytes();
+                s.income_page(&r, &mut response);
                 None
             }
             _ => panic!("未知请求路径"),
@@ -201,7 +215,7 @@ impl HttpTransport for Transport {
             );
         }
         Ok(response)
-    }
+    })
 }
 fn fixture(
     mode: ConnectionMode,
@@ -209,25 +223,34 @@ fn fixture(
 ) -> (
     ClientRuntime,
     Arc<Mutex<Scenario>>,
-    crate::test_tmp::TestTempDir,
+    ubaa_test_support::TestTempDir,
 ) {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_features_finance").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_features_finance").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
-    let version = store.load_versioned().unwrap();
+    let version = store.load_dual_versioned().unwrap();
     store
-        .compare_exchange(
+        .compare_exchange_dual(
             version.revision,
-            Some(&SessionSnapshot {
-                mode,
-                cookies: vec![],
-                authenticated_at: 1000,
-                last_activity: 1001,
+            Some(&{
+                let slot = crate::session::RouteSessionSnapshot {
+                    cookies: vec![],
+                    authenticated_at: 1000,
+                    last_activity: 1001,
+                };
+                match mode {
+                    ConnectionMode::Direct => {
+                        crate::session::DualSessionSnapshot::new(Some(slot), None)
+                    }
+                    ConnectionMode::WebVpn => {
+                        crate::session::DualSessionSnapshot::new(None, Some(slot))
+                    }
+                }
             }),
         )
         .unwrap();
     let state = Arc::new(Mutex::new(scenario));
     (
-        ClientRuntime::new(mode, Transport(state.clone()), store).unwrap(),
+        ClientRuntime::new(mode, transport(state.clone()), store).unwrap(),
         state,
         root,
     )
@@ -320,7 +343,7 @@ async fn finance_缺页重复及连续认证失败均不返回完整结果() {
         assert!(super::incomes(&mut runtime).await.is_err());
     }
 }
-#[cfg(feature = "test-contract")]
+#[cfg(feature = "test-support")]
 #[tokio::test]
 async fn finance_二次收入401淘汰财务令牌并保留主会话() {
     let (_, state, root) = fixture(
@@ -332,10 +355,10 @@ async fn finance_二次收入401淘汰财务令牌并保留主会话() {
     );
     let store = FileSessionStore::new(&root).unwrap();
     let client = crate::facade::UbaaClient::with_routing(
-        Transport(state.clone()),
-        Transport(state.clone()),
+        transport(state.clone()),
+        transport(state.clone()),
         store.clone(),
-        crate::config::RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        Some(crate::facade::ConnectionMode::Direct),
         crate::connection::SystemGatewayProbe,
     )
     .unwrap();
@@ -527,10 +550,9 @@ async fn finance_诊断区分分页缺页与重复记录() {
 #[test]
 fn finance_加密快照跨路线复用且失败保留旧值() {
     use crate::cache::{
-        CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
-        OfflineRepository,
+        CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineRepository,
     };
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_features_finance").unwrap();
+    let root = ubaa_test_support::test_temp_dir("ubaa_core_features_finance").unwrap();
     let mut repo = OfflineRepository::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -542,7 +564,7 @@ fn finance_加密快照跨路线复用且失败保留旧值() {
         route: ConnectionMode::Direct,
         query: CacheQuery::FinanceIncomes,
     };
-    let ticket = repo.begin_read(scope.clone()).unwrap();
+    let fence = repo.begin_fence().unwrap();
     let data = crate::domain::FinanceIncomes {
         entries: vec![
             parser::income(&json!({"lsh":"synthetic-finance-id","je":12.34,"sfje":0})).unwrap(),
@@ -551,20 +573,38 @@ fn finance_加密快照跨路线复用且失败保留旧值() {
     };
     let payload = CachePayload::FinanceIncomes(data);
     let _ = repo
-        .publish(&ticket, payload.clone(), 100, CacheCompleteness::Complete)
+        .commit_with_fence(
+            &fence,
+            &scope,
+            payload.clone(),
+            crate::cache::CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
         .unwrap();
     let cross = CacheScope {
         route: ConnectionMode::WebVpn,
         ..scope.clone()
     };
     assert_eq!(repo.read(&cross, 101).unwrap().unwrap().payload, payload);
-    let stale = repo.begin_read(scope.clone()).unwrap();
-    let latest = repo.begin_read(scope).unwrap();
-    assert!(matches!(
-        repo.publish(&stale, payload.clone(), 102, CacheCompleteness::Complete),
-        Err(CacheError::Superseded)
-    ));
-    repo.record_failure(&latest, 103).unwrap();
+    let stale = repo.begin_fence().unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &stale,
+            &scope,
+            CachePayload::FinanceIncomes(crate::domain::FinanceIncomes {
+                entries: Vec::new(),
+                total: 0,
+            }),
+            crate::cache::CacheObservation {
+                source_at: 103,
+                attempted_at: 103,
+            },
+            crate::cache::CacheWriteMode::PreservePreviousIfIncomplete,
+        )
+        .unwrap();
     assert_eq!(repo.read(&cross, 104).unwrap().unwrap().payload, payload);
     for entry in std::fs::read_dir(&root).unwrap() {
         let path = entry.unwrap().path();
@@ -605,5 +645,60 @@ fn finance_诊断区分包络字段金额和分页失败() {
         let text = error.diagnostic().to_json().unwrap();
         assert!(!text.contains("PRIVATE"));
         assert!(!text.contains("private"));
+    }
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn 财务在线结果只承认本次加密仓储发布回执() {
+    use crate::facade::{
+        CacheError, CacheKey, CacheLimits, CachePublication, CacheQuery, OfflineCache, UbaaClient,
+    };
+    for (limits, expected) in [
+        (None, Ok(None)),
+        (
+            Some(CacheLimits::default()),
+            Ok(Some(CachePublication::Stored)),
+        ),
+        (
+            Some(CacheLimits {
+                soft_bytes: 1,
+                hard_bytes: 1,
+            }),
+            Err(CacheError::Capacity),
+        ),
+    ] {
+        let (_, state, root) = fixture(ConnectionMode::Direct, Scenario::default());
+        let client = UbaaClient::with_routing(
+            transport(state.clone()),
+            transport(state),
+            FileSessionStore::new(&root).unwrap(),
+            Some(crate::facade::ConnectionMode::Direct),
+            crate::connection::SystemGatewayProbe,
+        )
+        .unwrap();
+        if let Some(limits) = limits {
+            let cache = OfflineCache::open(
+                &root,
+                "0123456789abcdef0123456789abcdef",
+                "synthetic",
+                CacheKey::new([9; 32]),
+                limits,
+            )
+            .unwrap();
+            cache.activate().unwrap();
+            client.bind_offline_cache(&cache).unwrap();
+        }
+        let read = client.finance_incomes_with_publication().await.unwrap();
+        assert_eq!(read.data.incomes.total, 2);
+        assert_eq!(read.data.publication, expected);
+        if expected == Ok(Some(CachePublication::Stored)) {
+            assert!(
+                client
+                    .read_cached_query(CacheQuery::FinanceIncomes)
+                    .unwrap()
+                    .is_some()
+            );
+        }
     }
 }

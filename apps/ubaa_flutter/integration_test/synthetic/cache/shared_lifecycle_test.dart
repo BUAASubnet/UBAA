@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/shared_accounts.dart';
+import 'package:ubaa_app/shared_accounts.dart';
+import 'package:ubaa_app/src/bridge/agenda/live_agenda_backend.dart';
+import 'package:ubaa_app/ubaa_app.dart' hide SecureMaterialStore;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide HealthCloudPage;
+import 'package:ubaa_test_support/delegating_bridge.dart';
+import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 
 import '../../support/rust_library.dart';
 import '_bridge_agenda.dart';
@@ -19,17 +20,6 @@ AgendaDraft _draft(String title) => AgendaDraft(
   content: AgendaContent(kind: AgendaKind.task, title: title, allDay: false),
   exdates: [],
 );
-
-Future<BridgeSharedAccount> _captureScope(
-  SecureLocalAccountStore accounts,
-) async {
-  final binding = await accounts.bindSnapshot((await accounts.capture())!);
-  return BridgeSharedAccount.capture(
-    directory: binding.directory,
-    generation: BigInt.from(binding.generation),
-    retainSession: binding.snapshot.state.canRestore,
-  );
-}
 
 /// 退出协议由 Rust Mock 验证；此原生用例只验证真实本机库与应用接线。
 final class _LocalOnlyAdapter implements BridgeAdapter {
@@ -67,210 +57,113 @@ final class _LocalOnlyAdapter implements BridgeAdapter {
   }
 }
 
-final class _LocalOnlyLogoutClient implements BridgeSessionClient {
-  _LocalOnlyLogoutClient(this._delegate);
-
-  final BridgeSessionClient _delegate;
+final class _LocalOnlyLogoutClient extends DelegatingBridgeSessionClient {
+  _LocalOnlyLogoutClient(super.inner);
   int logoutCalls = 0;
+  int disposeCalls = 0;
 
   @override
-  int get contractVersion => _delegate.contractVersion;
-
-  @override
-  ClassroomService? get classroom => _delegate.classroom;
-
-  @override
-  SpocFilesService? get spocFiles => _delegate.spocFiles;
-
-  @override
-  Stream<AppBridgeEvent> subscribeEvents() => _delegate.subscribeEvents();
-
-  @override
-  Future<void> bindSharedAccount(
-    BridgeSharedAccount scope, {
-    String? expectedUsername,
-  }) => _delegate.bindSharedAccount(scope, expectedUsername: expectedUsername);
-
-  @override
-  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
-      _delegate.bindIbuaaTicketKey(accountId: accountId, key: key);
-
-  @override
-  Future<void> releaseSharedAccountForLogin() =>
-      _delegate.releaseSharedAccountForLogin();
-
-  @override
-  Future<void> releaseRevokedSharedAccountForLogin(BridgeSharedAccount scope) =>
-      _delegate.releaseRevokedSharedAccountForLogin(scope);
-
-  @override
-  Future<void> clearIbuaaTicket() => _delegate.clearIbuaaTicket();
-
-  @override
-  Future<void> reauthenticateIbuaa(String username, String password) =>
-      _delegate.reauthenticateIbuaa(username, password);
-
-  @override
-  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) =>
-      _delegate.readLocalDynamicSlot(key);
-
-  @override
-  void endLocalSession() => _delegate.endLocalSession();
-
-  @override
-  void clearBusinessSessionCache() => _delegate.clearBusinessSessionCache();
-
-  @override
-  Future<String> exportRawDiagnostics() => _delegate.exportRawDiagnostics();
-
-  @override
-  Future<AccountScope> accountScope() => _delegate.accountScope();
-
-  @override
-  void onNetworkChanged({required bool online}) =>
-      _delegate.onNetworkChanged(online: online);
-
-  @override
-  Future<void> logout({BridgeSharedAccount? sharedScope}) async {
+  Future<void> logout() async {
     logoutCalls++;
   }
 
   @override
-  Future<void> dispose() => _delegate.dispose();
+  Future<void> dispose() async {
+    await inner.dispose();
+    disposeCalls++;
+  }
+}
+
+const _indexKey = 'ubaa.material.v2.account-state.v1';
+
+final class _InterruptBeforeRevocation extends MemoryMaterials {
+  bool interrupt = false;
 
   @override
-  IhomeService? get ihome => _delegate.ihome;
-
-  @override
-  BhpanService? get bhpan => _delegate.bhpan;
-
-  @override
-  CloudPrintService? get cloudPrint => _delegate.cloudPrint;
-
-  @override
-  AgendaBackend? get agendaBackend => _delegate.agendaBackend;
-
-  @override
-  Future<CacheUsageSummary> cacheUsage() => _delegate.cacheUsage();
-
-  @override
-  Future<CacheClearOutcome> clearBusinessCache() =>
-      _delegate.clearBusinessCache();
-
-  @override
-  Future<List<String>> readJudgeOverrides({required String term}) =>
-      _delegate.readJudgeOverrides(term: term);
-
-  @override
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({
-    required String term,
-    StudentKind? degree,
-  }) => _delegate.readGradeScoreBaseline(term: term, degree: degree);
-
-  @override
-  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
-    required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
-    StudentKind? degree,
-  }) => _delegate.updateGradeScoreBaseline(
-    latest: latest,
-    legacy: legacy,
-    degree: degree,
-  );
-
-  @override
-  Future<CampusAccountSnapshot> readCachedCampusAccount() =>
-      _delegate.readCachedCampusAccount();
-
-  @override
-  Future<PortalIdentity> fetchPortalIdentity() =>
-      _delegate.fetchPortalIdentity();
-
-  @override
-  Future<NetworkUsage> fetchNetworkUsage() => _delegate.fetchNetworkUsage();
-
-  @override
-  Future<FinanceSnapshot?> readCachedFinance() => _delegate.readCachedFinance();
-
-  @override
-  Future<FinanceSnapshot> fetchFinanceIncomes() =>
-      _delegate.fetchFinanceIncomes();
-
-  @override
-  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
-      _delegate.fetchHealthCloudPage(year: year);
-  @override
-  Future<DormitorySnapshot> fetchDormitorySnapshot() =>
-      _delegate.fetchDormitorySnapshot();
-
-  @override
-  Future<HomeTodoProjection?> projectHomeTodos({
-    required HomeTodoRequest request,
-  }) => _delegate.projectHomeTodos(request: request);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      throw StateError('本机退出用例不得触发其他客户端入口: ${invocation.memberName}');
+  Future<void> write(String key, String value) async {
+    if (interrupt && key == _indexKey) throw StateError('合成写入中断');
+    await super.write(key, value);
+  }
 }
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('普通消费者关闭保留另一消费者的真实日程和缓存能力', (tester) async {
+  testWidgets('退出写入失败仍撤销旧内存句柄，不生成协调文件', (tester) async {
     await initializeRustLibrary();
-    final root = await Directory.systemTemp.createTemp('ubaa-shared-close-');
+    final root = await Directory.systemTemp.createTemp('ubaa-material-');
+    addTearDown(() => root.delete(recursive: true));
+    final directory = Directory('${root.path}/materials');
+    final transport = _InterruptBeforeRevocation();
+    final old = LocalAccountStateStore(
+      SecureMaterialStore(
+        configDirectory: directory.path,
+        transport: transport,
+      ),
+    );
+    await old.materials.probe();
+    final state = await old.retain('fixture-user', retainSession: true);
+    final account = state.account!;
+    await old.cacheKey(account);
+    final client = await openFencedClient(root, old);
+    addTearDown(client.dispose);
+    final opened = await BridgeAgendaStore.open(
+      configDir: root.path,
+      accountId: account.id,
+    );
+    final live = opened.bindClient(client: client);
+    opened.dispose();
+    addTearDown(live.dispose);
+    expect(await live.unsyncedCount(), 0);
+
+    transport.interrupt = true;
+    await expectLater(old.signOut(), throwsA(isA<SecureMaterialException>()));
+    expect(await directory.exists(), isFalse);
+    await expectLater(
+      live.unsyncedCount(),
+      throwsA(
+        isA<BridgeAgendaError>().having(
+          (error) => error.failure,
+          'failure',
+          BridgeAgendaFailure.superseded,
+        ),
+      ),
+    );
+  });
+
+  testWidgets('同名账号重新登录后旧代次不能读取或修改助手配置', (tester) async {
+    await initializeRustLibrary();
+    final root = await Directory.systemTemp.createTemp('ubaa-shared-profile-');
+    addTearDown(() => root.delete(recursive: true));
     final accounts = await openAccounts(root);
-    final retained = await accounts.retain(
-      'synthetic-user',
-      retainSession: true,
+    await accounts.retain('synthetic-user', retainSession: true);
+    final snapshot = (await accounts.capture())!;
+    final profiles = AiProfileStore.fromSnapshot(accounts, snapshot);
+    await profiles.save(
+      const AiProfile(
+        consentConfirmed: true,
+        id: '',
+        name: '合成模型',
+        baseUrl: 'http://127.0.0.1:8080',
+        model: 'fixture',
+        apiKey: '',
+      ),
     );
-    final key = await accounts.cacheKey(retained.account!);
-    final sessionA = AppSession(
-      configDir: root.path,
-      bridge: _LocalOnlyAdapter(),
-      localAccountStore: accounts,
-    );
-    final sessionB = AppSession(
-      configDir: root.path,
-      bridge: _LocalOnlyAdapter(),
-      localAccountStore: await openAccounts(root),
-    );
-    final agendaBackend = BridgeAgendaBackend(root.path);
-    final agendaB = AgendaService(agendaBackend);
-    BridgeSharedAccount? scopeB;
-    BridgeClient? cacheClient;
-    try {
-      await sessionA.bootstrap(triggerStartupRevalidation: false);
-      await sessionB.bootstrap(triggerStartupRevalidation: false);
-      scopeB = await _captureScope(accounts);
-      agendaBackend.bindSharedScope(scopeB);
-      await agendaB.openAccount(retained.account!.id);
-      await agendaB.unsyncedCount();
-      final before = (await accounts.read())!;
+    expect(await profiles.assistantEnabled(), isTrue);
+    await profiles.setAssistantEnabled(false);
 
-      await sessionA.dispose();
-
-      final item = await agendaB.create(_draft('合成关闭后事项'), _now);
-      expect((await agendaB.get(item.id))!.content.title, '合成关闭后事项');
-      cacheClient = BridgeClient.openAccount(
-        configDir: root.path,
-        accountId: before.account!.id,
-        expectedIdentity: before.account!.username,
-        cacheKey: key,
-      ).client;
-      expect((await cacheClient.cacheUsage()).entryCount, BigInt.zero);
-      expect((await accounts.read())!.generation, before.generation);
-      expect((await accounts.read())!.canRestore, isTrue);
-    } finally {
-      key.fillRange(0, key.length, 0);
-      await cacheClient?.dispose();
-      await agendaB.dispose();
-      scopeB?.dispose();
-      await agendaBackend.dispose();
-      await sessionA.dispose();
-      await sessionB.dispose();
-      await root.delete(recursive: true);
-    }
+    final external = await openAccounts(root);
+    await external.retain('synthetic-user', retainSession: true);
+    final renewed = (await accounts.capture())!;
+    expect(renewed.state.account!.id, snapshot.state.account!.id);
+    expect(renewed.state.generation, greaterThan(snapshot.state.generation));
+    final conflict = throwsA(isA<LocalAccountConflict>());
+    await expectLater(profiles.load(), conflict);
+    await expectLater(profiles.setAssistantEnabled(true), conflict);
+    await expectLater(accounts.revokeIfCurrent(snapshot), conflict);
+    final current = AiProfileStore.fromSnapshot(accounts, renewed);
+    expect((await current.load()).single.model, 'fixture');
+    expect(await current.assistantEnabled(), isFalse);
   });
 
   testWidgets('显式全局退出后本进程也不能读取或重新打开旧缓存', (tester) async {
@@ -291,15 +184,15 @@ void main() {
     try {
       await session.bootstrap(triggerStartupRevalidation: false);
       final client = adapter.clients.single;
-      final before = jsonDecode(await client.exportRawDiagnostics()) as Map;
-      expect(before['enabled'], isTrue);
+      final initial = jsonDecode(await client.exportRawDiagnostics()) as Map;
+      expect(initial['enabled'], isTrue);
 
       await session.logout();
       expect(client.logoutCalls, 1);
       final after = jsonDecode(await client.exportRawDiagnostics()) as Map;
       expect(after['enabled'], isFalse);
       expect(after['records'], isEmpty);
-      expect(() => client.prepareLogin(), throwsStateError);
+      expect(client.disposeCalls, 1);
       expect((await accounts.read())!.canRestore, isFalse);
 
       final inspector = BridgeClient.openAccount(
@@ -307,9 +200,9 @@ void main() {
         accountId: retained.account!.id,
         expectedIdentity: retained.account!.username,
         cacheKey: key,
-      ).client;
+      ).$1;
       try {
-        expect((await inspector.cacheUsage()).entryCount, BigInt.zero);
+        expect((await inspector.cacheUsage()).entryCount, 0);
       } finally {
         await inspector.dispose();
       }
@@ -328,22 +221,19 @@ void main() {
     }
   });
 
-  testWidgets('Core事务已提交但共享身份随后撤销，交付拒绝且真实记录仍存在', (tester) async {
+  testWidgets('Core事务已提交但代次随后撤销，交付拒绝且真实记录仍存在', (tester) async {
     await initializeRustLibrary();
     final root = await Directory.systemTemp.createTemp('ubaa-shared-delivery-');
     final accounts = await openAccounts(root);
     final state = await accounts.retain('synthetic-user', retainSession: true);
     final binding = await accounts.bindSnapshot((await accounts.capture())!);
-    final scope = await BridgeSharedAccount.capture(
-      directory: binding.directory,
-      generation: BigInt.from(binding.generation),
-      retainSession: binding.snapshot.state.canRestore,
-    );
-    final handle = await BridgeAgendaStore.openShared(
+    final fencedClient = await openFencedClient(root, accounts);
+    final opened = await BridgeAgendaStore.open(
       configDir: root.path,
       accountId: state.account!.id,
-      scope: scope,
     );
+    final handle = opened.bindClient(client: fencedClient);
+    opened.dispose();
     BridgeAgendaStore? inspect;
     try {
       final item = await handle.create(
@@ -378,13 +268,13 @@ void main() {
     } finally {
       handle.dispose();
       inspect?.dispose();
-      scope.dispose();
+      await fencedClient.dispose();
       await root.delete(recursive: true);
     }
   });
 
   for (final action in ['退出', '切号', '退出重登', '撤销许可']) {
-    testWidgets('外部$action后旧消费者不能提交真实日程事务', (tester) async {
+    testWidgets('代次$action后旧句柄不能提交真实日程事务', (tester) async {
       await initializeRustLibrary();
       final root = await Directory.systemTemp.createTemp('ubaa-shared-revoke-');
       final accounts = await openAccounts(root);
@@ -392,8 +282,12 @@ void main() {
         'synthetic-user',
         retainSession: true,
       );
-      final scope = await _captureScope(accounts);
-      final backend = BridgeAgendaBackend(root.path)..bindSharedScope(scope);
+      final fencedClient = await openFencedClient(root, accounts);
+      final backend = LiveAgendaBackend(
+        configDir: root.path,
+        client: () => fencedClient,
+        boundClient: () => fencedClient,
+      );
       final agenda = AgendaService(backend);
       try {
         await agenda.openAccount(retained.account!.id);
@@ -405,6 +299,7 @@ void main() {
           await external.signOut();
         }
         if (action == '切号') {
+          await external.removeAccount(retained.owner!.id);
           await external.retain('synthetic-other', retainSession: true);
         }
         if (action == '退出重登') {
@@ -416,8 +311,8 @@ void main() {
         );
       } finally {
         await agenda.dispose();
-        scope.dispose();
-        await backend.dispose();
+        await fencedClient.dispose();
+        backend.close();
         await root.delete(recursive: true);
       }
     });

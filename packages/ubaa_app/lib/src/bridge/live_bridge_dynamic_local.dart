@@ -1,13 +1,13 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
 import 'assignments/projection.dart';
 import 'features/academic/graduate_projection.dart';
+import 'features/academic/projection.dart';
 import 'features/cgyy/projection.dart';
 import 'features/spoc/judge_scan_projection.dart';
 import 'features/spoc/projection.dart';
-import 'live_bridge_reads.dart';
 import 'support/mapping.dart';
 
 Future<Object?> readLiveLocalDynamicSlot(
@@ -17,230 +17,143 @@ Future<Object?> readLiveLocalDynamicSlot(
 }) async {
   switch (key) {
     case ExamArrangementKey():
-    case GradesTermKey():
-    case GradesOverviewKey():
-    case ScheduleWeekKey():
-    case ScheduleWeeksKey():
-      return _readLocalAcademicDynamic(client, key, accountId: accountId);
-    case SpocDetailKey():
-    case JudgeSummariesKey():
-    case JudgeDetailKey():
-    case CgyyOrdersKey():
-    case CgyyOrderDetailKey():
-      return _readLocalFeatureDynamic(client, key, accountId: accountId);
-    case LibbookLibrariesKey():
-    case LibbookAreasKey():
-    case LibbookAreaDetailKey():
-    case LibbookSeatsKey():
-    case LibbookBookingsKey():
-    case CgyySitesKey():
-    case CgyyDayKey():
-    case BykcCoursesKey():
-    case BykcCourseDetailKey():
-    case BykcStatisticsKey():
-    case BykcProfileKey():
-    case BykcChosenDetailKey():
-    case ClassroomsKey():
-    case YgdkRecordsKey():
-    case LibraryLoansKey():
-      return null;
-  }
-}
-
-DataEvidence _persistedDynamicEvidence(
-  int fetchedAtSeconds,
-  bool complete,
-  String accountId,
-) => DataEvidence(
-  origin: DataOrigin.persisted,
-  fetchedAt: bridgeCacheTime(fetchedAtSeconds),
-  complete: complete,
-  savedForOffline: true,
-  accountId: accountId,
-);
-
-FeatureResult _attachDynamicEvidence(FeatureResult res, DataEvidence ev) =>
-    res.isEmpty
-    ? FeatureResult.empty(
-        overview: res.overview,
-        resolvedRoute: res.resolvedRoute,
-        pagination: res.pagination,
-        evidence: ev,
-      )
-    : FeatureResult.success(
-        summary: res.summary,
-        overview: res.overview,
-        details: res.details,
-        resolvedRoute: res.resolvedRoute,
-        pagination: res.pagination,
-        evidence: ev,
+      final r = await client.examArrangement(
+        term: key.term,
+        mode: BridgeReadMode.cached,
       );
-
-Future<Object?> _readLocalAcademicDynamic(
-  BridgeClient client,
-  DynamicResourceKey key, {
-  required String accountId,
-}) async {
-  switch (key) {
-    case ExamArrangementKey():
-      final r = await client.readAcademicExamsCached(term: key.term);
       if (r == null) return null;
-      return _attachDynamicEvidence(
-        bridgeExamsResult(
-          r.data,
-          key.term,
-          bridgeToConnectionMode(r.sourceRoute),
-        ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+      final (data, meta) = r;
+      return bridgeWithEvidence(
+        bridgeExamsResult(data, key.term, meta.route),
+        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
       );
     case GradesTermKey():
-      final r = await client.readAcademicGradesCached(term: key.term);
+      final r = await client.grades(
+        term: key.term,
+        mode: BridgeReadMode.cached,
+      );
       if (r == null) return null;
-      return _attachDynamicEvidence(
-        bridgeGradesResult(
-          r.data,
-          key.term,
-          bridgeToConnectionMode(r.sourceRoute),
-        ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+      final (data, meta) = r;
+      return bridgeWithEvidence(
+        bridgeGradesResult(data, key.term, meta.route),
+        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+        incomplete: !meta.complete,
       );
     case GradesOverviewKey():
-      final r = await client.readAcademicGradesOverviewCached();
+      final r = await client.gradesOverview(mode: BridgeReadMode.cached);
       if (r == null) return null;
-      return _attachDynamicEvidence(
-        bridgeProjectGradeOverview(
-          r.data,
-          bridgeToConnectionMode(r.sourceRoute),
+      final (data, meta) = r;
+      return bridgeProjectGradeOverview(
+        data,
+        meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete,
+          accountId,
         ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
       );
     case ScheduleWeekKey():
-      final r = await client.readAcademicWeekCached(
+      final r = await client.scheduleWeek(
         term: key.term,
         week: key.week,
+        mode: BridgeReadMode.cached,
       );
       if (r == null) return null;
+      final (data, meta) = r;
       return bridgeWeekResult(
-        r.data,
-        bridgeCacheTime(r.fetchedAt.toInt()),
-        r.complete,
-        true,
-        persistedOrigin: true,
-        route: bridgeToConnectionMode(r.sourceRoute),
-        accountId: accountId,
+        data,
+        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+        route: meta.route,
       );
     case ScheduleWeeksKey():
-      final r = await client.readAcademicWeeksCached(term: key.term);
+      final r = await client.scheduleWeeks(
+        term: key.term,
+        mode: BridgeReadMode.cached,
+      );
       if (r == null) return null;
-      return _attachDynamicEvidence(
-        bridgeWeeksResult(r.data, route: bridgeToConnectionMode(r.sourceRoute)),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+      final (data, meta) = r;
+      return bridgeWithEvidence(
+        bridgeWeeksResult(data, route: meta.route),
+        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
       );
     case SpocDetailKey():
-    case JudgeSummariesKey():
-    case JudgeDetailKey():
-    case CgyyOrdersKey():
-    case LibbookLibrariesKey():
-    case LibbookAreasKey():
-    case LibbookAreaDetailKey():
-    case LibbookSeatsKey():
-    case LibbookBookingsKey():
-    case CgyySitesKey():
-    case CgyyDayKey():
-    case CgyyOrderDetailKey():
-    case BykcCoursesKey():
-    case BykcCourseDetailKey():
-    case BykcStatisticsKey():
-    case BykcProfileKey():
-    case BykcChosenDetailKey():
-    case ClassroomsKey():
-    case YgdkRecordsKey():
-    case LibraryLoansKey():
-      return null;
-  }
-}
-
-Future<Object?> _readLocalFeatureDynamic(
-  BridgeClient client,
-  DynamicResourceKey key, {
-  required String accountId,
-}) async {
-  switch (key) {
-    case SpocDetailKey():
-      final r = await client.readHomeSpocDetailCached(
+      final r = await client.spocAssignment(
         assignmentId: key.assignmentId,
+        mode: BridgeReadMode.cached,
       );
       if (r == null) return null;
-      return _attachDynamicEvidence(
-        bridgeMapSpocHomeDetail(r.data, bridgeToConnectionMode(r.sourceRoute)),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+      final (data, meta) = r;
+      return bridgeWithEvidence(
+        bridgeMapSpocHomeDetail(data, meta.route),
+        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
       );
     case JudgeSummariesKey():
-      final r = await client.readJudgeCached(
+      final r = await client.judgeAssignments(
         includeExpired: key.includeExpired,
+        forceRefresh: false,
+        mode: BridgeReadMode.cached,
       );
       if (r == null) return null;
-      return projectCachedJudge(r, accountId: accountId);
+      final (data, meta) = r;
+      return projectCachedJudge(data, meta, accountId: accountId);
     case JudgeDetailKey():
-      final r = await client.readJudgeDetailCached(
-        key: BridgeJudgeAssignmentKey(
+      final r = await client.judgeAssignment(
+        key: JudgeAssignmentKey(
           courseId: key.courseId,
           assignmentId: key.assignmentId,
         ),
+        mode: BridgeReadMode.cached,
       );
       if (r == null) return null;
-      return _attachDynamicEvidence(
-        FeatureResult.success(
-          summary: '希冀作业详情',
-          details: [bridgeJudgeDetailPresentation(r.data)],
-          resolvedRoute: bridgeToConnectionMode(r.sourceRoute),
-        ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+      final (data, meta) = r;
+      return bridgeWithEvidence(
+        bridgeJudgeDetailResult(data, meta.route),
+        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
       );
-    case CgyyOrdersKey():
-      if (key.hangzhou) return null;
-      final r = await client.readCgyyOrdersCached(
-        page: key.page,
-        size: key.size,
-      );
-      if (r == null) return null;
-      return _attachDynamicEvidence(
-        bridgeMapCgyyOrdersResult(
-          bridgeCachedCgyyOrdersPage(r.data),
-          bridgeToConnectionMode(r.sourceRoute),
-        ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
-      );
-    case CgyyOrderDetailKey():
-      final r = await client.readCgyyDetailCached(orderId: key.orderId);
-      if (r == null) return null;
-      return _attachDynamicEvidence(
-        bridgeMapCgyyOrderDetailResult(
-          bridgeCachedCgyyOrder(r.data),
-          bridgeToConnectionMode(r.sourceRoute),
-        ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
-      );
-    case ExamArrangementKey():
-    case GradesTermKey():
-    case GradesOverviewKey():
-    case ScheduleWeekKey():
-    case ScheduleWeeksKey():
-    case LibbookLibrariesKey():
-    case LibbookAreasKey():
-    case LibbookAreaDetailKey():
-    case LibbookSeatsKey():
-    case LibbookBookingsKey():
-    case CgyySitesKey():
-    case CgyyDayKey():
-    case BykcCoursesKey():
-    case BykcCourseDetailKey():
-    case BykcStatisticsKey():
-    case BykcProfileKey():
-    case BykcChosenDetailKey():
+    case CgyyKey():
+      return _readCachedCgyy(client, key, accountId);
+    case LibbookKey():
+    case BykcKey():
     case ClassroomsKey():
     case YgdkRecordsKey():
     case LibraryLoansKey():
+      return null;
+  }
+}
+
+Future<FeatureResult?> _readCachedCgyy(
+  BridgeClient client,
+  CgyyKey key,
+  String accountId,
+) async {
+  switch (key) {
+    case CgyyOrdersKey():
+      if (key.hangzhou) return null;
+      final r = await client.cgyyOrders(
+        campus: CampusArea.beijing,
+        page: key.page,
+        size: key.size,
+        mode: BridgeReadMode.cached,
+      );
+      if (r == null) return null;
+      final (data, meta) = r;
+      return bridgeWithEvidence(
+        bridgeMapCachedCgyyOrders(data, meta.route),
+        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+      );
+    case CgyyOrderDetailKey():
+      final r = await client.cgyyOrderDetail(
+        orderId: key.orderId,
+        mode: BridgeReadMode.cached,
+      );
+      if (r == null) return null;
+      final (data, meta) = r;
+      return bridgeWithEvidence(
+        bridgeMapCachedCgyyDetail(data, meta.route),
+        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+      );
+    case CgyySitesKey():
+    case CgyyDayKey():
       return null;
   }
 }

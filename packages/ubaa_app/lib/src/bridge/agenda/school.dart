@@ -1,5 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import 'models.dart';
 
 AgendaFeature fromAgendaFeature(BridgeAgendaFeature v) => switch (v) {
@@ -112,7 +112,7 @@ AgendaCacheKind fromAgendaCacheKind(BridgeAgendaCacheKind v) => switch (v) {
 };
 AgendaCacheScope fromAgendaCacheScope(BridgeAgendaCacheScope v) =>
     AgendaCacheScope(
-      route: fromConnectionMode(v.route),
+      route: v.route,
       kind: fromAgendaCacheKind(v.kind),
       term: v.term,
       week: v.week,
@@ -146,7 +146,6 @@ AgendaSource fromAgendaSource(BridgeAgendaSource v) => AgendaSource(
   unprojectableCount: v.unprojectableCount,
 );
 BridgeAgendaQuery toAgendaQuery(AgendaQuery v) => BridgeAgendaQuery(
-  route: toConnectionMode(v.route),
   term: v.term,
   from: v.from,
   to: v.to,

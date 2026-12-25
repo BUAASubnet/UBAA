@@ -538,27 +538,20 @@ impl AuthTree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
+
     use crate::session::FileSessionStore;
 
-    struct NoopTransport;
-
-    #[async_trait::async_trait]
-    impl HttpTransport for NoopTransport {
-        async fn execute(&self, _request: HttpRequest) -> Result<HttpResponse> {
-            unreachable!("AuthTree L0b cancel probe does not issue HTTP requests")
-        }
-    }
+    use crate::facade::testing::PanicTransport;
 
     #[tokio::test]
     async fn headless_l0b_does_not_wait_or_publish_a_request() {
-        let root = crate::test_tmp::test_temp_dir("ubaa_auth_tree_headless").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_auth_tree_headless").unwrap();
         let events = Arc::new(CoreEventBus::new());
         let tree = AuthTree::new(Arc::clone(&events), Arc::new(IbuaaCoordinator::disabled()));
         tree.remember_username(Some("24000001"));
         let mut rx = events.subscribe();
         let store = FileSessionStore::new(&root).unwrap();
-        let mut rt = ClientRuntime::new(ConnectionMode::Direct, NoopTransport, store).unwrap();
+        let mut rt = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store).unwrap();
         let result = tokio::time::timeout(
             Duration::from_millis(200),
             tree.ensure_l1_reauth(&mut rt, 0),
@@ -575,7 +568,7 @@ mod tests {
 
     #[tokio::test]
     async fn pending_l0b_entry_is_cleaned_up_when_awaiting_future_is_cancelled() {
-        let root = crate::test_tmp::test_temp_dir("ubaa_auth_tree_l0b_cancel").unwrap();
+        let root = ubaa_test_support::test_temp_dir("ubaa_auth_tree_l0b_cancel").unwrap();
         let events = Arc::new(CoreEventBus::new());
         let ibuaa = Arc::new(IbuaaCoordinator::disabled());
         let tree = Arc::new(AuthTree::new(Arc::clone(&events), ibuaa));
@@ -584,7 +577,7 @@ mod tests {
 
         let mut rx = events.subscribe();
         let store = FileSessionStore::new(&root).unwrap();
-        let mut rt = ClientRuntime::new(ConnectionMode::Direct, NoopTransport, store).unwrap();
+        let mut rt = ClientRuntime::new(ConnectionMode::Direct, PanicTransport, store).unwrap();
 
         let tree_for_task = Arc::clone(&tree);
         let handle = tokio::spawn(async move { tree_for_task.ensure_l1_reauth(&mut rt, 0).await });

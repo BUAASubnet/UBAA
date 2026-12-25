@@ -86,14 +86,7 @@ pub fn parse_today(body: &str) -> Result<Vec<SigninClass>> {
 pub(crate) async fn get_today(
     runtime: &mut crate::runtime::ClientRuntime,
 ) -> Result<Vec<SigninClass>> {
-    get_today_once(runtime, true, None).await
-}
-
-pub(crate) async fn get_today_for_date(
-    runtime: &mut crate::runtime::ClientRuntime,
-    date: &str,
-) -> Result<Vec<SigninClass>> {
-    get_today_once(runtime, true, Some(date)).await
+    get_today_once(runtime, true).await
 }
 
 /// 只读复核唯一课程安排及其当前签到资格。
@@ -119,18 +112,6 @@ pub(crate) async fn preflight_signin(
         ActionEligibility::Denied => Err(unavailable("该课程当前不可重复上课")),
         ActionEligibility::Unknown => Err(upstream_error("每日课程资格缺少必要字段")),
     }
-}
-
-/// 已弃用：2026-11-26 学校拒绝该接口，签到统一为二维码。
-/// 见 `docs/protocol/parity/signin.md` 的 2026-11-26 记录。
-#[deprecated(
-    note = "2026-11-26 学校拒绝该接口，签到统一为二维码；见 docs/protocol/parity/signin.md"
-)]
-pub(crate) async fn perform_signin(
-    runtime: &mut crate::runtime::ClientRuntime,
-    course_id: &str,
-) -> Result<SigninActionResult> {
-    perform_signin_impl(runtime, course_id).await
 }
 
 pub(crate) async fn perform_signin_impl(
@@ -362,15 +343,10 @@ fn build_today_request(
 async fn get_today_once(
     runtime: &mut crate::runtime::ClientRuntime,
     allow_retry: bool,
-    date: Option<&str>,
 ) -> Result<Vec<SigninClass>> {
     super::require_session(runtime)?;
     let credential = current_credential(runtime).await?;
-    // 旧入口仍在每次认证后取当天日期；缓存入口固定同一次捕获的日期。
-    let request_date = date.map_or_else(
-        || crate::time::shanghai_compact_date(std::time::SystemTime::now()),
-        str::to_owned,
-    );
+    let request_date = crate::time::shanghai_compact_date(std::time::SystemTime::now());
     let request = build_today_request(
         &runtime.url(SIGNIN_TODAY_URL)?,
         &credential.user_id,
@@ -387,7 +363,7 @@ async fn get_today_once(
         Ok(classes) => Ok(classes),
         Err(error) if allow_retry && error.code == ErrorCode::UpstreamChanged => {
             runtime.feature_state().signin.clear_credential();
-            Box::pin(get_today_once(runtime, false, date)).await
+            Box::pin(get_today_once(runtime, false)).await
         }
         Err(error) => Err(error),
     }
@@ -592,9 +568,9 @@ mod contract_tests;
 #[cfg(test)]
 mod tests {
     use super::{
-        SIGNIN_LOGIN_URL, build_auto_signin_url, build_signin_form, build_signin_url,
-        build_today_request, final_url_is_authentication, integer_value, parse_login_credential,
-        parse_timestamp, signin_checkin_url,
+        build_auto_signin_url, build_signin_form, build_signin_url, build_today_request,
+        final_url_is_authentication, integer_value, parse_login_credential, parse_timestamp,
+        signin_checkin_url,
     };
 
     #[test]
@@ -712,14 +688,6 @@ mod tests {
             "1700000000000"
         );
         assert!(parse_timestamp(br"1700000000000").is_err());
-    }
-
-    #[test]
-    fn 签到业务登录使用冻结旧版入口() {
-        assert_eq!(
-            SIGNIN_LOGIN_URL,
-            "https://iclass.buaa.edu.cn:8347/app/user/login.action"
-        );
     }
 
     #[test]

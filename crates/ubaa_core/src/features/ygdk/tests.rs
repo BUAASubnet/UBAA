@@ -10,7 +10,7 @@ use crate::domain::{
 };
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::{FileSessionStore, SessionMutation, SessionSnapshot, SessionStore};
+use crate::session::FileSessionStore;
 
 use super::YgdkCredential;
 use super::auth::{code_from_url, ensure_login, percent_decode, validate_oauth_target};
@@ -73,12 +73,15 @@ fn 阳光打卡_oauth只允许已证实主机和安全网关包装() {
     assert!(validate_oauth_target(&wrapped_custom_port, ConnectionMode::WebVpn).is_err());
 }
 
-fn save_session(store: &FileSessionStore, snapshot: &SessionSnapshot) -> crate::error::Result<()> {
+fn save_session(
+    store: &FileSessionStore,
+    snapshot: &crate::session::DualSessionSnapshot,
+) -> crate::error::Result<()> {
     loop {
-        let current = store.load_versioned()?;
+        let current = store.load_dual_versioned()?;
         if matches!(
-            store.compare_exchange(current.revision, Some(snapshot))?,
-            SessionMutation::Applied { .. }
+            store.compare_exchange_dual(current.revision, Some(snapshot))?,
+            crate::session::DualSessionMutation::Applied { .. }
         ) {
             return Ok(());
         }

@@ -1,13 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/bridge/agenda/live_agenda_backend.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-
-import '_bridge_agenda.dart';
 
 /// 在真实 FFI 上验证独立日程句柄和离线缓存，全部数据为合成值。
 Future<void> probeAgenda(String directory) async {
   const alias = '00000000000000000000000000000003';
-  final backend = BridgeAgendaBackend(directory);
+  BridgeClient? client;
+  final backend = LiveAgendaBackend(
+    configDir: directory,
+    client: () => client!,
+  );
   final agenda = AgendaService(backend);
   AgendaTime time(String value) =>
       AgendaTime(rfc3339: value, timezone: 'Asia/Shanghai');
@@ -24,7 +27,6 @@ Future<void> probeAgenda(String directory) async {
         ygdkWeekDone: false,
         ygdkTermDone: false,
       );
-  BridgeClient? client;
   try {
     await agenda.openAccount(alias);
     final item = await agenda.create(
@@ -44,7 +46,7 @@ Future<void> probeAgenda(String directory) async {
     expect(original!.content.allDay, isTrue);
     expect(original.content.start!.timezone, 'Asia/Shanghai');
     await agenda.complete(item.id, original.content.start, true, now);
-    final result = await agenda.query(query(ConnectionMode.direct));
+    final result = await agenda.queryLocal(query(ConnectionMode.direct));
     expect(result.entries.single.completed, isTrue);
     expect(result.entries.single.timing.kind, AgendaTimingKind.allDay);
     expect(result.sources, hasLength(8));
@@ -80,8 +82,7 @@ Future<void> probeAgenda(String directory) async {
       expectedIdentity: 'synthetic',
       cacheKey: cacheKey,
     );
-    client = opened.client;
-    backend.bindClient(client);
+    client = opened.$1;
     for (final route in ConnectionMode.values) {
       final localQuery = query(route, term: '');
       expect(
@@ -92,9 +93,8 @@ Future<void> probeAgenda(String directory) async {
       expect(file.exportedCount, 1);
       expect(file.ics, contains('SUMMARY:合成全天事项'));
     }
-    await client.clearCache();
+    await client.clearCache(includeBusinessSession: false);
     expect((await agenda.get(item.id))!.content.title, '合成全天事项');
-    backend.bindClient(null);
     await client.dispose();
     client = null;
 
@@ -104,10 +104,9 @@ Future<void> probeAgenda(String directory) async {
       expectedIdentity: 'synthetic',
       cacheKey: cacheKey,
     );
-    client = reopened.client;
-    backend.bindClient(client);
+    client = reopened.$1;
     expect(
-      (await agenda.query(query(ConnectionMode.webvpn)))
+      (await agenda.query(query(ConnectionMode.webVpn)))
           .entries
           .single
           .completed,
@@ -120,8 +119,7 @@ Future<void> probeAgenda(String directory) async {
     expect(await agenda.clearLocalData(), 2);
   } finally {
     await agenda.dispose();
-    backend.bindClient(null);
     await client?.dispose();
-    await backend.dispose();
+    backend.close();
   }
 }

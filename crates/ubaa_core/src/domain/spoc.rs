@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// SPOC 提交状态。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SpocSubmissionStatus {
@@ -16,6 +17,7 @@ pub enum SpocSubmissionStatus {
 }
 
 /// SPOC 作业摘要。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpocAssignmentSummary {
@@ -42,6 +44,7 @@ pub struct SpocAssignmentSummary {
 }
 
 /// SPOC 作业列表。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpocAssignments {
@@ -54,6 +57,7 @@ pub struct SpocAssignments {
 }
 
 /// 一次 SPOC 全局列表操作的安全完成证据。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpocAssignmentsDiagnostics {
@@ -66,6 +70,7 @@ pub struct SpocAssignmentsDiagnostics {
 }
 
 /// SPOC 作业详情。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpocAssignmentDetail {
@@ -126,18 +131,6 @@ pub struct SpocSubmitAction {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SpocSubmitSummary {
-    pub title: String,
-    pub course_name: String,
-    pub file_name: String,
-    pub byte_len: u64,
-    pub due_time: Option<String>,
-    pub past_due: Option<bool>,
-    pub late_submission_deadline: Option<String>,
-    pub submission_count: Option<u32>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SpocSubmitReceipt {
     pub submitted_at: Option<String>,
     pub file_name: String,
@@ -187,5 +180,5 @@ pub enum SpocDownloadTarget {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SpocDownloadReceipt {
     pub file_name: String,
-    pub byte_len: u64,
+    pub byte_len: i64,
 }

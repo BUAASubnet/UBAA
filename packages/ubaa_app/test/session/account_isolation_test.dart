@@ -4,11 +4,101 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
+  test('同号重认证和清缓存保留资源树，正式退出后重登新建资源树', () async {
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'local', username: 'fixture'),
+    );
+    final session = AppSession(
+      configDir: '/fixture',
+      bridge: FakeBridgeAdapter(),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final first = session.store;
+    final id = session.current.sessionId;
+    const input = LoginInput(
+      username: 'fixture',
+      password: 'fixture',
+      autoLogin: true,
+      rememberPassword: true,
+    );
+    await session.reauthenticateInPlace(input);
+    await session.current.clearBusinessCache();
+    expect(session.store, same(first));
+    expect(session.current.sessionId, id);
+    await session.logout();
+    expect(first.isDisposed, isTrue);
+    await session.login(input, triggerStartupRevalidation: false);
+    expect(session.store, isNot(same(first)));
+    expect(session.current.sessionId, greaterThan(id));
+    await session.dispose();
+    expect((await accounts.read())?.canRestore, isTrue);
+  });
+
+  test('退出先撤销本地许可，拒绝新写入，等待已发送的写入结束后再注销', () async {
+    final pause = AsyncPause();
+    final client = FakeBridgeSessionClient()
+      ..onWrite = (operation) async {
+        await pause.pause();
+        return ActionResult(
+          operation: operation,
+          success: true,
+          message: '已提交',
+        );
+      };
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+    );
+    final session = AppSession(
+      configDir: '/fixture',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final auth = session.current;
+    const action = BykcSelectAction(
+      courseId: 42,
+      eligibility: ActionEligibility.allowed,
+    );
+    final write = auth.bykcSelectCourse(action);
+    await pause.reached;
+    final closing = session.logout();
+    try {
+      expect(session.phase.value, AppPhase.signingOut);
+      expect(auth.store.activeBridgeClient, isNull);
+      await expectLater(
+        auth.bykcSelectCourse(action),
+        throwsA(isA<BackendException>()),
+      );
+      expect((await accounts.read())?.canRestore, isFalse);
+      expect(client.logoutCalls, 0);
+      expect(client.disposeCalls, 0);
+    } finally {
+      pause.release();
+      await expectLater(
+        write,
+        throwsA(
+          isA<BackendException>().having(
+            (error) => error.code,
+            'code',
+            UbaaErrorCode.operationConflict,
+          ),
+        ),
+      );
+      await closing;
+    }
+    expect(client.logoutCalls, 1);
+    expect(client.disposeCalls, 1);
+    expect(session.phase.value, AppPhase.login);
+  });
+
   test('AsyncPause 并发交错：登出或换号后，旧账号迟到异步读取与事件不得泄漏到新账号作用域', () async {
     final lateReadPause = AsyncPause();
     final clientA = FakeBridgeSessionClient(accountId: 'user-a')
@@ -60,7 +150,7 @@ void main() {
 
     await session.bootstrap(triggerStartupRevalidation: false);
     expect(session.user.value?.username, 'user-a');
-    final staleGen = session.accountGeneration;
+    final previous = session.current;
 
     // 账号 A 发起一次会被暂停的读取
     final inFlightA = session.store.refreshCoreSlot(CoreSlotId.scheduleToday);
@@ -70,12 +160,12 @@ void main() {
     await session.logout(clearAccount: true);
     expect(session.phase.value, AppPhase.login);
     expect(session.user.value, isNull);
-    expect(session.store.scheduleToday.value.data, isNull);
-    expect(session.accountGeneration, greaterThan(staleGen));
+    expect(session.authenticated, isNull);
+    expect(previous.store.isDisposed, isTrue);
     expect(clientA.logoutCalls, 1);
     expect(clientA.disposeCalls, 1);
-    expect(accounts.resetCacheKeyIds, ['id-a']);
-    expect((await accounts.read())?.account?.id, 'id-a');
+    expect(accounts.removedAccountIds, ['id-a']);
+    expect((await accounts.read())?.account, isNull);
     expect(await vault.read(), isNull);
 
     // 切换登录账号 B（复用 preAuth clientB）
@@ -84,6 +174,7 @@ void main() {
       triggerStartupRevalidation: false,
     );
     expect(session.phase.value, AppPhase.home);
+    expect(session.current.sessionId, greaterThan(previous.sessionId));
     expect(session.user.value?.username, 'user-b');
     expect(
       session.store.scheduleToday.value.data?.details.single.title,
@@ -127,7 +218,7 @@ void main() {
     expect(session.phase.value, AppPhase.login);
     expect(session.user.value, isNull);
     expect(session.needsInteraction.value, '身份版本已撤销');
-    expect(session.store.scheduleToday.value.data, isNull);
+    expect(session.authenticated, isNull);
     expect(client.disposeCalls, 1);
   });
 
@@ -164,7 +255,7 @@ void main() {
         containsAllInOrder(['logout', 'client.dispose', 'sink.cancel']),
       );
 
-      // 2) AccountSessionScope.dispose / session.dispose 路径
+      // 2) AuthenticatedSession.dispose / session.dispose 路径
       await session.login(
         const LoginInput(username: 'sink-b', password: 'pw'),
         triggerStartupRevalidation: false,
@@ -221,9 +312,6 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
       );
 
   @override
-  int get contractVersion => _inner.contractVersion;
-
-  @override
   Stream<AppBridgeEvent> subscribeEvents() => _controller.stream;
 
   @override
@@ -246,9 +334,9 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
   );
 
   @override
-  Future<void> logout({BridgeSharedAccount? sharedScope}) async {
+  Future<void> logout() async {
     trace.add('logout');
-    await _inner.logout(sharedScope: sharedScope);
+    await _inner.logout();
   }
 
   @override

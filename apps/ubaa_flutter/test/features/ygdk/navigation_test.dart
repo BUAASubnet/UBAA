@@ -1,30 +1,29 @@
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_flutter/main.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-import '../../support/ygdk/backend.dart';
+import '../../support/ygdk/data.dart';
 
 void main() {
   testWidgets('阳光仅进入可见页面后补记录，隐藏后刷新不自动追加查询', (tester) async {
-    final backend = await _mount(tester);
-    expect(backend.queries, isEmpty);
+    final queries = await _mount(tester);
+    expect(queries, isEmpty);
     await tapVisible(tester, find.widgetWithText(Card, FeatureId.ygdk.title));
-    expect(backend.queries, hasLength(1));
+    expect(queries, hasLength(1));
     expect(find.text('合成运动记录 1'), findsOneWidget);
     await tapVisible(tester, find.byTooltip('返回'));
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.reads.onRefresh();
+    await shell.host.refresh();
     await tester.pumpAndSettle();
-    expect(backend.queries, hasLength(1));
+    expect(queries, hasLength(1));
   });
   testWidgets('阳光加载更多追加记录，向上滚动仍保留首批记录', (tester) async {
-    final backend = await _mount(tester, state: 'many');
+    final queries = await _mount(tester, state: 'many');
     await tapVisible(tester, find.widgetWithText(Card, FeatureId.ygdk.title));
     final scroll = find
         .descendant(
@@ -39,7 +38,7 @@ void main() {
       maxScrolls: 40,
     );
     await tapVisible(tester, find.text('加载更多'));
-    expect(backend.queries.last.page, 2);
+    expect(queries.last.page, 2);
     await tester.scrollUntilVisible(
       find.text('合成运动记录 40'),
       300,
@@ -53,7 +52,7 @@ void main() {
   });
 }
 
-Future<SportsBackend> _mount(
+Future<List<FeatureQuery>> _mount(
   WidgetTester tester, {
   String state = 'normal',
 }) async {
@@ -61,11 +60,11 @@ Future<SportsBackend> _mount(
   tester.view.physicalSize = const Size(402, 874);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
-  final backend = SportsBackend(state: state);
+  final queries = <FeatureQuery>[];
   await tester.pumpWidget(
     UbaaFlutterApp(
       preferenceValues: acceptedPrivacyPreferences(),
-      backend: backend,
+      backend: createSportsAdapter(state: state, queries: queries),
       localAccountStore: MemoryLocalAccountStore(
         initialAccount: const LocalAccount(
           id: 'synthetic',
@@ -81,5 +80,5 @@ Future<SportsBackend> _mount(
     ),
   );
   await tester.pumpAndSettle();
-  return backend;
+  return queries;
 }

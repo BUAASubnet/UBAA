@@ -17,19 +17,21 @@ pub(crate) use classroom::ClassroomState;
 #[cfg(test)]
 pub(crate) use credentials::StoreCredentialHook;
 pub(crate) use credentials::{
-    BykcCredential, BykcState, CgyyState, FinanceCredential, LibBookCredential, LibBookState,
-    SigninCredential, SigninState, SpocCredential, SpocState, YgdkCredential, YgdkState,
+    BykcCredential, BykcState, CgyyState, DormitoryCredential, FinanceCredential,
+    LibBookCredential, LibBookState, SigninCredential, SigninState, SpocCredential, SpocState,
+    YgdkCredential, YgdkState,
 };
 
 /// 仅由一条路线/一个客户端的运行时和读取工作线程共享的状态。
 #[derive(Debug, Default)]
 pub(crate) struct RouteFeatureState {
     lifecycle_generation: std::sync::Mutex<u64>,
-    pub(crate) academic_identity: std::sync::Mutex<Option<(u64, StudentKind)>>,
+    pub(crate) academic_identity: std::sync::Mutex<Option<(u64, StudentKind, Option<i64>)>>,
     pub(crate) academic_identity_read: tokio::sync::Mutex<()>,
     pub(crate) byxt_gate: tokio::sync::Mutex<()>,
-    pub(crate) detected_campus: std::sync::Mutex<Option<(u64, CampusArea)>>,
+    pub(crate) detected_campus: std::sync::Mutex<Option<(u64, CampusArea, Option<i64>)>>,
     pub(crate) bykc: BykcState,
+    pub(crate) bykc_semester: std::sync::Mutex<Option<(u64, String, String)>>,
     pub(crate) cgyy: CgyyState,
     /// 杭州校区空间预约（hzsm）的业务令牌；与北京研讨室令牌分开保存。
     pub(crate) hz_cgyy: CgyyState,
@@ -41,7 +43,7 @@ pub(crate) struct RouteFeatureState {
     pub(crate) ygdk: YgdkState,
     pub(crate) ihome: IhomeState,
     pub(crate) finance: CredentialState<FinanceCredential>,
-    pub(crate) dormitory: CredentialState<String>,
+    pub(crate) dormitory: CredentialState<DormitoryCredential>,
 }
 
 impl RouteFeatureState {
@@ -53,47 +55,101 @@ impl RouteFeatureState {
         self.academic_identity
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .filter(|(stored, _)| *stored == *generation)
-            .map(|(_, kind)| kind)
+            .filter(|(stored, _, _)| *stored == *generation)
+            .map(|(_, kind, _)| kind)
+    }
+    pub(crate) fn cached_academic_identity_with_lease(
+        &self,
+        now: i64,
+        ttl: i64,
+    ) -> Option<(StudentKind, Option<i64>)> {
+        let generation = self.lifecycle_lock();
+        let mut slot = self
+            .academic_identity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (stored, kind, issued_at) = (*slot)?;
+        if stored != *generation {
+            return None;
+        }
+        if issued_at.is_some_and(|saved| saved > now || now.saturating_sub(saved) > ttl) {
+            *slot = None;
+            return None;
+        }
+        Some((kind, issued_at))
     }
     pub(crate) fn seed_academic_identity(&self, kind: Option<StudentKind>) {
+        self.seed_academic_identity_at(kind, None);
+    }
+    pub(crate) fn seed_academic_identity_at(
+        &self,
+        kind: Option<StudentKind>,
+        issued_at: Option<i64>,
+    ) {
         let generation = self.lifecycle_lock();
         *self
             .academic_identity
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            kind.map(|kind| (*generation, kind));
+            kind.map(|kind| (*generation, kind, issued_at));
     }
     pub(crate) fn cached_detected_campus(&self) -> Option<CampusArea> {
         let generation = self.lifecycle_lock();
         self.detected_campus
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .filter(|(stored, _)| *stored == *generation)
-            .map(|(_, area)| area)
+            .filter(|(stored, _, _)| *stored == *generation)
+            .map(|(_, area, _)| area)
+    }
+    pub(crate) fn cached_detected_campus_with_lease(
+        &self,
+        now: i64,
+        ttl: i64,
+    ) -> Option<(CampusArea, Option<i64>)> {
+        let generation = self.lifecycle_lock();
+        let mut slot = self
+            .detected_campus
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (stored, area, issued_at) = (*slot)?;
+        if stored != *generation {
+            return None;
+        }
+        if issued_at.is_some_and(|saved| saved > now || now.saturating_sub(saved) > ttl) {
+            *slot = None;
+            return None;
+        }
+        Some((area, issued_at))
     }
     pub(crate) fn seed_detected_campus(&self, area: Option<CampusArea>) {
+        self.seed_detected_campus_at(area, None);
+    }
+    pub(crate) fn seed_detected_campus_at(&self, area: Option<CampusArea>, issued_at: Option<i64>) {
         let generation = self.lifecycle_lock();
         *self
             .detected_campus
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            area.map(|area| (*generation, area));
+            area.map(|area| (*generation, area, issued_at));
     }
-    pub(crate) fn seed_signin_if_generation(&self, expected: u64, credential: SigninCredential) {
+    pub(crate) fn cached_bykc_semester(&self) -> Option<(String, String)> {
         let generation = self.lifecycle_lock();
-        if *generation == expected {
-            self.signin.seed_if_empty(credential);
-        }
+        self.bykc_semester
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .filter(|(stored, _, _)| *stored == *generation)
+            .map(|(_, start, end)| (start.clone(), end.clone()))
+    }
+    pub(crate) fn seed_bykc_semester(&self, start: String, end: String) {
+        let generation = self.lifecycle_lock();
+        *self
+            .bykc_semester
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((*generation, start, end));
     }
     pub(crate) fn clear(&self) {
         self.clear_locked(&mut self.lifecycle_lock());
-    }
-    pub(crate) fn clear_if_generation(&self, expected: u64) {
-        let mut generation = self.lifecycle_lock();
-        if *generation == expected {
-            self.clear_locked(&mut generation);
-        }
     }
     fn lifecycle_lock(&self) -> std::sync::MutexGuard<'_, u64> {
         self.lifecycle_generation
@@ -113,6 +169,10 @@ impl RouteFeatureState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.bykc.clear();
+        *self
+            .bykc_semester
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.cgyy.clear();
         self.hz_cgyy.clear();
         self.libbook.clear();
@@ -138,8 +198,9 @@ mod tests {
     };
 
     use super::{
-        AssignmentList, BykcCredential, BykcState, JudgeState, RouteFeatureState, SigninCredential,
-        SigninState, StoreCredentialHook, YgdkCredential, YgdkState,
+        AssignmentList, BykcCredential, BykcState, DormitoryCredential, JudgeState,
+        RouteFeatureState, SigninCredential, SigninState, StoreCredentialHook, YgdkCredential,
+        YgdkState,
     };
 
     #[test]
@@ -151,7 +212,7 @@ mod tests {
         state.clear();
         assert_eq!(state.cached_detected_campus(), None);
         state.seed_detected_campus(Some(CampusArea::Beijing));
-        state.clear_if_generation(generation);
+        assert_ne!(generation, state.lifecycle_generation());
         assert_eq!(state.cached_detected_campus(), Some(CampusArea::Beijing));
     }
 
@@ -163,35 +224,19 @@ mod tests {
             uid: 42,
             token: "ygdk-state-secret-token".into(),
         });
+        assert!(state.dormitory.store_credential(
+            state.dormitory.generation(),
+            DormitoryCredential {
+                username: "dormitory-state-secret-user".into(),
+                token: crate::domain::SecretValue::new("dormitory-state-secret-token"),
+            },
+        ));
 
         let rendered = format!("{state:?}");
         assert!(!rendered.contains("cgyy-state-secret-token"));
         assert!(!rendered.contains("ygdk-state-secret-token"));
-    }
-
-    #[test]
-    fn 只读签到凭据不覆盖主客户端凭据且不能跨清理代次回填() {
-        let state = RouteFeatureState::default();
-        let generation = state.lifecycle_generation();
-        let primary = SigninCredential {
-            user_id: "fixture-user".into(),
-            session_id: "fixture-primary".into(),
-        };
-        let worker = SigninCredential {
-            user_id: "fixture-user".into(),
-            session_id: "fixture-reader".into(),
-        };
-        assert!(
-            state
-                .signin
-                .store_credential(state.signin.generation(), primary.clone())
-        );
-
-        state.seed_signin_if_generation(generation, worker.clone());
-        assert_eq!(state.signin.credential(), Some(primary));
-        state.clear();
-        state.seed_signin_if_generation(generation, worker);
-        assert!(state.signin.credential().is_none());
+        assert!(!rendered.contains("dormitory-state-secret-user"));
+        assert!(!rendered.contains("dormitory-state-secret-token"));
     }
 
     #[test]

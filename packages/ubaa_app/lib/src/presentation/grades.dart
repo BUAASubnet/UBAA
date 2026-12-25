@@ -1,4 +1,11 @@
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
+
+bool gradeMatchesView(GradeRecord grade, FeatureQueryView view) {
+  final scored = grade.score?.trim().isNotEmpty ?? false;
+  if (view == FeatureQueryView.gradesScored) return scored;
+  if (view == FeatureQueryView.gradesMissing) return !scored;
+  return true;
+}
 
 /// 单次读取与已缓存学期使用同一白名单投影，不从兼容字段反解析成绩。
 FeatureResult projectGrades(
@@ -8,15 +15,7 @@ FeatureResult projectGrades(
   DataEvidence? evidence,
 }) {
   final grades = overview.grades
-      .where(
-        (item) => switch (view) {
-          FeatureQueryView.gradesScored =>
-            item.score?.trim().isNotEmpty ?? false,
-          FeatureQueryView.gradesMissing =>
-            !(item.score?.trim().isNotEmpty ?? false),
-          _ => true,
-        },
-      )
+      .where((item) => gradeMatchesView(item, view))
       .toList(growable: false);
   final label = switch (view) {
     FeatureQueryView.gradesScored => '门已出成绩课程',
@@ -39,7 +38,7 @@ FeatureResult projectGrades(
               (item) => FeatureDetail(
                 title: item.courseName ?? item.courseCode ?? '课程',
                 subtitle: item.courseCode,
-                presentation: item,
+                presentation: GradePresentation(item),
                 fields: List.unmodifiable([
                   for (final (label, value) in <(String, String?)>[
                     ('成绩', item.score),

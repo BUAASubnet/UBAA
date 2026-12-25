@@ -1,0 +1,270 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart' show LocalDiagnostics;
+import 'package:ubaa_app/shared_accounts.dart';
+
+import '../bridge/bridge_adapter.dart';
+import '../bridge/bridge_exceptions.dart';
+import '../services/assistant.dart';
+import '../store/resource_store.dart';
+import 'app_session_reads.dart';
+import 'app_session_writes.dart';
+
+final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
+  AuthenticatedSession({
+    required this.accountKey,
+    required this.offline,
+    required this.account,
+    required this.client,
+    required this.store,
+    this.autoLoginAllowed = true,
+    this.sharedSnapshot,
+    AccountAssistant? assistant,
+    AccountStateStore? accounts,
+    AccountAssistant Function(AiProfileStore)? createAssistant,
+    void Function()? onAssistantChanged,
+  }) : _createAssistant = createAssistant,
+       _onAssistantChanged = onAssistantChanged {
+    _assistant.value = assistant;
+    if (assistant != null) _enabled = true;
+    _bindProfiles(accounts, sharedSnapshot);
+  }
+
+  static int _nextId = 0;
+  final int sessionId = ++_nextId;
+  final String accountKey;
+  @override
+  final ValueListenable<bool> offline;
+  bool _stopping = false;
+  @override
+  bool get isActive => !_stopping && !_disposed;
+  void checkCurrent() {
+    if (!isActive)
+      throw const BackendException(
+        UbaaErrorCode.operationConflict,
+        clientDisposed: true,
+      );
+  }
+
+  @override
+  BridgeSessionClient requireActiveWriteClient() {
+    checkCurrent();
+    return client;
+  }
+
+  @override
+  ResourceStore get writeStore => store;
+  @override
+  LocalDiagnostics get diagnostics => store.diagnostics;
+  @override
+  void reportSchoolError(UiError issue) {
+    if (isActive) store.onUpdateRequired?.call(issue);
+  }
+
+  final mutationEpoch = ValueNotifier<int>(0);
+  final featureMutations = <FeatureId, int>{};
+  final scheduleImportProgress = ValueNotifier<ScheduleImportProgress?>(null);
+  @override
+  void markMutationCommitted(FeatureId? feature) {
+    if (!isActive || feature == null) return;
+    featureMutations.update(feature, (epoch) => epoch + 1, ifAbsent: () => 1);
+    mutationEpoch.value++;
+  }
+
+  AgendaService? _agenda;
+  AgendaService? get agenda {
+    if (!isActive) return null;
+    if (_agenda != null) return _agenda;
+    final backend = agendaBackend;
+    return backend == null
+        ? null
+        : _agenda = AgendaService(
+            backend,
+            syncDebounce: const Duration(seconds: 3),
+          );
+  }
+
+  Future<void> Function()? clearPlatformState;
+  Future<void> Function()? finishPreferences;
+
+  final LocalAccount account;
+  final AccountAssistant Function(AiProfileStore)? _createAssistant;
+  final void Function()? _onAssistantChanged;
+  final _assistant = ValueNotifier<AccountAssistant?>(null);
+  AccountAssistant? get assistant => _assistant.value;
+  ValueListenable<AccountAssistant?> get assistantListenable => _assistant;
+  @override
+  final BridgeSessionClient client;
+  final ResourceStore store;
+  bool autoLoginAllowed;
+  LocalAccountSnapshot? sharedSnapshot;
+  bool reauthenticatingInPlace = false;
+  String? deferredInvalidationReason;
+
+  StreamSubscription<AppBridgeEvent>? eventSubscription;
+  bool _disposed = false;
+
+  bool get isDisposed => _disposed;
+
+  AiProfileStore? _profiles;
+  bool? _enabled;
+  int _switchRevision = 0;
+  Future<void> _switchWrites = Future<void>.value();
+  AiProfileStore get profiles =>
+      _profiles ?? (throw const SecureMaterialException());
+  bool get canManageAssistant => isActive && _profiles != null;
+
+  void _bindProfiles(
+    AccountStateStore? accounts,
+    LocalAccountSnapshot? snapshot,
+  ) {
+    _profiles =
+        accounts != null &&
+            accounts.isAvailable &&
+            snapshot != null &&
+            snapshot.state.account?.id == account.id
+        ? AiProfileStore.fromSnapshot(accounts, snapshot)
+        : null;
+  }
+
+  /// 安全存储恢复后仍可补建。助手偏好读取失败不影响校园登录。
+  Future<void> restoreAssistant() async {
+    final store = _profiles;
+    if (_enabled != null || store == null || !isActive) return;
+    try {
+      final enabled = await store.assistantEnabled();
+      if (!isActive || !identical(store, _profiles) || _enabled != null) return;
+      _enabled = enabled;
+      _replaceAssistant();
+    } on SecureMaterialException {
+      // 无法确认原许可时保持关闭，仍可在设置中清理本机数据。
+    }
+  }
+
+  Future<void> setAssistantEnabled(bool enabled) async {
+    if (!isActive) throw const LocalAccountConflict();
+    final store = profiles;
+    final revision = ++_switchRevision;
+    // 材料锁只保证互斥，不保证取锁顺序。按选择顺序写入，单次失败只返回给本次调用。
+    final write = _switchWrites.then((_) => store.setAssistantEnabled(enabled));
+    _switchWrites = write.catchError((Object _) {});
+    // 关闭先使在途任务失效，开启则在本机选择保存成功后才装配服务。
+    if (!enabled) {
+      _enabled = false;
+      _replaceAssistant();
+    }
+    await trackWrite(write);
+    if (!isActive || !identical(store, _profiles)) {
+      throw const LocalAccountConflict();
+    }
+    if (enabled && revision == _switchRevision && assistant == null) {
+      _enabled = true;
+      _replaceAssistant();
+    }
+  }
+
+  AccountAssistant? _buildAssistant() {
+    final profiles = _profiles;
+    if (_enabled != true || profiles == null) return null;
+    final previous = assistant;
+    if (previous == null) return _createAssistant?.call(profiles);
+    return AccountAssistant(
+      profiles,
+      configDir: previous.configDir,
+      campus: previous.campus,
+      resources: previous.resources,
+      business: previous.business,
+      open: previous.open,
+      openAgent: previous.openAgent,
+      models: previous.models,
+      openHistory: previous.openHistory,
+      openMemories: previous.openMemories,
+    );
+  }
+
+  /// 同号重认证保留宿主能力，旧请求和授权不能沿用新快照。
+  void rebindAfterReauth(
+    SharedAccountBinding binding, {
+    AiTaskAuthentication? task,
+  }) {
+    if (!isActive || binding.isRevocation || binding.account.id != account.id) {
+      throw const LocalAccountConflict();
+    }
+    final previous = assistant;
+    if (task != null &&
+        previous != null &&
+        previous.waitingForAuthentication(task) &&
+        sharedSnapshot?.state.generation == binding.generation) {
+      previous.completeTaskAuthentication(task, previous);
+      return;
+    }
+    sharedSnapshot = binding.snapshot;
+    _bindProfiles(binding.accounts, binding.snapshot);
+    _replaceAssistant(task: task);
+  }
+
+  void _replaceAssistant({AiTaskAuthentication? task}) {
+    final next = _buildAssistant();
+    if (task != null && next != null) {
+      assistant?.completeTaskAuthentication(task, next);
+    }
+    assistant?.dispose();
+    _assistant.value = next;
+    _onAssistantChanged?.call();
+  }
+
+  AccountAssistant? _retiringAssistant;
+
+  void stop() {
+    if (_stopping) return;
+    _stopping = true;
+    store.stopAcceptingRequests();
+    _agenda?.stopAcceptingRequests();
+    _retiringAssistant = assistant?..stopAcceptingRequests();
+    _assistant.value = null;
+    _onAssistantChanged?.call();
+  }
+
+  Future<void>? _draining;
+  Future<void> drain() => _draining ??= _drain();
+  Future<void> _drain() async {
+    store.stopRequests();
+    _retiringAssistant?.cancelPending();
+    await Future.wait([
+      drainWrites(),
+      ?_agenda?.pendingWrites,
+      if (finishPreferences != null) finishPreferences!(),
+    ]);
+  }
+
+  Future<void> dispose() async {
+    if (_disposed) return;
+    stop();
+    _disposed = true;
+    try {
+      await drain();
+    } finally {
+      _retiringAssistant?.dispose();
+      _retiringAssistant = null;
+      _assistant.dispose();
+      store.dispose();
+      mutationEpoch.dispose();
+      scheduleImportProgress.dispose();
+      try {
+        await _agenda?.dispose();
+      } finally {
+        await _releaseClient();
+      }
+    }
+  }
+
+  Future<void> _releaseClient() async {
+    try {
+      await client.dispose();
+    } finally {
+      await eventSubscription?.cancel();
+    }
+  }
+}

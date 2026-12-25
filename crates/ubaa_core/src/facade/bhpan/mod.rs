@@ -8,17 +8,17 @@ mod versions;
 pub use crate::domain::bhpan::transfer::BhpanTransfer;
 pub use crate::features::bhpan::upload::BhpanUploadSource;
 pub(in crate::facade) mod state;
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(test)]
 mod tests;
-#[cfg(all(test, feature = "test-contract"))]
+#[cfg(test)]
 mod transfer_tests;
 mod write;
 use crate::auth::tree::SubsystemKind;
 use crate::domain::{
     ConnectionMode, SecretValue,
     bhpan::{
-        BhpanCapabilities, BhpanCapability, BhpanListRange, BhpanPage, BhpanRootKind, BhpanScope,
-        BhpanShare, BhpanSize,
+        BhpanCapabilities, BhpanCapability, BhpanItemKind, BhpanListRange, BhpanPage,
+        BhpanRootKind, BhpanScope, BhpanShare, BhpanShareDelivery, BhpanSize,
     },
 };
 use crate::error::{Result, UbaaError};
@@ -108,8 +108,6 @@ impl UbaaClient {
         }
     }
     pub(in crate::facade) fn bhpan_scope(&self) -> Result<()> {
-        self.runtime_for(ConnectionMode::Direct)
-            .ensure_primary_client()?;
         let resolution = self
             .resolve_operation_sync(crate::facade::types::Operation::Bhpan)
             .map_err(|failure| failure.error)?;
@@ -562,20 +560,38 @@ impl UbaaClient {
             })
             .await?;
         let records = parse::share_records(&bytes)?;
+        let fallback_kind = match a.item.kind {
+            BhpanItemKind::Folder => "folder",
+            BhpanItemKind::File => "file",
+        };
         self.guard_latest_session_ownership()?;
         let mut bhpan = self.lock_bhpan();
         Ok(records
             .into_iter()
-            .map(|s| bhpan.publish_share(s, false))
+            .map(|mut s| {
+                if s.item.kind.is_none() {
+                    s.item.kind = Some(fallback_kind.to_owned());
+                }
+                bhpan.publish_share(s, false)
+            })
             .collect())
+    }
+    /// 在显式分享交互中交付链接与可选提取码，不用于自动诊断。
+    /// # Errors
+    /// 当前会话或分享句柄失效时失败。
+    pub async fn bhpan_share_delivery(&self, handle: &str) -> Result<BhpanShareDelivery> {
+        self.bhpan_ready().await?;
+        let (s, _) = self.lock_bhpan().share(handle)?;
+        let link = format!("{}/link/{}", wire::ORIGIN, share::id(&s.id)?);
+        let code = s.password.expose_secret().trim();
+        let extract_code = (!code.is_empty()).then(|| code.to_owned());
+        Ok(BhpanShareDelivery { link, extract_code })
     }
     /// 在显式分享交互中交付链接，不用于自动诊断。
     /// # Errors
     /// 当前会话或分享句柄失效时失败。
     pub async fn bhpan_share_link(&self, handle: &str) -> Result<String> {
-        self.bhpan_ready().await?;
-        let (s, _) = self.lock_bhpan().share(handle)?;
-        Ok(format!("{}/link/{}", wire::ORIGIN, share::id(&s.id)?))
+        Ok(self.bhpan_share_delivery(handle).await?.link)
     }
     /// 打开接收分享，临时 Token 仅在 Core 内保存。
     /// # Errors

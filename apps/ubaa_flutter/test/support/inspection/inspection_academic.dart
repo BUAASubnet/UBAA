@@ -1,6 +1,6 @@
 part of 'backend.dart';
 
-extension _AcademicInspection on _InspectionBackend {
+extension _AcademicInspection on _InspectionData {
   List<FeatureDetail> _academicDetails(FeatureId feature, FeatureQuery q) {
     switch (feature) {
       case FeatureId.schedule:
@@ -153,21 +153,21 @@ extension _AcademicInspection on _InspectionBackend {
               {'成绩': '92', '绩点': '3.8', '学分': '4.0', '课程类型': '专业必修'},
               subtitle: 'CS-DEMO-00',
               presentation: GradePresentation(
-                courseCode: 'CS-DEMO-00',
-                score: '92',
-                gradePoint: '3.8',
-                credit: 4.0,
-                courseType: '专业必修',
-                termCode: q.term,
+                GradeRecord(
+                  courseCode: 'CS-DEMO-00',
+                  score: '92',
+                  gradePoint: '3.8',
+                  credit: 4.0,
+                  courseType: '专业必修',
+                  termCode: q.term,
+                ),
               ),
             ),
             _item(
               '综合实践',
               {'成绩': '通过', '绩点': '优秀', '学分': '2.0'},
               presentation: const GradePresentation(
-                score: '通过',
-                gradePoint: '优秀',
-                credit: 2.0,
+                GradeRecord(score: '通过', gradePoint: '优秀', credit: 2.0),
               ),
             ),
           ],
@@ -175,14 +175,14 @@ extension _AcademicInspection on _InspectionBackend {
             _item('学术写作', {
               '成绩': '未出分',
               '学分': '1.5',
-            }, presentation: const GradePresentation(credit: 1.5)),
+            }, presentation: const GradePresentation(GradeRecord(credit: 1.5))),
         ];
       case FeatureId.classroom:
         final date = q.date ?? DateTime.now();
         final queryDate =
             '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
         final rooms = [
-          ClassroomPresentation(
+          ClassroomRecord(
             queryDate: queryDate,
             campus: q.campus ?? 1,
             roomId: 'room-a201',
@@ -190,7 +190,7 @@ extension _AcademicInspection on _InspectionBackend {
             floorName: '合成教学楼 / 二层',
             availableSections: '1,2,5,6,9,10,13',
           ),
-          ClassroomPresentation(
+          ClassroomRecord(
             queryDate: queryDate,
             campus: q.campus ?? 1,
             roomId: 'room-b305',
@@ -212,7 +212,7 @@ extension _AcademicInspection on _InspectionBackend {
                     room.sectionTokens.contains(q.section)))
               _item(room.roomId == 'room-a201' ? '合成教学楼 A201' : '合成教学楼 B305', {
                 '可用节次': room.availableSections,
-              }, presentation: room),
+              }, space: room),
         ];
       default:
         throw StateError('非学业巡检领域');

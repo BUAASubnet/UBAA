@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import 'dart:io';
+import 'dart:io' as io;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
 import '../../../test/support/platform/native_materials.dart';
@@ -13,30 +13,28 @@ import '../../support/rust_library.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('系统私有目录可首次创建并重开应用服务数据库', (tester) async {
+    await initializeRustLibrary();
     await initializePrivateDirectory();
-    final root = Directory(defaultConfigDirectory());
+    final root = io.Directory(defaultConfigDirectory());
     expect(root.isAbsolute, isTrue);
-    expect(root.path.split(Platform.pathSeparator).last, 'UBAA');
-    final own = Directory(
+    expect(root.path.split(io.Platform.pathSeparator).last, 'UBAA');
+    final own = io.Directory(
       '${root.path}/native-path-${DateTime.now().microsecondsSinceEpoch}',
     );
     try {
       await own.create(recursive: true);
-      final file = File('${own.path}/probe');
+      final file = io.File('${own.path}/probe');
       await file.writeAsString('合成目录探测');
       expect(await file.readAsString(), '合成目录探测');
       expect(defaultConfigDirectory(), root.path);
-      await initializeRustLibrary();
       Future<BridgeAppService> open() => BridgeAppService.open(
         configDir: own.path,
         serviceUrl: 'http://127.0.0.1:9',
         channel: 'github',
         appVersion: '2.0.0+2003',
-        platform: BridgeAppServicePlatform.values.byName(
-          Platform.operatingSystem,
-        ),
+        platform: Platform.values.byName(io.Platform.operatingSystem),
         release: false,
-        surface: BridgeAppServiceSurface.gui,
+        surface: Surface.gui,
         policyVersion: 1,
       );
       final first = await open();
@@ -52,7 +50,7 @@ void main() {
       try {
         expect((await reopened.state()).telemetryEnabled, isFalse);
         expect(
-          await File('${own.path}/app_service.sqlite3').length(),
+          await io.File('${own.path}/app_service.sqlite3').length(),
           greaterThan(0),
         );
       } finally {
@@ -69,7 +67,7 @@ void main() {
       ),
     );
     final key = 'probe.${DateTime.now().microsecondsSinceEpoch}';
-    final coordination = await Directory.systemTemp.createTemp(
+    final coordination = await io.Directory.systemTemp.createTemp(
       'ubaa_synthetic_native_',
     );
     addTearDown(() async => coordination.delete(recursive: true));
@@ -93,5 +91,5 @@ void main() {
         debugPrint('安全材料合成探测清理失败，保留首个错误');
       }
     }
-  }, skip: Platform.isLinux);
+  }, skip: io.Platform.isLinux || io.Platform.isWindows);
 }

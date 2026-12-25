@@ -10,12 +10,10 @@ import 'agenda/models.dart';
 import 'agenda/school.dart';
 import 'cache.dart';
 import 'client.dart';
+import 'mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'read.dart';
-import 'shared_account.dart';
 
-// These functions are ignored because they are not marked as `pub`: `task`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `try_from`
+// These functions are ignored because they are not marked as `pub`: `into_core`, `task`
 
 /// 复用 Core 的教学周规则生成校园时区重复规则。
 ///
@@ -33,20 +31,13 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
   /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
   Future<void> activate();
 
+  BridgeAgendaStore bindClient({required BridgeClient client});
+
   /// 显式清除本账号日程，返回未同步记录数。
   ///
   /// # Errors
   /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
   Future<int> clearLocalData();
-
-  /// 清除覆盖并保留待同步删除标记。
-  ///
-  /// # Errors
-  /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
-  Future<void> clearOverlay({
-    required BridgeSchoolAgendaKey key,
-    required BridgeAgendaTime now,
-  });
 
   /// 完成或重新挂起原始发生。
   ///
@@ -85,19 +76,6 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
     required BridgeAgendaTime now,
   });
 
-  /// 按原始发生时间修改指定范围，返回后续系列的新 UUID。
-  ///
-  /// # Errors
-  /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
-  Future<String?> edit({
-    required String itemId,
-    required BridgeAgendaEditScope scope,
-    BridgeAgendaTime? at,
-    required BridgeAgendaContent content,
-    String? rrule,
-    required BridgeAgendaTime now,
-  });
-
   /// 原子保存内容、重复规则与假期排除日期。
   ///
   /// # Errors
@@ -110,23 +88,12 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
     required BridgeAgendaTime now,
   });
 
-  /// 导出选定日期范围的本机快照。
-  ///
-  /// # Errors
-  /// 日期、内容或存储无效及账号关闭时返回稳定日程错误。
-  Future<BridgeAgendaExport> exportIcs({
-    required BridgeAgendaQuery query,
-    required bool includeCompleted,
-  });
-
-  /// 导出同账号、指定路线的学校缓存及本机日程，缓存错误明确失败。
-  ///
   /// # Errors
   /// 身份、范围、缓存或日程无效时返回稳定日程错误，不生成残缺成功文件。
-  Future<BridgeAgendaExport> exportWithClient({
-    required BridgeClient client,
-    required BridgeAgendaQuery query,
-    required bool includeCompleted,
+  Future<BridgeAgendaExport> exportIcs({
+    required BridgeAgendaExportOptions options,
+    BridgeClient? client,
+    ConnectionMode? route,
   });
 
   /// 读取原始事项，包含删除标记。
@@ -147,19 +114,6 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
     accountId: accountId,
   );
 
-  ///
-  /// # Errors
-  /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。
-  static Future<BridgeAgendaStore> openShared({
-    required String configDir,
-    required String accountId,
-    required BridgeSharedAccount scope,
-  }) => RustLib.instance.api.crateApiAgendaBridgeAgendaStoreOpenShared(
-    configDir: configDir,
-    accountId: accountId,
-    scope: scope,
-  );
-
   /// 读取覆盖和删除标记。
   ///
   /// # Errors
@@ -175,21 +129,14 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
     required BridgeHomeAgendaContext context,
   });
 
-  /// 学校缓存未打开时查询本地日程和学校来源缺失状态。
-  ///
-  /// # Errors
-  /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
-  Future<BridgeAgendaQueryResult> queryLocal({
-    required BridgeAgendaQuery query,
-  });
-
   /// 合并同账号、明确路线的学校缓存，缓存故障时返回本地事项。
   ///
   /// # Errors
   /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
-  Future<BridgeAgendaQueryResult> queryWithClient({
-    required BridgeClient client,
+  Future<BridgeAgendaQueryResult> query({
     required BridgeAgendaQuery query,
+    BridgeClient? client,
+    ConnectionMode? route,
   });
 
   /// 设置学校事项的本地覆盖，不改变学校数据。
@@ -197,7 +144,8 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
   /// # Errors
   /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
   Future<void> setOverlay({
-    required BridgeAgendaOverlayDraft overlay,
+    required BridgeSchoolAgendaKey key,
+    BridgeAgendaOverlayDraft? draft,
     required BridgeAgendaTime now,
   });
 
@@ -211,8 +159,4 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
   /// # Errors
   /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
   Future<int> unsyncedCount();
-
-  Future<BridgeAgendaStore> withSharedAccount({
-    required BridgeSharedAccount scope,
-  });
 }

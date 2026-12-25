@@ -1,14 +1,12 @@
-import type { Environment } from "../src/environment";
-import { createWaitContext, createScheduledController } from "./runtime";
-import { env } from "./runtime";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import worker from "../src/index";
-import { reportTelemetry } from "../src/telemetry";
+import { runAggregation } from "../src/aggregate";
+import { withTransaction } from "../src/database";
+import { pool } from "./runtime";
 import {
   createBatch,
   erase,
   migrate,
-  uploadRequest,
+  postTelemetry,
 } from "./telemetry_support";
 
 const countTables = ["counter", "error", "timing"];
@@ -22,9 +20,20 @@ const outputTables = [
   ...countTables.map((name) => `${name}_daily`),
 ];
 
+type QueryEntry = [string, unknown[]?];
+
+async function runQueries(entries: QueryEntry[]) {
+  await withTransaction(pool, undefined, async (client) => {
+    for (const [sql, values] of entries) {
+      await client.query(sql, values);
+    }
+  });
+}
+
 beforeAll(migrate);
+
 beforeEach(async () => {
-  await env.DB.batch(
+  await runQueries(
     [
       ...detailTables,
       ...outputTables,
@@ -32,18 +41,12 @@ beforeEach(async () => {
       "batches",
       "erased_installs",
       "minute_counts",
-    ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
+    ].map((table) => [`DELETE FROM ${table}`]),
   );
 });
 
 async function scheduled(instant: string) {
-  const controller = createScheduledController({
-    scheduledTime: Date.parse(instant),
-    cron: "0 19 * * *",
-  });
-  const handler = worker;
-  if (!handler.scheduled) throw new Error("应用服务未接线定时汇总");
-  await handler.scheduled(controller, env);
+  await runAggregation(pool, Date.parse(instant));
 }
 
 function active(
@@ -53,48 +56,50 @@ function active(
   version = "2.0.0",
   platform = "linux",
   channel = "github",
-) {
-  return env.DB.prepare(
+): QueryEntry {
+  return [
     "INSERT INTO active_days VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)",
-  ).bind(
-    day,
-    install,
-    user,
-    version,
-    platform,
-    channel,
-    user ? "undergrad" : "",
-    user ? 2024 : "",
-  );
+    [
+      day,
+      install,
+      user,
+      version,
+      platform,
+      channel,
+      user ? "undergrad" : "",
+      user ? 2024 : "",
+    ],
+  ];
 }
 
-function minute(minuteAt: string) {
-  return env.DB.prepare(
+function minute(minuteAt: string): QueryEntry {
+  return [
     "INSERT INTO minute_counts VALUES ($1, 'feature_loaded', 'schedule', 'success', 'linux', 'github', 1)",
-  ).bind(minuteAt);
+    [minuteAt],
+  ];
 }
 
-function lastSuccess() {
-  return env.DB.prepare("SELECT last_success_day FROM job_state").first<string>(
-    "last_success_day",
+async function lastSuccess() {
+  const result = await pool.query<{ last_success_day: string }>(
+    "SELECT last_success_day FROM job_state",
   );
+  return result.rows[0]?.last_success_day ?? null;
 }
 
 async function groups(period: string) {
   const [table, key] =
     period.length === 7 ? ["active_monthly", "month"] : ["active_daily", "day"];
-  const { results } = await env.DB.prepare(
+  const { rows } = await pool.query<{
+    dimension: string;
+    value: string;
+    users: number;
+    devices: number;
+  }>(
     `SELECT dimension, value, users, devices FROM ${table} WHERE ${key} = $1 ORDER BY dimension, value`,
-  )
-    .bind(period)
-    .all<{
-      dimension: string;
-      value: string;
-      users: number;
-      devices: number;
-    }>();
+    [period],
+  );
   return Object.fromEntries(
-    results.map(({ dimension, value, users, devices }) => [
+    rows.map(({ dimension, value, users, devices }) => [
       `${dimension}/${value}`,
       [users, devices],
     ]),
@@ -102,7 +107,7 @@ async function groups(period: string) {
 }
 
 it("首次运行按计划时间覆盖十个校园日及相交月份，并独立去重各维度", async () => {
-  await env.DB.batch([
+  await runQueries([
     active("2025-11-21", "old"),
     active("2025-11-22", "first"),
     active("2025-12-02", "future"),
@@ -143,9 +148,10 @@ it("月底第七天晚间上报进入日表和月表；八日定稿后删除不�
   await scheduled("2025-02-06T19:00:00Z");
   const batch = createBatch();
   batch.days[0].day = "2025-01-31";
+  vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2025-02-07T15:45:00Z"));
   try {
-    expect((await reportTelemetry(uploadRequest(batch), env)).status).toBe(204);
+    expect((await postTelemetry(batch)).status).toBe(204);
   } finally {
     vi.useRealTimers();
   }
@@ -164,9 +170,10 @@ it("漏跑一天补算错过的定稿日期和月份，忽略晚到的旧触发"
   await scheduled("2025-02-06T19:00:00Z");
   const batch = createBatch();
   batch.days[0].day = "2025-01-31";
+  vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2025-02-07T15:45:00Z"));
   try {
-    expect((await reportTelemetry(uploadRequest(batch), env)).status).toBe(204);
+    expect((await postTelemetry(batch)).status).toBe(204);
   } finally {
     vi.useRealTimers();
   }
@@ -174,10 +181,8 @@ it("漏跑一天补算错过的定稿日期和月份，忽略晚到的旧触发"
   await scheduled("2025-02-08T19:00:00Z");
   expect((await groups("2025-01-31"))["all/"]).toEqual([0, 1]);
   expect((await groups("2025-01"))["all/"]).toEqual([0, 1]);
-  await env.DB.prepare(
-    "DELETE FROM active_days WHERE day = '2025-01-31'",
-  ).run();
-  await minute("2024-12-01T00:00").run();
+  await pool.query("DELETE FROM active_days WHERE day = '2025-01-31'");
+  await pool.query(...minute("2024-12-01T00:00"));
   await scheduled("2025-02-07T19:00:00Z");
   expect(await lastSuccess()).toBe("2025-02-09");
   expect((await groups("2025-01"))["all/"]).toEqual([0, 1]);
@@ -192,12 +197,11 @@ it("计数、错误和耗时按主键聚合；删除未定稿设备后旧分组�
   const other = createBatch();
   for (const batch of [first, second, other]) batch.days[0].day = "2025-05-01";
   other.days[0].app_version = "3.0.0";
+  vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2025-05-01T05:00:00Z"));
   try {
     for (const batch of [first, second, other]) {
-      expect((await reportTelemetry(uploadRequest(batch), env)).status).toBe(
-        204,
-      );
+      expect((await postTelemetry(batch)).status).toBe(204);
     }
   } finally {
     vi.useRealTimers();
@@ -208,10 +212,14 @@ it("计数、错误和耗时按主键聚合；删除未定稿设备后旧分组�
       countTables.map(
         async (name) =>
           (
-            await env.DB.prepare(
+            await pool.query<{
+              app_version: string;
+              count: number;
+              devices: number;
+            }>(
               `SELECT app_version, count, devices FROM ${name}_daily ORDER BY app_version`,
-            ).all<{ app_version: string; count: number; devices: number }>()
-          ).results,
+            )
+          ).rows,
       ),
     );
   const row = (version: string, count: number, devices: number) => ({
@@ -237,34 +245,35 @@ it("计数、错误和耗时按主键聚合；删除未定稿设备后旧分组�
   expect((await groups("2025-05"))["app_version/3.0.0"]).toBeUndefined();
 });
 
-function insertCounters(day: string) {
+function insertCounters(day: string): QueryEntry[] {
   return [
-    env.DB.prepare(
+    [
       "INSERT INTO counter_days VALUES ($1, 'test', '2.0.0', 'feature_loaded', 'schedule', 'direct', 'success', 'linux', 'github', 3)",
-    ).bind(day),
-    env.DB.prepare(
+      [day],
+    ],
+    [
       "INSERT INTO error_days VALUES ($1, 'test', '2.0.0', 'feature_failed', 'grades', 'webvpn', 'parse_error', 'upstream', 0, '', 'linux', 'github', 1)",
-    ).bind(day),
-    env.DB.prepare(
+      [day],
+    ],
+    [
       "INSERT INTO timing_days VALUES ($1, 'test', '2.0.0', 'feature_load', 'schedule', 'direct', 'lt_1000', 'linux', 'github', 2)",
-    ).bind(day),
+      [day],
+    ],
   ];
 }
 
 it("每日汇总保留功能打开次数和去重安装数，不混入加载", async () => {
-  await env.DB.prepare(
-    `INSERT INTO counter_days VALUES
+  await pool.query(`INSERT INTO counter_days VALUES
     ('2025-11-29','a','2.0.0','feature_opened','schedule','none','success','linux','github',3),
     ('2025-11-29','b','2.0.0','feature_opened','schedule','none','success','linux','github',1),
-    ('2025-11-29','c','2.0.0','feature_loaded','schedule','direct','success','linux','github',5)`,
-  ).run();
+    ('2025-11-29','c','2.0.0','feature_loaded','schedule','direct','success','linux','github',5)`);
   await scheduled("2025-11-29T19:00:00Z");
   expect(
     (
-      await env.DB.prepare(
+      await pool.query(
         "SELECT event, count, devices FROM counter_daily ORDER BY event",
-      ).all()
-    ).results,
+      )
+    ).rows,
   ).toEqual([
     { event: "feature_loaded", count: 5, devices: 1 },
     { event: "feature_opened", count: 4, devices: 2 },
@@ -275,33 +284,29 @@ async function column<T extends string | number = string>(
   table: string,
   name: string,
 ) {
-  const { results } = await env.DB.prepare(
+  const { rows } = await pool.query<{ value: T }>(
     `SELECT DISTINCT ${name} AS value FROM ${table} ORDER BY ${name}`,
-  ).all<{ value: T }>();
-  return results.map(({ value }) => value);
+  );
+  return rows.map(({ value }) => value);
 }
 
 it("长期漏跑按各表保留期截断日表，清理前用完整月明细汇总", async () => {
   await scheduled("2024-01-31T19:00:00Z");
-  await env.DB.batch([
+  await runQueries([
     active("2024-01-31", "older-month"),
     active("2024-02-28", "expired-day"),
     active("2024-02-29", "boundary-day"),
     active("2024-12-31", "newer-day"),
     ...insertCounters("2024-12-30"),
     ...insertCounters("2024-12-31"),
-    env.DB.prepare(
-      "INSERT INTO active_daily VALUES ('2024-02-28', 'all', '', 0, 7)",
-    ),
-    env.DB.prepare(
-      "INSERT INTO active_monthly VALUES ('2024-01', 'all', '', 0, 9)",
-    ),
-    env.DB.prepare(
+    ["INSERT INTO active_daily VALUES ('2024-02-28', 'all', '', 0, 7)"],
+    ["INSERT INTO active_monthly VALUES ('2024-01', 'all', '', 0, 9)"],
+    [
       "INSERT INTO batches VALUES ('old', 'synthetic', '2025-03-16T18:59:59.999Z'), ('keep', 'synthetic', '2025-03-16T19:00:00.000Z')",
-    ),
-    env.DB.prepare(
+    ],
+    [
       "INSERT INTO erased_installs VALUES ('old', '2025-02-28T18:59:59.999Z'), ('keep', '2025-02-28T19:00:00.000Z')",
-    ),
+    ],
     minute("2025-03-01T02:59"),
     minute("2025-03-01T03:00"),
     minute("2025-03-01T03:01"),
@@ -339,26 +344,25 @@ it.each([
   "%s %s 失败保留已完成的汇总，跳过清理与成功日期更新，下一轮覆盖重算",
   async (operation, table) => {
     await scheduled("2025-04-30T19:00:00Z");
-    await env.DB.batch([
+    await runQueries([
       active("2025-04-30", "previous-month-device"),
       active("2025-05-01", "current-device"),
       active("2024-01-01", "expired-device"),
       ...insertCounters("2024-12-31"),
       ...insertCounters("2025-05-01"),
-      env.DB.prepare(
-        "INSERT INTO active_monthly VALUES ('2025-05', 'all', '', 0, 7)",
-      ),
-      env.DB.prepare(
+      ["INSERT INTO active_monthly VALUES ('2025-05', 'all', '', 0, 7)"],
+      [
         "INSERT INTO batches VALUES ('old', 'synthetic', '2025-01-01T00:00:00.000Z')",
-      ),
-      env.DB.prepare(
+      ],
+      [
         "INSERT INTO erased_installs VALUES ('old', '2025-01-01T00:00:00.000Z')",
-      ),
+      ],
       minute("2025-01-01T00:00"),
-      env.DB
-        .prepare(`CREATE TRIGGER fail_aggregate BEFORE ${operation} ON ${table}
+      [
+        `CREATE TRIGGER fail_aggregate BEFORE ${operation} ON ${table}
       FOR EACH ROW ${table === "active_monthly" ? "WHEN (NEW.month = '2025-05')" : ""}
-      EXECUTE FUNCTION synthetic_failure()`),
+      EXECUTE FUNCTION synthetic_failure()`,
+      ],
     ]);
     try {
       await expect(scheduled("2025-05-01T19:00:00Z")).rejects.toThrow(
@@ -388,7 +392,7 @@ it.each([
         "2025-01-01T00:00",
       ]);
     } finally {
-      await env.DB.prepare(`DROP TRIGGER fail_aggregate ON ${table}`).run();
+      await pool.query(`DROP TRIGGER fail_aggregate ON ${table}`);
     }
     await scheduled("2025-05-02T19:00:00Z");
     expect(await lastSuccess()).toBe("2025-05-03");

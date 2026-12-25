@@ -1,46 +1,12 @@
 //! 云打印的 typed 宿主投影。
 #![allow(clippy::missing_errors_doc)]
 
-use crate::api::client::{BridgeClient, BridgeError, catch_panic};
+use crate::api::client::{BridgeClient, BridgeError};
+use crate::api::mirrors::{PrintDocument, PrintRecords, PrintStation};
 use ubaa_core::facade::{UbaaError, cloud_print as core};
 
 #[cfg(test)]
 mod tests;
-
-pub struct BridgePrintDocument {
-    pub id: String,
-    pub name: String,
-    pub date: String,
-    pub time: String,
-    pub bytes: Option<u64>,
-    pub pages: Option<u32>,
-    pub copies: Option<u64>,
-    pub expired: bool,
-}
-
-pub struct BridgePrintStation {
-    pub name: String,
-    pub group: Option<String>,
-    pub state: String,
-    pub papers: Vec<String>,
-    pub capabilities: Vec<String>,
-}
-
-pub struct BridgePrintRecord {
-    pub date: String,
-    pub time: String,
-    pub pages: u64,
-    pub paper: Option<String>,
-    pub free_cents: i64,
-    pub card_cents: i64,
-    pub other_cents: i64,
-}
-
-pub struct BridgePrintRecords {
-    pub items: Vec<BridgePrintRecord>,
-    pub total_pages: u32,
-}
-
 pub struct BridgePrintFile {
     pub path: String,
     pub name: String,
@@ -77,122 +43,81 @@ impl BridgeClient {
     pub async fn cloud_print_documents(
         &self,
         scans: bool,
-    ) -> Result<Vec<BridgePrintDocument>, BridgeError> {
+    ) -> Result<Vec<PrintDocument>, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let rows = client
-                .cloud_print_documents(scans)
-                .await
-                .map_err(BridgeError::from_routed)?;
-            Ok(rows
-                .data
-                .into_iter()
-                .map(|row| BridgePrintDocument {
-                    id: row.id,
-                    name: row.name,
-                    date: row.date,
-                    time: row.time,
-                    bytes: row.bytes,
-                    pages: row.pages,
-                    copies: row.copies,
-                    expired: row.expired,
-                })
-                .collect())
-        })
-        .await
+        let rows = client
+            .cloud_print_documents(scans)
+            .await
+            .map_err(BridgeError::from_routed)?;
+        Ok(rows.data)
     }
 
     pub async fn cloud_print_preview(&self, id: String, page: u32) -> Result<Vec<u8>, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            client
-                .cloud_print_preview(&id, page)
-                .await
-                .map(|routed| routed.data)
-                .map_err(BridgeError::from_routed)
-        })
-        .await
+        client
+            .cloud_print_preview(&id, page)
+            .await
+            .map(|routed| routed.data)
+            .map_err(BridgeError::from_routed)
     }
-
-    pub async fn cloud_print_scan(&self, id: String) -> Result<Vec<u8>, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            client
-                .cloud_print_scan(&id)
-                .await
-                .map(|routed| routed.data)
-                .map_err(BridgeError::from_routed)
-        })
-        .await
-    }
-
-    pub async fn cloud_print_scan_to_file(
-        &self,
-        id: String,
-        output_path: String,
-    ) -> Result<(), BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            client
-                .cloud_print_scan_to_file(&id, std::path::Path::new(&output_path))
-                .await
-                .map(|routed| routed.data)
-                .map_err(BridgeError::from_routed)
-        })
-        .await
-    }
-
-    pub async fn cloud_print_scan_pdf(&self, ids: Vec<String>) -> Result<Vec<u8>, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            client
-                .cloud_print_scan_pdf(ids)
-                .await
-                .map(|routed| routed.data)
-                .map_err(BridgeError::from_routed)
-        })
-        .await
-    }
-
-    pub async fn cloud_print_scan_pdf_to_file(
+    pub async fn cloud_print_export_scan(
         &self,
         ids: Vec<String>,
-        output_path: String,
-    ) -> Result<(), BridgeError> {
+        as_pdf: bool,
+        output_path: Option<String>,
+    ) -> Result<Option<Vec<u8>>, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            client
-                .cloud_print_scan_pdf_to_file(ids, std::path::Path::new(&output_path))
+        let path = output_path.as_deref().map(std::path::Path::new);
+        match (as_pdf, path) {
+            (true, Some(path)) => client
+                .cloud_print_scan_pdf_to_file(ids, path)
                 .await
-                .map(|routed| routed.data)
-                .map_err(BridgeError::from_routed)
-        })
-        .await
+                .map(|_| None),
+            (true, None) => client
+                .cloud_print_scan_pdf(ids)
+                .await
+                .map(|result| Some(result.data)),
+            (false, path) => {
+                let [id] = ids.as_slice() else {
+                    return Err(BridgeError::from_core(
+                        UbaaError::invalid_input("单张扫描导出需要一个文件编号"),
+                        None,
+                    ));
+                };
+                match path {
+                    Some(path) => client
+                        .cloud_print_scan_to_file(id, path)
+                        .await
+                        .map(|_| None),
+                    None => client
+                        .cloud_print_scan(id)
+                        .await
+                        .map(|result| Some(result.data)),
+                }
+            }
+        }
+        .map_err(BridgeError::from_routed)
     }
-
     pub async fn cloud_print_delete(
         &self,
         scans: bool,
         ids: Vec<String>,
     ) -> Result<Vec<Option<BridgeError>>, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let results = client
-                .cloud_print_delete(scans, ids)
-                .await
-                .map_err(BridgeError::from_routed)?;
-            let route = results.resolution.mode.into();
-            Ok(results
-                .data
-                .into_iter()
-                .map(|result| {
-                    result
-                        .err()
-                        .map(|error| BridgeError::from_core(error, Some(route)))
-                })
-                .collect())
-        })
-        .await
+        let results = client
+            .cloud_print_delete(scans, ids)
+            .await
+            .map_err(BridgeError::from_routed)?;
+        let route = results.resolution.mode;
+        Ok(results
+            .data
+            .into_iter()
+            .map(|result| {
+                result
+                    .err()
+                    .map(|error| BridgeError::from_core(error, Some(route)))
+            })
+            .collect())
     }
 
     pub async fn cloud_print_upload(
@@ -201,77 +126,61 @@ impl BridgeClient {
         options: BridgePrintOptions,
     ) -> Result<Vec<Option<BridgeError>>, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let pages = match (options.from_page, options.to_page) {
-                (None, None) => None,
-                (Some(from), Some(to)) => Some((from, to)),
-                _ => {
-                    return Err(BridgeError::from_core(
-                        UbaaError::invalid_input("请填写完整的打印页码范围"),
-                        None,
-                    ));
-                }
-            };
-            let options = core::PrintOptions {
-                color: options.color,
-                paper: match options.paper {
-                    BridgePrintPaper::Original => -1,
-                    BridgePrintPaper::A4 => 9,
-                    BridgePrintPaper::A3 => 8,
-                },
-                duplex: match options.duplex {
-                    BridgePrintDuplex::Single => 1,
-                    BridgePrintDuplex::LongEdge => 2,
-                    BridgePrintDuplex::ShortEdge => 3,
-                },
-                copies: options.copies,
-                pages,
-            };
-            let files = files
-                .into_iter()
-                .map(|file| core::PrintFile {
-                    path: file.path.into(),
-                    name: file.name,
-                })
-                .collect();
-            let results = client
-                .cloud_print_upload(files, options)
-                .await
-                .map_err(BridgeError::from_routed)?;
-            let route = results.resolution.mode.into();
-            Ok(results
-                .data
-                .into_iter()
-                .map(|result| {
-                    result
-                        .err()
-                        .map(|error| BridgeError::from_core(error, Some(route)))
-                })
-                .collect())
-        })
-        .await
+        let pages = match (options.from_page, options.to_page) {
+            (None, None) => None,
+            (Some(from), Some(to)) => Some((from, to)),
+            _ => {
+                return Err(BridgeError::from_core(
+                    UbaaError::invalid_input("请填写完整的打印页码范围"),
+                    None,
+                ));
+            }
+        };
+        let options = core::PrintOptions {
+            color: options.color,
+            paper: match options.paper {
+                BridgePrintPaper::Original => -1,
+                BridgePrintPaper::A4 => 9,
+                BridgePrintPaper::A3 => 8,
+            },
+            duplex: match options.duplex {
+                BridgePrintDuplex::Single => 1,
+                BridgePrintDuplex::LongEdge => 2,
+                BridgePrintDuplex::ShortEdge => 3,
+            },
+            copies: options.copies,
+            pages,
+        };
+        let files = files
+            .into_iter()
+            .map(|file| core::PrintFile {
+                path: file.path.into(),
+                name: file.name,
+            })
+            .collect();
+        let results = client
+            .cloud_print_upload(files, options)
+            .await
+            .map_err(BridgeError::from_routed)?;
+        let route = results.resolution.mode;
+        Ok(results
+            .data
+            .into_iter()
+            .map(|result| {
+                result
+                    .err()
+                    .map(|error| BridgeError::from_core(error, Some(route)))
+            })
+            .collect())
     }
 
-    pub async fn cloud_print_stations(&self) -> Result<Vec<BridgePrintStation>, BridgeError> {
+    pub async fn cloud_print_stations(&self) -> Result<Vec<PrintStation>, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let rows = client
-                .cloud_print_stations()
-                .await
-                .map_err(BridgeError::from_routed)?;
-            Ok(rows
-                .data
-                .into_iter()
-                .map(|row| BridgePrintStation {
-                    name: row.name,
-                    group: row.group,
-                    state: row.state,
-                    papers: row.papers,
-                    capabilities: row.capabilities,
-                })
-                .collect())
-        })
-        .await
+        let rows = client
+            .cloud_print_stations()
+            .await
+            .map_err(BridgeError::from_routed)?;
+        Ok(rows.data)
     }
 
     pub async fn cloud_print_records(
@@ -280,36 +189,17 @@ impl BridgeClient {
         end: String,
         kind: BridgePrintRecordKind,
         page: u32,
-    ) -> Result<BridgePrintRecords, BridgeError> {
+    ) -> Result<PrintRecords, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let kind = match kind {
-                BridgePrintRecordKind::Print => 1,
-                BridgePrintRecordKind::Copy => 2,
-                BridgePrintRecordKind::Scan => 4,
-            };
-            let result = client
-                .cloud_print_records(&begin, &end, kind, page)
-                .await
-                .map_err(BridgeError::from_routed)?;
-            Ok(BridgePrintRecords {
-                total_pages: result.data.total_pages,
-                items: result
-                    .data
-                    .items
-                    .into_iter()
-                    .map(|row| BridgePrintRecord {
-                        date: row.date,
-                        time: row.time,
-                        pages: row.pages,
-                        paper: row.paper,
-                        free_cents: row.free_cents,
-                        card_cents: row.card_cents,
-                        other_cents: row.other_cents,
-                    })
-                    .collect(),
-            })
-        })
-        .await
+        let kind = match kind {
+            BridgePrintRecordKind::Print => 1,
+            BridgePrintRecordKind::Copy => 2,
+            BridgePrintRecordKind::Scan => 4,
+        };
+        let result = client
+            .cloud_print_records(&begin, &end, kind, page)
+            .await
+            .map_err(BridgeError::from_routed)?;
+        Ok(result.data)
     }
 }

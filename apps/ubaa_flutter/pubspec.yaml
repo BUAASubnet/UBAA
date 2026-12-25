@@ -20,10 +20,6 @@ dependencies:
     path: ../../packages/ubaa_app
   ubaa_bindings:
     path: ../../packages/ubaa_bindings
-  ubaa_host:
-    path: ../../packages/ubaa_host
-  ubaa_platform:
-    path: ../../packages/ubaa_platform
 
 dev_dependencies:
   clock: ^1.1.2
@@ -37,10 +33,6 @@ dev_dependencies:
   integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  ubaa_domain:
-    path: ../../packages/ubaa_domain
-  ubaa_ui:
-    path: ../../packages/ubaa_ui
 
 flutter:
   uses-material-design: true

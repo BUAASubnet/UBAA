@@ -1,16 +1,14 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
 import '../../support/mapping.dart' show bridgeCompactFields, bridgeField;
-part 'cached_models.dart';
 
 FeatureResult bridgeMapEvaluationResult(
-  BridgeEvaluationCoursesResponse data,
-  ConnectionMode resolvedRoute, {
-  bool pendingOnly = false,
-}) {
+  EvaluationCoursesResponse data,
+  ConnectionMode resolvedRoute,
+) {
   final normalizedTargetCounts = <String, int>{};
   for (final course in data.courses) {
-    final key = _normalizedEvaluationBridgeTargetKey(course.submitTarget);
+    final key = _normalizedEvaluationTargetKey(course.submitTarget);
     if (key != null) {
       normalizedTargetCounts.update(
         key,
@@ -19,24 +17,39 @@ FeatureResult bridgeMapEvaluationResult(
       );
     }
   }
-  final courses = pendingOnly
-      ? data.courses.where((course) => !course.isEvaluated)
-      : data.courses;
-  final details = courses
-      .map(
-        (course) => _mapEvaluationCourseDetail(course, normalizedTargetCounts),
-      )
-      .toList(growable: false);
-  final progress = data.progress;
-  final summary = pendingOnly
-      ? '待评 ${progress.pendingCourses} 门'
-      : '已评 ${progress.evaluatedCourses}/${progress.totalCourses} 门';
-  if (data.failedScopes.isNotEmpty) {
+  return _evaluationResult(data.progress, data.failedScopes, resolvedRoute, [
+    for (final course in data.courses)
+      _evaluationDetail(
+        course.id,
+        course.kcmc,
+        course.bpmc,
+        course.isEvaluated,
+        action: _evaluationAction(course, normalizedTargetCounts),
+      ),
+  ]);
+}
+
+FeatureResult bridgeMapCachedEvaluation(
+  EvaluationCoursesResponse data,
+  ConnectionMode route,
+) => _evaluationResult(data.progress, data.failedScopes, route, [
+  for (final course in data.courses)
+    _evaluationDetail(course.id, course.kcmc, course.bpmc, course.isEvaluated),
+]);
+
+FeatureResult _evaluationResult(
+  EvaluationProgress progress,
+  List<String> failedScopes,
+  ConnectionMode resolvedRoute,
+  List<FeatureDetail> details,
+) {
+  final summary = '已评 ${progress.evaluatedCourses}/${progress.totalCourses} 门';
+  if (failedScopes.isNotEmpty) {
     return FeatureResult.partial(
       error: UiError(
         code: UbaaErrorCode.upstreamUnavailable,
         title: '评教课程不完整',
-        message: '未能核实的范围：${data.failedScopes.join('、')}。请刷新后重试。',
+        message: '未能核实的范围：${failedScopes.join('、')}。请刷新后重试。',
         retryable: true,
       ),
       details: details,
@@ -56,15 +69,13 @@ FeatureResult bridgeMapEvaluationResult(
   );
 }
 
-FeatureDetail _mapEvaluationCourseDetail(
-  BridgeEvaluationCourse course,
+EvaluationSubmitAction _evaluationAction(
+  EvaluationCourse course,
   Map<String, int> normalizedTargetCounts,
 ) {
   final target = bridgeMapEvaluationSubmitTarget(course.submitTarget);
   final targetKey = target?.selectionKey;
-  final originalEligibility = _toEvaluationActionEligibility(
-    course.submitEligibility,
-  );
+  final originalEligibility = course.submitEligibility;
   final allowedIsConsistent =
       originalEligibility == ActionEligibility.allowed &&
       target != null &&
@@ -79,28 +90,37 @@ FeatureDetail _mapEvaluationCourseDetail(
             course.submitTarget != null
       ? ActionEligibility.unknown
       : originalEligibility;
-  final safeTarget = allowedIsConsistent ? target : null;
-  final courseName = course.kcmc.trim().isEmpty ? '未知课程' : course.kcmc;
-  final teacherName = course.bpmc.trim().isEmpty ? '未知教师' : course.bpmc;
-  return FeatureDetail(
-    presentation: EvaluationCoursePresentation(
-      courseId: course.id,
-      isEvaluated: course.isEvaluated,
-    ),
-    title: courseName,
-    subtitle: teacherName,
-    fields: bridgeCompactFields(<FeatureField?>[
-      bridgeField('状态', course.isEvaluated ? '已评' : '待评'),
-      course.id.trim().isEmpty ? null : bridgeField('课程 ID', course.id),
-    ]),
-    actions: <FeatureAction>[
-      EvaluationSubmitAction(eligibility: eligibility, target: safeTarget),
-    ],
+  return EvaluationSubmitAction(
+    eligibility: eligibility,
+    target: allowedIsConsistent ? target : null,
   );
 }
 
+FeatureDetail _evaluationDetail(
+  String id,
+  String course,
+  String teacher,
+  bool evaluated, {
+  EvaluationSubmitAction action = const EvaluationSubmitAction(
+    eligibility: ActionEligibility.unknown,
+    target: null,
+  ),
+}) => FeatureDetail(
+  presentation: EvaluationCoursePresentation(
+    courseId: id,
+    isEvaluated: evaluated,
+  ),
+  title: course.trim().isEmpty ? '未知课程' : course,
+  subtitle: teacher.trim().isEmpty ? '未知教师' : teacher,
+  fields: bridgeCompactFields([
+    bridgeField('状态', evaluated ? '已评' : '待评'),
+    bridgeField('课程 ID', id),
+  ]),
+  actions: [action],
+);
+
 EvaluationSubmitTarget? bridgeMapEvaluationSubmitTarget(
-  BridgeEvaluationSubmitTarget? target,
+  EvaluationSubmitTarget? target,
 ) {
   if (target == null ||
       target.rwid.isEmpty ||
@@ -113,17 +133,10 @@ EvaluationSubmitTarget? bridgeMapEvaluationSubmitTarget(
       (target.bpdm != null && target.bpdm!.trim() != target.bpdm)) {
     return null;
   }
-  return EvaluationSubmitTarget(
-    rwid: target.rwid,
-    wjid: target.wjid,
-    kcdm: target.kcdm,
-    bpdm: target.bpdm,
-  );
+  return target;
 }
 
-String? _normalizedEvaluationBridgeTargetKey(
-  BridgeEvaluationSubmitTarget? target,
-) {
+String? _normalizedEvaluationTargetKey(EvaluationSubmitTarget? target) {
   if (target == null) return null;
   final rwid = target.rwid.trim();
   final wjid = target.wjid.trim();
@@ -140,11 +153,3 @@ String? _normalizedEvaluationBridgeTargetKey(
 
 String _evaluationCourseId(EvaluationSubmitTarget target) =>
     '${target.rwid}_${target.wjid}_${target.kcdm}_${target.bpdm ?? ''}';
-
-ActionEligibility _toEvaluationActionEligibility(
-  BridgeActionEligibility eligibility,
-) => switch (eligibility) {
-  BridgeActionEligibility.allowed => ActionEligibility.allowed,
-  BridgeActionEligibility.denied => ActionEligibility.denied,
-  BridgeActionEligibility.unknown => ActionEligibility.unknown,
-};

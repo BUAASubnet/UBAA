@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/platform.dart';
 
 import 'materials.dart';
 
@@ -31,7 +31,7 @@ Future<void> pumpRecoveryUntil(
 Future<LocalAccountStore> savedAccounts() async {
   final materials = syntheticMaterials(MemoryMaterials());
   await materials.probe();
-  final accounts = SecureLocalAccountStore(materials);
+  final accounts = LocalAccountStateStore(materials);
   await accounts.retain('fixture-user', retainSession: true);
   return accounts;
 }
@@ -52,7 +52,7 @@ class MemoryMaterials implements SecureMaterialTransport {
 }
 
 /// 在真实 Zone 创建账号操作，保留 Widget 测试的虚拟业务时钟。
-/// 每次调用仍委托 SecureLocalAccountStore，覆盖真实账号索引与文件锁。
+/// 每次调用仍委托 LocalAccountStateStore，覆盖真实账号索引。
 Future<WidgetAccounts> widgetAccounts(
   WidgetTester tester, {
   String username = 'fixture-user',
@@ -60,7 +60,7 @@ Future<WidgetAccounts> widgetAccounts(
   final accounts = (await tester.runAsync(() async {
     final materials = syntheticMaterials(MemoryMaterials());
     await materials.probe();
-    final delegate = SecureLocalAccountStore(materials);
+    final delegate = LocalAccountStateStore(materials);
     await delegate.retain(username, retainSession: true);
     return WidgetAccounts._(delegate, Zone.current);
   }))!;
@@ -73,7 +73,7 @@ Future<WidgetAccounts> widgetAccounts(
 
 class WidgetAccounts implements LocalAccountStore {
   WidgetAccounts._(this._delegate, this._ioZone);
-  final SecureLocalAccountStore _delegate;
+  final LocalAccountStateStore _delegate;
   final Zone _ioZone;
   final _pending = <Future<void>>{};
 
@@ -104,15 +104,17 @@ class WidgetAccounts implements LocalAccountStore {
   Future<LocalAccountState> retain(
     String username, {
     required bool retainSession,
-  }) => _run(() => _delegate.retain(username, retainSession: retainSession));
+  }) => _run(() async {
+    final owner = (await _delegate.read())?.owner;
+    if (owner != null && owner.username != username)
+      await _delegate.removeAccount(owner.id);
+    return _delegate.retain(username, retainSession: retainSession);
+  });
   @override
   Future<Uint8List> cacheKey(LocalAccount account) =>
       _run(() => _delegate.cacheKey(account));
   @override
   Future<void> signOut() => _run(_delegate.signOut);
-  @override
-  Future<void> resetAccountCacheKey(String accountId) =>
-      _run(() => _delegate.resetAccountCacheKey(accountId));
 
   @override
   Future<void> removeAccount(String accountId) =>

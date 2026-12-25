@@ -25,13 +25,13 @@ pub(crate) async fn login(
         .find(|route| route.route == mode)
         .expect("固定路线结果必须存在");
     if route.state == InteractiveRouteState::Failed {
-        evidence.fail_code(
+        evidence.fail(
             "auth",
             "prepare",
             route
                 .error
                 .as_ref()
-                .map_or("upstream_changed", |error| error.code.as_str()),
+                .map_or(ErrorCode::UpstreamChanged, |error| error.code),
         );
         evidence.blocked("auth", "login", "prepare_failed");
         client.interactive_login_cancellation().cancel();
@@ -82,13 +82,13 @@ pub(crate) async fn login(
                     false
                 }
                 _ => {
-                    evidence.fail_code(
+                    evidence.fail(
                         "auth",
                         "login",
-                        route.error.as_ref().map_or(
-                            crate::evidence::error_code(ErrorCode::AuthenticationRequired),
-                            |error| error.code.as_str(),
-                        ),
+                        route
+                            .error
+                            .as_ref()
+                            .map_or(ErrorCode::AuthenticationRequired, |error| error.code),
                     );
                     false
                 }
@@ -112,5 +112,4 @@ async fn prepare(
 }
 
 #[cfg(test)]
-#[path = "../tests/authentication/mod.rs"]
 mod tests;

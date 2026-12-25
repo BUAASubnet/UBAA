@@ -5,16 +5,14 @@
 
 import '../frb_generated.dart';
 import 'client.dart';
+import 'mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `cancelled_login_error`, `map_interactive_outcome`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeCaptchaChallenge>>
-abstract class BridgeCaptchaChallenge implements RustOpaqueInterface {
-  /// 立即撤销当前挑战；不等待客户端网络锁。
-  void cancel();
-}
+abstract class BridgeCaptchaChallenge implements RustOpaqueInterface {}
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeInteractiveLogin>>
 abstract class BridgeInteractiveLogin implements RustOpaqueInterface {}
@@ -83,9 +81,9 @@ class BridgeInteractiveLoginCompletion {
 class BridgeInteractiveLoginOutcome {
   final BridgeInteractiveLogin login;
   final List<BridgeInteractiveRouteResult> routes;
-  final BridgeLoginReadiness readiness;
-  final BridgeUserProfile? profile;
-  final BridgeConnectionMode? requiredRoute;
+  final LoginReadiness readiness;
+  final UserProfile? profile;
+  final ConnectionMode? requiredRoute;
 
   const BridgeInteractiveLoginOutcome({
     required this.login,
@@ -117,10 +115,10 @@ class BridgeInteractiveLoginOutcome {
 
 /// 每路线状态；revision 是本地帧替换标识，与上游 id 无关。
 class BridgeInteractiveRouteResult {
-  final BridgeConnectionMode route;
+  final ConnectionMode route;
   final BridgeInteractiveRouteState state;
   final BridgeCaptchaChallenge? challenge;
-  final BigInt revision;
+  final PlatformInt64 revision;
   final int validForMillis;
   final BridgeCaptchaFrame? frame;
   final BridgeSafeError? error;

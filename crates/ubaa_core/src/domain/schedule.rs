@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Term {
@@ -8,6 +9,7 @@ pub struct Term {
     pub selected: bool,
     pub item_index: i32,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Week {
@@ -18,6 +20,7 @@ pub struct Week {
     pub serial_number: i32,
     pub name: String,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CourseClass {
@@ -35,6 +38,7 @@ pub struct CourseClass {
     pub color: Option<String>,
     pub day_of_week: Option<i32>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WeeklySchedule {
@@ -44,6 +48,7 @@ pub struct WeeklySchedule {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub section_times: Vec<SectionTime>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SectionTime {
@@ -51,6 +56,7 @@ pub struct SectionTime {
     pub start: Option<String>,
     pub end: Option<String>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TodayClass {
@@ -59,12 +65,14 @@ pub struct TodayClass {
     pub time: Option<String>,
     pub short_name: Option<String>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExamArrangement {
     pub arranged: Vec<Exam>,
     pub not_arranged: Vec<Exam>,
 }
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Exam {

@@ -2,7 +2,7 @@
 
 use std::time::SystemTime;
 
-use crate::cache::{CacheCompleteness, CachePayload, CacheQuery};
+use crate::cache::{CachePayload, CacheQuery, CacheWriteMode};
 use crate::domain::{
     JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeAssignmentsDiagnostics,
     ReadonlyFeature, SigninClass, SigninQr, SpocAssignmentDetail, SpocAssignments,
@@ -26,19 +26,15 @@ impl UbaaClient {
         let date = crate::time::shanghai_compact_date(SystemTime::now());
         let (resolution, result) = crate::facade::routing::read_with_fallback!(self, resolution, {
             let mut runtime = self.runtime_for(resolution.mode);
-            let result = crate::features::signin::get_today(&mut runtime).await;
-            if result.is_ok() && self.is_readonly_fork {
-                runtime.persist_business_session();
-            }
-            result
+            crate::features::signin::get_today(&mut runtime).await
         });
         let routed = self.finish_routed(resolution, result)?;
-        self.persist_read_cache(
+        let _ = self.persist_read_cache(
             fence.as_ref(),
             routed.resolution.mode,
             CacheQuery::SigninToday { date },
             CachePayload::SigninToday(routed.data.iter().cloned().map(Into::into).collect()),
-            CacheCompleteness::Complete,
+            CacheWriteMode::ReplaceComplete,
         );
         Ok(routed)
     }
@@ -126,35 +122,23 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
             .await?;
-        let fence = self.repository.begin_fence().ok().flatten();
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
+        self.read_and_cache(
             resolution,
-            crate::features::spoc::get_assignment_detail_observed(
-                &mut self.runtime_for(resolution.mode),
-                assignment_id,
-            )
-            .await
-        );
-        let (data, complete) = self.finish_routed(resolution, result)?.data;
-        let routed = super::super::types::Routed { data, resolution };
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::SpocDetail {
+            Some(CacheQuery::SpocDetail {
                 assignment_id: assignment_id.to_owned(),
+            }),
+            |mut runtime| async move {
+                crate::features::spoc::get_assignment_detail_observed(&mut runtime, assignment_id)
+                    .await
             },
-            CachePayload::SpocDetail(Box::new(routed.data.clone())),
-            if complete {
-                CacheCompleteness::Complete
-            } else {
-                CacheCompleteness::Partial
+            |(detail, complete)| {
+                (
+                    CachePayload::SpocDetail(Box::new(detail.clone())),
+                    *complete,
+                )
             },
-        );
-        Ok(super::super::types::Routed {
-            data: (routed.data, complete),
-            resolution,
-        })
+        )
+        .await
     }
 
     /// 通过希冀路线策略读取作业。
@@ -251,7 +235,7 @@ impl UbaaClient {
             .await
         );
         let routed = self.finish_routed(resolution, result)?;
-        self.persist_read_cache(
+        let _ = self.persist_read_cache(
             fence.as_ref(),
             routed.resolution.mode,
             CacheQuery::JudgeDetail {
@@ -259,7 +243,7 @@ impl UbaaClient {
                 assignment_id: assignment_id.to_owned(),
             },
             CachePayload::JudgeDetail(Box::new(routed.data.clone())),
-            CacheCompleteness::Complete,
+            CacheWriteMode::ReplaceComplete,
         );
         Ok(routed)
     }

@@ -1,17 +1,26 @@
-import {
-  validateEraseRequest as validateEraseShape,
-  validateTelemetryShape,
-} from "../.generated/validators.mjs";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
+import schema from "../../../docs/contracts/app-service.schema.json" with { type: "json" };
 
-export {
-  validateAnnouncement,
-  validateAppVersion,
-  validateBootstrapRequest,
-  validateBootstrapResponse,
-  validateHttpsUrl,
-  validateStableVersion,
-  validateTelemetryErrorResponse,
-} from "../.generated/validators.mjs";
+const ajv = new Ajv2020();
+addFormats(ajv);
+ajv.addSchema(schema);
+
+function compile(def: string): (payload: unknown) => boolean {
+  const validate = ajv.compile({ $ref: `${schema.$id}#/$defs/${def}` });
+  return (payload: unknown): boolean => Boolean(validate(payload));
+}
+
+const validateTelemetryShape = compile("telemetryRequest");
+const validateEraseShape = compile("eraseRequest");
+
+export const validateBootstrapRequest = compile("bootstrapRequest");
+export const validateBootstrapResponse = compile("bootstrapResponse");
+export const validateAnnouncement = compile("announcement");
+export const validateAppVersion = compile("appVersion");
+export const validateStableVersion = compile("stableVersion");
+export const validateHttpsUrl = compile("httpsUrl");
+export const validateTelemetryErrorResponse = compile("telemetryErrorResponse");
 
 export const APP_SERVICE_SCHEMA_VERSION = 1;
 export const TELEMETRY_BODY_MAX_BYTES = 128 * 1024;

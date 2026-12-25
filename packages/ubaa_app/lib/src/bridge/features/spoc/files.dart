@@ -1,20 +1,34 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PanicException;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    as rust
+    show
+        BridgeClient,
+        BridgeError,
+        BridgeReadMeta,
+        BridgeSpocDownloadKind,
+        SpocDownloadReceipt;
+import 'package:ubaa_app/domain.dart';
 
 import '../../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../../bridge_exceptions.dart';
-import '../../support/mapping.dart' show bridgeMapError, bridgeToConnectionMode;
+import '../../support/mapping.dart' show bridgeMapError;
 
 final class BridgeSpocFilesService implements SpocFilesService {
   const BridgeSpocFilesService(this.client);
-  final BridgeClient client;
+  final rust.BridgeClient client;
 
   Future<T> _read<T>(Future<T> Function() call) async {
     try {
       return await call();
-    } on BridgeError catch (error, stack) {
+    } on rust.BridgeError catch (error, stack) {
       Error.throwWithStackTrace(
         UbaaErrorMapper.fromObject(bridgeMapError(error)),
+        stack,
+      );
+    } on PanicException catch (_, stack) {
+      Error.throwWithStackTrace(
+        UbaaErrorMapper.fromCode(UbaaErrorCode.internalError),
         stack,
       );
     }
@@ -22,19 +36,8 @@ final class BridgeSpocFilesService implements SpocFilesService {
 
   @override
   Future<SpocRead<List<SpocCourse>>> courses() => _read(() async {
-    final result = await client.spocCourses();
-    return (
-      route: bridgeToConnectionMode(result.route.resolvedRoute),
-      data: [
-        for (final item in result.data)
-          SpocCourse(
-            courseId: item.courseId,
-            name: item.name,
-            teacher: item.teacher,
-            courseCode: item.courseCode,
-          ),
-      ],
-    );
+    final (data, meta) = await client.spocCourses();
+    return (route: meta.route, data: data);
   });
 
   @override
@@ -42,14 +45,14 @@ final class BridgeSpocFilesService implements SpocFilesService {
     String courseId, {
     String? folderId,
   }) => _read(() async {
-    final result = await client.spocCourseFiles(
+    final (data, meta) = await client.spocCourseFiles(
       courseId: courseId,
       folderId: folderId,
     );
     return (
-      route: bridgeToConnectionMode(result.route.resolvedRoute),
+      route: meta.route,
       data: [
-        for (final item in result.data)
+        for (final item in data)
           SpocCourseFile(
             id: item.id,
             name: item.name,
@@ -63,13 +66,9 @@ final class BridgeSpocFilesService implements SpocFilesService {
     );
   });
 
-  SpocRead<SpocDownloadReceipt> _receipt(BridgeRoutedSpocDownload result) => (
-    route: bridgeToConnectionMode(result.route.resolvedRoute),
-    data: SpocDownloadReceipt(
-      result.data.fileName,
-      result.data.byteLen.toInt(),
-    ),
-  );
+  SpocRead<SpocDownloadReceipt> _receipt(
+    (rust.SpocDownloadReceipt, rust.BridgeReadMeta) result,
+  ) => (route: result.$2.route, data: result.$1);
 
   @override
   Future<SpocRead<SpocDownloadReceipt>> downloadAssignmentFile(
@@ -77,9 +76,10 @@ final class BridgeSpocFilesService implements SpocFilesService {
     String destPath,
   ) => _read(
     () async => _receipt(
-      await client.spocDownloadAssignmentFile(
-        fileId: file.fileId,
-        fileName: file.fileName,
+      await client.spocDownload(
+        kind: rust.BridgeSpocDownloadKind.assignmentFile,
+        id: file.fileId,
+        name: file.fileName,
         destPath: destPath,
       ),
     ),
@@ -94,7 +94,8 @@ final class BridgeSpocFilesService implements SpocFilesService {
       throw const BackendException(UbaaErrorCode.invalidInput);
     }
     return _receipt(
-      await client.spocDownloadCourseFile(
+      await client.spocDownload(
+        kind: rust.BridgeSpocDownloadKind.courseFile,
         id: file.id,
         name: file.name,
         destPath: destPath,

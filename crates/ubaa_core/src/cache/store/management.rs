@@ -1,8 +1,7 @@
 //! 只统计密文长度和数据库页，清理不接触会话或凭据。
 use super::{
     CacheError, CacheResult, Connection, Control, Crypto, Generation, OfflineRepository,
-    OptionalExtension, TransactionBehavior, control_aad, load_current_control, require_active,
-    save_control,
+    OptionalExtension, control_aad, load_current_control, require_active,
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CacheUsage {
@@ -12,14 +11,6 @@ pub struct CacheUsage {
     pub reusable_bytes: u64,
     pub soft_limit_bytes: u64,
     pub hard_limit_bytes: u64,
-}
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CacheClearReport {
-    /// 返回此报告即表示内容清除事务已提交。
-    pub usage: Option<CacheUsage>,
-    pub compacted: bool,
-    /// 提交后的压缩或统计错误不假装成事务回滚。
-    pub maintenance_error: Option<CacheError>,
 }
 pub(super) fn prepare_control(
     db: &Connection,
@@ -101,60 +92,5 @@ impl OfflineRepository {
         };
         tx.commit().map_err(CacheError::from)?;
         Ok(value)
-    }
-    pub(crate) fn validate_handle(&mut self) -> CacheResult<()> {
-        let tx = self.db.transaction().map_err(CacheError::from)?;
-        require_active(&load_current_control(
-            &tx,
-            &self.crypto,
-            &self.account,
-            self.generation,
-        )?)?;
-        tx.commit().map_err(CacheError::from)
-    }
-    /// 设置清理使用的代次轮换；旧连接不能再取得新票据或激活账号。
-    ///
-    /// # Errors
-    /// 清除事务失败保留数据与代次；提交后维护错误在报告中分开返回。
-    pub fn clear_for_reopen(&mut self) -> CacheResult<CacheClearReport> {
-        self.clear_with_maintenance(|db| db.execute_batch("VACUUM").map_err(CacheError::from))
-    }
-    pub(super) fn clear_with_maintenance(
-        &mut self,
-        compact: impl FnOnce(&Connection) -> CacheResult<()>,
-    ) -> CacheResult<CacheClearReport> {
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(CacheError::from)?;
-        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
-        require_active(&control)?;
-        control.epoch = control.epoch.checked_add(1).ok_or(CacheError::Capacity)?;
-        control.generation = control
-            .generation
-            .checked_add(1)
-            .ok_or(CacheError::Capacity)?;
-        control.mutation_seq = control
-            .mutation_seq
-            .checked_add(1)
-            .ok_or(CacheError::Capacity)?;
-        save_control(&tx, &self.crypto, &self.account, &control)?;
-        tx.execute("DELETE FROM entries", [])
-            .map_err(CacheError::from)?;
-        tx.execute("DELETE FROM scope_watermarks", [])
-            .map_err(CacheError::from)?;
-        // user_state（JudgeLinkOverrides / GradeScoreBaseline / ImportedSchedules）永久保留，不随业务缓存清理淘汰。
-        tx.commit().map_err(CacheError::from)?;
-        self.memory_entries.clear();
-        self.generation = control.handle_generation();
-        let maintenance_error = compact(&self.db).err();
-        let compacted = maintenance_error.is_none();
-        let usage = self.usage();
-        let maintenance_error = maintenance_error.or_else(|| usage.as_ref().err().copied());
-        Ok(CacheClearReport {
-            usage: usage.ok(),
-            compacted,
-            maintenance_error,
-        })
     }
 }

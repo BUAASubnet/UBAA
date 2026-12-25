@@ -138,7 +138,7 @@ impl StreamSink {
         Ok(response)
     }
 
-    #[cfg(feature = "test-contract")]
+    #[cfg(any(test, feature = "test-support"))]
     /// 按同一分块策略接收确定性夹具响应。
     /// # Errors
     /// 长度、写入或操作状态检查失败时返回错误。

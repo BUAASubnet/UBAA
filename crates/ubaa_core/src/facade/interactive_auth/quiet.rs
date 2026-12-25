@@ -3,7 +3,7 @@
 use super::{
     CaptchaChallenge, CaptchaFrame, ConnectionMode, DualLoginInput, InteractiveContext,
     InteractiveLoginHandle, InteractiveLoginOutcome, InteractiveRouteState, LoginInput,
-    PendingCaptcha, Result, StoredRoute, UbaaClient, invalid_interaction, route_at, route_index,
+    PendingCaptcha, Result, StoredRoute, UbaaClient, invalid_interaction, route_at,
     safe_interactive_error,
 };
 use crate::auth::automatic::PendingManualCaptcha;
@@ -78,7 +78,6 @@ impl UbaaClient {
             enabled[index] = true;
         }
         self.ensure_interactive_active(login)?;
-        self.invalidate_read_recovery_batch();
         let [direct, webvpn] = &mut context.routes;
         let shared = SharedAttempt::default();
         let native = (&*self.auth_tree.ibuaa, &shared);
@@ -162,61 +161,6 @@ impl UbaaClient {
             }
         }
         Ok(())
-    }
-
-    /// 将当前账号的恢复失败交给人工验证，保留既有账号会话和功能路线策略。
-    ///
-    /// # Errors
-    /// 当前无待处理人工验证状态或账号不匹配时返回错误。
-    pub async fn resume_required_captcha(
-        &self,
-        login: &InteractiveLoginHandle,
-        route: ConnectionMode,
-    ) -> Result<InteractiveLoginOutcome> {
-        login.ensure_owner(&self.interactive.cancellation)?;
-        login.claim_preparation()?;
-        self.guard_latest_session_ownership()?;
-        let pending = self
-            .auth_tree
-            .l1_gate(route)
-            .workflow
-            .lock()
-            .await
-            .manual_captcha
-            .take()
-            .ok_or_else(invalid_interaction)?;
-        if pending.username != login.username() {
-            return Err(invalid_interaction());
-        }
-        *self
-            .verified_login
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        let now = {
-            let mut inner = self.interactive.inner.lock().await;
-            inner.context = None;
-            inner.pending_diagnostics = None;
-            inner.current_login = Some(login.clone());
-            self.interactive.now()
-        };
-        let mut context = InteractiveContext {
-            login: login.clone(),
-            diagnostic_generation: self.raw_diagnostics.generation(),
-            routes: std::array::from_fn(|_| StoredRoute::default()),
-            required_route: Some(route),
-            keep_route_policy: true,
-        };
-        let mut frames = [None, None];
-        let index = route_index(route);
-        if pending.created_at + std::time::Duration::from_mins(2) > now {
-            frames[index] = Some(
-                self.adopt_manual_captcha(&mut context, index, pending)
-                    .await?,
-            );
-        } else {
-            frames[index] = self.prepare_interactive_route(&mut context, index).await?;
-        }
-        self.finish_interactive(context, frames).await
     }
 
     async fn adopt_manual_captcha(

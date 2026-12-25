@@ -119,13 +119,7 @@ fn parse_grade(row: &Value, levels: &[Value]) -> Result<ParsedGrade> {
     let grade_point = if !included {
         None
     } else if system.as_deref() == Some("0") {
-        numeric.map(|score| {
-            if score < 60.0 {
-                0.0
-            } else {
-                4.0 - 3.0 * (100.0 - score).powi(2) / 1600.0
-            }
-        })
+        numeric.and_then(crate::domain::buaa_numeric_gpa)
     } else {
         level
             .and_then(|v| number(v, "DYJDZ"))

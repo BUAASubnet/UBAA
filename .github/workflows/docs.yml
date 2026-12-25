@@ -11,8 +11,6 @@ on:
       - package.json
       - package-lock.json
       - .github/workflows/docs.yml
-      - services/app_service/package.json
-      - services/app_service/package-lock.json
     branches:
       - dev
   push:
@@ -28,15 +26,13 @@ on:
       - package.json
       - package-lock.json
       - .github/workflows/docs.yml
-      - services/app_service/package.json
-      - services/app_service/package-lock.json
-  workflow_dispatch: null
+  workflow_dispatch: {}
 permissions:
   contents: read
   actions: read
 concurrency:
   group: docs-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
     name: 构建并检查文档
@@ -51,7 +47,12 @@ jobs:
         with:
           node-version: ${{ steps.versions.outputs.node }}
           cache: npm
-      - run: npm ci
+          cache-dependency-path: |
+            package-lock.json
+            docs/site/package-lock.json
+      - run: |
+          npm ci --no-audit --no-fund
+          npm --prefix docs/site ci --no-audit --no-fund
       - name: 构建网站并检查站内链接
         env:
           DOCS_BASE: /

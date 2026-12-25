@@ -2,8 +2,8 @@ use super::AppServiceTransport;
 use crate::{
     app_service::{AppServiceConfig, Platform},
     error::ErrorCode,
+    facade::testing::TEST_HANG_TIMEOUT,
     ports::{HttpRequest, HttpTransport},
-    test_timeout::TEST_HANG_TIMEOUT,
 };
 use std::net::Ipv4Addr;
 use tokio::{

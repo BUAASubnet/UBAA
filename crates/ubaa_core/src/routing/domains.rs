@@ -36,6 +36,7 @@ pub(crate) enum RouteTarget {
     CloudPrint,
     Bhpan,
     Authentication,
+    #[cfg(any(test, feature = "test-support"))]
     ConnectionRecovery,
     HangzhouCgyy,
     Feature(ReadonlyFeature),
@@ -134,10 +135,11 @@ pub(crate) fn is_direct_only_target(target: RouteTarget) -> bool {
         RouteTarget::Bhpan
         | RouteTarget::HangzhouCgyy
         | RouteTarget::Feature(ReadonlyFeature::Library) => true,
+        #[cfg(any(test, feature = "test-support"))]
+        RouteTarget::ConnectionRecovery => false,
         RouteTarget::User
         | RouteTarget::CloudPrint
         | RouteTarget::Authentication
-        | RouteTarget::ConnectionRecovery
         | RouteTarget::Feature(
             ReadonlyFeature::Portal
             | ReadonlyFeature::Network
@@ -164,10 +166,13 @@ pub(crate) fn is_direct_only_target(target: RouteTarget) -> bool {
 
 #[must_use]
 pub(crate) fn off_campus_prefers_webvpn(target: RouteTarget) -> bool {
-    matches!(target, RouteTarget::ConnectionRecovery)
-        || domains_for(target)
-            .iter()
-            .any(|domain| OFF_CAMPUS_WEBVPN_DOMAINS.contains(domain))
+    #[cfg(any(test, feature = "test-support"))]
+    if matches!(target, RouteTarget::ConnectionRecovery) {
+        return true;
+    }
+    domains_for(target)
+        .iter()
+        .any(|domain| OFF_CAMPUS_WEBVPN_DOMAINS.contains(domain))
 }
 
 #[must_use]
@@ -206,7 +211,9 @@ pub(crate) fn domains_for(target: RouteTarget) -> &'static [&'static str] {
         RouteTarget::CloudPrint => &[crate::features::cloud_print::HOST],
         RouteTarget::Bhpan => &["bhpan.buaa.edu.cn"],
         RouteTarget::HangzhouCgyy => &["hzsso.buaa.edu.cn", "hzsm.buaa.edu.cn"],
-        RouteTarget::Authentication | RouteTarget::ConnectionRecovery => &[],
+        #[cfg(any(test, feature = "test-support"))]
+        RouteTarget::ConnectionRecovery => &[],
+        RouteTarget::Authentication => &[],
         RouteTarget::Feature(feature) => match feature {
             ReadonlyFeature::Schedule | ReadonlyFeature::Exam => {
                 &["byxt.buaa.edu.cn", "gsmis.buaa.edu.cn"]

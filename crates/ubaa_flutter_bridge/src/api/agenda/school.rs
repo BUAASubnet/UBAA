@@ -1,6 +1,7 @@
 //! 学校投影只携带公开读取状态、跳转标识和缓存证据。
 use super::models::{BridgeAgendaOccurrence, BridgeAgendaTime, BridgeSchoolAgendaKey};
-use crate::api::{cache::BridgeCacheFailure, client::BridgeConnectionMode};
+use crate::api::cache::BridgeCacheFailure;
+use crate::api::mirrors::ConnectionMode;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeAgendaFeature {
     Bykc,
@@ -113,7 +114,7 @@ pub enum BridgeAgendaCacheKind {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaCacheScope {
-    pub route: BridgeConnectionMode,
+    pub route: ConnectionMode,
     pub kind: BridgeAgendaCacheKind,
     pub term: Option<String>,
     pub week: Option<i32>,
@@ -151,7 +152,6 @@ pub struct BridgeAgendaSource {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug)]
 pub struct BridgeAgendaQuery {
-    pub route: BridgeConnectionMode,
     pub term: String,
     pub from: String,
     pub to: String,

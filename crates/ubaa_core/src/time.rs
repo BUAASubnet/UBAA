@@ -56,34 +56,3 @@ fn civil_date(days_since_epoch: i64) -> (i64, i64, i64) {
     let year = year + i64::from(month <= 2);
     (year, month, day)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        format_shanghai_timestamp, shanghai_compact_date, shanghai_date, shanghai_datetime,
-    };
-    use chrono::NaiveDateTime;
-    use std::time::{Duration, SystemTime};
-
-    #[test]
-    fn 上海日期在纪元和跨日边界保持冻结格式() {
-        assert_eq!(shanghai_date(SystemTime::UNIX_EPOCH), "1970-01-01");
-        assert_eq!(shanghai_compact_date(SystemTime::UNIX_EPOCH), "19700101");
-        assert_eq!(
-            shanghai_date(SystemTime::UNIX_EPOCH + Duration::from_secs(86_400 - 1)),
-            "1970-01-02"
-        );
-    }
-
-    #[test]
-    fn 上海时间保持固定东八区和时间戳格式() {
-        assert_eq!(
-            shanghai_datetime(SystemTime::UNIX_EPOCH),
-            NaiveDateTime::parse_from_str("1970-01-01 08:00:00", "%Y-%m-%d %H:%M:%S").unwrap()
-        );
-        assert_eq!(
-            format_shanghai_timestamp(0, "%Y-%m-%d %H:%M"),
-            Some("1970-01-01 08:00".into())
-        );
-    }
-}

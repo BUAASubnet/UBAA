@@ -1,39 +1,15 @@
 part of 'backend.dart';
 
-// 单元合同与原生旋转测试共用的合成数据，不创建真实客户端。
-final class _InspectionBackend extends AllWritesIntegrationBackend {
-  _InspectionBackend({
-    this.failingReads,
-    this.beforeRead,
-    String state = const String.fromEnvironment(
-      'UBAA_UI_STATE',
-      defaultValue: 'normal',
-    ),
-  }) : _state = state;
-
+final class _InspectionData {
+  _InspectionData(this._state, this.failingReads, this.beforeRead);
+  final committedOperations = <WriteOperation>{};
+  bool bykcSelected = false;
   final String _state;
   final Set<FeatureId>? failingReads;
   final Future<void> Function()? beforeRead;
   final Map<String, int> _inspectionLoads = <String, int>{};
 
-  @override
-  BootstrapData bootstrapSnapshot(String accountId) => sampleBootstrapData(
-    accountId: accountId,
-    todayDetails: const [],
-    mutationSeq: 0,
-  );
-
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) =>
-      loadFeatureQuery(feature, const FeatureQuery());
-
-  @override
-  Future<FeatureResult> loadFeatureQuery(
-    FeatureId feature,
-    FeatureQuery query,
-  ) async {
-    // 保留基类的认证检查、计数和 typed 写操作目标。
-    final original = await super.loadFeature(feature);
+  Future<FeatureResult> read(FeatureId feature, FeatureQuery query) async {
     final key = '${feature.name}/${query.view.name}';
     final count = _inspectionLoads.update(
       key,
@@ -52,7 +28,7 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
     if (_state == 'empty') {
       return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
     }
-    final details = _details(feature, query, original.details);
+    final details = _details(feature, query);
     // 大量模式只检验只读密度，不复制同一目标的写 action。
     final expanded = _state == 'many' && details.isNotEmpty
         ? List<FeatureDetail>.generate(40, (index) {
@@ -62,6 +38,7 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
               subtitle: item.subtitle,
               fields: item.fields,
               presentation: item.presentation,
+              space: item.space,
               readNavigation: item.readNavigation,
             );
           })
@@ -125,6 +102,7 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
     Map<String, String> fields, {
     String? subtitle,
     FeaturePresentation? presentation,
+    SpaceRecord? space,
     FeatureReadNavigation? readNavigation,
     List<FeatureAction> actions = const <FeatureAction>[],
   }) => FeatureDetail(
@@ -135,18 +113,15 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
         .toList(growable: false),
     actions: actions,
     presentation: presentation,
+    space: space,
     readNavigation: readNavigation,
   );
 
-  List<FeatureDetail> _details(
-    FeatureId feature,
-    FeatureQuery q,
-    List<FeatureDetail> original,
-  ) {
+  List<FeatureDetail> _details(FeatureId feature, FeatureQuery q) {
     final v = q.view;
     switch (feature) {
       case FeatureId.hangzhouCgyy:
-        return original;
+        return [FeatureDetail(title: feature.title)];
       case FeatureId.schedule:
       case FeatureId.exam:
       case FeatureId.grades:
@@ -165,7 +140,6 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
                   courseId: key.courseId,
                   assignmentId: key.assignmentId,
                 ),
-                original,
               ),
           ];
         }
@@ -246,7 +220,14 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
             '数据结构与算法 · 每日课程',
             {'课程 ID': 'signin-course', '上课状态': completed ? '已上课' : '未上课'},
             subtitle: '示例教师甲',
-            actions: completed ? const [] : original.first.actions,
+            actions: completed
+                ? const []
+                : const <FeatureAction>[
+                    SigninPerformAction(
+                      scheduleId: 'signin-course',
+                      eligibility: ActionEligibility.allowed,
+                    ),
+                  ],
           ),
         ];
       case FeatureId.evaluation:
@@ -262,7 +243,19 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
               '课程 ID': 'task-evaluation_questionnaire-evaluation_K-EVAL_teacher-evaluation',
             },
             subtitle: '示例教师乙',
-            actions: evaluated ? const [] : original.first.actions,
+            actions: evaluated
+                ? const []
+                : const <FeatureAction>[
+                    EvaluationSubmitAction(
+                      eligibility: ActionEligibility.allowed,
+                      target: EvaluationSubmitTarget(
+                        rwid: 'task-evaluation',
+                        wjid: 'questionnaire-evaluation',
+                        kcdm: 'K-EVAL',
+                        bpdm: 'teacher-evaluation',
+                      ),
+                    ),
+                  ],
           ),
         ];
       case FeatureId.bykc:
@@ -303,7 +296,32 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
               },
             },
             subtitle: '科学素养 · 示例教师丙',
-            actions: original.first.actions,
+            actions: <FeatureAction>[
+              BykcSelectAction(
+                courseId: 42,
+                eligibility: bykcSelected
+                    ? ActionEligibility.denied
+                    : ActionEligibility.allowed,
+              ),
+              BykcDeselectAction(
+                courseId: 42,
+                eligibility: bykcSelected
+                    ? ActionEligibility.allowed
+                    : ActionEligibility.denied,
+              ),
+              const BykcSignAction(
+                courseId: 42,
+                kind: BykcSignKind.signIn,
+                eligibility: ActionEligibility.allowed,
+                requiresCoordinates: false,
+              ),
+              const BykcSignAction(
+                courseId: 42,
+                kind: BykcSignKind.signOut,
+                eligibility: ActionEligibility.allowed,
+                requiresCoordinates: false,
+              ),
+            ],
           ),
         ];
       case FeatureId.libbook:
@@ -412,17 +430,28 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
         if (v == FeatureQueryView.cgyyOrders ||
             v == FeatureQueryView.cgyyOrderDetail) {
           return [
-            _item('合成研讨楼 · 4 号研讨室', {
-              '订单编号': '17',
-              '校区': '合成校区',
-              '日期': '2099-01-01',
-              '开始': '2099-01-01 10:00:00',
-              '结束': '2099-01-01 11:00:00',
-              '用途': '小组研讨',
-              '参与人数': '2',
-              '订单状态': '1',
-              '审核状态': '1',
-            }, actions: original.last.actions),
+            _item(
+              '合成研讨楼 · 4 号研讨室',
+              {
+                '订单编号': '17',
+                '校区': '合成校区',
+                '日期': '2099-01-01',
+                '开始': '2099-01-01 10:00:00',
+                '结束': '2099-01-01 11:00:00',
+                '用途': '小组研讨',
+                '参与人数': '2',
+                '订单状态': '1',
+                '审核状态': '1',
+              },
+              actions: const <FeatureAction>[
+                CgyyCancelAction(
+                  orderId: 17,
+                  state: CgyyOrderState.established,
+                  targetOrderId: 17,
+                  eligibility: ActionEligibility.allowed,
+                ),
+              ],
+            ),
           ];
         }
         if (q.siteId == null || q.siteId! <= 0) {
@@ -469,10 +498,17 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
           ];
         }
         return [
-          _item('操场慢跑', {
-            '项目编号': '7',
-            '类型': '1',
-          }, actions: original.first.actions),
+          _item(
+            '操场慢跑',
+            {'项目编号': '7', '类型': '1'},
+            actions: const <FeatureAction>[
+              YgdkSubmitAction(
+                classifyId: 31,
+                itemId: 7,
+                eligibility: ActionEligibility.allowed,
+              ),
+            ],
+          ),
         ];
     }
   }

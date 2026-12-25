@@ -1,0 +1,424 @@
+use super::*;
+use crate::HistoryCardKind;
+use crate::agent::tools::{Campus, register_tools};
+use ubaa_core::facade::{
+    AccountFence, ClassChapter, ClassQuestion, ClassSummary, ClassroomCatalog, ClassroomPeriod,
+    ClassroomStatus, Transcript, TranscriptSegment,
+};
+use ubaa_tools::backend::{FilesPage, RecordingFacts, RecordingQuery};
+
+fn read(query: ReadQuery) -> CampusFacts {
+    let ReadQuery::Recording(query) = query else {
+        assert!(matches!(query, ReadQuery::Files(_)));
+        return CampusFacts::Files(FilesPage {
+            items:vec![from_value(json!({"id":"local-course","parent":"local-course","name":"数学","folder":true,"kind":"course","view":"courses","available":true})).unwrap()],
+            ..Default::default()
+        });
+    };
+    CampusFacts::Recording(match query {
+        RecordingQuery::Catalog(kcid) => {
+            assert_eq!(kcid, "local-course");
+            RecordingFacts::Catalog(ClassroomCatalog {
+                course_id: "901".into(),
+                title: "数学".into(),
+                teachers: vec![],
+                term_name: String::new(),
+                sessions: [
+                    ClassroomStatus::Replay,
+                    ClassroomStatus::Live,
+                    ClassroomStatus::Upcoming,
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(index, status)| ClassroomPeriod {
+                    sub_id: (902 + index).to_string(),
+                    title: "导数".into(),
+                    week: Some(2),
+                    start_secs: 120,
+                    end_secs: 240,
+                    room: String::new(),
+                    lecturer: String::new(),
+                    status,
+                    tencent_meeting: false,
+                })
+                .collect(),
+            })
+        }
+        RecordingQuery::Slides { pages, .. } => slides(pages.is_none()),
+        RecordingQuery::ExportSlides {
+            course_id,
+            sub_id,
+            options,
+        } => stub_export_slides(&course_id, &sub_id, &options),
+        RecordingQuery::Summary { course_id, sub_id }
+        | RecordingQuery::Overview { course_id, sub_id } => {
+            assert_eq!((course_id.as_str(), sub_id.as_str()), ("901", "902"));
+            RecordingFacts::Overview(
+                "private-guid".into(),
+                Some(ClassSummary {
+                    summary: Some("摘要".repeat(300)),
+                    keywords: vec!["导数".into()],
+                    chapters: (0..11)
+                        .map(|_| ClassChapter {
+                            start_ms: 65000,
+                            end_ms: 80000,
+                            headline: "求导".into(),
+                            summary: "例题".into(),
+                        })
+                        .collect(),
+                    qa: (0..9)
+                        .map(|_| ClassQuestion {
+                            question: "何时可导".into(),
+                            answer: "看极限".into(),
+                            start_ms: 77000,
+                        })
+                        .collect(),
+                }),
+                None,
+            )
+        }
+        RecordingQuery::Transcript { course_id, sub_id } => {
+            assert_eq!((course_id.as_str(), sub_id.as_str()), ("901", "902"));
+            RecordingFacts::Transcript(
+                "private-guid".into(),
+                Transcript {
+                    segments: [
+                        "导数的定义",
+                        "导数的定义 private-guid",
+                        "导数的定义 https://example.invalid/video",
+                    ]
+                    .map(|text| TranscriptSegment {
+                        begin_ms: 65999,
+                        end_ms: 70000,
+                        text: text.into(),
+                    })
+                    .into(),
+                },
+            )
+        }
+    })
+}
+
+fn stub_export_slides(
+    course_id: &str,
+    sub_id: &str,
+    options: &ubaa_tools::backend::RecordingSlideExportOptions,
+) -> RecordingFacts {
+    assert_eq!((course_id, sub_id), ("901", "902"));
+    let pdf = b"%PDF-1.4\n%stub\n";
+    std::fs::write(&options.dest_path, pdf).unwrap();
+    RecordingFacts::ExportedSlides(ubaa_tools::backend::ExportedRecordingSlides {
+        total_slides: 12,
+        exported_pages: 8,
+        skipped_signin: usize::from(options.exclude_signin),
+        skipped_dark_blank: usize::from(options.exclude_dark_blank),
+        skipped_duplicate: usize::from(options.fold_duplicates) * 2,
+        skipped_other_qr: usize::from(options.exclude_other_qr),
+        failed_downloads: 0,
+        byte_len: pdf.len() as u64,
+    })
+}
+
+fn slides(timeline: bool) -> RecordingFacts {
+    use ubaa_tools::backend::{SlideContent, SlidePage};
+    let rows = (1..=2)
+        .map(|page| SlidePage {
+            page,
+            seconds: 65,
+            chapter: Some("导数".into()),
+            content: if timeline {
+                SlideContent::Timeline
+            } else if page == 1 {
+                SlideContent::Skipped("课堂签到码页，已跳过")
+            } else {
+                SlideContent::Skipped("黑屏或空白页，已跳过")
+            },
+        })
+        .collect();
+    RecordingFacts::Slides("private-guid".into(), 2, rows)
+}
+
+fn recording_session() -> AgentSession {
+    let mut owner = binding(1);
+    owner.guard = Some(AccountFence::new(1));
+    let assistant = Assistant::with_http(
+        "https://example.org/v1",
+        "demo",
+        "fixture".into(),
+        SequencedHttpClient::new([]),
+    )
+    .unwrap();
+    let session = AgentSession::new(assistant, owner);
+    backend(&session, read);
+    session
+}
+
+#[tokio::test]
+async fn recording_keeps_identifiers_local_and_returns_complete_overview() {
+    let session = recording_session();
+    let cards = Arc::new(Mutex::new(vec![]));
+    let sink = cards.clone();
+    let turn = session
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                files: vec![],
+                images: vec![],
+                text: "检索".into(),
+            },
+            move |event| {
+                if let AgentEvent::Card(UiCard::Read(card)) = event {
+                    sink.lock().unwrap().push(card);
+                }
+            },
+        )
+        .unwrap();
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, Campus::Beijing);
+    let run = |name: &str, arguments| {
+        tools.batch(
+            &turn.ctx,
+            vec![ToolCall {
+                name: name.into(),
+                arguments,
+            }],
+        )
+    };
+    let courses = run("recording_list", json!({})).await;
+    let course = &json!(courses[0])["data"]["items"][0]["ref"];
+    let list = run("recording_list", json!({"target_ref":course})).await;
+    let item = &json!(list[0])["data"]["items"][0];
+    assert_eq!(item["title"]["text"], "导数");
+    let target = &item["ref"];
+    let summary = run("recording_read", json!({"target_ref":target})).await;
+    let data = json!(summary[0]);
+    assert_eq!(data["data"].get("slide_count"), Some(&Value::Null));
+    assert_eq!(data["coverage"]["truncated"], false);
+    assert_eq!(
+        data["data"]["items"][0]["content"]["text"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count(),
+        600
+    );
+    assert_eq!(data["data"]["items"].as_array().unwrap().len(), 22);
+    assert_eq!(data["data"]["items"][21]["seconds"], 77);
+    for keyword in ["导", "导数", "导数的定义", "https://example.invalid/video"] {
+        let result = run(
+            "recording_read",
+            json!({"mode":"search_transcript","target_ref":target,"query":keyword}),
+        )
+        .await;
+        let output = json!(result[0]);
+        let hits = output["data"]["items"].as_array().unwrap();
+        assert!(
+            hits.iter()
+                .any(|hit| hit["content"]["text"].as_str().unwrap().contains(keyword))
+        );
+        assert_eq!(hits[0]["content"]["untrusted"], true);
+        assert_eq!(hits[0]["seconds"], 65);
+        for hidden in ["private-guid", "local-course", "901", "902", "字幕 ·"] {
+            assert!(!output.to_string().contains(hidden));
+        }
+    }
+    let invalid = run(
+        "recording_read",
+        json!({"mode":"search_transcript","target_ref":target,"query":"长".repeat(81)}),
+    )
+    .await;
+    assert_eq!(
+        invalid[0].error.as_ref().unwrap().code,
+        ErrorCode::InvalidArgs
+    );
+    let cards = cards.lock().unwrap();
+    assert_eq!(cards.len(), 6);
+    assert_eq!(cards[0].kind, HistoryCardKind::Recording);
+    let point = cards[5].rows[0].recording.as_ref().unwrap();
+    assert_eq!(
+        (
+            point.kcid.as_str(),
+            point.course_id.as_str(),
+            point.sub_id.as_str(),
+            point.seconds
+        ),
+        ("local-course", "901", "902", 65)
+    );
+}
+
+#[tokio::test]
+async fn 课件只返回时间轴和选页结果() {
+    let session = recording_session();
+    let turn = automatic(&session, |_| panic!());
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, Campus::Beijing);
+    let courses = invoke(&tools, &turn, "recording_list", json!({})).await;
+    let list = invoke(
+        &tools,
+        &turn,
+        "recording_list",
+        json!({"target_ref":courses["data"]["items"][0]["ref"]}),
+    )
+    .await;
+    let mut args = json!({"mode":"slides","target_ref":list["data"]["items"][0]["ref"]});
+    let timeline = invoke(&tools, &turn, "recording_read", args.clone()).await;
+    assert_eq!(timeline["data"]["total_pages"], 2);
+    assert_eq!(
+        timeline["data"]["items"][0],
+        json!({"page":1,"seconds":65,"chapter":{"untrusted":true,"text":"导数"}})
+    );
+    for pages in [json!([]), json!([0]), json!([1, 2, 3, 4])] {
+        args["pages"] = pages;
+        assert_eq!(
+            invoke(&tools, &turn, "recording_read", args.clone()).await["status"],
+            "error"
+        );
+    }
+    args["pages"] = json!([1, 2]);
+    let result = invoke(&tools, &turn, "recording_read", args).await;
+    assert_eq!(
+        result["data"]["items"][0]["skipped"],
+        "课堂签到码页，已跳过"
+    );
+    assert_eq!(
+        result["data"]["items"][1]["skipped"],
+        "黑屏或空白页，已跳过"
+    );
+}
+#[tokio::test]
+async fn public_reasoning_is_streamed_but_not_remembered() {
+    let delta = json!({"id":"test","object":"chat.completion.chunk","created":1,"model":"demo","choices":[{"index":0,"finish_reason":"stop","delta":{"role":"assistant","reasoning_content":"推".repeat(16001),"content":"正文"}}]});
+    let frame = MockHttpResponse::success_typed(
+        format!("data: {delta}\n\ndata: [DONE]\n\n"),
+        "text/event-stream",
+    );
+    let (session, http) = session([frame, response(&[])]);
+    let reasoning = Arc::new(Mutex::new(String::new()));
+    let sink = reasoning.clone();
+    let turn = session
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                files: vec![],
+                images: vec![],
+                text: "第一轮".into(),
+            },
+            move |event| {
+                if let AgentEvent::ReasoningDelta(text) = event {
+                    sink.lock().unwrap().push_str(&text);
+                }
+            },
+        )
+        .unwrap();
+    let registry = ToolRegistry::default();
+    turn.run(&registry).await.unwrap();
+    assert_eq!(reasoning.lock().unwrap().chars().count(), 16000);
+    automatic(&session, |_| panic!())
+        .run(&registry)
+        .await
+        .unwrap();
+    let wire = request(&http, 1)["messages"].to_string();
+    assert!(wire.contains("正文"));
+    assert!(!wire.contains("推推"));
+}
+
+#[tokio::test]
+async fn course_keyword_reaches_live_and_upcoming_without_fetching_replay() {
+    let session = recording_session();
+    let turn = automatic(&session, |_| panic!());
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, Campus::Unknown);
+    let run = |name: &str, arguments| {
+        tools.batch(
+            &turn.ctx,
+            vec![ToolCall {
+                name: name.into(),
+                arguments,
+            }],
+        )
+    };
+    let direct = run("recording_list", json!({"course_query":"数"})).await;
+    for (index, status, reason) in [(1, "Live", "正在直播"), (2, "Upcoming", "尚未开始")] {
+        let item = &json!(direct[0])["data"]["items"][index];
+        assert_eq!(item["status"], status);
+        let notice = run("recording_read", json!({"target_ref":item["ref"]})).await;
+        assert!(
+            json!(notice[0])["data"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(reason)
+        );
+    }
+}
+
+#[tokio::test]
+async fn 录播ppt导出返回交付卡且与课程课件区分() {
+    let session = recording_session();
+    let deliveries = Arc::new(Mutex::new(Vec::new()));
+    let capture = deliveries.clone();
+    let turn = session
+        .start_turn(
+            AgentTurnInput::UserMessage {
+                files: vec![],
+                images: vec![],
+                text: "导出录播PPT".into(),
+            },
+            move |event| {
+                if let AgentEvent::Card(UiCard::FileDelivery(card)) = event {
+                    capture.lock().unwrap().extend(card.items);
+                }
+            },
+        )
+        .unwrap();
+    let mut tools = ToolRegistry::default();
+    register_tools(&mut tools, Campus::Beijing);
+    let direct = invoke(
+        &tools,
+        &turn,
+        "recording_list",
+        json!({"course_query":"数"}),
+    )
+    .await;
+    let replay_ref = &direct["data"]["items"][0]["ref"];
+    let live_ref = &direct["data"]["items"][1]["ref"];
+
+    // 未结束的直播课节不导出，返回说明
+    let notice = invoke(
+        &tools,
+        &turn,
+        "recording_export_ppt",
+        json!({"target_ref": live_ref}),
+    )
+    .await;
+    assert!(
+        notice["data"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("正在直播")
+    );
+
+    // 可回放课节导出清洗后的 PDF 并推送下载卡
+    let exported = invoke(
+        &tools,
+        &turn,
+        "recording_export_ppt",
+        json!({"target_ref": replay_ref}),
+    )
+    .await;
+    assert_eq!(exported["status"], "ok", "{exported}");
+    assert_eq!(exported["data"]["source"], "SPOC 录播 PPT");
+    assert_eq!(exported["data"]["exported_pages"], 8);
+    assert_eq!(exported["data"]["skipped_signin"], 1);
+    assert_eq!(exported["data"]["skipped_dark_blank"], 1);
+    assert_eq!(exported["data"]["skipped_duplicate"], 2);
+    assert_eq!(exported["data"]["name"], "导数_录播PPT.pdf");
+    assert!(
+        exported["data"]["ref"]
+            .as_str()
+            .unwrap()
+            .starts_with("obj_")
+    );
+
+    let items = deliveries.lock().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].source_label, "SPOC 录播 PPT");
+    assert_eq!(items[0].name, "导数_录播PPT.pdf");
+}

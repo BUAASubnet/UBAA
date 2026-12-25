@@ -1,6 +1,9 @@
+use super::export::BridgeAgendaExportOptions;
+use super::models::BridgeAgendaContent;
 use super::models::{BridgeAgendaFailure, BridgeAgendaKind};
 use super::school::{BridgeAgendaFeature, BridgeAgendaTiming, BridgeAgendaTimingKind};
 use super::*;
+use crate::api::mirrors::ConnectionMode;
 const ACCOUNT: &str = "00000000000000000000000000000001";
 fn t(v: &str) -> BridgeAgendaTime {
     BridgeAgendaTime {
@@ -32,7 +35,6 @@ fn draft() -> BridgeAgendaDraft {
 }
 fn q() -> BridgeAgendaQuery {
     BridgeAgendaQuery {
-        route: crate::api::client::BridgeConnectionMode::Direct,
         term: "synthetic".into(),
         from: "2026-03-23".into(),
         to: "2026-03-30".into(),
@@ -50,6 +52,7 @@ async fn open() -> (ubaa_test_support::TestTempDir, BridgeAgendaStore) {
         .unwrap();
     (root, handle)
 }
+
 #[tokio::test]
 async fn typed_roundtrip_moved_occurrence_overlay_and_logout() {
     let (root, h) = open().await;
@@ -60,12 +63,15 @@ async fn typed_roundtrip_moved_occurrence_overlay_and_logout() {
     let mut moved = item.content.clone();
     moved.start = Some(t("2026-03-28T08:00:00+08:00"));
     moved.end = Some(t("2026-03-28T09:00:00+08:00"));
-    h.edit(
+    h.edit_draft(
         item.id.clone(),
         BridgeAgendaEditScope::This,
         Some(t("2026-03-25T08:00:00+08:00")),
-        moved,
-        None,
+        BridgeAgendaDraft {
+            content: moved,
+            rrule: None,
+            exdates: vec![],
+        },
         now(),
     )
     .await
@@ -78,7 +84,7 @@ async fn typed_roundtrip_moved_occurrence_overlay_and_logout() {
     )
     .await
     .unwrap();
-    let rows = h.query_local(q()).await.unwrap();
+    let rows = h.query(q(), None, None).await.unwrap();
     let occurrence = rows
         .entries
         .iter()
@@ -95,13 +101,13 @@ async fn typed_roundtrip_moved_occurrence_overlay_and_logout() {
         upstream_id: "synthetic".into(),
     };
     h.set_overlay(
-        BridgeAgendaOverlayDraft {
-            key: key.clone(),
+        key.clone(),
+        Some(BridgeAgendaOverlayDraft {
             completed_at: None,
             completion_override: true,
             hidden: true,
             note: Some("本机备注".into()),
-        },
+        }),
         now(),
     )
     .await
@@ -111,7 +117,7 @@ async fn typed_roundtrip_moved_occurrence_overlay_and_logout() {
     assert!(overlay.value.hidden);
     assert_eq!(overlay.value.completed_at, None);
     assert_eq!(h.unsynced_count().await.unwrap(), 2);
-    h.clear_overlay(key.clone(), now()).await.unwrap();
+    h.set_overlay(key.clone(), None, now()).await.unwrap();
     assert!(h.overlay(key).await.unwrap().unwrap().deleted_at.is_some());
     h.deactivate().await.unwrap();
     assert_eq!(
@@ -140,7 +146,7 @@ async fn invalid_uuid_time_date_rrule_are_stable_and_do_not_write() {
     let mut query = q();
     query.from = "2026-02-30".into();
     assert_eq!(
-        h.query_local(query).await.unwrap_err().failure,
+        h.query(query, None, None).await.unwrap_err().failure,
         BridgeAgendaFailure::InvalidInput
     );
     let mut value = draft();
@@ -179,7 +185,9 @@ async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate(
     let (root, h) = open().await;
     h.create(draft(), now()).await.unwrap();
     let cache = school_client(&root);
-    let result = h.query_with_client(&cache, q()).await.unwrap();
+    let bound = RustAutoOpaque::new(cache.clone());
+    let direct = Some(ConnectionMode::Direct);
+    let result = h.query(q(), Some(bound.clone()), direct).await.unwrap();
     let school = result
         .entries
         .iter()
@@ -188,19 +196,19 @@ async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate(
     assert!(school.upstream_status.completed);
     let key = school.key.clone();
     h.set_overlay(
-        BridgeAgendaOverlayDraft {
-            key,
+        key,
+        Some(BridgeAgendaOverlayDraft {
             completed_at: None,
             completion_override: true,
             hidden: true,
             note: Some("保留原始状态".into()),
-        },
+        }),
         now(),
     )
     .await
     .unwrap();
     assert!(
-        h.query_with_client(&cache, q())
+        h.query(q(), Some(bound.clone()), direct)
             .await
             .unwrap()
             .entries
@@ -209,7 +217,7 @@ async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate(
     );
     let mut query = q();
     query.include_hidden = true;
-    let result = h.query_with_client(&cache, query).await.unwrap();
+    let result = h.query(query, Some(bound.clone()), direct).await.unwrap();
     let entry = result.entries.iter().find(|e| e.school.is_some()).unwrap();
     assert!(!entry.completed);
     assert!(entry.hidden);
@@ -234,10 +242,9 @@ async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate(
             .observations[0]
             .last_attempt_succeeded
     );
-    let mut vpn = q();
-    vpn.route = crate::api::client::BridgeConnectionMode::WebVpn;
+    let vpn = q();
     assert_eq!(
-        h.query_with_client(&cache, vpn)
+        h.query(vpn, Some(bound.clone()), Some(ConnectionMode::WebVpn))
             .await
             .unwrap()
             .entries
@@ -245,12 +252,20 @@ async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate(
         3
     );
     cache.local_cache().unwrap().unwrap().deactivate().unwrap();
-    let fallback = h.query_with_client(&cache, q()).await.unwrap();
+    let fallback = h.query(q(), Some(bound.clone()), direct).await.unwrap();
     assert_eq!(
         fallback.school_cache_failure,
         Some(crate::api::cache::BridgeCacheFailure::Inactive)
     );
     assert_eq!(fallback.entries.len(), 3);
+    cache.dispose().await.unwrap();
+    drop(h);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 跨账号查询即使学期为空也必须拒绝() {
+    let (root, h) = open().await;
     let other = crate::api::client::BridgeClient::open_account(
         root.to_string_lossy().into(),
         "00000000000000000000000000000002".into(),
@@ -258,18 +273,21 @@ async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate(
         vec![4; 32],
     )
     .unwrap()
-    .client;
+    .0;
     let mut empty_term = q();
     empty_term.term.clear();
     assert_eq!(
-        h.query_with_client(&other, empty_term)
-            .await
-            .unwrap_err()
-            .failure,
+        h.query(
+            empty_term,
+            Some(RustAutoOpaque::new(other.clone())),
+            Some(ConnectionMode::Direct)
+        )
+        .await
+        .unwrap_err()
+        .failure,
         BridgeAgendaFailure::InvalidInput
     );
     other.dispose().await.unwrap();
-    cache.dispose().await.unwrap();
     drop(h);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -279,23 +297,29 @@ async fn edits_and_deletes_three_scopes_and_teaching_weeks() {
     let item = h.create(draft(), now()).await.unwrap();
     let mut content = item.content.clone();
     content.title = "整个系列".into();
-    h.edit(
+    h.edit_draft(
         item.id.clone(),
         BridgeAgendaEditScope::All,
         None,
-        content.clone(),
-        item.rrule.clone(),
+        BridgeAgendaDraft {
+            content: content.clone(),
+            rrule: item.rrule.clone(),
+            exdates: vec![],
+        },
         now(),
     )
     .await
     .unwrap();
     let next = h
-        .edit(
+        .edit_draft(
             item.id.clone(),
             BridgeAgendaEditScope::ThisAndFuture,
             Some(t("2026-03-25T08:00:00+08:00")),
-            content,
-            item.rrule,
+            BridgeAgendaDraft {
+                content,
+                rrule: item.rrule,
+                exdates: vec![],
+            },
             now(),
         )
         .await
@@ -374,18 +398,20 @@ fn school_client(root: &std::path::Path) -> crate::api::client::BridgeClient {
             }),
         ),
     ] {
-        let ticket = repository
-            .begin_read(core::CacheScope {
-                route: core::ConnectionMode::Direct,
-                query,
-            })
-            .unwrap();
+        let fence = repository.begin_fence().unwrap();
         let _ = repository
-            .publish(
-                &ticket,
+            .commit_with_fence(
+                &fence,
+                &core::CacheScope {
+                    route: core::ConnectionMode::Direct,
+                    query,
+                },
                 payload,
-                1_774_324_800,
-                core::CacheCompleteness::Complete,
+                ubaa_core::facade::CacheObservation {
+                    source_at: 1_774_324_800,
+                    attempted_at: 1_774_324_800,
+                },
+                ubaa_core::facade::CacheWriteMode::ReplaceComplete,
             )
             .unwrap();
     }
@@ -397,52 +423,99 @@ fn school_client(root: &std::path::Path) -> crate::api::client::BridgeClient {
         vec![3; 32],
     )
     .unwrap()
-    .client
+    .0
 }
 
 #[tokio::test]
 async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
     let (root, h) = open().await;
     h.create(draft(), now()).await.unwrap();
-    let result = h.export_ics(q(), true).await.unwrap();
+    let result = h
+        .export_ics(
+            BridgeAgendaExportOptions {
+                query: q(),
+                include_completed: true,
+            },
+            None,
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(result.exported_count, 3);
     assert!(result.ics.contains("BEGIN:VEVENT\r\n"));
     let cache = school_client(&root);
     assert_eq!(
-        h.export_with_client(&cache, q(), true)
-            .await
-            .unwrap()
-            .exported_count,
+        h.export_ics(
+            BridgeAgendaExportOptions {
+                query: q(),
+                include_completed: true
+            },
+            Some(RustAutoOpaque::new(cache.clone())),
+            Some(ConnectionMode::Direct)
+        )
+        .await
+        .unwrap()
+        .exported_count,
         4
     );
     assert_eq!(
-        h.export_with_client(&cache, q(), false)
-            .await
-            .unwrap()
-            .exported_count,
+        h.export_ics(
+            BridgeAgendaExportOptions {
+                query: q(),
+                include_completed: false
+            },
+            Some(RustAutoOpaque::new(cache.clone())),
+            Some(ConnectionMode::Direct)
+        )
+        .await
+        .unwrap()
+        .exported_count,
         3
     );
-    let mut vpn = q();
-    vpn.route = crate::api::client::BridgeConnectionMode::WebVpn;
+    let vpn = q();
     assert_eq!(
-        h.export_with_client(&cache, vpn, true)
-            .await
-            .unwrap()
-            .exported_count,
+        h.export_ics(
+            BridgeAgendaExportOptions {
+                query: vpn,
+                include_completed: true
+            },
+            Some(RustAutoOpaque::new(cache.clone())),
+            Some(ConnectionMode::WebVpn)
+        )
+        .await
+        .unwrap()
+        .exported_count,
         4
     );
     cache.local_cache().unwrap().unwrap().deactivate().unwrap();
     assert_eq!(
-        h.export_with_client(&cache, q(), true)
-            .await
-            .unwrap_err()
-            .failure,
+        h.export_ics(
+            BridgeAgendaExportOptions {
+                query: q(),
+                include_completed: true
+            },
+            Some(RustAutoOpaque::new(cache.clone())),
+            Some(ConnectionMode::Direct)
+        )
+        .await
+        .unwrap_err()
+        .failure,
         BridgeAgendaFailure::Inactive
     );
     cache.dispose().await.unwrap();
     h.deactivate().await.unwrap();
     assert_eq!(
-        h.export_ics(q(), true).await.unwrap_err().failure,
+        h.export_ics(
+            BridgeAgendaExportOptions {
+                query: q(),
+                include_completed: true
+            },
+            None,
+            None
+        )
+        .await
+        .unwrap_err()
+        .failure,
         BridgeAgendaFailure::Inactive
     );
     drop(h);

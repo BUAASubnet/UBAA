@@ -1,29 +1,41 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_app/domain.dart';
+import '../../../store/resource_keys.dart';
 import '../../support/mapping.dart'
     show bridgeCompactFields, bridgeCountResult, bridgeField, bridgePagination;
 part 'cached_models.dart';
 
-/// 博雅选课列表每页条数。学校接口生成列表时每门课约需 0.3 秒，
-/// 小页先显示首屏，后续页由列表按需在线读取。
-const bridgeBykcCatalogPageSize = 8;
+BykcCourseRecord _catalogRecord(BykcCourseCatalogItem entry) {
+  final item = entry.course;
+  return BykcCourseRecord(
+    id: item.id,
+    title: item.courseName,
+    category:
+        _subCategoryLabel(entry.subCategory) ?? _categoryLabel(entry.category),
+    location: item.coursePosition,
+    start: item.courseStartDate,
+    end: item.courseEndDate,
+    campus: List.unmodifiable(entry.audienceCampuses),
+    status: item.status.name,
+    capacity: item.courseMaxCount,
+    selected: item.courseCurrentCount,
+    selectable: item.selectEligibility == ActionEligibility.allowed,
+    alreadySelected: item.selected,
+  );
+}
 
-FeatureResult bridgeProjectBykcCourses(
-  BridgeBykcCoursePage data,
-  ConnectionMode route, {
-  required int requestedPage,
-  required int requestedSize,
-  Map<int, BridgeBykcCourseCatalogItem> catalog = const {},
-}) {
+FeatureResult bridgeProjectBykcCatalog(
+  BykcCourseCatalogPage data,
+  ConnectionMode route,
+  BykcCoursesKey key,
+) {
   final details = data.content
-      .map(
-        (item) => FeatureDetail(
+      .map((entry) {
+        final item = entry.course;
+        return FeatureDetail(
           title: item.courseName,
           subtitle: item.courseTeacher,
-          presentation: bridgeBykcCoursePresentation(
-            item,
-            catalog: catalog[item.id],
-          ),
+          presentation: bridgeBykcCoursePresentation(item, catalog: entry),
           readNavigation: item.id <= 0
               ? null
               : FeatureReadNavigation(
@@ -36,11 +48,11 @@ FeatureResult bridgeProjectBykcCourses(
           actions: <FeatureAction>[
             BykcSelectAction(
               courseId: item.id,
-              eligibility: _toBykcActionEligibility(item.selectEligibility),
+              eligibility: item.selectEligibility,
             ),
             BykcDeselectAction(
               courseId: item.id,
-              eligibility: _toBykcActionEligibility(item.deselectEligibility),
+              eligibility: item.deselectEligibility,
             ),
           ],
           fields: bridgeCompactFields(<FeatureField?>[
@@ -56,16 +68,17 @@ FeatureResult bridgeProjectBykcCourses(
             bridgeField('选课截止', item.courseSelectEndDate),
             bridgeField('退选截止', item.courseCancelEndDate),
           ]),
-        ),
-      )
+        );
+      })
       .toList(growable: false);
   return bridgeCountResult(
     data.content.length,
     '门博雅课程',
+    overview: BykcOverview(courses: data.content.map(_catalogRecord)),
     details: details,
     pagination: bridgePagination(
-      page: requestedPage,
-      size: requestedSize,
+      page: key.page,
+      size: key.size,
       total: data.totalElements,
       totalPages: data.totalPages,
     ),
@@ -74,9 +87,9 @@ FeatureResult bridgeProjectBykcCourses(
 }
 
 FeatureResult bridgeProjectBykcDetail(
-  BridgeBykcCourse data,
+  BykcCourse data,
   ConnectionMode route, {
-  BridgeBykcCourseCatalogItem? catalog,
+  BykcCourseCatalogItem? catalog,
   BykcCourseSupplement? supplement,
 }) {
   final item = data;
@@ -101,11 +114,11 @@ FeatureResult bridgeProjectBykcDetail(
         actions: <FeatureAction>[
           BykcSelectAction(
             courseId: item.id,
-            eligibility: _toBykcActionEligibility(item.selectEligibility),
+            eligibility: item.selectEligibility,
           ),
           BykcDeselectAction(
             courseId: item.id,
-            eligibility: _toBykcActionEligibility(item.deselectEligibility),
+            eligibility: item.deselectEligibility,
           ),
         ],
         fields: bridgeCompactFields(<FeatureField?>[
@@ -139,7 +152,7 @@ FeatureResult bridgeProjectBykcDetail(
 }
 
 FeatureResult bridgeProjectBykcProfile(
-  BridgeBykcUserProfile data,
+  BykcUserProfile data,
   ConnectionMode route,
 ) {
   final item = data;
@@ -167,96 +180,113 @@ FeatureResult bridgeProjectBykcProfile(
 }
 
 FeatureResult bridgeProjectBykcChosen(
-  List<BridgeBykcChosenCourse> data,
+  List<BykcChosenCourse> data,
   ConnectionMode route, {
-  bool persisted = false,
-  Map<(int, int), bool> cachedSignPoints = const {},
   BykcCoursePresentation? fullDetail,
+}) => _chosenResult(
+  [
+    for (final item in data)
+      _chosenDetail(
+        _bykcChosenPresentation(
+          item,
+          fullDetail: fullDetail?.id == item.courseId ? fullDetail : null,
+        ),
+        online: item,
+      ),
+  ],
+  route,
+  [
+    for (final item in data)
+      BykcCourseRecord(
+        id: item.courseId,
+        recordId: item.id,
+        title: item.courseName,
+        category:
+            _subCategoryLabel(item.subCategory) ??
+            _categoryLabel(item.category),
+        location: item.coursePosition,
+        start: item.courseStartDate,
+        end: item.courseEndDate,
+        checkin: item.checkin,
+      ),
+  ],
+);
+
+FeatureResult _chosenResult(
+  List<FeatureDetail> details,
+  ConnectionMode route,
+  List<BykcCourseRecord> courses,
+) => bridgeCountResult(
+  details.length,
+  '门已选博雅课程',
+  overview: BykcOverview(courses: courses),
+  details: details,
+  resolvedRoute: route,
+);
+
+FeatureDetail _chosenDetail(
+  BykcChosenPresentation item, {
+  BykcChosenCourse? online,
 }) {
-  final details = data
-      .map((item) {
-        final signEligibility = _toBykcActionEligibility(item.signEligibility);
-        final signOutEligibility = _toBykcActionEligibility(
-          item.signOutEligibility,
-        );
-        final requiresCoordinates = _requiresBykcCoordinates(item.signConfig);
-        return FeatureDetail(
-          title: item.courseName,
-          subtitle: item.courseTeacher,
-          presentation: _bykcChosenPresentation(
-            item,
-            persisted: persisted,
-            hasSignPoints: cachedSignPoints[(item.id, item.courseId)],
-            fullDetail: fullDetail?.id == item.courseId ? fullDetail : null,
-          ),
-          actions: <FeatureAction>[
-            BykcDeselectAction(
-              courseId: item.courseId,
-              eligibility: _toBykcActionEligibility(item.deselectEligibility),
-            ),
-            BykcSignAction(
-              courseId: item.courseId,
-              kind: BykcSignKind.signIn,
-              eligibility: signEligibility,
-              requiresCoordinates: requiresCoordinates,
-            ),
-            BykcSignAction(
-              courseId: item.courseId,
-              kind: BykcSignKind.signOut,
-              eligibility: signOutEligibility,
-              requiresCoordinates: requiresCoordinates,
-            ),
-          ],
-          fields: bridgeCompactFields(<FeatureField?>[
-            bridgeField('课程 ID', item.courseId.toString()),
-            bridgeField('地点', item.coursePosition),
-            bridgeField('开始', item.courseStartDate),
-            bridgeField('结束', item.courseEndDate),
-            bridgeField('上课状态', item.checkin?.toString()),
-            bridgeField('成绩', item.score?.toString()),
-            bridgeField(
-              '通过',
-              item.pass == null
-                  ? null
-                  : item.pass! > 0
-                  ? '是'
-                  : '否',
-            ),
-            if (!persisted)
-              bridgeField('可上课', _bykcEligibilityLabel(signEligibility)),
-            if (!persisted)
-              bridgeField('可下课', _bykcEligibilityLabel(signOutEligibility)),
-            bridgeField(
-              '上课开放时间',
-              _timeWindow(
-                item.signConfig?.signStartDate,
-                item.signConfig?.signEndDate,
-              ),
-            ),
-            bridgeField(
-              '下课开放时间',
-              _timeWindow(
-                item.signConfig?.signOutStartDate,
-                item.signConfig?.signOutEndDate,
-              ),
-            ),
-            if (!persisted)
-              bridgeField('位置要求', _locationRequirement(item.signConfig)),
-            bridgeField('上课类型', item.courseSignType?.toString()),
-          ]),
-        );
-      })
-      .toList(growable: false);
-  return bridgeCountResult(
-    details.length,
-    '门已选博雅课程',
-    details: details,
-    resolvedRoute: route,
+  final requiresCoordinates = item.hasSignPoints != true;
+  final signIn = BykcSignAction(
+    courseId: item.courseId,
+    kind: BykcSignKind.signIn,
+    eligibility: online?.signEligibility ?? ActionEligibility.unknown,
+    requiresCoordinates: requiresCoordinates,
+  );
+  final signOut = BykcSignAction(
+    courseId: item.courseId,
+    kind: BykcSignKind.signOut,
+    eligibility: online?.signOutEligibility ?? ActionEligibility.unknown,
+    requiresCoordinates: requiresCoordinates,
+  );
+  return FeatureDetail(
+    title: item.courseName,
+    subtitle: item.courseTeacher,
+    presentation: item,
+    actions: <FeatureAction>[
+      BykcDeselectAction(
+        courseId: item.courseId,
+        eligibility: online?.deselectEligibility ?? ActionEligibility.unknown,
+      ),
+      signIn,
+      signOut,
+    ],
+    fields: bridgeCompactFields(<FeatureField?>[
+      bridgeField('课程 ID', item.courseId.toString()),
+      bridgeField('地点', item.coursePosition),
+      bridgeField('开始', item.courseStartDate),
+      bridgeField('结束', item.courseEndDate),
+      bridgeField('上课状态', item.checkin?.toString()),
+      bridgeField('成绩', item.score?.toString()),
+      bridgeField(
+        '通过',
+        item.pass == null
+            ? null
+            : item.pass! > 0
+            ? '是'
+            : '否',
+      ),
+      if (online != null) bridgeField('可上课', _bykcSignLabel(signIn)),
+      if (online != null) bridgeField('可下课', _bykcSignLabel(signOut)),
+      bridgeField('上课开放时间', _timeWindow(item.signStartDate, item.signEndDate)),
+      bridgeField(
+        '下课开放时间',
+        _timeWindow(item.signOutStartDate, item.signOutEndDate),
+      ),
+      if (online != null)
+        bridgeField(
+          '位置要求',
+          _locationRequirement(item.signPointCount, requiresCoordinates),
+        ),
+      bridgeField('上课类型', item.courseSignType?.toString()),
+    ]),
   );
 }
 
 FeatureResult bridgeProjectBykcStatistics(
-  BridgeBykcStatistics data,
+  BykcStatistics data,
   ConnectionMode route,
 ) {
   final details = data.categories
@@ -288,6 +318,16 @@ FeatureResult bridgeProjectBykcStatistics(
       .toList(growable: false);
   return FeatureResult.success(
     summary: '博雅修读统计',
+    overview: BykcOverview(
+      progress: [
+        for (final item in data.categories)
+          (
+            category: item.subCategoryName ?? item.categoryName ?? '分类',
+            completed: item.passedCount,
+            required: item.requiredCount,
+          ),
+      ],
+    ),
     details: [
       FeatureDetail(
         title: '总体净有效次数',
@@ -301,20 +341,11 @@ FeatureResult bridgeProjectBykcStatistics(
   );
 }
 
-ActionEligibility _toBykcActionEligibility(
-  BridgeActionEligibility eligibility,
-) => switch (eligibility) {
-  BridgeActionEligibility.allowed => ActionEligibility.allowed,
-  BridgeActionEligibility.denied => ActionEligibility.denied,
-  BridgeActionEligibility.unknown => ActionEligibility.unknown,
+String _bykcSignLabel(BykcSignAction action) => switch (action.eligibility) {
+  ActionEligibility.allowed => action.canSubmit ? '是' : '否',
+  ActionEligibility.denied => '否',
+  ActionEligibility.unknown => '未知',
 };
-
-String _bykcEligibilityLabel(ActionEligibility eligibility) =>
-    switch (eligibility) {
-      ActionEligibility.allowed => '是',
-      ActionEligibility.denied => '否',
-      ActionEligibility.unknown => '未知',
-    };
 
 String? _timeWindow(String? start, String? end) {
   final normalizedStart = start?.trim();
@@ -324,14 +355,13 @@ String? _timeWindow(String? start, String? end) {
   return '$normalizedStart–$normalizedEnd';
 }
 
-String? _locationRequirement(BridgeBykcSignConfig? config) {
-  if (config == null) return '位置配置未知（需获取当前位置）';
-  if (config.signPoints.isEmpty) return '需获取当前位置（未返回可用上课范围）';
-  if (_requiresBykcCoordinates(config)) return '需获取当前位置（上课范围不完整）';
-  return '指定位置（${config.signPoints.length} 处）';
+String _locationRequirement(int? count, bool requiresCoordinates) {
+  if (count == null || count == 0) return '未提供签到点，无法办理上课或下课';
+  if (requiresCoordinates) return '签到点配置不完整，无法办理上课或下课';
+  return '指定位置（$count 处）';
 }
 
-bool _requiresBykcCoordinates(BridgeBykcSignConfig? config) {
+bool _requiresBykcCoordinates(BykcSignConfig? config) {
   if (config == null || config.signPoints.isEmpty) return true;
   return config.signPoints.any(
     (point) =>
@@ -347,9 +377,9 @@ bool _requiresBykcCoordinates(BridgeBykcSignConfig? config) {
 }
 
 BykcCoursePresentation bridgeBykcCoursePresentation(
-  BridgeBykcCourse item, {
+  BykcCourse item, {
   bool isDetail = false,
-  BridgeBykcCourseCatalogItem? catalog,
+  BykcCourseCatalogItem? catalog,
   BykcCourseSupplement? supplement,
 }) => BykcCoursePresentation(
   id: item.id,
@@ -363,31 +393,11 @@ BykcCoursePresentation bridgeBykcCoursePresentation(
   courseCancelEndDate: item.courseCancelEndDate,
   courseCurrentCount: item.courseCurrentCount,
   courseMaxCount: item.courseMaxCount,
-  status: switch (item.status) {
-    BridgeBykcCourseStatus.preview => BykcCourseStatus.preview,
-    BridgeBykcCourseStatus.available => BykcCourseStatus.available,
-    BridgeBykcCourseStatus.full => BykcCourseStatus.full,
-    BridgeBykcCourseStatus.selected => BykcCourseStatus.selected,
-    BridgeBykcCourseStatus.ended => BykcCourseStatus.ended,
-    BridgeBykcCourseStatus.expired => BykcCourseStatus.expired,
-  },
+  status: item.status,
   selected: item.selected,
   isDetail: isDetail,
-  category: switch (catalog?.category) {
-    BridgeBykcCourseCategory.boya => BykcCourseCategory.boya,
-    BridgeBykcCourseCategory.unknown => BykcCourseCategory.unknown,
-    null => null,
-  },
-  subCategory: switch (catalog?.subCategory) {
-    BridgeBykcCourseSubCategory.moral => BykcCourseSubCategory.moral,
-    BridgeBykcCourseSubCategory.aesthetic => BykcCourseSubCategory.aesthetic,
-    BridgeBykcCourseSubCategory.labor => BykcCourseSubCategory.labor,
-    BridgeBykcCourseSubCategory.safetyHealth =>
-      BykcCourseSubCategory.safetyHealth,
-    BridgeBykcCourseSubCategory.other => BykcCourseSubCategory.other,
-    BridgeBykcCourseSubCategory.unknown => BykcCourseSubCategory.unknown,
-    null => null,
-  },
+  category: catalog?.category,
+  subCategory: catalog?.subCategory,
   audienceCampuses: List.unmodifiable(
     catalog?.audienceCampuses ?? const <String>[],
   ),
@@ -395,7 +405,7 @@ BykcCoursePresentation bridgeBykcCoursePresentation(
   supplement: supplement,
 );
 
-BykcCourseSupplement bridgeBykcSupplement(BridgeBykcCourseFullDetail detail) =>
+BykcCourseSupplement bridgeBykcSupplement(BykcCourseFullDetail detail) =>
     BykcCourseSupplement(
       courseContact: detail.courseContact,
       courseContactMobile: detail.courseContactMobile,
@@ -411,7 +421,7 @@ BykcCourseSupplement bridgeBykcSupplement(BridgeBykcCourseFullDetail detail) =>
               signEndDate: detail.signConfig!.signEndDate,
               signOutStartDate: detail.signConfig!.signOutStartDate,
               signOutEndDate: detail.signConfig!.signOutEndDate,
-              signPointCount: detail.signConfig!.signPointCount,
+              signPointCount: detail.signConfig!.signPoints.length,
             ),
       attendance: detail.attendance == null
           ? null
@@ -423,11 +433,13 @@ BykcCourseSupplement bridgeBykcSupplement(BridgeBykcCourseFullDetail detail) =>
             ),
     );
 
+String? _categoryLabel(BykcCourseCategory? value) => value?.displayName;
+
+String? _subCategoryLabel(BykcCourseSubCategory? value) => value?.displayName;
+
 BykcChosenPresentation _bykcChosenPresentation(
-  BridgeBykcChosenCourse item, {
+  BykcChosenCourse item, {
   BykcCoursePresentation? fullDetail,
-  bool persisted = false,
-  bool? hasSignPoints,
 }) => BykcChosenPresentation(
   recordId: item.id,
   courseId: item.courseId,
@@ -438,20 +450,8 @@ BykcChosenPresentation _bykcChosenPresentation(
   courseEndDate: item.courseEndDate,
   courseCancelEndDate: item.courseCancelEndDate,
   selectDate: item.selectDate,
-  category: switch (item.category) {
-    BridgeBykcCourseCategory.boya => '博雅课程',
-    BridgeBykcCourseCategory.unknown => '未知分类',
-    null => null,
-  },
-  subCategory: switch (item.subCategory) {
-    BridgeBykcCourseSubCategory.moral => '德育',
-    BridgeBykcCourseSubCategory.aesthetic => '美育',
-    BridgeBykcCourseSubCategory.labor => '劳动教育',
-    BridgeBykcCourseSubCategory.safetyHealth => '安全健康',
-    BridgeBykcCourseSubCategory.other => '其他方面',
-    BridgeBykcCourseSubCategory.unknown => '未知类型',
-    null => null,
-  },
+  category: _categoryLabel(item.category),
+  subCategory: _subCategoryLabel(item.subCategory),
   checkin: item.checkin,
   pass: item.pass,
   score: item.score,
@@ -459,36 +459,16 @@ BykcChosenPresentation _bykcChosenPresentation(
   signEndDate: item.signConfig?.signEndDate,
   signOutStartDate: item.signConfig?.signOutStartDate,
   signOutEndDate: item.signConfig?.signOutEndDate,
-  hasSignPoints: persisted
-      ? hasSignPoints
-      : item.signConfig?.signPoints.isNotEmpty,
-  signPointCount: persisted ? null : item.signConfig?.signPoints.length,
+  hasSignPoints: item.signConfig == null
+      ? null
+      : !_requiresBykcCoordinates(item.signConfig),
+  signPointCount: item.signConfig?.signPoints.length,
   courseSignType: item.courseSignType,
   fullDetail: fullDetail,
 );
 
-FeatureResult bridgeProjectBykcCatalog(
-  BridgeBykcCourseCatalogPage data,
-  ConnectionMode route, {
-  required int requestedPage,
-  required int requestedSize,
-}) => bridgeProjectBykcCourses(
-  BridgeBykcCoursePage(
-    complete: data.complete,
-    content: data.content.map((item) => item.course).toList(growable: false),
-    totalElements: data.totalElements,
-    totalPages: data.totalPages,
-    size: data.size,
-    number: data.number,
-  ),
-  route,
-  requestedPage: requestedPage,
-  requestedSize: requestedSize,
-  catalog: {for (final item in data.content) item.course.id: item},
-);
-
 FeatureResult bridgeProjectBykcFullDetail(
-  BridgeBykcCourseFullDetail data,
+  BykcCourseFullDetail data,
   ConnectionMode route,
 ) => bridgeProjectBykcDetail(
   data.course.course,

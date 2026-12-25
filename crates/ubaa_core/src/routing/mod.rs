@@ -3,13 +3,11 @@
 pub(crate) mod domains;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 
-#[cfg(feature = "test-contract")]
-use crate::config::RouteConfig;
 use crate::connection::{
     CachingGatewayProbe, GatewayProbe, NetworkState, RouteDiagnostic, RouteResolution,
 };
@@ -17,6 +15,12 @@ use crate::domain::{ConnectionMode, RoutePolicy};
 use crate::error::UbaaError;
 
 use self::domains::{DomainRoutes, RouteTarget, is_direct_only_target, off_campus_prefers_webvpn};
+
+tokio::task_local! { static READ_ROUTE: ConnectionMode; }
+
+pub async fn with_read_route<T>(route: ConnectionMode, read: impl Future<Output = T>) -> T {
+    READ_ROUTE.scope(route, read).await
+}
 
 const GATEWAY_PROBE_BUDGET: Duration = Duration::from_millis(500);
 const CAMPUS_BLOCK_BODY_LIMIT: usize = 1024;
@@ -92,18 +96,32 @@ pub(crate) struct RouteSelection {
     pub(crate) allow_webvpn_fallback: bool,
 }
 
+struct SyncRefreshGuard {
+    routing: Arc<RoutingEngine>,
+    active: bool,
+}
+
+impl Drop for SyncRefreshGuard {
+    fn drop(&mut self) {
+        if self.active {
+            self.routing
+                .sync_refresh_running
+                .store(false, Ordering::SeqCst);
+        }
+    }
+}
+
 /// 中心化纯 `Auto` 软路由引擎（可选内部 `route_pin` 仅服务于诊断 CLI）。
 pub(crate) struct RoutingEngine {
     hint: RouteHint,
     domain_routes: DomainRoutes,
     probe: Arc<dyn AsyncGatewayProbe>,
     route_pin: std::sync::RwLock<Option<ConnectionMode>>,
-    #[cfg(feature = "test-contract")]
-    test_config: std::sync::RwLock<Option<RouteConfig>>,
+    sync_refresh_running: AtomicBool,
+    sync_refresh_dirty: AtomicBool,
 }
 
 impl RoutingEngine {
-    #[cfg(not(feature = "test-contract"))]
     #[must_use]
     pub(crate) fn production_with_probe<P: GatewayProbe + 'static>(
         probe: Arc<CachingGatewayProbe<P>>,
@@ -114,22 +132,8 @@ impl RoutingEngine {
             domain_routes: DomainRoutes::new(),
             probe: Arc::new(probe),
             route_pin: std::sync::RwLock::new(route_pin),
-        }
-    }
-
-    #[cfg(feature = "test-contract")]
-    #[must_use]
-    pub(crate) fn for_test<P: GatewayProbe + 'static>(
-        probe: Arc<CachingGatewayProbe<P>>,
-        route_pin: Option<ConnectionMode>,
-        test_config: Option<RouteConfig>,
-    ) -> Self {
-        Self {
-            hint: RouteHint::default(),
-            domain_routes: DomainRoutes::new(),
-            probe: Arc::new(probe),
-            route_pin: std::sync::RwLock::new(route_pin),
-            test_config: std::sync::RwLock::new(test_config),
+            sync_refresh_running: AtomicBool::new(false),
+            sync_refresh_dirty: AtomicBool::new(false),
         }
     }
 
@@ -141,20 +145,12 @@ impl RoutingEngine {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    #[cfg(feature = "test-contract")]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_route_pin(&self, pin: Option<ConnectionMode>) {
         *self
             .route_pin
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = pin;
-    }
-
-    #[cfg(feature = "test-contract")]
-    pub(crate) fn set_test_config(&self, config: Option<RouteConfig>) {
-        *self
-            .test_config
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = config;
     }
 
     /// 显式刷新（如 `userRefreshing`）在探测到回到校园网时立刻切回 `PreferDirect` 并清空域名记忆。
@@ -175,11 +171,48 @@ impl RoutingEngine {
                 routing.apply_probe_outcome(state);
             });
         } else {
-            // 同步宿主入口可能运行在 Tokio 之外。
-            let _ = std::thread::Builder::new().spawn(move || {
-                let state = routing.probe.probe_sync(GATEWAY_PROBE_BUDGET);
-                routing.apply_probe_outcome(state);
-            });
+            // 同步宿主入口可能运行在 Tokio 之外：按实例合并连发换网事件，既不无限建线程也不伪造 OffCampus。
+            routing.sync_refresh_dirty.store(true, Ordering::SeqCst);
+            if routing
+                .sync_refresh_running
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                return;
+            }
+            let guard = SyncRefreshGuard {
+                routing: Arc::clone(&routing),
+                active: true,
+            };
+            let _ = std::thread::Builder::new()
+                .name("ubaa-route-refresh".into())
+                .spawn(move || {
+                    let mut guard = guard;
+                    loop {
+                        routing.sync_refresh_dirty.store(false, Ordering::SeqCst);
+                        let state = routing.probe.probe_sync(GATEWAY_PROBE_BUDGET);
+                        routing.apply_probe_outcome(state);
+                        if !routing.sync_refresh_dirty.load(Ordering::SeqCst) {
+                            guard.active = false;
+                            routing.sync_refresh_running.store(false, Ordering::SeqCst);
+                            if routing.sync_refresh_dirty.load(Ordering::SeqCst)
+                                && routing
+                                    .sync_refresh_running
+                                    .compare_exchange(
+                                        false,
+                                        true,
+                                        Ordering::SeqCst,
+                                        Ordering::SeqCst,
+                                    )
+                                    .is_ok()
+                            {
+                                guard.active = true;
+                                continue;
+                            }
+                            break;
+                        }
+                    }
+                });
         }
     }
 
@@ -212,7 +245,7 @@ impl RoutingEngine {
         target: RouteTarget,
         for_recovery: bool,
     ) -> RouteSelection {
-        if let Some(pinned) = self.pinned_or_test_selection(target) {
+        if let Some(pinned) = self.pinned_selection(target) {
             return pinned;
         }
 
@@ -235,7 +268,7 @@ impl RoutingEngine {
     }
 
     pub(crate) fn select_initial_route_sync(&self, target: RouteTarget) -> RouteResolution {
-        if let Some(pinned) = self.pinned_or_test_selection(target) {
+        if let Some(pinned) = self.pinned_selection(target) {
             return pinned.resolution;
         }
         let network = if is_direct_only_target(target) {
@@ -249,12 +282,13 @@ impl RoutingEngine {
         self.auto_selection(target, network, false).resolution
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn invalidate_probe(&self) {
         self.probe.invalidate();
     }
 
     pub(crate) fn default_policy(&self) -> RoutePolicy {
-        self.pinned_or_test_selection(RouteTarget::Authentication)
+        self.pinned_selection(RouteTarget::Authentication)
             .map_or(RoutePolicy::Auto, |selection| selection.resolution.policy)
     }
 
@@ -358,8 +392,12 @@ pub(crate) fn should_fallback_to_webvpn(
 }
 
 impl RoutingEngine {
-    fn pinned_or_test_selection(&self, target: RouteTarget) -> Option<RouteSelection> {
-        if let Some(pinned) = self.route_pin() {
+    fn pinned_selection(&self, target: RouteTarget) -> Option<RouteSelection> {
+        if let Some(pinned) = READ_ROUTE
+            .try_with(|route| *route)
+            .ok()
+            .or_else(|| self.route_pin())
+        {
             let policy = match pinned {
                 ConnectionMode::Direct => RoutePolicy::Direct,
                 ConnectionMode::WebVpn => RoutePolicy::WebVpn,
@@ -373,39 +411,6 @@ impl RoutingEngine {
                 use_fast_connect: false,
                 allow_webvpn_fallback: false,
             });
-        }
-        #[cfg(feature = "test-contract")]
-        if let Some(config) = self
-            .test_config
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-        {
-            let explicit_policy = match target {
-                RouteTarget::Feature(feature) => config.feature(feature),
-                RouteTarget::User
-                | RouteTarget::CloudPrint
-                | RouteTarget::Bhpan
-                | RouteTarget::Authentication
-                | RouteTarget::ConnectionRecovery
-                | RouteTarget::HangzhouCgyy => config.default,
-            };
-            let mode = match explicit_policy {
-                RoutePolicy::Direct => Some(ConnectionMode::Direct),
-                RoutePolicy::WebVpn => Some(ConnectionMode::WebVpn),
-                RoutePolicy::Auto => None,
-            };
-            if let Some(mode) = mode {
-                return Some(RouteSelection {
-                    resolution: RouteResolution {
-                        mode,
-                        policy: explicit_policy,
-                        diagnostic: RouteDiagnostic::new(NetworkState::Unknown, mode),
-                    },
-                    use_fast_connect: false,
-                    allow_webvpn_fallback: false,
-                });
-            }
         }
         let _ = target;
         None
@@ -463,5 +468,64 @@ mod tests {
             b"<html><body>ok</body></html>"
         ));
         assert!(!is_campus_network_page(500, CAMPUS_BLOCK_HTML.as_bytes()));
+    }
+
+    #[test]
+    fn background_sync_burst_coalesces_without_poisoning_hint() {
+        use std::sync::atomic::AtomicUsize;
+
+        struct BurstProbe {
+            entered: (std::sync::Mutex<bool>, std::sync::Condvar),
+            release: (std::sync::Mutex<bool>, std::sync::Condvar),
+            calls: AtomicUsize,
+        }
+        impl GatewayProbe for BurstProbe {
+            fn probe(&self, _: Duration) -> NetworkState {
+                if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    *self.entered.0.lock().unwrap() = true;
+                    self.entered.1.notify_all();
+                    let guard = self.release.0.lock().unwrap();
+                    drop(self.release.1.wait_while(guard, |ready| !*ready).unwrap());
+                }
+                NetworkState::Campus
+            }
+        }
+        struct ArcProbe(Arc<BurstProbe>);
+        impl GatewayProbe for ArcProbe {
+            fn probe(&self, budget: Duration) -> NetworkState {
+                self.0.probe(budget)
+            }
+        }
+
+        let inner = Arc::new(BurstProbe {
+            entered: (std::sync::Mutex::new(false), std::sync::Condvar::new()),
+            release: (std::sync::Mutex::new(false), std::sync::Condvar::new()),
+            calls: AtomicUsize::new(0),
+        });
+        let routing = Arc::new(RoutingEngine::production_with_probe(
+            Arc::new(CachingGatewayProbe::new(
+                ArcProbe(Arc::clone(&inner)),
+                Duration::from_secs(3),
+            )),
+            None,
+        ));
+        routing.probe_in_background();
+        {
+            let guard = inner.entered.0.lock().unwrap();
+            drop(inner.entered.1.wait_while(guard, |seen| !*seen).unwrap());
+        }
+        for _ in 0..5 {
+            routing.probe_in_background();
+        }
+        assert_eq!(routing.hint.get(), RouteHintState::PreferDirect);
+        *inner.release.0.lock().unwrap() = true;
+        inner.release.1.notify_all();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while routing.sync_refresh_running.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!routing.sync_refresh_running.load(Ordering::SeqCst));
+        assert_eq!(routing.hint.get(), RouteHintState::PreferDirect);
+        assert_eq!(inner.calls.load(Ordering::SeqCst), 2);
     }
 }

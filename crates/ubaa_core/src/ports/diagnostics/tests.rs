@@ -17,7 +17,7 @@ fn bind(diagnostics: &RawDiagnostics) -> ConfirmedOwner {
 }
 
 #[tokio::test]
-async fn 课堂异常正文和授权头在入缓冲前脱敏() {
+async fn 课堂异常正文和授权头导出时脱敏() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let endpoint = route_url(
             route,
@@ -72,9 +72,9 @@ async fn 课堂诊断递归处理字符串化对象数组和混合大小写地�
                 .unwrap();
         let nested: Value =
             serde_json::from_str(outer["list"][0]["content"].as_str().unwrap()).unwrap();
-        assert_eq!(nested["pptimgurl"], "[已隐藏:字符串:17-64:网址]");
-        assert_eq!(nested["other"], "[已隐藏:数字:1-4]");
-        assert_eq!(outer["content"], "[已隐藏:字符串:17-64:其他]");
+        assert_eq!(nested["pptimgurl"], "[已隐藏]");
+        assert_eq!(nested["other"], 7);
+        assert_eq!(outer["content"], nested.to_string());
     }
 }
 
@@ -88,11 +88,11 @@ fn 课堂诊断遮盖跳转片段中的敏感键() {
         response
             .headers
             .insert("Location".into(), vec![target.into()]);
-        let safe = projection::response(&response, "complete", AddressProjection::Route);
-        assert_eq!(
-            safe["headers"]["Location"],
-            json!(["https://sso.buaa.edu.cn/x"])
-        );
+        let safe = projection::response(&response, "complete", AddressProjection::Route, &[]);
+        let location = safe["headers"]["Location"][0].as_str().unwrap();
+        assert!(location.starts_with("https://sso.buaa.edu.cn/x"));
+        assert!(!location.contains("secret"));
+        assert!(!location.contains('#'));
     }
 }
 
@@ -170,7 +170,7 @@ impl HttpTransport for Fixture {
 }
 
 #[tokio::test]
-async fn 导出遮蔽未知字段和头并保留重试顺序() {
+async fn 导出遮蔽凭据并保留重试顺序() {
     let diagnostics = RawDiagnostics::default();
     let transport = RecordingTransport {
         inner: Fixture,
@@ -203,8 +203,8 @@ async fn 导出遮蔽未知字段和头并保留重试顺序() {
     assert_eq!(report["records"][0]["response"]["headers"], json!({}));
     let body: Value =
         serde_json::from_str(report["records"][0]["response"]["body"].as_str().unwrap()).unwrap();
-    assert_eq!(body["STATUS"], "[已隐藏:字符串:1-4:纯数字]");
-    assert_eq!(body["token"], "[已隐藏:字符串:5-16:其他]");
+    assert_eq!(body["STATUS"], "401");
+    assert_eq!(body["token"], "[已隐藏]");
 }
 
 struct DiagnosticFixtureTransport(Mutex<VecDeque<(HttpRequest, HttpResponse)>>);
@@ -319,7 +319,7 @@ async fn 门锁诊断遮蔽专用显示材料并保留业务码() {
         let body: Value =
             serde_json::from_str(record["response"]["body"].as_str().unwrap()).unwrap();
         assert_eq!(body["code"], 200);
-        assert_eq!(body["message"], "[已隐藏:字符串:1-4:含中文]");
+        assert_eq!(body["message"], "读取成功");
     }
 }
 
@@ -370,15 +370,13 @@ async fn 单点登录诊断遮蔽验证码地址图片和登录页挑战() {
             report["records"][1]["response"]["headers"]["Content-Type"],
             json!(["image/jpeg"])
         );
-        assert_eq!(
-            report["records"][2]["url"],
-            if route == ConnectionMode::Direct {
-                "[已隐藏]"
-            } else {
-                "WebVPN(d.buaa.edu.cn) → [已隐藏]"
-            }
+        assert!(
+            report["records"][2]["url"]
+                .as_str()
+                .unwrap()
+                .ends_with("example.test/captcha?captchaId=[已隐藏]")
         );
-        assert!(!text.contains("ordinary body"));
+        assert!(text.contains("ordinary body"));
         assert!(!text.contains("ordinary-id"));
     }
 }
@@ -515,26 +513,17 @@ async fn 研讨室诊断遮蔽凭据并保留验证码校验结果() {
             assert_eq!(records[1]["response"]["status"], 200);
             assert_eq!(records[1]["response"]["body_capture"], "complete");
         }
-        assert!(!text.contains("合成认证响应"));
+        assert!(text.contains("合成认证响应"));
         let body = |index: usize| -> Value {
             serde_json::from_str(records[index]["response"]["body"].as_str().unwrap()).unwrap()
         };
         let login = body(2);
-        assert_eq!(login["message"], "[已隐藏:字符串:5-16:含中文]");
-        assert_eq!(
-            login["data"]["token"]["access_token"],
-            "[已隐藏:字符串:17-64:其他]"
-        );
+        assert_eq!(login["message"], "合成业务登录");
+        assert_eq!(login["data"]["token"], "[已隐藏]");
         let captcha = body(3);
-        assert_eq!(captcha["data"]["success"], "[已隐藏:布尔]");
-        assert_eq!(
-            captcha["data"]["repData"]["secretKey"],
-            "[已隐藏:字符串:5-16:其他]"
-        );
-        assert_eq!(
-            captcha["data"]["repData"]["token"],
-            "[已隐藏:字符串:17-64:其他]"
-        );
+        assert_eq!(captcha["data"]["success"], true);
+        assert_eq!(captcha["data"]["repData"]["secretKey"], "[已隐藏]");
+        assert_eq!(captcha["data"]["repData"]["token"], "[已隐藏]");
         assert_eq!(body(4), json!({"code": 200, "data": {"success": true}}));
     }
 }
@@ -594,7 +583,7 @@ async fn 完整诊断请求侧只记录方法和地址() {
             assert_eq!(record["method"], json!(super::super::HttpMethod::Post));
             assert_eq!(
                 record["url"],
-                projection::url(&url, AddressProjection::Route)
+                projection::url(&url, AddressProjection::Route, &[])
             );
             assert!(record["elapsed_ms"].is_u64());
             assert_eq!(record["response"]["status"], 200);
@@ -630,8 +619,8 @@ async fn 放不下的新暂存不淘汰先前暂存() {
     let diagnostics = RawDiagnostics::default();
     diagnostics.enable();
     let owner = bind(&diagnostics);
-    for index in 0..32 {
-        let length = if index == 31 { 768 } else { 1024 } * 1024;
+    for index in 0..4 {
+        let length = if index == 3 { 768 } else { 1024 } * 1024;
         let id = diagnostics
             .capture_for(owner, async { diagnostics.begin().unwrap() })
             .await;
@@ -653,7 +642,7 @@ async fn 放不下的新暂存不淘汰先前暂存() {
             .iter()
             .any(|record| record.text.contains("sso.buaa.edu.cn/login"))
     );
-    assert_eq!(journal.records.len(), 33);
+    assert_eq!(journal.records.len(), 5);
     assert_eq!(journal.dropped, 1);
 }
 
@@ -744,13 +733,12 @@ async fn 非文本响应只保留类别和字节数且传输失败不伪造响�
     assert_eq!(report["unfinished_requests"], 0);
 }
 
-#[path = "tests/allowlist.rs"]
-mod allowlist;
+mod sanitized;
 
 #[cfg(feature = "local-maintainer-diagnostics")]
 #[tokio::test]
 async fn 首次启用的诊断模式适用于整个缓冲() {
-    let url = "https://sso.buaa.edu.cn/login?x=fixture-local-query";
+    let url = "https://sso.buaa.edu.cn/login?token=fixture-local-query";
     for raw_first in [true, false] {
         let recorder = RawDiagnostics::default();
         let first = if raw_first {
@@ -783,7 +771,7 @@ async fn 首次启用的诊断模式适用于整个缓冲() {
             if raw_first {
                 "none_local_maintainer"
             } else {
-                "allowlisted_fields"
+                "pii_and_credentials"
             }
         );
         let records = report["records"].as_array().unwrap();
@@ -794,7 +782,7 @@ async fn 首次启用的诊断模式适用于整个缓冲() {
                 if raw_first {
                     url
                 } else {
-                    "https://sso.buaa.edu.cn/login"
+                    "https://sso.buaa.edu.cn/login?token=[已隐藏]"
                 }
             );
             assert_eq!(
@@ -843,10 +831,10 @@ async fn 原生登录诊断省略头值授权码和可读的二进制正文() {
     let response = &report["records"][0]["response"];
     let body: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
     assert_eq!(body["category"], "binary");
-    assert_eq!(response["url"], "https://qywx.buaa.edu.cn/cgi-bin/");
+    assert_eq!(response["url"], endpoint);
     assert_eq!(
         response["headers"]["Location"],
-        json!(["https://app.buaa.edu.cn/uc/wap/qy-login/oauth-local"])
+        json!(["https://app.buaa.edu.cn/uc/wap/qy-login/oauth-local?code=[已隐藏]"])
     );
 }
 
@@ -856,7 +844,9 @@ async fn capture_defers_html_and_json_projection_until_export() {
     let mut html_response = HttpResponse::new(
         200,
         html_url,
-        b"<html><body><div class=\"ok\">secret-student-text</div></body></html>".to_vec(),
+        "<html><body><div class=\"ok\">fixture-user 页面错误</div></body></html>"
+            .as_bytes()
+            .to_vec(),
     );
     html_response.headers.insert(
         "Content-Type".into(),
@@ -895,15 +885,88 @@ async fn capture_defers_html_and_json_projection_until_export() {
         2,
         "export_json must lazily project both deferred exchanges"
     );
-    assert!(!exported.contains("secret-student-text"));
+    assert!(!exported.contains("fixture-user"));
     assert!(!exported.contains("secret-user-id"));
     let report: Value = serde_json::from_str(&exported).unwrap();
     let records = report["records"].as_array().unwrap();
     assert_eq!(records.len(), 2);
-    let html_body: Value =
-        serde_json::from_str(records[0]["response"]["body"].as_str().unwrap()).unwrap();
-    assert_eq!(html_body["category"], "html");
+    assert!(
+        records[0]["response"]["body"]
+            .as_str()
+            .unwrap()
+            .contains("[已隐藏] 页面错误")
+    );
     let json_body: Value =
         serde_json::from_str(records[1]["response"]["body"].as_str().unwrap()).unwrap();
     assert_eq!(json_body["code"], "0");
+}
+
+#[tokio::test]
+async fn 开关控制清空缓冲且允许重新启用并维持_4mib_上限() {
+    assert_eq!(MAX_BYTES, 4 * 1024 * 1024);
+
+    let diagnostics = RawDiagnostics::default();
+    assert!(!diagnostics.is_enabled());
+    let owner = bind(&diagnostics);
+    let generation_before = diagnostics.generation();
+
+    diagnostics.enable();
+    assert!(diagnostics.is_enabled());
+
+    let in_flight = diagnostics
+        .capture_for(owner, async { diagnostics.begin().unwrap() })
+        .await;
+    let in_flight_late = diagnostics
+        .capture_for(owner, async { diagnostics.begin().unwrap() })
+        .await;
+    let recorded = diagnostics
+        .capture_for(owner, async { diagnostics.begin().unwrap() })
+        .await;
+    diagnostics.push(&recorded, &json!({"message": "before-disable"}));
+    assert!(diagnostics.lock().bytes > 0);
+    assert_eq!(diagnostics.lock().records.len(), 1);
+
+    diagnostics.disable();
+    assert!(!diagnostics.is_enabled());
+    assert_eq!(diagnostics.generation(), generation_before);
+    {
+        let journal = diagnostics.lock();
+        assert_eq!(journal.bytes, 0);
+        assert_eq!(journal.dropped, 0);
+        assert_eq!(journal.sequence, 0);
+        assert_eq!(journal.completed, 0);
+        assert!(journal.records.is_empty());
+        assert_eq!(journal.started_ms, 0);
+    }
+
+    // 停用前已开始的在途请求完成后不再写入缓冲。
+    diagnostics.push(&in_flight, &json!({"message": "late-inflight"}));
+    let report: Value = serde_json::from_str(&diagnostics.export_json()).unwrap();
+    assert_eq!(report["enabled"], false);
+    assert_eq!(report["max_bytes"], 4 * 1024 * 1024);
+    assert_eq!(report["records"], json!([]));
+    assert_eq!(report["dropped_records"], 0);
+    assert_eq!(report["started_requests"], 0);
+    assert_eq!(report["completed_requests"], 0);
+    assert_eq!(report["unfinished_requests"], 0);
+
+    // 停用后允许重新启用，并沿用同一归属代次继续采集；上一轮未完成请求即使此时才返回也不得混入新报告。
+    diagnostics.enable();
+    assert!(diagnostics.is_enabled());
+    diagnostics.push(
+        &in_flight_late,
+        &json!({"message": "stale-from-prev-epoch"}),
+    );
+    diagnostics.record_dropped(&in_flight_late);
+    let after = diagnostics
+        .capture_for(owner, async { diagnostics.begin().unwrap() })
+        .await;
+    diagnostics.push(&after, &json!({"message": "after-reenable"}));
+    let report: Value = serde_json::from_str(&diagnostics.export_json()).unwrap();
+    assert_eq!(report["enabled"], true);
+    assert_eq!(report["records"], json!([{"message": "after-reenable"}]));
+    assert_eq!(report["dropped_records"], 0);
+    assert_eq!(report["started_requests"], 1);
+    assert_eq!(report["completed_requests"], 1);
+    assert_eq!(report["unfinished_requests"], 0);
 }

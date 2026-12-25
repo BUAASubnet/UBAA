@@ -6,25 +6,25 @@ from pathlib import Path
 import subprocess
 
 
-def api_pages(path):
-    result = subprocess.check_output(['gh', 'api', '--paginate', '--slurp', path], text=True)
+def api(path):
+    result = subprocess.check_output(['gh', 'api', path], text=True)
     return json.loads(result)
 
 
 def previously_accepted(repository, sha):
     prefix = f'repos/{repository}/actions'
     workflow = f'{repository}/.github/workflows/ci.yml'
-    for page in api_pages(f'{prefix}/workflows/dev-nightly.yml/runs?status=success&per_page=100'):
-        for run in page['workflow_runs']:
-            if run['conclusion'] != 'success' or not any(
-                reference['sha'] == sha and reference['path'].split('@', 1)[0] == workflow
-                for reference in run.get('referenced_workflows') or []
-            ):
-                continue
-            jobs = api_pages(f'{prefix}/runs/{run["id"]}/jobs?filter=latest&per_page=100')
-            if any(job['conclusion'] == 'success' and job['name'].rsplit(' / ', 1)[-1] == 'main-required'
-                   for job_page in jobs for job in job_page['jobs']):
-                return True
+    runs = api(f'{prefix}/workflows/dev-nightly.yml/runs?status=success&per_page=30')
+    for run in runs['workflow_runs']:
+        if run['conclusion'] != 'success' or not any(
+            reference['sha'] == sha and reference['path'].split('@', 1)[0] == workflow
+            for reference in run.get('referenced_workflows') or []
+        ):
+            continue
+        jobs = api(f'{prefix}/runs/{run["id"]}/jobs?filter=latest&per_page=100')
+        if any(job['conclusion'] == 'success' and job['name'].rsplit(' / ', 1)[-1] == 'main-required'
+               for job in jobs['jobs']):
+            return True
     return False
 
 

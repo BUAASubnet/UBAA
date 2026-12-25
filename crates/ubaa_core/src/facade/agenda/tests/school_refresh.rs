@@ -82,12 +82,16 @@ fn incomplete_refresh_preserves_saved_school_items_and_verification_time() {
         .unwrap();
     let _ = cache
         .repository(|repository| {
-            let ticket = repository.begin_read(scope.clone())?;
-            repository.publish(
-                &ticket,
+            let fence = repository.begin_fence()?;
+            repository.commit_with_fence(
+                &fence,
+                &scope,
                 CachePayload::JudgeSummaries(Vec::new()),
-                q.now.datetime.timestamp(),
-                CacheCompleteness::Partial,
+                crate::cache::CacheObservation {
+                    source_at: q.now.datetime.timestamp(),
+                    attempted_at: q.now.datetime.timestamp(),
+                },
+                crate::cache::CacheWriteMode::PreservePreviousIfIncomplete,
             )
         })
         .unwrap();

@@ -7,9 +7,6 @@ impl UbaaClient {
     /// 返回当前账号的学段、校区识别结果及手动偏好。只读取本地状态。
     #[must_use]
     pub fn account_scope(&self) -> AccountScope {
-        if self.has_stale_fork() {
-            return AccountScope::default();
-        }
         let policy = self.default_route_policy();
         let (primary_mode, secondary_mode) = match policy {
             RoutePolicy::WebVpn => (ConnectionMode::WebVpn, ConnectionMode::Direct),

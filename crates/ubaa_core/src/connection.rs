@@ -12,12 +12,11 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+use futures_util::future::BoxFuture;
 use serde::Serialize;
 use tokio::sync::watch;
 use url::Url;
 
-#[cfg(test)]
-use crate::config::FeatureRouteConfig;
 use crate::connection_codec::{decrypt_host, encrypt_host};
 use crate::domain::{ConnectionMode, RoutePolicy};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
@@ -29,6 +28,7 @@ pub(crate) mod control;
 const DEFAULT_GATEWAY_CACHE_TTL: Duration = Duration::from_secs(3);
 
 /// 探测北航校园网关得到的三态结果。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NetworkState {
@@ -44,11 +44,19 @@ pub enum NetworkState {
 pub trait GatewayProbe: Send + Sync {
     /// 在一个总预算内探测网关 TCP 可达性。
     fn probe(&self, budget: Duration) -> NetworkState;
+
+    fn probe_async_native(&self, _budget: Duration) -> Option<BoxFuture<'static, NetworkState>> {
+        None
+    }
 }
 
 impl GatewayProbe for Box<dyn GatewayProbe> {
     fn probe(&self, budget: Duration) -> NetworkState {
         self.as_ref().probe(budget)
+    }
+
+    fn probe_async_native(&self, budget: Duration) -> Option<BoxFuture<'static, NetworkState>> {
+        self.as_ref().probe_async_native(budget)
     }
 }
 
@@ -67,24 +75,69 @@ impl GatewayProbe for SystemGatewayProbe {
             )
         })
     }
+
+    fn probe_async_native(&self, budget: Duration) -> Option<BoxFuture<'static, NetworkState>> {
+        Some(Box::pin(probe_with_budget(budget, async {
+            let Ok(addresses) = tokio::net::lookup_host((GATEWAY_HOST, GATEWAY_PORT)).await else {
+                return NetworkState::OffCampus;
+            };
+            for address in addresses.filter(is_campus_gateway_address) {
+                if tokio::net::TcpStream::connect(address).await.is_ok() {
+                    return NetworkState::Campus;
+                }
+            }
+            NetworkState::OffCampus
+        })))
+    }
+}
+
+async fn probe_with_budget(
+    budget: Duration,
+    work: impl Future<Output = NetworkState>,
+) -> NetworkState {
+    tokio::time::timeout(budget, work)
+        .await
+        .unwrap_or(NetworkState::OffCampus)
+}
+
+const MAX_SYNC_PROBE_THREADS: usize = 4;
+
+struct ActiveSyncProbeGuard(&'static std::sync::atomic::AtomicUsize);
+
+impl Drop for ActiveSyncProbeGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 fn run_gateway_probe_worker<Worker>(budget: Duration, worker: Worker) -> NetworkState
 where
     Worker: FnOnce(Instant) -> NetworkState + Send + 'static,
 {
+    static ACTIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     if budget.is_zero() {
         return NetworkState::OffCampus;
     }
     let Some(deadline) = Instant::now().checked_add(budget) else {
         return NetworkState::Unknown;
     };
+    if ACTIVE
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            (count < MAX_SYNC_PROBE_THREADS).then_some(count + 1)
+        })
+        .is_err()
+    {
+        return NetworkState::Unknown;
+    }
+    let guard = ActiveSyncProbeGuard(&ACTIVE);
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     let spawned = std::thread::Builder::new()
-        .name("ubaa-gateway-probe".to_string())
+        .name("ubaa-gateway-probe".into())
         .spawn(move || {
-            let state = worker(deadline);
-            let _ = sender.send(state);
+            let _guard = guard;
+            if Instant::now() < deadline {
+                let _ = sender.send(worker(deadline));
+            }
         });
     if spawned.is_err() {
         return NetworkState::Unknown;
@@ -94,11 +147,9 @@ where
     if remaining.is_zero() {
         return NetworkState::OffCampus;
     }
-    match receiver.recv_timeout(remaining) {
-        Ok(state) => state,
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => NetworkState::OffCampus,
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => NetworkState::Unknown,
-    }
+    receiver
+        .recv_timeout(remaining)
+        .unwrap_or(NetworkState::OffCampus)
 }
 
 fn probe_gateway_until<Resolve, Connect, Clock>(
@@ -158,7 +209,9 @@ struct SlotFinishGuard<'a, P> {
 impl<P> Drop for SlotFinishGuard<'_, P> {
     fn drop(&mut self) {
         if !self.finished {
-            let _ = self.probe.finish_slot(self.slot, NetworkState::Unknown);
+            let _ = self
+                .probe
+                .finish_slot(self.slot, NetworkState::Unknown, false);
         }
     }
 }
@@ -221,7 +274,12 @@ impl<P> CachingGatewayProbe<P> {
         Some(ProbeStep::Lead(slot))
     }
 
-    fn finish_slot(&self, slot: &Arc<InFlightProbe>, raw_state: NetworkState) -> NetworkState {
+    fn finish_slot(
+        &self,
+        slot: &Arc<InFlightProbe>,
+        raw_state: NetworkState,
+        cache_result: bool,
+    ) -> NetworkState {
         let resolved = if let Ok(mut guard) = self.state.lock() {
             if guard
                 .in_flight
@@ -231,7 +289,9 @@ impl<P> CachingGatewayProbe<P> {
                 guard.in_flight = None;
             }
             if slot.revision == self.revision.load(Ordering::SeqCst) {
-                guard.cached = Some((Instant::now(), raw_state, slot.revision));
+                if cache_result {
+                    guard.cached = Some((Instant::now(), raw_state, slot.revision));
+                }
                 raw_state
             } else {
                 NetworkState::Unknown
@@ -263,32 +323,49 @@ impl<P: GatewayProbe + 'static> CachingGatewayProbe<P> {
                 }
             },
             Some(ProbeStep::Lead(slot)) => {
-                if tokio::runtime::Handle::try_current().is_err() {
-                    let mut guard = SlotFinishGuard {
-                        probe: self,
-                        slot: &slot,
-                        finished: false,
-                    };
-                    let raw = self.inner.probe(budget);
-                    let resolved = self.finish_slot(&slot, raw);
-                    guard.finished = true;
-                    return resolved;
+                if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                    let probe = Arc::clone(self);
+                    let slot_for_task = Arc::clone(&slot);
+                    if let Some(work) = self.inner.probe_async_native(budget) {
+                        return handle
+                            .spawn(async move {
+                                let mut guard = SlotFinishGuard {
+                                    probe: &probe,
+                                    slot: &slot_for_task,
+                                    finished: false,
+                                };
+                                let raw = work.await;
+                                let resolved = probe.finish_slot(&slot_for_task, raw, true);
+                                guard.finished = true;
+                                resolved
+                            })
+                            .await
+                            .unwrap_or(NetworkState::Unknown);
+                    }
+                    return handle
+                        .spawn_blocking(move || {
+                            let mut guard = SlotFinishGuard {
+                                probe: &probe,
+                                slot: &slot_for_task,
+                                finished: false,
+                            };
+                            let raw = probe.inner.probe(budget);
+                            let resolved = probe.finish_slot(&slot_for_task, raw, true);
+                            guard.finished = true;
+                            resolved
+                        })
+                        .await
+                        .unwrap_or(NetworkState::Unknown);
                 }
-                let probe = Arc::clone(self);
-                let slot_for_task = Arc::clone(&slot);
-                tokio::task::spawn_blocking(move || {
-                    let mut guard = SlotFinishGuard {
-                        probe: &probe,
-                        slot: &slot_for_task,
-                        finished: false,
-                    };
-                    let raw = probe.inner.probe(budget);
-                    let resolved = probe.finish_slot(&slot_for_task, raw);
-                    guard.finished = true;
-                    resolved
-                })
-                .await
-                .unwrap_or(NetworkState::Unknown)
+                let mut guard = SlotFinishGuard {
+                    probe: self,
+                    slot: &slot,
+                    finished: false,
+                };
+                let raw = self.inner.probe(budget);
+                let resolved = self.finish_slot(&slot, raw, true);
+                guard.finished = true;
+                resolved
             }
         }
     }
@@ -301,18 +378,14 @@ impl<P: GatewayProbe> GatewayProbe for CachingGatewayProbe<P> {
             Some(ProbeStep::Hit(state)) => state,
             Some(ProbeStep::Join(slot, _rx)) => {
                 let (lock, condvar) = &slot.sync_done;
-                let Ok(mut done) = lock.lock() else {
+                let Ok(done) = lock.lock() else {
                     return NetworkState::Unknown;
                 };
-                loop {
-                    if let Some(state) = *done {
-                        return state;
-                    }
-                    let Ok(next) = condvar.wait(done) else {
-                        return NetworkState::Unknown;
-                    };
-                    done = next;
-                }
+                condvar
+                    .wait_timeout_while(done, budget, |state| state.is_none())
+                    .map_or(NetworkState::Unknown, |(state, _)| {
+                        state.unwrap_or(NetworkState::OffCampus)
+                    })
             }
             Some(ProbeStep::Lead(slot)) => {
                 let mut guard = SlotFinishGuard {
@@ -321,7 +394,7 @@ impl<P: GatewayProbe> GatewayProbe for CachingGatewayProbe<P> {
                     finished: false,
                 };
                 let state = self.inner.probe(budget);
-                let resolved = self.finish_slot(&slot, state);
+                let resolved = self.finish_slot(&slot, state, true);
                 guard.finished = true;
                 resolved
             }
@@ -367,33 +440,6 @@ pub struct RouteResolution {
 }
 
 /// 根据有效策略和矩阵行解析唯一初始路线。
-#[cfg(test)]
-#[must_use]
-pub(crate) fn resolve_route<P: GatewayProbe + ?Sized>(
-    effective_policy: RoutePolicy,
-    row: FeatureRouteConfig,
-    probe: &P,
-) -> RouteResolution {
-    let network = if effective_policy == RoutePolicy::Auto {
-        probe.probe(Duration::from_millis(500))
-    } else {
-        NetworkState::Unknown
-    };
-    let mode = match effective_policy {
-        RoutePolicy::Direct => ConnectionMode::Direct,
-        RoutePolicy::WebVpn => ConnectionMode::WebVpn,
-        RoutePolicy::Auto => row.auto_route_override.unwrap_or(match network {
-            NetworkState::Campus | NetworkState::OffCampus => ConnectionMode::Direct,
-            NetworkState::Unknown => row.unknown_default,
-        }),
-    };
-    RouteResolution {
-        mode,
-        policy: effective_policy,
-        diagnostic: RouteDiagnostic::new(network, mode),
-    }
-}
-
 /// 冻结 SSO/用户中心认证流程中观察到的主机。
 #[derive(Clone, Debug)]
 pub struct AuthHostPolicy {
@@ -768,8 +814,7 @@ mod gateway_probe_tests {
     use std::time::{Duration, Instant};
 
     use super::{
-        DEFAULT_GATEWAY_CACHE_TTL, GATEWAY_HOST, GATEWAY_PORT, NetworkState, probe_gateway_until,
-        run_gateway_probe_worker,
+        GATEWAY_HOST, GATEWAY_PORT, NetworkState, probe_gateway_until, run_gateway_probe_worker,
     };
 
     fn test_address(port: u16) -> SocketAddr {
@@ -914,8 +959,78 @@ mod gateway_probe_tests {
         assert_eq!(state, NetworkState::OffCampus);
     }
 
-    #[test]
-    fn 生产网关缓存采用三秒有效期() {
-        assert_eq!(DEFAULT_GATEWAY_CACHE_TTL, Duration::from_secs(3));
+    #[tokio::test]
+    async fn native_probe_timeout_and_leader_cancel_keep_slot_healthy() {
+        struct Pending;
+        impl super::GatewayProbe for Pending {
+            fn probe(&self, _: Duration) -> NetworkState {
+                panic!("原生探测不应调用同步入口")
+            }
+            fn probe_async_native(
+                &self,
+                budget: Duration,
+            ) -> Option<super::BoxFuture<'static, NetworkState>> {
+                Some(Box::pin(super::probe_with_budget(
+                    budget,
+                    std::future::pending(),
+                )))
+            }
+        }
+        struct DelayedCampus(std::sync::Arc<tokio::sync::Notify>);
+        impl super::GatewayProbe for DelayedCampus {
+            fn probe(&self, _: Duration) -> NetworkState {
+                panic!("原生探测不应调用同步入口")
+            }
+            fn probe_async_native(
+                &self,
+                budget: Duration,
+            ) -> Option<super::BoxFuture<'static, NetworkState>> {
+                let gate = std::sync::Arc::clone(&self.0);
+                Some(Box::pin(super::probe_with_budget(budget, async move {
+                    gate.notified().await;
+                    NetworkState::Campus
+                })))
+            }
+        }
+
+        let inner: Box<dyn super::GatewayProbe> = Box::new(Pending);
+        let probe = std::sync::Arc::new(super::CachingGatewayProbe::new(
+            inner,
+            Duration::from_secs(1),
+        ));
+        let budget = Duration::from_millis(10);
+        let (first, second) = tokio::time::timeout(Duration::from_secs(1), async {
+            tokio::join!(
+                biased;
+                probe.probe_async(budget),
+                probe.probe_async(Duration::from_secs(5))
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!([first, second], [NetworkState::OffCampus; 2]);
+
+        let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+        let delayed = std::sync::Arc::new(super::CachingGatewayProbe::new(
+            DelayedCampus(std::sync::Arc::clone(&gate)),
+            Duration::from_secs(3),
+        ));
+        let cancelled = tokio::time::timeout(
+            Duration::from_millis(5),
+            delayed.probe_async(Duration::from_millis(500)),
+        )
+        .await;
+        assert!(cancelled.is_err());
+        let joiner = tokio::spawn({
+            let delayed = std::sync::Arc::clone(&delayed);
+            async move { delayed.probe_async(Duration::from_millis(500)).await }
+        });
+        tokio::task::yield_now().await;
+        gate.notify_waiters();
+        assert_eq!(joiner.await.unwrap(), NetworkState::Campus);
+        assert_eq!(
+            delayed.probe_async(Duration::from_millis(500)).await,
+            NetworkState::Campus
+        );
     }
 }

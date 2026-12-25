@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::{Value, json};
-use ubaa_core::facade::testing::{GatewayProbe, HttpMethod, RouteConfig};
-use ubaa_core::facade::{NetworkState, UbaaClient};
+use ubaa_core::facade::UbaaClient;
+use ubaa_core::facade::testing::{HttpMethod, TestProbe};
 
 #[derive(Clone)]
 struct DetailTransport {
@@ -47,13 +47,6 @@ impl HttpTransport for DetailTransport {
     }
 }
 
-struct NoProbe;
-impl GatewayProbe for NoProbe {
-    fn probe(&self, _timeout: std::time::Duration) -> NetworkState {
-        panic!("固定路线不得额外探测")
-    }
-}
-
 struct Harness {
     client: UbaaClient,
     requests: Arc<Mutex<Vec<HttpRequest>>>,
@@ -80,11 +73,20 @@ fn make(
     ));
     let store = FileSessionStore::new(&root).unwrap();
     store
-        .save(&SessionSnapshot {
-            mode,
-            cookies: Vec::new(),
-            authenticated_at: 1000,
-            last_activity: 1001,
+        .save_dual(&{
+            let slot = ubaa_core::facade::testing::RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1001,
+            };
+            match mode {
+                ConnectionMode::Direct => {
+                    ubaa_core::facade::testing::DualSessionSnapshot::new(Some(slot), None)
+                }
+                ConnectionMode::WebVpn => {
+                    ubaa_core::facade::testing::DualSessionSnapshot::new(None, Some(slot))
+                }
+            }
         })
         .unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
@@ -104,8 +106,13 @@ fn make(
         transport.clone(),
         transport,
         store,
-        RouteConfig::parse(&format!("[route]\ndefault = \"{route}\"\n")).unwrap(),
-        NoProbe,
+        match route {
+            "direct" => Some(ubaa_core::facade::ConnectionMode::Direct),
+            "webvpn" => Some(ubaa_core::facade::ConnectionMode::WebVpn),
+            "auto" => None,
+            _ => unreachable!(),
+        },
+        TestProbe::Never,
     )
     .unwrap();
     Harness {

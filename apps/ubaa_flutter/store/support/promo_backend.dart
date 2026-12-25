@@ -1,79 +1,23 @@
-import 'dart:typed_data';
-
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import 'promo_agenda.dart';
 import 'promo_data.dart';
 import 'promo_schoolwork.dart';
 
-/// 日程需要已打开的本机账号；这里直接提供固定索引，不访问钥匙串或磁盘。
-final class PromoAccountStore implements LocalAccountStore {
-  const PromoAccountStore();
-
-  @override
-  Future<LocalAccountState> read() async => const LocalAccountState(
-    account: LocalAccount(id: storeUsername, username: storeUsername),
-    canRestore: true,
-    generation: 1,
-  );
-
-  @override
-  Future<LocalAccountState> retain(
-    String username, {
-    required bool retainSession,
-  }) => _readOnly();
-
-  @override
-  Future<Uint8List> cacheKey(LocalAccount account) => _readOnly();
-
-  @override
-  Future<void> signOut() => _readOnly();
-
-  @override
-  Future<void> resetAccountCacheKey(String accountId) async {}
-
-  @override
-  Future<void> removeAccount(String accountId) => _readOnly();
-
-  Future<T> _readOnly<T>() async => throw UnsupportedError('示例账号仅供读取');
-}
-
-/// 宣传图从应用宿主进入正常页面，所有账号与查询均在内存中替换为示例数据。
-final class PromoBackend implements BridgeAdapter {
-  PromoBackend() {
-    _client = _buildClient();
-  }
-
-  late final FakeBridgeSessionClient _client;
-
-  FakeBridgeSessionClient _buildClient() {
+FakeBridgeAdapter createPromoAdapter() {
+  FakeBridgeSessionClient buildClient() {
     final client = FakeBridgeSessionClient(accountId: storeUsername);
-    client.localCoreData[CoreSlotId.scheduleToday] = _scheduleDay(
-      storeTerm,
-      storeNow,
-    );
-    client.remoteCoreData[CoreSlotId.scheduleToday] =
-        client.localCoreData[CoreSlotId.scheduleToday];
-    client.localCoreData[CoreSlotId.scheduleWeeks] = _result(_weeks);
-    client.remoteCoreData[CoreSlotId.scheduleWeeks] = _result(_weeks);
-    client.localCoreData[CoreSlotId.scheduleTerms] = _result(_terms);
-    client.remoteCoreData[CoreSlotId.scheduleTerms] = _result(_terms);
-    client.localCoreData[CoreSlotId.spocAssignments] = _spoc(
-      const FeatureQuery(),
-    );
-    client.remoteCoreData[CoreSlotId.spocAssignments] =
-        client.localCoreData[CoreSlotId.spocAssignments];
-    client.localCoreData[CoreSlotId.grades] = _grades(const FeatureQuery());
-    client.remoteCoreData[CoreSlotId.grades] =
-        client.localCoreData[CoreSlotId.grades];
-    client.localCoreData[CoreSlotId.exams] = _exams(const FeatureQuery());
-    client.remoteCoreData[CoreSlotId.exams] =
-        client.localCoreData[CoreSlotId.exams];
-    client.localCoreData[CoreSlotId.homeTodos] = _homeTodos();
-    client.remoteCoreData[CoreSlotId.homeTodos] = _homeTodos();
+    client.localCoreData.addAll({
+      CoreSlotId.scheduleToday: _scheduleDay(storeTerm, storeNow),
+      CoreSlotId.scheduleWeeks: _result(_weeks),
+      CoreSlotId.scheduleTerms: _result(_terms),
+      CoreSlotId.spocAssignments: _spoc(const FeatureQuery()),
+      CoreSlotId.grades: _grades(const FeatureQuery()),
+      CoreSlotId.exams: _exams(const FeatureQuery()),
+      CoreSlotId.homeTodos: _homeTodos(),
+    });
+    client.remoteCoreData.addAll(client.localCoreData);
     client.onFetchDynamicSlot = (key, forceRefresh, cancellation) async =>
         switch (key) {
           ScheduleWeekKey(:final term, :final week) => _schedule(
@@ -96,22 +40,10 @@ final class PromoBackend implements BridgeAdapter {
     return client;
   }
 
-  @override
-  Future<BridgeSessionClient> open({
-    required String configDir,
-    Object? appService,
-  }) async => _client;
-
-  @override
-  ({BridgeSessionClient client, BootstrapData snapshot}) openAccount({
-    required String configDir,
-    Object? appService,
-    required String accountId,
-    required String expectedIdentity,
-    required List<int> cacheKey,
-  }) => (
-    client: _client,
-    snapshot: BootstrapData(
+  return FakeBridgeAdapter(
+    openClientFactory: buildClient,
+    accountClientFactory: (_, _) => buildClient(),
+    bootstrapFactory: (_, _) => BootstrapData(
       todaySchedule: _scheduleDay(storeTerm, storeNow),
       weekSchedule: _result(_weeks),
       homeTodos: _homeTodos(),
@@ -253,12 +185,11 @@ FeatureResult _grades(FeatureQuery query) {
   if (query.view == FeatureQueryView.gradesOverview) return _result([]);
   return _result([
     for (final grade in grades)
-      if (switch (query.view) {
-        FeatureQueryView.gradesScored => grade.score != null,
-        FeatureQueryView.gradesMissing => grade.score == null,
-        _ => true,
-      })
-        FeatureDetail(title: grade.courseName!, presentation: grade),
+      if (gradeMatchesView(grade, query.view))
+        FeatureDetail(
+          title: grade.courseName!,
+          presentation: GradePresentation(grade),
+        ),
   ], overview: overview);
 }
 

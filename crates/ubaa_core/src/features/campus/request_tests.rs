@@ -1,8 +1,9 @@
 use crate::domain::{CampusMetric, ConnectionMode, StudentKind};
-use crate::error::{Result, UbaaError};
+use crate::error::UbaaError;
+use crate::facade::testing::FnTransport;
 use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
-use crate::session::{CookieJar, SessionMutation, SessionSnapshot, SessionStore, VersionedSession};
+use crate::session::CookieJar;
 use serde_json::json;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -15,29 +16,6 @@ const BASE: &str = "https://it.buaa.edu.cn";
 const PROFILE: &str = include_str!("../../../../../fixtures/readonly/campus/profile.json");
 const ITEMS: &str = include_str!("../../../../../fixtures/readonly/campus/items.json");
 const FLOW: &str = include_str!("../../../../../fixtures/readonly/campus/network.html");
-
-#[derive(Clone)]
-struct Store(Arc<Mutex<VersionedSession>>);
-impl SessionStore for Store {
-    fn load_versioned(&self) -> Result<VersionedSession> {
-        Ok(self.0.lock().unwrap().clone())
-    }
-    fn compare_exchange(
-        &self,
-        revision: u64,
-        replacement: Option<&SessionSnapshot>,
-    ) -> Result<SessionMutation> {
-        let mut state = self.0.lock().unwrap();
-        if state.revision != revision {
-            return Ok(SessionMutation::Conflict);
-        }
-        state.revision += 1;
-        state.snapshot = replacement.cloned();
-        Ok(SessionMutation::Applied {
-            revision: state.revision,
-        })
-    }
-}
 
 #[derive(Clone)]
 struct Step {
@@ -100,17 +78,16 @@ impl Step {
     }
 }
 struct Scenario {
+    _root: ubaa_test_support::TestTempDir,
     steps: VecDeque<Step>,
     requests: Vec<HttpRequest>,
-    invalidate_after: Option<(usize, Store)>,
+    invalidate_after: Option<(usize, crate::session::FileSessionStore)>,
     fail_at: Option<(usize, UbaaError)>,
 }
-struct Transport(Arc<Mutex<Scenario>>);
-#[async_trait::async_trait]
-impl HttpTransport for Transport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
+    FnTransport(move |request: HttpRequest| {
         let direct = crate::connection::from_webvpn_url(&request.url)?;
-        let mut scenario = self.0.lock().unwrap();
+        let mut scenario = shared.lock().unwrap();
         let step = scenario.steps.pop_front().expect("不应增加额外请求");
         assert_eq!(direct, step.url);
         assert_eq!(request.method, step.method);
@@ -137,8 +114,8 @@ impl HttpTransport for Transport {
             .is_some_and(|(count, _)| *count == scenario.requests.len())
         {
             let (_, store) = scenario.invalidate_after.take().unwrap();
-            let revision = store.load_versioned()?.revision;
-            store.compare_exchange(revision, None)?;
+            let revision = store.load_dual_versioned()?.revision;
+            store.compare_exchange_dual(revision, None)?;
         }
         if scenario
             .fail_at
@@ -149,11 +126,21 @@ impl HttpTransport for Transport {
             return Err(error);
         }
         Ok(response)
-    }
+    })
 }
 
-fn runtime(mode: ConnectionMode, steps: Vec<Step>) -> (ClientRuntime, Arc<Mutex<Scenario>>, Store) {
+fn runtime(
+    mode: ConnectionMode,
+    steps: Vec<Step>,
+) -> (
+    ClientRuntime,
+    Arc<Mutex<Scenario>>,
+    crate::session::FileSessionStore,
+) {
+    let root = ubaa_test_support::test_temp_dir("session").unwrap();
+    let store = crate::session::FileSessionStore::new(&root).unwrap();
     let scenario = Arc::new(Mutex::new(Scenario {
+        _root: root,
         steps: steps.into(),
         requests: Vec::new(),
         invalidate_after: None,
@@ -182,16 +169,25 @@ fn runtime(mode: ConnectionMode, steps: Vec<Step>) -> (ClientRuntime, Arc<Mutex<
         jar.store_response(&response, &request_url, SystemTime::now())
             .unwrap();
     }
-    let store = Store(Arc::new(Mutex::new(VersionedSession {
-        revision: 1,
-        snapshot: Some(SessionSnapshot {
-            mode,
-            cookies: jar.cookies().to_vec(),
-            authenticated_at: 1,
-            last_activity: 1,
-        }),
-    })));
-    let runtime = ClientRuntime::new(mode, Transport(scenario.clone()), store.clone()).unwrap();
+
+    store
+        .save_dual(&{
+            let slot = crate::session::RouteSessionSnapshot {
+                cookies: jar.cookies().to_vec(),
+                authenticated_at: 1,
+                last_activity: 1,
+            };
+            match mode {
+                ConnectionMode::Direct => {
+                    crate::session::DualSessionSnapshot::new(Some(slot), None)
+                }
+                ConnectionMode::WebVpn => {
+                    crate::session::DualSessionSnapshot::new(None, Some(slot))
+                }
+            }
+        })
+        .unwrap();
+    let runtime = ClientRuntime::new(mode, transport(scenario.clone()), store.clone()).unwrap();
     (runtime, scenario, store)
 }
 
@@ -287,12 +283,13 @@ fn 业务登录只复用统一认证且凭据按作用域发送() {
                     assert!(!cookie.contains("fixture-sso"));
                 }
             }
+            let saved = store.load_dual().unwrap().unwrap();
+            let slot = match mode {
+                ConnectionMode::Direct => saved.direct(),
+                ConnectionMode::WebVpn => saved.sessions.webvpn.as_ref(),
+            };
             assert!(
-                store
-                    .load_versioned()
-                    .unwrap()
-                    .snapshot
-                    .unwrap()
+                slot.unwrap()
                     .cookies
                     .iter()
                     .any(|cookie| cookie.name == "PHPSESSID_8800")
@@ -345,7 +342,7 @@ fn 门户引导成功后才能发布资料() {
 fn 会话修订变化在请求前拒绝且不发布部分数据() {
     block_on_test(async {
         let (mut client, scenario, store) = runtime(ConnectionMode::Direct, vec![]);
-        store.compare_exchange(1, None).unwrap();
+        store.compare_exchange_dual(1, None).unwrap();
         assert!(
             super::super::get_metrics(&mut client)
                 .await
@@ -769,7 +766,11 @@ fn renewal_runtime(list: String, max: String, renewal: Step) -> WarpRuntime {
     runtime(ConnectionMode::Direct, steps)
 }
 
-type WarpRuntime = (ClientRuntime, Arc<Mutex<Scenario>>, Store);
+type WarpRuntime = (
+    ClientRuntime,
+    Arc<Mutex<Scenario>>,
+    crate::session::FileSessionStore,
+);
 
 #[test]
 fn 借阅列表只使用已证明的嵌套条码形状() {
@@ -965,7 +966,6 @@ fn 续借业务拒绝与结果未知分别归类() {
             .await
             .unwrap_err();
             assert_eq!((error.code, error.retryable), (code, false));
-            assert_eq!(error.private_display_message(), reason);
             assert!(!error.message.contains("不得公开"));
             if let Some(reason) = reason {
                 assert!(!serde_json::to_string(&error).unwrap().contains(reason));

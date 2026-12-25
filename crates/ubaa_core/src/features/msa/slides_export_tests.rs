@@ -6,7 +6,7 @@ use image::{DynamicImage, GrayImage, ImageFormat, Luma, Rgb, RgbImage};
 use lopdf::Document;
 
 use super::*;
-use crate::test_tmp::test_temp_dir;
+use ubaa_test_support::test_temp_dir;
 
 const OTHER_QR_MATRIX: [u32; 25] = [
     0x01fc_347f,
@@ -144,8 +144,81 @@ fn validates_slide_urls_and_rejects_untrusted_origins() {
     }
 }
 
-#[test]
-fn analyzes_signin_qr_other_qr_dark_blank_and_consecutive_duplicates() {
+struct SlideWarnings(std::sync::mpsc::Sender<std::collections::BTreeMap<String, String>>);
+
+impl tracing::Subscriber for SlideWarnings {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        metadata.level() == &tracing::Level::WARN && metadata.target().ends_with("::slides_export")
+    }
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        let mut fields = std::collections::BTreeMap::new();
+        event.record(
+            &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                fields.insert(field.name().to_owned(), format!("{value:?}"));
+            },
+        );
+        self.0.send(fields).unwrap();
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+#[tokio::test]
+async fn disk_pipeline_keeps_page_order_and_isolates_corrupt_images() {
+    let dir = test_temp_dir("slides-disk").unwrap();
+    let total = AtomicU64::new(0);
+    let mut files = Vec::new();
+    for index in [2, 0, 1] {
+        let bytes = patterned_slide(index);
+        let file = save_slide(index.into(), dir.path(), &total, bytes.clone())
+            .await
+            .unwrap();
+        assert_eq!(fs::read(&file.path).unwrap(), bytes);
+        files.push(file);
+    }
+    fs::write(dir.path().join("0001.jpg"), b"broken").unwrap();
+    let (sender, warnings) = std::sync::mpsc::channel();
+    let _guard = tracing::subscriber::set_default(SlideWarnings(sender));
+    let plan = analyze_ready_slides_with_progress(3, files, None)
+        .await
+        .unwrap();
+    let warning = warnings.try_recv().unwrap();
+    assert_eq!(warning.len(), 4);
+    assert_eq!(warning["index"], "1");
+    assert_eq!(warning["attempt"], "1");
+    assert_eq!(warning["reason"], "Decode");
+    assert_eq!(warning["message"], "课堂 PPT 分析失败");
+    assert!(warnings.try_recv().is_err());
+    assert_eq!(plan.failed_count, 1);
+    assert!(plan.items[1].local_path.is_none());
+    assert_eq!(
+        plan.items[0].byte_len,
+        i64::try_from(patterned_slide(0).len()).unwrap()
+    );
+    assert!(
+        plan.items[2]
+            .local_path
+            .as_ref()
+            .unwrap()
+            .ends_with("0002.jpg")
+    );
+    total.store(MAX_TOTAL_IMAGE_BYTES as u64, Ordering::Relaxed);
+    assert!(matches!(
+        save_slide(3, dir.path(), &total, patterned_slide(0)).await,
+        Err(SlideFailure::TotalLimit)
+    ));
+    assert!(!dir.path().join("0003.jpg").exists());
+}
+
+#[tokio::test]
+async fn analyzes_signin_qr_other_qr_dark_blank_and_consecutive_duplicates() {
     let iclass_png = include_bytes!("../../../../../fixtures/signin/scan-qr.png").to_vec();
     let other_qr_jpg = render_qr_jpeg(&OTHER_QR_MATRIX);
     let slide_a1 = patterned_slide(0);
@@ -168,10 +241,16 @@ fn analyzes_signin_qr_other_qr_dark_blank_and_consecutive_duplicates() {
     for (index, bytes, ext) in payloads {
         let path = dir.path().join(format!("{index:04}.{ext}"));
         fs::write(&path, &bytes).unwrap();
-        ready.push(DownloadedItem { index, path, bytes });
+        ready.push(SlideFile {
+            index,
+            path,
+            byte_len: bytes.len() as u64,
+        });
     }
 
-    let plan = analyze_ready_slides_with_progress(8, &ready, None);
+    let plan = analyze_ready_slides_with_progress(8, ready, None)
+        .await
+        .unwrap();
     assert_eq!(plan.items.len(), 8);
     assert_eq!(plan.failed_count, 1);
     assert!(plan.items[7].local_path.is_none());
@@ -238,8 +317,8 @@ fn exports_multi_page_pdf_with_16_9_aspect_and_rejects_symlinks() {
     }
 }
 
-#[test]
-fn tracks_analyze_and_pdf_progress_and_respects_cancellation() {
+#[tokio::test]
+async fn tracks_analyze_and_pdf_progress_and_respects_cancellation() {
     let dir = test_temp_dir("slides-progress").unwrap();
     let slide0 = patterned_slide(0);
     let slide1 = patterned_slide(2);
@@ -248,20 +327,22 @@ fn tracks_analyze_and_pdf_progress_and_respects_cancellation() {
     fs::write(&p0, &slide0).unwrap();
     fs::write(&p1, &slide1).unwrap();
     let ready = vec![
-        DownloadedItem {
+        SlideFile {
             index: 0,
             path: p0.clone(),
-            bytes: slide0,
+            byte_len: slide0.len() as u64,
         },
-        DownloadedItem {
+        SlideFile {
             index: 1,
             path: p1.clone(),
-            bytes: slide1,
+            byte_len: slide1.len() as u64,
         },
     ];
 
     let analyze_ctrl = ClassroomSlideExportControl::new();
-    let plan = analyze_ready_slides_with_progress(2, &ready, Some(&analyze_ctrl));
+    let plan = analyze_ready_slides_with_progress(2, ready, Some(&analyze_ctrl))
+        .await
+        .unwrap();
     assert_eq!(plan.failed_count, 0);
     assert_eq!(
         analyze_ctrl.progress(),
@@ -293,21 +374,17 @@ fn tracks_analyze_and_pdf_progress_and_respects_cancellation() {
     assert_eq!(cancelled_err.code, ErrorCode::InvalidInput);
     assert_eq!(pdf_ctrl.progress().phase, ClassroomSlideExportPhase::Failed);
 
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
     let prepare_ctrl = ClassroomSlideExportControl::new();
     prepare_ctrl.cancel();
     let work_dir = dir.path().join("work");
     fs::create_dir_all(&work_dir).unwrap();
-    let err = rt
-        .block_on(prepare_export_with_progress(
-            &["https://resource.msa.buaa.edu.cn/a.jpg".to_owned()],
-            &work_dir,
-            Some(&prepare_ctrl),
-        ))
-        .unwrap_err();
+    let err = prepare_export_with_progress(
+        &["https://resource.msa.buaa.edu.cn/a.jpg".to_owned()],
+        &work_dir,
+        Some(&prepare_ctrl),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.code, ErrorCode::InvalidInput);
     assert_eq!(
         prepare_ctrl.progress().phase,
@@ -344,8 +421,8 @@ fn encode_jpeg_quality(img: &DynamicImage, quality: u8) -> Vec<u8> {
     out
 }
 
-#[test]
-fn consecutive_duplicates_preserve_distinct_pillarboxed_slides_and_covered_content() {
+#[tokio::test]
+async fn consecutive_duplicates_preserve_distinct_pillarboxed_slides_and_covered_content() {
     // Case A: 同 4:3 黑边模板下两张居中排版但内容完全不同的页面，不能因 9x8 糊平而误判重复。
     let mut a1 = pillarboxed_template();
     fill_rect(&mut a1, 128, 52, 192, 66, Rgb([20, 30, 180]));
@@ -415,10 +492,16 @@ fn consecutive_duplicates_preserve_distinct_pillarboxed_slides_and_covered_conte
     for (index, bytes) in payloads {
         let path = dir.path().join(format!("{index:04}.jpg"));
         fs::write(&path, &bytes).unwrap();
-        ready.push(DownloadedItem { index, path, bytes });
+        ready.push(SlideFile {
+            index,
+            path,
+            byte_len: bytes.len() as u64,
+        });
     }
 
-    let plan = analyze_ready_slides_with_progress(12, &ready, None);
+    let plan = analyze_ready_slides_with_progress(12, ready, None)
+        .await
+        .unwrap();
     assert!(
         !plan.items[0].duplicate_of_next,
         "Case A: 不同 4:3 黑边页不应误折叠"

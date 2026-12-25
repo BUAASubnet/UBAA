@@ -47,7 +47,7 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
-bash ./scripts/check/sensitive.sh
+python3 "$script_dir/../check/sensitive.py"
 
 # 固定工具离线使用；依赖准备由显式 bootstrap 完成。Rust 依赖许可由 cargo-deny 检查。
 dependency_status=0
