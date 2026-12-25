@@ -1,4 +1,4 @@
-use crate::domain::FinanceIncome;
+use crate::domain::{FinanceIncome, FinancePrivateReimbursement};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use serde_json::Value;
 
@@ -35,16 +35,16 @@ pub(super) fn envelope(bytes: &[u8], stage: &'static str) -> Result<Value> {
 
 #[cfg(test)]
 pub(super) fn cents(value: &Value) -> Result<Option<i64>> {
-    amount(value, "amount")
+    amount(value, "amount", "income_fields")
 }
 
-fn amount(value: &Value, field: &'static str) -> Result<Option<i64>> {
+fn amount(value: &Value, field: &'static str, stage: &'static str) -> Result<Option<i64>> {
     if value.is_null() {
         return Ok(None);
     }
     let number = value
         .as_number()
-        .ok_or_else(|| failure("income_fields", amount_reason(field, "type_invalid")))?
+        .ok_or_else(|| failure(stage, amount_reason(field, "type_invalid")))?
         .to_string();
     let (negative, text) = number
         .strip_prefix('-')
@@ -54,30 +54,27 @@ fn amount(value: &Value, field: &'static str) -> Result<Option<i64>> {
         || !whole.bytes().all(|b| b.is_ascii_digit())
         || !fraction.bytes().all(|b| b.is_ascii_digit())
     {
-        return Err(failure(
-            "income_fields",
-            amount_reason(field, "format_invalid"),
-        ));
+        return Err(failure(stage, amount_reason(field, "format_invalid")));
     }
     let whole = whole
         .parse::<i64>()
-        .map_err(|_| failure("income_fields", amount_reason(field, "out_of_range")))?;
+        .map_err(|_| failure(stage, amount_reason(field, "out_of_range")))?;
     let fraction = match fraction.len() {
         0 => 0,
         1 => {
             fraction
                 .parse::<i64>()
-                .map_err(|_| failure("income_fields", amount_reason(field, "format_invalid")))?
+                .map_err(|_| failure(stage, amount_reason(field, "format_invalid")))?
                 * 10
         }
         _ => fraction
             .parse::<i64>()
-            .map_err(|_| failure("income_fields", amount_reason(field, "format_invalid")))?,
+            .map_err(|_| failure(stage, amount_reason(field, "format_invalid")))?,
     };
     let value = whole
         .checked_mul(100)
         .and_then(|v| v.checked_add(fraction))
-        .ok_or_else(|| failure("income_fields", amount_reason(field, "out_of_range")))?;
+        .ok_or_else(|| failure(stage, amount_reason(field, "out_of_range")))?;
     Ok(Some(if negative { -value } else { value }))
 }
 
@@ -125,6 +122,46 @@ pub(super) fn page(value: &Value) -> Result<(Vec<Value>, usize)> {
     Ok((rows, total))
 }
 
+pub(super) fn private_reimbursement_page(value: &Value) -> Result<(Vec<Value>, usize)> {
+    let rows = match value.get("bxkdsList") {
+        None => return Err(failure("private_reimbursement_pagination", "rows_missing")),
+        Some(Value::Null) => {
+            return Err(failure("private_reimbursement_pagination", "rows_null"));
+        }
+        Some(Value::Array(rows)) => rows.clone(),
+        Some(_) => {
+            return Err(failure(
+                "private_reimbursement_pagination",
+                "rows_type_invalid",
+            ));
+        }
+    };
+    if rows.is_empty() {
+        return Ok((rows, 0));
+    }
+    let first = rows
+        .first()
+        .and_then(Value::as_object)
+        .ok_or_else(|| failure("private_reimbursement_fields", "record_type_invalid"))?;
+    let total = match first.get("tableCount") {
+        None => return Err(failure("private_reimbursement_pagination", "total_missing")),
+        Some(Value::Null) => {
+            return Err(failure("private_reimbursement_pagination", "total_null"));
+        }
+        Some(total) => total
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| failure("private_reimbursement_pagination", "total_invalid"))?,
+    };
+    if total > u32::MAX as usize || rows.len() > total {
+        return Err(failure(
+            "private_reimbursement_pagination",
+            "total_inconsistent",
+        ));
+    }
+    Ok((rows, total))
+}
+
 fn text_reason(field: &str) -> &'static str {
     match field {
         "lsh" => "lsh_type_invalid",
@@ -163,6 +200,35 @@ fn record_id(value: &Value) -> Result<String> {
     }
 }
 
+fn private_record_id(value: &Value) -> Result<String> {
+    match value.get("pznm") {
+        None => Err(failure("private_reimbursement_fields", "record_id_missing")),
+        Some(Value::Null) => Err(failure("private_reimbursement_fields", "record_id_null")),
+        Some(Value::String(value)) if value.trim().is_empty() => {
+            Err(failure("private_reimbursement_fields", "record_id_empty"))
+        }
+        Some(Value::String(value)) => Ok(value.clone()),
+        Some(_) => Err(failure(
+            "private_reimbursement_fields",
+            "record_id_type_invalid",
+        )),
+    }
+}
+
+fn private_display_text(value: &Value, key: &'static str) -> Result<Option<String>> {
+    match value.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => {
+            let text = text.trim();
+            Ok((!text.is_empty()).then(|| text.to_owned()))
+        }
+        Some(_) => Err(failure(
+            "private_reimbursement_fields",
+            "field_type_invalid",
+        )),
+    }
+}
+
 pub(super) fn income(value: &Value) -> Result<FinanceIncome> {
     if !value.is_object() {
         return Err(failure("income_fields", "record_type_invalid"));
@@ -174,12 +240,30 @@ pub(super) fn income(value: &Value) -> Result<FinanceIncome> {
         department: display_text(value, "bmmc"),
         project_code: display_text(value, "xmbh"),
         project_name: display_text(value, "xmmc"),
-        amount_cents: amount(&value["je"], "je")?,
-        tax_cents: amount(&value["se"], "se")?,
-        paid_cents: amount(&value["sfje"], "sfje")?,
+        amount_cents: amount(&value["je"], "je", "income_fields")?,
+        tax_cents: amount(&value["se"], "se", "income_fields")?,
+        paid_cents: amount(&value["sfje"], "sfje", "income_fields")?,
         tax_rate: text(value, "slbfb")?,
         recorded_date: text(value, "lrrq")?,
         year: text(value, "nian")?,
         month: text(value, "yue")?,
+    })
+}
+
+pub(super) fn private_reimbursement(value: &Value) -> Result<FinancePrivateReimbursement> {
+    if !value.is_object() {
+        return Err(failure(
+            "private_reimbursement_fields",
+            "record_type_invalid",
+        ));
+    }
+    Ok(FinancePrivateReimbursement {
+        id: private_record_id(value)?,
+        voucher_date: private_display_text(value, "rq")?,
+        voucher_number: private_display_text(value, "pzbh")?,
+        summary: private_display_text(value, "bz")?,
+        balance_cents: amount(&value["je"], "je", "private_reimbursement_fields")?,
+        counterparty: private_display_text(value, "dfdw")?,
+        counterparty_bank: private_display_text(value, "dfyh")?,
     })
 }

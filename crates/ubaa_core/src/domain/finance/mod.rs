@@ -35,3 +35,31 @@ pub struct FinanceIncomes {
     pub entries: Vec<FinanceIncome>,
     pub total: u32,
 }
+
+/// 报销款对私查询的可见投影；余额不等同于收入或实发，不含对方银行账号与附件。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinancePrivateReimbursement {
+    pub id: String,
+    pub voucher_date: Option<String>,
+    pub voucher_number: Option<String>,
+    pub summary: Option<String>,
+    pub balance_cents: Option<i64>,
+    pub counterparty: Option<String>,
+    pub counterparty_bank: Option<String>,
+}
+impl std::fmt::Debug for FinancePrivateReimbursement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FinancePrivateReimbursement([已隐藏])")
+    }
+}
+
+/// 本次筛选范围的完整结果；只代表当前年度成功且余额非负的查询记录。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinancePrivateReimbursements {
+    pub entries: Vec<FinancePrivateReimbursement>,
+    pub total: u32,
+}

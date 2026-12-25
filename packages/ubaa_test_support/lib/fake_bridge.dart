@@ -342,6 +342,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   CacheUsageSummary? fakeCacheUsage;
   CampusAccountSnapshot cachedCampusAccount = const CampusAccountSnapshot();
   FinanceSnapshot? cachedFinance;
+  FinancePrivateReimbursementSnapshot? cachedFinancePrivateReimbursements;
 
   AccountScope _scope;
   List<HomeTodo>? _bootstrapHomeTodos;
@@ -793,6 +794,24 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   Future<FinanceSnapshot> fetchFinanceIncomes() async =>
       cachedFinance ??
       FinanceSnapshot(
+        entries: const [],
+        total: 0,
+        route: ConnectionMode.direct,
+        fetchedAt: DateTime.now(),
+        fromCache: false,
+        savedForOffline: true,
+      );
+
+  @override
+  Future<FinancePrivateReimbursementSnapshot?>
+  readCachedFinancePrivateReimbursements() async =>
+      cachedFinancePrivateReimbursements;
+
+  @override
+  Future<FinancePrivateReimbursementSnapshot>
+  fetchFinancePrivateReimbursements() async =>
+      cachedFinancePrivateReimbursements ??
+      FinancePrivateReimbursementSnapshot(
         entries: const [],
         total: 0,
         route: ConnectionMode.direct,

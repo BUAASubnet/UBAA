@@ -115,6 +115,53 @@ Future<FinanceSnapshot> bridgeFetchFinanceIncomes(
   }
 }
 
+Future<FinancePrivateReimbursementSnapshot?>
+bridgeReadCachedFinancePrivateReimbursements(rust.BridgeClient client) async {
+  try {
+    final cached = await client.financePrivateReimbursements(
+      mode: rust.BridgeReadMode.cached,
+    );
+    if (cached == null) return null;
+    final (data, meta) = cached;
+    return FinancePrivateReimbursementSnapshot(
+      entries: data.entries,
+      total: data.total,
+      route: meta.route,
+      fetchedAt: DateTime.fromMillisecondsSinceEpoch(
+        (meta.fetchedAt ?? 0) * 1000,
+        isUtc: true,
+      ),
+      fromCache: true,
+      savedForOffline: true,
+    );
+  } on Object catch (error, stack) {
+    throwMappedBridgeError(error, stack);
+  }
+}
+
+Future<FinancePrivateReimbursementSnapshot>
+bridgeFetchFinancePrivateReimbursements(rust.BridgeClient client) async {
+  try {
+    final (data, meta) = bridgeRequireOnlineRead(
+      await client.financePrivateReimbursements(mode: rust.BridgeReadMode.auto),
+    );
+    return FinancePrivateReimbursementSnapshot(
+      entries: data.entries,
+      total: data.total,
+      route: meta.route,
+      fetchedAt: DateTime.fromMillisecondsSinceEpoch(
+        (meta.fetchedAt ?? DateTime.now().millisecondsSinceEpoch ~/ 1000) *
+            1000,
+        isUtc: true,
+      ),
+      fromCache: false,
+      savedForOffline: meta.complete,
+    );
+  } on Object catch (error, stack) {
+    throwMappedBridgeError(error, stack);
+  }
+}
+
 Future<HealthCloudPage> bridgeFetchHealthCloudPage(
   rust.BridgeClient client, {
   String? year,

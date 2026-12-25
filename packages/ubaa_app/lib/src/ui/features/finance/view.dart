@@ -30,18 +30,19 @@ String financeYuan(int? cents) {
 }
 
 const _noBankNote = '记录来自学校财务查询系统的录入信息，到账以银行为准。';
+const _privateBalanceNote = '报销款对私仅查询当年记录；余额为查询页返回的余额字段，不代表收入或实发，实际到账以银行为准。';
 
-/// 财务收入独立页面：先显示本机离线记录，再读取完整在线结果。
-///
-/// 只读页面，不参与首页后台刷新；账号或路线变化时由外层更换 [service]。
+/// 财务查询页面：学生收入与报销款对私在同一时间流展示，但保持独立读取和金额语义。
 class FinanceView extends StatefulWidget {
   const FinanceView({
     required this.service,
+    this.privateReimbursementService,
     this.scopeKey,
     this.connecting = false,
     super.key,
   });
   final FinanceService? service;
+  final FinancePrivateReimbursementService? privateReimbursementService;
   final Object? scopeKey;
   final bool connecting;
   @override
@@ -52,9 +53,13 @@ class _FinanceViewState extends State<FinanceView> {
   static const _all = '';
   final _search = TextEditingController();
   FinanceSnapshot? _snapshot;
-  bool _loading = false;
+  FinancePrivateReimbursementSnapshot? _privateSnapshot;
+  bool _incomeLoading = false;
+  bool _privateLoading = false;
   UiError? _error;
+  UiError? _privateError;
   String _keyword = '';
+  bool get _loading => _incomeLoading || _privateLoading;
 
   /// 用户选择的年份；为空时跟随最近一年，[_all] 表示全部年份。
   String? _year;
@@ -71,17 +76,34 @@ class _FinanceViewState extends State<FinanceView> {
   void didUpdateWidget(covariant FinanceView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.service, widget.service) ||
+        !identical(
+          oldWidget.privateReimbursementService,
+          widget.privateReimbursementService,
+        ) ||
         oldWidget.scopeKey != widget.scopeKey ||
         (oldWidget.connecting && !widget.connecting)) {
       final sameAccount =
           widget.scopeKey != null && oldWidget.scopeKey == widget.scopeKey;
       _revision++;
       _pending = null;
-      if (!sameAccount) _snapshot = null;
+      if (!sameAccount) {
+        _snapshot = null;
+        _privateSnapshot = null;
+      }
       _error = null;
+      _privateError = null;
       if (!sameAccount) _year = null;
-      _loading = false;
-      unawaited(_load(withCache: !sameAccount || _snapshot == null));
+      _incomeLoading = false;
+      _privateLoading = false;
+      unawaited(
+        _load(
+          withCache:
+              !sameAccount ||
+              (widget.service != null && _snapshot == null) ||
+              (widget.privateReimbursementService != null &&
+                  _privateSnapshot == null),
+        ),
+      );
     }
   }
 
@@ -103,48 +125,128 @@ class _FinanceViewState extends State<FinanceView> {
   }
 
   Future<void> _fetch(bool withCache) async {
-    final service = widget.service;
-    if (service == null || (widget.connecting && !withCache)) return;
+    final incomeService = widget.service;
+    final privateService = widget.privateReimbursementService;
+    final runIncome =
+        incomeService != null && (!widget.connecting || withCache);
+    final runPrivate =
+        privateService != null && (!widget.connecting || withCache);
+    if (!runIncome && !runPrivate) return;
     final revision = ++_revision;
     bool current() => mounted && revision == _revision;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    if (withCache) {
-      try {
-        final cached = await service.cached();
-        if (!current()) return;
-        if (cached != null && _snapshot == null) {
-          setState(() => _snapshot = cached);
+
+    UiError readError(Object error) => error is UiError
+        ? error
+        : const UiError(
+            code: UbaaErrorCode.internalError,
+            title: '财务记录读取失败',
+            message: '读取失败，请稍后重试',
+          );
+
+    if (current()) {
+      setState(() {
+        if (runIncome) {
+          _incomeLoading = true;
+          _error = null;
         }
-      } on Object {
-        // 离线记录读取失败不影响在线读取，也不单独提示。
+        if (runPrivate) {
+          _privateLoading = true;
+          _privateError = null;
+        }
+      });
+    }
+
+    Future<void> loadIncome() async {
+      if (!runIncome) return;
+      if (withCache && _snapshot == null) {
+        try {
+          final cached = await incomeService.cached();
+          if (!current()) return;
+          if (cached != null && _snapshot == null) {
+            setState(() => _snapshot = cached);
+          }
+        } on Object {
+          // 离线记录读取失败不影响在线读取，也不单独提示。
+        }
+      }
+      if (widget.connecting) {
+        if (current()) setState(() => _incomeLoading = false);
+        return;
+      }
+      try {
+        final fresh = await incomeService.refresh();
         if (!current()) return;
+        setState(() => _snapshot = fresh);
+      } on Object catch (error) {
+        if (!current()) return;
+        setState(() => _error = readError(error));
+      } finally {
+        if (current()) setState(() => _incomeLoading = false);
       }
     }
-    if (widget.connecting) {
-      if (current()) setState(() => _loading = false);
-      return;
+
+    Future<void> loadPrivate() async {
+      if (!runPrivate) return;
+      if (withCache && _privateSnapshot == null) {
+        try {
+          final cached = await privateService.cached();
+          if (!current()) return;
+          if (cached != null && _privateSnapshot == null) {
+            setState(() => _privateSnapshot = cached);
+          }
+        } on Object {
+          // 离线记录读取失败不影响在线读取，也不单独提示。
+        }
+      }
+      if (widget.connecting) {
+        if (current()) setState(() => _privateLoading = false);
+        return;
+      }
+      try {
+        final fresh = await privateService.refresh();
+        if (!current()) return;
+        setState(() => _privateSnapshot = fresh);
+      } on Object catch (error) {
+        if (!current()) return;
+        setState(() => _privateError = readError(error));
+      } finally {
+        if (current()) setState(() => _privateLoading = false);
+      }
     }
-    try {
-      final fresh = await service.refresh();
-      if (!current()) return;
-      setState(() => _snapshot = fresh);
-    } on Object catch (error) {
-      if (!current()) return;
-      setState(
-        () => _error = error is UiError
-            ? error
-            : const UiError(
-                code: UbaaErrorCode.internalError,
-                title: '财务记录读取失败',
-                message: '读取失败，请稍后重试',
-              ),
+
+    await Future.wait([loadIncome(), loadPrivate()]);
+  }
+
+  ({String message, UiError error})? _inlineError() {
+    final incomeError = _error;
+    final privateError = _privateError;
+    if (incomeError != null && privateError != null) {
+      return (
+        message: '刷新失败：${incomeError.message}。以下为上次的记录',
+        error: incomeError,
       );
-    } finally {
-      if (current()) setState(() => _loading = false);
     }
+    if (incomeError != null) {
+      if (widget.privateReimbursementService == null) {
+        return (
+          message: '刷新失败：${incomeError.message}。以下为上次的记录',
+          error: incomeError,
+        );
+      }
+      final suffix = _snapshot != null ? '以下学生收入为上次的记录' : '当前仅展示报销款对私记录';
+      return (
+        message: '学生收入刷新失败：${incomeError.message}。$suffix',
+        error: incomeError,
+      );
+    }
+    if (privateError != null) {
+      final suffix = _privateSnapshot != null ? '报销款对私为上次的记录' : '当前仅展示学生收入记录';
+      return (
+        message: '报销款对私刷新失败：${privateError.message}。$suffix',
+        error: privateError,
+      );
+    }
+    return null;
   }
 
   List<Widget> _buildHeaderChildren({
@@ -152,15 +254,15 @@ class _FinanceViewState extends State<FinanceView> {
     required List<String> years,
     required String year,
     required String keyword,
-    required FinanceSnapshot snapshot,
-    required List<FinanceIncome> visible,
+    required bool hasRecords,
+    required List<_FinanceStreamEntry> visible,
   }) => [
     Row(
       children: [
         Expanded(
           child: UiSearchField(
             controller: _search,
-            hintText: '搜索项目、摘要或部门',
+            hintText: '搜索项目、摘要、部门或对方单位',
             onChanged: (value) => setState(() => _keyword = value),
           ),
         ),
@@ -189,30 +291,34 @@ class _FinanceViewState extends State<FinanceView> {
         ],
       ),
     ],
-    if (_error != null) ...[
+    if (_inlineError() case final inline?) ...[
       const SizedBox(height: 8),
       UiInlineRetry(
-        message: '刷新失败：${_error!.message}。以下为上次的记录',
-        error: _error,
+        message: inline.message,
+        error: inline.error,
         onRetry: _loading ? null : _load,
       ),
     ],
-    const SizedBox(height: 12),
-    _FinanceSummary(
-      label: keyword.isNotEmpty
-          ? '搜索结果实发合计'
-          : year == _all
-          ? '全部实发合计'
-          : '$year年实发合计',
-      entries: visible,
-    ),
+    if (_snapshot != null) ...[
+      const SizedBox(height: 12),
+      _FinanceSummary(
+        label: keyword.isNotEmpty
+            ? '搜索结果实发合计'
+            : year == _all
+            ? '全部实发合计'
+            : '$year年实发合计',
+        entries: visible,
+      ),
+    ],
     const SizedBox(height: 16),
-    if (snapshot.entries.isEmpty)
-      const UiStatePanel(
+    if (!hasRecords)
+      UiStatePanel(
         compact: true,
         icon: Icons.receipt_long_outlined,
         title: '暂无收入记录',
-        detail: '财务系统当前没有返回本人的收入记录',
+        detail: _privateError != null
+            ? '财务系统当前没有返回本人的学生收入记录'
+            : '财务系统当前没有返回本人的收入或报销款对私记录',
       )
     else if (visible.isEmpty)
       const UiStatePanel(
@@ -222,25 +328,36 @@ class _FinanceViewState extends State<FinanceView> {
       ),
   ];
 
-  @override
-  Widget build(BuildContext context) {
-    if (widget.service == null) {
+  Widget? _buildUnavailable(bool hasRecords) {
+    if (widget.service == null && widget.privateReimbursementService == null) {
       return const UiStatePanel(
         icon: Icons.block_outlined,
         title: '此版本暂不支持财务查询',
       );
     }
-    final snapshot = _snapshot;
-    if (snapshot == null) {
+    final waitingForMissingStream =
+        (_incomeLoading && _snapshot == null) ||
+        (_privateLoading && _privateSnapshot == null);
+    if (!hasRecords && waitingForMissingStream) {
+      return PullToRefresh(
+        onRefresh: _load,
+        child: const RefreshViewport(child: LoadingPlaceholder()),
+      );
+    }
+    final primaryFailedWithoutRecords =
+        !hasRecords && _snapshot == null && _error != null;
+    if ((_snapshot == null && _privateSnapshot == null) ||
+        primaryFailedWithoutRecords) {
+      final error = _error ?? _privateError;
       return PullToRefresh(
         onRefresh: _load,
         child: RefreshViewport(
-          child: _error != null
+          child: error != null
               ? UiStatePanel(
                   icon: Icons.cloud_off_outlined,
                   title: '财务记录读取失败',
-                  detail: _error?.message,
-                  error: _error,
+                  detail: error.message,
+                  error: error,
                   action: '重试',
                   actionIcon: Icons.refresh,
                   onAction: _load,
@@ -249,7 +366,22 @@ class _FinanceViewState extends State<FinanceView> {
         ),
       );
     }
-    final periods = _FinancePeriods.of(snapshot.entries);
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final streamEntries = <_FinanceStreamEntry>[
+      for (final entry in _snapshot?.entries ?? const <FinanceIncome>[])
+        _FinanceStreamEntry.income(entry),
+      for (final entry
+          in _privateSnapshot?.entries ?? const <FinancePrivateReimbursement>[])
+        _FinanceStreamEntry.reimbursement(entry),
+    ];
+    if (_buildUnavailable(streamEntries.isNotEmpty) case final unavailable?) {
+      return unavailable;
+    }
+    final periods = _FinancePeriods.of(streamEntries);
     final years = periods.years;
     final year = switch (_year) {
       null => years.firstOrNull ?? _all,
@@ -283,12 +415,12 @@ class _FinanceViewState extends State<FinanceView> {
                 years: years,
                 year: year,
                 keyword: keyword,
-                snapshot: snapshot,
+                hasRecords: streamEntries.isNotEmpty,
                 visible: visible,
               ),
             ),
           ),
-          if (snapshot.entries.isNotEmpty && visible.isNotEmpty)
+          if (streamEntries.isNotEmpty && visible.isNotEmpty)
             SliverPadding(
               padding: EdgeInsets.symmetric(horizontal: insets.left),
               sliver: SliverList.builder(
@@ -312,7 +444,12 @@ class _FinanceViewState extends State<FinanceView> {
               insets.bottom,
             ),
             sliver: SliverToBoxAdapter(
-              child: _FinanceFooter(snapshot: snapshot, refreshing: _loading),
+              child: _FinanceFooter(
+                income: _snapshot,
+                privateReimbursements: _privateSnapshot,
+                count: streamEntries.length,
+                refreshing: _loading,
+              ),
             ),
           ),
         ],
@@ -320,7 +457,15 @@ class _FinanceViewState extends State<FinanceView> {
     );
   }
 
-  void _openDetail(BuildContext context, FinanceIncome entry) {
+  void _openDetail(BuildContext context, _FinanceStreamEntry item) {
+    if (item.income case final entry?) {
+      _openIncomeDetail(context, entry);
+    } else if (item.reimbursement case final entry?) {
+      _openPrivateReimbursementDetail(context, entry);
+    }
+  }
+
+  void _openIncomeDetail(BuildContext context, FinanceIncome entry) {
     final period = _FinancePeriods.periodOf(entry);
     final date = _parseDate(entry.recordedDate);
     unawaited(
@@ -364,6 +509,53 @@ class _FinanceViewState extends State<FinanceView> {
       ),
     );
   }
+
+  void _openPrivateReimbursementDetail(
+    BuildContext context,
+    FinancePrivateReimbursement entry,
+  ) {
+    final date = _parseDate(entry.voucherDate);
+    unawaited(
+      showUiSheet<void>(
+        context,
+        builder: (context) => UiSheetBody(
+          title:
+              uiNonBlank(entry.summary) ??
+              uiNonBlank(entry.voucherNumber) ??
+              '报销款对私记录',
+          subtitle: uiNonBlank(entry.voucherNumber),
+          children: [
+            DetailField(label: '余额', value: financeYuan(entry.balanceCents)),
+            DetailField(
+              label: '凭证日期',
+              value: date == null
+                  ? uiNonBlank(entry.voucherDate) ?? '—'
+                  : '${date.year}年${date.month}月${date.day}日',
+            ),
+            DetailField(
+              label: '凭证编号',
+              value: uiNonBlank(entry.voucherNumber) ?? '—',
+            ),
+            DetailField(label: '摘要', value: uiNonBlank(entry.summary) ?? '—'),
+            DetailField(
+              label: '对方单位',
+              value: uiNonBlank(entry.counterparty) ?? '—',
+            ),
+            DetailField(
+              label: '对方银行',
+              value: uiNonBlank(entry.counterpartyBank) ?? '—',
+            ),
+            DetailField(label: '记录编号', value: entry.id),
+            const SizedBox(height: 12),
+            const UiInfoRow(
+              icon: Icons.info_outline,
+              text: _privateBalanceNote,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 String _title(FinanceIncome e) =>
@@ -393,8 +585,15 @@ DateTime? _parseDate(String? raw) {
 }
 
 class _FinanceFooter extends StatelessWidget {
-  const _FinanceFooter({required this.snapshot, required this.refreshing});
-  final FinanceSnapshot snapshot;
+  const _FinanceFooter({
+    required this.income,
+    required this.privateReimbursements,
+    required this.count,
+    required this.refreshing,
+  });
+  final FinanceSnapshot? income;
+  final FinancePrivateReimbursementSnapshot? privateReimbursements;
+  final int count;
   final bool refreshing;
 
   @override
@@ -403,25 +602,58 @@ class _FinanceFooter extends StatelessWidget {
     final style = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final at = homeCampusTime(snapshot.fetchedAt);
+    final snapshots =
+        <({DateTime fetchedAt, bool fromCache, String? saveError})>[];
+    if (income case final snapshot?) {
+      snapshots.add((
+        fetchedAt: snapshot.fetchedAt,
+        fromCache: snapshot.fromCache,
+        saveError: snapshot.saveError,
+      ));
+    }
+    if (privateReimbursements case final snapshot?) {
+      snapshots.add((
+        fetchedAt: snapshot.fetchedAt,
+        fromCache: snapshot.fromCache,
+        saveError: snapshot.saveError,
+      ));
+    }
+    final cachedSnapshots = snapshots
+        .where((snapshot) => snapshot.fromCache)
+        .toList();
+    final cached = cachedSnapshots.isNotEmpty;
+    final reference = (cached ? cachedSnapshots : snapshots)
+        .map((snapshot) => snapshot.fetchedAt)
+        .reduce(
+          (a, b) => cached ? (a.isBefore(b) ? a : b) : (a.isAfter(b) ? a : b),
+        );
+    final at = homeCampusTime(reference);
     final time = '${uiDay(at, now: uiCampusNow())} ${uiClock(at)}';
-    final status = snapshot.fromCache
+    final status = cached
         ? refreshing
               ? '离线记录（$time），正在更新'
-              : '离线记录，更新于 $time'
+              : cachedSnapshots.length == snapshots.length
+              ? '离线记录，更新于 $time'
+              : '含离线记录，更新于 $time'
         : '更新于 $time';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$status · 共 ${snapshot.entries.length} 条', style: style),
-          if (snapshot.saveError == 'capacity') ...[
+          Text('$status · 共 $count 条', style: style),
+          if (snapshots.any(
+            (snapshot) => snapshot.saveError == 'capacity',
+          )) ...[
             const SizedBox(height: 4),
             Text(
               '手机存储空间不足，本次内容未能保存。',
               style: style?.copyWith(color: theme.colorScheme.error),
             ),
+          ],
+          if (privateReimbursements != null) ...[
+            const SizedBox(height: 4),
+            Text(_privateBalanceNote, style: style),
           ],
           const SizedBox(height: 4),
           Text(_noBankNote, style: style),

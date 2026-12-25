@@ -328,6 +328,9 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeReadMode mode,
   });
 
+  Future<(FinancePrivateReimbursements, BridgeReadMeta)?>
+  financePrivateReimbursements({required BridgeReadMode mode});
+
   Future<(GradeData, BridgeReadMeta)?> grades({
     required String term,
     required BridgeReadMode mode,

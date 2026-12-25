@@ -427,6 +427,8 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           healthCloudRead: _host.healthCloudRead,
           dormitoryRead: _host.dormitoryRead,
           financeService: _host.financeService,
+          financePrivateReimbursementService:
+              _host.financePrivateReimbursementService,
           libraryLoans: UiLibraryLoansConfig(
             read: _host.readLibraryLoans,
             renew: _host.libraryLoanRenew == null || !_hasWriteCommands

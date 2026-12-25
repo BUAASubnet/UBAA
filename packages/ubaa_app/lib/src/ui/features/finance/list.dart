@@ -1,11 +1,50 @@
 part of 'view.dart';
 
+/// 财务时间流中的一条记录；收入与报销款对私保持各自的金额语义。
+final class _FinanceStreamEntry {
+  const _FinanceStreamEntry.income(FinanceIncome this.income)
+    : reimbursement = null;
+  const _FinanceStreamEntry.reimbursement(
+    FinancePrivateReimbursement this.reimbursement,
+  ) : income = null;
+
+  final FinanceIncome? income;
+  final FinancePrivateReimbursement? reimbursement;
+
+  String get id => income?.id ?? reimbursement!.id;
+  String get date =>
+      (income?.recordedDate ?? reimbursement?.voucherDate ?? '').trim();
+
+  bool matches(String keyword) {
+    if (keyword.isEmpty) return true;
+    final values = income != null
+        ? <String?>[
+            income!.project,
+            income!.description,
+            income!.department,
+            income!.projectCode,
+            income!.projectName,
+            income!.id,
+          ]
+        : <String?>[
+            reimbursement!.id,
+            reimbursement!.voucherNumber,
+            reimbursement!.summary,
+            reimbursement!.counterparty,
+            reimbursement!.counterpartyBank,
+          ];
+    return values.any(
+      (value) => value?.toLowerCase().contains(keyword) ?? false,
+    );
+  }
+}
+
 /// 一个所属年月下的记录；所属年月缺失时归入“其他”，只在“全部”中显示。
 final class _FinanceGroup {
   const _FinanceGroup(this.year, this.month, this.entries);
   final String year;
   final int month;
-  final List<FinanceIncome> entries;
+  final List<_FinanceStreamEntry> entries;
 
   bool get known => year.isNotEmpty;
 
@@ -13,15 +52,7 @@ final class _FinanceGroup {
       ? this
       : _FinanceGroup(year, month, [
           for (final e in entries)
-            if ([
-              e.project,
-              e.description,
-              e.department,
-              e.projectCode,
-              e.projectName,
-              e.id,
-            ].any((v) => v?.toLowerCase().contains(keyword) ?? false))
-              e,
+            if (e.matches(keyword)) e,
         ]);
 }
 
@@ -42,20 +73,34 @@ final class _FinancePeriods {
     return date == null ? null : (date.year, date.month);
   }
 
-  static _FinancePeriods of(List<FinanceIncome> entries) {
-    final buckets = <(int, int), List<FinanceIncome>>{};
-    final other = <FinanceIncome>[];
+  static (int, int)? periodOfEntry(_FinanceStreamEntry entry) {
+    if (entry.income case final income?) return periodOf(income);
+    final date = _parseDate(entry.reimbursement?.voucherDate);
+    return date == null ? null : (date.year, date.month);
+  }
+
+  static _FinancePeriods of(List<_FinanceStreamEntry> entries) {
+    final buckets = <(int, int), List<_FinanceStreamEntry>>{};
+    final other = <_FinanceStreamEntry>[];
     for (final e in entries) {
-      final period = periodOf(e);
+      final period = periodOfEntry(e);
       if (period == null) {
         other.add(e);
       } else {
         (buckets[period] ??= []).add(e);
       }
     }
-    int byDate(FinanceIncome a, FinanceIncome b) {
-      final date = (b.recordedDate ?? '').compareTo(a.recordedDate ?? '');
-      return date != 0 ? date : a.id.compareTo(b.id);
+    int byDate(_FinanceStreamEntry a, _FinanceStreamEntry b) {
+      final aDate = _parseDate(a.date);
+      final bDate = _parseDate(b.date);
+      if (aDate != null && bDate != null) {
+        final cmp = bDate.compareTo(aDate);
+        if (cmp != 0) return cmp;
+      } else {
+        final date = b.date.compareTo(a.date);
+        if (date != 0) return date;
+      }
+      return a.id.compareTo(b.id);
     }
 
     final keys = buckets.keys.toList()
@@ -79,18 +124,24 @@ int _sum(Iterable<int?> values) =>
 class _FinanceSummary extends StatelessWidget {
   const _FinanceSummary({required this.label, required this.entries});
   final String label;
-  final List<FinanceIncome> entries;
+  final List<_FinanceStreamEntry> entries;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final tax = _sum(entries.map((e) => e.taxCents));
-    final missing = entries.where((e) => e.paidCents == null).length;
+    final incomes = entries
+        .map((entry) => entry.income)
+        .whereType<FinanceIncome>()
+        .toList();
+    final privateCount = entries.length - incomes.length;
+    final tax = _sum(incomes.map((e) => e.taxCents));
+    final missing = incomes.where((e) => e.paidCents == null).length;
     final details = [
-      '共 ${entries.length} 笔',
-      '应发 ${financeYuan(_sum(entries.map((e) => e.amountCents)))}',
+      '收入 ${incomes.length} 笔',
+      '应发 ${financeYuan(_sum(incomes.map((e) => e.amountCents)))}',
       if (tax != 0) '扣税 ${financeYuan(tax)}',
+      if (privateCount > 0) '报销款对私 $privateCount 笔（余额不计入）',
     ];
     final onCard = scheme.onPrimaryContainer;
     return Card(
@@ -122,7 +173,7 @@ class _FinanceSummary extends StatelessWidget {
               fit: BoxFit.scaleDown,
               alignment: AlignmentDirectional.centerStart,
               child: Text(
-                financeYuan(_sum(entries.map((e) => e.paidCents))),
+                financeYuan(_sum(incomes.map((e) => e.paidCents))),
                 maxLines: 1,
                 style: theme.textTheme.headlineMedium?.copyWith(
                   fontWeight: FontWeight.w500,
@@ -163,12 +214,16 @@ class _FinanceMonth extends StatelessWidget {
   });
   final _FinanceGroup group;
   final bool showYear;
-  final ValueChanged<FinanceIncome> onOpen;
+  final ValueChanged<_FinanceStreamEntry> onOpen;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final incomes = group.entries
+        .map((entry) => entry.income)
+        .whereType<FinanceIncome>()
+        .toList();
     final title = !group.known
         ? '其他'
         : showYear
@@ -191,12 +246,13 @@ class _FinanceMonth extends StatelessWidget {
                     ),
                   ),
                 ),
-                Text(
-                  '实发 ${financeYuan(_sum(group.entries.map((e) => e.paidCents)))}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
+                if (incomes.isNotEmpty)
+                  Text(
+                    '实发 ${financeYuan(_sum(incomes.map((e) => e.paidCents)))}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -207,7 +263,7 @@ class _FinanceMonth extends StatelessWidget {
               children: [
                 for (final (i, entry) in group.entries.indexed) ...[
                   if (i > 0) const Divider(height: 1, indent: 16),
-                  _FinanceRow(entry: entry, onTap: () => onOpen(entry)),
+                  _FinanceStreamRow(entry: entry, onTap: () => onOpen(entry)),
                 ],
               ],
             ),
@@ -215,6 +271,19 @@ class _FinanceMonth extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _FinanceStreamRow extends StatelessWidget {
+  const _FinanceStreamRow({required this.entry, required this.onTap});
+  final _FinanceStreamEntry entry;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final income = entry.income;
+    if (income != null) return _FinanceRow(entry: income, onTap: onTap);
+    return _PrivateReimbursementRow(entry: entry.reimbursement!, onTap: onTap);
   }
 }
 
@@ -284,6 +353,94 @@ class _FinanceRow extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text('扣税 ${financeYuan(tax)}', style: secondary),
                   ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _privateTitle(FinancePrivateReimbursement entry) =>
+    uiNonBlank(entry.summary) ?? uiNonBlank(entry.voucherNumber) ?? '报销款对私记录';
+
+class _PrivateReimbursementRow extends StatelessWidget {
+  const _PrivateReimbursementRow({required this.entry, required this.onTap});
+  final FinancePrivateReimbursement entry;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final secondary = theme.textTheme.bodySmall?.copyWith(
+      color: scheme.onSurfaceVariant,
+    );
+    final title = _privateTitle(entry);
+    final date = _parseDate(entry.voucherDate);
+    final voucher = uiNonBlank(entry.voucherNumber);
+    final counterparty = [
+      ?uiNonBlank(entry.counterparty),
+      ?uiNonBlank(entry.counterpartyBank),
+    ];
+    final meta = [
+      '报销款对私',
+      if (date != null) '${uiDay(date, now: uiCampusNow())}凭证',
+      if (voucher != null && voucher != title) voucher,
+    ];
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    if (counterparty.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        counterparty.join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ],
+                    const SizedBox(height: 2),
+                    Text(
+                      meta.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: secondary,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text('余额', style: secondary),
+                  const SizedBox(height: 2),
+                  Text(
+                    financeYuan(entry.balanceCents),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ],
               ),
             ],
