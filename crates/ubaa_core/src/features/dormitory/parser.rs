@@ -237,12 +237,12 @@ fn normalized_room(value: &str) -> String {
 pub(super) fn select_meters(
     dormitory: &DormitoryInfo,
     candidates: Vec<MeterCandidate>,
-) -> (Vec<MeterCandidate>, Option<String>) {
+) -> (Vec<(&'static str, MeterCandidate)>, Vec<String>) {
     let building = first_number(&dormitory.building);
     let floor = first_number(&dormitory.floor);
     let room = normalized_room(&dormitory.room);
     if building.is_none() || floor.is_none() || room.is_empty() {
-        return (Vec::new(), Some("宿舍位置缺少可匹配的电表字段".into()));
+        return (Vec::new(), vec!["宿舍位置缺少可匹配的电表字段".into()]);
     }
     let matching = candidates
         .into_iter()
@@ -267,13 +267,12 @@ pub(super) fn select_meters(
         matches.sort_by_key(|candidate| candidate.id);
         matches.dedup_by_key(|candidate| candidate.id);
         match matches.len() {
-            1 => selected.push(matches.remove(0)),
+            1 => selected.push((label, matches.remove(0))),
             0 => problems.push(format!("未找到{label}电表")),
             _ => problems.push(format!("{label}电表不唯一，请人工核对")),
         }
     }
-    let notice = (!problems.is_empty()).then(|| problems.join("；"));
-    (selected, notice)
+    (selected, problems)
 }
 
 pub(super) fn meter(bytes: &[u8], candidate: &MeterCandidate) -> Result<ElectricityMeter> {

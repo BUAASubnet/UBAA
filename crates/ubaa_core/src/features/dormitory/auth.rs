@@ -231,24 +231,7 @@ async fn exchange_token(runtime: &mut ClientRuntime, generation: u64) -> Result<
         )
         .await?;
     check_response(runtime, &response, &expected, generation)?;
-    if response.status == 401 {
-        return Err(business_expired("dormitory_caslogin", "http_unauthorized")
-            .with_response(&response.body, Some(response.status)));
-    }
-    if response.status != 200 {
-        return Err(crate::features::http::http_status_error(
-            &response,
-            "宿舍查询",
-        ));
-    }
-    let value: Value = serde_json::from_slice(&response.body).map_err(|_| {
-        failure("dormitory_caslogin", "json_invalid")
-            .with_response(&response.body, Some(response.status))
-    })?;
-    if value.get("code").and_then(Value::as_i64) != Some(0) {
-        return Err(business_expired("dormitory_caslogin", "business_rejected")
-            .with_business_response(&response.body, Some(response.status), "code"));
-    }
+    let value = auth_payload(&response, "dormitory_caslogin")?;
     let token = value
         .get("token")
         .and_then(Value::as_str)
@@ -277,24 +260,7 @@ async fn fetch_username(
         )
         .await?;
     check_response(runtime, &response, &expected, generation)?;
-    if response.status == 401 {
-        return Err(business_expired("dormitory_user", "http_unauthorized")
-            .with_response(&response.body, Some(response.status)));
-    }
-    if response.status != 200 {
-        return Err(crate::features::http::http_status_error(
-            &response,
-            "宿舍查询",
-        ));
-    }
-    let value: Value = serde_json::from_slice(&response.body).map_err(|_| {
-        failure("dormitory_user", "json_invalid")
-            .with_response(&response.body, Some(response.status))
-    })?;
-    if value.get("code").and_then(Value::as_i64) != Some(0) {
-        return Err(business_expired("dormitory_user", "business_rejected")
-            .with_business_response(&response.body, Some(response.status), "code"));
-    }
+    let value = auth_payload(&response, "dormitory_user")?;
     value
         .get("user")
         .and_then(|user| user.get("username"))
@@ -309,6 +275,34 @@ async fn fetch_username(
                 "code",
             )
         })
+}
+
+fn auth_payload(response: &HttpResponse, stage: &'static str) -> Result<Value> {
+    if response.status == 401 {
+        return Err(business_expired(stage, "http_unauthorized")
+            .with_response(&response.body, Some(response.status)));
+    }
+    if response.status != 200 {
+        return Err(crate::features::http::http_status_error(
+            response,
+            "宿舍查询",
+        ));
+    }
+    let value: Value = serde_json::from_slice(&response.body).map_err(|_| {
+        failure(stage, "json_invalid").with_response(&response.body, Some(response.status))
+    })?;
+    match value.get("code").and_then(Value::as_i64) {
+        Some(0) => Ok(value),
+        Some(_) => Err(
+            business_expired(stage, "business_rejected").with_business_response(
+                &response.body,
+                Some(response.status),
+                "code",
+            ),
+        ),
+        None => Err(failure(stage, "business_code_invalid")
+            .with_response(&response.body, Some(response.status))),
+    }
 }
 
 pub(super) fn timestamp_millis(runtime: &ClientRuntime) -> Result<i64> {

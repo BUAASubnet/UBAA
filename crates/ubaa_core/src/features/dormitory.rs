@@ -6,9 +6,9 @@ mod parser;
 mod tests;
 
 use crate::domain::{DormitoryInfo, DormitorySnapshot, ElectricityMeter};
-use crate::error::Result;
+use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::internal::route_state::DormitoryCredential;
-use crate::ports::HttpRequest;
+use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 use md5::{Digest, Md5};
 
@@ -132,9 +132,9 @@ async fn fetch_meters(
         get_meter_resource(runtime, &catalog_url, generation, "宿舍电表目录").await?;
     let candidates = parser::candidates(&response.body)
         .map_err(|error| error.with_response(&response.body, Some(response.status)))?;
-    let (selected, meter_notice) = parser::select_meters(dormitory, candidates);
+    let (selected, mut problems) = parser::select_meters(dormitory, candidates);
     let mut meters = Vec::with_capacity(selected.len());
-    for candidate in selected {
+    for (label, candidate) in selected {
         let mut url = url::Url::parse(METER_DETAIL)
             .map_err(|_| parser::failure("meter_detail", "url_invalid"))?;
         if upgraded_https {
@@ -143,13 +143,56 @@ async fn fetch_meters(
         }
         url.query_pairs_mut()
             .append_pair("id", &candidate.id.to_string());
-        let (response, _) = get_meter_resource(runtime, &url, generation, "宿舍电表读数").await?;
-        meters.push(
-            parser::meter(&response.body, &candidate)
-                .map_err(|error| error.with_response(&response.body, Some(response.status)))?,
-        );
+        // 单表故障不影响另一块表。会话、路线恢复和跳转校验错误仍交给调用方。
+        let reading = match get_meter_resource(runtime, &url, generation, "宿舍电表读数").await
+        {
+            Ok((response, _)) => parser::meter(&response.body, &candidate),
+            Err(error) if is_meter_read_failure(&error) => Err(error),
+            Err(error) => return Err(error),
+        };
+        match reading {
+            Ok(meter) => meters.push(meter),
+            Err(error) => {
+                tracing::warn!(
+                    meter = label,
+                    code = ?error.code,
+                    status = error.diagnostic().status,
+                    reason = error.diagnostic().reason.as_deref(),
+                    "宿舍电表读取失败"
+                );
+                problems.push(format!("{label}电表读取失败，请稍后刷新"));
+            }
+        }
     }
+    let meter_notice = (!problems.is_empty()).then(|| problems.join("；"));
     Ok((meters, meter_notice))
+}
+
+fn is_meter_read_failure(error: &UbaaError) -> bool {
+    matches!(
+        error.code,
+        ErrorCode::Timeout
+            | ErrorCode::NetworkError
+            | ErrorCode::UpstreamUnavailable
+            | ErrorCode::PermissionDenied
+            | ErrorCode::BusinessRejected
+    ) && !error.is_zero_byte_connect_failure()
+        && !error.is_campus_network_required()
+}
+
+fn meter_status_error(response: &HttpResponse, feature: &str) -> UbaaError {
+    // 公开电表不使用学校登录凭据。WebVPN 登录拦截已由 check_response 识别。
+    if response.status == 401 {
+        return UbaaError::new(
+            ErrorCode::PermissionDenied,
+            ErrorKind::Upstream,
+            false,
+            format!("{feature}访问被拒绝"),
+        )
+        .with_diagnostic("meter", "http_unauthorized")
+        .with_response(&response.body, Some(response.status));
+    }
+    crate::features::http::http_status_error(response, feature)
 }
 
 async fn get_meter_resource(
@@ -157,7 +200,7 @@ async fn get_meter_resource(
     direct_url: &url::Url,
     generation: u64,
     feature: &'static str,
-) -> Result<(crate::ports::HttpResponse, bool)> {
+) -> Result<(HttpResponse, bool)> {
     let expected = runtime.url(direct_url.as_str())?;
     let response = runtime
         .request_with_pre_send_check(HttpRequest::get(expected.clone()), |runtime| {
@@ -189,12 +232,9 @@ async fn get_meter_resource(
         if upgraded_response.status == 200 {
             return Ok((upgraded_response, true));
         }
-        return Err(crate::features::http::http_status_error(
-            &upgraded_response,
-            feature,
-        ));
+        return Err(meter_status_error(&upgraded_response, feature));
     }
-    Err(crate::features::http::http_status_error(&response, feature))
+    Err(meter_status_error(&response, feature))
 }
 
 fn is_valid_meter_https_upgrade(origin: &url::Url, target: &url::Url) -> bool {

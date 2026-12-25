@@ -85,6 +85,32 @@ void main() {
     expect(find.text('照明电表不唯一，请人工核对'), findsOneWidget);
   });
 
+  testWidgets('单表失败时显示宿舍、成功读数和具体提示', (tester) async {
+    const notice = '照明电表读取失败，请稍后刷新';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DormitoryView(
+            read: () async => _fixture(
+              meters: [_fixture().meters.first],
+              meterNotice: notice,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('测试03公寓 250Z'), findsOneWidget);
+    expect(find.text('112 度'), findsOneWidget);
+    expect(find.text('照明电表'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text(notice),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text(notice), findsOneWidget);
+  });
+
   testWidgets('连接中显示加载占位，连上后自动读取；同号重连保留上次读数', (tester) async {
     var calls = 0;
     Future<DormitorySnapshot> read() async {

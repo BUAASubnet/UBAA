@@ -224,8 +224,8 @@ fn mock_transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
             body: Vec::new(),
             final_url: request.url.clone(),
         };
-        if let Some((path, status, location, body)) = scenario.override_response
-            && url.path() == path
+        if let Some((target, status, location, body)) = scenario.override_response
+            && (url.path() == target || url.as_str() == target)
         {
             response.status = status;
             if let Some(location) = location {
@@ -300,10 +300,10 @@ fn selects_air_conditioning_and_lighting_for_normalized_room() {
     .unwrap();
     let (selected, notice) = select_meters(&fixture_dormitory(), list);
     assert_eq!(
-        selected.iter().map(|v| v.id).collect::<Vec<_>>(),
+        selected.iter().map(|(_, v)| v.id).collect::<Vec<_>>(),
         [101, 102]
     );
-    assert_eq!(notice, None);
+    assert_eq!(notice, Vec::<String>::new());
 }
 
 #[test]
@@ -317,7 +317,7 @@ fn ambiguous_meters_are_not_guessed() {
     .unwrap();
     let (selected, notice) = select_meters(&fixture_dormitory(), list);
     assert_eq!(selected, Vec::new());
-    assert!(notice.is_some());
+    assert!(notice.iter().any(|text| text.contains("空调电表不唯一")));
 }
 
 #[test]
@@ -442,6 +442,44 @@ async fn 缓存公寓凭据失效时单次业务重登恢复且不误伤主会�
 }
 
 #[tokio::test]
+async fn 公寓认证响应结构异常不重登且明确拒绝仅恢复一次() {
+    for path in ["/appsys/buaaCASLogin/caslogin", "/appsys/sys/user/info"] {
+        for (body, expected_calls) in [("{}", 1), (r#"{"code":"0"}"#, 1), (r#"{"code":401}"#, 2)] {
+            let (mut runtime, state, _root) = fixture_runtime(
+                ConnectionMode::Direct,
+                Scenario {
+                    override_response: Some((path, 200, None, body)),
+                    ..Scenario::default()
+                },
+            );
+            let error = super::snapshot(&mut runtime).await.unwrap_err();
+            assert!(!error.permits_primary_reauth());
+            if expected_calls == 1 {
+                assert_eq!(error.code, ErrorCode::UpstreamChanged);
+                assert_eq!(
+                    error.diagnostic().reason.as_deref(),
+                    Some("business_code_invalid")
+                );
+            } else {
+                assert!(error.is_business_authentication());
+            }
+            let guard = state.lock().unwrap();
+            assert_eq!(
+                guard
+                    .requests
+                    .iter()
+                    .filter(|r| r
+                        .url
+                        .starts_with("https://app.buaa.edu.cn/uc/api/oauth/index"))
+                    .count(),
+                expected_calls,
+                "{path} {body}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn 主会话与网关会话失效分别触发主会话重认证信号() {
     // 1. SSO 登录页返回 200 -> permits_primary_reauth() 为 true
     let (mut runtime, _state, _root) = fixture_runtime(
@@ -466,6 +504,7 @@ async fn 主会话与网关会话失效分别触发主会话重认证信号() {
         "/uc/api/oauth/index",
         "/appsys/buaaCASLogin/caslogin",
         "/PubBuaa/QueryIdData",
+        "/BuaaPay/Meter",
     ] {
         let (mut runtime, _state, _root) = fixture_runtime(
             ConnectionMode::WebVpn,
@@ -512,6 +551,113 @@ async fn 上游服务异常保留可重试错误与状态码且拒绝未登记�
     assert_eq!(
         error.diagnostic().reason.as_deref(),
         Some("host_not_allowed")
+    );
+}
+
+#[tokio::test]
+async fn 公开电表拒绝访问保留状态且不触发主会话恢复() {
+    for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        for (url, https_url) in [
+            (
+                super::METER_CATALOG,
+                "https://shsd.buaa.edu.cn/PubBuaa/QueryIdData",
+            ),
+            (
+                "http://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
+                "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
+            ),
+        ] {
+            for target in [url, https_url] {
+                let (mut runtime, _state, _root) = fixture_runtime(
+                    mode,
+                    Scenario {
+                        meter_http_redirects_to_https: target == https_url,
+                        override_response: Some((target, 401, None, "")),
+                        ..Scenario::default()
+                    },
+                );
+                let generation = runtime.feature_state().dormitory.generation();
+                let error = super::get_meter_resource(
+                    &mut runtime,
+                    &url::Url::parse(url).unwrap(),
+                    generation,
+                    "电表",
+                )
+                .await
+                .unwrap_err();
+                assert_eq!(error.code, ErrorCode::PermissionDenied);
+                assert_eq!(error.diagnostic().status, Some(401));
+                assert!(!error.permits_primary_reauth());
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn 单表故障仍返回宿舍与另一块表并标明失败类型() {
+    for (target, status, body, kept, failed) in [
+        (
+            "http://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
+            401,
+            "",
+            MeterKind::Lighting,
+            "空调",
+        ),
+        (
+            "http://shsd.buaa.edu.cn/BuaaPay/Meter?id=102",
+            503,
+            "",
+            MeterKind::AirConditioning,
+            "照明",
+        ),
+        (
+            "http://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
+            200,
+            r#"{"id":999}"#,
+            MeterKind::Lighting,
+            "空调",
+        ),
+    ] {
+        let (mut runtime, state, _root) = fixture_runtime(
+            ConnectionMode::Direct,
+            Scenario {
+                override_response: Some((target, status, None, body)),
+                ..Scenario::default()
+            },
+        );
+        let snapshot = super::snapshot(&mut runtime).await.unwrap();
+        assert_eq!(snapshot.dormitory, fixture_dormitory());
+        assert_eq!(snapshot.meters.len(), 1);
+        assert_eq!(snapshot.meters[0].kind, kept);
+        assert!(
+            snapshot
+                .meter_notice
+                .unwrap()
+                .contains(&format!("{failed}电表读取失败"))
+        );
+        assert_eq!(state.lock().unwrap().cas_logins, 1);
+    }
+}
+
+#[tokio::test]
+async fn 单表遇到校园网拦截时保留路线恢复信号() {
+    let (mut runtime, _state, _root) = fixture_runtime(
+        ConnectionMode::Direct,
+        Scenario {
+            override_response: Some((
+                "/BuaaPay/Meter",
+                200,
+                None,
+                "<html><body><h1>请在校园网环境下访问</h1></body></html>",
+            )),
+            ..Scenario::default()
+        },
+    );
+    assert!(
+        super::snapshot(&mut runtime)
+            .await
+            .unwrap_err()
+            .is_campus_network_required()
     );
 }
 

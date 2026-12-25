@@ -5,7 +5,7 @@ impl UbaaClient {
     /// 读取当前账号的宿舍位置、匹配电表和剩余电量。
     ///
     /// # Errors
-    /// 所选路线、SSO/OAuth、宿舍或电表读取不可用时返回带路线的错误。
+    /// 路线、认证、宿舍、目录或跳转校验失败时返回带路线的错误。单表读取失败见快照提示。
     pub async fn dormitory_snapshot(&self) -> RoutedResult<DormitorySnapshot> {
         let _l2 = self
             .auth_tree

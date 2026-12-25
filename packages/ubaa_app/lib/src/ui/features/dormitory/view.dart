@@ -198,7 +198,7 @@ class _DormitoryViewState extends State<DormitoryView> {
                     Icons.info_outline,
                     color: Theme.of(context).colorScheme.primary,
                   ),
-                  title: const Text('电表匹配提示'),
+                  title: const Text('电表提示'),
                   subtitle: Text(notice),
                 ),
               ),
