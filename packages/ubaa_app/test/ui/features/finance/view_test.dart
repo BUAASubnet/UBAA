@@ -238,7 +238,8 @@ void main() {
     expect(find.text('2026年10月'), findsOneWidget);
     expect(find.text('国家助学金'), findsOneWidget);
     expect(find.text('合成报销'), findsOneWidget);
-    expect(find.text('报销'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '报销'), findsOneWidget);
+    expect(find.text('报销'), findsNWidgets(2));
     expect(find.textContaining('合成单位'), findsNothing);
     expect(find.text('全部实发合计'), findsOneWidget);
     expect(find.text('收入 1 笔'), findsOneWidget);
