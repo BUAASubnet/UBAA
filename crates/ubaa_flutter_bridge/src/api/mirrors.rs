@@ -20,30 +20,32 @@ pub use ubaa_core::facade::{
     CgyyPurposeSource, CgyyPurposeType, CgyyPurposeTypes, CgyyReservationPreflight,
     CgyyReservationReceipt, CgyyReservationSelection, CgyyReservationTarget, CgyySlotStatus,
     CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite, ClassChapter, ClassQuestion, ClassSlide,
-    ClassSummary, ClassroomInfo, ClassroomSlideExportItem, ClassroomSlideExportPhase,
+    ClassSummary, ClassroomInfo, ClassroomNotesExportOptions, ClassroomNotesFormat,
+    ClassroomNotesMetadata, ClassroomSlideExportItem, ClassroomSlideExportPhase,
     ClassroomSlideExportPlan, ClassroomSlideExportProgress, ClassroomSlidePdfReceipt,
     ConnectionMode, CourseClass, DormitoryInfo, DormitorySnapshot, ElectricityMeter,
     EvaluationCourse, EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse,
     EvaluationProgress, EvaluationSubmitCoursesRequest, EvaluationSubmitTarget, Exam,
     ExamArrangement, FinanceIncome, FinanceIncomes, FinancePrivateReimbursement,
-    FinancePrivateReimbursements, FinanceReimbursementStatus, Grade, GradeBaselineDegree,
-    GradeData, GradeOverview, GradeStatistics, GradeTermStatistics, HangzhouCgyyCancelRequest,
-    HangzhouCgyyReservationReceipt, HealthCloudEvent, HealthCloudPage, HealthCloudReport,
-    HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation,
-    IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply,
-    IhomeScope, JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeProblem,
-    JudgeSubmissionStatus, LibBookArea, LibBookAreaSchedule, LibBookBooking, LibBookBookingsPage,
-    LibBookCancelRequest, LibBookDaySchedule, LibBookLibrary, LibBookReserveRequest, LibBookSeat,
-    LibBookStorey, LibBookTimeSlot, LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus,
-    LibraryLoans, LoginReadiness, MeterKind, NetworkProductUsage, NetworkState, NetworkUsage,
-    PlaybackKind, PlaybackSource, PortalProfile, PrintDocument, PrintRecord, PrintRecords,
-    PrintStation, RouteLoginState, ScannedSigninQr, SectionTime, SigninActionResult, SigninClass,
-    SigninQr, SlideTimeline, SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments,
-    SpocAttachment, SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocSubmissionStatus,
-    SpocSubmitAction, SpocSubmitReceipt, SpocSubmittedFile, StudentKind, Term, TodayClass,
-    Transcript, TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule,
-    YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
-    YgdkSubmitTarget, YgdkTermSummary,
+    FinancePrivateReimbursements, FinanceReimbursementStatus, FormattedClassroomNotes, Grade,
+    GradeBaselineDegree, GradeData, GradeOverview, GradeStatistics, GradeTermStatistics,
+    HangzhouCgyyCancelRequest, HangzhouCgyyReservationReceipt, HealthCloudEvent, HealthCloudPage,
+    HealthCloudReport, HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry,
+    IhomeEvaluation, IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction,
+    IhomeReply, IhomeScope, JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary,
+    JudgeProblem, JudgeSubmissionStatus, LibBookArea, LibBookAreaSchedule, LibBookBooking,
+    LibBookBookingsPage, LibBookCancelRequest, LibBookDaySchedule, LibBookLibrary,
+    LibBookReserveRequest, LibBookSeat, LibBookStorey, LibBookTimeSlot, LibraryLoan,
+    LibraryLoanRenewRequest, LibraryLoanStatus, LibraryLoans, LoginReadiness, MeterKind,
+    NetworkProductUsage, NetworkState, NetworkUsage, PlaybackKind, PlaybackSource, PortalProfile,
+    PrintDocument, PrintRecord, PrintRecords, PrintStation, RouteLoginState, ScannedSigninQr,
+    SectionTime, SigninActionResult, SigninClass, SigninQr, SlideTimeline, SpocAssignmentDetail,
+    SpocAssignmentSummary, SpocAssignments, SpocAttachment, SpocCourse, SpocCourseFile,
+    SpocDownloadReceipt, SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt,
+    SpocSubmittedFile, StudentKind, Term, TodayClass, Transcript, TranscriptSegment,
+    UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
+    YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage, YgdkSubmitTarget,
+    YgdkTermSummary,
 };
 
 #[frb(mirror(UndergraduateGradeStatistics))]
@@ -711,6 +713,44 @@ pub struct _ClassroomSlideExportProgress {
     pub phase: ClassroomSlideExportPhase,
     pub completed: u32,
     pub total: u32,
+}
+
+#[frb(mirror(ClassroomNotesFormat))]
+pub enum _ClassroomNotesFormat {
+    Markdown,
+    Text,
+    Srt,
+}
+
+#[frb(mirror(ClassroomNotesExportOptions))]
+pub struct _ClassroomNotesExportOptions {
+    pub format: ClassroomNotesFormat,
+    pub include_summary: bool,
+    pub include_chapters: bool,
+    pub include_transcript: bool,
+    pub include_timestamps: bool,
+}
+
+#[frb(mirror(ClassroomNotesMetadata))]
+pub struct _ClassroomNotesMetadata {
+    pub course_title: String,
+    pub session_title: String,
+    pub start_secs: Option<i64>,
+    pub end_secs: Option<i64>,
+    pub room: Option<String>,
+    pub lecturer: Option<String>,
+}
+
+#[frb(mirror(FormattedClassroomNotes))]
+pub struct _FormattedClassroomNotes {
+    pub content: String,
+    pub suggested_filename: String,
+    pub included_summary: bool,
+    pub included_chapters: bool,
+    pub included_transcript: bool,
+    pub chapter_count: u32,
+    pub qa_count: u32,
+    pub transcript_segments: u32,
 }
 
 #[frb(mirror(BykcUserProfile))]

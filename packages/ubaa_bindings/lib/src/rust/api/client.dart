@@ -332,6 +332,18 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<(FinancePrivateReimbursements, BridgeFinanceMeta)?>
   financePrivateReimbursements({required BridgeReadMode mode});
 
+  static FormattedClassroomNotes formatClassroomNotes({
+    required ClassroomNotesMetadata metadata,
+    ClassSummary? summary,
+    Transcript? transcript,
+    required ClassroomNotesExportOptions options,
+  }) => RustLib.instance.api.crateApiClientBridgeClientFormatClassroomNotes(
+    metadata: metadata,
+    summary: summary,
+    transcript: transcript,
+    options: options,
+  );
+
   Future<(GradeData, BridgeReadMeta)?> grades({
     required String term,
     required BridgeReadMode mode,

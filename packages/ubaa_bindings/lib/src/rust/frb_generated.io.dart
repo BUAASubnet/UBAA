@@ -833,6 +833,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ClassSummary dco_decode_box_autoadd_class_summary(dynamic raw);
+
+  @protected
+  ClassroomNotesExportOptions
+  dco_decode_box_autoadd_classroom_notes_export_options(dynamic raw);
+
+  @protected
+  ClassroomNotesMetadata dco_decode_box_autoadd_classroom_notes_metadata(
+    dynamic raw,
+  );
+
+  @protected
   ConnectionMode dco_decode_box_autoadd_connection_mode(dynamic raw);
 
   @protected
@@ -1025,6 +1037,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StudentKind dco_decode_box_autoadd_student_kind(dynamic raw);
+
+  @protected
+  Transcript dco_decode_box_autoadd_transcript(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_16(dynamic raw);
@@ -1756,6 +1771,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClassroomInfo dco_decode_classroom_info(dynamic raw);
 
   @protected
+  ClassroomNotesExportOptions dco_decode_classroom_notes_export_options(
+    dynamic raw,
+  );
+
+  @protected
+  ClassroomNotesFormat dco_decode_classroom_notes_format(dynamic raw);
+
+  @protected
+  ClassroomNotesMetadata dco_decode_classroom_notes_metadata(dynamic raw);
+
+  @protected
   ClassroomSlideExportItem dco_decode_classroom_slide_export_item(dynamic raw);
 
   @protected
@@ -1856,6 +1882,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FinanceReimbursementStatus dco_decode_finance_reimbursement_status(
     dynamic raw,
   );
+
+  @protected
+  FormattedClassroomNotes dco_decode_formatted_classroom_notes(dynamic raw);
 
   @protected
   Grade dco_decode_grade(dynamic raw);
@@ -2652,6 +2681,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ClassSummary? dco_decode_opt_box_autoadd_class_summary(dynamic raw);
+
+  @protected
   ConnectionMode? dco_decode_opt_box_autoadd_connection_mode(dynamic raw);
 
   @protected
@@ -2834,6 +2866,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StudentKind? dco_decode_opt_box_autoadd_student_kind(dynamic raw);
+
+  @protected
+  Transcript? dco_decode_opt_box_autoadd_transcript(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_16(dynamic raw);
@@ -4140,6 +4175,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ClassSummary sse_decode_box_autoadd_class_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassroomNotesExportOptions
+  sse_decode_box_autoadd_classroom_notes_export_options(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassroomNotesMetadata sse_decode_box_autoadd_classroom_notes_metadata(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ConnectionMode sse_decode_box_autoadd_connection_mode(
     SseDeserializer deserializer,
   );
@@ -4388,6 +4439,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StudentKind sse_decode_box_autoadd_student_kind(SseDeserializer deserializer);
+
+  @protected
+  Transcript sse_decode_box_autoadd_transcript(SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_16(SseDeserializer deserializer);
@@ -5369,6 +5423,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClassroomInfo sse_decode_classroom_info(SseDeserializer deserializer);
 
   @protected
+  ClassroomNotesExportOptions sse_decode_classroom_notes_export_options(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassroomNotesFormat sse_decode_classroom_notes_format(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassroomNotesMetadata sse_decode_classroom_notes_metadata(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ClassroomSlideExportItem sse_decode_classroom_slide_export_item(
     SseDeserializer deserializer,
   );
@@ -5483,6 +5552,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FinanceReimbursementStatus sse_decode_finance_reimbursement_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FormattedClassroomNotes sse_decode_formatted_classroom_notes(
     SseDeserializer deserializer,
   );
 
@@ -6489,6 +6563,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ClassSummary? sse_decode_opt_box_autoadd_class_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ConnectionMode? sse_decode_opt_box_autoadd_connection_mode(
     SseDeserializer deserializer,
   );
@@ -6703,6 +6782,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StudentKind? sse_decode_opt_box_autoadd_student_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Transcript? sse_decode_opt_box_autoadd_transcript(
     SseDeserializer deserializer,
   );
 
@@ -8292,6 +8376,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_class_summary(
+    ClassSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_classroom_notes_export_options(
+    ClassroomNotesExportOptions self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_classroom_notes_metadata(
+    ClassroomNotesMetadata self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_connection_mode(
     ConnectionMode self,
     SseSerializer serializer,
@@ -8567,6 +8669,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_student_kind(
     StudentKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_transcript(
+    Transcript self,
     SseSerializer serializer,
   );
 
@@ -9861,6 +9969,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_classroom_info(ClassroomInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_classroom_notes_export_options(
+    ClassroomNotesExportOptions self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classroom_notes_format(
+    ClassroomNotesFormat self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classroom_notes_metadata(
+    ClassroomNotesMetadata self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_classroom_slide_export_item(
     ClassroomSlideExportItem self,
     SseSerializer serializer,
@@ -10007,6 +10133,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_finance_reimbursement_status(
     FinanceReimbursementStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_formatted_classroom_notes(
+    FormattedClassroomNotes self,
     SseSerializer serializer,
   );
 
@@ -11243,6 +11375,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_class_summary(
+    ClassSummary? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_connection_mode(
     ConnectionMode? self,
     SseSerializer serializer,
@@ -11479,6 +11617,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_student_kind(
     StudentKind? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_transcript(
+    Transcript? self,
     SseSerializer serializer,
   );
 

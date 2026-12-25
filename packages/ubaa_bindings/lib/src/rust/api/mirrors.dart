@@ -1670,6 +1670,82 @@ class ClassroomInfo {
           availableSections == other.availableSections;
 }
 
+class ClassroomNotesExportOptions {
+  final ClassroomNotesFormat format;
+  final bool includeSummary;
+  final bool includeChapters;
+  final bool includeTranscript;
+  final bool includeTimestamps;
+
+  const ClassroomNotesExportOptions({
+    required this.format,
+    required this.includeSummary,
+    required this.includeChapters,
+    required this.includeTranscript,
+    required this.includeTimestamps,
+  });
+
+  @override
+  int get hashCode =>
+      format.hashCode ^
+      includeSummary.hashCode ^
+      includeChapters.hashCode ^
+      includeTranscript.hashCode ^
+      includeTimestamps.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClassroomNotesExportOptions &&
+          runtimeType == other.runtimeType &&
+          format == other.format &&
+          includeSummary == other.includeSummary &&
+          includeChapters == other.includeChapters &&
+          includeTranscript == other.includeTranscript &&
+          includeTimestamps == other.includeTimestamps;
+}
+
+enum ClassroomNotesFormat { markdown, text, srt }
+
+class ClassroomNotesMetadata {
+  final String courseTitle;
+  final String sessionTitle;
+  final PlatformInt64? startSecs;
+  final PlatformInt64? endSecs;
+  final String? room;
+  final String? lecturer;
+
+  const ClassroomNotesMetadata({
+    required this.courseTitle,
+    required this.sessionTitle,
+    this.startSecs,
+    this.endSecs,
+    this.room,
+    this.lecturer,
+  });
+
+  @override
+  int get hashCode =>
+      courseTitle.hashCode ^
+      sessionTitle.hashCode ^
+      startSecs.hashCode ^
+      endSecs.hashCode ^
+      room.hashCode ^
+      lecturer.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClassroomNotesMetadata &&
+          runtimeType == other.runtimeType &&
+          courseTitle == other.courseTitle &&
+          sessionTitle == other.sessionTitle &&
+          startSecs == other.startSecs &&
+          endSecs == other.endSecs &&
+          room == other.room &&
+          lecturer == other.lecturer;
+}
+
 class ClassroomSlideExportItem {
   final int index;
   final String? localPath;
@@ -2436,6 +2512,53 @@ class FinancePrivateReimbursements {
 }
 
 enum FinanceReimbursementStatus { success, failed, unknown }
+
+class FormattedClassroomNotes {
+  final String content;
+  final String suggestedFilename;
+  final bool includedSummary;
+  final bool includedChapters;
+  final bool includedTranscript;
+  final int chapterCount;
+  final int qaCount;
+  final int transcriptSegments;
+
+  const FormattedClassroomNotes({
+    required this.content,
+    required this.suggestedFilename,
+    required this.includedSummary,
+    required this.includedChapters,
+    required this.includedTranscript,
+    required this.chapterCount,
+    required this.qaCount,
+    required this.transcriptSegments,
+  });
+
+  @override
+  int get hashCode =>
+      content.hashCode ^
+      suggestedFilename.hashCode ^
+      includedSummary.hashCode ^
+      includedChapters.hashCode ^
+      includedTranscript.hashCode ^
+      chapterCount.hashCode ^
+      qaCount.hashCode ^
+      transcriptSegments.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FormattedClassroomNotes &&
+          runtimeType == other.runtimeType &&
+          content == other.content &&
+          suggestedFilename == other.suggestedFilename &&
+          includedSummary == other.includedSummary &&
+          includedChapters == other.includedChapters &&
+          includedTranscript == other.includedTranscript &&
+          chapterCount == other.chapterCount &&
+          qaCount == other.qaCount &&
+          transcriptSegments == other.transcriptSegments;
+}
 
 class Grade {
   final String? courseName;

@@ -140,6 +140,52 @@ pub struct ClassroomSlidePdfReceipt {
     pub byte_len: i64,
 }
 
+/// 课堂摘要、章节与逐字稿的导出格式。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClassroomNotesFormat {
+    Markdown,
+    Text,
+    Srt,
+}
+
+/// 课堂摘要、章节与逐字稿的导出选项。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "四项导出选项相互正交，直接对应 UI 勾选与 Agent 工具参数"
+)]
+pub struct ClassroomNotesExportOptions {
+    pub format: ClassroomNotesFormat,
+    pub include_summary: bool,
+    pub include_chapters: bool,
+    pub include_transcript: bool,
+    pub include_timestamps: bool,
+}
+
+/// 课堂笔记导出的课节元信息。
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ClassroomNotesMetadata {
+    pub course_title: String,
+    pub session_title: String,
+    pub start_secs: Option<i64>,
+    pub end_secs: Option<i64>,
+    pub room: Option<String>,
+    pub lecturer: Option<String>,
+}
+
+/// 课堂摘要、章节与逐字稿格式化结果。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FormattedClassroomNotes {
+    pub content: String,
+    pub suggested_filename: String,
+    pub included_summary: bool,
+    pub included_chapters: bool,
+    pub included_transcript: bool,
+    pub chapter_count: u32,
+    pub qa_count: u32,
+    pub transcript_segments: u32,
+}
+
 /// 课堂 PPT 下载、清洗与打包 PDF 的当前阶段。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClassroomSlideExportPhase {

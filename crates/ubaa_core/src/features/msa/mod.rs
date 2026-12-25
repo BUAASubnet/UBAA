@@ -1,5 +1,6 @@
 //! SPOC 课堂目录、播放源和教学材料的只读访问。
 mod auth;
+pub(crate) mod notes_export;
 mod parse;
 pub(crate) mod slides_export;
 #[cfg(test)]

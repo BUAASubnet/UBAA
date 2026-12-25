@@ -1,7 +1,8 @@
 use super::{BridgeReadMeta, BridgeReadMode};
 use crate::api::client::{BridgeClient, BridgeError};
 use crate::api::mirrors::{
-    ClassSummary, ClassroomSlideExportPlan, ClassroomSlideExportProgress, ClassroomSlidePdfReceipt,
+    ClassSummary, ClassroomNotesExportOptions, ClassroomNotesMetadata, ClassroomSlideExportPlan,
+    ClassroomSlideExportProgress, ClassroomSlidePdfReceipt, FormattedClassroomNotes,
     PlaybackSource, SlideTimeline, Transcript,
 };
 use ubaa_core::facade::{self as core, RecoveryTarget};
@@ -190,6 +191,22 @@ impl BridgeClient {
                 client.spoc_classroom_slides(&course_id, &sub_id, &resource_guid)
             })
             .await
+    }
+
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn format_classroom_notes(
+        metadata: ClassroomNotesMetadata,
+        summary: Option<ClassSummary>,
+        transcript: Option<Transcript>,
+        options: ClassroomNotesExportOptions,
+    ) -> Result<FormattedClassroomNotes, BridgeError> {
+        core::UbaaClient::format_classroom_notes(
+            &metadata,
+            summary.as_ref(),
+            transcript.as_ref(),
+            options,
+        )
+        .map_err(|error| BridgeError::from_core(error, None))
     }
 
     pub async fn prepare_classroom_slide_export_with_progress(
