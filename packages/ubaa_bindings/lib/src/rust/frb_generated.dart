@@ -15681,12 +15681,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       id: dco_decode_String(arr[0]),
       voucherDate: dco_decode_opt_String(arr[1]),
       voucherNumber: dco_decode_opt_String(arr[2]),
-      entryNumber: dco_decode_opt_String(arr[3]),
+      entryNumber: dco_decode_String(arr[3]),
       summary: dco_decode_opt_String(arr[4]),
       balanceCents: dco_decode_opt_box_autoadd_i_64(arr[5]),
       counterparty: dco_decode_opt_String(arr[6]),
       counterpartyBank: dco_decode_opt_String(arr[7]),
-      statusCode: dco_decode_opt_String(arr[8]),
+      status: dco_decode_finance_reimbursement_status(arr[8]),
       statusText: dco_decode_opt_String(arr[9]),
     );
   }
@@ -15703,6 +15703,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       entries: dco_decode_list_finance_private_reimbursement(arr[0]),
       total: dco_decode_u_32(arr[1]),
     );
+  }
+
+  @protected
+  FinanceReimbursementStatus dco_decode_finance_reimbursement_status(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return FinanceReimbursementStatus.values[raw as int];
   }
 
   @protected
@@ -25785,12 +25793,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_id = sse_decode_String(deserializer);
     var var_voucherDate = sse_decode_opt_String(deserializer);
     var var_voucherNumber = sse_decode_opt_String(deserializer);
-    var var_entryNumber = sse_decode_opt_String(deserializer);
+    var var_entryNumber = sse_decode_String(deserializer);
     var var_summary = sse_decode_opt_String(deserializer);
     var var_balanceCents = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_counterparty = sse_decode_opt_String(deserializer);
     var var_counterpartyBank = sse_decode_opt_String(deserializer);
-    var var_statusCode = sse_decode_opt_String(deserializer);
+    var var_status = sse_decode_finance_reimbursement_status(deserializer);
     var var_statusText = sse_decode_opt_String(deserializer);
     return FinancePrivateReimbursement(
       id: var_id,
@@ -25801,7 +25809,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       balanceCents: var_balanceCents,
       counterparty: var_counterparty,
       counterpartyBank: var_counterpartyBank,
-      statusCode: var_statusCode,
+      status: var_status,
       statusText: var_statusText,
     );
   }
@@ -25816,6 +25824,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
     var var_total = sse_decode_u_32(deserializer);
     return FinancePrivateReimbursements(entries: var_entries, total: var_total);
+  }
+
+  @protected
+  FinanceReimbursementStatus sse_decode_finance_reimbursement_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return FinanceReimbursementStatus.values[inner];
   }
 
   @protected
@@ -36302,12 +36319,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.id, serializer);
     sse_encode_opt_String(self.voucherDate, serializer);
     sse_encode_opt_String(self.voucherNumber, serializer);
-    sse_encode_opt_String(self.entryNumber, serializer);
+    sse_encode_String(self.entryNumber, serializer);
     sse_encode_opt_String(self.summary, serializer);
     sse_encode_opt_box_autoadd_i_64(self.balanceCents, serializer);
     sse_encode_opt_String(self.counterparty, serializer);
     sse_encode_opt_String(self.counterpartyBank, serializer);
-    sse_encode_opt_String(self.statusCode, serializer);
+    sse_encode_finance_reimbursement_status(self.status, serializer);
     sse_encode_opt_String(self.statusText, serializer);
   }
 
@@ -36319,6 +36336,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_finance_private_reimbursement(self.entries, serializer);
     sse_encode_u_32(self.total, serializer);
+  }
+
+  @protected
+  void sse_encode_finance_reimbursement_status(
+    FinanceReimbursementStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

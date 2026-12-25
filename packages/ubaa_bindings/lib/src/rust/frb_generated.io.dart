@@ -1844,6 +1844,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FinanceReimbursementStatus dco_decode_finance_reimbursement_status(
+    dynamic raw,
+  );
+
+  @protected
   Grade dco_decode_grade(dynamic raw);
 
   @protected
@@ -5445,6 +5450,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FinancePrivateReimbursements sse_decode_finance_private_reimbursements(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FinanceReimbursementStatus sse_decode_finance_reimbursement_status(
     SseDeserializer deserializer,
   );
 
@@ -9934,6 +9944,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_finance_private_reimbursements(
     FinancePrivateReimbursements self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_finance_reimbursement_status(
+    FinanceReimbursementStatus self,
     SseSerializer serializer,
   );
 

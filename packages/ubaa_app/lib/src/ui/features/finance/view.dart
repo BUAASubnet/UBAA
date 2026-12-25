@@ -311,11 +311,7 @@ class _FinanceViewState extends State<FinanceView> {
       ],
       if (visible.isNotEmpty) ...[
         const SizedBox(height: 12),
-        _FinanceSummary(
-          scopePrefix: scopePrefix,
-          category: _category,
-          entries: visible,
-        ),
+        _FinanceSummary(scopePrefix: scopePrefix, entries: visible),
       ],
       const SizedBox(height: 16),
       if (!hasAnyRecords)
@@ -550,7 +546,6 @@ class _FinanceViewState extends State<FinanceView> {
   ) {
     final date = _parseDate(entry.voucherDate);
     final voucher = uiNonBlank(entry.voucherNumber);
-    final entryNumber = uiNonBlank(entry.entryNumber);
     unawaited(
       showUiSheet<void>(
         context,
@@ -559,8 +554,7 @@ class _FinanceViewState extends State<FinanceView> {
           children: [
             _FinanceHeadline(label: '报销金额', cents: entry.balanceCents),
             const SizedBox(height: 12),
-            if (uiNonBlank(entry.statusText) case final status?)
-              DetailField(label: '交易状态', value: status),
+            DetailField(label: '交易状态', value: _statusLabel(entry)),
             DetailField(label: '摘要', value: uiNonBlank(entry.summary) ?? '—'),
             DetailField(
               label: '凭证日期',
@@ -569,8 +563,7 @@ class _FinanceViewState extends State<FinanceView> {
                   : '${date.year}年${date.month}月${date.day}日',
             ),
             DetailField(label: '凭证编号', value: voucher ?? '—'),
-            if (entryNumber != null)
-              DetailField(label: '分录编号', value: entryNumber),
+            DetailField(label: '分录编号', value: entry.entryNumber),
             DetailField(
               label: '对方单位',
               value: uiNonBlank(entry.counterparty) ?? '—',
@@ -653,19 +646,19 @@ class _FinanceFooter extends StatelessWidget {
         );
     final at = homeCampusTime(reference);
     final time = '${uiDay(at, now: uiCampusNow())} ${uiClock(at)}';
-    final status = cached
+    final suffix = cached
         ? refreshing
-              ? '离线记录（$time），正在更新'
+              ? '（正在更新）'
               : cachedSnapshots.length == snapshots.length
-              ? '离线记录，更新于 $time'
-              : '含离线记录，更新于 $time'
-        : '更新于 $time';
+              ? '（离线记录）'
+              : '（含离线记录）'
+        : '';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$status · 共 $count 条', style: style),
+          Text('共 $count 条，更新于 $time$suffix', style: style),
           if (capacity) ...[
             const SizedBox(height: 4),
             Text(

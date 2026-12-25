@@ -52,11 +52,11 @@ FinancePrivateReimbursement privateReimbursement(
   String id, {
   String? summary = '合成报销',
   String? voucherNumber = 'PZ-001',
-  String? entryNumber = '1',
+  String entryNumber = '1',
   int? balance = 50000,
   String? date = '2026-10-20',
-  String? statusCode = '6',
-  String? statusText = '成功',
+  FinanceReimbursementStatus status = FinanceReimbursementStatus.success,
+  String? statusText,
 }) => FinancePrivateReimbursement(
   id: id,
   voucherDate: date,
@@ -66,7 +66,7 @@ FinancePrivateReimbursement privateReimbursement(
   balanceCents: balance,
   counterparty: '合成单位',
   counterpartyBank: '合成银行',
-  statusCode: statusCode,
+  status: status,
   statusText: statusText,
 );
 
@@ -283,7 +283,7 @@ void main() {
           '01:PZ26:2:',
           summary: '当年退票报销',
           balance: 90000,
-          statusCode: '5',
+          status: FinanceReimbursementStatus.failed,
           statusText: '失败',
         ),
         privateReimbursement(
@@ -328,6 +328,72 @@ void main() {
     expect(find.text('全部实发合计'), findsOneWidget);
     expect(find.text('国家助学金'), findsOneWidget);
     expect(find.text('当年成功报销'), findsNothing);
+  });
+
+  testWidgets('报销汇总和月度小计都排除未知状态与缺失金额，保留真实零元', (tester) async {
+    final service = Service()
+      ..onRefreshPrivate = () async => privateReimbursementSnapshot([
+        privateReimbursement('1', summary: '差旅费', balance: 5000),
+        privateReimbursement('2', summary: '缺金额', balance: null),
+        privateReimbursement(
+          '3',
+          summary: '待确认',
+          balance: 90000,
+          status: FinanceReimbursementStatus.unknown,
+        ),
+        privateReimbursement('4', summary: '零元', balance: 0),
+        privateReimbursement('5', summary: '材料费', balance: 3000),
+      ]);
+    await pump(tester, service);
+    expect(find.textContaining('成功 4 笔'), findsOneWidget);
+    expect(find.textContaining('1 笔状态未知'), findsWidgets);
+    expect(find.textContaining('1 笔缺少金额'), findsWidgets);
+    expect(find.text('报销 ¥80.00'), findsOneWidget);
+    expect(find.text('¥80.00'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '缺金额');
+    await tester.pumpAndSettle();
+    expect(find.text('报销 —'), findsOneWidget);
+    expect(find.text('¥0.00'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), '待确认');
+    await tester.pumpAndSettle();
+    expect(find.text('状态未知'), findsOneWidget);
+    expect(find.text('报销 —'), findsOneWidget);
+    expect(find.textContaining('成功 0 笔'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '零元');
+    await tester.pumpAndSettle();
+    expect(find.text('报销 ¥0.00'), findsOneWidget);
+  });
+
+  testWidgets('窄屏大字体下月份和两类小计都在页面内', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final service = Service()
+      ..onRefresh = (() async => snapshot([income('1', paid: 1234567)]))
+      ..onRefreshPrivate = () async => privateReimbursementSnapshot([
+        privateReimbursement('2', balance: 9876543),
+      ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 900),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: FinanceView(service: service),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2026年10月'), findsOneWidget);
+    final subtotal = find.text('实发 ¥12,345.67 · 报销 ¥98,765.43');
+    expect(tester.getRect(subtotal).right, lessThanOrEqualTo(360));
   });
 
   testWidgets('报销款对私先失败且学生收入仍在加载时不提前整页报错，随后仅提示报销失败', (tester) async {
@@ -498,7 +564,8 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('国家助学金'), findsOneWidget);
-    expect(find.textContaining('离线记录'), findsOneWidget);
+    expect(find.textContaining('共 1 条，更新于 '), findsOneWidget);
+    expect(find.textContaining('（正在更新）'), findsOneWidget);
 
     online.complete(
       snapshot([
@@ -523,7 +590,9 @@ void main() {
       ]),
     );
     await tester.pumpAndSettle();
+    expect(find.textContaining('（正在更新）'), findsNothing);
     expect(find.textContaining('离线记录'), findsNothing);
+    expect(find.textContaining('共 3 条，更新于 '), findsOneWidget);
     expect(find.text('2026年实发合计'), findsOneWidget);
     expect(find.text('¥1,800.00'), findsOneWidget);
     expect(find.text('10月'), findsOneWidget);
@@ -632,11 +701,24 @@ void main() {
   testWidgets('刷新失败保留上次记录并提示重试', (tester) async {
     final service = Service()
       ..onCached = (() async => snapshot([income('a')], fromCache: true))
-      ..onRefresh = () async => throw StateError('offline');
+      ..onRefresh = (() async => throw StateError('offline'))
+      ..onRefreshPrivate = () async => throw StateError('offline');
     await pump(tester, service);
     expect(find.text('国家助学金'), findsOneWidget);
+    expect(find.textContaining('（离线记录）'), findsOneWidget);
     expect(find.textContaining('刷新失败'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
+  });
+
+  testWidgets('部分类别刷新失败保留缓存时页脚标注含离线记录', (tester) async {
+    final service = Service()
+      ..onCached = (() async => snapshot([income('a')], fromCache: true))
+      ..onRefresh = (() async => throw StateError('offline'))
+      ..onRefreshPrivate = () async =>
+          privateReimbursementSnapshot([privateReimbursement('r')]);
+    await pump(tester, service);
+    expect(find.textContaining('共 2 条，更新于 '), findsOneWidget);
+    expect(find.textContaining('（含离线记录）'), findsOneWidget);
   });
 
   testWidgets('刷新保留已显示记录且进行中不重复读取', (tester) async {

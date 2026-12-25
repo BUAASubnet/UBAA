@@ -5,7 +5,7 @@ import '../common/cache_management.dart';
 import '../common/route.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
-    show FinanceIncome, FinancePrivateReimbursement;
+    show FinanceIncome, FinancePrivateReimbursement, FinanceReimbursementStatus;
 
 typedef FinanceSnapshot = FinanceQuerySnapshot<FinanceIncome>;
 typedef FinancePrivateReimbursementSnapshot =

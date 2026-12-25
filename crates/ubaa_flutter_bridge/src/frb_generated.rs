@@ -13828,12 +13828,12 @@ const _: fn() = || {
         let _: String = FinancePrivateReimbursement.id;
         let _: Option<String> = FinancePrivateReimbursement.voucher_date;
         let _: Option<String> = FinancePrivateReimbursement.voucher_number;
-        let _: Option<String> = FinancePrivateReimbursement.entry_number;
+        let _: String = FinancePrivateReimbursement.entry_number;
         let _: Option<String> = FinancePrivateReimbursement.summary;
         let _: Option<i64> = FinancePrivateReimbursement.balance_cents;
         let _: Option<String> = FinancePrivateReimbursement.counterparty;
         let _: Option<String> = FinancePrivateReimbursement.counterparty_bank;
-        let _: Option<String> = FinancePrivateReimbursement.status_code;
+        let _: crate::api::mirrors::FinanceReimbursementStatus = FinancePrivateReimbursement.status;
         let _: Option<String> = FinancePrivateReimbursement.status_text;
     }
     {
@@ -19894,12 +19894,13 @@ impl SseDecode for crate::api::mirrors::FinancePrivateReimbursement {
         let mut var_id = <String>::sse_decode(deserializer);
         let mut var_voucherDate = <Option<String>>::sse_decode(deserializer);
         let mut var_voucherNumber = <Option<String>>::sse_decode(deserializer);
-        let mut var_entryNumber = <Option<String>>::sse_decode(deserializer);
+        let mut var_entryNumber = <String>::sse_decode(deserializer);
         let mut var_summary = <Option<String>>::sse_decode(deserializer);
         let mut var_balanceCents = <Option<i64>>::sse_decode(deserializer);
         let mut var_counterparty = <Option<String>>::sse_decode(deserializer);
         let mut var_counterpartyBank = <Option<String>>::sse_decode(deserializer);
-        let mut var_statusCode = <Option<String>>::sse_decode(deserializer);
+        let mut var_status =
+            <crate::api::mirrors::FinanceReimbursementStatus>::sse_decode(deserializer);
         let mut var_statusText = <Option<String>>::sse_decode(deserializer);
         return crate::api::mirrors::FinancePrivateReimbursement {
             id: var_id,
@@ -19910,7 +19911,7 @@ impl SseDecode for crate::api::mirrors::FinancePrivateReimbursement {
             balance_cents: var_balanceCents,
             counterparty: var_counterparty,
             counterparty_bank: var_counterpartyBank,
-            status_code: var_statusCode,
+            status: var_status,
             status_text: var_statusText,
         };
     }
@@ -19925,6 +19926,19 @@ impl SseDecode for crate::api::mirrors::FinancePrivateReimbursements {
         return crate::api::mirrors::FinancePrivateReimbursements {
             entries: var_entries,
             total: var_total,
+        };
+    }
+}
+
+impl SseDecode for crate::api::mirrors::FinanceReimbursementStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::mirrors::FinanceReimbursementStatus::Success,
+            1 => crate::api::mirrors::FinanceReimbursementStatus::Failed,
+            2 => crate::api::mirrors::FinanceReimbursementStatus::Unknown,
+            _ => unreachable!("Invalid variant for FinanceReimbursementStatus: {}", inner),
         };
     }
 }
@@ -32570,7 +32584,7 @@ impl flutter_rust_bridge::IntoDart
             self.0.balance_cents.into_into_dart().into_dart(),
             self.0.counterparty.into_into_dart().into_dart(),
             self.0.counterparty_bank.into_into_dart().into_dart(),
-            self.0.status_code.into_into_dart().into_dart(),
+            self.0.status.into_into_dart().into_dart(),
             self.0.status_text.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -32608,6 +32622,28 @@ impl
     for crate::api::mirrors::FinancePrivateReimbursements
 {
     fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::FinancePrivateReimbursements> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::FinanceReimbursementStatus> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::mirrors::FinanceReimbursementStatus::Success => 0.into_dart(),
+            crate::api::mirrors::FinanceReimbursementStatus::Failed => 1.into_dart(),
+            crate::api::mirrors::FinanceReimbursementStatus::Unknown => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::mirrors::FinanceReimbursementStatus>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirrors::FinanceReimbursementStatus>>
+    for crate::api::mirrors::FinanceReimbursementStatus
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::mirrors::FinanceReimbursementStatus> {
         self.into()
     }
 }
@@ -39247,12 +39283,12 @@ impl SseEncode for crate::api::mirrors::FinancePrivateReimbursement {
         <String>::sse_encode(self.id, serializer);
         <Option<String>>::sse_encode(self.voucher_date, serializer);
         <Option<String>>::sse_encode(self.voucher_number, serializer);
-        <Option<String>>::sse_encode(self.entry_number, serializer);
+        <String>::sse_encode(self.entry_number, serializer);
         <Option<String>>::sse_encode(self.summary, serializer);
         <Option<i64>>::sse_encode(self.balance_cents, serializer);
         <Option<String>>::sse_encode(self.counterparty, serializer);
         <Option<String>>::sse_encode(self.counterparty_bank, serializer);
-        <Option<String>>::sse_encode(self.status_code, serializer);
+        <crate::api::mirrors::FinanceReimbursementStatus>::sse_encode(self.status, serializer);
         <Option<String>>::sse_encode(self.status_text, serializer);
     }
 }
@@ -39265,6 +39301,23 @@ impl SseEncode for crate::api::mirrors::FinancePrivateReimbursements {
             serializer,
         );
         <u32>::sse_encode(self.total, serializer);
+    }
+}
+
+impl SseEncode for crate::api::mirrors::FinanceReimbursementStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::mirrors::FinanceReimbursementStatus::Success => 0,
+                crate::api::mirrors::FinanceReimbursementStatus::Failed => 1,
+                crate::api::mirrors::FinanceReimbursementStatus::Unknown => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

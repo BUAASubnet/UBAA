@@ -36,7 +36,16 @@ pub struct FinanceIncomes {
     pub total: u32,
 }
 
-/// 报销款对私查询的可见投影；报销金额不等同于收入或实发，不含对方银行账号与附件。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FinanceReimbursementStatus {
+    Success,
+    Failed,
+    Unknown,
+}
+
+/// 报销款对私查询的可见投影，报销金额不计入学生收入。
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,15 +53,12 @@ pub struct FinancePrivateReimbursement {
     pub id: String,
     pub voucher_date: Option<String>,
     pub voucher_number: Option<String>,
-    #[serde(default)]
-    pub entry_number: Option<String>,
+    pub entry_number: String,
     pub summary: Option<String>,
     pub balance_cents: Option<i64>,
     pub counterparty: Option<String>,
     pub counterparty_bank: Option<String>,
-    #[serde(default)]
-    pub status_code: Option<String>,
-    #[serde(default)]
+    pub status: FinanceReimbursementStatus,
     pub status_text: Option<String>,
 }
 impl std::fmt::Debug for FinancePrivateReimbursement {

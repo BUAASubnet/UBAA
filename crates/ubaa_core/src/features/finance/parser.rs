@@ -1,4 +1,4 @@
-use crate::domain::{FinanceIncome, FinancePrivateReimbursement};
+use crate::domain::{FinanceIncome, FinancePrivateReimbursement, FinanceReimbursementStatus};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use serde_json::Value;
 
@@ -214,9 +214,9 @@ fn record_id(value: &Value) -> Result<String> {
 
 pub(super) struct ParsedPrivateReimbursement {
     pub row_number: usize,
-    pub base_key: String,
-    pub record_time: Option<String>,
-    pub entry: FinancePrivateReimbursement,
+    record_time: Option<String>,
+    status_code: Option<String>,
+    entry: FinancePrivateReimbursement,
 }
 
 fn private_required_text(
@@ -334,23 +334,32 @@ pub(super) fn private_reimbursement_row(value: &Value) -> Result<ParsedPrivateRe
         "flbh_type_invalid",
     )?;
     let fflsh = private_display_text(value, "fflsh")?;
-    let base_key = format!("{lybh}:{pznm}:{flbh}:{}", fflsh.as_deref().unwrap_or(""));
-    let record_time = private_display_text(value, "tm")?;
+    let status_code = private_display_text(value, "status")?;
+    let status_text = private_display_text(value, "statustext")?;
+    let status = match (status_code.as_deref(), status_text.as_deref()) {
+        (Some("6"), Some("成功") | None) | (None, Some("成功")) => {
+            FinanceReimbursementStatus::Success
+        }
+        (Some("5"), Some("失败") | None) | (None, Some("失败")) => {
+            FinanceReimbursementStatus::Failed
+        }
+        _ => FinanceReimbursementStatus::Unknown,
+    };
     Ok(ParsedPrivateReimbursement {
         row_number,
-        base_key: base_key.clone(),
-        record_time,
+        record_time: private_display_text(value, "tm")?,
+        status_code,
         entry: FinancePrivateReimbursement {
-            id: base_key,
+            id: format!("{lybh}:{pznm}:{flbh}:{}", fflsh.as_deref().unwrap_or("")),
             voucher_date: private_display_text(value, "rq")?,
             voucher_number: private_display_text(value, "pzbh")?,
-            entry_number: Some(flbh),
+            entry_number: flbh,
             summary: private_display_text(value, "bz")?,
             balance_cents: amount(&value["je"], "je", "private_reimbursement_fields")?,
             counterparty: private_display_text(value, "dfdw")?,
             counterparty_bank: private_display_text(value, "dfyh")?,
-            status_code: private_display_text(value, "status")?,
-            status_text: private_display_text(value, "statustext")?,
+            status,
+            status_text,
         },
     })
 }
@@ -361,7 +370,7 @@ pub(super) fn finalize_private_reimbursements(
     let mut groups: std::collections::HashMap<String, Vec<usize>> =
         std::collections::HashMap::with_capacity(parsed.len());
     for (index, item) in parsed.iter().enumerate() {
-        groups.entry(item.base_key.clone()).or_default().push(index);
+        groups.entry(item.entry.id.clone()).or_default().push(index);
     }
     for (base_key, mut indices) in groups {
         if indices.len() > 1 {
@@ -375,7 +384,7 @@ pub(super) fn finalize_private_reimbursements(
                     left.entry.summary.as_deref(),
                     left.entry.counterparty.as_deref(),
                     left.entry.counterparty_bank.as_deref(),
-                    left.entry.status_code.as_deref(),
+                    left.status_code.as_deref(),
                 )
                     .cmp(&(
                         right.entry.voucher_date.as_deref(),
@@ -384,7 +393,7 @@ pub(super) fn finalize_private_reimbursements(
                         right.entry.summary.as_deref(),
                         right.entry.counterparty.as_deref(),
                         right.entry.counterparty_bank.as_deref(),
-                        right.entry.status_code.as_deref(),
+                        right.status_code.as_deref(),
                     ))
             });
             for (rank, index) in indices.into_iter().enumerate() {

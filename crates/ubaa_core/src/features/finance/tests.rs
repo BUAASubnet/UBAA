@@ -1,4 +1,5 @@
 use super::parser;
+use crate::domain::FinanceReimbursementStatus;
 use crate::facade::testing::FnTransport;
 use serde_json::json;
 #[test]
@@ -87,12 +88,12 @@ fn finance_报销款对私投影可见字段并排除账号人员和附件() {
     assert_eq!(entry.id, "01:SYNTH-PZNM:2:");
     assert_eq!(entry.voucher_date.as_deref(), Some("2026-10-20"));
     assert_eq!(entry.voucher_number.as_deref(), Some("0113932"));
-    assert_eq!(entry.entry_number.as_deref(), Some("2"));
+    assert_eq!(entry.entry_number, "2");
     assert_eq!(entry.summary.as_deref(), Some("合成报销摘要"));
     assert_eq!(entry.balance_cents, Some(16900));
     assert_eq!(entry.counterparty.as_deref(), Some("合成单位"));
     assert_eq!(entry.counterparty_bank.as_deref(), Some("合成银行"));
-    assert_eq!(entry.status_code.as_deref(), Some("6"));
+    assert_eq!(entry.status, FinanceReimbursementStatus::Success);
     assert_eq!(entry.status_text.as_deref(), Some("成功"));
     let exported = serde_json::to_string(&entry).unwrap();
     for private in [
@@ -155,21 +156,27 @@ fn finance_报销款对私同凭证多分录与同批次碰撞主键稳定消歧
     ]);
     assert_eq!(swapped[0].id, "01:PZ-BATCH:1:BATCH-9#1");
     assert_eq!(swapped[1].id, "01:PZ-BATCH:1:BATCH-9#2");
+}
 
-    // 旧缓存缺少新增可选字段仍可正常反序列化
-    let old_cached: crate::domain::FinancePrivateReimbursement = serde_json::from_value(json!({
-        "id": "OLD-PZNM",
-        "voucherDate": "2026-10-20",
-        "voucherNumber": "0113932",
-        "summary": "旧缓存记录",
-        "balanceCents": 16900,
-        "counterparty": "合成单位",
-        "counterpartyBank": null
-    }))
-    .unwrap();
-    assert_eq!(old_cached.entry_number, None);
-    assert_eq!(old_cached.status_code, None);
-    assert_eq!(old_cached.status_text, None);
+#[test]
+fn finance_报销交易状态缺失冲突或未知时不推断成功() {
+    use FinanceReimbursementStatus::{Failed, Success, Unknown};
+    for (code, text, expected) in [
+        (Some("6"), None, Success),
+        (None, Some("失败"), Failed),
+        (None, None, Unknown),
+        (Some("other"), Some("待确认"), Unknown),
+        (Some("5"), Some("成功"), Unknown),
+        (Some("6"), Some("失败"), Unknown),
+    ] {
+        let entry = parser::private_reimbursement(&json!({
+            "lybh":"01", "pznm":"PZ", "flbh":"1", "rn":"1",
+            "status":code, "statustext":text, "je":null
+        }))
+        .unwrap();
+        assert_eq!(entry.status, expected);
+        assert_eq!(entry.balance_cents, None);
+    }
 }
 #[test]
 fn finance_部门和项目字段保留并排除银行证件() {
@@ -574,7 +581,10 @@ async fn finance_报销款对私双路线全历史分页与认证恢复保持请
             result.entries[100].voucher_date.as_deref(),
             Some("2019-10-20")
         );
-        assert_eq!(result.entries[100].status_code.as_deref(), Some("5"));
+        assert_eq!(
+            result.entries[100].status,
+            FinanceReimbursementStatus::Failed
+        );
         assert_eq!(result.entries[100].status_text.as_deref(), Some("失败"));
         let exported = serde_json::to_string(&result).unwrap();
         assert!(!exported.contains("不得投影账号"));

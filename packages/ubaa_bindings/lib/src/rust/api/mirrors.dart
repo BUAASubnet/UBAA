@@ -2247,24 +2247,24 @@ class FinancePrivateReimbursement {
   final String id;
   final String? voucherDate;
   final String? voucherNumber;
-  final String? entryNumber;
+  final String entryNumber;
   final String? summary;
   final PlatformInt64? balanceCents;
   final String? counterparty;
   final String? counterpartyBank;
-  final String? statusCode;
+  final FinanceReimbursementStatus status;
   final String? statusText;
 
   const FinancePrivateReimbursement({
     required this.id,
     this.voucherDate,
     this.voucherNumber,
-    this.entryNumber,
+    required this.entryNumber,
     this.summary,
     this.balanceCents,
     this.counterparty,
     this.counterpartyBank,
-    this.statusCode,
+    required this.status,
     this.statusText,
   });
 
@@ -2278,7 +2278,7 @@ class FinancePrivateReimbursement {
       balanceCents.hashCode ^
       counterparty.hashCode ^
       counterpartyBank.hashCode ^
-      statusCode.hashCode ^
+      status.hashCode ^
       statusText.hashCode;
 
   @override
@@ -2294,7 +2294,7 @@ class FinancePrivateReimbursement {
           balanceCents == other.balanceCents &&
           counterparty == other.counterparty &&
           counterpartyBank == other.counterpartyBank &&
-          statusCode == other.statusCode &&
+          status == other.status &&
           statusText == other.statusText;
 }
 
@@ -2318,6 +2318,8 @@ class FinancePrivateReimbursements {
           entries == other.entries &&
           total == other.total;
 }
+
+enum FinanceReimbursementStatus { success, failed, unknown }
 
 class Grade {
   final String? courseName;
