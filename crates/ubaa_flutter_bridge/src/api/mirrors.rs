@@ -1282,10 +1282,13 @@ pub struct _FinancePrivateReimbursement {
     pub id: String,
     pub voucher_date: Option<String>,
     pub voucher_number: Option<String>,
+    pub entry_number: Option<String>,
     pub summary: Option<String>,
     pub balance_cents: Option<i64>,
     pub counterparty: Option<String>,
     pub counterparty_bank: Option<String>,
+    pub status_code: Option<String>,
+    pub status_text: Option<String>,
 }
 
 #[frb(mirror(FinancePrivateReimbursements))]

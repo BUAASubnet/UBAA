@@ -13828,10 +13828,13 @@ const _: fn() = || {
         let _: String = FinancePrivateReimbursement.id;
         let _: Option<String> = FinancePrivateReimbursement.voucher_date;
         let _: Option<String> = FinancePrivateReimbursement.voucher_number;
+        let _: Option<String> = FinancePrivateReimbursement.entry_number;
         let _: Option<String> = FinancePrivateReimbursement.summary;
         let _: Option<i64> = FinancePrivateReimbursement.balance_cents;
         let _: Option<String> = FinancePrivateReimbursement.counterparty;
         let _: Option<String> = FinancePrivateReimbursement.counterparty_bank;
+        let _: Option<String> = FinancePrivateReimbursement.status_code;
+        let _: Option<String> = FinancePrivateReimbursement.status_text;
     }
     {
         let FinancePrivateReimbursements =
@@ -19876,18 +19879,24 @@ impl SseDecode for crate::api::mirrors::FinancePrivateReimbursement {
         let mut var_id = <String>::sse_decode(deserializer);
         let mut var_voucherDate = <Option<String>>::sse_decode(deserializer);
         let mut var_voucherNumber = <Option<String>>::sse_decode(deserializer);
+        let mut var_entryNumber = <Option<String>>::sse_decode(deserializer);
         let mut var_summary = <Option<String>>::sse_decode(deserializer);
         let mut var_balanceCents = <Option<i64>>::sse_decode(deserializer);
         let mut var_counterparty = <Option<String>>::sse_decode(deserializer);
         let mut var_counterpartyBank = <Option<String>>::sse_decode(deserializer);
+        let mut var_statusCode = <Option<String>>::sse_decode(deserializer);
+        let mut var_statusText = <Option<String>>::sse_decode(deserializer);
         return crate::api::mirrors::FinancePrivateReimbursement {
             id: var_id,
             voucher_date: var_voucherDate,
             voucher_number: var_voucherNumber,
+            entry_number: var_entryNumber,
             summary: var_summary,
             balance_cents: var_balanceCents,
             counterparty: var_counterparty,
             counterparty_bank: var_counterpartyBank,
+            status_code: var_statusCode,
+            status_text: var_statusText,
         };
     }
 }
@@ -32519,10 +32528,13 @@ impl flutter_rust_bridge::IntoDart
             self.0.id.into_into_dart().into_dart(),
             self.0.voucher_date.into_into_dart().into_dart(),
             self.0.voucher_number.into_into_dart().into_dart(),
+            self.0.entry_number.into_into_dart().into_dart(),
             self.0.summary.into_into_dart().into_dart(),
             self.0.balance_cents.into_into_dart().into_dart(),
             self.0.counterparty.into_into_dart().into_dart(),
             self.0.counterparty_bank.into_into_dart().into_dart(),
+            self.0.status_code.into_into_dart().into_dart(),
+            self.0.status_text.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -39189,10 +39201,13 @@ impl SseEncode for crate::api::mirrors::FinancePrivateReimbursement {
         <String>::sse_encode(self.id, serializer);
         <Option<String>>::sse_encode(self.voucher_date, serializer);
         <Option<String>>::sse_encode(self.voucher_number, serializer);
+        <Option<String>>::sse_encode(self.entry_number, serializer);
         <Option<String>>::sse_encode(self.summary, serializer);
         <Option<i64>>::sse_encode(self.balance_cents, serializer);
         <Option<String>>::sse_encode(self.counterparty, serializer);
         <Option<String>>::sse_encode(self.counterparty_bank, serializer);
+        <Option<String>>::sse_encode(self.status_code, serializer);
+        <Option<String>>::sse_encode(self.status_text, serializer);
     }
 }
 

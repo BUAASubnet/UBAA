@@ -10,9 +10,17 @@ use crate::runtime::ClientRuntime;
 
 use parser::failure;
 
+#[cfg(test)]
 pub(crate) async fn incomes(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
+    incomes_with_gate(runtime, None).await
+}
+
+pub(crate) async fn incomes_with_gate(
+    runtime: &mut ClientRuntime,
+    subsystem_gate: Option<&crate::auth::tree::SubsystemGate>,
+) -> Result<FinanceIncomes> {
     for attempt in 0..2 {
-        let result = read_all(runtime).await;
+        let result = read_all(runtime, subsystem_gate).await;
         if let Err(error) = &result
             && error.code == ErrorCode::AuthenticationRequired
         {
@@ -27,8 +35,11 @@ pub(crate) async fn incomes(runtime: &mut ClientRuntime) -> Result<FinanceIncome
     }
     Err(failure("finance_login", "recovery_exhausted"))
 }
-async fn read_all(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
-    let credential = auth::ensure(runtime).await?;
+async fn read_all(
+    runtime: &mut ClientRuntime,
+    subsystem_gate: Option<&crate::auth::tree::SubsystemGate>,
+) -> Result<FinanceIncomes> {
+    let credential = auth::ensure(runtime, subsystem_gate).await?;
     let generation = runtime.feature_state().finance.generation();
     let expected = runtime.url("https://chaxun.icw.buaa.edu.cn/api-zhcx/getStudentSRCX")?;
     let mut entries = Vec::new();
@@ -110,11 +121,19 @@ async fn read_all(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn private_reimbursements(
     runtime: &mut ClientRuntime,
 ) -> Result<FinancePrivateReimbursements> {
+    private_reimbursements_with_gate(runtime, None).await
+}
+
+pub(crate) async fn private_reimbursements_with_gate(
+    runtime: &mut ClientRuntime,
+    subsystem_gate: Option<&crate::auth::tree::SubsystemGate>,
+) -> Result<FinancePrivateReimbursements> {
     for attempt in 0..2 {
-        let result = read_all_private_reimbursements(runtime).await;
+        let result = read_all_private_reimbursements(runtime, subsystem_gate).await;
         if let Err(error) = &result
             && error.code == ErrorCode::AuthenticationRequired
         {
@@ -130,17 +149,17 @@ pub(crate) async fn private_reimbursements(
     Err(failure("finance_login", "recovery_exhausted"))
 }
 
-fn private_reimbursement_query(start: &str, today: &str, page: u32) -> Vec<u8> {
+fn private_reimbursement_query(page: u32) -> Vec<u8> {
     serde_json::json!({
         "pageId": "X122102",
         "moduleId": "1",
         "groupId": "1",
-        "startDate": start,
-        "endDate": today,
+        "startDate": "",
+        "endDate": "",
         "symbol": ">=",
         "je": 0,
-        "jyzt": "6",
-        "jyztmc": "成功",
+        "jyzt": "",
+        "jyztmc": "",
         "lkdw": "",
         "currentPage": page,
         "limit": 100,
@@ -151,18 +170,16 @@ fn private_reimbursement_query(start: &str, today: &str, page: u32) -> Vec<u8> {
 
 async fn read_all_private_reimbursements(
     runtime: &mut ClientRuntime,
+    subsystem_gate: Option<&crate::auth::tree::SubsystemGate>,
 ) -> Result<FinancePrivateReimbursements> {
-    let credential = auth::ensure(runtime).await?;
+    let credential = auth::ensure(runtime, subsystem_gate).await?;
     let generation = runtime.feature_state().finance.generation();
     let expected = runtime.url("https://chaxun.icw.buaa.edu.cn/api-zhcx/bxkxx/getBxkdsList")?;
-    let today = crate::time::shanghai_compact_date(std::time::SystemTime::now());
-    let start = format!("{}0101", &today[..4]);
-    let mut entries = Vec::new();
-    let mut ids = std::collections::HashSet::new();
+    let mut parsed_entries = Vec::new();
     let mut expected_total = None;
     let mut page = 1_u32;
     loop {
-        let body = private_reimbursement_query(&start, &today, page);
+        let body = private_reimbursement_query(page);
         let request = HttpRequest::post(&expected, body)
             .with_header("Content-Type", "application/json")
             .with_header(
@@ -212,18 +229,20 @@ async fn read_all_private_reimbursements(
         expected_total = Some(total);
         let empty = rows.is_empty();
         for row in rows {
-            let entry = parser::private_reimbursement(&row).map_err(|error| {
+            let parsed = parser::private_reimbursement_row(&row).map_err(|error| {
                 error.with_business_response(&response.body, Some(response.status), "code")
             })?;
-            if !ids.insert(entry.id.clone()) {
+            let expected_rn = parsed_entries.len() + 1;
+            if parsed.row_number != expected_rn {
                 return Err(failure(
                     "private_reimbursement_pagination",
-                    "record_duplicate",
+                    "row_number_out_of_sequence",
                 ));
             }
-            entries.push(entry);
+            parsed_entries.push(parsed);
         }
-        if entries.len() == total {
+        if parsed_entries.len() == total {
+            let entries = parser::finalize_private_reimbursements(parsed_entries);
             return Ok(FinancePrivateReimbursements {
                 entries,
                 total: u32::try_from(total).map_err(|_| {
@@ -231,7 +250,7 @@ async fn read_all_private_reimbursements(
                 })?,
             });
         }
-        if empty || entries.len() > total {
+        if empty || parsed_entries.len() > total {
             return Err(failure(
                 "private_reimbursement_pagination",
                 "page_incomplete",

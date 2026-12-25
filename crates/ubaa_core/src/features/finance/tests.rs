@@ -39,6 +39,12 @@ fn finance_报销款对私以首行总数和空列表区分完整范围() {
     );
     assert!(
         parser::private_reimbursement_page(&json!({
+            "bxkdsList":[{"pznm":"1","tableCount":3},{"pznm":"2","tableCount":4}]
+        }))
+        .is_err()
+    );
+    assert!(
+        parser::private_reimbursement_page(&json!({
             "bxkdsList":[{"pznm":"1"}]
         }))
         .is_err()
@@ -51,32 +57,119 @@ fn finance_报销款对私以首行总数和空列表区分完整范围() {
     );
 }
 #[test]
-fn finance_报销款对私投影可见字段并排除账号和附件() {
+fn finance_报销款对私投影可见字段并排除账号人员和附件() {
     let entry = parser::private_reimbursement(&json!({
+        "lybh":"01",
         "pznm":"SYNTH-PZNM",
+        "flbh":"2",
+        "fflsh":null,
+        "rn":"1",
         "rq":"2026-10-20",
+        "tm":"14:22:09",
         "pzbh":"0113932",
         "bz":"合成报销摘要",
         "je":169.00,
         "dfdw":"合成单位",
         "dfzh":"不得投影账号",
         "dfyh":"合成银行",
+        "status":"6",
+        "statustext":"成功",
+        "error":"不得投影通道回执",
+        "cn":"不得投影出纳",
         "picid":"不得投影附件",
+        "yth_zfpz_picid":"不得投影支付凭证",
+        "yth_dzd_picid":"不得投影对账单",
         "bxr":"合成报销人",
+        "bfbank":"不得投影本方银行",
         "dfarea":"合成地区"
     }))
     .unwrap();
-    assert_eq!(entry.id, "SYNTH-PZNM");
+    assert_eq!(entry.id, "01:SYNTH-PZNM:2:");
     assert_eq!(entry.voucher_date.as_deref(), Some("2026-10-20"));
     assert_eq!(entry.voucher_number.as_deref(), Some("0113932"));
+    assert_eq!(entry.entry_number.as_deref(), Some("2"));
     assert_eq!(entry.summary.as_deref(), Some("合成报销摘要"));
     assert_eq!(entry.balance_cents, Some(16900));
     assert_eq!(entry.counterparty.as_deref(), Some("合成单位"));
     assert_eq!(entry.counterparty_bank.as_deref(), Some("合成银行"));
+    assert_eq!(entry.status_code.as_deref(), Some("6"));
+    assert_eq!(entry.status_text.as_deref(), Some("成功"));
     let exported = serde_json::to_string(&entry).unwrap();
-    for private in ["不得投影账号", "不得投影附件", "合成报销人", "合成地区"] {
+    for private in [
+        "不得投影账号",
+        "不得投影附件",
+        "不得投影支付凭证",
+        "不得投影对账单",
+        "不得投影出纳",
+        "不得投影通道回执",
+        "不得投影本方银行",
+        "合成报销人",
+        "合成地区",
+        "14:22:09",
+    ] {
         assert!(!exported.contains(private));
     }
+}
+#[test]
+fn finance_报销款对私同凭证多分录与同批次碰撞主键稳定消歧() {
+    let rows = vec![
+        parser::private_reimbursement_row(&json!({
+            "lybh":"01","pznm":"PZ-SAME","flbh":"1","fflsh":null,"rn":"1",
+            "rq":"2025-05-10","tm":"10:00:00","pzbh":"000100","bz":"分录一","je":100.00,"status":"6","statustext":"成功"
+        }))
+        .unwrap(),
+        parser::private_reimbursement_row(&json!({
+            "lybh":"01","pznm":"PZ-SAME","flbh":"2","fflsh":null,"rn":"2",
+            "rq":"2025-05-10","tm":"10:00:00","pzbh":"000100","bz":"分录二","je":200.00,"status":"6","statustext":"成功"
+        }))
+        .unwrap(),
+        parser::private_reimbursement_row(&json!({
+            "lybh":"01","pznm":"PZ-BATCH","flbh":"1","fflsh":"BATCH-9","rn":"3",
+            "rq":"2024-09-01","tm":"09:00:00","pzbh":"000200","bz":"同批次高额","je":300.00,"status":"6","statustext":"成功"
+        }))
+        .unwrap(),
+        parser::private_reimbursement_row(&json!({
+            "lybh":"01","pznm":"PZ-BATCH","flbh":"1","fflsh":"BATCH-9","rn":"4",
+            "rq":"2024-09-01","tm":"09:00:00","pzbh":"000200","bz":"同批次低额","je":50.00,"status":"6","statustext":"成功"
+        }))
+        .unwrap(),
+    ];
+    let finalized = parser::finalize_private_reimbursements(rows);
+    assert_eq!(finalized[0].id, "01:PZ-SAME:1:");
+    assert_eq!(finalized[1].id, "01:PZ-SAME:2:");
+    assert_eq!(finalized[2].id, "01:PZ-BATCH:1:BATCH-9#2");
+    assert_eq!(finalized[3].id, "01:PZ-BATCH:1:BATCH-9#1");
+
+    // 即使上游在同四段键碰撞组内返回顺序调换，两条记录各自的消歧 ID 仍保持恒定
+    let swapped = parser::finalize_private_reimbursements(vec![
+        parser::private_reimbursement_row(&json!({
+            "lybh":"01","pznm":"PZ-BATCH","flbh":"1","fflsh":"BATCH-9","rn":"1",
+            "rq":"2024-09-01","tm":"09:00:00","pzbh":"000200","bz":"同批次低额","je":50.00,"status":"6","statustext":"成功"
+        }))
+        .unwrap(),
+        parser::private_reimbursement_row(&json!({
+            "lybh":"01","pznm":"PZ-BATCH","flbh":"1","fflsh":"BATCH-9","rn":"2",
+            "rq":"2024-09-01","tm":"09:00:00","pzbh":"000200","bz":"同批次高额","je":300.00,"status":"6","statustext":"成功"
+        }))
+        .unwrap(),
+    ]);
+    assert_eq!(swapped[0].id, "01:PZ-BATCH:1:BATCH-9#1");
+    assert_eq!(swapped[1].id, "01:PZ-BATCH:1:BATCH-9#2");
+
+    // 旧缓存缺少新增可选字段仍可正常反序列化
+    let old_cached: crate::domain::FinancePrivateReimbursement = serde_json::from_value(json!({
+        "id": "OLD-PZNM",
+        "voucherDate": "2026-10-20",
+        "voucherNumber": "0113932",
+        "summary": "旧缓存记录",
+        "balanceCents": 16900,
+        "counterparty": "合成单位",
+        "counterpartyBank": null
+    }))
+    .unwrap();
+    assert_eq!(old_cached.entry_number, None);
+    assert_eq!(old_cached.status_code, None);
+    assert_eq!(old_cached.status_text, None);
 }
 #[test]
 fn finance_部门和项目字段保留并排除银行证件() {
@@ -160,6 +253,7 @@ use std::sync::{Arc, Mutex};
 enum PageFault {
     EmptySecond,
     Duplicate,
+    RnSkipped,
 }
 
 #[derive(Default)]
@@ -167,6 +261,7 @@ struct Scenario {
     requests: Vec<HttpRequest>,
     income_fault: Option<PageFault>,
     reimbursement_fault: Option<PageFault>,
+    reimbursement_total_101: bool,
     unauthorized: usize,
     logins: usize,
     redirect: Option<(&'static str, &'static str)>,
@@ -208,16 +303,15 @@ impl Scenario {
             "application/json"
         );
         let query: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
-        let today = crate::time::shanghai_compact_date(std::time::SystemTime::now());
         assert_eq!(query["pageId"], "X122102");
         assert_eq!(query["moduleId"], "1");
         assert_eq!(query["groupId"], "1");
-        assert_eq!(query["startDate"], format!("{}0101", &today[..4]));
-        assert_eq!(query["endDate"], today);
+        assert_eq!(query["startDate"], "");
+        assert_eq!(query["endDate"], "");
         assert_eq!(query["symbol"], ">=");
         assert_eq!(query["je"], 0);
-        assert_eq!(query["jyzt"], "6");
-        assert_eq!(query["jyztmc"], "成功");
+        assert_eq!(query["jyzt"], "");
+        assert_eq!(query["jyztmc"], "");
         assert_eq!(query["lkdw"], "");
         assert_eq!(query["limit"], 100);
         if self.unauthorized > 0 {
@@ -226,21 +320,68 @@ impl Scenario {
             return;
         }
         let page = query["currentPage"].as_u64().unwrap();
-        let rows = if page == 2 && matches!(self.reimbursement_fault, Some(PageFault::EmptySecond))
-        {
+        let rows = if self.reimbursement_total_101 {
+            let range = if page == 1 { 1..=100 } else { 101..=101 };
+            serde_json::Value::Array(
+                range
+                    .map(|idx| {
+                        // 模拟同凭证拆两条分录（idx 1 与 2 共享 pznm）及跨年记录
+                        let pznm = if idx <= 2 {
+                            "SHARED-PZNM".to_owned()
+                        } else {
+                            format!("PZ-{idx}")
+                        };
+                        let flbh = if idx == 2 { "2" } else { "1" };
+                        let year = if idx == 101 { "2019" } else { "2026" };
+                        json!({
+                            "lybh": "01",
+                            "pznm": pznm,
+                            "flbh": flbh,
+                            "fflsh": null,
+                            "rn": idx.to_string(),
+                            "rq": format!("{year}-10-20"),
+                            "tm": "10:00:00",
+                            "pzbh": "0113932",
+                            "bz": "合成报销摘要",
+                            "je": 169.00,
+                            "dfdw": "合成单位",
+                            "dfzh": "不得投影账号",
+                            "dfyh": if idx % 2 == 0 { serde_json::Value::Null } else { json!("合成银行") },
+                            "status": if idx == 101 { "5" } else { "6" },
+                            "statustext": if idx == 101 { "失败" } else { "成功" },
+                            "cn": "不得投影出纳",
+                            "picid": "不得投影附件",
+                            "tableCount": 101
+                        })
+                    })
+                    .collect(),
+            )
+        } else if page == 2 && matches!(self.reimbursement_fault, Some(PageFault::EmptySecond)) {
             json!([])
         } else {
-            let duplicate = matches!(self.reimbursement_fault, Some(PageFault::Duplicate));
-            let id = if duplicate || page == 1 { "1" } else { "2" };
+            let rn = match (page, self.reimbursement_fault) {
+                (2, Some(PageFault::Duplicate)) => "1".to_owned(),
+                (2, Some(PageFault::RnSkipped)) => "3".to_owned(),
+                _ => page.to_string(),
+            };
+            // 第 1、2 页故意共享同一个 pznm、通过不同 flbh 区分同凭证多笔分录
             json!([{
-                "pznm": id,
-                "rq": "2026-10-20",
+                "lybh": "01",
+                "pznm": "SHARED-VOUCHER",
+                "flbh": page.to_string(),
+                "fflsh": null,
+                "rn": rn,
+                "rq": if page == 1 { "2026-10-20" } else { "2024-03-15" },
+                "tm": "12:00:00",
                 "pzbh": "0113932",
                 "bz": "合成报销摘要",
                 "je": 169.00,
                 "dfdw": "合成单位",
                 "dfzh": "不得投影账号",
                 "dfyh": "合成银行",
+                "status": "6",
+                "statustext": "成功",
+                "cn": "不得投影出纳",
                 "picid": "不得投影附件",
                 "tableCount": 2
             }])
@@ -413,22 +554,32 @@ async fn finance_双路线分页与失效重建保持请求合同() {
     }
 }
 #[tokio::test]
-async fn finance_报销款对私双路线分页与认证恢复保持请求合同() {
+async fn finance_报销款对私双路线全历史分页与认证恢复保持请求合同() {
     for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let (mut runtime, state, _root) = fixture(
             mode,
             Scenario {
                 unauthorized: 1,
+                reimbursement_total_101: true,
                 ..Default::default()
             },
         );
         let result = super::private_reimbursements(&mut runtime).await.unwrap();
-        assert_eq!(result.total, 2);
-        assert_eq!(result.entries.len(), 2);
+        assert_eq!(result.total, 101);
+        assert_eq!(result.entries.len(), 101);
+        assert_eq!(result.entries[0].id, "01:SHARED-PZNM:1:");
+        assert_eq!(result.entries[1].id, "01:SHARED-PZNM:2:");
         assert_eq!(result.entries[0].balance_cents, Some(16900));
+        assert_eq!(
+            result.entries[100].voucher_date.as_deref(),
+            Some("2019-10-20")
+        );
+        assert_eq!(result.entries[100].status_code.as_deref(), Some("5"));
+        assert_eq!(result.entries[100].status_text.as_deref(), Some("失败"));
         let exported = serde_json::to_string(&result).unwrap();
         assert!(!exported.contains("不得投影账号"));
         assert!(!exported.contains("不得投影附件"));
+        assert!(!exported.contains("不得投影出纳"));
         let s = state.lock().unwrap();
         assert_eq!(s.logins, 2);
         if mode == ConnectionMode::WebVpn {
@@ -442,7 +593,7 @@ async fn finance_报销款对私双路线分页与认证恢复保持请求合同
     }
 }
 #[tokio::test]
-async fn finance_报销款对私缺页重复和认证失败不发布结果() {
+async fn finance_报销款对私缺页行号越序和认证失败不发布结果() {
     for scenario in [
         Scenario {
             reimbursement_fault: Some(PageFault::EmptySecond),
@@ -450,6 +601,10 @@ async fn finance_报销款对私缺页重复和认证失败不发布结果() {
         },
         Scenario {
             reimbursement_fault: Some(PageFault::Duplicate),
+            ..Default::default()
+        },
+        Scenario {
+            reimbursement_fault: Some(PageFault::RnSkipped),
             ..Default::default()
         },
         Scenario {
@@ -930,4 +1085,26 @@ async fn finance_报销款对私加密缓存独立落盘且跨路线复用() {
             .is_none(),
         "报销款对私缓存不应写入学生收入缓存键"
     );
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn finance_学生收入与报销款对私并发读取单飞登录一次() {
+    use crate::facade::UbaaClient;
+    let (_, state, root) = fixture(ConnectionMode::Direct, Scenario::default());
+    let client = UbaaClient::with_routing(
+        transport(state.clone()),
+        transport(state.clone()),
+        FileSessionStore::new(&root).unwrap(),
+        Some(crate::facade::ConnectionMode::Direct),
+        crate::connection::SystemGatewayProbe,
+    )
+    .unwrap();
+    let (incomes, private) = tokio::join!(
+        client.finance_incomes(),
+        client.finance_private_reimbursements(),
+    );
+    assert_eq!(incomes.unwrap().data.total, 2);
+    assert_eq!(private.unwrap().data.total, 2);
+    assert_eq!(state.lock().unwrap().logins, 1);
 }

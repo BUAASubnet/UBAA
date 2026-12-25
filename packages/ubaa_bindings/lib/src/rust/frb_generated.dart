@@ -15659,16 +15659,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return FinancePrivateReimbursement(
       id: dco_decode_String(arr[0]),
       voucherDate: dco_decode_opt_String(arr[1]),
       voucherNumber: dco_decode_opt_String(arr[2]),
-      summary: dco_decode_opt_String(arr[3]),
-      balanceCents: dco_decode_opt_box_autoadd_i_64(arr[4]),
-      counterparty: dco_decode_opt_String(arr[5]),
-      counterpartyBank: dco_decode_opt_String(arr[6]),
+      entryNumber: dco_decode_opt_String(arr[3]),
+      summary: dco_decode_opt_String(arr[4]),
+      balanceCents: dco_decode_opt_box_autoadd_i_64(arr[5]),
+      counterparty: dco_decode_opt_String(arr[6]),
+      counterpartyBank: dco_decode_opt_String(arr[7]),
+      statusCode: dco_decode_opt_String(arr[8]),
+      statusText: dco_decode_opt_String(arr[9]),
     );
   }
 
@@ -25745,18 +25748,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_id = sse_decode_String(deserializer);
     var var_voucherDate = sse_decode_opt_String(deserializer);
     var var_voucherNumber = sse_decode_opt_String(deserializer);
+    var var_entryNumber = sse_decode_opt_String(deserializer);
     var var_summary = sse_decode_opt_String(deserializer);
     var var_balanceCents = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_counterparty = sse_decode_opt_String(deserializer);
     var var_counterpartyBank = sse_decode_opt_String(deserializer);
+    var var_statusCode = sse_decode_opt_String(deserializer);
+    var var_statusText = sse_decode_opt_String(deserializer);
     return FinancePrivateReimbursement(
       id: var_id,
       voucherDate: var_voucherDate,
       voucherNumber: var_voucherNumber,
+      entryNumber: var_entryNumber,
       summary: var_summary,
       balanceCents: var_balanceCents,
       counterparty: var_counterparty,
       counterpartyBank: var_counterpartyBank,
+      statusCode: var_statusCode,
+      statusText: var_statusText,
     );
   }
 
@@ -36245,10 +36254,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.id, serializer);
     sse_encode_opt_String(self.voucherDate, serializer);
     sse_encode_opt_String(self.voucherNumber, serializer);
+    sse_encode_opt_String(self.entryNumber, serializer);
     sse_encode_opt_String(self.summary, serializer);
     sse_encode_opt_box_autoadd_i_64(self.balanceCents, serializer);
     sse_encode_opt_String(self.counterparty, serializer);
     sse_encode_opt_String(self.counterpartyBank, serializer);
+    sse_encode_opt_String(self.statusCode, serializer);
+    sse_encode_opt_String(self.statusText, serializer);
   }
 
   @protected

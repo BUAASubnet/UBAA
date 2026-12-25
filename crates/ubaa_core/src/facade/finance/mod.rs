@@ -21,11 +21,9 @@ impl UbaaClient {
     }
 
     pub async fn finance_incomes_with_publication(&self) -> RoutedResult<FinanceRead> {
-        let _l2 = self
+        let gate = self
             .auth_tree
-            .subsystem_gate(crate::auth::tree::SubsystemKind::Finance)
-            .lock()
-            .await;
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Finance);
         let route = self
             .resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Finance))
             .await?;
@@ -33,7 +31,11 @@ impl UbaaClient {
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::finance::incomes(&mut self.runtime_for(route.mode)).await
+            crate::features::finance::incomes_with_gate(
+                &mut self.runtime_for(route.mode),
+                Some(gate),
+            )
+            .await
         );
         let routed = self.finish_routed(route, result)?;
         let publication = fence.and_then(|fence| {
@@ -54,18 +56,16 @@ impl UbaaClient {
         })
     }
 
-    /// 查询当前年度成功的报销款对私记录；余额不进入收入合计。
+    /// 查询全部历史报销款对私记录；余额不进入学生收入合计。
     ///
     /// # Errors
     /// 路线、会话、业务登录、网络、分页或解析错误时返回安全错误。
     pub async fn finance_private_reimbursements(
         &self,
     ) -> RoutedResult<FinancePrivateReimbursements> {
-        let _l2 = self
+        let gate = self
             .auth_tree
-            .subsystem_gate(crate::auth::tree::SubsystemKind::Finance)
-            .lock()
-            .await;
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Finance);
         let route = self
             .resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Finance))
             .await?;
@@ -73,8 +73,11 @@ impl UbaaClient {
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::finance::private_reimbursements(&mut self.runtime_for(route.mode))
-                .await
+            crate::features::finance::private_reimbursements_with_gate(
+                &mut self.runtime_for(route.mode),
+                Some(gate),
+            )
+            .await
         );
         let routed = self.finish_routed(route, result)?;
         let _ = self.persist_read_cache(
