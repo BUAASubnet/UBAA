@@ -15,6 +15,7 @@ IconData aiFileIcon(String name, {bool isFolder = false}) {
     'xls' || 'xlsx' || 'csv' => Icons.table_chart_outlined,
     'png' || 'jpg' || 'jpeg' || 'webp' || 'gif' => Icons.image_outlined,
     'zip' || 'tar' || 'gz' || '7z' || 'rar' => Icons.folder_zip_outlined,
+    'srt' => Icons.subtitles_outlined,
     'md' ||
     'txt' ||
     'json' ||

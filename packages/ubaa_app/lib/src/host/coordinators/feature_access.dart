@@ -352,6 +352,21 @@ final class HostFeatureAccess {
               saver: saver,
               onProgress: onProgress,
             ),
+            exportNotes:
+                ({
+                  required metadata,
+                  summary,
+                  transcript,
+                  required options,
+                  required isCurrent,
+                }) => exportClassroomNotes(
+                  metadata: metadata,
+                  summary: summary,
+                  transcript: transcript,
+                  options: options,
+                  saver: saver,
+                  isCurrent: isCurrent,
+                ),
           );
     return (files: filesAccess, classroom: classroomAccess);
   }

@@ -17,6 +17,9 @@ final class ClassroomFixture implements ClassroomService {
   final externalUrls = <Uri>[];
   ClassroomSlides? overrideSlides;
   Future<ClassroomRead<ClassroomCatalog>> Function(String)? readCatalog;
+  Future<ClassroomRead<ClassroomSummary>> Function(String, String)? readSummary;
+  Future<ClassroomRead<ClassroomTranscript>> Function(String, String)?
+  readTranscript;
 
   static Future<ClassroomFixture> load() async {
     final course = (await demo.courses()).data.single;
@@ -36,11 +39,13 @@ final class ClassroomFixture implements ClassroomService {
       void Function(ClassroomSlideExportProgress progress)? onProgress,
     })?
     exportSlides,
+    ClassroomNotesExporter? exportNotes,
   }) => SpocClassroomAccess(
     service: this,
     courses: courses ?? demo.courses,
     playback: playback,
     exportSlides: exportSlides,
+    exportNotes: exportNotes,
     openExternal: (url) async => externalUrls.add(url),
   );
 
@@ -82,13 +87,13 @@ final class ClassroomFixture implements ClassroomService {
   Future<ClassroomRead<ClassroomTranscript>> transcript(
     String subId,
     String resourceGuid,
-  ) => demo.transcript(subId, resourceGuid);
+  ) => (readTranscript ?? demo.transcript)(subId, resourceGuid);
 
   @override
   Future<ClassroomRead<ClassroomSummary>> summary(
     String subId,
     String resourceGuid,
-  ) => demo.summary(subId, resourceGuid);
+  ) => (readSummary ?? demo.summary)(subId, resourceGuid);
 
   @override
   Future<ClassroomRead<ClassroomSlides>> slides(

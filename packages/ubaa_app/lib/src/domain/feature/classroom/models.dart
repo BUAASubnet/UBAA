@@ -1,12 +1,19 @@
 import 'dart:typed_data';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show ClassroomSlideExportProgress, ClassroomSlidePdfReceipt;
+    show
+        ClassroomNotesExportOptions,
+        ClassroomNotesMetadata,
+        ClassroomSlideExportProgress,
+        ClassroomSlidePdfReceipt;
 
 import '../../common/route.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
     show
+        ClassroomNotesExportOptions,
+        ClassroomNotesFormat,
+        ClassroomNotesMetadata,
         ClassroomSlideExportPhase,
         ClassroomSlideExportProgress,
         ClassroomSlidePdfReceipt;
@@ -213,3 +220,27 @@ abstract interface class ClassroomSlideExportSession {
   });
   Future<void> dispose();
 }
+
+/// 课堂摘要、章节与逐字稿导出文件回执。
+final class ClassroomNotesExportReceipt {
+  const ClassroomNotesExportReceipt({
+    required this.fileName,
+    required this.byteLen,
+    required this.includedSummary,
+    required this.includedChapters,
+    required this.includedTranscript,
+  });
+
+  final String fileName;
+  final int byteLen;
+  final bool includedSummary, includedChapters, includedTranscript;
+}
+
+typedef ClassroomNotesExporter =
+    Future<ClassroomNotesExportReceipt?> Function({
+      required ClassroomNotesMetadata metadata,
+      ClassroomSummary? summary,
+      ClassroomTranscript? transcript,
+      required ClassroomNotesExportOptions options,
+      required bool Function() isCurrent,
+    });

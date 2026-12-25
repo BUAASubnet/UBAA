@@ -15,6 +15,7 @@ final class SpocClassroomAccess {
     required this.openExternal,
     this.playback,
     this.exportSlides,
+    this.exportNotes,
   });
 
   final ClassroomService service;
@@ -26,4 +27,5 @@ final class SpocClassroomAccess {
     void Function(ClassroomSlideExportProgress progress)? onProgress,
   })?
   exportSlides;
+  final ClassroomNotesExporter? exportNotes;
 }

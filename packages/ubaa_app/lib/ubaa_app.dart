@@ -16,6 +16,7 @@ export 'src/presentation/grades.dart';
 export 'src/presentation/schedule_widget.dart';
 export 'src/services/cgyy_defaults.dart';
 export 'src/services/grade_terms.dart' show loadUndergraduateGradeTerms;
+export 'src/services/classroom_notes_export.dart';
 export 'src/services/classroom_slide_export.dart';
 export 'src/services/spoc_files.dart';
 export 'src/services/ygdk_reminders.dart';

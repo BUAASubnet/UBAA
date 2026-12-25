@@ -35,6 +35,8 @@ void main() {
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     final access = shell.host.classroomAccess!;
+    expect(access.exportNotes, isNotNull);
+    expect(access.exportSlides, isNotNull);
     expect(service.selectedCourseId, isNull);
     final courses = (await access.courses()).data;
     expect(courses.map((course) => course.courseId), [

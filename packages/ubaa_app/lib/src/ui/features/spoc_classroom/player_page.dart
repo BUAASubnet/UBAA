@@ -10,10 +10,12 @@ import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/sync_status.dart' show uiIsTouchPlatformName;
 import '../../shared/text.dart' show uiNonBlank;
+import '../bhpan/format.dart' show bhpanBytes;
 import '../coursework/spoc_classroom_access.dart'
     show SpocClassroomAccess, ClassroomPlayer, ClassroomPlayerCapability;
 import 'classroom_format.dart';
 import 'classroom_panels.dart';
+import 'notes_export_sheet.dart' show showClassroomNotesExportSheet;
 import 'player_controls.dart';
 import 'player_gestures.dart' show ClassroomPlayerGestures;
 import 'slide_export_page.dart' show ClassroomSlideExportPage;
@@ -519,10 +521,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
             ),
           ],
         ),
-        actions: [
-          if (!_isLive && widget.access.exportSlides != null && _slides != null)
-            _exportAction(_slides!, widget.access.exportSlides!),
-        ],
+        actions: [if (!_isLive) _exportAction()],
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -576,34 +575,126 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     );
   }
 
-  Widget _exportAction(
-    ClassroomLoad<ClassroomSlides> load,
+  Widget _exportAction() {
+    final notesExporter = widget.access.exportNotes;
+    final slidesExporter = widget.access.exportSlides;
+    final summary = _summary, transcript = _transcript, slidesLoad = _slides;
+    final canExportNotes =
+        notesExporter != null && summary != null && transcript != null;
+    final watchSlides = slidesExporter != null && slidesLoad != null;
+    if (!canExportNotes && !watchSlides) return const SizedBox.shrink();
+
+    Widget buildButton(List<ClassroomSlide> slides) {
+      final canExportSlides = watchSlides && slides.isNotEmpty;
+      if (!canExportNotes && !canExportSlides) return const SizedBox.shrink();
+      if (canExportNotes && canExportSlides) {
+        return PopupMenuButton<_ClassroomExportAction>(
+          tooltip: '导出',
+          icon: const Icon(Icons.download_outlined),
+          onSelected: (action) => switch (action) {
+            _ClassroomExportAction.notes => _openNotesExport(
+              summary,
+              transcript,
+              notesExporter,
+            ),
+            _ClassroomExportAction.slides => _openSlidesExport(
+              slides,
+              slidesExporter,
+            ),
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: _ClassroomExportAction.notes,
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.article_outlined),
+                title: Text('导出课堂笔记'),
+                subtitle: Text('摘要、章节与逐字稿'),
+              ),
+            ),
+            PopupMenuItem(
+              value: _ClassroomExportAction.slides,
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.picture_as_pdf_outlined),
+                title: Text('导出 PPT'),
+                subtitle: Text('清洗筛选并生成 PDF'),
+              ),
+            ),
+          ],
+        );
+      }
+      if (canExportNotes) {
+        return IconButton(
+          tooltip: '导出课堂笔记',
+          icon: const Icon(Icons.download_outlined),
+          onPressed: () => _openNotesExport(summary, transcript, notesExporter),
+        );
+      }
+      return IconButton(
+        tooltip: '导出 PPT',
+        icon: const Icon(Icons.picture_as_pdf_outlined),
+        onPressed: () => _openSlidesExport(slides, slidesExporter!),
+      );
+    }
+
+    if (!watchSlides) return buildButton(const <ClassroomSlide>[]);
+    return ValueListenableBuilder<AsyncSnapshot<ClassroomSlides>>(
+      valueListenable: slidesLoad.state,
+      builder: (_, snapshot, _) =>
+          buildButton(snapshot.data?.slides ?? const <ClassroomSlide>[]),
+    );
+  }
+
+  Future<void> _openNotesExport(
+    ClassroomLoad<ClassroomSummary> summary,
+    ClassroomLoad<ClassroomTranscript> transcript,
+    ClassroomNotesExporter exporter,
+  ) async {
+    final s = widget.session;
+    final receipt = await showClassroomNotesExportSheet(
+      context,
+      metadata: ClassroomNotesMetadata(
+        courseTitle: widget.courseTitle,
+        sessionTitle: _session?.title ?? s.title,
+        startSecs: _session?.startSecs ?? s.startSecs,
+        endSecs: _session?.endSecs ?? s.endSecs,
+        room: uiNonBlank(s.room),
+        lecturer: uiNonBlank(s.lecturer),
+      ),
+      summaryLoad: summary,
+      transcriptLoad: transcript,
+      exportNotes: exporter,
+    );
+    if (!mounted || receipt == null) return;
+    UbaaFeedback.show(
+      context,
+      '已保存 ${receipt.fileName}（${bhpanBytes(receipt.byteLen)}）',
+      kind: UbaaFeedbackKind.success,
+    );
+  }
+
+  void _openSlidesExport(
+    List<ClassroomSlide> slides,
     Future<ClassroomSlideExportSession> Function(
       List<ClassroomSlide>, {
       void Function(ClassroomSlideExportProgress progress)? onProgress,
     })
     prepareExport,
-  ) => ValueListenableBuilder(
-    valueListenable: load.state,
-    builder: (context, snapshot, _) {
-      final slides = snapshot.data?.slides ?? const <ClassroomSlide>[];
-      if (slides.isEmpty) return const SizedBox.shrink();
-      return IconButton(
-        tooltip: '导出 PPT',
-        icon: const Icon(Icons.picture_as_pdf_outlined),
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => ClassroomSlideExportPage(
-              courseTitle: widget.courseTitle,
-              sessionTitle: _session?.title ?? widget.session.title,
-              slides: slides,
-              prepareExport: prepareExport,
-            ),
-          ),
+  ) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ClassroomSlideExportPage(
+          courseTitle: widget.courseTitle,
+          sessionTitle: _session?.title ?? widget.session.title,
+          slides: slides,
+          prepareExport: prepareExport,
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 
   String _subtitle() {
     final s = widget.session;
@@ -829,6 +920,8 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     );
   }
 }
+
+enum _ClassroomExportAction { notes, slides }
 
 class _TogglePlayIntent extends Intent {
   const _TogglePlayIntent();
