@@ -11,17 +11,19 @@ class AssistantControls extends InheritedWidget {
     required this.enabled,
     required this.setEnabled,
     required this.recipient,
+    this.entryHidden = false,
     required super.child,
     super.key,
   });
   final bool enabled;
+  final bool entryHidden;
   final Future<void> Function(bool) setEnabled;
   final Future<String?> Function() recipient;
 
   static AssistantControls? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AssistantControls>();
 
-  /// 弹窗引导开启校园助手，供首页左上角、负一屏未开启页和设置页共用。
+  /// 弹窗引导开启校园助手，供顶栏胶囊、宽屏侧栏入口和设置页共用。
   static Future<bool> promptEnable(
     BuildContext context, {
     ValueListenable<int>? generation,
@@ -91,7 +93,7 @@ class AssistantControls extends InheritedWidget {
 
   @override
   bool updateShouldNotify(AssistantControls oldWidget) =>
-      enabled != oldWidget.enabled;
+      enabled != oldWidget.enabled || entryHidden != oldWidget.entryHidden;
 }
 
 class AssistantSettingsCard extends StatefulWidget {

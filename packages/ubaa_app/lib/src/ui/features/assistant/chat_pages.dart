@@ -70,11 +70,7 @@ extension on _AiChatPageState {
       return;
     }
     if (mounted && current()) {
-      if (widget.onNavigateLink case final onNavigate?) {
-        onNavigate(link);
-      } else {
-        Navigator.pop(context, link);
-      }
+      Navigator.pop(context, link);
     }
   }
 

@@ -78,8 +78,16 @@ void main() {
 
   test('总开关按账号单独保存，切换不改写档案，清除账号同时清掉选择', () async {
     expect(await store.assistantEnabled(), isFalse);
+    expect(await store.assistantPreference(), (
+      enabled: false,
+      explicitlyDisabled: false,
+    ));
     await store.save(_profile());
     expect(await store.assistantEnabled(), isTrue);
+    expect(await store.assistantPreference(), (
+      enabled: true,
+      explicitlyDisabled: false,
+    ));
     final slot = LocalAccountStateStore.aiProfilesKey(account.id);
     final value = await materials.read(slot);
     await store.setAssistantEnabled(false);
@@ -87,12 +95,24 @@ void main() {
       await AiProfileStore(materials, account.id).assistantEnabled(),
       isFalse,
     );
+    expect(await AiProfileStore(materials, account.id).assistantPreference(), (
+      enabled: false,
+      explicitlyDisabled: true,
+    ));
     expect(await materials.read(slot), value);
     await accounts.signOut();
     await accounts.retain('fixture-a', retainSession: true);
     final rebound = AiProfileStore(materials, account.id);
     expect(await rebound.assistantEnabled(), isFalse);
+    expect(await rebound.assistantPreference(), (
+      enabled: false,
+      explicitlyDisabled: true,
+    ));
     await rebound.setAssistantEnabled(true);
+    expect(await rebound.assistantPreference(), (
+      enabled: true,
+      explicitlyDisabled: false,
+    ));
     expect(await materials.read(slot), value);
     await accounts.signOut();
     await accounts.removeAccount(account.id);
@@ -104,6 +124,10 @@ void main() {
       await AiProfileStore(materials, account.id).assistantEnabled(),
       isFalse,
     );
+    expect(await AiProfileStore(materials, account.id).assistantPreference(), (
+      enabled: false,
+      explicitlyDisabled: false,
+    ));
   });
 
   test('旧字段不影响连接，重排不代为授权，升级只标记当前服务', () async {

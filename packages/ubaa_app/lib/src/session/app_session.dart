@@ -109,6 +109,11 @@ final class AppSession {
   AiService? get assistant => _assistant.value;
   ValueListenable<AiService?> get assistantListenable => _assistant;
 
+  final _assistantExplicitlyDisabled = ValueNotifier<bool>(false);
+  bool get assistantExplicitlyDisabled => _assistantExplicitlyDisabled.value;
+  ValueListenable<bool> get assistantExplicitlyDisabledListenable =>
+      _assistantExplicitlyDisabled;
+
   bool get canManageAssistant => _activeScope?.canManageAssistant ?? false;
   Object _assistantLifetime = Object();
   Object get assistantLifetime => _assistantLifetime;
@@ -117,6 +122,8 @@ final class AppSession {
     final next = _activeScope?.assistant;
     if (next == null && assistant != null) _assistantLifetime = Object();
     _assistant.value = next;
+    _assistantExplicitlyDisabled.value =
+        next == null && (_activeScope?.assistantExplicitlyDisabled ?? false);
   }
 
   Future<void> setAssistantEnabled(bool enabled) =>
@@ -791,5 +798,6 @@ final class AppSession {
     _error.dispose();
     _accountScope.dispose();
     _assistant.dispose();
+    _assistantExplicitlyDisabled.dispose();
   }
 }

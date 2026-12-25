@@ -223,6 +223,7 @@ class _AuthenticatedHostState extends State<AuthenticatedHost>
     _session.offline,
     _session.needsInteraction,
     _session.assistantListenable,
+    _session.assistantExplicitlyDisabledListenable,
     _auth.mutationEpoch,
     _features.scheduleImports.state,
   ]);

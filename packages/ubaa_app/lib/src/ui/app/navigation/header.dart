@@ -36,7 +36,7 @@ class UiShellHeaderSpec {
     required FeatureId? feature,
     required String rootTitle,
     required Future<void> Function()? refreshAction,
-    Widget? leading,
+    Widget? trailingAction,
     bool backTooltip = true,
   }) => uiShellHeader(
     context,
@@ -46,7 +46,7 @@ class UiShellHeaderSpec {
     feature: feature,
     rootTitle: rootTitle,
     syncStatus: syncStatusBuilder(feature, touchRefresh ? null : refreshAction),
-    leading: leading,
+    trailingAction: trailingAction,
     backTooltip: backTooltip,
   );
 }
@@ -59,7 +59,7 @@ AppBar uiShellHeader(
   required FeatureId? feature,
   required String rootTitle,
   required Widget syncStatus,
-  Widget? leading,
+  Widget? trailingAction,
   bool backTooltip = true,
 }) {
   final visiblePage = spec.visiblePage;
@@ -69,14 +69,13 @@ AppBar uiShellHeader(
   final connectionStatus = spec.connectionStatus;
   final onReconnect = spec.onReconnect;
   final onCompleteLogin = spec.onCompleteLogin;
+  final pagePadding = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
   return AppBar(
     centerTitle: false,
     toolbarHeight: UbaaTheme.appBarHeight(wide),
     automaticallyImplyLeading: false,
-    // 根页无左侧按钮时标题与内容区左边界对齐，有左侧按钮或返回箭头时紧跟其后。
-    titleSpacing: !atRoot || leading != null
-        ? 4
-        : UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
+    // 根页标题与内容区左边界对齐，二级页标题紧跟返回箭头。
+    titleSpacing: !atRoot ? 4 : pagePadding,
     title: ValueListenableBuilder<(FeatureSnapshot, String)?>(
       valueListenable: visiblePage,
       builder: (context, page, _) => Text(
@@ -95,7 +94,7 @@ AppBar uiShellHeader(
             onPressed: goBack,
             icon: const Icon(Icons.arrow_back),
           )
-        : leading,
+        : null,
     actions: <Widget>[
       if (connectionStatus != null || onCompleteLogin != null)
         UiConnectionStatusButton(
@@ -125,6 +124,11 @@ AppBar uiShellHeader(
           },
         ),
       syncStatus,
+      if (trailingAction != null)
+        Padding(
+          padding: EdgeInsets.only(right: pagePadding),
+          child: trailingAction,
+        ),
     ],
   );
 }

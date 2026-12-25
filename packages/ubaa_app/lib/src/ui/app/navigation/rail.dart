@@ -11,12 +11,14 @@ Widget uiShellRail(
   required ShellUtility? utilityPage,
   required bool featureOpen,
   required Widget Function(bool extended) leading,
+  Widget? Function(bool extended)? assistant,
   required ValueChanged<int> onSelectTab,
   required VoidCallback onOpenAbout,
   bool hasUpdateBadge = false,
 }) {
   final extended = MediaQuery.sizeOf(context).width >= 1000;
   final colors = Theme.of(context).colorScheme;
+  final assistantWidget = assistant?.call(extended);
   if (!extended) {
     final railButtonStyle = homeRailButtonStyle(colors);
     // 矮窗口收紧间距、设置紧跟分组、省去“关于”（在“我的”页），不再遮住分组。
@@ -31,7 +33,17 @@ Widget uiShellRail(
               : null,
           onDestinationSelected: onSelectTab,
           labelType: NavigationRailLabelType.none,
-          leading: leading(false),
+          leading: assistantWidget == null
+              ? leading(false)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    leading(false),
+                    SizedBox(height: short ? 6 : 12),
+                    assistantWidget,
+                    SizedBox(height: short ? 4 : 8),
+                  ],
+                ),
           trailingAtBottom: !short,
           trailing: Padding(
             padding: EdgeInsets.only(bottom: short ? 8 : 16),
@@ -107,9 +119,19 @@ Widget uiShellRail(
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
+              padding: EdgeInsets.fromLTRB(
+                12,
+                16,
+                12,
+                assistantWidget == null ? 16 : 8,
+              ),
               child: leading(true),
             ),
+            if (assistantWidget != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                child: assistantWidget,
+              ),
             Expanded(
               child: ListView(
                 primary: false,

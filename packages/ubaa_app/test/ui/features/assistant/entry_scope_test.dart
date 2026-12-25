@@ -26,7 +26,11 @@ Future<void> _mount(
               child: Scaffold(
                 body: Column(
                   children: [
-                    Builder(builder: AssistantEntry.home),
+                    Builder(
+                      builder: (context) =>
+                          AssistantEntry.headerButton(context) ??
+                          const SizedBox.shrink(),
+                    ),
                     Builder(
                       builder: (context) => TextButton(
                         onPressed: () => AssistantEntry.openSettings(context),
@@ -230,7 +234,7 @@ void main() {
     expect(old.output.hasListener, isFalse);
     expect(find.byType(AiChatPage, skipOffstage: false), findsNothing);
     expect(find.byTooltip('打开 UBAA 助手'), findsOneWidget);
-    expect(find.text('问问 UBAA 助手'), findsOneWidget);
+    expect(find.text('AI 助手'), findsOneWidget);
   });
 
   testWidgets('换号或同名重登移除旧记忆页和聊天页，不向新账号交付旧页面', (tester) async {
@@ -245,5 +249,29 @@ void main() {
     expect(find.byType(AiMemoriesPage, skipOffstage: false), findsNothing);
     expect(find.byType(AiChatPage, skipOffstage: false), findsNothing);
     expect(find.byTooltip('打开 UBAA 助手'), findsOneWidget);
+  });
+
+  testWidgets('顶栏胶囊实时反映回复中与待确认状态', (tester) async {
+    final service = ChatTestService();
+    await _mount(tester, service);
+    expect(find.text('AI 助手'), findsOneWidget);
+
+    await pressChatButton(tester, '打开 UBAA 助手');
+    await askChat(tester, '预约研讨室');
+    await tester.tap(find.byType(BackButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(find.text('回复中'), findsOneWidget);
+
+    service.lastTools!.onTask(
+      AiTaskApproval('预约研讨室', '确认预约', (_) {}, accept: '确认预约', reject: '取消'),
+    );
+    await tester.pump();
+    expect(find.text('待确认'), findsOneWidget);
+    expect(find.byTooltip('UBAA 助手等待确认'), findsOneWidget);
+
+    await service.output.close();
+    await tester.pump();
   });
 }

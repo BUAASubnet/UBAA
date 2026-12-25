@@ -21,7 +21,11 @@ Future<ChatTestService> _openPhoneChat(WidgetTester tester) async {
         child: Scaffold(
           body: Column(
             children: [
-              Builder(builder: AssistantEntry.home),
+              Builder(
+                builder: (context) =>
+                    AssistantEntry.headerButton(context) ??
+                    const SizedBox.shrink(),
+              ),
               TextButton(
                 onPressed: () => fail('遮罩点击穿透到了首页'),
                 child: const Text('下层操作'),
@@ -171,12 +175,12 @@ void main() {
     await tester.pump();
     expect(find.byType(AiChatPage), findsNothing);
     expect(service.output.hasListener, isTrue);
-    expect(find.text('UBAA 助手正在回复…'), findsOneWidget);
+    expect(find.text('回复中'), findsOneWidget);
 
     service.output.add('后半段');
     await service.output.close();
     await tester.pumpAndSettle();
-    expect(find.text('问问 UBAA 助手'), findsOneWidget);
+    expect(find.text('AI 助手'), findsOneWidget);
 
     await pressChatButton(tester, '打开 UBAA 助手');
     expect(find.text('查课表'), findsWidgets);
@@ -225,9 +229,9 @@ void main() {
     final answers = <bool>[];
     service.lastTools!.onTask(AiTaskApproval('创建待办', '期末复习', answers.add));
     await tester.pumpAndSettle();
-    expect(find.text('UBAA 助手等待确认'), findsOneWidget);
+    expect(find.text('待确认'), findsOneWidget);
 
-    await pressChatButton(tester, '打开 UBAA 助手');
+    await pressChatButton(tester, 'UBAA 助手等待确认');
     expect(find.text('确认办理'), findsOneWidget);
     await tester.tap(find.text('确认办理'));
     await tester.pump();

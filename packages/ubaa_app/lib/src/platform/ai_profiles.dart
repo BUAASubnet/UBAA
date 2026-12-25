@@ -231,10 +231,19 @@ final class AiProfileStore {
 
   Future<void> validateOwner() => _access((_) async {});
 
-  Future<bool> assistantEnabled() => _access((owner) async {
-    final saved = await _get(owner, AssistantMaterial.enabled);
-    return saved == null ? (await _read(owner)).isNotEmpty : saved == '1';
-  });
+  Future<({bool enabled, bool explicitlyDisabled})> assistantPreference() =>
+      _access((owner) async {
+        final saved = await _get(owner, AssistantMaterial.enabled);
+        if (saved == '0') return (enabled: false, explicitlyDisabled: true);
+        if (saved == '1') return (enabled: true, explicitlyDisabled: false);
+        return (
+          enabled: (await _read(owner)).isNotEmpty,
+          explicitlyDisabled: false,
+        );
+      });
+
+  Future<bool> assistantEnabled() async =>
+      (await assistantPreference()).enabled;
 
   Future<void> setAssistantEnabled(bool enabled) => _access((owner) async {
     await _put(owner, AssistantMaterial.enabled, null, enabled ? '1' : '0');

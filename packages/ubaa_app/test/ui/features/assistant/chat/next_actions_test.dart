@@ -35,7 +35,12 @@ Future<void> _open(
             (open == null
                 ? null
                 : AssistantShell(current: () => true, feature: (_) => open())),
-        child: Scaffold(body: Builder(builder: AssistantEntry.home)),
+        child: Scaffold(
+          body: Builder(
+            builder: (context) =>
+                AssistantEntry.headerButton(context) ?? const SizedBox.shrink(),
+          ),
+        ),
       ),
     ),
   );
@@ -231,7 +236,13 @@ void main() {
               utility: utilities.add,
               feature: (_) {},
             ),
-            child: Scaffold(body: Builder(builder: AssistantEntry.home)),
+            child: Scaffold(
+              body: Builder(
+                builder: (context) =>
+                    AssistantEntry.headerButton(context) ??
+                    const SizedBox.shrink(),
+              ),
+            ),
           ),
         ),
       ),

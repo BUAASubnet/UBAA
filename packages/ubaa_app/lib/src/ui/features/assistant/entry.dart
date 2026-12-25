@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../shared/sync_status.dart' show uiIsTouchPlatform;
+import '../../theme.dart' show UbaaTheme;
 import '../../write_callbacks.dart' show YgdkPhotoPicker;
 import 'assistant_shell.dart';
 import 'chat.dart';
 import 'chat_session.dart';
+import 'controls.dart';
 import 'memories.dart';
 import 'page_scope.dart';
 import 'settings.dart';
@@ -48,93 +51,62 @@ class AssistantEntry extends StatefulWidget {
   static AssistantChatSession? sessionOf(BuildContext context) =>
       context.findAncestorStateOfType<_AssistantEntryState>()?._pages.session;
 
-  static void prepareEntry(BuildContext context) => context
-      .findAncestorStateOfType<_AssistantEntryState>()
-      ?._pages
-      .session
-      .prepareEntry();
-
   static void openChat(BuildContext context, {String draft = ''}) => context
       .findAncestorStateOfType<_AssistantEntryState>()
       ?.open(draft: draft);
 
-  static Widget? buildEmbeddedChat(
-    BuildContext context, {
-    required VoidCallback onBack,
-    required ValueChanged<AssistantLink> onNavigateLink,
-  }) => context.findAncestorStateOfType<_AssistantEntryState>()?._embeddedChat(
-    onBack: onBack,
-    onNavigateLink: onNavigateLink,
-  );
-
-  static Widget home(BuildContext context) {
-    final entry = context.findAncestorStateOfType<_AssistantEntryState>();
-    if (entry == null) return const SizedBox.shrink();
-    return ListenableBuilder(
-      listenable: entry._pages.session,
-      builder: (context, _) {
-        final session = entry._pages.session;
-        final waiting = session.waitingForUser;
-        final running = session.busy;
-        final hint = waiting
-            ? 'UBAA 助手等待确认'
-            : running
-            ? 'UBAA 助手正在回复…'
-            : '问问 UBAA 助手';
-        final leading = waiting
-            ? Icon(
-                Icons.notifications_active_outlined,
-                color: Theme.of(context).colorScheme.primary,
-              )
-            : running
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.auto_awesome_outlined);
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SearchBar(
-                    elevation: const WidgetStatePropertyAll(0),
-                    backgroundColor: WidgetStatePropertyAll(
-                      Theme.of(context).colorScheme.surfaceContainerHigh,
-                    ),
-                    leading: Padding(
-                      padding: const EdgeInsets.only(left: 8),
-                      child: leading,
-                    ),
-                    hintText: hint,
-                    readOnly: true,
-                    onTap: entry.open,
-                    trailing: [
-                      IconButton(
-                        tooltip: '打开 UBAA 助手',
-                        onPressed: entry.open,
-                        icon: const Icon(Icons.arrow_forward),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+  /// 手机端顶栏右上角胶囊入口：未配置新用户保持高亮可见，主动关闭后隐藏。
+  static Widget? headerButton(BuildContext context, {Key? key}) {
+    final target = _resolveEntry(context);
+    if (target == null) return null;
+    return _AssistantEntrySurface(
+      target: target,
+      builder: (context, status) => _AssistantHeaderPill(
+        key: key,
+        status: status,
+        onPressed: target.onPressed,
+      ),
     );
   }
 
-  static Future<void> refreshAvailability(BuildContext context) async {
-    await context
-        .findAncestorStateOfType<_AssistantEntryState>()
-        ?._refreshAvailability();
+  /// 宽屏侧边栏常驻入口：收起态为圆角图标按钮，展开态为带快捷键提示的胶囊按钮。
+  static Widget? railButton(
+    BuildContext context, {
+    required bool extended,
+    Key? key,
+  }) {
+    final target = _resolveEntry(context);
+    if (target == null) return null;
+    return _AssistantEntrySurface(
+      target: target,
+      builder: (context, status) => _AssistantRailAction(
+        key: key,
+        extended: extended,
+        status: status,
+        onPressed: target.onPressed,
+      ),
+    );
+  }
+
+  static _AssistantEntryTarget? _resolveEntry(BuildContext context) {
+    final controls = AssistantControls.maybeOf(context);
+    final entry = context.findAncestorStateOfType<_AssistantEntryState>();
+    if (entry != null) {
+      return _AssistantEntryTarget(
+        enabled: true,
+        session: entry._pages.session,
+        onPressed: entry.open,
+      );
+    }
+    if (controls == null || controls.entryHidden) return null;
+    return _AssistantEntryTarget(
+      enabled: false,
+      session: null,
+      onPressed: () => AssistantControls.promptEnable(
+        context,
+        onEnabled: () => AssistantEntry.openChat(context),
+      ),
+    );
   }
 
   static void openSettings(BuildContext context) => context
@@ -151,6 +123,270 @@ class AssistantEntry extends StatefulWidget {
 
   @override
   State<AssistantEntry> createState() => _AssistantEntryState();
+}
+
+final class _AssistantEntryTarget {
+  const _AssistantEntryTarget({
+    required this.enabled,
+    required this.session,
+    required this.onPressed,
+  });
+
+  final bool enabled;
+  final AssistantChatSession? session;
+  final VoidCallback onPressed;
+}
+
+final class _AssistantEntryStatus {
+  const _AssistantEntryStatus({
+    required this.enabled,
+    required this.running,
+    required this.waiting,
+  });
+
+  final bool enabled;
+  final bool running;
+  final bool waiting;
+
+  String get label => waiting
+      ? '待确认'
+      : running
+      ? '回复中'
+      : 'AI 助手';
+
+  String get tooltip => !enabled
+      ? '开启 UBAA 助手'
+      : waiting
+      ? 'UBAA 助手等待确认'
+      : '打开 UBAA 助手';
+}
+
+class _AssistantEntrySurface extends StatelessWidget {
+  const _AssistantEntrySurface({required this.target, required this.builder});
+
+  final _AssistantEntryTarget target;
+  final Widget Function(BuildContext context, _AssistantEntryStatus status)
+  builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = target.session;
+    if (session == null) {
+      return builder(
+        context,
+        _AssistantEntryStatus(
+          enabled: target.enabled,
+          running: false,
+          waiting: false,
+        ),
+      );
+    }
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) => builder(
+        context,
+        _AssistantEntryStatus(
+          enabled: target.enabled,
+          running: session.busy,
+          waiting: session.waitingForUser,
+        ),
+      ),
+    );
+  }
+}
+
+Widget _assistantEntryIcon(
+  _AssistantEntryStatus status, {
+  required Color foreground,
+  required double iconSize,
+  required double spinnerSize,
+}) {
+  if (status.waiting) {
+    return Icon(Icons.notifications_active_outlined, size: iconSize);
+  }
+  if (status.running) {
+    return SizedBox(
+      width: spinnerSize,
+      height: spinnerSize,
+      child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
+    );
+  }
+  return Icon(Icons.auto_awesome, size: iconSize);
+}
+
+class _AssistantHeaderPill extends StatelessWidget {
+  const _AssistantHeaderPill({
+    super.key,
+    required this.status,
+    required this.onPressed,
+  });
+
+  final _AssistantEntryStatus status;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final bg = status.waiting ? colors.primary : colors.primaryContainer;
+    final fg = status.waiting ? colors.onPrimary : colors.onPrimaryContainer;
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: Tooltip(
+        message: status.tooltip,
+        excludeFromSemantics: true,
+        child: FilledButton.tonalIcon(
+          onPressed: onPressed,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 36),
+            tapTargetSize: MaterialTapTargetSize.padded,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            shape: const StadiumBorder(),
+            elevation: 0,
+            backgroundColor: bg,
+            foregroundColor: fg,
+            side: status.waiting
+                ? BorderSide.none
+                : BorderSide(color: colors.primary.withValues(alpha: 0.2)),
+            textStyle: theme.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          icon: _assistantEntryIcon(
+            status,
+            foreground: fg,
+            iconSize: 16,
+            spinnerSize: 14,
+          ),
+          label: Text(status.label, maxLines: 1, softWrap: false),
+        ),
+      ),
+    );
+  }
+}
+
+class _AssistantRailAction extends StatelessWidget {
+  const _AssistantRailAction({
+    super.key,
+    required this.extended,
+    required this.status,
+    required this.onPressed,
+  });
+
+  final bool extended;
+  final _AssistantEntryStatus status;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final bg = status.waiting ? colors.primary : colors.primaryContainer;
+    final fg = status.waiting ? colors.onPrimary : colors.onPrimaryContainer;
+    final side = status.waiting
+        ? BorderSide.none
+        : BorderSide(color: colors.primary.withValues(alpha: 0.2));
+    if (!extended) {
+      return IconButton(
+        tooltip: status.tooltip,
+        onPressed: onPressed,
+        style: IconButton.styleFrom(
+          minimumSize: const Size(56, 48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+          ),
+          backgroundColor: bg,
+          foregroundColor: fg,
+          side: side,
+        ),
+        icon: _assistantEntryIcon(
+          status,
+          foreground: fg,
+          iconSize: 22,
+          spinnerSize: 18,
+        ),
+      );
+    }
+    final showShortcut =
+        status.enabled &&
+        !status.running &&
+        !status.waiting &&
+        !uiIsTouchPlatform(context);
+    final shortcut = theme.platform == TargetPlatform.macOS ? '⌘K' : 'Ctrl+K';
+    return Tooltip(
+      message: status.tooltip,
+      excludeFromSemantics: true,
+      child: Material(
+        color: bg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+          side: side,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: IconTheme(
+                data: IconThemeData(color: fg),
+                child: Row(
+                  children: [
+                    _assistantEntryIcon(
+                      status,
+                      foreground: fg,
+                      iconSize: 18,
+                      spinnerSize: 16,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        status.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: fg,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (showShortcut) ...[
+                      const SizedBox(width: 8),
+                      MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.3,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: fg.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            child: Text(
+                              shortcut,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: fg.withValues(alpha: 0.85),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _AssistantEntryState extends State<AssistantEntry> {
@@ -230,29 +466,6 @@ class _AssistantEntryState extends State<AssistantEntry> {
       ),
     );
   }
-
-  Widget _embeddedChat({
-    required VoidCallback onBack,
-    required ValueChanged<AssistantLink> onNavigateLink,
-  }) => _pages.page(
-    (service) => AiChatPage(
-      pickImage: widget.pickImage,
-      pickFile: widget.pickFile,
-      pickDownload: widget.pickDownload,
-      previewFile: widget.previewFile,
-      pages: _pages,
-      service: service,
-      device: widget.device,
-      scan: widget.scan,
-      onTaskLogin: widget.onTaskLogin,
-      loadCgyyDefaults: widget.loadCgyyDefaults,
-      saveCgyyDefaults: widget.saveCgyyDefaults,
-      pickSportPhoto: widget.pickSportPhoto,
-      captureSportPhoto: widget.captureSportPhoto,
-      onBack: onBack,
-      onNavigateLink: onNavigateLink,
-    ),
-  );
 
   Future<void> open({bool settings = false, String draft = ''}) async {
     if (!settings) _pages.session.prepareEntry();

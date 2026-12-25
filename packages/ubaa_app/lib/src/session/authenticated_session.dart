@@ -110,11 +110,13 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
 
   AiProfileStore? _profiles;
   bool? _enabled;
+  bool _explicitlyDisabled = false;
   int _switchRevision = 0;
   Future<void> _switchWrites = Future<void>.value();
   AiProfileStore get profiles =>
       _profiles ?? (throw const SecureMaterialException());
   bool get canManageAssistant => isActive && _profiles != null;
+  bool get assistantExplicitlyDisabled => _explicitlyDisabled;
 
   void _bindProfiles(
     AccountStateStore? accounts,
@@ -134,9 +136,10 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     final store = _profiles;
     if (_enabled != null || store == null || !isActive) return;
     try {
-      final enabled = await store.assistantEnabled();
+      final preference = await store.assistantPreference();
       if (!isActive || !identical(store, _profiles) || _enabled != null) return;
-      _enabled = enabled;
+      _enabled = preference.enabled;
+      _explicitlyDisabled = preference.explicitlyDisabled;
       _replaceAssistant();
     } on SecureMaterialException {
       // 无法确认原许可时保持关闭，仍可在设置中清理本机数据。
@@ -153,6 +156,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     // 关闭先使在途任务失效，开启则在本机选择保存成功后才装配服务。
     if (!enabled) {
       _enabled = false;
+      _explicitlyDisabled = true;
       _replaceAssistant();
     }
     await trackWrite(write);
@@ -161,6 +165,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
     }
     if (enabled && revision == _switchRevision && assistant == null) {
       _enabled = true;
+      _explicitlyDisabled = false;
       _replaceAssistant();
     }
   }

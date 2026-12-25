@@ -277,6 +277,7 @@ final class HostFeatureAccess {
     if (!_session.canManageAssistant) return shell;
     return AssistantControls(
       enabled: assistant != null,
+      entryHidden: assistant == null && _session.assistantExplicitlyDisabled,
       recipient: () {
         _auth.checkCurrent();
         return _session.assistantRecipient();

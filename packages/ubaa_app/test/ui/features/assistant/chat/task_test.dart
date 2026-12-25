@@ -264,7 +264,13 @@ void main() {
           home: AssistantEntry(
             service: service,
             onTaskLogin: (_, event) => request = event,
-            child: Scaffold(body: Builder(builder: AssistantEntry.home)),
+            child: Scaffold(
+              body: Builder(
+                builder: (context) =>
+                    AssistantEntry.headerButton(context) ??
+                    const SizedBox.shrink(),
+              ),
+            ),
           ),
         ),
       );
