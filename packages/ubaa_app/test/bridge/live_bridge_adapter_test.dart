@@ -3,8 +3,37 @@ import 'package:ubaa_app/src/bridge/home/agenda_projection.dart';
 import 'package:ubaa_app/src/bridge/live_bridge_mappers.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show LiveBridgeSessionClient;
+
+final class _FinanceClient extends Fake implements BridgeClient {
+  @override
+  Future<(FinancePrivateReimbursements, BridgeFinanceMeta)?>
+  financePrivateReimbursements({required BridgeReadMode mode}) async => (
+    const FinancePrivateReimbursements(entries: [], total: 0),
+    const BridgeFinanceMeta(
+      read: BridgeReadMeta(
+        origin: BridgeReadOrigin.online,
+        route: ConnectionMode.direct,
+        complete: true,
+        failedSubscopes: [],
+      ),
+      savedForOffline: false,
+      saveError: BridgeCacheFailure.capacity,
+    ),
+  );
+}
 
 void main() {
+  test('报销在线结果完整但写入超限时不标记已保存', () async {
+    final client = LiveBridgeSessionClient(
+      _FinanceClient(),
+      configDir: 'fixture',
+    );
+    final result = await client.fetchFinancePrivateReimbursements();
+    expect(result.savedForOffline, isFalse);
+    expect(result.saveError, CacheMaintenanceFailure.capacity);
+  });
+
   test('空库激活已有失效水位，今日课表仍未读取', () {
     final snapshot = BridgeBootstrapSnapshot(
       todaySchedule: null,

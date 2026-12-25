@@ -13,6 +13,7 @@ import 'bhpan/models.dart';
 import 'cache.dart';
 import 'campus.dart';
 import 'cloud_print.dart';
+import 'finance.dart';
 import 'initialization.dart';
 import 'interactive_auth.dart';
 import 'mirrors.dart';
@@ -318,11 +319,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
   Future<String> exportRawDiagnostics();
 
-  Future<(FinanceIncomes, BridgeReadMeta)?> financeIncomes({
+  Future<(FinanceIncomes, BridgeFinanceMeta)?> financeIncomes({
     required BridgeReadMode mode,
   });
 
-  Future<(FinancePrivateReimbursements, BridgeReadMeta)?>
+  Future<(FinancePrivateReimbursements, BridgeFinanceMeta)?>
   financePrivateReimbursements({required BridgeReadMode mode});
 
   Future<(GradeData, BridgeReadMeta)?> grades({

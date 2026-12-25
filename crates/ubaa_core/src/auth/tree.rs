@@ -1,7 +1,7 @@
 //! 三级单飞认证树（`AuthTree`）：
 //! - L0：跨路线共享 `l0_lock`（L0a iBUAA 静默票据 + L0b 单向事件流 5s oneshot 回填 + 冷却态）
 //! - L1：独立路线单飞栅栏（`direct_gate` / `webvpn_gate`，持有 `auth_gen` 防止 8-way 401 惊群）
-//! - L2：14 个独立业务子系统栅栏（`SubsystemGate`，互不阻塞，其中 `Judge` 串行化 `select_course`）
+//! - L2：独立业务锁（`SubsystemGate`，其中 `Judge` 串行化 `select_course`）
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -22,7 +22,7 @@ use super::ibuaa::IbuaaCoordinator;
 /// L0b 向宿主请求安全存储密码的最大等待期限。
 pub(crate) const L0B_CREDENTIAL_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// 15 个有状态业务子系统；L2 锁按子系统完全隔离，互不阻塞。
+/// 每个枚举值对应一把独立的 L2 锁。
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum SubsystemKind {
     Byxt = 0,
@@ -36,14 +36,15 @@ pub(crate) enum SubsystemKind {
     Bhpan = 8,
     Libbook = 9,
     Ihome = 10,
-    Finance = 11,
+    FinanceIncomes = 11,
     HealthCloud = 12,
     CloudPrint = 13,
     Evaluation = 14,
+    FinancePrivateReimbursements = 15,
 }
 
 impl SubsystemKind {
-    pub(crate) const COUNT: usize = 15;
+    pub(crate) const COUNT: usize = 16;
 }
 
 /// 单个有状态业务子系统的 L2 独立单飞锁与版本号。

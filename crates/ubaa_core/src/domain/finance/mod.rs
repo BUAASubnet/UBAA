@@ -36,7 +36,16 @@ pub struct FinanceIncomes {
     pub total: u32,
 }
 
-/// 报销款对私查询的可见投影；余额不等同于收入或实发，不含对方银行账号与附件。
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FinanceReimbursementStatus {
+    Success,
+    Failed,
+    Unknown,
+}
+
+/// 报销款对私查询的可见投影，报销金额不计入学生收入。
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,10 +53,13 @@ pub struct FinancePrivateReimbursement {
     pub id: String,
     pub voucher_date: Option<String>,
     pub voucher_number: Option<String>,
+    pub entry_number: String,
     pub summary: Option<String>,
     pub balance_cents: Option<i64>,
     pub counterparty: Option<String>,
     pub counterparty_bank: Option<String>,
+    pub status: FinanceReimbursementStatus,
+    pub status_text: Option<String>,
 }
 impl std::fmt::Debug for FinancePrivateReimbursement {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -55,7 +67,7 @@ impl std::fmt::Debug for FinancePrivateReimbursement {
     }
 }
 
-/// 本次筛选范围的完整结果；只代表当前年度成功且余额非负的查询记录。
+/// 本次查询范围的完整报销款对私记录；与学生收入保持独立口径。
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

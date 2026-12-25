@@ -24,6 +24,7 @@ import 'api/cache.dart';
 import 'api/campus.dart';
 import 'api/client.dart';
 import 'api/cloud_print.dart';
+import 'api/finance.dart';
 import 'api/initialization.dart';
 import 'api/interactive_auth.dart';
 import 'api/mirrors.dart';
@@ -930,12 +931,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_box_autoadd_record_exam_arrangement_bridge_read_meta(dynamic raw);
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)
-  dco_decode_box_autoadd_record_finance_incomes_bridge_read_meta(dynamic raw);
+  (FinanceIncomes, BridgeFinanceMeta)
+  dco_decode_box_autoadd_record_finance_incomes_bridge_finance_meta(
+    dynamic raw,
+  );
 
   @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)
-  dco_decode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+  (FinancePrivateReimbursements, BridgeFinanceMeta)
+  dco_decode_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
     dynamic raw,
   );
 
@@ -1457,6 +1460,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeFinanceMeta dco_decode_bridge_finance_meta(dynamic raw);
+
+  @protected
   BridgeHangzhouCgyyCaptcha dco_decode_bridge_hangzhou_cgyy_captcha(
     dynamic raw,
   );
@@ -1834,6 +1840,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FinancePrivateReimbursements dco_decode_finance_private_reimbursements(
+    dynamic raw,
+  );
+
+  @protected
+  FinanceReimbursementStatus dco_decode_finance_reimbursement_status(
     dynamic raw,
   );
 
@@ -2702,14 +2713,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)?
-  dco_decode_opt_box_autoadd_record_finance_incomes_bridge_read_meta(
+  (FinanceIncomes, BridgeFinanceMeta)?
+  dco_decode_opt_box_autoadd_record_finance_incomes_bridge_finance_meta(
     dynamic raw,
   );
 
   @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)?
-  dco_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+  (FinancePrivateReimbursements, BridgeFinanceMeta)?
+  dco_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
     dynamic raw,
   );
 
@@ -2992,12 +3003,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_record_exam_arrangement_bridge_read_meta(dynamic raw);
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)
-  dco_decode_record_finance_incomes_bridge_read_meta(dynamic raw);
+  (FinanceIncomes, BridgeFinanceMeta)
+  dco_decode_record_finance_incomes_bridge_finance_meta(dynamic raw);
 
   @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)
-  dco_decode_record_finance_private_reimbursements_bridge_read_meta(
+  (FinancePrivateReimbursements, BridgeFinanceMeta)
+  dco_decode_record_finance_private_reimbursements_bridge_finance_meta(
     dynamic raw,
   );
 
@@ -4234,14 +4245,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)
-  sse_decode_box_autoadd_record_finance_incomes_bridge_read_meta(
+  (FinanceIncomes, BridgeFinanceMeta)
+  sse_decode_box_autoadd_record_finance_incomes_bridge_finance_meta(
     SseDeserializer deserializer,
   );
 
   @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)
-  sse_decode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+  (FinancePrivateReimbursements, BridgeFinanceMeta)
+  sse_decode_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
     SseDeserializer deserializer,
   );
 
@@ -4961,6 +4972,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeFinanceMeta sse_decode_bridge_finance_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeHangzhouCgyyCaptcha sse_decode_bridge_hangzhou_cgyy_captcha(
     SseDeserializer deserializer,
   );
@@ -5434,6 +5450,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FinancePrivateReimbursements sse_decode_finance_private_reimbursements(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FinanceReimbursementStatus sse_decode_finance_reimbursement_status(
     SseDeserializer deserializer,
   );
 
@@ -6522,14 +6543,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)?
-  sse_decode_opt_box_autoadd_record_finance_incomes_bridge_read_meta(
+  (FinanceIncomes, BridgeFinanceMeta)?
+  sse_decode_opt_box_autoadd_record_finance_incomes_bridge_finance_meta(
     SseDeserializer deserializer,
   );
 
   @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)?
-  sse_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+  (FinancePrivateReimbursements, BridgeFinanceMeta)?
+  sse_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
     SseDeserializer deserializer,
   );
 
@@ -6882,14 +6903,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)
-  sse_decode_record_finance_incomes_bridge_read_meta(
+  (FinanceIncomes, BridgeFinanceMeta)
+  sse_decode_record_finance_incomes_bridge_finance_meta(
     SseDeserializer deserializer,
   );
 
   @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)
-  sse_decode_record_finance_private_reimbursements_bridge_read_meta(
+  (FinancePrivateReimbursements, BridgeFinanceMeta)
+  sse_decode_record_finance_private_reimbursements_bridge_finance_meta(
     SseDeserializer deserializer,
   );
 
@@ -8374,15 +8395,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_record_finance_incomes_bridge_read_meta(
-    (FinanceIncomes, BridgeReadMeta) self,
+  void sse_encode_box_autoadd_record_finance_incomes_bridge_finance_meta(
+    (FinanceIncomes, BridgeFinanceMeta) self,
     SseSerializer serializer,
   );
 
   @protected
   void
-  sse_encode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
-    (FinancePrivateReimbursements, BridgeReadMeta) self,
+  sse_encode_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
+    (FinancePrivateReimbursements, BridgeFinanceMeta) self,
     SseSerializer serializer,
   );
 
@@ -9288,6 +9309,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_finance_meta(
+    BridgeFinanceMeta self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_hangzhou_cgyy_captcha(
     BridgeHangzhouCgyyCaptcha self,
     SseSerializer serializer,
@@ -9917,6 +9944,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_finance_private_reimbursements(
     FinancePrivateReimbursements self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_finance_reimbursement_status(
+    FinanceReimbursementStatus self,
     SseSerializer serializer,
   );
 
@@ -11247,15 +11280,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_record_finance_incomes_bridge_read_meta(
-    (FinanceIncomes, BridgeReadMeta)? self,
+  void sse_encode_opt_box_autoadd_record_finance_incomes_bridge_finance_meta(
+    (FinanceIncomes, BridgeFinanceMeta)? self,
     SseSerializer serializer,
   );
 
   @protected
   void
-  sse_encode_opt_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
-    (FinancePrivateReimbursements, BridgeReadMeta)? self,
+  sse_encode_opt_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
+    (FinancePrivateReimbursements, BridgeFinanceMeta)? self,
     SseSerializer serializer,
   );
 
@@ -11636,14 +11669,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_record_finance_incomes_bridge_read_meta(
-    (FinanceIncomes, BridgeReadMeta) self,
+  void sse_encode_record_finance_incomes_bridge_finance_meta(
+    (FinanceIncomes, BridgeFinanceMeta) self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_record_finance_private_reimbursements_bridge_read_meta(
-    (FinancePrivateReimbursements, BridgeReadMeta) self,
+  void sse_encode_record_finance_private_reimbursements_bridge_finance_meta(
+    (FinancePrivateReimbursements, BridgeFinanceMeta) self,
     SseSerializer serializer,
   );
 

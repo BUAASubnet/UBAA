@@ -5,7 +5,6 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
         BridgeError,
         BridgeErrorCode,
         BridgeErrorKind,
-        BridgeReadMeta,
         UserProfile;
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
@@ -31,7 +30,7 @@ UserSummary? bridgeProfileSummary(
   );
 }
 
-(T, BridgeReadMeta) bridgeRequireOnlineRead<T>((T, BridgeReadMeta)? read) {
+T bridgeRequireOnlineRead<T extends Object>(T? read) {
   if (read == null) {
     throw const BackendException(
       UbaaErrorCode.internalError,

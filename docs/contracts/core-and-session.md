@@ -37,7 +37,7 @@ Core `TransportHub`、`RequestContext` 与三级单飞 `AuthTree` 负责 Direct/
   - **L0a（`IbuaaCoordinator`）**：经 `ibuaa_http` 优先使用本机加密原生票据（`TicketStore`）静默换取 CAS TGT/ST 并桥接进入 L1。
   - **L0b（单向事件流 + 5s `oneshot` + `zeroize`）**：仅当 L0a 不可用或被拒时，在 L0 单飞锁内生成唯一 `request_id`、挂载 **5 秒硬超时**的 `oneshot` 并推送 `CoreEvent::RequestL0bCredential`；宿主仅在允许自动登录时调正向 FFI `supply_l0b_credential`（移入 `Zeroizing<String>` 并在 SSO POST 后清零），否则调 `decline_l0b_credential`。超时、拒绝、验证码或密码错误立即释放锁、进入冷却并广播 `AuthNeedsInteraction`，**保留已缓存页面可读，不踢回登录页**。
   - **L1（双路线独立 `SingleflightGate`）**：`direct_gate` 与 `webvpn_gate` 各自持有 `AsyncMutex<()>` 与 `auth_gen: AtomicU64`。并发 401 时仅首位执行一次重认证并推进 `auth_gen`，其余等待者跳过重登直接重放（零惊群）。
-  - **L2（14 个子系统独立 `SubsystemGate`）**：为 `Byxt`、`Portal`、`Spoc`、`Judge`、`Ygdk`、`Bykc`、`Cgyy`、`HzCgyy`、`Bhpan`、`Libbook`、`Ihome`、`Finance`、`HealthCloud`、`CloudPrint` 各自配置独立锁与版本计数；`Judge` 锁严格串行保护 `select_course`。
+  - **L2（业务锁 `SubsystemGate`）** 按业务操作隔离。例如，`Judge` 锁串行保护 `select_course`。学生收入与报销款对私各用一把锁，同一客户端的同类查询从选路到缓存提交依次执行，两类查询可以并行。
 - **主会话双槽 CAS 与退出边界。** `DualSessionCoordinator` 在私有目录 `session.json` 中保留 Direct 与 WebVPN 两个独立槽位，单次 compare-exchange 原子落盘，不含密码、L0b 材料与业务令牌。退出按操作范围清理槽位并尝试远端注销，新会话发布前撤销旧撤销令牌。
 
 ### 业务会话缓存
@@ -104,7 +104,7 @@ Core 持有统一仓储 `Repository`（SQLite v9 加密持久化 + `MemoryOnlySt
 
 - 缓存资料保留学校已提供的展示值，不还原遮罩，不保存证件或登录材料。网络抖动与会话重建不清空同账号 UI 槽位，保留导航、筛选、滚动、分页与草稿；仅确认换号、退出或显式清理时销毁并重置 `ResourceStore`。
 - 财务收入快照保留可选的部门名称、项目编号和项目名称，旧记录缺失时读取为 `null`。
-- 报销款对私查询使用独立快照和缓存键，不与财务收入合并；旧收入记录无需迁移。对私记录保留凭证日期、凭证编号、摘要、余额、对方单位和对方银行，不保存对方账号、回单图片或报销人字段。
+- 报销款对私查询使用独立快照和缓存键，不与财务收入合并；旧收入记录无需迁移。对私记录保留凭证日期、凭证编号、分录编号、摘要、报销金额（学校网页错配将金额列写为“余额”）、对方单位、对方银行与交易状态，不保存对方账号或回单图片字段。
 
 ### 缓存错误语义
 
@@ -130,7 +130,7 @@ CLI、Bridge 和界面通过 [Core 只读 facade](../../crates/ubaa_core/src/fac
 
 - 采用有证据的 WebVPN 路线，全部分页成功后才发布完整快照；人民币金额精确且区分空值和零；证件、银行账号、门户票据和 Token 不进入公开结果或缓存。接口见[财务 facade](../../crates/ubaa_core/src/facade/finance/)。
 - 部门名称、项目编号、项目名称分别来自 `bmmc`、`xmbh`、`xmmc`，缺失为 `null`；详情展示并纳入搜索。
-- 报销款对私查询独立分页读取，范围仅限筛选条件下“成功”且余额非负的当年财务录入。金额字段表示余额，不并入学生收入的应发、实发或税额合计；该记录不表示全部历史或实际到账，页面展示与收入合计保持独立口径，只呈现可用事实。
+- 报销款对私查询独立按页读取全历史完整范围，分页完整性由同页及跨页 `tableCount` 恒定与连续行号 `rn`（`1..=tableCount`）控制，持久记录 ID 采用 `lybh:pznm:flbh:fflsh` 四段式复合键（碰撞组内按确定性字段稳定排序追加 `#序号` 消歧）。报销金额不计入学生收入的应发、实发或税额。报销总计与月度小计只累计交易成功且金额已知的记录。没有可计入的金额时显示“—”。
 
 ### 部分读取
 

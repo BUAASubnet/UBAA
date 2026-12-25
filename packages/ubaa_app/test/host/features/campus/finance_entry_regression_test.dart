@@ -77,7 +77,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('合成旧补助'), findsOneWidget);
-      expect(find.textContaining('离线记录'), findsOneWidget);
+      expect(find.textContaining('（正在更新）'), findsOneWidget);
       if (offline) {
         client.fresh.completeError(
           const BackendException(UbaaErrorCode.networkError),

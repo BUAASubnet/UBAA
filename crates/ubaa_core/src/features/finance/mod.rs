@@ -4,32 +4,68 @@ mod parser;
 #[cfg(test)]
 mod tests;
 use crate::domain::{FinanceIncomes, FinancePrivateReimbursements};
-use crate::error::{ErrorCode, Result};
-use crate::ports::HttpRequest;
+use crate::error::{Result, UbaaError};
+use crate::internal::route_state::FinanceCredential;
+use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 
 use parser::failure;
 
-pub(crate) async fn incomes(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
-    for attempt in 0..2 {
-        let result = read_all(runtime).await;
-        if let Err(error) = &result
-            && error.code == ErrorCode::AuthenticationRequired
-        {
-            if !error.is_business_authentication() {
-                runtime.feature_state().finance.clear();
-            }
-            if attempt == 0 {
-                continue;
-            }
-        }
-        return result;
+async fn with_finance_recovery<T>(
+    runtime: &mut ClientRuntime,
+    read: impl AsyncFn(&mut ClientRuntime) -> Result<T>,
+) -> Result<T> {
+    match read(runtime).await {
+        Err(error) if error.is_business_authentication() => read(runtime).await,
+        result => result,
     }
-    Err(failure("finance_login", "recovery_exhausted"))
 }
-async fn read_all(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
+
+async fn request_page(
+    runtime: &mut ClientRuntime,
+    credential: &FinanceCredential,
+    expected: &str,
+    body: Vec<u8>,
+    stage: &'static str,
+) -> Result<(HttpResponse, serde_json::Value)> {
+    let request = HttpRequest::post(expected, body)
+        .with_header("Content-Type", "application/json")
+        .with_header(
+            "Authorization",
+            format!("Bearer {}", credential.token.expose_secret()),
+        );
+    let response = runtime
+        .request_with_pre_send_check(request, |r| auth::check(r, credential.generation))
+        .await?;
+    auth::check_response(runtime, &response, expected, credential.generation)?;
+    let data = match response.status {
+        200 => parser::envelope(&response.body, stage)
+            .map_err(|error| error.with_http_status(response.status)),
+        401 => {
+            Err(UbaaError::authentication_required("财务登录已失效").with_business_authentication())
+        }
+        _ => {
+            return Err(failure(stage, "http_status_invalid")
+                .with_response(&response.body, Some(response.status)));
+        }
+    }
+    .inspect_err(|error| {
+        if error.is_business_authentication() {
+            runtime
+                .feature_state()
+                .finance
+                .clear_credential_if_matches(credential);
+        }
+    })?;
+    Ok((response, data))
+}
+
+pub(crate) async fn incomes(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
+    with_finance_recovery(runtime, read_all_incomes).await
+}
+
+async fn read_all_incomes(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
     let credential = auth::ensure(runtime).await?;
-    let generation = runtime.feature_state().finance.generation();
     let expected = runtime.url("https://chaxun.icw.buaa.edu.cn/api-zhcx/getStudentSRCX")?;
     let mut entries = Vec::new();
     let mut ids = std::collections::HashSet::new();
@@ -39,44 +75,12 @@ async fn read_all(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
         let body = serde_json::json!({"userId":credential.user,"currentPage":page,"limit":100})
             .to_string()
             .into_bytes();
-        let request = HttpRequest::post(&expected, body)
-            .with_header("Content-Type", "application/json")
-            .with_header(
-                "Authorization",
-                format!("Bearer {}", credential.token.expose_secret()),
-            );
-        let response = runtime
-            .request_with_pre_send_check(request, |r| auth::check(r, generation))
-            .await?;
-        auth::check_response(runtime, &response, &expected, generation)?;
-        if response.status == 401 {
-            runtime
-                .feature_state()
-                .finance
-                .clear_credential_if_matches(&credential);
-            return Err(crate::error::UbaaError::new(
-                ErrorCode::AuthenticationRequired,
-                crate::error::ErrorKind::Authentication,
-                false,
-                "财务登录已失效",
-            )
-            .with_business_authentication());
-        }
-        if response.status != 200 {
-            return Err(failure("income_page", "http_status_invalid")
-                .with_response(&response.body, Some(response.status)));
-        }
-        let (rows, total) = parser::envelope(&response.body, "income_page")
-            .and_then(|v| parser::page(&v))
-            .inspect_err(|error| {
-                if error.is_business_authentication() {
-                    runtime
-                        .feature_state()
-                        .finance
-                        .clear_credential_if_matches(&credential);
-                }
-            })
-            .map_err(|e| e.with_business_response(&response.body, Some(response.status), "code"))?;
+        let (response, data) =
+            request_page(runtime, &credential, &expected, body, "income_page").await?;
+        let with_response = |error: UbaaError| {
+            error.with_business_response(&response.body, Some(response.status), "code")
+        };
+        let (rows, total) = parser::page(&data).map_err(with_response)?;
         if expected_total.is_some_and(|previous| previous != total) || rows.len() > 100 {
             return Err(failure(
                 "income_pagination",
@@ -86,9 +90,7 @@ async fn read_all(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
         expected_total = Some(total);
         let empty = rows.is_empty();
         for row in rows {
-            let entry = parser::income(&row).map_err(|e| {
-                e.with_business_response(&response.body, Some(response.status), "code")
-            })?;
+            let entry = parser::income(&row).map_err(with_response)?;
             if !ids.insert(entry.id.clone()) {
                 return Err(failure("income_pagination", "record_duplicate"));
             }
@@ -113,34 +115,20 @@ async fn read_all(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
 pub(crate) async fn private_reimbursements(
     runtime: &mut ClientRuntime,
 ) -> Result<FinancePrivateReimbursements> {
-    for attempt in 0..2 {
-        let result = read_all_private_reimbursements(runtime).await;
-        if let Err(error) = &result
-            && error.code == ErrorCode::AuthenticationRequired
-        {
-            if !error.is_business_authentication() {
-                runtime.feature_state().finance.clear();
-            }
-            if attempt == 0 {
-                continue;
-            }
-        }
-        return result;
-    }
-    Err(failure("finance_login", "recovery_exhausted"))
+    with_finance_recovery(runtime, read_all_private_reimbursements).await
 }
 
-fn private_reimbursement_query(start: &str, today: &str, page: u32) -> Vec<u8> {
+fn private_reimbursement_query(page: u32) -> Vec<u8> {
     serde_json::json!({
         "pageId": "X122102",
         "moduleId": "1",
         "groupId": "1",
-        "startDate": start,
-        "endDate": today,
+        "startDate": "",
+        "endDate": "",
         "symbol": ">=",
         "je": 0,
-        "jyzt": "6",
-        "jyztmc": "成功",
+        "jyzt": "",
+        "jyztmc": "",
         "lkdw": "",
         "currentPage": page,
         "limit": 100,
@@ -153,56 +141,24 @@ async fn read_all_private_reimbursements(
     runtime: &mut ClientRuntime,
 ) -> Result<FinancePrivateReimbursements> {
     let credential = auth::ensure(runtime).await?;
-    let generation = runtime.feature_state().finance.generation();
     let expected = runtime.url("https://chaxun.icw.buaa.edu.cn/api-zhcx/bxkxx/getBxkdsList")?;
-    let today = crate::time::shanghai_compact_date(std::time::SystemTime::now());
-    let start = format!("{}0101", &today[..4]);
-    let mut entries = Vec::new();
-    let mut ids = std::collections::HashSet::new();
+    let mut parsed_entries = Vec::new();
     let mut expected_total = None;
     let mut page = 1_u32;
     loop {
-        let body = private_reimbursement_query(&start, &today, page);
-        let request = HttpRequest::post(&expected, body)
-            .with_header("Content-Type", "application/json")
-            .with_header(
-                "Authorization",
-                format!("Bearer {}", credential.token.expose_secret()),
-            );
-        let response = runtime
-            .request_with_pre_send_check(request, |r| auth::check(r, generation))
-            .await?;
-        auth::check_response(runtime, &response, &expected, generation)?;
-        if response.status == 401 {
-            runtime
-                .feature_state()
-                .finance
-                .clear_credential_if_matches(&credential);
-            return Err(crate::error::UbaaError::new(
-                ErrorCode::AuthenticationRequired,
-                crate::error::ErrorKind::Authentication,
-                false,
-                "财务登录已失效",
-            )
-            .with_business_authentication());
-        }
-        if response.status != 200 {
-            return Err(failure("private_reimbursement_page", "http_status_invalid")
-                .with_response(&response.body, Some(response.status)));
-        }
-        let (rows, total) = parser::envelope(&response.body, "private_reimbursement_page")
-            .and_then(|value| parser::private_reimbursement_page(&value))
-            .inspect_err(|error| {
-                if error.is_business_authentication() {
-                    runtime
-                        .feature_state()
-                        .finance
-                        .clear_credential_if_matches(&credential);
-                }
-            })
-            .map_err(|error| {
-                error.with_business_response(&response.body, Some(response.status), "code")
-            })?;
+        let body = private_reimbursement_query(page);
+        let (response, data) = request_page(
+            runtime,
+            &credential,
+            &expected,
+            body,
+            "private_reimbursement_page",
+        )
+        .await?;
+        let with_response = |error: UbaaError| {
+            error.with_business_response(&response.body, Some(response.status), "code")
+        };
+        let (rows, total) = parser::private_reimbursement_page(&data).map_err(with_response)?;
         if expected_total.is_some_and(|previous| previous != total) || rows.len() > 100 {
             return Err(failure(
                 "private_reimbursement_pagination",
@@ -212,18 +168,18 @@ async fn read_all_private_reimbursements(
         expected_total = Some(total);
         let empty = rows.is_empty();
         for row in rows {
-            let entry = parser::private_reimbursement(&row).map_err(|error| {
-                error.with_business_response(&response.body, Some(response.status), "code")
-            })?;
-            if !ids.insert(entry.id.clone()) {
+            let parsed = parser::private_reimbursement_row(&row).map_err(with_response)?;
+            let expected_rn = parsed_entries.len() + 1;
+            if parsed.row_number != expected_rn {
                 return Err(failure(
                     "private_reimbursement_pagination",
-                    "record_duplicate",
+                    "row_number_out_of_sequence",
                 ));
             }
-            entries.push(entry);
+            parsed_entries.push(parsed);
         }
-        if entries.len() == total {
+        if parsed_entries.len() == total {
+            let entries = parser::finalize_private_reimbursements(parsed_entries);
             return Ok(FinancePrivateReimbursements {
                 entries,
                 total: u32::try_from(total).map_err(|_| {
@@ -231,7 +187,7 @@ async fn read_all_private_reimbursements(
                 })?,
             });
         }
-        if empty || entries.len() > total {
+        if empty || parsed_entries.len() > total {
             return Err(failure(
                 "private_reimbursement_pagination",
                 "page_incomplete",
