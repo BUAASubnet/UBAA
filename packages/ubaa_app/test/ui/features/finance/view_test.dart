@@ -177,6 +177,50 @@ void main() {
     expect(service.refreshes, 1);
   });
 
+  testWidgets('连接恢复后旧缓存读取失败不会重复刷新两类记录', (tester) async {
+    final oldIncome = Completer<FinanceSnapshot?>();
+    final oldPrivate = Completer<FinancePrivateReimbursementSnapshot?>();
+    var privateRefreshes = 0;
+    final service = Service()
+      ..onCached = (() => oldIncome.future)
+      ..onCachedPrivate = (() => oldPrivate.future)
+      ..onRefreshPrivate = () async {
+        privateRefreshes++;
+        return privateReimbursementSnapshot([privateReimbursement('new')]);
+      };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FinanceView(
+            service: service,
+            scopeKey: 'same',
+            connecting: true,
+          ),
+        ),
+      ),
+    );
+    service.onCached = null;
+    service.onCachedPrivate = null;
+    await pump(tester, service, scopeKey: 'same');
+    expect(find.text('合成报销'), findsOneWidget);
+    oldIncome.completeError(StateError('旧收入缓存不可用'));
+    oldPrivate.completeError(StateError('旧报销缓存不可用'));
+    await tester.pumpAndSettle();
+    expect(service.refreshes, 1);
+    expect(privateRefreshes, 1);
+  });
+
+  testWidgets('只有一个年份时展示全部记录，包括没有日期的报销', (tester) async {
+    final service = Service()
+      ..onRefreshPrivate = () async => privateReimbursementSnapshot([
+        privateReimbursement('1', balance: 1000),
+        privateReimbursement('2', balance: 3000, summary: '交通费', date: null),
+      ]);
+    await pump(tester, service);
+    expect(find.text('交通费'), findsOneWidget);
+    expect(find.text('¥40.00'), findsOneWidget);
+  });
+
   testWidgets('报销款对私混入同一时间流、汇总卡无横线双行对齐，列表聚焦摘要与金额', (tester) async {
     tester.view.physicalSize = const Size(900, 1200);
     tester.view.devicePixelRatio = 1;
@@ -191,12 +235,12 @@ void main() {
 
     await pump(tester, service);
 
-    expect(find.text('10月'), findsOneWidget);
+    expect(find.text('2026年10月'), findsOneWidget);
     expect(find.text('国家助学金'), findsOneWidget);
     expect(find.text('合成报销'), findsOneWidget);
     expect(find.text('报销'), findsOneWidget);
     expect(find.textContaining('合成单位'), findsNothing);
-    expect(find.text('2026年实发合计'), findsOneWidget);
+    expect(find.text('全部实发合计'), findsOneWidget);
     expect(find.text('收入 1 笔'), findsOneWidget);
     expect(find.text('应发 ¥100.00'), findsOneWidget);
     expect(find.text('扣税 ¥20.00'), findsWidgets);
@@ -281,7 +325,7 @@ void main() {
     // 切换到“学生收入”类别：仅展示学生收入
     await tester.tap(find.widgetWithText(ChoiceChip, '学生收入'));
     await tester.pumpAndSettle();
-    expect(find.text('2026年实发合计'), findsOneWidget);
+    expect(find.text('全部实发合计'), findsOneWidget);
     expect(find.text('国家助学金'), findsOneWidget);
     expect(find.text('当年成功报销'), findsNothing);
   });
@@ -361,9 +405,13 @@ void main() {
 
     expect(find.text('合成报销'), findsOneWidget);
     expect(find.textContaining('实发合计'), findsNothing);
-    expect(find.text('2026年报销合计'), findsOneWidget);
+    expect(find.text('全部报销合计'), findsOneWidget);
     expect(find.textContaining('学生收入刷新失败：收入接口超时'), findsOneWidget);
     expect(find.textContaining('当前仅展示报销款对私记录'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '不存在的摘要');
+    await tester.pumpAndSettle();
+    expect(find.text('没有匹配的记录'), findsOneWidget);
+    expect(find.textContaining('合计'), findsNothing);
   });
 
   testWidgets('同账号重建服务且先前报销尚未就绪时仍读取报销离线缓存', (tester) async {
@@ -526,6 +574,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '不存在');
     await tester.pumpAndSettle();
     expect(find.text('没有匹配的记录'), findsOneWidget);
+    expect(find.textContaining('合计'), findsNothing);
   });
 
   testWidgets('详情区分零税额与缺失税率并说明不代表到账', (tester) async {

@@ -71,7 +71,7 @@ class _FinanceViewState extends State<FinanceView> {
   _FinanceCategory _category = _FinanceCategory.all;
   bool get _loading => _incomeLoading || _privateLoading;
 
-  /// 用户选择的年份；为空时跟随最近一年，[_all] 表示全部年份。
+  /// 多个年份时默认选最近一年，[_all] 表示全部年份。
   String? _year;
   int _revision = 0;
   Future<void>? _pending;
@@ -160,7 +160,7 @@ class _FinanceViewState extends State<FinanceView> {
             setState(() => _snapshot = cached);
           }
         } on Object {
-          // 离线记录读取失败不影响在线读取，也不单独提示。
+          if (!current()) return;
         }
       }
       if (widget.connecting) {
@@ -188,7 +188,7 @@ class _FinanceViewState extends State<FinanceView> {
             setState(() => _privateSnapshot = cached);
           }
         } on Object {
-          // 离线记录读取失败不影响在线读取，也不单独提示。
+          if (!current()) return;
         }
       }
       if (widget.connecting) {
@@ -246,11 +246,6 @@ class _FinanceViewState extends State<FinanceView> {
     required bool hasCategoryRecords,
     required List<_FinanceStreamEntry> visible,
   }) {
-    final showSummary =
-        _snapshot != null ||
-        (_privateSnapshot != null &&
-            (_privateSnapshot!.entries.isNotEmpty ||
-                _category == _FinanceCategory.reimbursement));
     final scopePrefix = keyword.isNotEmpty
         ? '搜索结果'
         : year == _all
@@ -314,7 +309,7 @@ class _FinanceViewState extends State<FinanceView> {
           onRetry: _loading ? null : _load,
         ),
       ],
-      if (showSummary) ...[
+      if (visible.isNotEmpty) ...[
         const SizedBox(height: 12),
         _FinanceSummary(
           scopePrefix: scopePrefix,
@@ -420,10 +415,10 @@ class _FinanceViewState extends State<FinanceView> {
     final periods = _FinancePeriods.of(categoryEntries);
     final years = periods.years;
     final year = switch (_year) {
-      _ when years.length == 1 => years.first,
-      null => years.firstOrNull ?? _all,
-      final picked when picked == _all || years.contains(picked) => picked,
-      _ => years.firstOrNull ?? _all,
+      _ when years.length <= 1 => _all,
+      final String picked when picked == _all || years.contains(picked) =>
+        picked,
+      _ => years.first,
     };
     final keyword = _keyword.trim().toLowerCase();
     final groups = periods.groups
@@ -459,7 +454,7 @@ class _FinanceViewState extends State<FinanceView> {
               ),
             ),
           ),
-          if (categoryEntries.isNotEmpty && visible.isNotEmpty)
+          if (visible.isNotEmpty)
             SliverPadding(
               padding: EdgeInsets.symmetric(horizontal: insets.left),
               sliver: SliverList.builder(
