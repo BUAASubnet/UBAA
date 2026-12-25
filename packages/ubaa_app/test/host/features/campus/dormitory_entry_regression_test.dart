@@ -72,7 +72,7 @@ void main() {
             kind: MeterKind.airConditioning,
             address: '测试房间[空调]',
             remainingKwh: 112,
-            unitPriceCents: 48,
+            unitPriceTenThousandths: 4800,
             referenceAmountCents: 5376,
             readingTime: '2026-01-02T00:00:00',
           ),

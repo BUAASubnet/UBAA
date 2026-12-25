@@ -24,6 +24,16 @@ String dormitoryYuan(int cents) {
   return '${negative ? '-' : ''}¥$whole.$fraction';
 }
 
+String _unitPrice(int tenThousandths) {
+  final cents = dormitoryYuan(tenThousandths ~/ 100);
+  final remainder = tenThousandths % 100;
+  if (remainder == 0) return cents;
+  final extra = remainder % 10 == 0
+      ? (remainder ~/ 10).toString()
+      : remainder.toString().padLeft(2, '0');
+  return '$cents$extra';
+}
+
 /// 当前账号的宿舍位置与两类电表读数，仅执行只读查询。
 class DormitoryView extends StatefulWidget {
   const DormitoryView({
@@ -282,7 +292,7 @@ class _MeterCard extends StatelessWidget {
             DetailField(label: '电表号', value: meter.meterNo),
             DetailField(
               label: '电价',
-              value: '${dormitoryYuan(meter.unitPriceCents)} / 度',
+              value: '${_unitPrice(meter.unitPriceTenThousandths)} / 度',
             ),
             DetailField(
               label: '读数时间',

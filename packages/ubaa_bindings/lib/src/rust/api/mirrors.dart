@@ -1955,7 +1955,7 @@ class ElectricityMeter {
   final MeterKind kind;
   final String address;
   final double remainingKwh;
-  final int unitPriceCents;
+  final int unitPriceTenThousandths;
   final PlatformInt64 referenceAmountCents;
   final String readingTime;
 
@@ -1965,7 +1965,7 @@ class ElectricityMeter {
     required this.kind,
     required this.address,
     required this.remainingKwh,
-    required this.unitPriceCents,
+    required this.unitPriceTenThousandths,
     required this.referenceAmountCents,
     required this.readingTime,
   });
@@ -1977,7 +1977,7 @@ class ElectricityMeter {
       kind.hashCode ^
       address.hashCode ^
       remainingKwh.hashCode ^
-      unitPriceCents.hashCode ^
+      unitPriceTenThousandths.hashCode ^
       referenceAmountCents.hashCode ^
       readingTime.hashCode;
 
@@ -1991,7 +1991,7 @@ class ElectricityMeter {
           kind == other.kind &&
           address == other.address &&
           remainingKwh == other.remainingKwh &&
-          unitPriceCents == other.unitPriceCents &&
+          unitPriceTenThousandths == other.unitPriceTenThousandths &&
           referenceAmountCents == other.referenceAmountCents &&
           readingTime == other.readingTime;
 }

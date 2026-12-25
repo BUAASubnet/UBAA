@@ -40,7 +40,8 @@ pub struct ElectricityMeter {
     pub kind: MeterKind,
     pub address: String,
     pub remaining_kwh: f64,
-    pub unit_price_cents: u32,
+    /// 每度电价，以万分之一元为单位，与参考金额计算使用同一精度。
+    pub unit_price_ten_thousandths: u32,
     pub reference_amount_cents: i64,
     pub reading_time: String,
 }

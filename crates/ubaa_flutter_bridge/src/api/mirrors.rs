@@ -1320,7 +1320,7 @@ pub struct _ElectricityMeter {
     pub kind: MeterKind,
     pub address: String,
     pub remaining_kwh: f64,
-    pub unit_price_cents: u32,
+    pub unit_price_ten_thousandths: u32,
     pub reference_amount_cents: i64,
     pub reading_time: String,
 }

@@ -15556,7 +15556,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       kind: dco_decode_meter_kind(arr[2]),
       address: dco_decode_String(arr[3]),
       remainingKwh: dco_decode_f_64(arr[4]),
-      unitPriceCents: dco_decode_u_32(arr[5]),
+      unitPriceTenThousandths: dco_decode_u_32(arr[5]),
       referenceAmountCents: dco_decode_i_64(arr[6]),
       readingTime: dco_decode_String(arr[7]),
     );
@@ -25688,7 +25688,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_kind = sse_decode_meter_kind(deserializer);
     var var_address = sse_decode_String(deserializer);
     var var_remainingKwh = sse_decode_f_64(deserializer);
-    var var_unitPriceCents = sse_decode_u_32(deserializer);
+    var var_unitPriceTenThousandths = sse_decode_u_32(deserializer);
     var var_referenceAmountCents = sse_decode_i_64(deserializer);
     var var_readingTime = sse_decode_String(deserializer);
     return ElectricityMeter(
@@ -25697,7 +25697,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       kind: var_kind,
       address: var_address,
       remainingKwh: var_remainingKwh,
-      unitPriceCents: var_unitPriceCents,
+      unitPriceTenThousandths: var_unitPriceTenThousandths,
       referenceAmountCents: var_referenceAmountCents,
       readingTime: var_readingTime,
     );
@@ -36320,7 +36320,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_meter_kind(self.kind, serializer);
     sse_encode_String(self.address, serializer);
     sse_encode_f_64(self.remainingKwh, serializer);
-    sse_encode_u_32(self.unitPriceCents, serializer);
+    sse_encode_u_32(self.unitPriceTenThousandths, serializer);
     sse_encode_i_64(self.referenceAmountCents, serializer);
     sse_encode_String(self.readingTime, serializer);
   }

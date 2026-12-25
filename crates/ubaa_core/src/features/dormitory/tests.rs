@@ -348,7 +348,7 @@ fn parses_remaining_energy_and_four_decimal_price_reference_amount() {
     )
     .unwrap();
     assert_eq!(value.remaining_kwh, 112.0);
-    assert_eq!(value.unit_price_cents, 48);
+    assert_eq!(value.unit_price_ten_thousandths, 4800);
     assert_eq!(value.reference_amount_cents, 5376);
     assert_eq!(value.reading_time, "2026-01-02T00:00:00");
 
@@ -357,7 +357,7 @@ fn parses_remaining_energy_and_four_decimal_price_reference_amount() {
         &list[0],
     )
     .unwrap();
-    assert_eq!(precise.unit_price_cents, 49);
+    assert_eq!(precise.unit_price_ten_thousandths, 4883);
     assert_eq!(precise.reference_amount_cents, 4883);
 }
 

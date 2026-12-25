@@ -13819,7 +13819,7 @@ const _: fn() = || {
         let _: crate::api::mirrors::MeterKind = ElectricityMeter.kind;
         let _: String = ElectricityMeter.address;
         let _: f64 = ElectricityMeter.remaining_kwh;
-        let _: u32 = ElectricityMeter.unit_price_cents;
+        let _: u32 = ElectricityMeter.unit_price_ten_thousandths;
         let _: i64 = ElectricityMeter.reference_amount_cents;
         let _: String = ElectricityMeter.reading_time;
     }
@@ -19743,7 +19743,7 @@ impl SseDecode for crate::api::mirrors::ElectricityMeter {
         let mut var_kind = <crate::api::mirrors::MeterKind>::sse_decode(deserializer);
         let mut var_address = <String>::sse_decode(deserializer);
         let mut var_remainingKwh = <f64>::sse_decode(deserializer);
-        let mut var_unitPriceCents = <u32>::sse_decode(deserializer);
+        let mut var_unitPriceTenThousandths = <u32>::sse_decode(deserializer);
         let mut var_referenceAmountCents = <i64>::sse_decode(deserializer);
         let mut var_readingTime = <String>::sse_decode(deserializer);
         return crate::api::mirrors::ElectricityMeter {
@@ -19752,7 +19752,7 @@ impl SseDecode for crate::api::mirrors::ElectricityMeter {
             kind: var_kind,
             address: var_address,
             remaining_kwh: var_remainingKwh,
-            unit_price_cents: var_unitPriceCents,
+            unit_price_ten_thousandths: var_unitPriceTenThousandths,
             reference_amount_cents: var_referenceAmountCents,
             reading_time: var_readingTime,
         };
@@ -32423,7 +32423,10 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::Electrici
             self.0.kind.into_into_dart().into_dart(),
             self.0.address.into_into_dart().into_dart(),
             self.0.remaining_kwh.into_into_dart().into_dart(),
-            self.0.unit_price_cents.into_into_dart().into_dart(),
+            self.0
+                .unit_price_ten_thousandths
+                .into_into_dart()
+                .into_dart(),
             self.0.reference_amount_cents.into_into_dart().into_dart(),
             self.0.reading_time.into_into_dart().into_dart(),
         ]
@@ -39302,7 +39305,7 @@ impl SseEncode for crate::api::mirrors::ElectricityMeter {
         <crate::api::mirrors::MeterKind>::sse_encode(self.kind, serializer);
         <String>::sse_encode(self.address, serializer);
         <f64>::sse_encode(self.remaining_kwh, serializer);
-        <u32>::sse_encode(self.unit_price_cents, serializer);
+        <u32>::sse_encode(self.unit_price_ten_thousandths, serializer);
         <i64>::sse_encode(self.reference_amount_cents, serializer);
         <String>::sse_encode(self.reading_time, serializer);
     }

@@ -298,23 +298,12 @@ pub(super) fn meter(bytes: &[u8], candidate: &MeterCandidate) -> Result<Electric
     let remain_value = root
         .get("remain")
         .ok_or_else(|| failure("meter_detail", "remain_missing"))?;
-    // 电价支持最多 4 位小数（如 0.4883 元/度）参与参考金额估算，同时四舍五入为分展示单价。
-    let price_ten_thousandths = scaled_decimal(price_value, 4, "meter_detail")?;
-    let unit_price_cents = u32::try_from(
-        price_ten_thousandths
-            .checked_add(50)
-            .ok_or_else(|| failure("meter_detail", "amount_out_of_range"))?
-            / 100,
-    )
-    .map_err(|_| failure("meter_detail", "amount_out_of_range"))?;
+    let unit_price_ten_thousandths = u32::try_from(scaled_decimal(price_value, 4, "meter_detail")?)
+        .map_err(|_| failure("meter_detail", "amount_out_of_range"))?;
     let remaining_milli = scaled_decimal(remain_value, 3, "meter_detail")?;
     let reference_amount_cents = u128::try_from(remaining_milli)
         .ok()
-        .and_then(|remain| {
-            u128::try_from(price_ten_thousandths)
-                .ok()
-                .and_then(|price| remain.checked_mul(price))
-        })
+        .and_then(|remain| remain.checked_mul(u128::from(unit_price_ten_thousandths)))
         .and_then(|value| value.checked_add(50_000))
         .ok_or_else(|| failure("meter_detail", "amount_out_of_range"))?
         / 100_000;
@@ -326,7 +315,7 @@ pub(super) fn meter(bytes: &[u8], candidate: &MeterCandidate) -> Result<Electric
         kind: kind(candidate).ok_or_else(|| failure("meter_detail", "kind_required"))?,
         address,
         remaining_kwh,
-        unit_price_cents,
+        unit_price_ten_thousandths,
         reference_amount_cents,
         reading_time: required_string(root, "readingTime", "meter_detail")?,
     })

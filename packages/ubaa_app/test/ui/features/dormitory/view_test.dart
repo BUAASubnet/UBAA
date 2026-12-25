@@ -31,7 +31,7 @@ DormitorySnapshot _fixture({
           kind: MeterKind.airConditioning,
           address: '测试房间[空调]',
           remainingKwh: 112,
-          unitPriceCents: 48,
+          unitPriceTenThousandths: 4800,
           referenceAmountCents: 5376,
           readingTime: '2026-01-02T00:00:00',
         ),
@@ -40,9 +40,9 @@ DormitorySnapshot _fixture({
           meterNo: '*0002',
           kind: MeterKind.lighting,
           address: '测试房间[照明]',
-          remainingKwh: 188.5,
-          unitPriceCents: 48,
-          referenceAmountCents: 9048,
+          remainingKwh: 100,
+          unitPriceTenThousandths: 4883,
+          referenceAmountCents: 4883,
           readingTime: '2026-01-02T00:00:00',
         ),
       ],
@@ -57,14 +57,10 @@ void main() {
     expect(dormitoryYuan(-50), '-¥0.50');
   });
 
-  testWidgets('宿舍页展示位置、两类电表读数与电表匹配提示', (tester) async {
+  testWidgets('宿舍页展示位置、两类电表及估算金额所用的四位小数电价', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: DormitoryView(
-            read: () async => _fixture(meterNotice: '照明电表不唯一，请人工核对'),
-          ),
-        ),
+        home: Scaffold(body: DormitoryView(read: () async => _fixture())),
       ),
     );
     await tester.pumpAndSettle();
@@ -74,15 +70,16 @@ void main() {
     expect(find.text('空调电表'), findsOneWidget);
     expect(find.text('照明电表'), findsOneWidget);
     expect(find.text('112 度'), findsOneWidget);
-    expect(find.text('188.50 度'), findsOneWidget);
+    expect(find.text('100 度'), findsOneWidget);
     expect(find.text('参考金额 ¥53.76'), findsOneWidget);
-    expect(find.text('参考金额 ¥90.48'), findsOneWidget);
+    expect(find.text('参考金额 ¥48.83'), findsOneWidget);
+    expect(find.text('¥0.48 / 度'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('照明电表不唯一，请人工核对'),
+      find.text('¥0.4883 / 度'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('照明电表不唯一，请人工核对'), findsOneWidget);
+    expect(find.text('¥0.4883 / 度'), findsOneWidget);
   });
 
   testWidgets('单表失败时显示宿舍、成功读数和具体提示', (tester) async {
