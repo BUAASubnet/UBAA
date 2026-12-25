@@ -1037,13 +1037,22 @@ async fn 财务在线结果只承认本次加密仓储发布回执() {
         let read = client.finance_incomes_with_publication().await.unwrap();
         assert_eq!(read.data.incomes.total, 2);
         assert_eq!(read.data.publication, expected);
-        if expected == Ok(Some(CachePublication::Stored)) {
-            assert!(
-                client
-                    .read_cached_query(CacheQuery::FinanceIncomes)
-                    .unwrap()
-                    .is_some()
-            );
+        let read = client
+            .finance_private_reimbursements_with_publication()
+            .await
+            .unwrap();
+        assert_eq!(read.data.reimbursements.total, 2);
+        assert_eq!(read.data.publication, expected);
+        if limits.is_some() {
+            for query in [
+                CacheQuery::FinanceIncomes,
+                CacheQuery::FinancePrivateReimbursements,
+            ] {
+                assert_eq!(
+                    client.read_cached_query(query).unwrap().is_some(),
+                    expected == Ok(Some(CachePublication::Stored))
+                );
+            }
         }
     }
 }

@@ -640,22 +640,13 @@ class _FinanceFooter extends StatelessWidget {
     final style = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final snapshots =
-        <({DateTime fetchedAt, bool fromCache, String? saveError})>[];
-    if (income case final snapshot?) {
-      snapshots.add((
-        fetchedAt: snapshot.fetchedAt,
-        fromCache: snapshot.fromCache,
-        saveError: snapshot.saveError,
-      ));
-    }
-    if (privateReimbursements case final snapshot?) {
-      snapshots.add((
-        fetchedAt: snapshot.fetchedAt,
-        fromCache: snapshot.fromCache,
-        saveError: snapshot.saveError,
-      ));
-    }
+    final snapshots = <FinanceQuerySnapshot<Object>>[
+      ?income,
+      ?privateReimbursements,
+    ];
+    final capacity = snapshots.any(
+      (s) => s.saveError == CacheMaintenanceFailure.capacity,
+    );
     final cachedSnapshots = snapshots
         .where((snapshot) => snapshot.fromCache)
         .toList();
@@ -680,9 +671,7 @@ class _FinanceFooter extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('$status · 共 $count 条', style: style),
-          if (snapshots.any(
-            (snapshot) => snapshot.saveError == 'capacity',
-          )) ...[
+          if (capacity) ...[
             const SizedBox(height: 4),
             Text(
               '手机存储空间不足，本次内容未能保存。',

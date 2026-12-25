@@ -37,14 +37,14 @@ FinanceIncome income(
 FinanceSnapshot snapshot(
   List<FinanceIncome> entries, {
   bool fromCache = false,
-  String? saveError,
+  CacheMaintenanceFailure? saveError,
 }) => FinanceSnapshot(
   entries: entries,
   total: entries.length,
   route: ConnectionMode.direct,
   fetchedAt: DateTime.utc(2026, 11, 8, 14, 30),
   fromCache: fromCache,
-  savedForOffline: !fromCache && saveError == null,
+  savedForOffline: saveError == null,
   saveError: saveError,
 );
 
@@ -73,14 +73,14 @@ FinancePrivateReimbursement privateReimbursement(
 FinancePrivateReimbursementSnapshot privateReimbursementSnapshot(
   List<FinancePrivateReimbursement> entries, {
   bool fromCache = false,
-  String? saveError,
+  CacheMaintenanceFailure? saveError,
 }) => FinancePrivateReimbursementSnapshot(
   entries: entries,
   total: entries.length,
   route: ConnectionMode.direct,
   fetchedAt: DateTime.utc(2026, 11, 8, 14, 30),
   fromCache: fromCache,
-  savedForOffline: !fromCache && saveError == null,
+  savedForOffline: saveError == null,
   saveError: saveError,
 );
 
@@ -127,6 +127,30 @@ Future<void> pump(
 }
 
 void main() {
+  testWidgets('报销缓存超限时保留在线明细并展示统一存储空间不足提示', (tester) async {
+    final service = Service()
+      ..onRefresh = (() async => snapshot([income('inc')]))
+      ..onRefreshPrivate = () async => privateReimbursementSnapshot([
+        privateReimbursement('reimbursement'),
+      ], saveError: CacheMaintenanceFailure.capacity);
+    await pump(tester, service);
+    expect(find.text('合成报销'), findsOneWidget);
+    expect(find.text('国家助学金'), findsOneWidget);
+    expect(find.text('手机存储空间不足，本次内容未能保存。'), findsOneWidget);
+  });
+
+  testWidgets('非容量类缓存保存失败时保留在线明细且不展示内部错误细节', (tester) async {
+    final service = Service()
+      ..onRefresh = (() async => snapshot([income('inc')]))
+      ..onRefreshPrivate = () async => privateReimbursementSnapshot([
+        privateReimbursement('reimbursement'),
+      ], saveError: CacheMaintenanceFailure.busy);
+    await pump(tester, service);
+    expect(find.text('合成报销'), findsOneWidget);
+    expect(find.text('国家助学金'), findsOneWidget);
+    expect(find.textContaining('未能保存'), findsNothing);
+  });
+
   testWidgets('连接恢复期间立即展示财务缓存，连接就绪后在线刷新', (tester) async {
     final records = snapshot([income('cached')], fromCache: true);
     final service = Service()

@@ -17763,6 +17763,21 @@ impl SseDecode for crate::api::ai::agent::types::BridgeFileDownloadReceipt {
     }
 }
 
+impl SseDecode for crate::api::finance::BridgeFinanceMeta {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_read = <crate::api::read::BridgeReadMeta>::sse_decode(deserializer);
+        let mut var_savedForOffline = <bool>::sse_decode(deserializer);
+        let mut var_saveError =
+            <Option<crate::api::cache::BridgeCacheFailure>>::sse_decode(deserializer);
+        return crate::api::finance::BridgeFinanceMeta {
+            read: var_read,
+            saved_for_offline: var_savedForOffline,
+            save_error: var_saveError,
+        };
+    }
+}
+
 impl SseDecode for crate::api::read::BridgeHangzhouCgyyCaptcha {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -23282,7 +23297,7 @@ impl SseDecode
 impl SseDecode
     for Option<(
         crate::api::mirrors::FinanceIncomes,
-        crate::api::read::BridgeReadMeta,
+        crate::api::finance::BridgeFinanceMeta,
     )>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -23290,7 +23305,7 @@ impl SseDecode
         if (<bool>::sse_decode(deserializer)) {
             return Some(<(
                 crate::api::mirrors::FinanceIncomes,
-                crate::api::read::BridgeReadMeta,
+                crate::api::finance::BridgeFinanceMeta,
             )>::sse_decode(deserializer));
         } else {
             return None;
@@ -23301,7 +23316,7 @@ impl SseDecode
 impl SseDecode
     for Option<(
         crate::api::mirrors::FinancePrivateReimbursements,
-        crate::api::read::BridgeReadMeta,
+        crate::api::finance::BridgeFinanceMeta,
     )>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -23309,7 +23324,7 @@ impl SseDecode
         if (<bool>::sse_decode(deserializer)) {
             return Some(<(
                 crate::api::mirrors::FinancePrivateReimbursements,
-                crate::api::read::BridgeReadMeta,
+                crate::api::finance::BridgeFinanceMeta,
             )>::sse_decode(deserializer));
         } else {
             return None;
@@ -24341,13 +24356,13 @@ impl SseDecode
 impl SseDecode
     for (
         crate::api::mirrors::FinanceIncomes,
-        crate::api::read::BridgeReadMeta,
+        crate::api::finance::BridgeFinanceMeta,
     )
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_field0 = <crate::api::mirrors::FinanceIncomes>::sse_decode(deserializer);
-        let mut var_field1 = <crate::api::read::BridgeReadMeta>::sse_decode(deserializer);
+        let mut var_field1 = <crate::api::finance::BridgeFinanceMeta>::sse_decode(deserializer);
         return (var_field0, var_field1);
     }
 }
@@ -24355,14 +24370,14 @@ impl SseDecode
 impl SseDecode
     for (
         crate::api::mirrors::FinancePrivateReimbursements,
-        crate::api::read::BridgeReadMeta,
+        crate::api::finance::BridgeFinanceMeta,
     )
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_field0 =
             <crate::api::mirrors::FinancePrivateReimbursements>::sse_decode(deserializer);
-        let mut var_field1 = <crate::api::read::BridgeReadMeta>::sse_decode(deserializer);
+        let mut var_field1 = <crate::api::finance::BridgeFinanceMeta>::sse_decode(deserializer);
         return (var_field0, var_field1);
     }
 }
@@ -29748,6 +29763,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ai::agent::types::BridgeFileD
     for crate::api::ai::agent::types::BridgeFileDownloadReceipt
 {
     fn into_into_dart(self) -> crate::api::ai::agent::types::BridgeFileDownloadReceipt {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::finance::BridgeFinanceMeta {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.read.into_into_dart().into_dart(),
+            self.saved_for_offline.into_into_dart().into_dart(),
+            self.save_error.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::finance::BridgeFinanceMeta
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::finance::BridgeFinanceMeta>
+    for crate::api::finance::BridgeFinanceMeta
+{
+    fn into_into_dart(self) -> crate::api::finance::BridgeFinanceMeta {
         self
     }
 }
@@ -37610,6 +37647,15 @@ impl SseEncode for crate::api::ai::agent::types::BridgeFileDownloadReceipt {
     }
 }
 
+impl SseEncode for crate::api::finance::BridgeFinanceMeta {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::read::BridgeReadMeta>::sse_encode(self.read, serializer);
+        <bool>::sse_encode(self.saved_for_offline, serializer);
+        <Option<crate::api::cache::BridgeCacheFailure>>::sse_encode(self.save_error, serializer);
+    }
+}
+
 impl SseEncode for crate::api::read::BridgeHangzhouCgyyCaptcha {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -41766,7 +41812,7 @@ impl SseEncode
 impl SseEncode
     for Option<(
         crate::api::mirrors::FinanceIncomes,
-        crate::api::read::BridgeReadMeta,
+        crate::api::finance::BridgeFinanceMeta,
     )>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -41775,7 +41821,7 @@ impl SseEncode
         if let Some(value) = self {
             <(
                 crate::api::mirrors::FinanceIncomes,
-                crate::api::read::BridgeReadMeta,
+                crate::api::finance::BridgeFinanceMeta,
             )>::sse_encode(value, serializer);
         }
     }
@@ -41784,7 +41830,7 @@ impl SseEncode
 impl SseEncode
     for Option<(
         crate::api::mirrors::FinancePrivateReimbursements,
-        crate::api::read::BridgeReadMeta,
+        crate::api::finance::BridgeFinanceMeta,
     )>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -41793,7 +41839,7 @@ impl SseEncode
         if let Some(value) = self {
             <(
                 crate::api::mirrors::FinancePrivateReimbursements,
-                crate::api::read::BridgeReadMeta,
+                crate::api::finance::BridgeFinanceMeta,
             )>::sse_encode(value, serializer);
         }
     }
@@ -42716,26 +42762,26 @@ impl SseEncode
 impl SseEncode
     for (
         crate::api::mirrors::FinanceIncomes,
-        crate::api::read::BridgeReadMeta,
+        crate::api::finance::BridgeFinanceMeta,
     )
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::mirrors::FinanceIncomes>::sse_encode(self.0, serializer);
-        <crate::api::read::BridgeReadMeta>::sse_encode(self.1, serializer);
+        <crate::api::finance::BridgeFinanceMeta>::sse_encode(self.1, serializer);
     }
 }
 
 impl SseEncode
     for (
         crate::api::mirrors::FinancePrivateReimbursements,
-        crate::api::read::BridgeReadMeta,
+        crate::api::finance::BridgeFinanceMeta,
     )
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::mirrors::FinancePrivateReimbursements>::sse_encode(self.0, serializer);
-        <crate::api::read::BridgeReadMeta>::sse_encode(self.1, serializer);
+        <crate::api::finance::BridgeFinanceMeta>::sse_encode(self.1, serializer);
     }
 }
 

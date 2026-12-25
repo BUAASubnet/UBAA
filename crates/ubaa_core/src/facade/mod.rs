@@ -143,7 +143,7 @@ mod finance;
 pub use crate::domain::{
     FinanceIncome, FinanceIncomes, FinancePrivateReimbursement, FinancePrivateReimbursements,
 };
-pub use finance::FinanceRead;
+pub use finance::{FinanceRead, FinanceReimbursementRead};
 
 pub(crate) mod agenda;
 pub use crate::agenda::{

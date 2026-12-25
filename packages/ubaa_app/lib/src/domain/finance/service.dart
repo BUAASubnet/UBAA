@@ -1,34 +1,20 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     show FinanceIncome, FinancePrivateReimbursement;
 
+import '../common/cache_management.dart';
 import '../common/route.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
     show FinanceIncome, FinancePrivateReimbursement;
 
-/// 本次接口范围的完整记录及来源时间，不推断银行到账。
-final class FinanceSnapshot {
-  FinanceSnapshot({
-    required List<FinanceIncome> entries,
-    required this.total,
-    required this.route,
-    required this.fetchedAt,
-    required this.fromCache,
-    required this.savedForOffline,
-    this.saveError,
-  }) : entries = List.unmodifiable(entries);
-  final List<FinanceIncome> entries;
-  final int total;
-  final ConnectionMode route;
-  final DateTime fetchedAt;
-  final bool fromCache, savedForOffline;
-  final String? saveError;
-}
+typedef FinanceSnapshot = FinanceQuerySnapshot<FinanceIncome>;
+typedef FinancePrivateReimbursementSnapshot =
+    FinanceQuerySnapshot<FinancePrivateReimbursement>;
 
-/// 本次接口范围的完整报销款对私结果及来源时间。
-final class FinancePrivateReimbursementSnapshot {
-  FinancePrivateReimbursementSnapshot({
-    required List<FinancePrivateReimbursement> entries,
+/// 财务查询记录及本次读取的离线保存结果。
+final class FinanceQuerySnapshot<T> {
+  FinanceQuerySnapshot({
+    required List<T> entries,
     required this.total,
     required this.route,
     required this.fetchedAt,
@@ -36,12 +22,12 @@ final class FinancePrivateReimbursementSnapshot {
     required this.savedForOffline,
     this.saveError,
   }) : entries = List.unmodifiable(entries);
-  final List<FinancePrivateReimbursement> entries;
+  final List<T> entries;
   final int total;
   final ConnectionMode route;
   final DateTime fetchedAt;
   final bool fromCache, savedForOffline;
-  final String? saveError;
+  final CacheMaintenanceFailure? saveError;
 }
 
 abstract interface class FinanceService {
