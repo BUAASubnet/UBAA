@@ -56,7 +56,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 
 工具按北京时间使用绝对日期、时刻和时间戳，时长以分钟表示。查询条件只作用于当次调用。返回的 `status` 表示调用结果，`coverage` 表示资料是否完整、部分缺失或为空，并按需标明缺失来源、过期、截断和分页信息。调用成功但缺少占用来源时，不能据此断言某段时间空闲。
 
-`campus_info` 用 `scope=finance` 查学生收入，用 `scope=reimbursements` 查报销款。`query` 按关键词筛选，`page` 和 `limit` 只控制明细分页。`summary` 按整数分汇总全部匹配记录，金额以元为单位，保留两位小数。助手直接引用汇总，分别说明应发、扣税和实发金额。报销只合计成功且金额已知的记录，不与收入相加。金额缺失时说明未计入的笔数。财务记录不代表银行实际到账。
+`campus_info` 用 `scope=dormitory` 仅查宿舍位置，用 `scope=electricity` 查宿舍电表（剩余电量、单价与预估电费）。用 `scope=finance` 查学生收入，用 `scope=reimbursements` 查报销款。`query` 按关键词筛选，`page` 和 `limit` 只控制明细分页。`summary` 按整数分汇总全部匹配记录，金额以元为单位，保留两位小数。助手直接引用汇总，分别说明应发、扣税和实发金额。报销只合计成功且金额已知的记录，不与收入相加。金额缺失时说明未计入的笔数。财务记录不代表银行实际到账。
 
 ### 动作、引用和权限
 
