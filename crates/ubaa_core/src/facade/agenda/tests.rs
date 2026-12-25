@@ -465,6 +465,15 @@ fn imported_semester_projects_only_requested_dates_and_keeps_original_freshness(
         end_date: "2026-03-29".into(),
         ..Default::default()
     };
+    let class = |code: &str, name: &str, day, begin, end| CourseClass {
+        course_code: code.into(),
+        course_serial_no: Some("01".into()),
+        course_name: name.into(),
+        day_of_week: Some(day),
+        begin_section: Some(begin),
+        end_section: Some(end),
+        ..Default::default()
+    };
     let semester = CachedSemesterSchedule::new(
         q.term.clone(),
         vec![Term {
@@ -476,23 +485,9 @@ fn imported_semester_projects_only_requested_dates_and_keeps_original_freshness(
             11,
             WeeklySchedule {
                 arranged_list: vec![
-                    CourseClass {
-                        course_code: "synthetic-course".into(),
-                        course_serial_no: Some("01".into()),
-                        course_name: "周二课程".into(),
-                        day_of_week: Some(2),
-                        begin_section: Some(1),
-                        end_section: Some(2),
-                        ..Default::default()
-                    },
-                    CourseClass {
-                        course_code: "other-course".into(),
-                        course_name: "周一课程".into(),
-                        day_of_week: Some(1),
-                        begin_section: Some(3),
-                        end_section: Some(4),
-                        ..Default::default()
-                    },
+                    class("synthetic-course", "周二课程", 2, 1, 2),
+                    class("afternoon-course", "周二下午课程", 2, 6, 7),
+                    class("other-course", "周一课程", 1, 3, 4),
                 ],
                 ..Default::default()
             },
@@ -513,6 +508,14 @@ fn imported_semester_projects_only_requested_dates_and_keeps_original_freshness(
     let result = cache.query_agenda(&agenda, &q).unwrap();
     assert_eq!(result.entries.len(), 2);
     assert_eq!(result.entries[0].title(), "周二课程");
+    assert_eq!(
+        result.entries[0].timing(),
+        AgendaTiming::Period {
+            start: Some(t("2026-03-24T08:00:00+08:00")),
+            end: Some(t("2026-03-24T09:35:00+08:00")),
+        }
+    );
+    assert_eq!(result.entries[1].title(), "周二下午课程");
     let key = match &result.entries[0].item {
         AgendaEntryItem::School(v) => v.key.clone(),
         AgendaEntryItem::Local(_) => panic!("课程来源"),
@@ -703,7 +706,7 @@ fn query_uses_exam_midnight_sort_without_changing_unknown_start() {
     );
 }
 #[test]
-fn separate_sections_do_not_mask_an_unprojectable_course() {
+fn multi_section_class_does_not_mask_an_unprojectable_course() {
     let (_root, cache, agenda) = opened(ACCOUNT);
     fixture(&cache);
     let q = query();
@@ -742,7 +745,7 @@ fn separate_sections_do_not_mask_an_unprojectable_course() {
             .iter()
             .filter(|e| e.title() == "已知课程")
             .count(),
-        2
+        1
     );
     assert_eq!(
         result

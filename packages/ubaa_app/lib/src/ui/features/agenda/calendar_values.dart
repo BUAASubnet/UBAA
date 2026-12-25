@@ -2,13 +2,7 @@ import 'dart:math' as math;
 import 'package:ubaa_app/domain.dart';
 import 'format.dart';
 
-export 'package:ubaa_app/domain.dart'
-    show
-        agendaDay,
-        agendaStart,
-        agendaEnd,
-        agendaCourseContinues,
-        agendaMergeCourses;
+export 'package:ubaa_app/domain.dart' show agendaDay, agendaStart, agendaEnd;
 
 DateTime? agendaCachedStart(AgendaEntry entry) => entry.timing.from != null
     ? agendaParseDay('${entry.timing.from}T00:00:00Z')
@@ -176,19 +170,19 @@ List<AgendaEntry> agendaEntryConflicts(
   Iterable<AgendaEntry> entries,
 ) => AgendaCourseConflictIndex(entries).forEntry(entry);
 
-/// 与课程同名且时段重叠的签到条目归入该课程，返回（条目，显示结束时间，签到）。
-List<(AgendaEntry, DateTime?, AgendaEntry?)> agendaAttachSignins(
-  List<(AgendaEntry, DateTime?)> merged,
+/// 与课程同名且时段重叠的签到条目归入该课程，返回（条目，签到）。
+List<(AgendaEntry, AgendaEntry?)> agendaAttachSignins(
+  List<AgendaEntry> entries,
 ) {
   final attached = <AgendaEntry>{};
-  final out = <(AgendaEntry, DateTime?, AgendaEntry?)>[];
-  for (final (entry, end) in merged) {
+  final out = <(AgendaEntry, AgendaEntry?)>[];
+  for (final entry in entries) {
     AgendaEntry? signin;
-    final start = agendaCachedStart(entry);
+    final start = agendaCachedStart(entry), end = agendaCachedEnd(entry);
     if (entry.school?.navigation.feature == AgendaFeature.schedule &&
         start != null &&
         end != null) {
-      for (final (other, _) in merged) {
+      for (final other in entries) {
         if (attached.contains(other) ||
             !agendaSigninMatches(other, entry, start, end))
           continue;
@@ -197,7 +191,7 @@ List<(AgendaEntry, DateTime?, AgendaEntry?)> agendaAttachSignins(
         break;
       }
     }
-    out.add((entry, end, signin));
+    out.add((entry, signin));
   }
   return [
     for (final item in out)
@@ -221,25 +215,4 @@ bool agendaSigninMatches(
       s.isBefore(end) &&
       !e.isBefore(start) &&
       agendaDay(s) == agendaDay(start);
-}
-
-/// 详情与列表一致：课程按同日连续小节合并后的显示结束时间。
-DateTime? agendaDisplayEnd(AgendaEntry entry, Iterable<AgendaEntry> entries) {
-  final start = agendaCachedStart(entry);
-  if (start == null ||
-      entry.school?.navigation.feature != AgendaFeature.schedule) {
-    return agendaCachedEnd(entry);
-  }
-  final sameDay = [
-    for (final e in entries)
-      if (e.school?.navigation.feature == AgendaFeature.schedule)
-        if (agendaCachedStart(e) case final s?
-            when agendaDay(s) == agendaDay(start))
-          e,
-  ]..sort((a, b) => agendaCachedStart(a)!.compareTo(agendaCachedStart(b)!));
-  final key = agendaEntryKey(entry);
-  for (final (e, end) in agendaMergeCourses(sameDay)) {
-    if (agendaEntryKey(e) == key) return end;
-  }
-  return agendaCachedEnd(entry);
 }

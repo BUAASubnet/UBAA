@@ -146,13 +146,6 @@ List<AgendaEntry> example() => [
     '高等数学',
     AgendaFeature.schedule,
     start: wall(0, 8),
-    end: wall(0, 8, 45),
-    place: '主楼 A201',
-  ),
-  event(
-    '高等数学',
-    AgendaFeature.schedule,
-    start: wall(0, 8, 55),
     end: wall(0, 9, 35),
     place: '主楼 A201',
   ),

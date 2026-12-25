@@ -320,24 +320,6 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
           ),
         ),
       );
-      for (var k = slots.length - 1; k > 0; k--) {
-        final prev = slots[k - 1], next = slots[k];
-        if (!agendaCourseContinues(
-          prev.entry,
-          prev.end,
-          next.entry,
-          next.start,
-        ))
-          continue;
-        final minimum = prev.start.add(const Duration(minutes: 30));
-        slots[k - 1] = (
-          entry: prev.entry,
-          start: prev.start,
-          end: next.end,
-          displayEnd: minimum.isAfter(next.end) ? minimum : next.end,
-        );
-        slots.removeAt(k);
-      }
       var cursor = 0;
       while (cursor < slots.length) {
         final group = <_Slot>[slots[cursor++]];

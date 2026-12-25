@@ -527,3 +527,134 @@ fn only_refresh_intersecting_teaching_weeks() {
     assert!(!intersects(&week, "秋", day(13), day(14)));
     assert!(!intersects(&week, "春", day(15), day(16)));
 }
+
+#[cfg(test)]
+fn sample_multi_section_records() -> Vec<ubaa_core::facade::CacheRecord> {
+    use ubaa_core::facade::{
+        CacheCompleteness, CacheRecord, CacheScope, ConnectionMode, CourseClass, Week,
+        WeeklySchedule,
+    };
+    let record = |query, payload| CacheRecord {
+        scope: CacheScope {
+            route: ConnectionMode::Direct,
+            query,
+        },
+        payload,
+        fetched_at: 1,
+        last_attempt_at: 1,
+        last_verified_at: 1,
+        last_attempt_succeeded: true,
+        revision: 1,
+        completeness: CacheCompleteness::Complete,
+        failed_subscopes: vec![],
+    };
+    vec![
+        record(
+            CacheQuery::ScheduleWeeks {
+                term: "2026-2027-1".into(),
+            },
+            CachePayload::Weeks(vec![Week {
+                term: "2026-2027-1".into(),
+                serial_number: 18,
+                start_date: "2026-12-28".into(),
+                end_date: "2027-01-03".into(),
+                ..Default::default()
+            }]),
+        ),
+        record(
+            CacheQuery::ScheduleWeek {
+                term: "2026-2027-1".into(),
+                week: 18,
+            },
+            CachePayload::Week(WeeklySchedule {
+                arranged_list: vec![CourseClass {
+                    course_code: "MATH101".into(),
+                    course_name: "理科数学分析（1）".into(),
+                    day_of_week: Some(3),
+                    begin_section: Some(3),
+                    end_section: Some(5),
+                    place_name: Some("沙河教3-201".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+        ),
+    ]
+}
+
+#[test]
+fn multi_section_course_projects_as_one_timeline_span_without_inter_section_gaps() {
+    use chrono::TimeDelta;
+    use ubaa_core::facade::{
+        AgendaEntry, AgendaQueryResult, SchoolAgendaContext, YgdkAgendaSettings,
+        project_school_agenda,
+    };
+    let entries = project_school_agenda(
+        &sample_multi_section_records(),
+        &SchoolAgendaContext {
+            now: AgendaTime::new("2026-12-30T08:00:00+08:00".parse().unwrap()),
+            current_week: None,
+            ygdk: YgdkAgendaSettings::default(),
+        },
+    )
+    .unwrap()
+    .into_iter()
+    .map(|item| AgendaEntry {
+        item: AgendaEntryItem::School(item),
+        completed: false,
+        hidden: false,
+        note: None,
+    })
+    .collect();
+    let timeline = project(
+        AgendaQueryResult {
+            entries,
+            sources: vec![],
+        },
+        Timeline::default(),
+        false,
+        |source| source == "courses",
+    );
+    assert_eq!(timeline.items.len(), 1);
+    let row = &timeline.items[0];
+    assert_eq!(row.title, "理科数学分析（1）");
+    assert_eq!(row.start.as_deref(), Some("2026-12-30T09:50:00"));
+    assert_eq!(row.end.as_deref(), Some("2026-12-30T12:15:00"));
+    let busy: Vec<_> = timeline
+        .items
+        .iter()
+        .filter_map(TimelineRow::span)
+        .collect();
+    assert_eq!(
+        crate::snapshot::free_intervals(
+            "2026-12-30T09:50:00".parse().unwrap(),
+            "2026-12-30T12:15:00".parse().unwrap(),
+            busy,
+            TimeDelta::minutes(1),
+        ),
+        vec![]
+    );
+    let review = crate::snapshot::review_agenda(
+        crate::snapshot::AgendaFact {
+            id: None,
+            title: "博雅活动",
+            start: "2026-12-30T10:00:00",
+            end: Some("2026-12-30T12:00:00"),
+            all_day: false,
+            inactive: false,
+        },
+        &[crate::snapshot::AgendaFact {
+            id: row.id.as_deref(),
+            title: &row.title,
+            start: row.start.as_deref().unwrap(),
+            end: row.end.as_deref(),
+            all_day: false,
+            inactive: false,
+        }],
+        &[],
+    );
+    assert_eq!(
+        review.conflicts,
+        vec!["理科数学分析（1） 2026-12-30 09:50–12:15"]
+    );
+}

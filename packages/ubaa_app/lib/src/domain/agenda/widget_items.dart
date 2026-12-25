@@ -76,7 +76,7 @@ List<_Item> _items(String owner, List<AgendaEntry> entries) {
           ),
         );
   final result = <_Item>[];
-  for (final (entry, mergedEnd) in agendaMergeCourses(visible)) {
+  for (final entry in visible) {
     final school = entry.school,
         local = entry.local,
         feature = school?.navigation.feature;
@@ -85,6 +85,7 @@ List<_Item> _items(String owner, List<AgendaEntry> entries) {
             feature != AgendaFeature.schedule && !school.homeTodo))
       continue;
     final timing = entry.timing;
+    final entryEnd = agendaEnd(entry);
     final kind = feature == AgendaFeature.schedule
         ? 'course'
         : feature?.name ?? 'local';
@@ -99,10 +100,10 @@ List<_Item> _items(String owner, List<AgendaEntry> entries) {
         {'course', 'exam', 'bykc', 'cgyy', 'local'}.contains(kind)) {
       date = agendaValue(timing.start);
       if (date != null) start = _stamp(date);
-      if (mergedEnd != null) end = _stamp(mergedEnd);
+      if (entryEnd != null) end = _stamp(entryEnd);
       if (date == null) {
         if (kind != 'exam' || end == null) continue;
-        date = widgetWeekDate(school?.navigation.date ?? '') ?? mergedEnd;
+        date = widgetWeekDate(school?.navigation.date ?? '') ?? entryEnd;
       }
     } else if (kind == 'exam' && timing.kind == AgendaTimingKind.allDay) {
       date = widgetWeekDate(timing.from ?? '');

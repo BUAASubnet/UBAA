@@ -122,13 +122,13 @@ class AgendaMonthGrid extends StatelessWidget {
     final colors = theme.colorScheme;
     final inMonth = day.month == date.month;
     final isToday = day == today, isSelected = day == selected;
-    // 与列表一致：连续小节合并为一门课，签到并入对应课程。
+    // 与列表一致：签到并入对应课程。
     final ordered = [
       for (final entry in entries) (entry, agendaEntryDate(entry) ?? day),
     ]..sort((a, b) => a.$2.compareTo(b.$2));
     final items = [
-      for (final (entry, _, _) in agendaAttachSignins(
-        agendaMergeCourses(ordered.map((item) => item.$1).toList()),
+      for (final (entry, _) in agendaAttachSignins(
+        ordered.map((item) => item.$1).toList(),
       ))
         entry,
     ];

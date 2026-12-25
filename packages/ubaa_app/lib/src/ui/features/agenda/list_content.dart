@@ -128,17 +128,15 @@ List<Widget> agendaListSlivers({
   final rowsByDay = {
     for (final day in keys)
       day: agendaAttachSignins(
-        agendaMergeCourses(
-          groups[day]!..sort((a, b) {
-            final allA = a.timing.kind == AgendaTimingKind.allDay;
-            final allB = b.timing.kind == AgendaTimingKind.allDay;
-            if (allA != allB) return allA ? -1 : 1;
-            final dateA = dates[a], dateB = dates[b];
-            return dateA == null
-                ? (dateB == null ? 0 : -1)
-                : (dateB == null ? 1 : dateA.compareTo(dateB));
-          }),
-        ),
+        groups[day]!..sort((a, b) {
+          final allA = a.timing.kind == AgendaTimingKind.allDay;
+          final allB = b.timing.kind == AgendaTimingKind.allDay;
+          if (allA != allB) return allA ? -1 : 1;
+          final dateA = dates[a], dateB = dates[b];
+          return dateA == null
+              ? (dateB == null ? 0 : -1)
+              : (dateB == null ? 1 : dateA.compareTo(dateB));
+        }),
       ),
   };
   final todayKey = agendaDate(agendaDay(now));
@@ -183,7 +181,7 @@ typedef _AgendaDayCallbacks = ({
 
 Widget _agendaDayGroup(
   String day,
-  List<(AgendaEntry, DateTime?, AgendaEntry?)> rows,
+  List<(AgendaEntry, AgendaEntry?)> rows,
   _AgendaDayStyle dayStyle,
   _AgendaDayCallbacks callbacks,
 ) => SliverMainAxisGroup(
@@ -207,11 +205,10 @@ Widget _agendaDayGroup(
       sliver: SliverList.builder(
         itemCount: rows.length,
         itemBuilder: (context, index) {
-          final (entry, end, signin) = rows[index];
+          final (entry, signin) = rows[index];
           return AgendaEntryTile(
             entry: entry,
             now: dayStyle.now,
-            displayEnd: end,
             signinAction: callbacks.signinAction?.call(signin ?? entry),
             conflicts: dayStyle.conflictIndex.forEntry(entry),
             onOpen: () => callbacks.onOpen(entry),
@@ -341,7 +338,6 @@ class AgendaEntryTile extends StatelessWidget {
     this.now,
     this.conflicts = const [],
     this.busy = false,
-    this.displayEnd,
     this.signinAction,
   });
   final AgendaEntry entry;
@@ -350,10 +346,6 @@ class AgendaEntryTile extends StatelessWidget {
   final VoidCallback onOpen;
   final ValueChanged<bool> onComplete;
   final bool busy;
-
-  /// 合并连续课程后的显示结束时间。
-  final DateTime? displayEnd;
-
   final Widget? signinAction;
 
   String _entryMeta(String? location) {
@@ -376,8 +368,7 @@ class AgendaEntryTile extends StatelessWidget {
         : entry.completed
         ? '已完成'
         : entry.school?.statusLabel;
-    final start = agendaCachedStart(entry),
-        end = displayEnd ?? agendaCachedEnd(entry);
+    final start = agendaCachedStart(entry), end = agendaCachedEnd(entry);
     final due = agendaCachedValue(entry.timing.due);
     final ended =
         now != null &&

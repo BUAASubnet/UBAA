@@ -21,15 +21,11 @@ class AgendaDetailContent extends StatefulWidget {
     this.onOpenCourse,
     this.busy = false,
     this.modal = false,
-    this.displayEnd,
   });
 
   /// 模态底部面板里由拖动条关闭，不显示关闭按钮。
   final bool modal;
   final AgendaEntry entry;
-
-  /// 连续课程合并后的结束时间，与列表显示一致。
-  final DateTime? displayEnd;
   final List<AgendaEntry> conflicts;
   final VoidCallback onClose,
       onEdit,
@@ -50,8 +46,7 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
   late bool editingNote = savedNote.isNotEmpty;
 
   String when(AgendaEntry entry) {
-    final start = agendaCachedStart(entry),
-        end = widget.displayEnd ?? agendaCachedEnd(entry);
+    final start = agendaCachedStart(entry), end = agendaCachedEnd(entry);
     if (entry.timing.kind != AgendaTimingKind.period || start == null)
       return agendaWhen(entry);
     return '${agendaHm(start)} — ${end == null ? '结束时间待定' : agendaHm(end)}';

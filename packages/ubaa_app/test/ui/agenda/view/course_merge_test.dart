@@ -245,85 +245,12 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
-  test('同名同地点的连续小节合并为一段，跨过中间的上课条目', () {
-    final first = _school(
-      AgendaFeature.schedule,
-      'a',
-      '合成课程',
-      at(5, 19),
-      at(5, 19, 45),
-      location: 'F1',
-    );
-    final signin = _school(
-      AgendaFeature.signin,
-      's',
-      '合成课程',
-      at(5, 19),
-      at(5, 20, 35),
-    );
-    final second = _school(
-      AgendaFeature.schedule,
-      'b',
-      '合成课程',
-      at(5, 19, 50),
-      at(5, 20, 35),
-      location: 'F1',
-    );
-    final merged = agendaMergeCourses([signin, first, second]);
-    expect(merged.map((e) => e.$1).toList(), [signin, first]);
-    expect(merged.last.$2, agendaEnd(second));
-  });
-
-  test('间隔过长、地点不同或不同课程时保持分开', () {
-    final first = _school(
-      AgendaFeature.schedule,
-      'a',
-      '合成课程',
-      at(5, 8),
-      at(5, 8, 45),
-      location: 'F1',
-    );
-    final late = _school(
-      AgendaFeature.schedule,
-      'b',
-      '合成课程',
-      at(5, 10),
-      at(5, 10, 45),
-      location: 'F1',
-    );
-    final moved = _school(
-      AgendaFeature.schedule,
-      'c',
-      '合成课程',
-      at(5, 8, 50),
-      at(5, 9, 35),
-      location: 'F2',
-    );
-    final other = _school(
-      AgendaFeature.schedule,
-      'd',
-      '另一课程',
-      at(5, 8, 50),
-      at(5, 9, 35),
-      location: 'F1',
-    );
-    expect(agendaMergeCourses([first, moved, other, late]).length, 4);
-  });
-
   test('同名且时段重叠的上课归入课程，其余上课保留', () {
-    final first = _school(
+    final course = _school(
       AgendaFeature.schedule,
       'a',
       '合成课程',
       at(5, 19),
-      at(5, 19, 45),
-      location: 'F1',
-    );
-    final second = _school(
-      AgendaFeature.schedule,
-      'b',
-      '合成课程',
-      at(5, 19, 50),
       at(5, 20, 35),
       location: 'F1',
     );
@@ -341,11 +268,8 @@ void main() {
       at(5, 19),
       at(5, 20, 35),
     );
-    final result = agendaAttachSignins(
-      agendaMergeCourses([signin, stray, first, second]),
-    );
-    expect(result.map((e) => e.$1).toList(), [stray, first]);
-    expect(result.last.$3, signin);
-    expect(result.last.$2, agendaEnd(second));
+    final result = agendaAttachSignins([signin, stray, course]);
+    expect(result.map((e) => e.$1).toList(), [stray, course]);
+    expect(result.last.$2, signin);
   });
 }
