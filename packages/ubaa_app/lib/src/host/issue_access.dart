@@ -97,6 +97,7 @@ String _operation(DiagnosticOperation op) => switch (op) {
   DiagnosticOperation.networkUsage => '校园网流量',
   DiagnosticOperation.financeRefresh => '财务',
   DiagnosticOperation.financeCache => '财务缓存',
+  DiagnosticOperation.dormitoryRead => '宿舍查询',
   DiagnosticOperation.healthCloudRead => '健康云',
   DiagnosticOperation.agenda => '日程',
   DiagnosticOperation.libraryLoans => '图书借阅',

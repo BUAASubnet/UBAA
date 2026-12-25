@@ -121,6 +121,7 @@ pub(in super::super) fn credential_header(name: &str) -> bool {
             | "proxy-authorization"
             | "x-api-key"
             | "x-auth-token"
+            | "token"
     )
 }
 

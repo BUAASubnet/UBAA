@@ -139,6 +139,9 @@ async fn run_reads(args: &Args, client: &UbaaClient, mut evidence: Evidence) -> 
     if args.feature == "all" || args.feature == "finance" {
         run_finance(client, &mut evidence).await;
     }
+    if args.feature == "all" || args.feature == "dormitory" {
+        run_dormitory(client, &mut evidence).await;
+    }
     if args.feature == "all" || args.feature == "library_loans" {
         match client.current_library_loans().await {
             Ok(loans) => record_library_loans(&mut evidence, &loans.data.entries),
@@ -245,6 +248,7 @@ fn authentication_dependencies(
         ("portal", "cloud_storage_remaining"),
         ("network", "usage"),
         ("finance", "incomes"),
+        ("dormitory", "snapshot"),
         ("library_loans", "current"),
         ("ihome", "public"),
         ("ihome", "mine"),
@@ -857,6 +861,25 @@ async fn run_finance(client: &UbaaClient, evidence: &mut Evidence) {
     match client.finance_incomes().await {
         Ok(v) => evidence.pass("finance", "incomes", Some(v.data.entries.len())),
         Err(e) => evidence.fail("finance", "incomes", e.error.code),
+    }
+}
+
+async fn run_dormitory(client: &UbaaClient, evidence: &mut Evidence) {
+    match client.dormitory_snapshot().await {
+        Ok(value) => evidence.pass("dormitory", "snapshot", Some(value.data.meters.len())),
+        Err(error) => {
+            let diagnostic = error.error.diagnostic();
+            evidence.fail_with_fields(
+                "dormitory",
+                "snapshot",
+                crate::evidence::error_code(error.error.code),
+                None,
+                &[
+                    ("stage", diagnostic.stage.clone().unwrap_or_default()),
+                    ("reason", diagnostic.reason.clone().unwrap_or_default()),
+                ],
+            );
+        }
     }
 }
 

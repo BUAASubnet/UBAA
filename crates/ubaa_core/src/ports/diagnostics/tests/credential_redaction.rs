@@ -94,6 +94,26 @@ fn auth_response_cases(route: ConnectionMode) -> Vec<(HttpRequest, HttpResponse)
             )),
             &json!({"code":200,"data":{"token":"ordinary-token"}}),
         ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://gy.buaa.edu.cn/appsys/buaaCASLogin/caslogin"),
+                Vec::new(),
+            ),
+            &json!({"code":0,"token":"fixture-private-dorm-token"}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed("https://gy.buaa.edu.cn/appsys/sys/user/info")),
+            &json!({"code":0,"user":{"username":"fixture-private-dorm-user"}}),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed(
+                    "https://gy.buaa.edu.cn/appou/person/search/queryPersonDetailInfoByPersonsn?t=1&personsn=fixture-private-dorm-sn&accessKey=fixture-private-dorm-key&timestamp=1",
+                ),
+                Vec::new(),
+            ),
+            &json!({"code":0,"personvo":{"name":"fixture-private-dorm-name","personsn":"fixture-private-dorm-sn","bedCode":"fixture-private-dorm-bed","dormitoryinfo":"fixture-private-dorm-info"}}),
+        ),
     ]
 }
 
@@ -128,6 +148,20 @@ async fn 业务认证诊断遮蔽已证端点的凭据和身份字段() {
         );
         assert!(!text.contains("ordinary-code"));
         assert_eq!(response_json(&records[10])["data"]["token"], "[已隐藏]");
+        assert_eq!(response_json(&records[11])["token"], "[已隐藏]");
+        assert_eq!(response_json(&records[12])["user"], "[已隐藏]");
+        assert_eq!(response_json(&records[13])["personvo"]["name"], "[已隐藏]");
+        assert_eq!(
+            response_json(&records[13])["personvo"]["dormitoryinfo"],
+            "[已隐藏]"
+        );
+        assert_eq!(
+            response_json(&records[13])["personvo"]["bedCode"],
+            "[已隐藏]"
+        );
+        let detail_url = records[13]["url"].as_str().unwrap();
+        assert!(detail_url.contains("personsn=[已隐藏]"), "{detail_url}");
+        assert!(detail_url.contains("accessKey=[已隐藏]"), "{detail_url}");
     }
 }
 

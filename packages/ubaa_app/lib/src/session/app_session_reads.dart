@@ -78,6 +78,11 @@ mixin AppSessionReads {
     (client) => client.fetchHealthCloudPage(year: year),
   );
 
+  Future<DormitorySnapshot> fetchDormitorySnapshot() => runService(
+    DiagnosticOperation.dormitoryRead,
+    (client) => client.fetchDormitorySnapshot(),
+  );
+
   LocalDiagnostics get diagnostics;
   bool get isActive;
   void reportSchoolError(UiError issue);

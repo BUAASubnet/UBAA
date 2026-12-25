@@ -88,6 +88,7 @@ class ShellFixture {
     this.onCancelScheduleImport,
     this.onLoadAppVersion,
     this.healthCloudRead,
+    this.dormitoryRead,
     this.financeService,
     this.onOpenAppLink,
     this.readLibraryLoans,
@@ -193,6 +194,7 @@ class ShellFixture {
   final ValueChanged<String>? onCancelScheduleImport;
   final Future<String?> Function()? onLoadAppVersion;
   final ReadHealthCloud? healthCloudRead;
+  final ReadDormitory? dormitoryRead;
   final FinanceService? financeService;
   final Future<bool> Function(AppLink)? onOpenAppLink;
   final LibraryLoansReader? readLibraryLoans;
@@ -385,6 +387,8 @@ final class _FixtureShellHost implements UbaaShellHost {
   IhomeService? get ihomeService => _f.ihomeService;
   @override
   ReadHealthCloud? get healthCloudRead => _f.healthCloudRead;
+  @override
+  ReadDormitory? get dormitoryRead => _f.dormitoryRead;
   @override
   FinanceService? get financeService => _f.financeService;
 

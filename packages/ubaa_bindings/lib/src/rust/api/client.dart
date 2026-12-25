@@ -293,6 +293,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 当前实现不会返回错误；保留 `Result` 以便未来生命周期清理失败时维持稳定 ABI。
   Future<void> dispose();
 
+  /// 查询当前账号宿舍位置及唯一匹配到的空调、照明电表。
+  ///
+  /// # Errors
+  /// 会话未就绪或学校读取失败。
+  Future<(DormitorySnapshot, BridgeReadMeta)> dormitorySnapshot();
+
   Future<(EvaluationCoursesResponse, BridgeReadMeta)?> evaluationCourses({
     required BridgeReadMode mode,
   });

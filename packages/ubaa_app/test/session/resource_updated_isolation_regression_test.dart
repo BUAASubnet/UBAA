@@ -290,6 +290,9 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
       inner.fetchHealthCloudPage(year: year);
   @override
+  Future<DormitorySnapshot> fetchDormitorySnapshot() =>
+      inner.fetchDormitorySnapshot();
+  @override
   Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   }) => inner.projectHomeTodos(request: request);

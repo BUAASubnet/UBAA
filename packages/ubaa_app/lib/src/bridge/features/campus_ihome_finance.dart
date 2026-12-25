@@ -165,6 +165,17 @@ Future<HealthCloudPage> bridgeFetchHealthCloudPage(
   }
 }
 
+Future<DormitorySnapshot> bridgeFetchDormitorySnapshot(
+  rust.BridgeClient client,
+) async {
+  try {
+    final (snapshot, _) = await client.dormitorySnapshot();
+    return snapshot;
+  } on Object catch (error, stack) {
+    throwMappedBridgeError(error, stack);
+  }
+}
+
 /// 普通页面和助手都使用目标读取时的路线。写后回执冲突只能只读核对。
 Future<IhomeResult<IhomeAppeal>> bridgeSetIhomeReaction(
   rust.BridgeClient client,

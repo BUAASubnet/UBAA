@@ -304,6 +304,10 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
       inner.fetchHealthCloudPage(year: year);
 
   @override
+  Future<DormitorySnapshot> fetchDormitorySnapshot() =>
+      inner.fetchDormitorySnapshot();
+
+  @override
   Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   }) => inner.projectHomeTodos(request: request);

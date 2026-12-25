@@ -119,6 +119,7 @@ final _featureByWire = <String, Feature>{
   'portal': Feature.portal,
   'network': Feature.network,
   'finance': Feature.finance,
+  'dormitory': Feature.dormitory,
   'health_cloud': Feature.healthCloud,
   'library_loans': Feature.libraryLoans,
 };

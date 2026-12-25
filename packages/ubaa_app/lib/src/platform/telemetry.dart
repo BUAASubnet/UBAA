@@ -115,6 +115,7 @@ final _openedFeatures = {
   'bhpan',
   'ihome',
   'finance',
+  'dormitory',
   'health_cloud',
   'library_loans',
 };

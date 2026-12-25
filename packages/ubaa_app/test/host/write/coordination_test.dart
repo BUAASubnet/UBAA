@@ -98,7 +98,10 @@ void _registerWriteCoordinationTests() {
     await accounts.settle(tester);
     await tester.pumpAndSettle();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await tester.tap(find.widgetWithText(Card, '阳光打卡'));
+    final ygdkCard = find.widgetWithText(Card, '阳光打卡');
+    await tester.ensureVisible(ygdkCard);
+    await tester.pumpAndSettle();
+    await tester.tap(ygdkCard);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(OutlinedButton, '阳光打卡'));
     await tester.pumpAndSettle();

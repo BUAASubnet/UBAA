@@ -758,6 +758,12 @@ async fn pure_getters_and_reads_do_not_block_behind_inflight_read() {
         "finance_incomes must complete without blocking"
     );
     assert!(
+        tokio::time::timeout(wait, bridge.dormitory_snapshot())
+            .await
+            .is_ok(),
+        "dormitory_snapshot must complete without blocking"
+    );
+    assert!(
         tokio::time::timeout(wait, bridge.health_cloud_page(None))
             .await
             .is_ok(),
@@ -837,6 +843,7 @@ async fn 共享运行时读取只恢复一次且无许可或无目标不补跑()
     for (permit, target, expected) in [
         (true, Some(RecoveryTarget::Schedule), 2),
         (true, Some(RecoveryTarget::Finance), 2),
+        (true, Some(RecoveryTarget::Dormitory), 2),
         (true, Some(RecoveryTarget::Ihome), 2),
         (true, Some(RecoveryTarget::HealthCloud), 2),
         (true, Some(RecoveryTarget::Bhpan), 2),

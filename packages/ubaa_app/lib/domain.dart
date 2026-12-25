@@ -17,6 +17,7 @@ export 'src/domain/feature/classroom/models.dart';
 export 'src/domain/feature/classroom/playback.dart';
 export 'src/domain/feature/course_hub/models.dart';
 export 'src/domain/feature/spoc_files.dart';
+export 'src/domain/feature/dormitory.dart';
 export 'src/domain/feature/health_cloud.dart';
 
 export 'src/domain/feature/schedule/home.dart';

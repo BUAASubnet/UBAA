@@ -40,11 +40,12 @@ pub(crate) enum SubsystemKind {
     HealthCloud = 12,
     CloudPrint = 13,
     Evaluation = 14,
-    FinancePrivateReimbursements = 15,
+    Dormitory = 15,
+    FinancePrivateReimbursements = 16,
 }
 
 impl SubsystemKind {
-    pub(crate) const COUNT: usize = 16;
+    pub(crate) const COUNT: usize = 17;
 }
 
 /// 单个有状态业务子系统的 L2 独立单飞锁与版本号。

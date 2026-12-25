@@ -32,7 +32,7 @@ impl HttpTransport for Rebind {
 #[tokio::test]
 async fn 专用读取交付前校验原代次() {
     let mut codes = Vec::new();
-    for operation in ["财务", "体测", "iHome", "云盘"] {
+    for operation in ["财务", "宿舍", "体测", "iHome", "云盘"] {
         let root = ubaa_test_support::test_temp_dir("runtime_services").unwrap();
         let store = FileSessionStore::new(root.join("core")).unwrap();
         store
@@ -66,6 +66,7 @@ async fn 专用读取交付前校验原代次() {
             "财务" => Box::pin(bridge.finance_incomes(crate::api::read::BridgeReadMode::Auto))
                 .await
                 .err(),
+            "宿舍" => Box::pin(bridge.dormitory_snapshot()).await.err(),
             "体测" => Box::pin(bridge.health_cloud_page(None)).await.err(),
             "iHome" => Box::pin(bridge.ihome_config()).await.err(),
             _ => Box::pin(bridge.bhpan_read(BridgeBhpanQuery {
@@ -90,5 +91,5 @@ async fn 专用读取交付前校验原代次() {
         codes.push(error.unwrap().code);
         bridge.dispose().await.unwrap();
     }
-    assert_eq!(codes, [BridgeErrorCode::OperationConflict; 4]);
+    assert_eq!(codes, [BridgeErrorCode::OperationConflict; 5]);
 }

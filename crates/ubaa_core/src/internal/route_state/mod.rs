@@ -17,8 +17,9 @@ pub(crate) use classroom::ClassroomState;
 #[cfg(test)]
 pub(crate) use credentials::StoreCredentialHook;
 pub(crate) use credentials::{
-    BykcCredential, BykcState, CgyyState, FinanceCredential, LibBookCredential, LibBookState,
-    SigninCredential, SigninState, SpocCredential, SpocState, YgdkCredential, YgdkState,
+    BykcCredential, BykcState, CgyyState, DormitoryCredential, FinanceCredential,
+    LibBookCredential, LibBookState, SigninCredential, SigninState, SpocCredential, SpocState,
+    YgdkCredential, YgdkState,
 };
 
 /// 仅由一条路线/一个客户端的运行时和读取工作线程共享的状态。
@@ -42,6 +43,7 @@ pub(crate) struct RouteFeatureState {
     pub(crate) ygdk: YgdkState,
     pub(crate) ihome: IhomeState,
     pub(crate) finance: CredentialState<FinanceCredential>,
+    pub(crate) dormitory: CredentialState<DormitoryCredential>,
 }
 
 impl RouteFeatureState {
@@ -181,6 +183,7 @@ impl RouteFeatureState {
         self.ygdk.clear();
         self.ihome.clear();
         self.finance.clear();
+        self.dormitory.clear();
     }
 }
 
@@ -195,8 +198,9 @@ mod tests {
     };
 
     use super::{
-        AssignmentList, BykcCredential, BykcState, JudgeState, RouteFeatureState, SigninCredential,
-        SigninState, StoreCredentialHook, YgdkCredential, YgdkState,
+        AssignmentList, BykcCredential, BykcState, DormitoryCredential, JudgeState,
+        RouteFeatureState, SigninCredential, SigninState, StoreCredentialHook, YgdkCredential,
+        YgdkState,
     };
 
     #[test]
@@ -220,10 +224,19 @@ mod tests {
             uid: 42,
             token: "ygdk-state-secret-token".into(),
         });
+        assert!(state.dormitory.store_credential(
+            state.dormitory.generation(),
+            DormitoryCredential {
+                username: "dormitory-state-secret-user".into(),
+                token: crate::domain::SecretValue::new("dormitory-state-secret-token"),
+            },
+        ));
 
         let rendered = format!("{state:?}");
         assert!(!rendered.contains("cgyy-state-secret-token"));
         assert!(!rendered.contains("ygdk-state-secret-token"));
+        assert!(!rendered.contains("dormitory-state-secret-user"));
+        assert!(!rendered.contains("dormitory-state-secret-token"));
     }
 
     #[test]

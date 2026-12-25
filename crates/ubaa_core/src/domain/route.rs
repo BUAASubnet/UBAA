@@ -35,6 +35,8 @@ pub enum ReadonlyFeature {
     Network,
     /// 学生财务收入查询。
     Finance,
+    /// 宿舍与房间电量查询。
+    Dormitory,
     /// iHome 校园诉求。
     Ihome,
     /// 健康云体测成绩。
@@ -79,6 +81,7 @@ impl ReadonlyFeature {
             Self::Portal => "portal",
             Self::Network => "network",
             Self::Finance => "finance",
+            Self::Dormitory => "dormitory",
             Self::Ihome => "ihome",
             Self::HealthCloud => "health_cloud",
             Self::Bykc => "bykc",

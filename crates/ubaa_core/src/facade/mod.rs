@@ -39,10 +39,13 @@ mod offline;
 #[path = "client/readonly.rs"]
 mod readonly_client;
 pub use offline::OfflineCache;
+#[path = "read/dormitory.rs"]
+mod dormitory;
 #[path = "read/health_cloud.rs"]
 mod health_cloud;
 #[path = "read/ihome.rs"]
 mod ihome;
+pub use crate::domain::{DormitoryInfo, DormitorySnapshot, ElectricityMeter, MeterKind};
 pub use crate::domain::{HealthCloudEvent, HealthCloudPage, HealthCloudReport, HealthCloudYear};
 mod interactive_auth;
 mod read;

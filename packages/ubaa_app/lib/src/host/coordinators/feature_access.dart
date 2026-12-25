@@ -415,6 +415,8 @@ final class HostFeatureAccess {
   Future<HealthCloudPage> readHealthCloud(String? year) =>
       _auth.fetchHealthCloudPage(year: year);
 
+  Future<DormitorySnapshot> readDormitory() => _auth.fetchDormitorySnapshot();
+
   Future<GradesAggregate> loadAllGrades(
     bool forceRefresh,
     void Function(GradesAggregate)? onProgress,

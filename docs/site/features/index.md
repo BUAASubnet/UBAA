@@ -141,6 +141,7 @@ description: 按应用导航查看 UBAA 的功能，了解内置助手、桌面�
 - [iHome](/features/ihome)：校园诉求、回复与公告
 - [北航云盘](/features/bhpan)：文件管理、分享与回收站
 - [财务查询](/features/finance)：酬金、助学金等收入发放与报销款对私记录
+- [宿舍查询](/features/dormitory)：宿舍位置、空调和照明剩余电量
 - [空教室查询](/features/classroom)：按日期、校区和教学楼查找空闲教室
 - [图书馆座位](/features/libbook)：预约座位，查看和取消预约
 - 图书馆云打印：上传待打印文件，下载已扫描文档

@@ -60,6 +60,7 @@ enum DiagnosticOperation {
   ihomeNotice('ihome'),
   ihomeReaction('ihome'),
   healthCloudRead('health_cloud'),
+  dormitoryRead('dormitory'),
   portalIdentity('portal'),
   portalMetrics('portal'),
   networkUsage('network'),

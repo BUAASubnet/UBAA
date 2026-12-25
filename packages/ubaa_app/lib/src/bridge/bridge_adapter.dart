@@ -277,6 +277,8 @@ abstract interface class BridgeSessionClient {
 
   Future<HealthCloudPage> fetchHealthCloudPage({String? year});
 
+  Future<DormitorySnapshot> fetchDormitorySnapshot();
+
   Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   });

@@ -47,6 +47,7 @@ FEATURES = [("schedule", "课表"), ("exam", "考试"), ("grades", "成绩"), ("
             ("ygdk", "阳光打卡"), ("evaluation", "评教"), ("auth", "登录"), ("app", "应用"),
             ("cloud_print", "云打印"), ("bhpan", "北航云盘"), ("ihome", "iHome"),
             ("portal", "校园门户"), ("network", "校园网络"), ("finance", "校园财务"),
+            ("dormitory", "宿舍查询"),
             ("health_cloud", "健康云"), ("library_loans", "当前借阅")]
 
 

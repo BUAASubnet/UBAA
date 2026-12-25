@@ -72,6 +72,7 @@ List<HomeShortcutItem> buildHomeShortcutOptions({
   required ValueChanged<FeatureId> onFeatureTap,
   required ValueChanged<ShellUtility> onOpenUtility,
   bool hasCloudPrint = false,
+  bool hasDormitory = false,
   bool hasFinance = false,
   bool hasHealthCloud = false,
 }) => [
@@ -105,6 +106,14 @@ List<HomeShortcutItem> buildHomeShortcutOptions({
       shortTitle: '云打印',
       icon: Icons.print_outlined,
       onTap: () => onOpenUtility(ShellUtility.cloudPrint),
+    ),
+  if (hasDormitory)
+    HomeShortcutItem(
+      id: 'dormitory',
+      title: '宿舍查询',
+      shortTitle: '宿舍',
+      icon: Icons.home_outlined,
+      onTap: () => onOpenUtility(ShellUtility.dormitory),
     ),
   if (hasFinance)
     HomeShortcutItem(

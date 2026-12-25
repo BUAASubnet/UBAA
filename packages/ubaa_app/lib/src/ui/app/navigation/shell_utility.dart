@@ -3,6 +3,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../features/bhpan/view.dart';
 import '../../features/cloud_print/access.dart';
 import '../../features/cloud_print/view.dart';
+import '../../features/dormitory/view.dart';
 import '../../features/finance/view.dart';
 import '../../features/health_cloud/view.dart';
 import '../../features/ihome/view.dart';
@@ -20,6 +21,7 @@ enum ShellUtility {
   cloudPrint('图书馆云打印', wireName: 'cloud_print'),
   ihome('iHome', wireName: 'ihome'),
   finance('财务查询', wireName: 'finance'),
+  dormitory('宿舍查询', wireName: 'dormitory'),
   libraryLoans('当前借阅', wireName: 'library_loans'),
   healthCloud(healthCloudTitle, wireName: 'health_cloud');
 
@@ -49,6 +51,7 @@ class UiShellUtilityBody extends StatelessWidget {
     required this.cloudPrintAccess,
     required this.ihomeService,
     required this.healthCloudRead,
+    required this.dormitoryRead,
     required this.financeService,
     required this.libraryLoans,
     required this.onLoadAppVersion,
@@ -65,6 +68,7 @@ class UiShellUtilityBody extends StatelessWidget {
   final CloudPrintAccess? cloudPrintAccess;
   final IhomeService? ihomeService;
   final ReadHealthCloud? healthCloudRead;
+  final ReadDormitory? dormitoryRead;
   final FinanceService? financeService;
   final UiLibraryLoansConfig libraryLoans;
   final Future<String?> Function()? onLoadAppVersion;
@@ -92,6 +96,12 @@ class UiShellUtilityBody extends StatelessWidget {
       service: ihomeService,
     ),
     ShellUtility.healthCloud => HealthCloudView(read: healthCloudRead),
+    ShellUtility.dormitory => DormitoryView(
+      key: ValueKey(scopeKey),
+      scopeKey: scopeKey,
+      connecting: connecting,
+      read: dormitoryRead,
+    ),
     ShellUtility.finance => FinanceView(
       key: ValueKey(scopeKey),
       scopeKey: scopeKey,

@@ -1881,6 +1881,121 @@ class CourseClass {
 
 enum Dialect { auto, openAi, deepSeek, moonshot, openRouter, ollama }
 
+class DormitoryInfo {
+  final String campus;
+  final String area;
+  final String building;
+  final String floor;
+  final String room;
+  final String bed;
+  final String bedCode;
+
+  const DormitoryInfo({
+    required this.campus,
+    required this.area,
+    required this.building,
+    required this.floor,
+    required this.room,
+    required this.bed,
+    required this.bedCode,
+  });
+
+  @override
+  int get hashCode =>
+      campus.hashCode ^
+      area.hashCode ^
+      building.hashCode ^
+      floor.hashCode ^
+      room.hashCode ^
+      bed.hashCode ^
+      bedCode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DormitoryInfo &&
+          runtimeType == other.runtimeType &&
+          campus == other.campus &&
+          area == other.area &&
+          building == other.building &&
+          floor == other.floor &&
+          room == other.room &&
+          bed == other.bed &&
+          bedCode == other.bedCode;
+}
+
+class DormitorySnapshot {
+  final DormitoryInfo dormitory;
+  final List<ElectricityMeter> meters;
+  final String? meterNotice;
+
+  const DormitorySnapshot({
+    required this.dormitory,
+    required this.meters,
+    this.meterNotice,
+  });
+
+  @override
+  int get hashCode =>
+      dormitory.hashCode ^ meters.hashCode ^ meterNotice.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DormitorySnapshot &&
+          runtimeType == other.runtimeType &&
+          dormitory == other.dormitory &&
+          meters == other.meters &&
+          meterNotice == other.meterNotice;
+}
+
+class ElectricityMeter {
+  final PlatformInt64 id;
+  final String meterNo;
+  final MeterKind kind;
+  final String address;
+  final double remainingKwh;
+  final int unitPriceTenThousandths;
+  final PlatformInt64 referenceAmountCents;
+  final String readingTime;
+
+  const ElectricityMeter({
+    required this.id,
+    required this.meterNo,
+    required this.kind,
+    required this.address,
+    required this.remainingKwh,
+    required this.unitPriceTenThousandths,
+    required this.referenceAmountCents,
+    required this.readingTime,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      meterNo.hashCode ^
+      kind.hashCode ^
+      address.hashCode ^
+      remainingKwh.hashCode ^
+      unitPriceTenThousandths.hashCode ^
+      referenceAmountCents.hashCode ^
+      readingTime.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ElectricityMeter &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          meterNo == other.meterNo &&
+          kind == other.kind &&
+          address == other.address &&
+          remainingKwh == other.remainingKwh &&
+          unitPriceTenThousandths == other.unitPriceTenThousandths &&
+          referenceAmountCents == other.referenceAmountCents &&
+          readingTime == other.readingTime;
+}
+
 enum ErrorEvent { authFailed, featureFailed, writeFailed, uiErrorShown, crash }
 
 class EvaluationCourse {
@@ -2156,6 +2271,7 @@ enum Feature {
   finance,
   healthCloud,
   libraryLoans,
+  dormitory,
 }
 
 class FinanceIncome {
@@ -3648,6 +3764,8 @@ class LibraryLoans {
 }
 
 enum LoginReadiness { allReady, partial, noneReady }
+
+enum MeterKind { airConditioning, lighting }
 
 class NetworkProductUsage {
   final String productName;

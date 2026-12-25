@@ -36,7 +36,7 @@
         "app", "auth", "schedule", "exam", "grades", "bykc", "classroom", "spoc",
         "judge", "libbook", "signin", "cgyy", "hangzhou_cgyy", "ygdk", "evaluation",
         "cloud_print", "bhpan", "ihome", "portal", "network", "finance", "health_cloud",
-        "library_loans"
+        "library_loans", "dormitory"
       ]
     },
     "route": {"type": "string", "enum": ["direct", "webvpn", "none"]},

@@ -425,6 +425,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           cloudPrintAccess: _host.cloudPrintService,
           ihomeService: _host.ihomeService,
           healthCloudRead: _host.healthCloudRead,
+          dormitoryRead: _host.dormitoryRead,
           financeService: _host.financeService,
           libraryLoans: UiLibraryLoansConfig(
             read: _host.readLibraryLoans,
@@ -585,6 +586,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           onFeatureTap: _openFeatureList,
           onOpenUtility: _openUtility,
           hasCloudPrint: _host.cloudPrintService != null,
+          hasDormitory: _host.dormitoryRead != null,
           hasFinance: _host.financeService != null,
           hasHealthCloud: _host.healthCloudRead != null,
         ),
@@ -617,6 +619,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       onOpenUtility: _openUtility,
       services: (
         cloudPrint: _host.cloudPrintService != null,
+        dormitory: _host.dormitoryRead != null,
         finance: _host.financeService != null,
         healthCloud: _host.healthCloudRead != null,
       ),

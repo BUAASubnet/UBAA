@@ -22,6 +22,19 @@ impl std::fmt::Debug for FinanceCredential {
     }
 }
 
+/// 公寓系统令牌与学号，只在当前路线的内存状态中保存。
+#[derive(Clone, Eq, PartialEq)]
+pub(crate) struct DormitoryCredential {
+    pub(crate) username: String,
+    pub(crate) token: crate::domain::SecretValue,
+}
+
+impl std::fmt::Debug for DormitoryCredential {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("DormitoryCredential([已隐藏])")
+    }
+}
+
 /// 博雅业务令牌，只在当前路线的内存状态中保存。
 #[derive(Clone)]
 pub(crate) struct BykcCredential {

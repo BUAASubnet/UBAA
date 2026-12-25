@@ -60,8 +60,12 @@ pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[Stri
                             .is_some_and(|code| code.parse::<i64>().is_err()))
                     || matches!(
                         (path, key.as_str()),
-                        ("/api/uc/userinfo" | "/serviceValidate", "name")
-                            | ("/app/user/login.action" | "/sscv/getUserProfile", "id")
+                        (
+                            "/api/uc/userinfo"
+                                | "/serviceValidate"
+                                | "/appou/person/search/queryPersonDetailInfoByPersonsn",
+                            "name",
+                        ) | ("/app/user/login.action" | "/sscv/getUserProfile", "id")
                             | ("/venue-zhjs-server/api/orders/lock/code", "data")
                             | ("/api/efast/v1/file/batchdownload", "url")
                             | (

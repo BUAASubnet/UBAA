@@ -498,6 +498,10 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       bridgeFetchHealthCloudPage(_client, year: year);
 
   @override
+  Future<DormitorySnapshot> fetchDormitorySnapshot() =>
+      bridgeFetchDormitorySnapshot(_client);
+
+  @override
   Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   }) async {

@@ -1790,6 +1790,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Dialect dco_decode_dialect(dynamic raw);
 
   @protected
+  DormitoryInfo dco_decode_dormitory_info(dynamic raw);
+
+  @protected
+  DormitorySnapshot dco_decode_dormitory_snapshot(dynamic raw);
+
+  @protected
+  ElectricityMeter dco_decode_electricity_meter(dynamic raw);
+
+  @protected
   ErrorEvent dco_decode_error_event(dynamic raw);
 
   @protected
@@ -2201,6 +2210,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CourseClass> dco_decode_list_course_class(dynamic raw);
 
   @protected
+  List<ElectricityMeter> dco_decode_list_electricity_meter(dynamic raw);
+
+  @protected
   List<EvaluationCourse> dco_decode_list_evaluation_course(dynamic raw);
 
   @protected
@@ -2352,6 +2364,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LoginReadiness dco_decode_login_readiness(dynamic raw);
+
+  @protected
+  MeterKind dco_decode_meter_kind(dynamic raw);
 
   @protected
   NetworkProductUsage dco_decode_network_product_usage(dynamic raw);
@@ -2993,6 +3008,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (ClassSummary, BridgeReadMeta)
   dco_decode_record_class_summary_bridge_read_meta(dynamic raw);
+
+  @protected
+  (DormitorySnapshot, BridgeReadMeta)
+  dco_decode_record_dormitory_snapshot_bridge_read_meta(dynamic raw);
 
   @protected
   (EvaluationCoursesResponse, BridgeReadMeta)
@@ -5390,6 +5409,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Dialect sse_decode_dialect(SseDeserializer deserializer);
 
   @protected
+  DormitoryInfo sse_decode_dormitory_info(SseDeserializer deserializer);
+
+  @protected
+  DormitorySnapshot sse_decode_dormitory_snapshot(SseDeserializer deserializer);
+
+  @protected
+  ElectricityMeter sse_decode_electricity_meter(SseDeserializer deserializer);
+
+  @protected
   ErrorEvent sse_decode_error_event(SseDeserializer deserializer);
 
   @protected
@@ -5903,6 +5931,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CourseClass> sse_decode_list_course_class(SseDeserializer deserializer);
 
   @protected
+  List<ElectricityMeter> sse_decode_list_electricity_meter(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<EvaluationCourse> sse_decode_list_evaluation_course(
     SseDeserializer deserializer,
   );
@@ -6098,6 +6131,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LoginReadiness sse_decode_login_readiness(SseDeserializer deserializer);
+
+  @protected
+  MeterKind sse_decode_meter_kind(SseDeserializer deserializer);
 
   @protected
   NetworkProductUsage sse_decode_network_product_usage(
@@ -6887,6 +6923,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (ClassSummary, BridgeReadMeta)
   sse_decode_record_class_summary_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (DormitorySnapshot, BridgeReadMeta)
+  sse_decode_record_dormitory_snapshot_bridge_read_meta(
     SseDeserializer deserializer,
   );
 
@@ -9867,6 +9909,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_dialect(Dialect self, SseSerializer serializer);
 
   @protected
+  void sse_encode_dormitory_info(DormitoryInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dormitory_snapshot(
+    DormitorySnapshot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_electricity_meter(
+    ElectricityMeter self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_error_event(ErrorEvent self, SseSerializer serializer);
 
   @protected
@@ -10506,6 +10563,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_electricity_meter(
+    List<ElectricityMeter> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_evaluation_course(
     List<EvaluationCourse> self,
     SseSerializer serializer,
@@ -10774,6 +10837,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     LoginReadiness self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_meter_kind(MeterKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_network_product_usage(
@@ -11653,6 +11719,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_class_summary_bridge_read_meta(
     (ClassSummary, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_dormitory_snapshot_bridge_read_meta(
+    (DormitorySnapshot, BridgeReadMeta) self,
     SseSerializer serializer,
   );
 

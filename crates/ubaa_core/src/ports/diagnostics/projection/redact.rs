@@ -30,6 +30,7 @@ pub(super) fn sensitive(key: &str) -> bool {
                 | "castgc"
                 | "authorization"
                 | "apikey"
+                | "accesskey"
                 | "auth"
                 | "sign"
                 | "signature"
@@ -118,6 +119,9 @@ fn personal_key(key: &str) -> bool {
             | "lecturername"
             | "teachername"
             | "student"
+            | "personsn"
+            | "dormitoryinfo"
+            | "bedcode"
     )
 }
 

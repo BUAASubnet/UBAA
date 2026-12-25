@@ -144,6 +144,7 @@ pub(crate) fn is_direct_only_target(target: RouteTarget) -> bool {
             ReadonlyFeature::Portal
             | ReadonlyFeature::Network
             | ReadonlyFeature::Finance
+            | ReadonlyFeature::Dormitory
             | ReadonlyFeature::Ihome
             | ReadonlyFeature::HealthCloud
             | ReadonlyFeature::Bykc
@@ -198,6 +199,8 @@ pub(crate) fn is_allowed_domain(domain: &str) -> bool {
             | "cgyy.buaa.edu.cn"
             | "it.buaa.edu.cn"
             | "zfw.buaa.edu.cn"
+            | "gy.buaa.edu.cn"
+            | "shsd.buaa.edu.cn"
     )
 }
 
@@ -240,6 +243,9 @@ pub(crate) fn domains_for(target: RouteTarget) -> &'static [&'static str] {
             ReadonlyFeature::Portal => &["it.buaa.edu.cn"],
             ReadonlyFeature::Network => &["zfw.buaa.edu.cn"],
             ReadonlyFeature::Finance => &["icw.buaa.edu.cn", "chaxun.icw.buaa.edu.cn"],
+            ReadonlyFeature::Dormitory => {
+                &["app.buaa.edu.cn", "gy.buaa.edu.cn", "shsd.buaa.edu.cn"]
+            }
         },
     }
 }

@@ -145,6 +145,7 @@ abstract interface class UbaaShellHost {
   ValueChanged<bool>? get onCampusVisibilityChanged;
   IhomeService? get ihomeService;
   ReadHealthCloud? get healthCloudRead;
+  ReadDormitory? get dormitoryRead;
   FinanceService? get financeService;
 
   LibraryLoansReader? get readLibraryLoans;

@@ -34,5 +34,6 @@ pub(crate) use http::{
 
 #[cfg(test)]
 mod cloud_print_contract_tests;
+pub(crate) mod dormitory;
 #[cfg(test)]
 mod ihome_tests;

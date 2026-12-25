@@ -259,6 +259,7 @@ impl CampusClient {
             Feature::Portal
             | Feature::Network
             | Feature::Finance
+            | Feature::Dormitory
             | Feature::Ihome
             | Feature::HealthCloud
             | Feature::LibBook

@@ -4,6 +4,8 @@ mod gpa;
 pub use gpa::*;
 mod finance;
 pub use finance::*;
+mod dormitory;
+pub use dormitory::*;
 mod campus;
 pub use campus::*;
 
