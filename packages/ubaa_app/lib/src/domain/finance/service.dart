@@ -25,12 +25,7 @@ final class FinanceSnapshot {
   final String? saveError;
 }
 
-abstract interface class FinanceService {
-  Future<FinanceSnapshot?> cached();
-  Future<FinanceSnapshot> refresh();
-}
-
-/// 当前年度筛选条件下的完整报销款对私结果及来源时间。
+/// 本次接口范围的完整报销款对私结果及来源时间。
 final class FinancePrivateReimbursementSnapshot {
   FinancePrivateReimbursementSnapshot({
     required List<FinancePrivateReimbursement> entries,
@@ -49,7 +44,9 @@ final class FinancePrivateReimbursementSnapshot {
   final String? saveError;
 }
 
-abstract interface class FinancePrivateReimbursementService {
-  Future<FinancePrivateReimbursementSnapshot?> cached();
-  Future<FinancePrivateReimbursementSnapshot> refresh();
+abstract interface class FinanceService {
+  Future<FinanceSnapshot?> cached();
+  Future<FinanceSnapshot> refresh();
+  Future<FinancePrivateReimbursementSnapshot?> cachedPrivateReimbursements();
+  Future<FinancePrivateReimbursementSnapshot> refreshPrivateReimbursements();
 }

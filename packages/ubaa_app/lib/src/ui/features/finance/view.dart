@@ -5,6 +5,7 @@ import '../../common/chip_strip.dart';
 import '../../common/detail_fields.dart';
 import '../../common/search_field.dart';
 import '../../common/state_panel.dart';
+import '../../common/tag.dart';
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
@@ -29,20 +30,28 @@ String financeYuan(int? cents) {
   return '${negative ? '-' : ''}¥$whole.$fraction';
 }
 
-const _noBankNote = '记录来自学校财务查询系统的录入信息，到账以银行为准。';
-const _privateBalanceNote = '报销款对私仅查询当年记录；余额为查询页返回的余额字段，不代表收入或实发，实际到账以银行为准。';
+const _noBankNote = '记录来自财务系统的收入查询信息，实际到账以银行为准。';
+const _privateBalanceNote = '记录来自财务系统的报销对私查询信息，实际到账以银行为准。';
+const _footerNote = '记录来自学校财务查询系统的收入查询与报销对私查询信息\n报销款不计入学生收入，实际到账以银行为准';
+
+enum _FinanceCategory {
+  all('全部类别'),
+  income('学生收入'),
+  reimbursement('报销对私');
+
+  const _FinanceCategory(this.label);
+  final String label;
+}
 
 /// 财务查询页面：学生收入与报销款对私在同一时间流展示，但保持独立读取和金额语义。
 class FinanceView extends StatefulWidget {
   const FinanceView({
     required this.service,
-    this.privateReimbursementService,
     this.scopeKey,
     this.connecting = false,
     super.key,
   });
   final FinanceService? service;
-  final FinancePrivateReimbursementService? privateReimbursementService;
   final Object? scopeKey;
   final bool connecting;
   @override
@@ -59,6 +68,7 @@ class _FinanceViewState extends State<FinanceView> {
   UiError? _error;
   UiError? _privateError;
   String _keyword = '';
+  _FinanceCategory _category = _FinanceCategory.all;
   bool get _loading => _incomeLoading || _privateLoading;
 
   /// 用户选择的年份；为空时跟随最近一年，[_all] 表示全部年份。
@@ -76,10 +86,6 @@ class _FinanceViewState extends State<FinanceView> {
   void didUpdateWidget(covariant FinanceView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.service, widget.service) ||
-        !identical(
-          oldWidget.privateReimbursementService,
-          widget.privateReimbursementService,
-        ) ||
         oldWidget.scopeKey != widget.scopeKey ||
         (oldWidget.connecting && !widget.connecting)) {
       final sameAccount =
@@ -89,19 +95,17 @@ class _FinanceViewState extends State<FinanceView> {
       if (!sameAccount) {
         _snapshot = null;
         _privateSnapshot = null;
+        _year = null;
+        _category = _FinanceCategory.all;
       }
       _error = null;
       _privateError = null;
-      if (!sameAccount) _year = null;
       _incomeLoading = false;
       _privateLoading = false;
       unawaited(
         _load(
           withCache:
-              !sameAccount ||
-              (widget.service != null && _snapshot == null) ||
-              (widget.privateReimbursementService != null &&
-                  _privateSnapshot == null),
+              !sameAccount || _snapshot == null || _privateSnapshot == null,
         ),
       );
     }
@@ -125,13 +129,8 @@ class _FinanceViewState extends State<FinanceView> {
   }
 
   Future<void> _fetch(bool withCache) async {
-    final incomeService = widget.service;
-    final privateService = widget.privateReimbursementService;
-    final runIncome =
-        incomeService != null && (!widget.connecting || withCache);
-    final runPrivate =
-        privateService != null && (!widget.connecting || withCache);
-    if (!runIncome && !runPrivate) return;
+    final service = widget.service;
+    if (service == null || (widget.connecting && !withCache)) return;
     final revision = ++_revision;
     bool current() => mounted && revision == _revision;
 
@@ -145,22 +144,17 @@ class _FinanceViewState extends State<FinanceView> {
 
     if (current()) {
       setState(() {
-        if (runIncome) {
-          _incomeLoading = true;
-          _error = null;
-        }
-        if (runPrivate) {
-          _privateLoading = true;
-          _privateError = null;
-        }
+        _incomeLoading = true;
+        _privateLoading = true;
+        _error = null;
+        _privateError = null;
       });
     }
 
     Future<void> loadIncome() async {
-      if (!runIncome) return;
       if (withCache && _snapshot == null) {
         try {
-          final cached = await incomeService.cached();
+          final cached = await service.cached();
           if (!current()) return;
           if (cached != null && _snapshot == null) {
             setState(() => _snapshot = cached);
@@ -174,7 +168,7 @@ class _FinanceViewState extends State<FinanceView> {
         return;
       }
       try {
-        final fresh = await incomeService.refresh();
+        final fresh = await service.refresh();
         if (!current()) return;
         setState(() => _snapshot = fresh);
       } on Object catch (error) {
@@ -186,10 +180,9 @@ class _FinanceViewState extends State<FinanceView> {
     }
 
     Future<void> loadPrivate() async {
-      if (!runPrivate) return;
       if (withCache && _privateSnapshot == null) {
         try {
-          final cached = await privateService.cached();
+          final cached = await service.cachedPrivateReimbursements();
           if (!current()) return;
           if (cached != null && _privateSnapshot == null) {
             setState(() => _privateSnapshot = cached);
@@ -203,7 +196,7 @@ class _FinanceViewState extends State<FinanceView> {
         return;
       }
       try {
-        final fresh = await privateService.refresh();
+        final fresh = await service.refreshPrivateReimbursements();
         if (!current()) return;
         setState(() => _privateSnapshot = fresh);
       } on Object catch (error) {
@@ -227,12 +220,6 @@ class _FinanceViewState extends State<FinanceView> {
       );
     }
     if (incomeError != null) {
-      if (widget.privateReimbursementService == null) {
-        return (
-          message: '刷新失败：${incomeError.message}。以下为上次的记录',
-          error: incomeError,
-        );
-      }
       final suffix = _snapshot != null ? '以下学生收入为上次的记录' : '当前仅展示报销款对私记录';
       return (
         message: '学生收入刷新失败：${incomeError.message}。$suffix',
@@ -251,85 +238,119 @@ class _FinanceViewState extends State<FinanceView> {
 
   List<Widget> _buildHeaderChildren({
     required bool desktop,
+    required bool showCategoryFilter,
     required List<String> years,
     required String year,
     required String keyword,
-    required bool hasRecords,
+    required bool hasAnyRecords,
+    required bool hasCategoryRecords,
     required List<_FinanceStreamEntry> visible,
-  }) => [
-    Row(
-      children: [
-        Expanded(
-          child: UiSearchField(
-            controller: _search,
-            hintText: '搜索项目、摘要、部门或对方单位',
-            onChanged: (value) => setState(() => _keyword = value),
-          ),
-        ),
-        if (desktop) ...[
-          const SizedBox(width: 8),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _loading ? null : _load,
-            icon: _loading ? const LoadingGlyph() : const Icon(Icons.refresh),
-          ),
-        ],
-      ],
-    ),
-    if (years.length > 1) ...[
-      const SizedBox(height: 12),
-      UiChipStrip(
-        spacing: 8,
-        bleed: true,
+  }) {
+    final showSummary =
+        _snapshot != null ||
+        (_privateSnapshot != null &&
+            (_privateSnapshot!.entries.isNotEmpty ||
+                _category == _FinanceCategory.reimbursement));
+    final scopePrefix = keyword.isNotEmpty
+        ? '搜索结果'
+        : year == _all
+        ? '全部'
+        : '$year年';
+    return [
+      Row(
         children: [
-          for (final option in [...years, _all])
-            ChoiceChip(
-              label: Text(option == _all ? '全部' : '$option年'),
-              selected: year == option,
-              onSelected: (_) => setState(() => _year = option),
+          Expanded(
+            child: UiSearchField(
+              controller: _search,
+              hintText: '搜索项目、摘要、部门或凭证号',
+              onChanged: (value) => setState(() => _keyword = value),
             ),
+          ),
+          if (desktop) ...[
+            const SizedBox(width: 8),
+            IconButton(
+              tooltip: '刷新',
+              onPressed: _loading ? null : _load,
+              icon: _loading ? const LoadingGlyph() : const Icon(Icons.refresh),
+            ),
+          ],
         ],
       ),
-    ],
-    if (_inlineError() case final inline?) ...[
-      const SizedBox(height: 8),
-      UiInlineRetry(
-        message: inline.message,
-        error: inline.error,
-        onRetry: _loading ? null : _load,
-      ),
-    ],
-    if (_snapshot != null) ...[
-      const SizedBox(height: 12),
-      _FinanceSummary(
-        label: keyword.isNotEmpty
-            ? '搜索结果实发合计'
-            : year == _all
-            ? '全部实发合计'
-            : '$year年实发合计',
-        entries: visible,
-      ),
-    ],
-    const SizedBox(height: 16),
-    if (!hasRecords)
-      UiStatePanel(
-        compact: true,
-        icon: Icons.receipt_long_outlined,
-        title: '暂无收入记录',
-        detail: _privateError != null
-            ? '财务系统当前没有返回本人的学生收入记录'
-            : '财务系统当前没有返回本人的收入或报销款对私记录',
-      )
-    else if (visible.isEmpty)
-      const UiStatePanel(
-        compact: true,
-        icon: Icons.search_off_outlined,
-        title: '没有匹配的记录',
-      ),
-  ];
+      if (showCategoryFilter) ...[
+        const SizedBox(height: 12),
+        UiChipStrip(
+          spacing: 8,
+          bleed: true,
+          children: [
+            for (final option in _FinanceCategory.values)
+              ChoiceChip(
+                label: Text(option.label),
+                selected: _category == option,
+                onSelected: (_) => setState(() => _category = option),
+              ),
+          ],
+        ),
+      ],
+      if (years.length > 1) ...[
+        const SizedBox(height: 12),
+        UiChipStrip(
+          spacing: 8,
+          bleed: true,
+          children: [
+            for (final option in [...years, _all])
+              ChoiceChip(
+                label: Text(option == _all ? '全部' : '$option年'),
+                selected: year == option,
+                onSelected: (_) => setState(() => _year = option),
+              ),
+          ],
+        ),
+      ],
+      if (_inlineError() case final inline?) ...[
+        const SizedBox(height: 8),
+        UiInlineRetry(
+          message: inline.message,
+          error: inline.error,
+          onRetry: _loading ? null : _load,
+        ),
+      ],
+      if (showSummary) ...[
+        const SizedBox(height: 12),
+        _FinanceSummary(
+          scopePrefix: scopePrefix,
+          category: _category,
+          entries: visible,
+        ),
+      ],
+      const SizedBox(height: 16),
+      if (!hasAnyRecords)
+        UiStatePanel(
+          compact: true,
+          icon: Icons.receipt_long_outlined,
+          title: '暂无收入记录',
+          detail: _privateError != null
+              ? '财务系统当前没有返回本人的学生收入记录'
+              : '财务系统当前没有返回本人的收入或报销款对私记录',
+        )
+      else if (!hasCategoryRecords)
+        UiStatePanel(
+          compact: true,
+          icon: Icons.receipt_long_outlined,
+          title: _category == _FinanceCategory.reimbursement
+              ? '暂无报销款对私记录'
+              : '暂无学生收入记录',
+        )
+      else if (visible.isEmpty)
+        const UiStatePanel(
+          compact: true,
+          icon: Icons.search_off_outlined,
+          title: '没有匹配的记录',
+        ),
+    ];
+  }
 
   Widget? _buildUnavailable(bool hasRecords) {
-    if (widget.service == null && widget.privateReimbursementService == null) {
+    if (widget.service == null) {
       return const UiStatePanel(
         icon: Icons.block_outlined,
         title: '此版本暂不支持财务查询',
@@ -371,19 +392,35 @@ class _FinanceViewState extends State<FinanceView> {
 
   @override
   Widget build(BuildContext context) {
-    final streamEntries = <_FinanceStreamEntry>[
-      for (final entry in _snapshot?.entries ?? const <FinanceIncome>[])
-        _FinanceStreamEntry.income(entry),
-      for (final entry
-          in _privateSnapshot?.entries ?? const <FinancePrivateReimbursement>[])
+    final incomeEntries = _snapshot?.entries ?? const <FinanceIncome>[];
+    final privateEntries =
+        _privateSnapshot?.entries ?? const <FinancePrivateReimbursement>[];
+    final allEntries = <_FinanceStreamEntry>[
+      for (final entry in incomeEntries) _FinanceStreamEntry.income(entry),
+      for (final entry in privateEntries)
         _FinanceStreamEntry.reimbursement(entry),
     ];
-    if (_buildUnavailable(streamEntries.isNotEmpty) case final unavailable?) {
+    if (_buildUnavailable(allEntries.isNotEmpty) case final unavailable?) {
       return unavailable;
     }
-    final periods = _FinancePeriods.of(streamEntries);
+    final showCategoryFilter =
+        (incomeEntries.isNotEmpty && privateEntries.isNotEmpty) ||
+        _category != _FinanceCategory.all;
+    final categoryEntries = switch (_category) {
+      _FinanceCategory.all => allEntries,
+      _FinanceCategory.income => [
+        for (final entry in allEntries)
+          if (entry.income != null) entry,
+      ],
+      _FinanceCategory.reimbursement => [
+        for (final entry in allEntries)
+          if (entry.reimbursement != null) entry,
+      ],
+    };
+    final periods = _FinancePeriods.of(categoryEntries);
     final years = periods.years;
     final year = switch (_year) {
+      _ when years.length == 1 => years.first,
       null => years.firstOrNull ?? _all,
       final picked when picked == _all || years.contains(picked) => picked,
       _ => years.firstOrNull ?? _all,
@@ -412,15 +449,17 @@ class _FinanceViewState extends State<FinanceView> {
             sliver: SliverList.list(
               children: _buildHeaderChildren(
                 desktop: desktop,
+                showCategoryFilter: showCategoryFilter,
                 years: years,
                 year: year,
                 keyword: keyword,
-                hasRecords: streamEntries.isNotEmpty,
+                hasAnyRecords: allEntries.isNotEmpty,
+                hasCategoryRecords: categoryEntries.isNotEmpty,
                 visible: visible,
               ),
             ),
           ),
-          if (streamEntries.isNotEmpty && visible.isNotEmpty)
+          if (categoryEntries.isNotEmpty && visible.isNotEmpty)
             SliverPadding(
               padding: EdgeInsets.symmetric(horizontal: insets.left),
               sliver: SliverList.builder(
@@ -447,7 +486,7 @@ class _FinanceViewState extends State<FinanceView> {
               child: _FinanceFooter(
                 income: _snapshot,
                 privateReimbursements: _privateSnapshot,
-                count: streamEntries.length,
+                count: allEntries.length,
                 refreshing: _loading,
               ),
             ),
@@ -475,7 +514,7 @@ class _FinanceViewState extends State<FinanceView> {
           title: _title(entry),
           subtitle: _subtitle(entry),
           children: [
-            _FinanceHeadline(entry: entry),
+            _FinanceHeadline(label: '实发', cents: entry.paidCents),
             const SizedBox(height: 12),
             DetailField(label: '应发金额', value: financeYuan(entry.amountCents)),
             DetailField(label: '扣税', value: financeYuan(entry.taxCents)),
@@ -515,28 +554,28 @@ class _FinanceViewState extends State<FinanceView> {
     FinancePrivateReimbursement entry,
   ) {
     final date = _parseDate(entry.voucherDate);
+    final voucher = uiNonBlank(entry.voucherNumber);
+    final entryNumber = uiNonBlank(entry.entryNumber);
     unawaited(
       showUiSheet<void>(
         context,
         builder: (context) => UiSheetBody(
-          title:
-              uiNonBlank(entry.summary) ??
-              uiNonBlank(entry.voucherNumber) ??
-              '报销款对私记录',
-          subtitle: uiNonBlank(entry.voucherNumber),
+          title: _privateTitle(entry),
           children: [
-            DetailField(label: '余额', value: financeYuan(entry.balanceCents)),
+            _FinanceHeadline(label: '报销金额', cents: entry.balanceCents),
+            const SizedBox(height: 12),
+            if (uiNonBlank(entry.statusText) case final status?)
+              DetailField(label: '交易状态', value: status),
+            DetailField(label: '摘要', value: uiNonBlank(entry.summary) ?? '—'),
             DetailField(
               label: '凭证日期',
               value: date == null
                   ? uiNonBlank(entry.voucherDate) ?? '—'
                   : '${date.year}年${date.month}月${date.day}日',
             ),
-            DetailField(
-              label: '凭证编号',
-              value: uiNonBlank(entry.voucherNumber) ?? '—',
-            ),
-            DetailField(label: '摘要', value: uiNonBlank(entry.summary) ?? '—'),
+            DetailField(label: '凭证编号', value: voucher ?? '—'),
+            if (entryNumber != null)
+              DetailField(label: '分录编号', value: entryNumber),
             DetailField(
               label: '对方单位',
               value: uiNonBlank(entry.counterparty) ?? '—',
@@ -545,7 +584,6 @@ class _FinanceViewState extends State<FinanceView> {
               label: '对方银行',
               value: uiNonBlank(entry.counterpartyBank) ?? '—',
             ),
-            DetailField(label: '记录编号', value: entry.id),
             const SizedBox(height: 12),
             const UiInfoRow(
               icon: Icons.info_outline,
@@ -651,12 +689,8 @@ class _FinanceFooter extends StatelessWidget {
               style: style?.copyWith(color: theme.colorScheme.error),
             ),
           ],
-          if (privateReimbursements != null) ...[
-            const SizedBox(height: 4),
-            Text(_privateBalanceNote, style: style),
-          ],
           const SizedBox(height: 4),
-          Text(_noBankNote, style: style),
+          Text(_footerNote, style: style),
         ],
       ),
     );
