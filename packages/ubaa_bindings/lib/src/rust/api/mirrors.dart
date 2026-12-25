@@ -2363,19 +2363,25 @@ class FinancePrivateReimbursement {
   final String id;
   final String? voucherDate;
   final String? voucherNumber;
+  final String entryNumber;
   final String? summary;
   final PlatformInt64? balanceCents;
   final String? counterparty;
   final String? counterpartyBank;
+  final FinanceReimbursementStatus status;
+  final String? statusText;
 
   const FinancePrivateReimbursement({
     required this.id,
     this.voucherDate,
     this.voucherNumber,
+    required this.entryNumber,
     this.summary,
     this.balanceCents,
     this.counterparty,
     this.counterpartyBank,
+    required this.status,
+    this.statusText,
   });
 
   @override
@@ -2383,10 +2389,13 @@ class FinancePrivateReimbursement {
       id.hashCode ^
       voucherDate.hashCode ^
       voucherNumber.hashCode ^
+      entryNumber.hashCode ^
       summary.hashCode ^
       balanceCents.hashCode ^
       counterparty.hashCode ^
-      counterpartyBank.hashCode;
+      counterpartyBank.hashCode ^
+      status.hashCode ^
+      statusText.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2396,10 +2405,13 @@ class FinancePrivateReimbursement {
           id == other.id &&
           voucherDate == other.voucherDate &&
           voucherNumber == other.voucherNumber &&
+          entryNumber == other.entryNumber &&
           summary == other.summary &&
           balanceCents == other.balanceCents &&
           counterparty == other.counterparty &&
-          counterpartyBank == other.counterpartyBank;
+          counterpartyBank == other.counterpartyBank &&
+          status == other.status &&
+          statusText == other.statusText;
 }
 
 class FinancePrivateReimbursements {
@@ -2422,6 +2434,8 @@ class FinancePrivateReimbursements {
           entries == other.entries &&
           total == other.total;
 }
+
+enum FinanceReimbursementStatus { success, failed, unknown }
 
 class Grade {
   final String? courseName;

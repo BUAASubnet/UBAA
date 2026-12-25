@@ -22,28 +22,28 @@ pub use ubaa_core::facade::{
     CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite, ClassChapter, ClassQuestion, ClassSlide,
     ClassSummary, ClassroomInfo, ClassroomSlideExportItem, ClassroomSlideExportPhase,
     ClassroomSlideExportPlan, ClassroomSlideExportProgress, ClassroomSlidePdfReceipt,
-    ConnectionMode, CourseClass, DormitoryInfo, DormitorySnapshot, ElectricityMeter,
-    EvaluationCourse, EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse,
-    EvaluationProgress, EvaluationSubmitCoursesRequest, EvaluationSubmitTarget, Exam,
-    ExamArrangement, FinanceIncome, FinanceIncomes, FinancePrivateReimbursement,
-    FinancePrivateReimbursements, Grade, GradeBaselineDegree, GradeData, GradeOverview,
-    GradeStatistics, GradeTermStatistics, HangzhouCgyyCancelRequest,
-    HangzhouCgyyReservationReceipt, HealthCloudEvent, HealthCloudPage, HealthCloudReport,
-    HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation,
-    IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply,
-    IhomeScope, JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeProblem,
-    JudgeSubmissionStatus, LibBookArea, LibBookAreaSchedule, LibBookBooking, LibBookBookingsPage,
-    LibBookCancelRequest, LibBookDaySchedule, LibBookLibrary, LibBookReserveRequest, LibBookSeat,
-    LibBookStorey, LibBookTimeSlot, LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus,
-    LibraryLoans, LoginReadiness, MeterKind, NetworkProductUsage, NetworkState, NetworkUsage,
-    PlaybackKind, PlaybackSource, PortalProfile, PrintDocument, PrintRecord, PrintRecords,
-    PrintStation, RouteLoginState, ScannedSigninQr, SectionTime, SigninActionResult, SigninClass,
-    SigninQr, SlideTimeline, SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments,
-    SpocAttachment, SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocSubmissionStatus,
-    SpocSubmitAction, SpocSubmitReceipt, SpocSubmittedFile, StudentKind, Term, TodayClass,
-    Transcript, TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule,
-    YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
-    YgdkSubmitTarget, YgdkTermSummary,
+    ConnectionMode, CourseClass, DormitoryInfo, DormitorySnapshot, ElectricityMeter, EvaluationCourse,
+    EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse, EvaluationProgress,
+    EvaluationSubmitCoursesRequest, EvaluationSubmitTarget, Exam, ExamArrangement, FinanceIncome, FinanceIncomes,
+    FinancePrivateReimbursement, FinancePrivateReimbursements, FinanceReimbursementStatus, Grade,
+    GradeBaselineDegree, GradeData, GradeOverview, GradeStatistics, GradeTermStatistics,
+    HangzhouCgyyCancelRequest, HangzhouCgyyReservationReceipt, HealthCloudEvent, HealthCloudPage,
+    HealthCloudReport, HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry,
+    IhomeEvaluation, IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction,
+    IhomeReply, IhomeScope, JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary,
+    JudgeProblem, JudgeSubmissionStatus, LibBookArea, LibBookAreaSchedule, LibBookBooking,
+    LibBookBookingsPage, LibBookCancelRequest, LibBookDaySchedule, LibBookLibrary,
+    LibBookReserveRequest, LibBookSeat, LibBookStorey, LibBookTimeSlot, LibraryLoan,
+    LibraryLoanRenewRequest, LibraryLoanStatus, LibraryLoans, LoginReadiness, NetworkProductUsage,
+    NetworkState, NetworkUsage, PlaybackKind, PlaybackSource, PortalProfile, PrintDocument,
+    PrintRecord, PrintRecords, PrintStation, RouteLoginState, ScannedSigninQr, SectionTime,
+    SigninActionResult, SigninClass, SigninQr, MeterKind, SlideTimeline, SpocAssignmentDetail,
+    SpocAssignmentSummary, SpocAssignments, SpocAttachment, SpocCourse, SpocCourseFile,
+    SpocDownloadReceipt, SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt,
+    SpocSubmittedFile, StudentKind, Term, TodayClass, Transcript, TranscriptSegment,
+    UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
+    YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage, YgdkSubmitTarget,
+    YgdkTermSummary,
 };
 
 #[frb(mirror(UndergraduateGradeStatistics))]
@@ -1279,15 +1279,25 @@ pub struct _FinanceIncomes {
     pub total: u32,
 }
 
+#[frb(mirror(FinanceReimbursementStatus))]
+pub enum _FinanceReimbursementStatus {
+    Success,
+    Failed,
+    Unknown,
+}
+
 #[frb(mirror(FinancePrivateReimbursement))]
 pub struct _FinancePrivateReimbursement {
     pub id: String,
     pub voucher_date: Option<String>,
     pub voucher_number: Option<String>,
+    pub entry_number: String,
     pub summary: Option<String>,
     pub balance_cents: Option<i64>,
     pub counterparty: Option<String>,
     pub counterparty_bank: Option<String>,
+    pub status: FinanceReimbursementStatus,
+    pub status_text: Option<String>,
 }
 
 #[frb(mirror(FinancePrivateReimbursements))]

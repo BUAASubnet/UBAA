@@ -1,5 +1,13 @@
 part of 'view.dart';
 
+String _statusLabel(FinancePrivateReimbursement entry) =>
+    switch (entry.status) {
+      FinanceReimbursementStatus.success => '成功',
+      FinanceReimbursementStatus.failed => '失败',
+      FinanceReimbursementStatus.unknown =>
+        entry.statusText == null ? '状态未知' : '状态未知（${entry.statusText}）',
+    };
+
 /// 财务时间流中的一条记录；收入与报销款对私保持各自的金额语义。
 final class _FinanceStreamEntry {
   const _FinanceStreamEntry.income(FinanceIncome this.income)
@@ -27,11 +35,12 @@ final class _FinanceStreamEntry {
             income!.id,
           ]
         : <String?>[
-            reimbursement!.id,
             reimbursement!.voucherNumber,
+            reimbursement!.entryNumber,
             reimbursement!.summary,
             reimbursement!.counterparty,
             reimbursement!.counterpartyBank,
+            _statusLabel(reimbursement!),
           ];
     return values.any(
       (value) => value?.toLowerCase().contains(keyword) ?? false,
@@ -117,33 +126,69 @@ final class _FinancePeriods {
   }
 }
 
-int _sum(Iterable<int?> values) =>
-    values.fold(0, (total, value) => total + (value ?? 0));
+/// 汇总卡与月份小计只累计成功且金额已知的报销。
+final class _FinanceTotals {
+  _FinanceTotals(List<_FinanceStreamEntry> entries) {
+    for (final item in entries) {
+      if (item.income case final income?) {
+        incomeCount++;
+        gross += income.amountCents ?? 0;
+        tax += income.taxCents ?? 0;
+        paid += income.paidCents ?? 0;
+        if (income.paidCents == null) missingPaid++;
+        continue;
+      }
+      final entry = item.reimbursement!;
+      switch (entry.status) {
+        case FinanceReimbursementStatus.success:
+          succeeded++;
+          if (entry.balanceCents case final amount?) {
+            reimbursementTotal = (reimbursementTotal ?? 0) + amount;
+          } else {
+            missingAmount++;
+          }
+        case FinanceReimbursementStatus.failed:
+          failed++;
+        case FinanceReimbursementStatus.unknown:
+          unknown++;
+      }
+    }
+  }
 
-/// 当前范围的实发合计，次要行列出笔数、应发与扣税。
+  int incomeCount = 0, gross = 0, tax = 0, paid = 0, missingPaid = 0;
+  int succeeded = 0, failed = 0, unknown = 0, missingAmount = 0;
+  int? reimbursementTotal;
+  int get reimbursementCount => succeeded + failed + unknown;
+
+  String? get incompleteNote {
+    final parts = [
+      if (unknown > 0) '$unknown 笔状态未知',
+      if (missingAmount > 0) '$missingAmount 笔缺少金额',
+    ];
+    return parts.isEmpty ? null : '报销中${parts.join('、')}，未计入合计';
+  }
+}
+
 class _FinanceSummary extends StatelessWidget {
-  const _FinanceSummary({required this.label, required this.entries});
-  final String label;
+  const _FinanceSummary({required this.scopePrefix, required this.entries});
+  final String scopePrefix;
   final List<_FinanceStreamEntry> entries;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final incomes = entries
-        .map((entry) => entry.income)
-        .whereType<FinanceIncome>()
-        .toList();
-    final privateCount = entries.length - incomes.length;
-    final tax = _sum(incomes.map((e) => e.taxCents));
-    final missing = incomes.where((e) => e.paidCents == null).length;
-    final details = [
-      '收入 ${incomes.length} 笔',
-      '应发 ${financeYuan(_sum(incomes.map((e) => e.amountCents)))}',
-      if (tax != 0) '扣税 ${financeYuan(tax)}',
-      if (privateCount > 0) '报销款对私 $privateCount 笔（余额不计入）',
-    ];
     final onCard = scheme.onPrimaryContainer;
+    final secondaryStyle = theme.textTheme.bodySmall?.copyWith(
+      color: onCard.withValues(alpha: 0.82),
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final totals = _FinanceTotals(entries);
+    final reimbursementPrimary = totals.incomeCount == 0;
+    final title = reimbursementPrimary ? '报销合计' : '实发合计';
+    final amount = reimbursementPrimary
+        ? totals.reimbursementTotal
+        : totals.paid;
     return Card(
       margin: EdgeInsets.zero,
       color: scheme.primaryContainer,
@@ -155,14 +200,16 @@ class _FinanceSummary extends StatelessWidget {
             Row(
               children: [
                 Icon(
-                  Icons.account_balance_wallet_outlined,
+                  reimbursementPrimary
+                      ? Icons.receipt_long_outlined
+                      : Icons.account_balance_wallet_outlined,
                   size: 18,
                   color: onCard,
                 ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    label,
+                    '$scopePrefix$title',
                     style: theme.textTheme.bodyMedium?.copyWith(color: onCard),
                   ),
                 ),
@@ -173,28 +220,101 @@ class _FinanceSummary extends StatelessWidget {
               fit: BoxFit.scaleDown,
               alignment: AlignmentDirectional.centerStart,
               child: Text(
-                financeYuan(_sum(incomes.map((e) => e.paidCents))),
+                financeYuan(amount),
                 maxLines: 1,
                 style: theme.textTheme.headlineMedium?.copyWith(
                   fontWeight: FontWeight.w500,
                   color: onCard,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
             const SizedBox(height: 6),
-            Text(
-              details.join(' · '),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: onCard.withValues(alpha: 0.8),
-              ),
-            ),
-            if (missing > 0) ...[
-              const SizedBox(height: 2),
+            if (reimbursementPrimary)
               Text(
-                '其中 $missing 笔未提供实发金额，未计入合计',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: onCard.withValues(alpha: 0.8),
-                ),
+                [
+                  if (totals.failed == 0 && totals.unknown == 0)
+                    '报销 ${totals.reimbursementCount} 笔'
+                  else
+                    '成功 ${totals.succeeded} 笔',
+                  if (totals.failed > 0) '失败 ${totals.failed} 笔（未计入）',
+                  '不计入学生收入',
+                ].join('  '),
+                style: secondaryStyle,
+              )
+            else
+              Table(
+                columnWidths: const {
+                  0: IntrinsicColumnWidth(),
+                  1: FixedColumnWidth(12),
+                  2: FlexColumnWidth(),
+                },
+                defaultVerticalAlignment: TableCellVerticalAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  TableRow(
+                    children: [
+                      Text('收入 ${totals.incomeCount} 笔', style: secondaryStyle),
+                      const SizedBox.shrink(),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 2,
+                        children: [
+                          Text(
+                            '应发 ${financeYuan(totals.gross)}',
+                            style: secondaryStyle,
+                          ),
+                          if (totals.tax != 0)
+                            Text(
+                              '扣税 ${financeYuan(totals.tax)}',
+                              style: secondaryStyle,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  if (totals.reimbursementCount > 0)
+                    TableRow(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            '报销 ${totals.reimbursementCount} 笔',
+                            style: secondaryStyle,
+                          ),
+                        ),
+                        const SizedBox.shrink(),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Wrap(
+                            spacing: 10,
+                            runSpacing: 2,
+                            children: [
+                              Text(
+                                '合计 ${financeYuan(totals.reimbursementTotal)}',
+                                style: secondaryStyle,
+                              ),
+                              if (totals.failed > 0)
+                                Text(
+                                  '失败 ${totals.failed} 笔',
+                                  style: secondaryStyle,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            if (totals.incompleteNote case final note?) ...[
+              const SizedBox(height: 4),
+              Text(note, style: secondaryStyle),
+            ],
+            if (totals.missingPaid > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                '其中 ${totals.missingPaid} 笔未提供实发金额，未计入合计',
+                style: secondaryStyle,
               ),
             ],
           ],
@@ -204,7 +324,7 @@ class _FinanceSummary extends StatelessWidget {
   }
 }
 
-/// 月份标题带当月实发小计，记录在同一张卡片内以分隔线排列。
+/// 月份标题带当月独立口径小计，记录在同一张卡片内以分隔线排列。
 class _FinanceMonth extends StatelessWidget {
   const _FinanceMonth({
     super.key,
@@ -220,10 +340,15 @@ class _FinanceMonth extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final incomes = group.entries
-        .map((entry) => entry.income)
-        .whereType<FinanceIncome>()
-        .toList();
+    final totals = _FinanceTotals(group.entries);
+    final subtotals = <String>[
+      if (totals.incomeCount > 0) '实发 ${financeYuan(totals.paid)}',
+      if (totals.reimbursementCount > 0)
+        if (totals.failed == totals.reimbursementCount)
+          '报销失败 ${totals.failed} 笔'
+        else
+          '报销 ${financeYuan(totals.reimbursementTotal)}',
+    ];
     final title = !group.known
         ? '其他'
         : showYear
@@ -236,26 +361,32 @@ class _FinanceMonth extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-            child: Row(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w500,
-                    ),
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
-                if (incomes.isNotEmpty)
-                  Text(
-                    '实发 ${financeYuan(_sum(incomes.map((e) => e.paidCents)))}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
+                Text(
+                  subtotals.join(' · '),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
                   ),
+                ),
               ],
             ),
           ),
+          if (totals.incompleteNote case final note?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+              child: Text(note, style: theme.textTheme.bodySmall),
+            ),
           Card.outlined(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
@@ -378,18 +509,9 @@ class _PrivateReimbursementRow extends StatelessWidget {
     final secondary = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,
     );
+    final failed = entry.status == FinanceReimbursementStatus.failed;
     final title = _privateTitle(entry);
     final date = _parseDate(entry.voucherDate);
-    final voucher = uiNonBlank(entry.voucherNumber);
-    final counterparty = [
-      ?uiNonBlank(entry.counterparty),
-      ?uiNonBlank(entry.counterpartyBank),
-    ];
-    final meta = [
-      '报销款对私',
-      if (date != null) '${uiDay(date, now: uiCampusNow())}凭证',
-      if (voucher != null && voucher != title) voucher,
-    ];
     return Semantics(
       button: true,
       child: InkWell(
@@ -405,43 +527,42 @@ class _PrivateReimbursementRow extends StatelessWidget {
                   children: [
                     Text(
                       title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyLarge?.copyWith(
                         fontWeight: FontWeight.w500,
                       ),
                     ),
-                    if (counterparty.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        counterparty.join(' · '),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ],
-                    const SizedBox(height: 2),
-                    Text(
-                      meta.join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: secondary,
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const UiTag('报销'),
+                        if (entry.status != FinanceReimbursementStatus.success)
+                          UiTag(
+                            _statusLabel(entry),
+                            tone: failed ? UiTagTone.error : UiTagTone.warning,
+                          ),
+                        if (date != null)
+                          Text(
+                            uiDay(date, now: uiCampusNow()),
+                            style: secondary,
+                          ),
+                      ],
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text('余额', style: secondary),
-                  const SizedBox(height: 2),
-                  Text(
-                    financeYuan(entry.balanceCents),
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w500,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
+              Text(
+                financeYuan(entry.balanceCents),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: failed ? scheme.error : null,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ],
           ),
@@ -451,10 +572,11 @@ class _PrivateReimbursementRow extends StatelessWidget {
   }
 }
 
-/// 详情顶部的实发金额，与列表右侧同一口径。
+/// 详情顶部的金额展示，与列表右侧同一口径。
 class _FinanceHeadline extends StatelessWidget {
-  const _FinanceHeadline({required this.entry});
-  final FinanceIncome entry;
+  const _FinanceHeadline({required this.label, required this.cents});
+  final String label;
+  final int? cents;
 
   @override
   Widget build(BuildContext context) {
@@ -463,21 +585,17 @@ class _FinanceHeadline extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '实发',
+          label,
           style: theme.textTheme.labelMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: AlignmentDirectional.centerStart,
-          child: Text(
-            financeYuan(entry.paidCents),
-            maxLines: 1,
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w500,
-              color: theme.colorScheme.primary,
-            ),
+        const SizedBox(height: 2),
+        Text(
+          financeYuan(cents),
+          style: theme.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.w500,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       ],

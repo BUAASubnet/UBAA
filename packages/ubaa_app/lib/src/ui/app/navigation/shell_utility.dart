@@ -53,7 +53,6 @@ class UiShellUtilityBody extends StatelessWidget {
     required this.healthCloudRead,
     required this.dormitoryRead,
     required this.financeService,
-    required this.financePrivateReimbursementService,
     required this.libraryLoans,
     required this.onLoadAppVersion,
     required this.onOpenAppLink,
@@ -71,7 +70,6 @@ class UiShellUtilityBody extends StatelessWidget {
   final ReadHealthCloud? healthCloudRead;
   final ReadDormitory? dormitoryRead;
   final FinanceService? financeService;
-  final FinancePrivateReimbursementService? financePrivateReimbursementService;
   final UiLibraryLoansConfig libraryLoans;
   final Future<String?> Function()? onLoadAppVersion;
   final Future<bool> Function(AppLink)? onOpenAppLink;
@@ -109,7 +107,6 @@ class UiShellUtilityBody extends StatelessWidget {
       scopeKey: scopeKey,
       connecting: connecting,
       service: financeService,
-      privateReimbursementService: financePrivateReimbursementService,
     ),
     ShellUtility.libraryLoans when libraryLoans.read != null =>
       LibraryLoansView(

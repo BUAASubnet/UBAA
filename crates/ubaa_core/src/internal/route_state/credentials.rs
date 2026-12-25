@@ -12,6 +12,7 @@ use tokio::sync::Mutex;
 /// 财务查询系统令牌，只在当前路线的内存状态中保存。
 #[derive(Clone, Eq, PartialEq)]
 pub(crate) struct FinanceCredential {
+    pub(crate) generation: u64,
     pub(crate) user: String,
     pub(crate) token: crate::domain::SecretValue,
 }

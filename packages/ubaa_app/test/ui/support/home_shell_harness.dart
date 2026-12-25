@@ -90,7 +90,6 @@ class ShellFixture {
     this.healthCloudRead,
     this.dormitoryRead,
     this.financeService,
-    this.financePrivateReimbursementService,
     this.onOpenAppLink,
     this.readLibraryLoans,
     this.onLibraryLoanRenew,
@@ -197,7 +196,6 @@ class ShellFixture {
   final ReadHealthCloud? healthCloudRead;
   final ReadDormitory? dormitoryRead;
   final FinanceService? financeService;
-  final FinancePrivateReimbursementService? financePrivateReimbursementService;
   final Future<bool> Function(AppLink)? onOpenAppLink;
   final LibraryLoansReader? readLibraryLoans;
   final LibraryLoanRenewExecutor? onLibraryLoanRenew;
@@ -393,9 +391,6 @@ final class _FixtureShellHost implements UbaaShellHost {
   ReadDormitory? get dormitoryRead => _f.dormitoryRead;
   @override
   FinanceService? get financeService => _f.financeService;
-  @override
-  FinancePrivateReimbursementService? get financePrivateReimbursementService =>
-      _f.financePrivateReimbursementService;
 
   @override
   LibraryLoansReader? get readLibraryLoans => _f.readLibraryLoans;

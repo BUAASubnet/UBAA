@@ -5,7 +5,9 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
     show
         BridgeClient,
         BridgeError,
+        BridgeFinanceMeta,
         BridgeReadMeta,
+        BridgeReadOrigin,
         BridgeReadMode,
         NetworkUsage,
         PortalProfile;
@@ -14,7 +16,12 @@ import 'package:ubaa_app/domain.dart';
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../bridge_exceptions.dart' show BackendException;
 import '../live_bridge_mappers.dart';
-import '../support/mapping.dart' show bridgeMapError, bridgeRequireOnlineRead;
+import '../support/mapping.dart'
+    show
+        bridgeCacheMaintenanceFailure,
+        bridgeCacheTime,
+        bridgeMapError,
+        bridgeRequireOnlineRead;
 
 Future<CampusAccountSnapshot> bridgeReadCachedCampusAccount(
   rust.BridgeClient client,
@@ -66,6 +73,27 @@ NetworkUsage mapBridgeNetworkUsage(rust.NetworkUsage data) => NetworkUsage(
   ),
 );
 
+FinanceQuerySnapshot<T> _financeSnapshot<T>(
+  List<T> entries,
+  int total,
+  rust.BridgeFinanceMeta meta,
+) {
+  final read = meta.read;
+  final cached = read.origin == rust.BridgeReadOrigin.cached;
+  return FinanceQuerySnapshot(
+    entries: entries,
+    total: total,
+    route: read.route,
+    fetchedAt: bridgeCacheTime(
+      read.fetchedAt ??
+          (cached ? 0 : DateTime.now().millisecondsSinceEpoch ~/ 1000),
+    ),
+    fromCache: cached,
+    savedForOffline: meta.savedForOffline,
+    saveError: bridgeCacheMaintenanceFailure(meta.saveError),
+  );
+}
+
 Future<FinanceSnapshot?> bridgeReadCachedFinance(
   rust.BridgeClient client,
 ) async {
@@ -75,17 +103,7 @@ Future<FinanceSnapshot?> bridgeReadCachedFinance(
     );
     if (cached == null) return null;
     final (data, meta) = cached;
-    return FinanceSnapshot(
-      entries: data.entries,
-      total: data.total,
-      route: meta.route,
-      fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-        (meta.fetchedAt ?? 0) * 1000,
-        isUtc: true,
-      ),
-      fromCache: true,
-      savedForOffline: true,
-    );
+    return _financeSnapshot(data.entries, data.total, meta);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
@@ -98,18 +116,7 @@ Future<FinanceSnapshot> bridgeFetchFinanceIncomes(
     final (data, meta) = bridgeRequireOnlineRead(
       await client.financeIncomes(mode: rust.BridgeReadMode.auto),
     );
-    return FinanceSnapshot(
-      entries: data.entries,
-      total: data.total,
-      route: meta.route,
-      fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-        (meta.fetchedAt ?? DateTime.now().millisecondsSinceEpoch ~/ 1000) *
-            1000,
-        isUtc: true,
-      ),
-      fromCache: false,
-      savedForOffline: meta.complete,
-    );
+    return _financeSnapshot(data.entries, data.total, meta);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
@@ -123,17 +130,7 @@ bridgeReadCachedFinancePrivateReimbursements(rust.BridgeClient client) async {
     );
     if (cached == null) return null;
     final (data, meta) = cached;
-    return FinancePrivateReimbursementSnapshot(
-      entries: data.entries,
-      total: data.total,
-      route: meta.route,
-      fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-        (meta.fetchedAt ?? 0) * 1000,
-        isUtc: true,
-      ),
-      fromCache: true,
-      savedForOffline: true,
-    );
+    return _financeSnapshot(data.entries, data.total, meta);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
@@ -145,18 +142,7 @@ bridgeFetchFinancePrivateReimbursements(rust.BridgeClient client) async {
     final (data, meta) = bridgeRequireOnlineRead(
       await client.financePrivateReimbursements(mode: rust.BridgeReadMode.auto),
     );
-    return FinancePrivateReimbursementSnapshot(
-      entries: data.entries,
-      total: data.total,
-      route: meta.route,
-      fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-        (meta.fetchedAt ?? DateTime.now().millisecondsSinceEpoch ~/ 1000) *
-            1000,
-        isUtc: true,
-      ),
-      fromCache: false,
-      savedForOffline: meta.complete,
-    );
+    return _financeSnapshot(data.entries, data.total, meta);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }

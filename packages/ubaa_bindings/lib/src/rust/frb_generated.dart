@@ -24,6 +24,7 @@ import 'api/cache.dart';
 import 'api/campus.dart';
 import 'api/client.dart';
 import 'api/cloud_print.dart';
+import 'api/finance.dart';
 import 'api/initialization.dart';
 import 'api/interactive_auth.dart';
 import 'api/mirrors.dart';
@@ -881,13 +882,13 @@ abstract class RustLibApi extends BaseApi {
     required BridgeClient that,
   });
 
-  Future<(FinanceIncomes, BridgeReadMeta)?>
+  Future<(FinanceIncomes, BridgeFinanceMeta)?>
   crateApiClientBridgeClientFinanceIncomes({
     required BridgeClient that,
     required BridgeReadMode mode,
   });
 
-  Future<(FinancePrivateReimbursements, BridgeReadMeta)?>
+  Future<(FinancePrivateReimbursements, BridgeFinanceMeta)?>
   crateApiClientBridgeClientFinancePrivateReimbursements({
     required BridgeClient that,
     required BridgeReadMode mode,
@@ -7035,7 +7036,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<(FinanceIncomes, BridgeReadMeta)?>
+  Future<(FinanceIncomes, BridgeFinanceMeta)?>
   crateApiClientBridgeClientFinanceIncomes({
     required BridgeClient that,
     required BridgeReadMode mode,
@@ -7058,7 +7059,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData:
-              sse_decode_opt_box_autoadd_record_finance_incomes_bridge_read_meta,
+              sse_decode_opt_box_autoadd_record_finance_incomes_bridge_finance_meta,
           decodeErrorData: sse_decode_bridge_error,
         ),
         constMeta: kCrateApiClientBridgeClientFinanceIncomesConstMeta,
@@ -7075,7 +7076,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<(FinancePrivateReimbursements, BridgeReadMeta)?>
+  Future<(FinancePrivateReimbursements, BridgeFinanceMeta)?>
   crateApiClientBridgeClientFinancePrivateReimbursements({
     required BridgeClient that,
     required BridgeReadMode mode,
@@ -7098,7 +7099,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData:
-              sse_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_read_meta,
+              sse_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta,
           decodeErrorData: sse_decode_bridge_error,
         ),
         constMeta:
@@ -12298,19 +12299,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)
-  dco_decode_box_autoadd_record_finance_incomes_bridge_read_meta(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_record_finance_incomes_bridge_read_meta(raw);
-  }
-
-  @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)
-  dco_decode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+  (FinanceIncomes, BridgeFinanceMeta)
+  dco_decode_box_autoadd_record_finance_incomes_bridge_finance_meta(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_record_finance_private_reimbursements_bridge_read_meta(
+    return dco_decode_record_finance_incomes_bridge_finance_meta(raw);
+  }
+
+  @protected
+  (FinancePrivateReimbursements, BridgeFinanceMeta)
+  dco_decode_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_record_finance_private_reimbursements_bridge_finance_meta(
       raw,
     );
   }
@@ -14164,6 +14167,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeFinanceMeta dco_decode_bridge_finance_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return BridgeFinanceMeta(
+      read: dco_decode_bridge_read_meta(arr[0]),
+      savedForOffline: dco_decode_bool(arr[1]),
+      saveError: dco_decode_opt_box_autoadd_bridge_cache_failure(arr[2]),
+    );
+  }
+
+  @protected
   BridgeHangzhouCgyyCaptcha dco_decode_bridge_hangzhou_cgyy_captcha(
     dynamic raw,
   ) {
@@ -15746,16 +15762,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return FinancePrivateReimbursement(
       id: dco_decode_String(arr[0]),
       voucherDate: dco_decode_opt_String(arr[1]),
       voucherNumber: dco_decode_opt_String(arr[2]),
-      summary: dco_decode_opt_String(arr[3]),
-      balanceCents: dco_decode_opt_box_autoadd_i_64(arr[4]),
-      counterparty: dco_decode_opt_String(arr[5]),
-      counterpartyBank: dco_decode_opt_String(arr[6]),
+      entryNumber: dco_decode_String(arr[3]),
+      summary: dco_decode_opt_String(arr[4]),
+      balanceCents: dco_decode_opt_box_autoadd_i_64(arr[5]),
+      counterparty: dco_decode_opt_String(arr[6]),
+      counterpartyBank: dco_decode_opt_String(arr[7]),
+      status: dco_decode_finance_reimbursement_status(arr[8]),
+      statusText: dco_decode_opt_String(arr[9]),
     );
   }
 
@@ -15771,6 +15790,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       entries: dco_decode_list_finance_private_reimbursement(arr[0]),
       total: dco_decode_u_32(arr[1]),
     );
+  }
+
+  @protected
+  FinanceReimbursementStatus dco_decode_finance_reimbursement_status(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return FinanceReimbursementStatus.values[raw as int];
   }
 
   @protected
@@ -17918,25 +17945,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)?
-  dco_decode_opt_box_autoadd_record_finance_incomes_bridge_read_meta(
+  (FinanceIncomes, BridgeFinanceMeta)?
+  dco_decode_opt_box_autoadd_record_finance_incomes_bridge_finance_meta(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null
         ? null
-        : dco_decode_box_autoadd_record_finance_incomes_bridge_read_meta(raw);
+        : dco_decode_box_autoadd_record_finance_incomes_bridge_finance_meta(
+            raw,
+          );
   }
 
   @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)?
-  dco_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+  (FinancePrivateReimbursements, BridgeFinanceMeta)?
+  dco_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null
         ? null
-        : dco_decode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+        : dco_decode_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
             raw,
           );
   }
@@ -18708,8 +18737,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)
-  dco_decode_record_finance_incomes_bridge_read_meta(dynamic raw) {
+  (FinanceIncomes, BridgeFinanceMeta)
+  dco_decode_record_finance_incomes_bridge_finance_meta(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
     if (arr.length != 2) {
@@ -18717,13 +18746,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     }
     return (
       dco_decode_finance_incomes(arr[0]),
-      dco_decode_bridge_read_meta(arr[1]),
+      dco_decode_bridge_finance_meta(arr[1]),
     );
   }
 
   @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)
-  dco_decode_record_finance_private_reimbursements_bridge_read_meta(
+  (FinancePrivateReimbursements, BridgeFinanceMeta)
+  dco_decode_record_finance_private_reimbursements_bridge_finance_meta(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -18733,7 +18762,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     }
     return (
       dco_decode_finance_private_reimbursements(arr[0]),
-      dco_decode_bridge_read_meta(arr[1]),
+      dco_decode_bridge_finance_meta(arr[1]),
     );
   }
 
@@ -21587,21 +21616,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)
-  sse_decode_box_autoadd_record_finance_incomes_bridge_read_meta(
+  (FinanceIncomes, BridgeFinanceMeta)
+  sse_decode_box_autoadd_record_finance_incomes_bridge_finance_meta(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_record_finance_incomes_bridge_read_meta(deserializer));
+    return (sse_decode_record_finance_incomes_bridge_finance_meta(
+      deserializer,
+    ));
   }
 
   @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)
-  sse_decode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+  (FinancePrivateReimbursements, BridgeFinanceMeta)
+  sse_decode_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_record_finance_private_reimbursements_bridge_read_meta(
+    return (sse_decode_record_finance_private_reimbursements_bridge_finance_meta(
       deserializer,
     ));
   }
@@ -23991,6 +24022,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BridgeFinanceMeta sse_decode_bridge_finance_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_read = sse_decode_bridge_read_meta(deserializer);
+    var var_savedForOffline = sse_decode_bool(deserializer);
+    var var_saveError = sse_decode_opt_box_autoadd_bridge_cache_failure(
+      deserializer,
+    );
+    return BridgeFinanceMeta(
+      read: var_read,
+      savedForOffline: var_savedForOffline,
+      saveError: var_saveError,
+    );
+  }
+
+  @protected
   BridgeHangzhouCgyyCaptcha sse_decode_bridge_hangzhou_cgyy_captcha(
     SseDeserializer deserializer,
   ) {
@@ -25917,18 +25965,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_id = sse_decode_String(deserializer);
     var var_voucherDate = sse_decode_opt_String(deserializer);
     var var_voucherNumber = sse_decode_opt_String(deserializer);
+    var var_entryNumber = sse_decode_String(deserializer);
     var var_summary = sse_decode_opt_String(deserializer);
     var var_balanceCents = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_counterparty = sse_decode_opt_String(deserializer);
     var var_counterpartyBank = sse_decode_opt_String(deserializer);
+    var var_status = sse_decode_finance_reimbursement_status(deserializer);
+    var var_statusText = sse_decode_opt_String(deserializer);
     return FinancePrivateReimbursement(
       id: var_id,
       voucherDate: var_voucherDate,
       voucherNumber: var_voucherNumber,
+      entryNumber: var_entryNumber,
       summary: var_summary,
       balanceCents: var_balanceCents,
       counterparty: var_counterparty,
       counterpartyBank: var_counterpartyBank,
+      status: var_status,
+      statusText: var_statusText,
     );
   }
 
@@ -25942,6 +25996,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
     var var_total = sse_decode_u_32(deserializer);
     return FinancePrivateReimbursements(entries: var_entries, total: var_total);
+  }
+
+  @protected
+  FinanceReimbursementStatus sse_decode_finance_reimbursement_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return FinanceReimbursementStatus.values[inner];
   }
 
   @protected
@@ -29284,14 +29347,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)?
-  sse_decode_opt_box_autoadd_record_finance_incomes_bridge_read_meta(
+  (FinanceIncomes, BridgeFinanceMeta)?
+  sse_decode_opt_box_autoadd_record_finance_incomes_bridge_finance_meta(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_record_finance_incomes_bridge_read_meta(
+      return (sse_decode_box_autoadd_record_finance_incomes_bridge_finance_meta(
         deserializer,
       ));
     } else {
@@ -29300,14 +29363,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)?
-  sse_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+  (FinancePrivateReimbursements, BridgeFinanceMeta)?
+  sse_decode_opt_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+      return (sse_decode_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
         deserializer,
       ));
     } else {
@@ -30197,24 +30260,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (FinanceIncomes, BridgeReadMeta)
-  sse_decode_record_finance_incomes_bridge_read_meta(
+  (FinanceIncomes, BridgeFinanceMeta)
+  sse_decode_record_finance_incomes_bridge_finance_meta(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_finance_incomes(deserializer);
-    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    var var_field1 = sse_decode_bridge_finance_meta(deserializer);
     return (var_field0, var_field1);
   }
 
   @protected
-  (FinancePrivateReimbursements, BridgeReadMeta)
-  sse_decode_record_finance_private_reimbursements_bridge_read_meta(
+  (FinancePrivateReimbursements, BridgeFinanceMeta)
+  sse_decode_record_finance_private_reimbursements_bridge_finance_meta(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_finance_private_reimbursements(deserializer);
-    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    var var_field1 = sse_decode_bridge_finance_meta(deserializer);
     return (var_field0, var_field1);
   }
 
@@ -33185,22 +33248,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_box_autoadd_record_finance_incomes_bridge_read_meta(
-    (FinanceIncomes, BridgeReadMeta) self,
+  void sse_encode_box_autoadd_record_finance_incomes_bridge_finance_meta(
+    (FinanceIncomes, BridgeFinanceMeta) self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_record_finance_incomes_bridge_read_meta(self, serializer);
+    sse_encode_record_finance_incomes_bridge_finance_meta(self, serializer);
   }
 
   @protected
   void
-  sse_encode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
-    (FinancePrivateReimbursements, BridgeReadMeta) self,
+  sse_encode_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
+    (FinancePrivateReimbursements, BridgeFinanceMeta) self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_record_finance_private_reimbursements_bridge_read_meta(
+    sse_encode_record_finance_private_reimbursements_bridge_finance_meta(
       self,
       serializer,
     );
@@ -35058,6 +35121,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_bridge_finance_meta(
+    BridgeFinanceMeta self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_read_meta(self.read, serializer);
+    sse_encode_bool(self.savedForOffline, serializer);
+    sse_encode_opt_box_autoadd_bridge_cache_failure(self.saveError, serializer);
+  }
+
+  @protected
   void sse_encode_bridge_hangzhou_cgyy_captcha(
     BridgeHangzhouCgyyCaptcha self,
     SseSerializer serializer,
@@ -36488,10 +36562,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.id, serializer);
     sse_encode_opt_String(self.voucherDate, serializer);
     sse_encode_opt_String(self.voucherNumber, serializer);
+    sse_encode_String(self.entryNumber, serializer);
     sse_encode_opt_String(self.summary, serializer);
     sse_encode_opt_box_autoadd_i_64(self.balanceCents, serializer);
     sse_encode_opt_String(self.counterparty, serializer);
     sse_encode_opt_String(self.counterpartyBank, serializer);
+    sse_encode_finance_reimbursement_status(self.status, serializer);
+    sse_encode_opt_String(self.statusText, serializer);
   }
 
   @protected
@@ -36502,6 +36579,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_finance_private_reimbursement(self.entries, serializer);
     sse_encode_u_32(self.total, serializer);
+  }
+
+  @protected
+  void sse_encode_finance_reimbursement_status(
+    FinanceReimbursementStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -39424,15 +39510,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_opt_box_autoadd_record_finance_incomes_bridge_read_meta(
-    (FinanceIncomes, BridgeReadMeta)? self,
+  void sse_encode_opt_box_autoadd_record_finance_incomes_bridge_finance_meta(
+    (FinanceIncomes, BridgeFinanceMeta)? self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     sse_encode_bool(self != null, serializer);
     if (self != null) {
-      sse_encode_box_autoadd_record_finance_incomes_bridge_read_meta(
+      sse_encode_box_autoadd_record_finance_incomes_bridge_finance_meta(
         self,
         serializer,
       );
@@ -39441,15 +39527,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
-  sse_encode_opt_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
-    (FinancePrivateReimbursements, BridgeReadMeta)? self,
+  sse_encode_opt_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
+    (FinancePrivateReimbursements, BridgeFinanceMeta)? self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     sse_encode_bool(self != null, serializer);
     if (self != null) {
-      sse_encode_box_autoadd_record_finance_private_reimbursements_bridge_read_meta(
+      sse_encode_box_autoadd_record_finance_private_reimbursements_bridge_finance_meta(
         self,
         serializer,
       );
@@ -40275,23 +40361,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_record_finance_incomes_bridge_read_meta(
-    (FinanceIncomes, BridgeReadMeta) self,
+  void sse_encode_record_finance_incomes_bridge_finance_meta(
+    (FinanceIncomes, BridgeFinanceMeta) self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_finance_incomes(self.$1, serializer);
-    sse_encode_bridge_read_meta(self.$2, serializer);
+    sse_encode_bridge_finance_meta(self.$2, serializer);
   }
 
   @protected
-  void sse_encode_record_finance_private_reimbursements_bridge_read_meta(
-    (FinancePrivateReimbursements, BridgeReadMeta) self,
+  void sse_encode_record_finance_private_reimbursements_bridge_finance_meta(
+    (FinancePrivateReimbursements, BridgeFinanceMeta) self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_finance_private_reimbursements(self.$1, serializer);
-    sse_encode_bridge_read_meta(self.$2, serializer);
+    sse_encode_bridge_finance_meta(self.$2, serializer);
   }
 
   @protected
@@ -42574,14 +42660,14 @@ class BridgeClientImpl extends RustOpaque implements BridgeClient {
   Future<String> exportRawDiagnostics() => RustLib.instance.api
       .crateApiClientBridgeClientExportRawDiagnostics(that: this);
 
-  Future<(FinanceIncomes, BridgeReadMeta)?> financeIncomes({
+  Future<(FinanceIncomes, BridgeFinanceMeta)?> financeIncomes({
     required BridgeReadMode mode,
   }) => RustLib.instance.api.crateApiClientBridgeClientFinanceIncomes(
     that: this,
     mode: mode,
   );
 
-  Future<(FinancePrivateReimbursements, BridgeReadMeta)?>
+  Future<(FinancePrivateReimbursements, BridgeFinanceMeta)?>
   financePrivateReimbursements({required BridgeReadMode mode}) => RustLib
       .instance
       .api
