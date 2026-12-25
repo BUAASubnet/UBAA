@@ -19,7 +19,7 @@ fn finance_分页结构与空结果可区分() {
     assert_eq!(parser::page(&json!({"data":[],"count":0})).unwrap().1, 0);
 }
 #[test]
-fn finance_报销款对私以首行总数和空列表区分完整范围() {
+fn finance_报销款以首行总数和空列表区分完整范围() {
     assert_eq!(
         parser::private_reimbursement_page(&json!({
             "bxkdsList":[{"pznm":"1","tableCount":3},{"pznm":"2","tableCount":3}],
@@ -58,7 +58,7 @@ fn finance_报销款对私以首行总数和空列表区分完整范围() {
     );
 }
 #[test]
-fn finance_报销款对私投影可见字段并排除账号人员和附件() {
+fn finance_报销款投影可见字段并排除账号人员和附件() {
     let entry = parser::private_reimbursement(&json!({
         "lybh":"01",
         "pznm":"SYNTH-PZNM",
@@ -112,7 +112,7 @@ fn finance_报销款对私投影可见字段并排除账号人员和附件() {
     }
 }
 #[test]
-fn finance_报销款对私同凭证多分录与同批次碰撞主键稳定消歧() {
+fn finance_报销款同凭证多分录与同批次碰撞主键稳定消歧() {
     let rows = vec![
         parser::private_reimbursement_row(&json!({
             "lybh":"01","pznm":"PZ-SAME","flbh":"1","fflsh":null,"rn":"1",
@@ -561,7 +561,7 @@ async fn finance_双路线分页与失效重建保持请求合同() {
     }
 }
 #[tokio::test]
-async fn finance_报销款对私双路线全历史分页与认证恢复保持请求合同() {
+async fn finance_报销款双路线全历史分页与认证恢复保持请求合同() {
     for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let (mut runtime, state, _root) = fixture(
             mode,
@@ -603,7 +603,7 @@ async fn finance_报销款对私双路线全历史分页与认证恢复保持请
     }
 }
 #[tokio::test]
-async fn finance_报销款对私缺页行号越序和认证失败不发布结果() {
+async fn finance_报销款缺页行号越序和认证失败不发布结果() {
     for scenario in [
         Scenario {
             reimbursement_fault: Some(PageFault::EmptySecond),
@@ -1069,7 +1069,7 @@ async fn 财务在线结果只承认本次加密仓储发布回执() {
 
 #[cfg(feature = "test-support")]
 #[tokio::test]
-async fn finance_报销款对私加密缓存独立落盘且跨路线复用() {
+async fn finance_报销款加密缓存独立落盘且跨路线复用() {
     use crate::facade::{
         CacheKey, CacheLimits, CachePayload, CacheQuery, OfflineCache, UbaaClient,
     };
@@ -1100,7 +1100,7 @@ async fn finance_报销款对私加密缓存独立落盘且跨路线复用() {
     let cached = client
         .read_cached_query(CacheQuery::FinancePrivateReimbursements)
         .unwrap()
-        .expect("报销款对私快照应已落盘");
+        .expect("报销款快照应已落盘");
     match cached.payload {
         CachePayload::FinancePrivateReimbursements(data) => {
             assert_eq!(data, result.data);
@@ -1112,7 +1112,7 @@ async fn finance_报销款对私加密缓存独立落盘且跨路线复用() {
             .read_cached_query(CacheQuery::FinanceIncomes)
             .unwrap()
             .is_none(),
-        "报销款对私缓存不应写入学生收入缓存键"
+        "报销款缓存不应写入学生收入缓存键"
     );
 }
 

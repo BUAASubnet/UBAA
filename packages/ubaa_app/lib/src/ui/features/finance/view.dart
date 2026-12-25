@@ -31,19 +31,19 @@ String financeYuan(int? cents) {
 }
 
 const _noBankNote = '记录来自财务系统的收入查询信息，实际到账以银行为准。';
-const _privateBalanceNote = '记录来自财务系统的报销对私查询信息，实际到账以银行为准。';
-const _footerNote = '记录来自学校财务查询系统的收入查询与报销对私查询信息\n报销款不计入学生收入，实际到账以银行为准';
+const _privateBalanceNote = '记录来自财务系统的报销查询信息，实际到账以银行为准。';
+const _footerNote = '记录来自学校财务查询系统的收入查询与报销查询信息\n报销款不计入学生收入，实际到账以银行为准';
 
 enum _FinanceCategory {
   all('全部类别'),
   income('学生收入'),
-  reimbursement('报销对私');
+  reimbursement('报销');
 
   const _FinanceCategory(this.label);
   final String label;
 }
 
-/// 财务查询页面：学生收入与报销款对私在同一时间流展示，但保持独立读取和金额语义。
+/// 财务查询页面：学生收入与报销款在同一时间流展示，但保持独立读取和金额语义。
 class FinanceView extends StatefulWidget {
   const FinanceView({
     required this.service,
@@ -220,16 +220,16 @@ class _FinanceViewState extends State<FinanceView> {
       );
     }
     if (incomeError != null) {
-      final suffix = _snapshot != null ? '以下学生收入为上次的记录' : '当前仅展示报销款对私记录';
+      final suffix = _snapshot != null ? '以下学生收入为上次的记录' : '当前仅展示报销款记录';
       return (
         message: '学生收入刷新失败：${incomeError.message}。$suffix',
         error: incomeError,
       );
     }
     if (privateError != null) {
-      final suffix = _privateSnapshot != null ? '报销款对私为上次的记录' : '当前仅展示学生收入记录';
+      final suffix = _privateSnapshot != null ? '报销款为上次的记录' : '当前仅展示学生收入记录';
       return (
-        message: '报销款对私刷新失败：${privateError.message}。$suffix',
+        message: '报销款刷新失败：${privateError.message}。$suffix',
         error: privateError,
       );
     }
@@ -321,14 +321,14 @@ class _FinanceViewState extends State<FinanceView> {
           title: '暂无收入记录',
           detail: _privateError != null
               ? '财务系统当前没有返回本人的学生收入记录'
-              : '财务系统当前没有返回本人的收入或报销款对私记录',
+              : '财务系统当前没有返回本人的收入或报销款记录',
         )
       else if (!hasCategoryRecords)
         UiStatePanel(
           compact: true,
           icon: Icons.receipt_long_outlined,
           title: _category == _FinanceCategory.reimbursement
-              ? '暂无报销款对私记录'
+              ? '暂无报销款记录'
               : '暂无学生收入记录',
         )
       else if (visible.isEmpty)

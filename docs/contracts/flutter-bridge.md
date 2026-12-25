@@ -34,7 +34,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 - **发后不重试与写后失效。** 非幂等 POST 经 `retry::never()` 发送通道至多发送一次；发送前遇 401 或零字节/69 字节校园网拦截由 `CommandExecutor` 在命令入口级重认或切 WebVPN，进入 POST 后严禁跨路线或重发。写入成功后由 Core 立即调用 `repo.invalidate` 推进 `control.mutation_seq` 与 `scope_watermarks` 并触发 `ResourceUpdated`。
 - **SPOC 文件作业核对。** 最终提交可能已发出且无明确拒绝时，Core [原路只读核对一次](../protocol/parity/write-actions.md#2026-12-12-spoc-文件作业提交核对)。无法确认时返回 `OutcomeUnknown`，失效列表与目标详情并发送 `ResourceNeedsRefresh`。
 - **评教核对事件。** 有已提交项、结果未知项或已发送后批次出错时，Core 发送一次 `ResourceNeedsRefresh`，宿主撤下旧写权限并只读刷新。
-- **财务与遥测。** `FinanceIncome` 提供可空 `department`、`projectCode`、`projectName`；报销款对私查询通过独立 `financePrivateReimbursements` 读取 `FinancePrivateReimbursements`，只投影凭证日期、凭证编号、分录编号、摘要、报销金额、对方单位、对方银行与交易状态，不提供对方账号、回单图片或认证材料。两类查询均返回 `BridgeFinanceMeta`。在线读取时，只有本次快照写入成功，`savedForOffline` 才为真。写入失败时保留在线结果，`saveError` 返回 `BridgeCacheFailure`。未绑定仓储时没有保存回执。Dart 崩溃只上报净化异常类型和可选仓库内栈帧；功能标识与 `app_service.schema.json` 同步（`library_loans`、`dormitory` 等）。
+- **财务与遥测。** `FinanceIncome` 提供可空 `department`、`projectCode`、`projectName`；报销款查询通过独立 `financePrivateReimbursements` 读取 `FinancePrivateReimbursements`，只投影凭证日期、凭证编号、分录编号、摘要、报销金额、对方单位、对方银行与交易状态，不提供对方账号、回单图片或认证材料。两类查询均返回 `BridgeFinanceMeta`。在线读取时，只有本次快照写入成功，`savedForOffline` 才为真。写入失败时保留在线结果，`saveError` 返回 `BridgeCacheFailure`。未绑定仓储时没有保存回执。Dart 崩溃只上报净化异常类型和可选仓库内栈帧；功能标识与 `app_service.schema.json` 同步（`library_loans`、`dormitory` 等）。
 - **宿舍与电表。** `dormitory_snapshot` 经 `#[frb(mirror(...))]` 投影 `DormitorySnapshot` 与 `BridgeReadMeta`，由 `BridgeReadMode::Auto.read` 和 `RecoveryTarget::Dormitory` 负责账号代次检查和读取恢复。单表失败时，`meters` 保留成功的读数，`meterNotice` 标明失败的电表。电价以万分之一元投影，参考金额以分投影。宿主无法取得 SSO Cookie、公寓 token、学号或个人详情中的其他字段。
 
 ## 校园助手
