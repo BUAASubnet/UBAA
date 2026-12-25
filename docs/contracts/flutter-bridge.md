@@ -35,7 +35,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 - **SPOC 文件作业核对。** 最终提交可能已发出且无明确拒绝时，Core [原路只读核对一次](../protocol/parity/write-actions.md#2026-12-12-spoc-文件作业提交核对)。无法确认时返回 `OutcomeUnknown`，失效列表与目标详情并发送 `ResourceNeedsRefresh`。
 - **评教核对事件。** 有已提交项、结果未知项或已发送后批次出错时，Core 发送一次 `ResourceNeedsRefresh`，宿主撤下旧写权限并只读刷新。
 - **财务与遥测。** `BridgeFinanceIncome` 提供可空 `department`、`projectCode`、`projectName`；报销款对私查询通过独立 `financePrivateReimbursements` 读取 `FinancePrivateReimbursements`，只投影凭证日期、凭证编号、摘要、余额、对方单位和对方银行，不提供对方账号、回单图片、报销人或认证材料。`BridgeFinanceResult.savedForOffline` 仅在快照写入成功时为真，失败时由 `saveError` 返回 `BridgeCacheFailure`。Dart 崩溃只上报净化异常类型和可选仓库内栈帧；功能标识与 `app_service.schema.json` 同步（`library_loans`、`dormitory` 等）。
-- **宿舍与电量。** `dormitory_snapshot` 经 `#[frb(mirror(...))]` 投影 `DormitorySnapshot` 与 `BridgeReadMeta`，并经 `BridgeReadMode::Auto.read` 与 `RecoveryTarget::Dormitory` 接受账号代次围栏和读取恢复；仅暴露宿舍位置、两类电表读数与估算参考金额，不向宿主暴露 SSO Cookie、公寓 token、学号或个人详情中的其他字段。
+- **宿舍与电量。** `dormitory_snapshot` 经 `#[frb(mirror(...))]` 投影 `DormitorySnapshot` 与 `BridgeReadMeta`，由 `BridgeReadMode::Auto.read` 和 `RecoveryTarget::Dormitory` 负责账号代次检查和读取恢复。单表失败时，`meters` 保留成功的读数，`meterNotice` 标明失败的电表。`unitPriceTenThousandths` 以万分之一元为单位，`referenceAmountCents` 以分为单位。宿主无法取得 SSO Cookie、公寓 token、学号或个人详情中的其他字段。
 
 ## 校园助手
 
