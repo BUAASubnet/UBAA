@@ -1,6 +1,7 @@
 //! 财务只读查询与账号加密快照。
 #![allow(clippy::missing_errors_doc)]
 use super::{RoutedResult, UbaaClient};
+use crate::auth::tree::SubsystemKind;
 use crate::cache::{CachePayload, CacheQuery, CacheWriteMode};
 use crate::domain::{FinanceIncomes, FinancePrivateReimbursements, ReadonlyFeature};
 
@@ -21,9 +22,11 @@ impl UbaaClient {
     }
 
     pub async fn finance_incomes_with_publication(&self) -> RoutedResult<FinanceRead> {
-        let gate = self
+        let _l2 = self
             .auth_tree
-            .subsystem_gate(crate::auth::tree::SubsystemKind::Finance);
+            .subsystem_gate(SubsystemKind::FinanceIncomes)
+            .lock()
+            .await;
         let route = self
             .resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Finance))
             .await?;
@@ -31,11 +34,7 @@ impl UbaaClient {
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::finance::incomes_with_gate(
-                &mut self.runtime_for(route.mode),
-                Some(gate),
-            )
-            .await
+            crate::features::finance::incomes(&mut self.runtime_for(route.mode)).await
         );
         let routed = self.finish_routed(route, result)?;
         let publication = fence.and_then(|fence| {
@@ -63,9 +62,11 @@ impl UbaaClient {
     pub async fn finance_private_reimbursements(
         &self,
     ) -> RoutedResult<FinancePrivateReimbursements> {
-        let gate = self
+        let _l2 = self
             .auth_tree
-            .subsystem_gate(crate::auth::tree::SubsystemKind::Finance);
+            .subsystem_gate(SubsystemKind::FinancePrivateReimbursements)
+            .lock()
+            .await;
         let route = self
             .resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Finance))
             .await?;
@@ -73,11 +74,8 @@ impl UbaaClient {
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::finance::private_reimbursements_with_gate(
-                &mut self.runtime_for(route.mode),
-                Some(gate),
-            )
-            .await
+            crate::features::finance::private_reimbursements(&mut self.runtime_for(route.mode))
+                .await
         );
         let routed = self.finish_routed(route, result)?;
         let _ = self.persist_read_cache(

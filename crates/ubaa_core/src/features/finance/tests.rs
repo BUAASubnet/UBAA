@@ -1088,23 +1088,4 @@ async fn finance_报销款对私加密缓存独立落盘且跨路线复用() {
 }
 
 #[cfg(feature = "test-support")]
-#[tokio::test]
-async fn finance_学生收入与报销款对私并发读取单飞登录一次() {
-    use crate::facade::UbaaClient;
-    let (_, state, root) = fixture(ConnectionMode::Direct, Scenario::default());
-    let client = UbaaClient::with_routing(
-        transport(state.clone()),
-        transport(state.clone()),
-        FileSessionStore::new(&root).unwrap(),
-        Some(crate::facade::ConnectionMode::Direct),
-        crate::connection::SystemGatewayProbe,
-    )
-    .unwrap();
-    let (incomes, private) = tokio::join!(
-        client.finance_incomes(),
-        client.finance_private_reimbursements(),
-    );
-    assert_eq!(incomes.unwrap().data.total, 2);
-    assert_eq!(private.unwrap().data.total, 2);
-    assert_eq!(state.lock().unwrap().logins, 1);
-}
+mod concurrency;

@@ -103,15 +103,8 @@ async fn get(runtime: &mut ClientRuntime, url: &Url, generation: u64) -> Result<
     check_response(runtime, &response, &expected, generation)?;
     Ok(response)
 }
-pub(super) async fn ensure(
-    runtime: &mut ClientRuntime,
-    subsystem_gate: Option<&crate::auth::tree::SubsystemGate>,
-) -> Result<FinanceCredential> {
+pub(super) async fn ensure(runtime: &mut ClientRuntime) -> Result<FinanceCredential> {
     crate::features::require_session(runtime)?;
-    let _l2 = match subsystem_gate {
-        Some(gate) => Some(gate.lock().await),
-        None => None,
-    };
     let state = runtime.feature_state();
     let _guard = state.finance.login_guard().await;
     if let Some(value) = state.finance.credential() {

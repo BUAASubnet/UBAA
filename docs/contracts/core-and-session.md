@@ -37,7 +37,7 @@ Core `TransportHub`、`RequestContext` 与三级单飞 `AuthTree` 负责 Direct/
   - **L0a（`IbuaaCoordinator`）**：经 `ibuaa_http` 优先使用本机加密原生票据（`TicketStore`）静默换取 CAS TGT/ST 并桥接进入 L1。
   - **L0b（单向事件流 + 5s `oneshot` + `zeroize`）**：仅当 L0a 不可用或被拒时，在 L0 单飞锁内生成唯一 `request_id`、挂载 **5 秒硬超时**的 `oneshot` 并推送 `CoreEvent::RequestL0bCredential`；宿主仅在允许自动登录时调正向 FFI `supply_l0b_credential`（移入 `Zeroizing<String>` 并在 SSO POST 后清零），否则调 `decline_l0b_credential`。超时、拒绝、验证码或密码错误立即释放锁、进入冷却并广播 `AuthNeedsInteraction`，**保留已缓存页面可读，不踢回登录页**。
   - **L1（双路线独立 `SingleflightGate`）**：`direct_gate` 与 `webvpn_gate` 各自持有 `AsyncMutex<()>` 与 `auth_gen: AtomicU64`。并发 401 时仅首位执行一次重认证并推进 `auth_gen`，其余等待者跳过重登直接重放（零惊群）。
-  - **L2（14 个子系统独立 `SubsystemGate`）**：为 `Byxt`、`Portal`、`Spoc`、`Judge`、`Ygdk`、`Bykc`、`Cgyy`、`HzCgyy`、`Bhpan`、`Libbook`、`Ihome`、`Finance`、`HealthCloud`、`CloudPrint` 各自配置独立锁与版本计数；`Judge` 锁严格串行保护 `select_course`。
+  - **L2（业务锁 `SubsystemGate`）** 按业务操作隔离。例如，`Judge` 锁串行保护 `select_course`。学生收入与报销款对私各用一把锁，同一客户端的同类查询从选路到缓存提交依次执行，两类查询可以并行。
 - **主会话双槽 CAS 与退出边界。** `DualSessionCoordinator` 在私有目录 `session.json` 中保留 Direct 与 WebVPN 两个独立槽位，单次 compare-exchange 原子落盘，不含密码、L0b 材料与业务令牌。退出按操作范围清理槽位并尝试远端注销，新会话发布前撤销旧撤销令牌。
 
 ### 业务会话缓存

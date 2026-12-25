@@ -10,17 +10,9 @@ use crate::runtime::ClientRuntime;
 
 use parser::failure;
 
-#[cfg(test)]
 pub(crate) async fn incomes(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
-    incomes_with_gate(runtime, None).await
-}
-
-pub(crate) async fn incomes_with_gate(
-    runtime: &mut ClientRuntime,
-    subsystem_gate: Option<&crate::auth::tree::SubsystemGate>,
-) -> Result<FinanceIncomes> {
     for attempt in 0..2 {
-        let result = read_all(runtime, subsystem_gate).await;
+        let result = read_all(runtime).await;
         if let Err(error) = &result
             && error.code == ErrorCode::AuthenticationRequired
         {
@@ -35,11 +27,8 @@ pub(crate) async fn incomes_with_gate(
     }
     Err(failure("finance_login", "recovery_exhausted"))
 }
-async fn read_all(
-    runtime: &mut ClientRuntime,
-    subsystem_gate: Option<&crate::auth::tree::SubsystemGate>,
-) -> Result<FinanceIncomes> {
-    let credential = auth::ensure(runtime, subsystem_gate).await?;
+async fn read_all(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
+    let credential = auth::ensure(runtime).await?;
     let generation = runtime.feature_state().finance.generation();
     let expected = runtime.url("https://chaxun.icw.buaa.edu.cn/api-zhcx/getStudentSRCX")?;
     let mut entries = Vec::new();
@@ -121,19 +110,11 @@ async fn read_all(
     }
 }
 
-#[cfg(test)]
 pub(crate) async fn private_reimbursements(
     runtime: &mut ClientRuntime,
 ) -> Result<FinancePrivateReimbursements> {
-    private_reimbursements_with_gate(runtime, None).await
-}
-
-pub(crate) async fn private_reimbursements_with_gate(
-    runtime: &mut ClientRuntime,
-    subsystem_gate: Option<&crate::auth::tree::SubsystemGate>,
-) -> Result<FinancePrivateReimbursements> {
     for attempt in 0..2 {
-        let result = read_all_private_reimbursements(runtime, subsystem_gate).await;
+        let result = read_all_private_reimbursements(runtime).await;
         if let Err(error) = &result
             && error.code == ErrorCode::AuthenticationRequired
         {
@@ -170,9 +151,8 @@ fn private_reimbursement_query(page: u32) -> Vec<u8> {
 
 async fn read_all_private_reimbursements(
     runtime: &mut ClientRuntime,
-    subsystem_gate: Option<&crate::auth::tree::SubsystemGate>,
 ) -> Result<FinancePrivateReimbursements> {
-    let credential = auth::ensure(runtime, subsystem_gate).await?;
+    let credential = auth::ensure(runtime).await?;
     let generation = runtime.feature_state().finance.generation();
     let expected = runtime.url("https://chaxun.icw.buaa.edu.cn/api-zhcx/bxkxx/getBxkdsList")?;
     let mut parsed_entries = Vec::new();
