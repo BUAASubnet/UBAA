@@ -1,6 +1,8 @@
 use crate::api::mirrors::{
-    ConnectionMode, LoginReadiness, NetworkState, PortalProfile, RouteLoginState, TodayClass,
-    UserProfile, Week, WeeklySchedule,
+    ConnectionMode, LoginReadiness, NetworkState, PortalProfile, RepairAppointmentForm,
+    RepairCreateInput, RepairCreated, RepairDetail, RepairImage, RepairListQuery, RepairOption,
+    RepairPage, RepairRequestForm, RepairReviewInput, RepairReviewTarget, RepairReviewView,
+    RouteLoginState, TodayClass, UserProfile, Week, WeeklySchedule,
 };
 use std::path::PathBuf;
 use std::sync::{
@@ -9,6 +11,7 @@ use std::sync::{
 };
 
 use super::cache::cache_error;
+use super::read::{BridgeReadMeta, BridgeReadMode};
 use ubaa_core::facade::{self as core, AccountFence, OfflineCache};
 use zeroize::Zeroizing;
 
@@ -879,5 +882,147 @@ impl BridgeClient {
         self.current_client()?
             .begin_login_candidate()
             .map_err(|error| BridgeError::from_core(error, None))
+    }
+}
+
+impl BridgeClient {
+    pub async fn repair_list(
+        &self,
+        query: RepairListQuery,
+    ) -> Result<(RepairPage, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_list(query.clone())
+            })
+            .await
+    }
+
+    pub async fn repair_detail(
+        &self,
+        query: RepairListQuery,
+        bill_id: String,
+        bill_no: String,
+    ) -> Result<(RepairDetail, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_detail(query.clone(), bill_id.clone(), bill_no.clone())
+            })
+            .await
+    }
+
+    pub async fn repair_photo(
+        &self,
+        query: RepairListQuery,
+        bill_id: String,
+        bill_no: String,
+        file_id: String,
+    ) -> Result<(RepairImage, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_photo(
+                    query.clone(),
+                    bill_id.clone(),
+                    bill_no.clone(),
+                    file_id.clone(),
+                )
+            })
+            .await
+    }
+
+    pub async fn repair_campuses(
+        &self,
+    ) -> Result<(Vec<RepairOption>, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_campuses()
+            })
+            .await
+    }
+
+    pub async fn repair_communities(
+        &self,
+        org_id: String,
+    ) -> Result<(Vec<RepairOption>, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_communities(org_id.clone())
+            })
+            .await
+    }
+
+    pub async fn repair_buildings(
+        &self,
+        org_id: String,
+        community_id: String,
+    ) -> Result<(Vec<RepairOption>, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_buildings(org_id.clone(), community_id.clone())
+            })
+            .await
+    }
+
+    pub async fn repair_request_form(
+        &self,
+    ) -> Result<(RepairRequestForm, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_request_form()
+            })
+            .await
+    }
+
+    pub async fn repair_repair_form(
+        &self,
+    ) -> Result<(RepairAppointmentForm, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_repair_form()
+            })
+            .await
+    }
+
+    pub async fn repair_review(
+        &self,
+        query: RepairListQuery,
+        target: RepairReviewTarget,
+    ) -> Result<(RepairReviewView, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .read(&client, Some(core::RecoveryTarget::Repair), || {
+                client.repair_review(query.clone(), target.clone())
+            })
+            .await
+    }
+
+    pub async fn repair_create(
+        &self,
+        input: RepairCreateInput,
+        expected_route: ConnectionMode,
+    ) -> Result<(RepairCreated, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .online(client.repair_create(input, expected_route))
+            .await
+    }
+
+    pub async fn repair_review_submit(
+        &self,
+        query: RepairListQuery,
+        input: RepairReviewInput,
+        expected_route: ConnectionMode,
+    ) -> Result<(RepairReviewView, BridgeReadMeta), BridgeError> {
+        let client = self.current_client()?;
+        BridgeReadMode::Auto
+            .online(client.repair_review_submit(query, input, expected_route))
+            .await
     }
 }

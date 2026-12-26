@@ -37,11 +37,15 @@ pub use ubaa_core::facade::{
     LibBookStorey, LibBookTimeSlot, LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus,
     LibraryLoans, LoginReadiness, MeterKind, NetworkProductUsage, NetworkState, NetworkUsage,
     PlaybackKind, PlaybackSource, PortalProfile, PrintDocument, PrintRecord, PrintRecords,
-    PrintStation, RouteLoginState, ScannedSigninQr, SectionTime, SigninActionResult, SigninClass,
-    SigninQr, SlideTimeline, SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments,
-    SpocAttachment, SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocSubmissionStatus,
-    SpocSubmitAction, SpocSubmitReceipt, SpocSubmittedFile, StudentKind, Term, TodayClass,
-    Transcript, TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule,
+    PrintStation, RepairAppointmentForm, RepairChoice, RepairCreateInput, RepairCreated,
+    RepairDetail, RepairField, RepairImage, RepairKind, RepairListQuery, RepairOption, RepairPage,
+    RepairPhoto, RepairPhotoUpload, RepairProgress, RepairRecord, RepairRequestForm,
+    RepairReviewInput, RepairReviewState, RepairReviewTarget, RepairReviewView, RepairScores,
+    RouteLoginState, ScannedSigninQr, SectionTime, SigninActionResult, SigninClass, SigninQr,
+    SlideTimeline, SpocAssignmentDetail, SpocAssignmentSummary, SpocAssignments, SpocAttachment,
+    SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocSubmissionStatus, SpocSubmitAction,
+    SpocSubmitReceipt, SpocSubmittedFile, StudentKind, Term, TodayClass, Transcript,
+    TranscriptSegment, UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule,
     YgdkClockinSubmitRequest, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
     YgdkSubmitTarget, YgdkTermSummary,
 };
@@ -1481,6 +1485,159 @@ pub struct _IhomeNotice {
     pub title: String,
     pub content: String,
     pub date: String,
+}
+
+#[frb(mirror(RepairKind))]
+pub enum _RepairKind {
+    Repair,
+    Request,
+}
+
+#[frb(mirror(RepairListQuery))]
+pub struct _RepairListQuery {
+    pub kind: RepairKind,
+    pub start: String,
+    pub end: String,
+}
+
+#[frb(mirror(RepairField))]
+pub struct _RepairField {
+    pub label: String,
+    pub value: String,
+}
+
+#[frb(mirror(RepairPhoto))]
+pub struct _RepairPhoto {
+    pub file_id: String,
+    pub file_name: String,
+}
+
+#[frb(mirror(RepairReviewTarget))]
+pub struct _RepairReviewTarget {
+    pub kind: RepairKind,
+    pub bill_no: String,
+    pub client_code: String,
+}
+
+#[frb(mirror(RepairRecord))]
+pub struct _RepairRecord {
+    pub kind: RepairKind,
+    pub bill_id: String,
+    pub bill_no: String,
+    pub status: String,
+    pub fields: Vec<RepairField>,
+    pub review_target: Option<RepairReviewTarget>,
+}
+
+#[frb(mirror(RepairPage))]
+pub struct _RepairPage {
+    pub kind: RepairKind,
+    pub items: Vec<RepairRecord>,
+}
+
+#[frb(mirror(RepairProgress))]
+pub struct _RepairProgress {
+    pub stage: String,
+    pub time: String,
+    pub handler: String,
+}
+
+#[frb(mirror(RepairDetail))]
+pub struct _RepairDetail {
+    pub kind: RepairKind,
+    pub bill_id: String,
+    pub bill_no: String,
+    pub fields: Vec<RepairField>,
+    pub progress: Vec<RepairProgress>,
+    pub photos: Vec<RepairPhoto>,
+}
+
+#[frb(mirror(RepairImage))]
+pub struct _RepairImage {
+    pub bytes: Vec<u8>,
+    pub content_type: Option<String>,
+}
+
+#[frb(mirror(RepairOption))]
+pub struct _RepairOption {
+    pub id: String,
+    pub name: String,
+}
+
+#[frb(mirror(RepairChoice))]
+pub struct _RepairChoice {
+    pub value: String,
+    pub label: String,
+}
+
+#[frb(mirror(RepairRequestForm))]
+pub struct _RepairRequestForm {
+    pub request_types: Vec<RepairOption>,
+    pub choices: Vec<RepairChoice>,
+}
+
+#[frb(mirror(RepairAppointmentForm))]
+pub struct _RepairAppointmentForm {
+    pub min_date: String,
+    pub max_date: String,
+}
+
+#[frb(mirror(RepairScores))]
+pub struct _RepairScores {
+    pub attitude: u32,
+    pub efficiency: u32,
+    pub quality: u32,
+}
+
+#[frb(mirror(RepairReviewState))]
+pub enum _RepairReviewState {
+    Editable,
+    ReadOnly,
+}
+
+#[frb(mirror(RepairReviewView))]
+pub struct _RepairReviewView {
+    pub target: RepairReviewTarget,
+    pub state: RepairReviewState,
+    pub scores: Option<RepairScores>,
+    pub content: String,
+}
+
+#[frb(mirror(RepairCreateInput))]
+pub struct _RepairCreateInput {
+    pub kind: RepairKind,
+    pub campus_id: String,
+    pub community_id: String,
+    pub building_id: String,
+    pub room: String,
+    pub request_type: Option<String>,
+    pub option_value: Option<u32>,
+    pub appointment_date: Option<String>,
+    pub appointment_time: Option<String>,
+    pub phone: String,
+    pub unit: Option<String>,
+    pub content: String,
+    pub photos: Vec<RepairPhotoUpload>,
+}
+
+#[frb(mirror(RepairReviewInput))]
+pub struct _RepairReviewInput {
+    pub target: RepairReviewTarget,
+    pub scores: RepairScores,
+    pub content: String,
+}
+
+#[frb(mirror(RepairCreated))]
+pub struct _RepairCreated {
+    pub kind: RepairKind,
+    pub record: RepairRecord,
+}
+
+#[frb(mirror(RepairPhotoUpload))]
+pub struct _RepairPhotoUpload {
+    pub bytes: Vec<u8>,
+    pub file_name: String,
+    pub mime_type: String,
 }
 
 #[frb(mirror(PrintDocument))]

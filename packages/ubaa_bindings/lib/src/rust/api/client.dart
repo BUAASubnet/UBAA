@@ -580,6 +580,54 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required ConnectionMode route,
   });
 
+  Future<(List<RepairOption>, BridgeReadMeta)> repairBuildings({
+    required String orgId,
+    required String communityId,
+  });
+
+  Future<(List<RepairOption>, BridgeReadMeta)> repairCampuses();
+
+  Future<(List<RepairOption>, BridgeReadMeta)> repairCommunities({
+    required String orgId,
+  });
+
+  Future<(RepairCreated, BridgeReadMeta)> repairCreate({
+    required RepairCreateInput input,
+    required ConnectionMode expectedRoute,
+  });
+
+  Future<(RepairDetail, BridgeReadMeta)> repairDetail({
+    required RepairListQuery query,
+    required String billId,
+    required String billNo,
+  });
+
+  Future<(RepairPage, BridgeReadMeta)> repairList({
+    required RepairListQuery query,
+  });
+
+  Future<(RepairImage, BridgeReadMeta)> repairPhoto({
+    required RepairListQuery query,
+    required String billId,
+    required String billNo,
+    required String fileId,
+  });
+
+  Future<(RepairAppointmentForm, BridgeReadMeta)> repairRepairForm();
+
+  Future<(RepairRequestForm, BridgeReadMeta)> repairRequestForm();
+
+  Future<(RepairReviewView, BridgeReadMeta)> repairReview({
+    required RepairListQuery query,
+    required RepairReviewTarget target,
+  });
+
+  Future<(RepairReviewView, BridgeReadMeta)> repairReviewSubmit({
+    required RepairListQuery query,
+    required RepairReviewInput input,
+    required ConnectionMode expectedRoute,
+  });
+
   /// 显式重置网络路由并重新探测校园网关（用于诊断排障操作）。
   ///
   /// # Errors
