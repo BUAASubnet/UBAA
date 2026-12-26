@@ -64,17 +64,23 @@ FakeBridgeAdapter createGradeWatchAdapter() => featureAdapter(
         );
       }
     }
-    if (feature != FeatureId.grades ||
-        query.view == FeatureQueryView.gradesOverview) {
-      return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
-    }
-    final term = query.term ?? '2026-2027-1';
-    return projectGrades(
-      GradesTermOverview(
-        requestTerm: term,
+    return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+  },
+  readGrades: (requestedTerm) {
+    final term = requestedTerm ?? '2026-2027-1';
+    return ReadResult<GradeData>(
+      resolvedRoute: ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: 'grade-watch-fixture',
+        origin: DataOrigin.online,
+        fetchedAt: clock.now(),
+        complete: true,
+        savedForOffline: false,
+      ),
+      data: GradeData(
         termCode: term,
         grades: [
-          GradeRecord(
+          Grade(
             courseName: '合成数学课程',
             courseCode: 'GRADE-SAFE',
             score: '80',
@@ -83,8 +89,6 @@ FakeBridgeAdapter createGradeWatchAdapter() => featureAdapter(
           ),
         ],
       ),
-      query.view,
-      ConnectionMode.direct,
     );
   },
 );

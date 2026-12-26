@@ -118,7 +118,11 @@ final class SessionHomeProjection {
         _store.signinToday.value,
         isEmpty: (courses) => courses.isEmpty,
       ),
-      FeatureId.exam: slotToFeatureSnapshot(FeatureId.exam, _store.exams.value),
+      FeatureId.exam: readResultSlotToStatusSnapshot<ExamArrangement>(
+        FeatureId.exam,
+        _store.exams.value,
+        isEmpty: (arrangement) => arrangement.isEmpty,
+      ),
     };
     final todosSlot = _store.homeTodos.value;
     final todoSources = <SlotState<dynamic>>[

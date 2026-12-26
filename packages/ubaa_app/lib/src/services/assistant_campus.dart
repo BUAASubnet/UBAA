@@ -97,7 +97,7 @@ class AssistantCampus {
           );
         case BridgeAiSource.exam:
           if (term.isNotEmpty) {
-            await store.refreshDynamicSlot<FeatureResult>(
+            await store.refreshDynamicSlot<ReadResult<ExamArrangement>>(
               ExamArrangementKey(term),
               forceRefresh: true,
             );

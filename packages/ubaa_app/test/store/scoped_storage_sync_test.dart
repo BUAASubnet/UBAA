@@ -92,6 +92,9 @@ void main() {
       CourseHubWeek(startDate: '2027-03-01', endDate: '2027-03-07', slots: []),
     ];
     const current = FeatureResult.success(summary: '当前学期');
+    const currentGrades = ReadResult<GradeData>(
+      data: GradeData(termCode: 'T1', grades: <Grade>[]),
+    );
     final pause = AsyncPause();
     final client = FakeBridgeSessionClient()
       ..corePauseFor = ((id) =>
@@ -103,7 +106,7 @@ void main() {
       CoreSlotId.importedSchedule: first,
       CoreSlotId.scheduleWeek: current,
       CoreSlotId.scheduleWeeks: current,
-      CoreSlotId.grades: current,
+      CoreSlotId.grades: currentGrades,
     });
     final session = AppSession(
       configDir: '/tmp/ubaa-phase5-schedule',
@@ -137,7 +140,7 @@ void main() {
     expect(store.importedSchedule.value.data, second);
     expect(store.scheduleWeek.value.data, current);
     expect(store.scheduleWeeks.value.data, current);
-    expect(store.grades.value.data, current);
+    expect(store.grades.value.data, currentGrades);
 
     pause.release();
     await importing;

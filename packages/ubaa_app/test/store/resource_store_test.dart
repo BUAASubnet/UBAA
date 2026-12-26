@@ -74,11 +74,15 @@ void main() {
     for (final id in [
       CoreSlotId.spocAssignments,
       CoreSlotId.judgeSummaries,
-      CoreSlotId.exams,
       CoreSlotId.scheduleWeeks,
     ]) {
       store.coreSlot(id).seed(cached, updatedAt: at);
     }
+    final cachedExams = ReadResult<ExamArrangement>(
+      data: const ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+      evidence: cachedEvidence,
+    );
+    store.exams.seed(cachedExams, updatedAt: at);
     store.bykcChosen.seed(
       ReadResult<List<BykcChosenCourse>>(
         data: const <BykcChosenCourse>[],
@@ -148,7 +152,7 @@ void main() {
     expect(store.homeTodos.value.data, isEmpty);
     expect(store.homeTodos.value.updatedAt, at);
     expect(store.exams.value.updatedAt, at);
-    expect(store.exams.value.data, same(cached));
+    expect(store.exams.value.data, same(cachedExams));
     expect(store.exams.value.issue?.code, UbaaErrorCode.networkError);
   });
 
@@ -273,9 +277,11 @@ void main() {
           summary: '1门课程',
           details: <FeatureDetail>[FeatureDetail(title: '编译原理')],
         );
-    client.remoteCoreData[CoreSlotId.exams] = const FeatureResult.success(
-      summary: '1场考试',
-      details: <FeatureDetail>[FeatureDetail(title: '操作系统期末')],
+    client.remoteCoreData[CoreSlotId.exams] = const ReadResult<ExamArrangement>(
+      data: ExamArrangement(
+        arranged: <Exam>[Exam(courseName: '操作系统期末')],
+        notArranged: <Exam>[],
+      ),
     );
 
     final store = ResourceStore(client: client, now: () => clock);
@@ -285,7 +291,9 @@ void main() {
     store.exams.setPinnedVisible(true);
     // grades 无监听者（不可见）
     store.grades.seed(
-      const FeatureResult.empty(),
+      const ReadResult<GradeData>(
+        data: GradeData(termCode: '', grades: <Grade>[]),
+      ),
       updatedAt: clock,
       stale: true,
     );
@@ -782,7 +790,12 @@ void main() {
       );
       store.signinToday.seed(mappedSignin, updatedAt: now, stale: false);
       store.exams.seed(
-        const FeatureResult.success(details: [FeatureDetail(title: '期末考试')]),
+        const ReadResult<ExamArrangement>(
+          data: ExamArrangement(
+            arranged: [Exam(courseName: '期末考试')],
+            notArranged: [],
+          ),
+        ),
         updatedAt: now,
         stale: false,
       );

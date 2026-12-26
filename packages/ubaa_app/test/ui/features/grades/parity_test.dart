@@ -1,77 +1,108 @@
 import 'dart:async';
-import 'package:ubaa_app/src/ui/features/grades/cards.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import '../assignments/content_test.dart' show showFeature;
-import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
+import 'package:ubaa_app/src/ui/features/grades/cards.dart';
+import 'package:ubaa_app/src/ui/features/grades/page.dart';
+import 'package:ubaa_app/ui.dart';
+
+final _searchField = find.byKey(
+  const ValueKey<String>('resource-search-field'),
+);
+
+Future<ResourceStore> _mountGrades(
+  WidgetTester tester,
+  ReadResult<GradeData> result, {
+  GradesAggregateLoader? loadAllGrades,
+  Size size = const Size(800, 900),
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final store = ResourceStore();
+  addTearDown(store.dispose);
+  store.grades.seed(result, updatedAt: DateTime.now(), stale: false);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: UbaaTheme.light(),
+      home: Scaffold(
+        body: GradesPage(
+          store: store,
+          cacheEpoch: 0,
+          visible: true,
+          loadAllGrades: loadAllGrades,
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  return store;
+}
 
 void main() {
   testWidgets('研究生展示Core统计且历史学期不冒充当前学期', (tester) async {
-    const overview = GradesTermOverview(
-      requestTerm: '20251',
-      termCode: '20251',
-      grades: [GradeRecord(courseName: '合成课程', score: '100', credit: 2)],
-      statistics: GraduateGradeStatistics(
-        gpa: 2.5,
-        averageScore: 75,
-        gpaCredits: 2,
-        averageCredits: 2,
-      ),
-    );
-    await showFeature(
+    await _mountGrades(
       tester,
-      FeatureId.grades,
-      const [
-        FeatureDetail(
-          title: '合成课程',
-          presentation: GradePresentation(
-            GradeRecord(courseName: '合成课程', score: '100', credit: 2),
+      const ReadResult<GradeData>(
+        resolvedRoute: ConnectionMode.direct,
+        data: GradeData(
+          termCode: '20251',
+          grades: [Grade(courseName: '合成课程', score: '100', credit: 2)],
+          statistics: GradeStatistics(
+            gpa: 2.5,
+            averageScore: 75,
+            gpaCredits: 2,
+            averageCredits: 2,
           ),
         ),
-      ],
-      [],
-      overview: overview,
+      ),
     );
+    await tester.pumpAndSettle();
     final card = tester.widget<GradeSummaryCard>(find.byType(GradeSummaryCard));
     expect(card.statistics?.gpa, 2.5);
     expect(card.statistics?.weightedAverage, 75);
     expect(card.title, '最近有成绩的学期');
   });
+
   testWidgets('本地统计渐进返回后刷新中仍显示分数', (tester) async {
     final pending = Completer<GradesAggregate>();
     void Function(GradesAggregate)? publish;
-    const overview = GradesTermOverview(
-      requestTerm: 'a',
+    const data = GradeData(
       termCode: 'a',
-      grades: [GradeRecord(courseName: '合成课程', score: '80', credit: 2)],
-      calculated: GradeStatistics(
+      grades: [Grade(courseName: '合成课程', score: '80', credit: 2)],
+      undergraduateStatistics: UndergraduateGradeStatistics(
         courseCount: 1,
         totalCredits: 2,
         gpa: 3.25,
         weightedAverage: 80,
         arithmeticAverage: 80,
+        participatingCredits: 2,
+        gpaPointsSum: 6.5,
+        weightedScoreSum: 160,
+        arithmeticScoreSum: 80,
+        scoredCourseCount: 1,
       ),
     );
-    await showFeature(
+    await _mountGrades(
       tester,
-      FeatureId.grades,
-      [],
-      [],
-      overview: overview,
-      onLoadAllGrades: (force, onProgress) {
+      const ReadResult<GradeData>(data: data),
+      loadAllGrades: (force, onProgress) {
         publish = onProgress;
         return pending.future;
       },
     );
+    await tester.pump();
     publish!(
       GradesAggregate(
         terms: [
           GradeTermRead(
             code: 'a',
             name: '合成学期',
-            result: FeatureResult.success(
-              overview: overview,
+            result: ReadResult<GradeData>(
+              data: data,
               evidence: DataEvidence(
                 accountId: 'synthetic',
                 origin: DataOrigin.persisted,
@@ -98,7 +129,7 @@ void main() {
           GradeTermRead(
             code: 'a',
             name: '合成学期',
-            result: FeatureResult.success(overview: overview),
+            result: ReadResult<GradeData>(data: data),
           ),
         ],
       ),
@@ -107,7 +138,7 @@ void main() {
   });
 
   testWidgets('成绩沿旧版统计和描边卡，过滤不改变完整学期统计', (tester) async {
-    const scored = GradeRecord(
+    const scored = Grade(
       courseName: '合成已出课程',
       courseCode: 'SAFE-1',
       score: '80',
@@ -116,32 +147,30 @@ void main() {
       courseType: '必修',
       scoreType: '正常',
     );
-    const missing = GradeRecord(courseName: '合成待出课程', credit: 1);
-    await showFeature(
+    const missing = Grade(courseName: '合成待出课程', credit: 1);
+    await _mountGrades(
       tester,
-      FeatureId.grades,
-      const [
-        FeatureDetail(title: '合成已出课程', presentation: GradePresentation(scored)),
-        FeatureDetail(
-          title: '合成待出课程',
-          presentation: GradePresentation(missing),
-        ),
-      ],
-      [],
-      overview: const GradesTermOverview(
-        requestTerm: 'term',
-        termCode: 'term',
-        grades: [scored, missing],
-        calculated: GradeStatistics(
-          courseCount: 2,
-          totalCredits: 3,
-          gpa: 3.25,
-          weightedAverage: 80,
-          arithmeticAverage: 80,
+      const ReadResult<GradeData>(
+        data: GradeData(
+          termCode: 'term',
+          grades: [scored, missing],
+          undergraduateStatistics: UndergraduateGradeStatistics(
+            courseCount: 2,
+            totalCredits: 3,
+            gpa: 3.25,
+            weightedAverage: 80,
+            arithmeticAverage: 80,
+            participatingCredits: 2,
+            gpaPointsSum: 6.5,
+            weightedScoreSum: 160,
+            arithmeticScoreSum: 80,
+            scoredCourseCount: 1,
+          ),
         ),
       ),
       size: const Size(1200, 1200),
     );
+    await tester.pumpAndSettle();
     expect(find.text('本学期'), findsOneWidget);
     expect(find.text('2 门 · 3 学分'), findsOneWidget);
     expect(find.byType(DataTable), findsNothing);
@@ -151,8 +180,8 @@ void main() {
       tester.getTopLeft(find.text('本学期')).dy,
       lessThan(tester.getTopLeft(find.text('合成已出课程')).dy),
     );
-    await tester.enterText(searchField, 'SAFE-1');
-    await closeQueryPanel(tester);
+    await tester.enterText(_searchField, 'SAFE-1');
+    await tester.pumpAndSettle();
     expect(find.text('合成待出课程'), findsNothing);
     expect(find.text('合成已出课程'), findsOneWidget);
     // 只看正文文字；搜索框里用户输入的课程号不算展示。
@@ -166,70 +195,39 @@ void main() {
       findsOneWidget,
     );
   });
+
   testWidgets('学期切换与顶栏搜索可切至历史学期并联动更新统计和列表', (tester) async {
-    const term1Course = GradeRecord(
+    const term1Course = Grade(
       courseName: '第一学期课程',
       courseCode: 'T1-1',
       score: '95',
       credit: 3,
       courseType: '必修',
     );
-    const term2Course = GradeRecord(
+    const term2Course = Grade(
       courseName: '第二学期课程',
       courseCode: 'T2-1',
       score: '88',
       credit: 2,
       courseType: '选修',
     );
-    final overview1 = const GradesTermOverview(
-      requestTerm: 'term1',
-      termCode: 'term1',
-      grades: [term1Course],
-    );
-    final overview2 = const GradesTermOverview(
-      requestTerm: 'term2',
-      termCode: 'term2',
-      grades: [term2Course],
-    );
-    await showFeature(
+    const data1 = GradeData(termCode: 'term1', grades: [term1Course]);
+    const data2 = GradeData(termCode: 'term2', grades: [term2Course]);
+    await _mountGrades(
       tester,
-      FeatureId.grades,
-      const [
-        FeatureDetail(
-          title: '第一学期课程',
-          presentation: GradePresentation(term1Course),
-        ),
-      ],
-      [],
-      overview: overview1,
+      const ReadResult<GradeData>(data: data1),
       size: const Size(1200, 1200),
-      onLoadAllGrades: (_, _) async => GradesAggregate(
+      loadAllGrades: (_, _) async => const GradesAggregate(
         terms: [
           GradeTermRead(
             code: 'term1',
             name: '2024秋',
-            result: FeatureResult.success(
-              overview: overview1,
-              details: const [
-                FeatureDetail(
-                  title: '第一学期课程',
-                  presentation: GradePresentation(term1Course),
-                ),
-              ],
-            ),
+            result: ReadResult<GradeData>(data: data1),
           ),
           GradeTermRead(
             code: 'term2',
             name: '2025春',
-            result: FeatureResult.success(
-              overview: overview2,
-              details: const [
-                FeatureDetail(
-                  title: '第二学期课程',
-                  presentation: GradePresentation(term2Course),
-                ),
-              ],
-            ),
+            result: ReadResult<GradeData>(data: data2),
           ),
         ],
       ),
@@ -271,7 +269,7 @@ void main() {
     expect(find.text('第一学期课程'), findsOneWidget);
 
     // 顶栏搜索测试
-    await tester.enterText(searchField, '不存在');
+    await tester.enterText(_searchField, '不存在');
     await tester.pumpAndSettle();
     expect(find.text('没有匹配的成绩'), findsOneWidget);
     expect(

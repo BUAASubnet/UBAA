@@ -9,18 +9,20 @@ final class HostGradesAccess {
 
   Future<GradesAggregate> _loadGraduateGrades(bool forceRefresh) async {
     const key = GradesOverviewKey();
-    await _session.store.refreshDynamicSlot<FeatureResult>(
+    await _session.store.refreshDynamicSlot<ReadResult<GradeOverview>>(
       key,
       userInitiated: forceRefresh,
       forceRefresh: forceRefresh,
     );
-    final slot = _session.store.dynamicSlot<FeatureResult>(key).value;
+    final slot = _session.store
+        .dynamicSlot<ReadResult<GradeOverview>>(key)
+        .value;
     final res = slot.data;
-    if (res?.overview case final GraduateGradesOverview overview) {
+    if (res != null && res.data.graduate && res.data.statistics != null) {
       return projectGraduateAggregate(
-        overview,
-        res?.resolvedRoute,
-        evidence: res?.evidence,
+        res.data,
+        res.resolvedRoute,
+        evidence: res.evidence,
       );
     }
     if (slot.issue != null) throw slot.issue!;
@@ -62,18 +64,15 @@ final class HostGradesAccess {
     final slot = _session.store.grades.value;
     if (slot.issue != null) throw slot.issue!;
     final res = slot.data;
-    if (res?.overview is GraduateGradesOverview) {
-      return projectGraduateAggregate(
-        res!.overview! as GraduateGradesOverview,
-        res.resolvedRoute,
-        evidence: res.evidence,
-      );
-    }
+    final termCode = res?.data.termCode.trim() ?? '';
     return GradesAggregate(
-      currentTermCode: null,
+      currentTermCode: termCode.isNotEmpty ? termCode : null,
       termsEvidence: res?.evidence,
+      undergraduateStatistics: res?.data.undergraduateStatistics,
+      graduateStatistics: res?.data.statistics,
       terms: [
-        if (res != null) GradeTermRead(code: '', name: '当前学期', result: res),
+        if (res != null)
+          GradeTermRead(code: termCode, name: '当前学期', result: res),
       ],
     );
   }

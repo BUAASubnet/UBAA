@@ -559,6 +559,15 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       throwMappedBridgeError(error, stack);
     }
   }
+
+  @override
+  UndergraduateGradeStatistics combineUndergraduateStatistics(
+    List<UndergraduateGradeStatistics> terms,
+  ) => combineUndergraduateGradeStatistics(terms: terms);
+
+  @override
+  GradeStatistics combineGraduateStatistics(List<GradeStatistics> terms) =>
+      combineGraduateGradeStatistics(terms: terms);
 }
 
 GradeBaselineDegree? _gradeDegree(StudentKind? degree) => switch (degree) {

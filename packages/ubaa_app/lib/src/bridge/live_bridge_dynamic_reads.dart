@@ -3,7 +3,7 @@ import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
 import 'assignments/projection.dart';
-import 'features/academic/graduate_projection.dart';
+import 'bridge_exceptions.dart';
 import 'features/academic/projection.dart';
 import 'features/spoc/judge_scan_projection.dart';
 import 'features/spoc/projection.dart';
@@ -67,18 +67,76 @@ Future<Object?> fetchLiveDynamicSlot(
       final (data, meta) = bridgeRequireOnlineRead(
         await client.examArrangement(term: key.term, mode: BridgeReadMode.auto),
       );
-      return bridgeExamsResult(data, key.term, meta.route);
+      return ReadResult<ExamArrangement>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: meta.complete,
+          savedForOffline: true,
+          scopeTerm: key.term,
+        ),
+        partialError: meta.complete
+            ? null
+            : const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              ),
+      );
     case GradesTermKey():
-      final (data, meta) = bridgeRequireOnlineRead(
+      final (raw, meta) = bridgeRequireOnlineRead(
         await client.grades(term: key.term, mode: BridgeReadMode.auto),
       );
-      return bridgeOnlineRead(
-        bridgeGradesResult(data, key.term, meta.route),
-        complete: meta.complete,
-        accountId: accountId,
+      final data = raw.termCode.trim().isNotEmpty
+          ? raw
+          : GradeData(
+              termCode: key.term,
+              grades: raw.grades,
+              statistics: raw.statistics,
+              undergraduateStatistics: raw.undergraduateStatistics,
+            );
+      return ReadResult<GradeData>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: meta.complete,
+          savedForOffline: false,
+        ),
+        partialError: meta.complete
+            ? null
+            : const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              ),
       );
     case GradesOverviewKey():
-      return bridgeReadGraduateGrades(client, accountId);
+      final (data, meta) = bridgeRequireOnlineRead(
+        await client.gradesOverview(mode: BridgeReadMode.auto),
+      );
+      if (data.graduate && data.statistics == null) {
+        throw const BackendException(UbaaErrorCode.upstreamChanged);
+      }
+      return ReadResult<GradeOverview>(
+        data: data,
+        resolvedRoute: meta.route,
+        // Core 成功返回前核实全部成绩页，分页不完整会返回错误。
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: data.graduate && meta.complete,
+          savedForOffline: false,
+        ),
+      );
     case SpocDetailKey():
       final (data, meta) = bridgeRequireOnlineRead(
         await client.spocAssignment(

@@ -2,10 +2,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/ui/app/home.dart';
-import 'package:ubaa_app/src/ui/common/feature_feed_controller.dart';
+import 'package:ubaa_app/src/ui/common/resource_page_scaffold.dart';
+import 'package:ubaa_app/src/ui/features/exam/page.dart';
 import 'package:ubaa_app/src/ui/shared/refresh.dart';
+import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../../support/home_shell_harness.dart';
 
 Future<void> mount(
@@ -19,8 +22,11 @@ Future<void> mount(
   Future<void> Function(String, String)? onSavePlacePreference,
   AccountScope? scope,
 }) async {
+  final store = ResourceStore(client: FakeBridgeSessionClient());
+  addTearDown(store.dispose);
   final shell = ShellFixture(
     user: UserSummary(username: account),
+    store: store,
     snapshots: {
       for (final f in FeatureId.values)
         f: FeatureSnapshot(feature: f, status: FeatureLoadStatus.empty),
@@ -65,7 +71,7 @@ void main() {
       await tester.ensureVisible(entry);
       await tester.tap(entry);
       await tester.pumpAndSettle();
-      final page = find.byType(FeatureFeedView);
+      final page = find.byType(ExamPage);
       await tester
           .widget<PullToRefresh>(
             find
@@ -73,7 +79,14 @@ void main() {
                 .last,
           )
           .onRefresh();
-      await tester.widget<FeatureFeedView>(page).onRetry();
+      tester
+          .widget<ResourcePageScaffold<ExamArrangement>>(
+            find.descendant(
+              of: page,
+              matching: find.byType(ResourcePageScaffold<ExamArrangement>),
+            ),
+          )
+          .onRetry();
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();

@@ -13,8 +13,9 @@ FakeBridgeAdapter createPromoAdapter() {
       CoreSlotId.scheduleWeeks: _result(_weeks),
       CoreSlotId.scheduleTerms: _result(_terms),
       CoreSlotId.spocAssignments: _spoc(const FeatureQuery()),
-      CoreSlotId.grades: _grades(const FeatureQuery()),
-      CoreSlotId.exams: _exams(const FeatureQuery()),
+      CoreSlotId.grades: _grades(storeTerm),
+      CoreSlotId.exams: _exams(storeTerm),
+      CoreSlotId.examTerms: _examTerms(),
       CoreSlotId.homeTodos: _homeTodos(),
     });
     client.remoteCoreData.addAll(client.localCoreData);
@@ -27,8 +28,8 @@ FakeBridgeAdapter createPromoAdapter() {
               week: week,
             ),
           ),
-          GradesTermKey(:final term) => _grades(FeatureQuery(term: term)),
-          ExamArrangementKey(:final term) => _exams(FeatureQuery(term: term)),
+          GradesTermKey(:final term) => _grades(term),
+          ExamArrangementKey(:final term) => _exams(term),
           SpocDetailKey(:final assignmentId) => _spoc(
             FeatureQuery(
               view: FeatureQueryView.spocDetail,
@@ -171,48 +172,60 @@ FeatureDetail _term(String code, int index) {
   );
 }
 
-FeatureResult _grades(FeatureQuery query) {
-  if (query.view == FeatureQueryView.gradesTerms) {
-    return _result(_terms);
-  }
-  final term = query.term ?? storeTerm;
-  final grades = storeGrades(term);
-  final overview = GradesTermOverview(
-    requestTerm: term,
-    termCode: term,
-    grades: grades,
+ReadResult<GradeData> _grades(String term) => ReadResult<GradeData>(
+  resolvedRoute: ConnectionMode.direct,
+  evidence: DataEvidence(
+    accountId: storeUsername,
+    origin: DataOrigin.online,
+    fetchedAt: storeNow,
+    complete: true,
+    savedForOffline: false,
+  ),
+  data: GradeData(termCode: term, grades: storeGrades(term)),
+);
+
+ReadResult<List<Term>> _examTerms() {
+  final [first, second, part] = storeTerm.split('-');
+  return ReadResult<List<Term>>(
+    resolvedRoute: ConnectionMode.direct,
+    evidence: DataEvidence(
+      accountId: storeUsername,
+      origin: DataOrigin.online,
+      fetchedAt: storeNow,
+      complete: true,
+      savedForOffline: false,
+    ),
+    data: <Term>[
+      Term(
+        itemCode: storeTerm,
+        itemName: '$first–$second 学年${part == '1' ? '秋季' : '春季'}学期',
+        selected: true,
+        itemIndex: 1,
+      ),
+    ],
   );
-  if (query.view == FeatureQueryView.gradesOverview) return _result([]);
-  return _result([
-    for (final grade in grades)
-      if (gradeMatchesView(grade, query.view))
-        FeatureDetail(
-          title: grade.courseName!,
-          presentation: GradePresentation(grade),
-        ),
-  ], overview: overview);
 }
 
-FeatureResult _exams(FeatureQuery query) {
-  if (query.view == FeatureQueryView.examTerms) {
-    return _result([_term(storeTerm, 1)]);
-  }
-  if (query.term != null && query.term != storeTerm) return _result([]);
-  return _result([
-    if (query.view != FeatureQueryView.examNotArranged)
-      for (final exam in storeExams) exam.detail,
-    if (query.view != FeatureQueryView.examArranged)
-      for (final code in ['CS2105', 'EN2003'])
-        FeatureDetail(
-          title: storeCourse(code).name,
-          presentation: ExamPresentation(
-            arranged: false,
-            requestTerm: storeTerm,
-            courseNo: code,
-          ),
+ReadResult<ExamArrangement> _exams(String term) => ReadResult<ExamArrangement>(
+  resolvedRoute: ConnectionMode.direct,
+  evidence: DataEvidence(
+    accountId: storeUsername,
+    origin: DataOrigin.online,
+    fetchedAt: storeNow,
+    complete: true,
+    savedForOffline: false,
+    scopeTerm: term,
+  ),
+  data: term != storeTerm
+      ? const ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[])
+      : ExamArrangement(
+          arranged: [for (final exam in storeExams) exam.exam],
+          notArranged: [
+            for (final code in const ['CS2105', 'EN2003'])
+              Exam(courseName: storeCourse(code).name, courseNo: code),
+          ],
         ),
-  ]);
-}
+);
 
 FeatureResult _spoc(FeatureQuery query) => _result([
   for (final assignment in storeAssignments)

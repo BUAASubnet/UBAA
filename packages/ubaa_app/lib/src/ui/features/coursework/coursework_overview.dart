@@ -17,11 +17,8 @@ class CourseworkOverview extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: switch (overview) {
-            // 成绩概要由成绩页随列表滚动，不进入常驻概要卡。
             HomeScheduleOverview _ => const SizedBox.shrink(),
             ScheduleWeekOverview _ => const SizedBox.shrink(),
-            GraduateGradesOverview _ => const SizedBox.shrink(),
-            GradesTermOverview _ => const SizedBox.shrink(),
             SpocTermOverview p => Text(
               '学期：${uiNonBlank(p.termName) ?? uiNonBlank(p.termCode) ?? '未提供'}${uiNonBlank(p.termName) != null && uiNonBlank(p.termCode) != null ? '（${p.termCode}）' : ''}',
             ),

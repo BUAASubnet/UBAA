@@ -11,7 +11,13 @@ void main() {
       FeatureDetail(
         title: '保留的详情',
         fields: [FeatureField(label: '原字段', value: '原值')],
-        presentation: GradePresentation(GradeRecord(score: '80')),
+        presentation: SpocAssignmentPresentation(
+          courseId: 'c1',
+          courseName: '课程',
+          assignmentId: 'a1',
+          status: AssignmentSubmissionStatus.unsubmitted,
+          statusText: '未提交',
+        ),
       ),
     ]);
     expect(find.text('原值'), findsOneWidget);

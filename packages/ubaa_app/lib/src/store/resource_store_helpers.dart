@@ -175,14 +175,23 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
       staleTime: stale,
       backing: backing,
     ),
+    CoreSlotId.exams => ResourceSlot<ReadResult<ExamArrangement>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.examTerms => ResourceSlot<ReadResult<List<Term>>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.grades => ResourceSlot<ReadResult<GradeData>>(
+      staleTime: stale,
+      backing: backing,
+    ),
     CoreSlotId.scheduleWeek ||
     CoreSlotId.scheduleWeeks ||
     CoreSlotId.scheduleTerms ||
-    CoreSlotId.examTerms ||
     CoreSlotId.spocAssignments ||
-    CoreSlotId.judgeSummaries ||
-    CoreSlotId.exams ||
-    CoreSlotId.grades => ResourceSlot<FeatureResult>(
+    CoreSlotId.judgeSummaries => ResourceSlot<FeatureResult>(
       staleTime: stale,
       backing: backing,
     ),
@@ -274,7 +283,6 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
 
   put(FeatureId.spoc, CoreSlotId.spocAssignments);
   put(FeatureId.judge, CoreSlotId.judgeSummaries);
-  put(FeatureId.exam, CoreSlotId.exams);
 
   final ygdkState = applicable.contains(CoreSlotId.ygdk)
       ? (slots[CoreSlotId.ygdk]! as ResourceSlot<ReadResult<YgdkOverview>>)
@@ -295,6 +303,10 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
                 as ResourceSlot<ReadResult<List<BykcChosenCourse>>>)
             .value
       : null;
+  final examsState = applicable.contains(CoreSlotId.exams)
+      ? (slots[CoreSlotId.exams]! as ResourceSlot<ReadResult<ExamArrangement>>)
+            .value
+      : null;
 
   WeekPresentation? currentWeek;
   final weeksRes = stateOf(CoreSlotId.scheduleWeeks).data;
@@ -313,6 +325,7 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
     signinToday: signinState,
     cgyyOrders: cgyyOrdersState,
     bykcChosen: bykcChosenState,
+    exams: examsState,
     now: now,
     accountId: accountId,
     currentWeek: currentWeek,
@@ -337,9 +350,9 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
   final spocCourses = stateOf<List<SpocCourse>>(CoreSlotId.spocCourses);
   final spocAssignments = stateOf<FeatureResult>(CoreSlotId.spocAssignments);
   final judgeSummaries = stateOf<FeatureResult>(CoreSlotId.judgeSummaries);
-  final exams = stateOf<FeatureResult>(CoreSlotId.exams);
-  final grades = stateOf<FeatureResult>(CoreSlotId.grades);
-  final gradeTerm = grades.data?.overview;
+  final exams = stateOf<ReadResult<ExamArrangement>>(CoreSlotId.exams);
+  final examTerms = stateOf<ReadResult<List<Term>>>(CoreSlotId.examTerms);
+  final grades = stateOf<ReadResult<GradeData>>(CoreSlotId.grades);
   final weeks = importedSchedule.data ?? const <CourseHubWeek>[];
   if (!state.courseHubEntered &&
       !stateOf<CourseHubSnapshot>(CoreSlotId.courseHub).hasData &&
@@ -386,8 +399,11 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
       spocCourses: spocCourses.data ?? const <SpocCourse>[],
       spocAssignments: spocAssignments.data?.details ?? const <FeatureDetail>[],
       judgeAssignments: judgeSummaries.data?.details ?? const <FeatureDetail>[],
-      exams: exams.data?.details ?? const <FeatureDetail>[],
-      grades: gradeTerm is GradesTermOverview ? gradeTerm.grades : const [],
+      exams: exams.data?.data.all ?? const <Exam>[],
+      examTerm:
+          exams.data?.evidence?.scopeTerm ??
+          _selectedExamTermCode(examTerms.data?.data),
+      grades: grades.data?.data.grades ?? const <Grade>[],
       statuses: <CourseHubSource, CourseHubSourceStatus>{
         CourseHubSource.schedule: courseHubSlotStatus(
           importedSchedule,
@@ -414,12 +430,22 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
   );
 }
 
+String? _selectedExamTermCode(List<Term>? terms) {
+  if (terms == null) return null;
+  for (final term in terms) {
+    if (term.selected && term.itemCode.trim().isNotEmpty) {
+      return term.itemCode.trim();
+    }
+  }
+  return null;
+}
+
 String? resolveCourseHubActiveTermCode({
   FeatureResult? weeksData,
   FeatureResult? termsData,
   FeatureResult? spocData,
-  FeatureResult? gradesData,
-  FeatureResult? examsData,
+  ReadResult<GradeData>? gradesData,
+  ReadResult<ExamArrangement>? examsData,
 }) {
   final weeks = weeksData?.details;
   if (weeks != null) {
@@ -450,18 +476,12 @@ String? resolveCourseHubActiveTermCode({
       when o.termCode.trim().isNotEmpty) {
     return o.termCode.trim();
   }
-  if (gradesData?.overview case final GradesTermOverview g
-      when g.termCode.trim().isNotEmpty) {
-    return g.termCode.trim();
+  if (gradesData?.data.termCode case final code? when code.trim().isNotEmpty) {
+    return code.trim();
   }
-  final examDetails = examsData?.details;
-  if (examDetails != null) {
-    for (final d in examDetails) {
-      final p = d.presentation;
-      if (p is ExamPresentation && p.requestTerm?.trim().isNotEmpty == true) {
-        return p.requestTerm!.trim();
-      }
-    }
+  if (examsData?.evidence?.scopeTerm case final code?
+      when code.trim().isNotEmpty) {
+    return code.trim();
   }
   return null;
 }

@@ -1,5 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show CourseClass, Exam, ExamArrangement, Grade, Week, WeeklySchedule;
+    show CourseClass, Week, WeeklySchedule;
 import 'package:ubaa_app/domain.dart';
 import '../../support/mapping.dart'
     show bridgeCompactFields, bridgeField, bridgeCountResult;
@@ -28,52 +28,6 @@ FeatureDetail bridgeMapScheduleCourseDetail(CourseClass item) => FeatureDetail(
     bridgeField('地点', item.placeName),
     bridgeField('周次', item.weeksAndTeachers),
   ]),
-);
-
-FeatureDetail bridgeMapExamDetail(
-  Exam item, {
-  required bool arranged,
-  String? requestTerm,
-}) => FeatureDetail(
-  title: item.courseName,
-  subtitle: item.examTimeDescription ?? item.examDate,
-  presentation: ExamPresentation(
-    arranged: arranged,
-    requestTerm: requestTerm,
-    courseNo: item.courseNo,
-    date: item.examDate,
-    description: item.examTimeDescription,
-    startTime: item.startTime,
-    endTime: item.endTime,
-    place: item.examPlace,
-    seat: item.examSeatNo,
-    week: item.week,
-    status: item.examStatus,
-    type: item.examType,
-    taskId: item.taskId,
-  ),
-  fields: bridgeCompactFields(<FeatureField?>[
-    bridgeField(
-      '时间',
-      item.startTime == null || item.endTime == null
-          ? null
-          : '${item.startTime}–${item.endTime}',
-    ),
-    bridgeField('地点', item.examPlace),
-    bridgeField('座位', item.examSeatNo),
-    bridgeField('类型', item.examType),
-  ]),
-);
-
-GradeRecord bridgeMapGradeRecord(Grade item) => GradeRecord(
-  courseName: item.courseName,
-  courseCode: item.courseCode,
-  score: item.score,
-  gradePoint: item.gradePoint,
-  credit: item.credit,
-  courseType: item.courseType,
-  scoreType: item.scoreType,
-  termCode: item.termCode,
 );
 
 FeatureResult bridgeWeeksResult(List<Week> items, {ConnectionMode? route}) {
@@ -121,23 +75,4 @@ FeatureResult bridgeWeekResult(
           evidence: evidence,
           resolvedRoute: route,
         );
-}
-
-FeatureResult bridgeExamsResult(
-  ExamArrangement data,
-  String term,
-  ConnectionMode route,
-) {
-  final details = [
-    for (final e in data.arranged)
-      bridgeMapExamDetail(e, arranged: true, requestTerm: term),
-    for (final e in data.notArranged)
-      bridgeMapExamDetail(e, arranged: false, requestTerm: term),
-  ];
-  return bridgeCountResult(
-    details.length,
-    '场考试',
-    details: details,
-    resolvedRoute: route,
-  );
 }

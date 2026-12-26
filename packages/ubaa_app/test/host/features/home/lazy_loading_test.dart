@@ -15,20 +15,20 @@ void main() {
     final client = FakeBridgeSessionClient(accountId: 'synthetic-lazy-home');
     client.remoteDynamicData[const ExamArrangementKey(
       '2026-2027-1',
-    )] = const FeatureResult.success(
-      details: [
-        FeatureDetail(
-          title: '合成待办考试',
-          presentation: ExamPresentation(
-            arranged: true,
-            date: '2099-10-25',
+    )] = const ReadResult<ExamArrangement>(
+      data: ExamArrangement(
+        arranged: [
+          Exam(
+            courseName: '合成待办考试',
+            examDate: '2099-10-25',
             startTime: '10:00',
             endTime: '12:00',
-            place: '合成考场',
-            seat: '8',
+            examPlace: '合成考场',
+            examSeatNo: '8',
           ),
-        ),
-      ],
+        ],
+        notArranged: [],
+      ),
     );
     final bootstrap = sampleBootstrapData(
       accountId: 'synthetic-lazy-home',
@@ -120,10 +120,6 @@ void main() {
       final totalAfterFirstOpen =
           client.fetchedCoreSlots.length + client.fetchedDynamicSlots.length;
       expect(totalAfterFirstOpen, greaterThan(0));
-      expect(
-        shell().host.snapshotListenables[feature]!.value.status,
-        FeatureLoadStatus.empty,
-      );
 
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();

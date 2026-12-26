@@ -29,16 +29,16 @@ void main() {
     var observed = false;
     final client = FakeBridgeSessionClient(scope: _confirmedScope)
       ..onProjectHomeTodos = ((_) async => const <HomeTodo>[])
-      ..savedSession = true
-      ..onFetchCoreSlot = (id, forceRefresh, cancellation) async {
-        if (failNetwork) {
-          if (id == CoreSlotId.exams) await firstExam.future;
-          throw const BackendException(UbaaErrorCode.networkError);
-        }
-        return observed && kHomeTodoSourceSlots.contains(id)
-            ? const FeatureResult.empty()
-            : null;
-      };
+      ..savedSession = true;
+    client.onFetchCoreSlot = (id, forceRefresh, cancellation) async {
+      if (failNetwork) {
+        if (id == CoreSlotId.exams) await firstExam.future;
+        throw const BackendException(UbaaErrorCode.networkError);
+      }
+      return observed && kHomeTodoSourceSlots.contains(id)
+          ? client.defaultCoreValue(id)
+          : null;
+    };
     await tester.pumpWidget(
       buildTestHost(
         backend: FakeBridgeAdapter(
@@ -97,12 +97,12 @@ void main() {
 
   test('无缓存启动和清缓存后的本地空投影保持未完成', () async {
     final client = FakeBridgeSessionClient(scope: _confirmedScope)
-      ..onFetchCoreSlot = (id, force, cancellation) async {
-        return kHomeTodoSourceSlots.contains(id)
-            ? const FeatureResult.empty()
-            : null;
-      }
       ..onProjectHomeTodos = (_) async => [];
+    client.onFetchCoreSlot = (id, force, cancellation) async {
+      return kHomeTodoSourceSlots.contains(id)
+          ? client.defaultCoreValue(id)
+          : null;
+    };
     final session = AppSession(
       configDir: '/tmp/ubaa-todos-projection',
       bridge: FakeBridgeAdapter(
@@ -145,17 +145,20 @@ void main() {
     await session.bootstrap(triggerStartupRevalidation: false);
     final bindings = HostSessionBindings(session: session);
     addTearDown(bindings.dispose);
-    const key = ExamArrangementKey('合成学期');
-    const query = FeatureQuery(term: '合成学期');
-    await bindings.onFeatureQuery(FeatureId.exam, query);
-    final snapshots = bindings.snapshotListenables[FeatureId.exam]!;
-    bindings.onExitFeature(FeatureId.exam);
+    const key = ScheduleWeeksKey('合成学期');
+    const query = FeatureQuery(
+      view: FeatureQueryView.scheduleWeeks,
+      term: '合成学期',
+    );
+    await bindings.onFeatureQuery(FeatureId.schedule, query);
+    final snapshots = bindings.snapshotListenables[FeatureId.schedule]!;
+    bindings.onExitFeature(FeatureId.schedule);
     await session.current.clearBusinessCache();
     final cleared = session.store.dynamicSlot<FeatureResult>(key);
     expect(cleared.isVisible, isFalse);
     expect(snapshots.value.readContext?.hasSameQuery(query), isTrue);
-    bindings.onEnterFeature(FeatureId.exam);
-    await bindings.onRetryFeature(FeatureId.exam);
+    bindings.onEnterFeature(FeatureId.schedule);
+    await bindings.onRetryFeature(FeatureId.schedule);
     expect(cleared.isVisible, isTrue);
     expect(client.fetchedDynamicSlots.last, key);
     expect(snapshots.value.status, isNot(FeatureLoadStatus.idle));

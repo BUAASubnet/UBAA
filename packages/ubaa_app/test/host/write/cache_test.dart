@@ -23,7 +23,8 @@ void main() {
         if (id == CoreSlotId.scheduleTerms) return const FeatureResult.empty();
         if (id == CoreSlotId.ygdk ||
             id == CoreSlotId.signinToday ||
-            id == CoreSlotId.cgyyOrders) {
+            id == CoreSlotId.cgyyOrders ||
+            id == CoreSlotId.exams) {
           return client.defaultCoreValue(id);
         }
         if (id != CoreSlotId.bykcChosen) {
@@ -32,7 +33,6 @@ void main() {
                 CoreSlotId.scheduleWeeks,
                 CoreSlotId.spocAssignments,
                 CoreSlotId.judgeSummaries,
-                CoreSlotId.exams,
               }.contains(id)
               ? const FeatureResult.empty()
               : null;

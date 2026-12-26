@@ -32,9 +32,9 @@ void main() {
     await session.bootstrap(triggerStartupRevalidation: false);
     client.onFetchCoreSlot = (id, _, _) async {
       if (id == CoreSlotId.grades) {
-        return FeatureResult.partial(
-          error: mapCoreError(code: UbaaErrorCode.parseError),
-          summary: 'PRIVATE',
+        return ReadResult<GradeData>(
+          data: const GradeData(termCode: 'PRIVATE', grades: <Grade>[]),
+          partialError: mapCoreError(code: UbaaErrorCode.parseError),
         );
       }
       throw const BackendException(
@@ -52,8 +52,8 @@ void main() {
         ),
     ]);
     final grades = session.store.grades.value.data!;
-    expect(grades.summary, 'PRIVATE');
-    expect(grades.error?.issueId, isNotNull);
+    expect(grades.data.termCode, 'PRIVATE');
+    expect(grades.partialError?.issueId, isNotNull);
     final id = session.store.signinToday.value.issue!.issueId;
     expect(id, isNotNull);
     expect(diagnostics.records, hasLength(2));

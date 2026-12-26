@@ -27,12 +27,12 @@ void main() {
     addTearDown(watch.dispose);
     client.remoteCoreData[CoreSlotId.scheduleTerms] =
         const FeatureResult.empty();
-    const stats = GraduateGradeStatistics(gpaCredits: 1, averageCredits: 1);
-    FeatureResult scores(
+    const stats = GradeStatistics(gpaCredits: 1, averageCredits: 1);
+    ReadResult<GradeOverview> scores(
       String score, {
       bool complete = true,
       DataOrigin origin = DataOrigin.online,
-    }) => FeatureResult.success(
+    }) => ReadResult<GradeOverview>(
       evidence: DataEvidence(
         accountId: 'id',
         origin: origin,
@@ -41,10 +41,11 @@ void main() {
         savedForOffline: true,
       ),
       resolvedRoute: ConnectionMode.direct,
-      overview: GraduateGradesOverview(
+      data: GradeOverview(
+        graduate: true,
         grades: [
           for (final term in ['term', 'other'])
-            GradeRecord(
+            Grade(
               termCode: term,
               courseName: '合成课程',
               courseCode: 'course',
@@ -52,8 +53,16 @@ void main() {
             ),
         ],
         terms: const [
-          GraduateGradeTerm(code: 'term', name: '合成学期', statistics: stats),
-          GraduateGradeTerm(code: 'other', name: '另一学期', statistics: stats),
+          GradeTermStatistics(
+            termCode: 'term',
+            termName: '合成学期',
+            statistics: stats,
+          ),
+          GradeTermStatistics(
+            termCode: 'other',
+            termName: '另一学期',
+            statistics: stats,
+          ),
         ],
         statistics: stats,
       ),
@@ -105,8 +114,8 @@ void main() {
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
     const key = GradesOverviewKey();
-    const stats = GraduateGradeStatistics(gpaCredits: 1, averageCredits: 1);
-    client.remoteDynamicData[key] = FeatureResult.success(
+    const stats = GradeStatistics(gpaCredits: 1, averageCredits: 1);
+    client.remoteDynamicData[key] = ReadResult<GradeOverview>(
       evidence: DataEvidence(
         accountId: 'id',
         origin: DataOrigin.online,
@@ -115,9 +124,10 @@ void main() {
         savedForOffline: true,
       ),
       resolvedRoute: ConnectionMode.direct,
-      overview: const GraduateGradesOverview(
+      data: const GradeOverview(
+        graduate: true,
         grades: [
-          GradeRecord(
+          Grade(
             termCode: 'term',
             courseName: '合成课程',
             courseCode: 'course',
@@ -125,7 +135,11 @@ void main() {
           ),
         ],
         terms: [
-          GraduateGradeTerm(code: 'term', name: '合成学期', statistics: stats),
+          GradeTermStatistics(
+            termCode: 'term',
+            termName: '合成学期',
+            statistics: stats,
+          ),
         ],
         statistics: stats,
       ),

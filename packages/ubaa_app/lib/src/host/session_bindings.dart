@@ -108,6 +108,8 @@ final class HostSessionBindings {
     FeatureId.cgyy,
     FeatureId.hangzhouCgyy,
     FeatureId.bykc,
+    FeatureId.exam,
+    FeatureId.grades,
   };
 
   void _initFeatures() {
@@ -288,6 +290,8 @@ final class HostSessionBindings {
       FeatureId.signin => CoreSlotId.signinToday,
       FeatureId.cgyy => CoreSlotId.cgyyOrders,
       FeatureId.bykc => CoreSlotId.bykcChosen,
+      FeatureId.exam => CoreSlotId.exams,
+      FeatureId.grades => CoreSlotId.grades,
       _ => null,
     };
     if (typedCore != null) {

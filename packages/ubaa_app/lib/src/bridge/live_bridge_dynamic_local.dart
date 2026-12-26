@@ -3,7 +3,7 @@ import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
 import 'assignments/projection.dart';
-import 'features/academic/graduate_projection.dart';
+import 'bridge_exceptions.dart';
 import 'features/academic/projection.dart';
 import 'features/spoc/judge_scan_projection.dart';
 import 'features/spoc/projection.dart';
@@ -22,9 +22,15 @@ Future<Object?> readLiveLocalDynamicSlot(
       );
       if (r == null) return null;
       final (data, meta) = r;
-      return bridgeWithEvidence(
-        bridgeExamsResult(data, key.term, meta.route),
-        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+      return ReadResult<ExamArrangement>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete,
+          accountId,
+          scopeTerm: key.term,
+        ),
       );
     case GradesTermKey():
       final r = await client.grades(
@@ -32,19 +38,42 @@ Future<Object?> readLiveLocalDynamicSlot(
         mode: BridgeReadMode.cached,
       );
       if (r == null) return null;
-      final (data, meta) = r;
-      return bridgeWithEvidence(
-        bridgeGradesResult(data, key.term, meta.route),
-        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
-        incomplete: !meta.complete,
+      final (raw, meta) = r;
+      final data = raw.termCode.trim().isNotEmpty
+          ? raw
+          : GradeData(
+              termCode: key.term,
+              grades: raw.grades,
+              statistics: raw.statistics,
+              undergraduateStatistics: raw.undergraduateStatistics,
+            );
+      return ReadResult<GradeData>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete,
+          accountId,
+        ),
+        partialError: meta.complete
+            ? null
+            : const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              ),
       );
     case GradesOverviewKey():
       final r = await client.gradesOverview(mode: BridgeReadMode.cached);
       if (r == null) return null;
       final (data, meta) = r;
-      return bridgeProjectGradeOverview(
-        data,
-        meta.route,
+      if (data.graduate && data.statistics == null) {
+        throw const BackendException(UbaaErrorCode.upstreamChanged);
+      }
+      return ReadResult<GradeOverview>(
+        data: data,
+        resolvedRoute: meta.route,
         evidence: bridgePersistedEvidence(
           meta.fetchedAt ?? 0,
           meta.complete,

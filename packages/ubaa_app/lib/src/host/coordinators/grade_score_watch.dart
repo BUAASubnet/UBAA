@@ -32,7 +32,7 @@ final class HostGradeScoreWatch {
   bool _homeReadyChecked = false;
 
   final _notices = <GradeScoreNotice>[];
-  final _observed = <DynamicResourceKey, FeatureResult>{};
+  final _observed = <DynamicResourceKey, ReadMetadata>{};
   (String?, StudentKind?)? _scope;
   int _generation = 0;
   Future<void>? _pending;
@@ -89,8 +89,9 @@ final class HostGradeScoreWatch {
         !home.projected ||
         home.busy ||
         _session.offline.value ||
-        _session.accountScope.value.academic == null)
+        _session.accountScope.value.academic == null) {
       return;
+    }
     _homeReadyChecked = true;
     unawaited(check());
   }
@@ -143,9 +144,11 @@ final class HostGradeScoreWatch {
         if (!current()) return;
         final result = read.result;
         final route = read.resolvedRoute;
-        if (result.evidence?.origin == DataOrigin.persisted ||
+        if (result == null ||
+            result.partialError != null ||
+            result.evidence?.origin == DataOrigin.persisted ||
             result.evidence?.complete != true ||
-            read.overview == null ||
+            read.validData == null ||
             route == null) {
           continue;
         }
@@ -238,7 +241,7 @@ final class HostGradeScoreWatch {
     }
     final detail = selected.single;
     final code = (detail.presentation! as TermPresentation).code;
-    final result = await _readGrades(
+    final result = await _readGrades<GradeData>(
       GradesTermKey(code),
       forceRefresh,
       isCurrent,
@@ -249,18 +252,19 @@ final class HostGradeScoreWatch {
     ];
   }
 
-  Future<FeatureResult?> _readGrades(
+  Future<ReadResult<T>?> _readGrades<T>(
     DynamicResourceKey key,
     bool forceRefresh,
     bool Function() isCurrent,
   ) async {
     final store = _auth.store;
-    final slot = store.dynamicSlot<FeatureResult>(key);
+    final slot = store.dynamicSlot<ReadResult<T>>(key);
     if (!forceRefresh &&
         !slot.isStale(store.currentTimestamp()) &&
-        identical(slot.value.data, _observed[key]))
+        identical(slot.value.data, _observed[key])) {
       return null;
-    await store.refreshDynamicSlot<FeatureResult>(
+    }
+    await store.refreshDynamicSlot<ReadResult<T>>(
       key,
       userInitiated: forceRefresh,
       forceRefresh: forceRefresh,
@@ -270,8 +274,9 @@ final class HostGradeScoreWatch {
         slot.isDisposed ||
         slot.value.issue != null ||
         result == null ||
-        result.error != null)
+        result.partialError != null) {
       return null;
+    }
     _observed[key] = result;
     return result;
   }
@@ -280,14 +285,18 @@ final class HostGradeScoreWatch {
     bool forceRefresh,
     bool Function() isCurrent,
   ) async {
-    final result = await _readGrades(
+    final result = await _readGrades<GradeOverview>(
       const GradesOverviewKey(),
       forceRefresh,
       isCurrent,
     );
-    final overview = result?.overview;
-    if (result == null || overview is! GraduateGradesOverview) return const [];
-    final gradesByTerm = <String, List<GradeRecord>>{};
+    if (result == null ||
+        !result.data.graduate ||
+        result.data.statistics == null) {
+      return const [];
+    }
+    final overview = result.data;
+    final gradesByTerm = <String, List<Grade>>{};
     for (final grade in overview.grades) {
       if (grade.termCode case final term? when term.isNotEmpty) {
         (gradesByTerm[term] ??= []).add(grade);
@@ -295,19 +304,18 @@ final class HostGradeScoreWatch {
     }
     return [
       for (final term in overview.terms)
-        if (gradesByTerm[term.code] case final grades?)
+        if (gradesByTerm[term.termCode] case final grades?)
           GradeTermRead(
-            code: term.code,
-            name: term.name,
-            result: FeatureResult.success(
-              resolvedRoute: result.resolvedRoute,
-              evidence: result.evidence,
-              overview: GradesTermOverview(
-                requestTerm: term.code,
-                termCode: term.code,
+            code: term.termCode,
+            name: term.termName,
+            result: ReadResult<GradeData>(
+              data: GradeData(
+                termCode: term.termCode,
                 grades: grades,
                 statistics: term.statistics,
               ),
+              resolvedRoute: result.resolvedRoute,
+              evidence: result.evidence,
             ),
           ),
     ];

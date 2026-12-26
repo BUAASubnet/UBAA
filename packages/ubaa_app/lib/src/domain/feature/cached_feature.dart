@@ -77,18 +77,6 @@ FeatureOverview? readonlyFeatureOverview(FeatureOverview? overview) =>
         code: value.code,
         sectionTimes: List.unmodifiable(value.sectionTimes),
       ),
-      GraduateGradesOverview value => GraduateGradesOverview(
-        grades: List.unmodifiable(value.grades),
-        terms: List.unmodifiable(value.terms),
-        statistics: value.statistics,
-      ),
-      GradesTermOverview value => GradesTermOverview(
-        requestTerm: value.requestTerm,
-        termCode: value.termCode,
-        calculated: value.calculated,
-        grades: List.unmodifiable(value.grades),
-        statistics: value.statistics,
-      ),
       SpocTermOverview value => SpocTermOverview(
         assignments: List.unmodifiable(value.assignments),
         termCode: value.termCode,

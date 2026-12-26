@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import '../../theme.dart' show UbaaTheme;
 import 'package:ubaa_app/domain.dart';
+
 import '../../shared/text.dart' show uiNonBlank;
+import '../../theme.dart' show UbaaTheme;
 
 final _trailingZeroPattern = RegExp(r'\.?0+$');
 
@@ -16,6 +17,7 @@ String _gradeNumber(double? value) {
 /// 成绩汇总：主数字为所选学期，全部学期统计压成底部一行。
 class GradeSummaryCard extends StatelessWidget {
   const GradeSummaryCard({
+    super.key,
     required this.title,
     this.statistics,
     this.showCourseAndCredits = false,
@@ -26,15 +28,16 @@ class GradeSummaryCard extends StatelessWidget {
     this.overall,
     this.overallLoading = false,
   });
+
   final String title;
-  final GradeStatistics? statistics;
+  final GradeSummaryMetrics? statistics;
   final bool showCourseAndCredits, loading;
 
   /// 全部学期统计的说明与重试；仅在提供 [overallTitle] 或单独展示时使用。
   final String? notice;
   final VoidCallback? onRetry;
   final String? overallTitle;
-  final GradeStatistics? overall;
+  final GradeSummaryMetrics? overall;
   final bool overallLoading;
 
   @override
@@ -69,7 +72,7 @@ class GradeSummaryCard extends StatelessWidget {
       if (showCourseAndCredits && (stats?.totalCredits ?? 0) > 0)
         '${_gradeNumber(stats?.totalCredits)} 学分',
     ];
-    String brief(GradeStatistics value) => [
+    String brief(GradeSummaryMetrics value) => [
       'GPA ${value.gpa?.toStringAsFixed(2) ?? '--'}',
       '加权 ${_gradeNumber(value.weightedAverage)}',
       '算术 ${_gradeNumber(value.arithmeticAverage)}',
@@ -165,11 +168,12 @@ bool _gradeFailed(String score) {
 
 /// 一门课两行：课程名与分数同行，学分、属性、成绩类型合为一行小字。
 class GradeCard extends StatelessWidget {
-  const GradeCard({required this.detail});
-  final FeatureDetail detail;
+  const GradeCard({super.key, required this.grade});
+
+  final Grade grade;
+
   @override
   Widget build(BuildContext context) {
-    final grade = (detail.presentation! as GradePresentation).record;
     final theme = Theme.of(context);
     final score = uiNonBlank(grade.score);
     final meta = [
@@ -193,7 +197,7 @@ class GradeCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    detail.title,
+                    grade.displayTitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleMedium?.copyWith(

@@ -9,7 +9,9 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
       feature == FeatureId.signin ||
       feature == FeatureId.cgyy ||
       feature == FeatureId.hangzhouCgyy ||
-      feature == FeatureId.bykc;
+      feature == FeatureId.bykc ||
+      feature == FeatureId.exam ||
+      feature == FeatureId.grades;
 
   FeatureFeedController? _currentFeatureController(FeatureId feature) {
     for (var i = _featureControllers.length - 1; i >= 0; i--) {
@@ -114,18 +116,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           onSave: _host.saveScheduleImport,
           onCancelImport: _host.cancelScheduleImport,
         ),
-        FeatureId.exam => ExamDetailView.forPage(
-          page,
-          visible: page.isCurrent,
-          readCacheEpoch: _contentEpoch,
-          loadTerms: _host.loadExamTerms,
-        ),
-        FeatureId.grades => GradesDetailView.forPage(
-          page,
-          visible: page.isCurrent,
-          readCacheEpoch: _contentEpoch,
-          loadAllGrades: _host.loadAllGrades,
-        ),
         FeatureId.bykc ||
         FeatureId.classroom ||
         FeatureId.evaluation ||
@@ -133,7 +123,9 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
         FeatureId.ygdk ||
         FeatureId.signin ||
         FeatureId.cgyy ||
-        FeatureId.hangzhouCgyy => const SizedBox.shrink(),
+        FeatureId.hangzhouCgyy ||
+        FeatureId.exam ||
+        FeatureId.grades => const SizedBox.shrink(),
       };
 
   AssignmentDetailView _buildAssignmentDetail(FeatureReadPage page) {
@@ -779,6 +771,33 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
         onSign: !shell._hasWriteCommands || host.bykcSign == null
             ? null
             : shell._startBykcSignWrite,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      ),
+      FeatureId.exam => ExamPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        initialTerm: widget.initialQuery?.term,
+        initialFilter: switch (widget.initialQuery?.view) {
+          FeatureQueryView.examArranged => ExamFilter.arranged,
+          FeatureQueryView.examNotArranged => ExamFilter.notArranged,
+          _ => ExamFilter.all,
+        },
+        loadTerms: host.loadExamTerms,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      ),
+      FeatureId.grades => GradesPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        visible: isCurrentRoute,
+        initialTermCode: widget.initialQuery?.term,
+        initialFilter: switch (widget.initialQuery?.view) {
+          FeatureQueryView.gradesScored => GradeScoreFilter.scored,
+          FeatureQueryView.gradesMissing => GradeScoreFilter.missing,
+          _ => GradeScoreFilter.all,
+        },
+        loadAllGrades: host.loadAllGrades,
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,
       ),

@@ -335,4 +335,13 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
       inner.openCgyyLockDisplay();
+
+  @override
+  UndergraduateGradeStatistics combineUndergraduateStatistics(
+    List<UndergraduateGradeStatistics> terms,
+  ) => inner.combineUndergraduateStatistics(terms);
+
+  @override
+  GradeStatistics combineGraduateStatistics(List<GradeStatistics> terms) =>
+      inner.combineGraduateStatistics(terms);
 }

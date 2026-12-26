@@ -148,21 +148,17 @@ final class StoreExam {
     query: FeatureQuery(view: FeatureQueryView.examArranged, term: storeTerm),
   );
 
-  FeatureDetail get detail => FeatureDetail(
-    title: title,
-    presentation: ExamPresentation(
-      arranged: true,
-      requestTerm: storeTerm,
-      courseNo: courseCode,
-      taskId: 'exam-$courseCode',
-      date: storeDateKey(date),
-      startTime: startTime,
-      endTime: endTime,
-      place: place,
-      seat: seat,
-      week: week,
-      type: '闭卷',
-    ),
+  Exam get exam => Exam(
+    courseName: title,
+    courseNo: courseCode,
+    taskId: 'exam-$courseCode',
+    examDate: storeDateKey(date),
+    startTime: startTime,
+    endTime: endTime,
+    examPlace: place,
+    examSeatNo: seat,
+    week: week,
+    examType: '闭卷',
   );
 }
 
@@ -208,10 +204,10 @@ const storeExams = <StoreExam>[
   ),
 ];
 
-List<GradeRecord> storeGrades(String term) => [
+List<Grade> storeGrades(String term) => [
   if (term == storeTerm)
     for (final code in storeCourses.map((course) => course.code).toSet())
-      GradeRecord(
+      Grade(
         courseCode: code,
         courseName: storeCourse(code).name,
         credit: double.parse(storeCourse(code).credit),
@@ -236,7 +232,7 @@ List<GradeRecord> storeGrades(String term) => [
     ],
     _ => const <(String, String, String, String?, double, String)>[],
   })
-    GradeRecord(
+    Grade(
       courseCode: code,
       courseName: name,
       score: score,

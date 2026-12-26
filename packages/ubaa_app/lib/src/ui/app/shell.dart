@@ -39,8 +39,9 @@ import '../features/coursework/spoc_classroom_access.dart'
     show SpocClassroomAccess;
 import '../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
 import '../features/evaluation/page.dart' show EvaluationPage;
-import '../features/exam/detail_view.dart' show ExamDetailView;
-import '../features/grades/detail_view.dart' show GradesDetailView;
+import '../features/exam/page.dart' show ExamFilter, ExamPage;
+import '../features/grades/flow.dart' show GradeScoreFilter;
+import '../features/grades/page.dart' show GradesPage;
 import '../features/home/shell_helpers.dart';
 import '../features/home/shortcuts.dart';
 import '../features/home/ygdk_schedule.dart';
@@ -178,7 +179,7 @@ abstract interface class UbaaShellHost {
   Future<void> Function(BykcCourseFilters)? get saveBykcFilters;
 
   AgendaAccess get agenda;
-  Future<FeatureResult> Function(bool)? get loadExamTerms;
+  Future<ReadResult<List<Term>>> Function(bool)? get loadExamTerms;
   Future<FeatureResult> Function(bool)? get loadScheduleTerms;
   Future<FeatureResult> Function(String, bool)? get loadScheduleWeeks;
   Map<String, ScheduleImportState> get scheduleImports;

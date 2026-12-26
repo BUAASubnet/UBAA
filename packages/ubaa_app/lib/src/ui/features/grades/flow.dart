@@ -1,42 +1,54 @@
-import 'package:ubaa_app/src/ui/theme.dart';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import '../exam/timeline.dart' show uiAcademicSearchValues;
-import 'cards.dart' show GradeCard, GradeSummaryCard;
+
 import '../../common/state_panel.dart';
 import '../../shared/layout/period_switcher.dart' show UiPeriodSwitcher;
+import '../../theme.dart';
+import 'cards.dart' show GradeCard, GradeSummaryCard;
 
-/// 旧版两张统计卡和课程列表共用滚动区域，面板筛选不改变统计集合。
+enum GradeScoreFilter { all, scored, missing }
+
+/// 成绩统计卡与课程列表共用滚动区域，本地筛选与搜索不改变完整学期统计。
 class GradesFlow extends StatefulWidget {
   const GradesFlow({
-    required this.snapshot,
+    super.key,
+    required this.currentData,
+    required this.isLoading,
     required this.visible,
     required this.cacheEpoch,
     required this.filter,
-    required this.fallback,
+    this.scoreFilter = GradeScoreFilter.all,
+    this.initialTermCode,
+    this.refreshRevision = 0,
     this.loader,
   });
-  final FeatureSnapshot snapshot;
+
+  final GradeData? currentData;
+  final bool isLoading;
   final bool visible;
   final int cacheEpoch;
   final String filter;
-  final Widget fallback;
+  final GradeScoreFilter scoreFilter;
+  final String? initialTermCode;
+  final int refreshRevision;
   final GradesAggregateLoader? loader;
+
   @override
-  State<GradesFlow> createState() => _GradesFlowState();
+  State<GradesFlow> createState() => GradesFlowState();
 }
 
-class _GradesFlowState extends State<GradesFlow> {
+class GradesFlowState extends State<GradesFlow> {
   GradesAggregate? _aggregate;
-  bool _loading = false, _refreshAfterRead = false, uiScheduled = false;
+  bool _loading = false, _refreshAfterRead = false, _scheduled = false;
   int _serial = 0;
   String? _selectedTermCode;
-  String _localSearch = '';
 
   @override
   void initState() {
     super.initState();
+    _selectedTermCode = widget.initialTermCode;
     _schedule();
   }
 
@@ -48,29 +60,26 @@ class _GradesFlowState extends State<GradesFlow> {
       _aggregate = null;
       _loading = false;
       _refreshAfterRead = false;
-      _selectedTermCode = null;
-      _localSearch = '';
-    } else if (widget.snapshot.status == FeatureLoadStatus.loading &&
-        oldWidget.snapshot.status != FeatureLoadStatus.loading &&
-        oldWidget.snapshot.readContext?.hasSameQuery(
-              widget.snapshot.readContext?.query,
-            ) ==
-            true) {
+      _selectedTermCode = widget.initialTermCode;
+    } else if (oldWidget.refreshRevision != widget.refreshRevision) {
       _refreshAfterRead = true;
     }
     _schedule();
   }
 
+  Future<void> reload({required bool force}) => _load(force: force);
+
   void _schedule() {
-    if (uiScheduled ||
+    if (_scheduled ||
         !widget.visible ||
         _loading ||
         widget.loader == null ||
-        (_aggregate != null && !_refreshAfterRead))
+        (_aggregate != null && !_refreshAfterRead)) {
       return;
-    uiScheduled = true;
+    }
+    _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      uiScheduled = false;
+      _scheduled = false;
       if (mounted && widget.visible && !_loading) {
         unawaited(_load(force: _refreshAfterRead));
       }
@@ -107,20 +116,34 @@ class _GradesFlowState extends State<GradesFlow> {
     });
   }
 
+  bool _matchesScoreFilter(Grade grade) => switch (widget.scoreFilter) {
+    GradeScoreFilter.all => true,
+    GradeScoreFilter.scored => grade.hasScore,
+    GradeScoreFilter.missing => !grade.hasScore,
+  };
+
   @override
   Widget build(BuildContext context) {
-    final snapshot = widget.snapshot;
-    final value = snapshot.overview;
     final aggregate = _aggregate;
     final terms = aggregate?.terms ?? const <GradeTermRead>[];
-    final savedCurrent = terms
-        .where((term) => term.code == aggregate?.currentTermCode)
-        .firstOrNull;
-    final current = value is GradesTermOverview
-        ? value
-        : savedCurrent?.overview;
+    final savedCurrent =
+        terms
+            .where((term) => term.code == aggregate?.currentTermCode)
+            .firstOrNull ??
+        terms.where((term) => term.validData != null).firstOrNull;
+    final current =
+        widget.currentData != null &&
+            (widget.currentData!.termCode.trim().isNotEmpty ||
+                widget.currentData!.grades.isNotEmpty ||
+                widget.currentData!.statistics != null ||
+                widget.currentData!.undergraduateStatistics != null)
+        ? widget.currentData
+        : savedCurrent?.validData;
+
     if (current == null) {
-      if (aggregate == null || aggregate.error != null) return widget.fallback;
+      if (aggregate == null || aggregate.error != null) {
+        return const SizedBox.shrink();
+      }
       return ListView(
         padding: UbaaTheme.pageInsets(context, top: 8),
         children: [
@@ -133,50 +156,35 @@ class _GradesFlowState extends State<GradesFlow> {
         ],
       );
     }
+
+    final currentCode = current.termCode.trim();
     final selectedCode = terms.any((term) => term.code == _selectedTermCode)
         ? _selectedTermCode!
-        : current.termCode;
+        : currentCode;
     final termIndex = terms.indexWhere((t) => t.code == selectedCode);
     final hasTerms = terms.length > 1;
     final activeTerm = termIndex >= 0 ? terms[termIndex] : null;
-    final isCurrentTerm =
-        activeTerm == null || activeTerm.code == current.termCode;
-    final currentSuffix = current.statistics == null ? '（本学期）' : '';
-    final activeOverview = isCurrentTerm ? current : activeTerm.overview;
-    final activeDetails = isCurrentTerm
-        ? (value is GradesTermOverview
-              ? snapshot.details
-              : savedCurrent!.result.details)
-        : activeTerm.result.details;
+    final isCurrentTerm = activeTerm == null || activeTerm.code == currentCode;
+    final currentSuffix = !current.isGraduate ? '（本学期）' : '';
+    final activeData = isCurrentTerm ? current : activeTerm.validData;
     final canPrev = hasTerms && termIndex > 0;
     final canNext = hasTerms && termIndex >= 0 && termIndex < terms.length - 1;
 
     final theme = Theme.of(context);
-    final localQ = _localSearch.trim().toLowerCase();
-    final panelQ = widget.filter.trim().toLowerCase();
-    final filter = localQ.isNotEmpty ? localQ : panelQ;
-
-    final details = activeDetails
+    final filter = widget.filter.trim().toLowerCase();
+    final rawGrades = activeData?.grades ?? const <Grade>[];
+    final grades = rawGrades
         .where(
-          (detail) =>
-              filter.isEmpty ||
-              <String>[
-                detail.title,
-                if (detail.subtitle != null) detail.subtitle!,
-                ...uiAcademicSearchValues(detail.presentation),
-                for (final field in detail.fields) ...[
-                  field.label,
-                  field.value,
-                ],
-              ].any((value) => value.toLowerCase().contains(filter)),
+          (grade) =>
+              _matchesScoreFilter(grade) &&
+              (filter.isEmpty ||
+                  grade.searchValues.any(
+                    (value) => value.toLowerCase().contains(filter),
+                  )),
         )
-        .toList();
+        .toList(growable: false);
+
     final header = <Widget>[
-      if (snapshot.status == FeatureLoadStatus.stale && snapshot.error != null)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Text(snapshot.error!.message),
-        ),
       if (widget.loader != null || hasTerms) ...[
         UiPeriodSwitcher(
           prevTooltip: '上一学期',
@@ -213,7 +221,7 @@ class _GradesFlowState extends State<GradesFlow> {
                         const SizedBox(width: 18),
                       const SizedBox(width: 8),
                       Text(term.name),
-                      if (term.code == current.termCode)
+                      if (term.code == currentCode)
                         Text(
                           currentSuffix,
                           style: TextStyle(
@@ -233,7 +241,7 @@ class _GradesFlowState extends State<GradesFlow> {
                   Flexible(
                     child: Text(
                       isCurrentTerm
-                          ? '${activeTerm?.name ?? current.termCode}$currentSuffix'
+                          ? '${activeTerm?.name ?? currentCode}$currentSuffix'
                           : activeTerm.name,
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w500,
@@ -253,19 +261,16 @@ class _GradesFlowState extends State<GradesFlow> {
       ],
       GradeSummaryCard(
         title: isCurrentTerm
-            ? (activeOverview?.statistics == null ? '本学期' : '最近有成绩的学期')
+            ? ((activeData?.isGraduate ?? false) ? '最近有成绩的学期' : '本学期')
             : activeTerm.name,
-        statistics: activeOverview?.summary,
+        statistics: activeData?.summary,
         showCourseAndCredits: true,
         overallTitle: '全部学期',
         overall: aggregate?.statistics,
         overallLoading:
             (_loading || widget.loader != null) && aggregate == null,
         notice: aggregate != null
-            ? _gradesAggregateNotice(
-                aggregate,
-                _loading || snapshot.status == FeatureLoadStatus.loading,
-              )
+            ? _gradesAggregateNotice(aggregate, _loading || widget.isLoading)
             : widget.loader == null
             ? '全部学期统计暂不可用'
             : null,
@@ -278,22 +283,27 @@ class _GradesFlowState extends State<GradesFlow> {
             : null,
       ),
       const SizedBox(height: 12),
-      if (details.isEmpty)
+      if (grades.isEmpty)
         UiStatePanel(
           compact: true,
-          icon: filter.isNotEmpty ? Icons.search_off : Icons.inbox_outlined,
-          title: filter.isNotEmpty ? '没有匹配的成绩' : '暂无成绩',
+          icon: filter.isNotEmpty || widget.scoreFilter != GradeScoreFilter.all
+              ? Icons.search_off
+              : Icons.inbox_outlined,
+          title: filter.isNotEmpty || widget.scoreFilter != GradeScoreFilter.all
+              ? '没有匹配的成绩'
+              : '暂无成绩',
         ),
     ];
+
     return ListView.builder(
-      key: const PageStorageKey('grades-old-list'),
+      key: const PageStorageKey('grades-list'),
       padding: UbaaTheme.pageInsets(context, top: 8),
-      itemCount: header.length + details.length,
+      itemCount: header.length + grades.length,
       itemBuilder: (context, index) => index < header.length
           ? header[index]
           : Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: GradeCard(detail: details[index - header.length]),
+              child: GradeCard(grade: grades[index - header.length]),
             ),
     );
   }

@@ -13,33 +13,24 @@ void main() {
   testWidgets('宿主加载成绩后遇到刷新失败，仍保留已有本地缓存内容', (tester) async {
     final accounts = await startup.widgetAccounts(tester);
     var failNext = false;
-    final client = FakeBridgeSessionClient()
-      ..savedSession = true
-      ..onFetchCoreSlot = (id, _, _) async {
-        if (id != CoreSlotId.grades) {
-          return const FeatureResult.empty(
-            resolvedRoute: ConnectionMode.direct,
-          );
-        }
-        if (failNext) {
-          throw const BackendException(UbaaErrorCode.networkError);
-        }
-        return const FeatureResult.success(
-          resolvedRoute: ConnectionMode.direct,
-          details: [
-            FeatureDetail(
-              title: '高等数学',
-              presentation: GradePresentation(
-                GradeRecord(
-                  courseName: '高等数学',
-                  courseCode: 'MATH101',
-                  score: '95',
-                ),
-              ),
-            ),
+    final client = FakeBridgeSessionClient()..savedSession = true;
+    client.onFetchCoreSlot = (id, _, _) async {
+      if (id != CoreSlotId.grades) {
+        return client.defaultCoreValue(id);
+      }
+      if (failNext) {
+        throw const BackendException(UbaaErrorCode.networkError);
+      }
+      return const ReadResult<GradeData>(
+        resolvedRoute: ConnectionMode.direct,
+        data: GradeData(
+          termCode: '2026-2027-1',
+          grades: [
+            Grade(courseName: '高等数学', courseCode: 'MATH101', score: '95'),
           ],
-        );
-      };
+        ),
+      );
+    };
     await tester.pumpWidget(
       buildTestHost(
         backend: FakeBridgeAdapter(
@@ -56,7 +47,7 @@ void main() {
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     final first = await shell.host.loadAllGrades!(true, (_) {});
     expect(first.terms, hasLength(1));
-    expect(first.terms.single.result.details.single.title, '高等数学');
+    expect(first.terms.single.result!.data.grades.single.displayTitle, '高等数学');
 
     failNext = true;
     await expectLater(
@@ -69,9 +60,9 @@ void main() {
         ),
       ),
     );
-    final preserved = shell.host.snapshotListenables[FeatureId.grades]!.value;
-    expect(preserved.details.single.title, '高等数学');
-    expect(preserved.error?.code, UbaaErrorCode.networkError);
+    final preserved = shell.host.store!.grades.value;
+    expect(preserved.data?.data.grades.single.displayTitle, '高等数学');
+    expect(preserved.issue?.code, UbaaErrorCode.networkError);
     await tester.pumpWidget(const SizedBox());
   });
 }

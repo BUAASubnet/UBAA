@@ -401,6 +401,12 @@ abstract interface class BridgeSessionClient {
   });
 
   Future<CgyyLockDisplaySession> openCgyyLockDisplay();
+
+  UndergraduateGradeStatistics combineUndergraduateStatistics(
+    List<UndergraduateGradeStatistics> terms,
+  );
+
+  GradeStatistics combineGraduateStatistics(List<GradeStatistics> terms);
 }
 
 /// 打开登录前客户端或同步打开已保存账号的工厂边界。

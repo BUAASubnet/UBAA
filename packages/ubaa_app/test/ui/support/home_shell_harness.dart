@@ -189,7 +189,7 @@ class ShellFixture {
   final Future<void> Function(String key, String value)? onSavePlacePreference;
   final Future<BridgeCacheUsage> Function(String)? onReadCacheUsage;
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
-  final Future<FeatureResult> Function(bool)? onLoadExamTerms;
+  final Future<ReadResult<List<Term>>> Function(bool)? onLoadExamTerms;
   final Future<FeatureResult> Function(bool)? onLoadScheduleTerms;
   final Future<FeatureResult> Function(String, bool)? onLoadScheduleWeeks;
   final Map<String, ScheduleImportState> scheduleImports;
@@ -436,7 +436,8 @@ final class _FixtureShellHost implements UbaaShellHost {
   @override
   AgendaAccess get agenda => _f.agenda;
   @override
-  Future<FeatureResult> Function(bool)? get loadExamTerms => _f.onLoadExamTerms;
+  Future<ReadResult<List<Term>>> Function(bool)? get loadExamTerms =>
+      _f.onLoadExamTerms;
   @override
   Future<FeatureResult> Function(bool)? get loadScheduleTerms =>
       _f.onLoadScheduleTerms;
@@ -662,6 +663,7 @@ class HomeProjectionController {
             signinToday: currentStore?.signinToday.value,
             cgyyOrders: currentStore?.cgyyOrders.value,
             bykcChosen: currentStore?.bykcChosen.value,
+            exams: currentStore?.exams.value,
             now: now,
             accountId: accountId(),
             currentWeek: week?.details

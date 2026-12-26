@@ -91,43 +91,7 @@ FeatureSnapshot readResultSlotToStatusSnapshot<T>(
 FeatureSnapshot applyFeatureViewFilter(
   FeatureSnapshot base,
   FeatureQuery? query,
-) {
-  final view = query?.view;
-  if (view == null || base.details.isEmpty) return base;
-  final List<FeatureDetail> filtered;
-  if (view == FeatureQueryView.examArranged) {
-    filtered = base.details
-        .where(
-          (d) =>
-              d.presentation is ExamPresentation &&
-              (d.presentation! as ExamPresentation).arranged,
-        )
-        .toList(growable: false);
-  } else if (view == FeatureQueryView.examNotArranged) {
-    filtered = base.details
-        .where(
-          (d) =>
-              d.presentation is ExamPresentation &&
-              !(d.presentation! as ExamPresentation).arranged,
-        )
-        .toList(growable: false);
-  } else if (view == FeatureQueryView.gradesScored ||
-      view == FeatureQueryView.gradesMissing) {
-    filtered = [
-      for (final detail in base.details)
-        if (detail.presentation case GradePresentation(
-          :final record,
-        ) when gradeMatchesView(record, view))
-          detail,
-    ];
-  } else {
-    return base;
-  }
-  if (filtered.isEmpty && base.status == FeatureLoadStatus.success) {
-    return base.copyWith(details: filtered, status: FeatureLoadStatus.empty);
-  }
-  return base.copyWith(details: filtered);
-}
+) => base;
 
 final class StoreCampusAccountService implements CampusAccountService {
   StoreCampusAccountService(this._session, this._now)

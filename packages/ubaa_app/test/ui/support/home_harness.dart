@@ -1,6 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show ResourceStore;
 import 'package:ubaa_app/src/ui/app/home.dart';
 import 'package:ubaa_app/src/ui/write_callbacks.dart'
     show SigninCourseQrFetcher;
@@ -29,6 +30,7 @@ class HomeHarness extends StatefulWidget {
     this.onOpenGradeNotice,
     this.onDismissGradeNotice,
     this.homeClock,
+    this.store,
     this.onProjectTodos,
     this.onViewAllTodos,
     this.agendaEpoch = 0,
@@ -40,6 +42,7 @@ class HomeHarness extends StatefulWidget {
 
   final Key? viewKey;
   final Clock? homeClock;
+  final ResourceStore? store;
   final HomeTodoReader? onProjectTodos;
   final VoidCallback? onViewAllTodos;
   final int agendaEpoch;
@@ -77,6 +80,7 @@ class _HomeHarnessState extends State<HomeHarness> {
     reader: () => widget.onProjectTodos,
     loadSupplement: () => widget.onLoadSupplement,
     reminder: () => widget.reminderSettings ?? const YgdkReminderSettings(),
+    store: () => widget.store,
     deferSupplements: widget.deferSupplements,
     retrySuperseded: true,
     onSyncStatus: (busy, updatedAt) =>

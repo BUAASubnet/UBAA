@@ -1,6 +1,7 @@
 import 'package:ubaa_app/domain.dart';
 
-import '../presentation/grades.dart' show gradeCurrentTermCode;
+import '../presentation/grades.dart'
+    show combineGradesAggregateStatistics, gradeCurrentTermCode;
 import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
 
@@ -27,25 +28,30 @@ Future<GradesAggregate?> loadUndergraduateGradeTerms(
   final current = gradeCurrentTermCode(index.details);
   final reads = List<GradeTermRead?>.filled(entries.length, null);
   UiError? firstError;
-  GradesAggregate aggregate() => GradesAggregate(
-    currentTermCode: current,
-    termsEvidence: index.evidence,
-    error: firstError,
-    terms: [
+  GradesAggregate aggregate() {
+    final termReads = [
       for (final (i, (code, name)) in entries.indexed)
-        reads[i] ??
-            GradeTermRead(
-              code: code,
-              name: name,
-              result: const FeatureResult.empty(),
-            ),
-    ],
-  );
+        reads[i] ?? GradeTermRead(code: code, name: name),
+    ];
+    final combined = combineGradesAggregateStatistics(
+      termReads,
+      client: store.activeBridgeClient,
+    );
+    return GradesAggregate(
+      currentTermCode: current,
+      termsEvidence: index.evidence,
+      error: firstError,
+      undergraduateStatistics: combined.undergraduate,
+      graduateStatistics: combined.graduate,
+      missingGraduateStatistics: combined.missingGraduate,
+      terms: termReads,
+    );
+  }
 
   if (onProgress != null) {
     for (final (i, (code, name)) in entries.indexed) {
       final cached = store
-          .dynamicSlot<FeatureResult>(GradesTermKey(code))
+          .dynamicSlot<ReadResult<GradeData>>(GradesTermKey(code))
           .value
           .data;
       if (cached != null) {
@@ -62,22 +68,19 @@ Future<GradesAggregate?> loadUndergraduateGradeTerms(
   Future<void> load(int i, String code, String name) async {
     final key = GradesTermKey(code);
     if (checkAccess != null) await checkAccess();
-    await store.refreshDynamicSlot<FeatureResult>(
+    await store.refreshDynamicSlot<ReadResult<GradeData>>(
       key,
       userInitiated: true,
       forceRefresh: forceRefresh,
     );
     if (checkAccess != null) await checkAccess();
-    final slot = store.dynamicSlot<FeatureResult>(key).value;
-    firstError ??= slot.issue ?? slot.data?.error;
+    final slot = store.dynamicSlot<ReadResult<GradeData>>(key).value;
+    firstError ??= slot.issue ?? slot.data?.partialError;
     reads[i] = GradeTermRead(
       code: code,
       name: name,
-      result:
-          slot.data ??
-          (slot.issue != null
-              ? FeatureResult.failure(slot.issue!)
-              : const FeatureResult.empty()),
+      result: slot.data,
+      error: slot.issue,
     );
     onProgress?.call(aggregate());
   }

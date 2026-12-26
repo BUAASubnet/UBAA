@@ -1,33 +1,40 @@
 import 'package:clock/clock.dart';
-import '../../shared/academic_fields.dart' show AcademicInfo;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/src/ui/theme.dart';
-import '../academic/card.dart' show uiShowAcademicDetails;
-import '../../shared/text.dart' show uiNonBlank, uiTimeRange;
+
 import '../../common/section.dart' show UiSectionTitle;
+import '../../shared/academic_fields.dart' show AcademicInfo;
+import '../../shared/dialogs/sheet.dart'
+    show UiInfoRow, UiSheetBody, showUiSheet;
+import '../../shared/text.dart' show uiNonBlank, uiTimeRange;
+import '../../theme.dart';
 
 class ExamTimeline extends StatefulWidget {
-  const ExamTimeline({required this.details});
-  final List<FeatureDetail> details;
+  const ExamTimeline({
+    super.key,
+    required this.arranged,
+    this.notArranged = const <Exam>[],
+  });
+
+  final List<Exam> arranged;
+  final List<Exam> notArranged;
+
   @override
   State<ExamTimeline> createState() => _ExamTimelineState();
 }
 
 class _ExamTimelineState extends State<ExamTimeline> {
   bool _showFinished = false;
+
   @override
   Widget build(BuildContext context) {
     final now = clock.now();
-    final finished = <FeatureDetail>[];
-    final upcoming = <FeatureDetail>[];
-    final other = <FeatureDetail>[];
-    for (final detail in widget.details) {
-      final p = detail.presentation! as ExamPresentation;
-      (p.arranged ? (p.isFinishedAt(now) ? finished : upcoming) : other).add(
-        detail,
-      );
+    final finished = <Exam>[];
+    final upcoming = <Exam>[];
+    for (final exam in widget.arranged) {
+      (exam.isFinishedAt(now, arranged: true) ? finished : upcoming).add(exam);
     }
+    final other = widget.notArranged;
     final rows = <WidgetBuilder>[
       if (upcoming.isNotEmpty) ...[
         (context) => _heading(context, '即将到来'),
@@ -35,10 +42,10 @@ class _ExamTimelineState extends State<ExamTimeline> {
       ],
       if (other.isNotEmpty) ...[
         (context) => _heading(context, '未安排'),
-        for (final detail in other)
+        for (final exam in other)
           (context) => Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: _ExamCompactCard(detail: detail),
+            child: _ExamCompactCard(exam: exam, arranged: false),
           ),
       ],
       if (finished.isNotEmpty) ...[
@@ -77,14 +84,10 @@ class _ExamTimelineState extends State<ExamTimeline> {
 
   Widget _heading(BuildContext context, String text) => UiSectionTitle(text);
 
-  List<WidgetBuilder> _groups(
-    List<FeatureDetail> items, {
-    bool finished = false,
-  }) {
-    final groups = <DateTime?, List<FeatureDetail>>{};
+  List<WidgetBuilder> _groups(List<Exam> items, {bool finished = false}) {
+    final groups = <DateTime?, List<Exam>>{};
     for (final item in items) {
-      final date = (item.presentation! as ExamPresentation).calendarDate;
-      groups.putIfAbsent(date, () => []).add(item);
+      groups.putIfAbsent(item.calendarDate, () => []).add(item);
     }
     final dates = groups.keys.toList()
       ..sort((a, b) {
@@ -94,9 +97,9 @@ class _ExamTimelineState extends State<ExamTimeline> {
       });
     return [
       for (final date in dates)
-        for (final (index, detail) in groups[date]!.indexed)
+        for (final (index, exam) in groups[date]!.indexed)
           (context) => _ExamTimelineRow(
-            detail: detail,
+            exam: exam,
             date: date,
             showDate: index == 0,
             finished: finished,
@@ -107,15 +110,17 @@ class _ExamTimelineState extends State<ExamTimeline> {
 
 class _ExamTimelineRow extends StatelessWidget {
   const _ExamTimelineRow({
-    required this.detail,
+    required this.exam,
     required this.date,
     required this.showDate,
     required this.finished,
   });
-  final FeatureDetail detail;
+
+  final Exam exam;
   final DateTime? date;
   final bool showDate;
   final bool finished;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -163,7 +168,11 @@ class _ExamTimelineRow extends StatelessWidget {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: _ExamCompactCard(detail: detail, finished: finished),
+              child: _ExamCompactCard(
+                exam: exam,
+                arranged: true,
+                finished: finished,
+              ),
             ),
           ),
         ],
@@ -188,12 +197,18 @@ class _ExamOutlinedCard extends StatelessWidget {
 }
 
 class _ExamCompactCard extends StatelessWidget {
-  const _ExamCompactCard({required this.detail, this.finished = false});
-  final FeatureDetail detail;
+  const _ExamCompactCard({
+    required this.exam,
+    required this.arranged,
+    this.finished = false,
+  });
+
+  final Exam exam;
+  final bool arranged;
   final bool finished;
+
   @override
   Widget build(BuildContext context) {
-    final p = detail.presentation! as ExamPresentation;
     final theme = Theme.of(context);
     return Card.outlined(
       shape: RoundedRectangleBorder(
@@ -202,7 +217,7 @@ class _ExamCompactCard extends StatelessWidget {
       ),
       color: finished ? theme.colorScheme.surface : null,
       child: InkWell(
-        onTap: () => uiShowAcademicDetails(context, detail),
+        onTap: () => uiShowExamDetails(context, exam, arranged: arranged),
         borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -214,7 +229,7 @@ class _ExamCompactCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      detail.title,
+                      exam.courseName,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium?.copyWith(
@@ -225,7 +240,7 @@ class _ExamCompactCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (p.arranged && uiNonBlank(p.seat) != null) ...[
+                  if (arranged && uiNonBlank(exam.examSeatNo) != null) ...[
                     const SizedBox(width: 8),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 120),
@@ -241,7 +256,7 @@ class _ExamCompactCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          '座位 ${p.seat}',
+                          '座位 ${exam.examSeatNo}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelLarge?.copyWith(
@@ -261,10 +276,10 @@ class _ExamCompactCard extends StatelessWidget {
               AcademicInfo(
                 icon: Icons.schedule,
                 text: [
-                  uiTimeRange(p.startTime, p.endTime) ??
-                      uiNonBlank(p.description) ??
+                  uiTimeRange(exam.startTime, exam.endTime) ??
+                      uiNonBlank(exam.examTimeDescription) ??
                       '时间待定',
-                  ?uiNonBlank(p.place),
+                  ?uiNonBlank(exam.examPlace),
                 ].join(' · '),
               ),
             ],
@@ -274,6 +289,49 @@ class _ExamCompactCard extends StatelessWidget {
     );
   }
 }
+
+/// 考试条目详情底部面板：日期与时间合为一行，空字段不显示。
+Future<void> uiShowExamDetails(
+  BuildContext context,
+  Exam exam, {
+  required bool arranged,
+}) => showUiSheet<void>(
+  context,
+  builder: (context) {
+    final when = [
+      uiNonBlank(exam.examDate) ?? uiNonBlank(exam.examTimeDescription),
+      uiTimeRange(exam.startTime, exam.endTime),
+    ].nonNulls.join(' · ');
+    return UiSheetBody(
+      title: exam.courseName,
+      subtitle: [
+        arranged ? '已安排考试' : '未安排考试',
+        ?uiNonBlank(exam.examType),
+      ].join(' · '),
+      children: [
+        UiInfoRow(
+          icon: Icons.event_outlined,
+          text: when.isEmpty ? '时间待定' : when,
+        ),
+        UiInfoRow(
+          icon: Icons.place_outlined,
+          text: uiNonBlank(exam.examPlace) ?? '地点待公布',
+        ),
+        if (uiNonBlank(exam.examSeatNo) case final seat?)
+          UiInfoRow(icon: Icons.event_seat_outlined, text: '座位 $seat'),
+        if (uiNonBlank(exam.examDate) != null)
+          if (uiNonBlank(exam.examTimeDescription) case final value?)
+            UiInfoRow(
+              icon: Icons.description_outlined,
+              text: value,
+              label: '考试说明',
+            ),
+        if (exam.week case final value?)
+          UiInfoRow(icon: Icons.date_range_outlined, text: '第$value周'),
+      ],
+    );
+  },
+);
 
 /// 低频公开投影移入详情后仍可检索，不读取上游原始响应。
 Iterable<String> uiAcademicSearchValues(Object? p) => switch (p) {
@@ -289,29 +347,6 @@ Iterable<String> uiAcademicSearchValues(Object? p) => switch (p) {
     p.place,
     p.weeksAndTeachers,
     p.teachingTarget,
-  ].whereType<String>(),
-  GradePresentation(record: final p) => [
-    p.courseName,
-    p.courseCode,
-    p.score,
-    p.gradePoint,
-    p.credit?.toString(),
-    p.courseType,
-    p.scoreType,
-    p.termCode,
-  ].whereType<String>(),
-  ExamPresentation p => [
-    p.courseNo,
-    p.date,
-    p.description,
-    p.startTime,
-    p.endTime,
-    p.place,
-    p.seat,
-    p.week?.toString(),
-    p.status?.toString(),
-    p.type,
-    p.taskId,
   ].whereType<String>(),
   _ => const [],
 };

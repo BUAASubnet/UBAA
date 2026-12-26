@@ -35,6 +35,9 @@ FakeBridgeAdapter createInspectionAdapter({
   return featureAdapter(
     mutationSeq: 0,
     read: data.read,
+    readExams: data.readExams,
+    readExamTerms: data.readExamTerms,
+    readGrades: data.readGrades,
     configure: (client) {
       client.onWrite = record;
       client.onPrepareSigninScan = () async => FakeSigninScanHandle(

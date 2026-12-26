@@ -526,10 +526,7 @@ class _InfoTab extends StatelessWidget {
               ? day
               : (a.beginSection ?? 99).compareTo(b.beginSection ?? 99);
         });
-    final exams = [
-      for (final d in course.exams)
-        if (d.presentation case final ExamPresentation p) p,
-    ];
+    final exams = course.exams;
     final grades = course.grades;
     return ListView(
       key: const ValueKey('course-hub-info'),
@@ -587,7 +584,7 @@ class _InfoTab extends StatelessWidget {
     ),
   ];
 
-  List<Widget> _examsSection(List<ExamPresentation> exams) => [
+  List<Widget> _examsSection(List<Exam> exams) => [
     _InfoTitle('考试'),
     Card(
       margin: EdgeInsets.zero,
@@ -599,11 +596,14 @@ class _InfoTab extends StatelessWidget {
               UiInfoRow(
                 icon: Icons.event_note_outlined,
                 text:
-                    uiNonBlank(e.description) ??
-                    [?uiNonBlank(e.date), ?uiNonBlank(e.startTime)].join(' '),
+                    uiNonBlank(e.examTimeDescription) ??
+                    [
+                      ?uiNonBlank(e.examDate),
+                      ?uiNonBlank(e.startTime),
+                    ].join(' '),
                 detail: [
-                  uiNonBlank(e.place) ?? '考场待公布',
-                  if (uiNonBlank(e.seat) case final s?) '座位 $s',
+                  uiNonBlank(e.examPlace) ?? '考场待公布',
+                  if (uiNonBlank(e.examSeatNo) case final s?) '座位 $s',
                 ].join(' · '),
               ),
           ],
@@ -612,7 +612,7 @@ class _InfoTab extends StatelessWidget {
     ),
   ];
 
-  List<Widget> _gradesSection(List<GradeRecord> grades) => [
+  List<Widget> _gradesSection(List<Grade> grades) => [
     _InfoTitle('成绩'),
     Card(
       margin: EdgeInsets.zero,

@@ -36,13 +36,12 @@ void main() {
       )
       ..remoteDynamicData[const GradesTermKey(
         term1,
-      )] = const FeatureResult.success(
+      )] = const ReadResult<GradeData>(
         resolvedRoute: ConnectionMode.direct,
-        overview: GradesTermOverview(
-          requestTerm: term1,
+        data: GradeData(
           termCode: term1,
           grades: [
-            GradeRecord(
+            Grade(
               courseName: '数据结构',
               courseCode: 'CS101',
               score: '92',
@@ -53,13 +52,12 @@ void main() {
       )
       ..remoteDynamicData[const GradesTermKey(
         term2,
-      )] = const FeatureResult.success(
+      )] = const ReadResult<GradeData>(
         resolvedRoute: ConnectionMode.direct,
-        overview: GradesTermOverview(
-          requestTerm: term2,
+        data: GradeData(
           termCode: term2,
           grades: [
-            GradeRecord(
+            Grade(
               courseName: '编译原理',
               courseCode: 'CS202',
               score: '95',

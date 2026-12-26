@@ -129,6 +129,19 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
       }
     }
   }
+  if (request.exams case final examsSlot?) {
+    final result = examsSlot.data;
+    if (result != null &&
+        (!examsSlot.isBusy ||
+            examsSlot.updatedAt != null ||
+            result.evidence != null)) {
+      final term =
+          result.evidence?.scopeTerm ?? request.currentWeek?.responseTerm ?? '';
+      for (final exam in result.data.arranged) {
+        collector.exam.add(_homeExam(exam, term));
+      }
+    }
+  }
   return collector.build();
 }
 
@@ -185,8 +198,6 @@ final class _AgendaCollector {
             statusText: p.statusText,
           ),
         );
-      case (FeatureId.exam, ExamPresentation p) when p.arranged:
-        exam.add(_homeExam(p, query, detail.title));
       case (
         FeatureId.schedule ||
             FeatureId.exam ||
@@ -232,21 +243,17 @@ BridgeHomeCgyy _homeCgyy(CgyyOrder p) => BridgeHomeCgyy(
   checkStatus: p.checkStatus,
 );
 
-BridgeHomeExam _homeExam(
-  ExamPresentation p,
-  FeatureQuery? query,
-  String title,
-) => BridgeHomeExam(
-  term: p.requestTerm ?? query?.term ?? '',
-  title: title,
+BridgeHomeExam _homeExam(Exam p, String term) => BridgeHomeExam(
+  term: term,
+  title: p.courseName,
   taskId: p.taskId,
   courseNo: p.courseNo,
-  date: p.date,
+  date: p.examDate,
   start: p.startTime,
   end: p.endTime,
-  place: p.place,
-  seat: p.seat,
-  status: p.status,
+  place: p.examPlace,
+  seat: p.examSeatNo,
+  status: p.examStatus,
 );
 
 bool homeAgendaSource(FeatureSnapshot snapshot) {
@@ -259,13 +266,10 @@ bool homeAgendaSource(FeatureSnapshot snapshot) {
   }
   final query = snapshot.readContext?.query;
   return switch (snapshot.feature) {
-    FeatureId.exam =>
-      query == null ||
-          query.view == FeatureQueryView.summary ||
-          query.view == FeatureQueryView.examArranged,
     FeatureId.spoc ||
     FeatureId.judge => query == null || query.view == FeatureQueryView.summary,
     FeatureId.schedule ||
+    FeatureId.exam ||
     FeatureId.grades ||
     FeatureId.bykc ||
     FeatureId.classroom ||

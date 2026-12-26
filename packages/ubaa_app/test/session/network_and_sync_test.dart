@@ -34,7 +34,9 @@ void main() {
       session.store.exams.setPinnedVisible(true);
       // 手动将 exams 标记为新鲜（未超期），scheduleToday 保持超期状态（seed stale: true）
       session.store.exams.seed(
-        const FeatureResult.empty(),
+        const ReadResult<ExamArrangement>(
+          data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+        ),
         updatedAt: clock,
         stale: false,
       );

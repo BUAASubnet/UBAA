@@ -704,6 +704,30 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       data: BykcUserProfile(id: 0),
       resolvedRoute: ConnectionMode.direct,
     ),
+    ExamArrangementKey(:final term) => ReadResult<ExamArrangement>(
+      data: const ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+      resolvedRoute: ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: accountId,
+        origin: DataOrigin.online,
+        fetchedAt: DateTime.now(),
+        complete: true,
+        savedForOffline: false,
+        scopeTerm: term,
+      ),
+    ),
+    GradesTermKey(:final term) => ReadResult<GradeData>(
+      data: GradeData(termCode: term, grades: const <Grade>[]),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    GradesOverviewKey() => const ReadResult<GradeOverview>(
+      data: GradeOverview(
+        graduate: false,
+        grades: <Grade>[],
+        terms: <GradeTermStatistics>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
     _ => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
   };
 
@@ -779,6 +803,18 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     ),
     CoreSlotId.bykcChosen => const ReadResult<List<BykcChosenCourse>>(
       data: <BykcChosenCourse>[],
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    CoreSlotId.exams => const ReadResult<ExamArrangement>(
+      data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    CoreSlotId.examTerms => const ReadResult<List<Term>>(
+      data: <Term>[],
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    CoreSlotId.grades => const ReadResult<GradeData>(
+      data: GradeData(termCode: '', grades: <Grade>[]),
       resolvedRoute: ConnectionMode.direct,
     ),
     CoreSlotId.scheduleToday => FeatureResult.empty(
@@ -1103,6 +1139,74 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() async =>
       _FakeCgyyLockDisplaySession();
+
+  @override
+  UndergraduateGradeStatistics combineUndergraduateStatistics(
+    List<UndergraduateGradeStatistics> terms,
+  ) {
+    var courseCount = 0;
+    double? totalCredits;
+    var participatingCredits = 0.0;
+    var gpaPointsSum = 0.0;
+    var weightedScoreSum = 0.0;
+    var arithmeticScoreSum = 0.0;
+    var scoredCourseCount = 0;
+    for (final term in terms) {
+      courseCount += term.courseCount;
+      if (term.totalCredits case final credits?) {
+        totalCredits = (totalCredits ?? 0.0) + credits;
+      }
+      participatingCredits += term.participatingCredits;
+      gpaPointsSum += term.gpaPointsSum;
+      weightedScoreSum += term.weightedScoreSum;
+      arithmeticScoreSum += term.arithmeticScoreSum;
+      scoredCourseCount += term.scoredCourseCount;
+    }
+    double? round2(double value) =>
+        value.isFinite ? (value * 100).roundToDouble() / 100 : null;
+    return UndergraduateGradeStatistics(
+      courseCount: courseCount,
+      totalCredits: totalCredits == null ? null : round2(totalCredits),
+      gpa: participatingCredits > 0
+          ? round2(gpaPointsSum / participatingCredits)
+          : null,
+      weightedAverage: participatingCredits > 0
+          ? round2(weightedScoreSum / participatingCredits)
+          : null,
+      arithmeticAverage: scoredCourseCount > 0
+          ? round2(arithmeticScoreSum / scoredCourseCount)
+          : null,
+      participatingCredits: participatingCredits,
+      gpaPointsSum: gpaPointsSum,
+      weightedScoreSum: weightedScoreSum,
+      arithmeticScoreSum: arithmeticScoreSum,
+      scoredCourseCount: scoredCourseCount,
+    );
+  }
+
+  @override
+  GradeStatistics combineGraduateStatistics(List<GradeStatistics> terms) {
+    var points = 0.0;
+    var scores = 0.0;
+    var gpaCredits = 0.0;
+    var averageCredits = 0.0;
+    for (final term in terms) {
+      if (term.gpa case final gpa?) {
+        points += gpa * term.gpaCredits;
+        gpaCredits += term.gpaCredits;
+      }
+      if (term.averageScore case final score?) {
+        scores += score * term.averageCredits;
+        averageCredits += term.averageCredits;
+      }
+    }
+    return GradeStatistics(
+      gpa: gpaCredits > 0 ? points / gpaCredits : null,
+      averageScore: averageCredits > 0 ? scores / averageCredits : null,
+      gpaCredits: gpaCredits,
+      averageCredits: averageCredits,
+    );
+  }
 }
 
 final class _FakeCgyyLockDisplaySession implements CgyyLockDisplaySession {

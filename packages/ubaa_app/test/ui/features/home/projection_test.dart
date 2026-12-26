@@ -1,50 +1,71 @@
-import '../../support/home_harness.dart';
-import 'package:ubaa_test_support/home_todos.dart';
 import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
+import 'package:ubaa_test_support/home_todos.dart';
+
+import '../../support/home_harness.dart';
 
 void main() {
   for (final feature in [FeatureId.spoc, FeatureId.exam]) {
     testWidgets('${feature.title}首页重建复用后仍响应来源替换与时间推进', (tester) async {
       var projectVisible = true;
       var now = DateTime.parse('2026-10-24T00:00:00+08:00');
+      final store = ResourceStore();
+      addTearDown(store.dispose);
       final snapshots = {
-        for (final feature in FeatureId.values)
-          feature: FeatureSnapshot(
-            feature: feature,
-            status: FeatureLoadStatus.empty,
-          ),
+        for (final id in FeatureId.values)
+          id: FeatureSnapshot(feature: id, status: FeatureLoadStatus.empty),
       };
-      FeatureSnapshot source(String title) => FeatureSnapshot(
-        feature: feature,
-        status: FeatureLoadStatus.success,
-        details: [
-          FeatureDetail(
-            title: title,
-            presentation: feature == FeatureId.exam
-                ? const ExamPresentation(
-                    arranged: true,
-                    date: '2026-10-25',
+      void seedSource(String title) {
+        if (feature == FeatureId.exam) {
+          store.exams.seed(
+            ReadResult<ExamArrangement>(
+              data: ExamArrangement(
+                arranged: [
+                  Exam(
+                    courseName: title,
+                    examDate: '2026-10-25',
                     startTime: '10:00',
                     endTime: '12:00',
-                    place: '合成考场',
-                    seat: '8',
-                  )
-                : const SpocAssignmentPresentation(
-                    courseId: 'c',
-                    courseName: '合成课程',
-                    assignmentId: 'a',
-                    dueTime: '2026-10-25 12:00:00',
-                    status: AssignmentSubmissionStatus.unsubmitted,
-                    statusText: '未提交',
+                    examPlace: '合成考场',
+                    examSeatNo: '8',
                   ),
-          ),
-        ],
-      );
-      snapshots[feature] = source('初始任务');
+                ],
+                notArranged: const [],
+              ),
+            ),
+            updatedAt: now,
+          );
+          snapshots[FeatureId.exam] = const FeatureSnapshot(
+            feature: FeatureId.exam,
+            status: FeatureLoadStatus.success,
+          );
+        } else {
+          snapshots[feature] = FeatureSnapshot(
+            feature: feature,
+            status: FeatureLoadStatus.success,
+            details: [
+              FeatureDetail(
+                title: title,
+                presentation: const SpocAssignmentPresentation(
+                  courseId: 'c',
+                  courseName: '合成课程',
+                  assignmentId: 'a',
+                  dueTime: '2026-10-25 12:00:00',
+                  status: AssignmentSubmissionStatus.unsubmitted,
+                  statusText: '未提交',
+                ),
+              ),
+            ],
+          );
+        }
+      }
+
+      seedSource('初始任务');
       late StateSetter rebuild;
       await tester.pumpWidget(
         StatefulBuilder(
@@ -53,6 +74,7 @@ void main() {
             return MaterialApp(
               home: Scaffold(
                 body: HomeHarness(
+                  store: store,
                   onProjectTodos: (r) =>
                       homeTodoFixture(r, visible: projectVisible),
                   user: null,
@@ -63,7 +85,7 @@ void main() {
                   onFeatureTap: (_) {},
                   onRetryFeature: (_) async {},
                   onRefresh: () async {},
-                  onLoadSupplement: (_, _) async => FeatureResult.empty(),
+                  onLoadSupplement: (_, _) async => const FeatureResult.empty(),
                   onTodoTap: (_) {},
                 ),
               ),
@@ -76,7 +98,7 @@ void main() {
       rebuild(() {});
       await tester.pump();
       expect(find.text('初始任务'), findsOneWidget);
-      rebuild(() => snapshots[feature] = source('更新任务'));
+      rebuild(() => seedSource('更新任务'));
       await tester.pumpAndSettle();
       expect(find.text('更新任务'), findsOneWidget);
       projectVisible = false;
@@ -100,30 +122,40 @@ void main() {
     }
 
     HomeTodoReader? reader = flaky;
-    FeatureSnapshot exam() => const FeatureSnapshot(
-      feature: FeatureId.exam,
-      status: FeatureLoadStatus.success,
-      details: [
-        FeatureDetail(
-          title: '缓存考试',
-          presentation: ExamPresentation(
-            arranged: true,
-            date: '2026-10-25',
-            startTime: '14:00',
-            endTime: '16:00',
-            place: '合成考场',
-            seat: '8',
+    final store = ResourceStore();
+    addTearDown(store.dispose);
+    void seedExam() {
+      store.exams.seed(
+        const ReadResult<ExamArrangement>(
+          data: ExamArrangement(
+            arranged: [
+              Exam(
+                courseName: '缓存考试',
+                examDate: '2026-10-25',
+                startTime: '14:00',
+                endTime: '16:00',
+                examPlace: '合成考场',
+                examSeatNo: '8',
+              ),
+            ],
+            notArranged: [],
           ),
         ),
-      ],
-    );
+        updatedAt: DateTime.parse('2026-10-25T11:00:00+08:00'),
+      );
+    }
+
+    seedExam();
     final snapshots = {
       for (final feature in FeatureId.values)
         feature: FeatureSnapshot(
           feature: feature,
           status: FeatureLoadStatus.empty,
         ),
-      FeatureId.exam: exam(),
+      FeatureId.exam: const FeatureSnapshot(
+        feature: FeatureId.exam,
+        status: FeatureLoadStatus.success,
+      ),
     };
     late StateSetter rebuild;
     await tester.pumpWidget(
@@ -133,6 +165,7 @@ void main() {
           return MaterialApp(
             home: Scaffold(
               body: HomeHarness(
+                store: store,
                 onProjectTodos: reader,
                 user: null,
                 visible: true,
@@ -144,7 +177,7 @@ void main() {
                 onFeatureTap: (_) {},
                 onRetryFeature: (_) async {},
                 onRefresh: () async {},
-                onLoadSupplement: (_, _) async => FeatureResult.empty(),
+                onLoadSupplement: (_, _) async => const FeatureResult.empty(),
                 onTodoTap: (_) {},
               ),
             ),
@@ -168,7 +201,7 @@ void main() {
 
     // 已显示待办后再次被取代：保留原有待办，不清空也不报错。
     conflicts = 1;
-    rebuild(() => snapshots[FeatureId.exam] = exam());
+    rebuild(seedExam);
     await tester.pump();
     await tester.pump();
     expect(find.text('缓存考试'), findsOneWidget);

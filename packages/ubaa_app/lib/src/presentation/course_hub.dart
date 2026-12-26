@@ -36,8 +36,8 @@ final class _Course {
   final links = <CourseHubJudgeLink>[];
   final assignments = <CourseHubAssignment>[];
   final localTodos = <AgendaEntry>[];
-  final exams = <FeatureDetail>[];
-  final grades = <GradeRecord>[];
+  final exams = <Exam>[];
+  final grades = <Grade>[];
   CourseHubNextClass? next;
   (int, int) first = (9, 999);
   CourseHubCourse freeze() => CourseHubCourse(
@@ -74,6 +74,7 @@ final class CourseHubSourceData {
     this.spocAssignments = const [],
     this.judgeAssignments = const [],
     this.exams = const [],
+    this.examTerm,
     this.grades = const [],
     this.statuses = const {},
     this.localTodos = const [],
@@ -82,8 +83,9 @@ final class CourseHubSourceData {
   final List<SpocCourse> spocCourses;
   final List<FeatureDetail> spocAssignments;
   final List<FeatureDetail> judgeAssignments;
-  final List<FeatureDetail> exams;
-  final List<GradeRecord> grades;
+  final List<Exam> exams;
+  final String? examTerm;
+  final List<Grade> grades;
   final Map<CourseHubSource, CourseHubSourceStatus> statuses;
   final List<AgendaEntry> localTodos;
   final Map<(String, String), bool> assignmentCompletionOverrides;
@@ -187,6 +189,7 @@ CourseHubSnapshot buildCourseHub({
     graduate: graduate,
     termCode: termCode,
     exams: data.exams,
+    examTerm: data.examTerm,
     grades: data.grades,
   );
   final ordered = courses.values.toList()..sort(_compareCourses);
@@ -363,20 +366,22 @@ void _attachTermExamsAndGrades({
   required Map<String, _Course> courses,
   required bool? graduate,
   required String? termCode,
-  required List<FeatureDetail> exams,
-  required List<GradeRecord> grades,
+  required List<Exam> exams,
+  String? examTerm,
+  required List<Grade> grades,
 }) {
   if (graduate != false || termCode == null || termCode.isEmpty) return;
-  for (final detail in exams) {
-    final exam = detail.presentation;
-    if (exam is ExamPresentation &&
-        exam.requestTerm == termCode &&
-        exam.courseNo != null)
-      courses['code:${exam.courseNo}']?.exams.add(detail);
+  if (examTerm == termCode) {
+    for (final exam in exams) {
+      if (exam.courseNo case final code?) {
+        courses['code:$code']?.exams.add(exam);
+      }
+    }
   }
   for (final grade in grades) {
-    if (grade.termCode == termCode && grade.courseCode != null)
+    if (grade.termCode == termCode && grade.courseCode != null) {
       courses['code:${grade.courseCode}']?.grades.add(grade);
+    }
   }
 }
 

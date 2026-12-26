@@ -16,6 +16,10 @@ FakeBridgeAdapter featureAdapter({
   FutureOr<Object> Function(CgyyKey)? readCgyy,
   FutureOr<ReadResult<List<BykcChosenCourse>>> Function()? readBykcChosen,
   FutureOr<Object> Function(BykcKey)? readBykc,
+  FutureOr<ReadResult<ExamArrangement>> Function(String? term)? readExams,
+  FutureOr<ReadResult<List<Term>>> Function()? readExamTerms,
+  FutureOr<ReadResult<GradeData>> Function(String? term)? readGrades,
+  FutureOr<ReadResult<GradeOverview>> Function()? readGradesOverview,
   Future<List<HomeTodo>> Function()? homeTodos,
   void Function(FakeBridgeSessionClient)? configure,
   int mutationSeq = 1,
@@ -74,12 +78,11 @@ FakeBridgeAdapter featureAdapter({
       ),
       CoreSlotId.scheduleWeeks => schedule(false),
       CoreSlotId.scheduleWeek => schedule(true),
-      CoreSlotId.exams => read(FeatureId.exam, const FeatureQuery()),
-      CoreSlotId.examTerms => read(
-        FeatureId.exam,
-        const FeatureQuery(view: FeatureQueryView.examTerms),
-      ),
-      CoreSlotId.grades => read(FeatureId.grades, const FeatureQuery()),
+      CoreSlotId.exams => readExams?.call(null) ?? client.defaultCoreValue(id),
+      CoreSlotId.examTerms =>
+        readExamTerms?.call() ?? client.defaultCoreValue(id),
+      CoreSlotId.grades =>
+        readGrades?.call(null) ?? client.defaultCoreValue(id),
       CoreSlotId.bykcChosen =>
         readBykcChosen?.call() ?? client.defaultCoreValue(id),
       CoreSlotId.cgyyOrders =>
@@ -109,14 +112,10 @@ FakeBridgeAdapter featureAdapter({
           week: week,
         ),
       ),
-      ExamArrangementKey(:final term) => read(
-        FeatureId.exam,
-        FeatureQuery(term: term),
-      ),
-      GradesTermKey(:final term) => read(
-        FeatureId.grades,
-        FeatureQuery(term: term),
-      ),
+      ExamArrangementKey(:final term) =>
+        readExams?.call(term) ?? client.defaultDynamicValue(key),
+      GradesTermKey(:final term) =>
+        readGrades?.call(term) ?? client.defaultDynamicValue(key),
       BykcKey() => readBykc?.call(key) ?? client.defaultDynamicValue(key),
       ClassroomsKey() =>
         readClassrooms?.call(key) ?? client.defaultDynamicValue(key),
@@ -144,10 +143,8 @@ FakeBridgeAdapter featureAdapter({
         FeatureId.judge,
         FeatureQuery(includeExpired: includeExpired),
       ),
-      GradesOverviewKey() => read(
-        FeatureId.grades,
-        const FeatureQuery(view: FeatureQueryView.gradesOverview),
-      ),
+      GradesOverviewKey() =>
+        readGradesOverview?.call() ?? client.defaultDynamicValue(key),
     };
     configure?.call(client);
     return client;

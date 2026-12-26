@@ -118,9 +118,11 @@ final class _ParityClient implements BridgeSessionClient {
   Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
     localCoreReads.add(id);
     if (id == CoreSlotId.exams) {
-      return const FeatureResult.success(
-        summary: '1场考试',
-        details: [FeatureDetail(title: '高等数学')],
+      return const ReadResult<ExamArrangement>(
+        data: ExamArrangement(
+          arranged: <Exam>[Exam(courseName: '高等数学')],
+          notArranged: <Exam>[],
+        ),
       );
     }
     return _inner.readLocalCoreSlot(id, scopeKey: scopeKey);
@@ -135,9 +137,11 @@ final class _ParityClient implements BridgeSessionClient {
   }) async {
     coreFetches.add(id);
     if (id == CoreSlotId.exams) {
-      return const FeatureResult.success(
-        summary: '1场考试',
-        details: [FeatureDetail(title: '高等数学')],
+      return const ReadResult<ExamArrangement>(
+        data: ExamArrangement(
+          arranged: <Exam>[Exam(courseName: '高等数学')],
+          notArranged: <Exam>[],
+        ),
       );
     }
     return _inner.fetchCoreSlot(
@@ -152,9 +156,11 @@ final class _ParityClient implements BridgeSessionClient {
   Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) async {
     localDynamicReads.add(key);
     if (key is ExamArrangementKey) {
-      return const FeatureResult.success(
-        summary: '1场考试',
-        details: [FeatureDetail(title: '数据结构')],
+      return const ReadResult<ExamArrangement>(
+        data: ExamArrangement(
+          arranged: <Exam>[Exam(courseName: '数据结构')],
+          notArranged: <Exam>[],
+        ),
       );
     }
     return null;

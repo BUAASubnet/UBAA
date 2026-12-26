@@ -38,14 +38,14 @@ mixin CoreResourceSlots {
       _core<ReadResult<CgyyOrdersPage>>(CoreSlotId.cgyyOrders);
   ResourceSlot<ReadResult<List<SigninClass>>> get signinToday =>
       _core<ReadResult<List<SigninClass>>>(CoreSlotId.signinToday);
-  ResourceSlot<FeatureResult> get exams =>
-      _core<FeatureResult>(CoreSlotId.exams);
-  ResourceSlot<FeatureResult> get grades =>
-      _core<FeatureResult>(CoreSlotId.grades);
+  ResourceSlot<ReadResult<ExamArrangement>> get exams =>
+      _core<ReadResult<ExamArrangement>>(CoreSlotId.exams);
+  ResourceSlot<ReadResult<GradeData>> get grades =>
+      _core<ReadResult<GradeData>>(CoreSlotId.grades);
   ResourceSlot<List<SpocCourse>> get spocCourses =>
       _core<List<SpocCourse>>(CoreSlotId.spocCourses);
-  ResourceSlot<FeatureResult> get examTerms =>
-      _core<FeatureResult>(CoreSlotId.examTerms);
+  ResourceSlot<ReadResult<List<Term>>> get examTerms =>
+      _core<ReadResult<List<Term>>>(CoreSlotId.examTerms);
   ResourceSlot<PortalProfile> get portalIdentity =>
       _core<PortalProfile>(CoreSlotId.portalIdentity);
   ResourceSlot<NetworkUsage> get networkUsage =>

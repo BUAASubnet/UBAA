@@ -80,6 +80,7 @@ DataEvidence bridgePersistedEvidence(
   bool complete,
   String accountId, {
   String? scopeDate,
+  String? scopeTerm,
 }) => DataEvidence(
   origin: DataOrigin.persisted,
   fetchedAt: bridgeCacheTime(fetchedAtSeconds),
@@ -87,6 +88,7 @@ DataEvidence bridgePersistedEvidence(
   savedForOffline: true,
   accountId: accountId,
   scopeDate: scopeDate,
+  scopeTerm: scopeTerm,
 );
 
 FeatureResult bridgeWithEvidence(

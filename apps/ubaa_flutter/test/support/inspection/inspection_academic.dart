@@ -121,66 +121,83 @@ extension _AcademicInspection on _InspectionData {
             ),
         ];
       case FeatureId.exam:
-        return [
-          if (q.view != FeatureQueryView.examNotArranged)
-            _item(
-              '线性代数',
-              {'时间': '09:00', '地点': '合成教学楼 A301', '座位': '18', '类型': '期末考试'},
-              presentation: const ExamPresentation(
-                arranged: true,
-                date: '2026-12-23',
-                startTime: '09:00',
-                place: '合成教学楼 A301',
-                seat: '18',
-                type: '期末考试',
-              ),
-            ),
-          if (q.view != FeatureQueryView.examArranged)
-            _item(
-              '概率论（时间待安排）',
-              {'类型': '期末考试'},
-              presentation: const ExamPresentation(
-                arranged: false,
-                type: '期末考试',
-              ),
-            ),
-        ];
       case FeatureId.grades:
-        return [
-          if (q.view != FeatureQueryView.gradesMissing) ...[
-            _item(
-              '程序设计基础',
-              {'成绩': '92', '绩点': '3.8', '学分': '4.0', '课程类型': '专业必修'},
-              subtitle: 'CS-DEMO-00',
-              presentation: GradePresentation(
-                GradeRecord(
-                  courseCode: 'CS-DEMO-00',
-                  score: '92',
-                  gradePoint: '3.8',
-                  credit: 4.0,
-                  courseType: '专业必修',
-                  termCode: q.term,
-                ),
-              ),
-            ),
-            _item(
-              '综合实践',
-              {'成绩': '通过', '绩点': '优秀', '学分': '2.0'},
-              presentation: const GradePresentation(
-                GradeRecord(score: '通过', gradePoint: '优秀', credit: 2.0),
-              ),
-            ),
-          ],
-          if (q.view != FeatureQueryView.gradesScored)
-            _item('学术写作', {
-              '成绩': '未出分',
-              '学分': '1.5',
-            }, presentation: const GradePresentation(GradeRecord(credit: 1.5))),
-        ];
       case FeatureId.classroom:
         return const <FeatureDetail>[];
       default:
         throw StateError('非学业巡检领域');
     }
+  }
+
+  ReadResult<ExamArrangement> readExams(String? term) =>
+      ReadResult<ExamArrangement>(
+        resolvedRoute: ConnectionMode.direct,
+        evidence: DataEvidence(
+          accountId: 'inspection',
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: true,
+          savedForOffline: false,
+          scopeTerm: term ?? '2026-2027-1',
+        ),
+        data: const ExamArrangement(
+          arranged: <Exam>[
+            Exam(
+              courseName: '线性代数',
+              examDate: '2026-12-23',
+              startTime: '09:00',
+              examPlace: '合成教学楼 A301',
+              examSeatNo: '18',
+              examType: '期末考试',
+            ),
+          ],
+          notArranged: <Exam>[Exam(courseName: '概率论（时间待安排）', examType: '期末考试')],
+        ),
+      );
+
+  ReadResult<List<Term>> readExamTerms() => const ReadResult<List<Term>>(
+    resolvedRoute: ConnectionMode.direct,
+    data: <Term>[
+      Term(
+        itemCode: '2026-2027-1',
+        itemName: '2026–2027 学年秋季学期',
+        selected: true,
+        itemIndex: 1,
+      ),
+      Term(
+        itemCode: '2025-2026-2',
+        itemName: '2025–2026 学年春季学期',
+        selected: false,
+        itemIndex: 2,
+      ),
+    ],
+  );
+
+  ReadResult<GradeData> readGrades(String? term) {
+    final code = term ?? '2026-2027-1';
+    return ReadResult<GradeData>(
+      resolvedRoute: ConnectionMode.direct,
+      data: GradeData(
+        termCode: code,
+        grades: <Grade>[
+          Grade(
+            courseName: '程序设计基础',
+            courseCode: 'CS-DEMO-00',
+            score: '92',
+            gradePoint: '3.8',
+            credit: 4.0,
+            courseType: '专业必修',
+            termCode: code,
+          ),
+          const Grade(
+            courseName: '综合实践',
+            score: '通过',
+            gradePoint: '优秀',
+            credit: 2.0,
+          ),
+          const Grade(courseName: '学术写作', credit: 1.5),
+        ],
+      ),
+    );
   }
 }

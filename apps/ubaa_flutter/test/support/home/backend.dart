@@ -76,6 +76,10 @@ FakeBridgeAdapter createHomeAdapter({
         ),
       );
     },
+    readExams: (term) {
+      log.homeQueries.add((FeatureId.exam, FeatureQuery(term: term)));
+      return _homeExams(state, term: term);
+    },
     homeTodos: () async {
       FeatureSnapshot snap(
         FeatureId feature, [
@@ -99,7 +103,6 @@ FakeBridgeAdapter createHomeAdapter({
           FeatureId.schedule: snap(FeatureId.schedule),
           FeatureId.spoc: snap(FeatureId.spoc),
           FeatureId.judge: snap(FeatureId.judge),
-          FeatureId.exam: snap(FeatureId.exam),
         },
         ygdk: SlotState<ReadResult<YgdkOverview>>(data: _homeYgdk(state)),
         signinToday: SlotState<ReadResult<List<SigninClass>>>(
@@ -111,6 +114,7 @@ FakeBridgeAdapter createHomeAdapter({
         bykcChosen: SlotState<ReadResult<List<BykcChosenCourse>>>(
           data: _homeBykcChosen(state),
         ),
+        exams: SlotState<ReadResult<ExamArrangement>>(data: _homeExams(state)),
         now: DateTime.now(),
         currentWeek: const WeekPresentation(
           requestTerm: 'synthetic-term',
@@ -252,22 +256,6 @@ FeatureResult _homeData(String state, FeatureId feature, FeatureQuery query) {
         ),
       ]);
     }
-  } else if (feature == FeatureId.exam) {
-    final start = time(90), end = time(150);
-    details.add(
-      FeatureDetail(
-        title: title('合成考试待办'),
-        presentation: ExamPresentation(
-          arranged: true,
-          date: start.substring(0, 10),
-          startTime: start.substring(11),
-          endTime: end.substring(11),
-          place: '合成考场',
-          seat: '12',
-          taskId: 'synthetic-exam',
-        ),
-      ),
-    );
   } else if (feature == FeatureId.spoc) {
     details.add(
       FeatureDetail(
@@ -485,6 +473,48 @@ ReadResult<BykcCourseFullDetail> _homeBykcDetail(String state) {
       audienceColleges: const <String>[],
       audienceTerms: const <String>[],
       audienceGroups: const <String>[],
+    ),
+  );
+}
+
+ReadResult<ExamArrangement> _homeExams(String state, {String? term}) {
+  if (state == 'empty') {
+    return const ReadResult<ExamArrangement>(
+      resolvedRoute: ConnectionMode.direct,
+      data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+    );
+  }
+  String title(String value) =>
+      state == 'long' ? '$value 校园课程和近期学习任务的较长说明 校园课程和近期学习任务的较长说明' : value;
+  String time(int minutes) =>
+      homeCampusTime(DateTime.now())
+          .add(Duration(minutes: minutes))
+          .toIso8601String()
+          .substring(0, 19);
+  final start = time(90), end = time(150);
+  return ReadResult<ExamArrangement>(
+    resolvedRoute: ConnectionMode.direct,
+    evidence: DataEvidence(
+      accountId: 'fixture-user',
+      origin: DataOrigin.online,
+      fetchedAt: DateTime.now(),
+      complete: true,
+      savedForOffline: false,
+      scopeTerm: term ?? 'synthetic-term',
+    ),
+    data: ExamArrangement(
+      arranged: [
+        Exam(
+          courseName: title('合成考试待办'),
+          examDate: start.substring(0, 10),
+          startTime: start.substring(11),
+          endTime: end.substring(11),
+          examPlace: '合成考场',
+          examSeatNo: '12',
+          taskId: 'synthetic-exam',
+        ),
+      ],
+      notArranged: const <Exam>[],
     ),
   );
 }

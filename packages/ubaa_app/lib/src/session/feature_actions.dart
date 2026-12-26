@@ -132,6 +132,17 @@ extension FeatureActions on AuthenticatedSession {
     return issue;
   }
 
+  Future<ReadResult<List<Term>>> loadExamTerms(bool forceRefresh) async {
+    await store.refreshCoreSlot(
+      CoreSlotId.examTerms,
+      userInitiated: forceRefresh,
+      forceRefresh: forceRefresh,
+    );
+    final slot = store.examTerms.value;
+    if (slot.issue != null) throw slot.issue!;
+    return slot.data ?? const ReadResult<List<Term>>(data: <Term>[]);
+  }
+
   Future<FeatureResult> loadTerms(CoreSlotId id, bool forceRefresh) async {
     await store.refreshCoreSlot(
       id,

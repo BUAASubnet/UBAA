@@ -1,95 +1,80 @@
 import 'package:ubaa_app/domain.dart';
 
-bool gradeMatchesView(GradeRecord grade, FeatureQueryView view) {
-  final scored = grade.score?.trim().isNotEmpty ?? false;
-  if (view == FeatureQueryView.gradesScored) return scored;
-  if (view == FeatureQueryView.gradesMissing) return !scored;
-  return true;
-}
+import '../bridge/bridge_adapter.dart';
 
-/// 单次读取与已缓存学期使用同一白名单投影，不从兼容字段反解析成绩。
-FeatureResult projectGrades(
-  GradesTermOverview overview,
-  FeatureQueryView view,
-  ConnectionMode? route, {
-  DataEvidence? evidence,
+/// 委托权威 Rust 同步 FFI 合并跨学期本/研成绩统计，Dart 侧不实现任何 GPA 运算。
+({
+  UndergraduateGradeStatistics? undergraduate,
+  GradeStatistics? graduate,
+  bool missingGraduate,
+})
+combineGradesAggregateStatistics(
+  Iterable<GradeTermRead> terms, {
+  BridgeSessionClient? client,
 }) {
-  final grades = overview.grades
-      .where((item) => gradeMatchesView(item, view))
-      .toList(growable: false);
-  final label = switch (view) {
-    FeatureQueryView.gradesScored => '门已出成绩课程',
-    FeatureQueryView.gradesMissing => '门待出成绩课程',
-    _ => '门课程成绩',
-  };
-  return grades.isEmpty
-      ? FeatureResult.empty(
-          overview: overview,
-          resolvedRoute: route,
-          evidence: evidence,
-        )
-      : FeatureResult.success(
-          summary: '${grades.length}$label',
-          overview: overview,
-          evidence: evidence,
-          resolvedRoute: route,
-          details: List.unmodifiable(
-            grades.map(
-              (item) => FeatureDetail(
-                title: item.courseName ?? item.courseCode ?? '课程',
-                subtitle: item.courseCode,
-                presentation: GradePresentation(item),
-                fields: List.unmodifiable([
-                  for (final (label, value) in <(String, String?)>[
-                    ('成绩', item.score),
-                    ('绩点', item.gradePoint),
-                    ('学分', item.credit?.toString()),
-                    ('课程属性', item.courseType),
-                  ])
-                    if (value?.trim().isNotEmpty == true)
-                      FeatureField(label: label, value: value!.trim()),
-                ]),
-              ),
-            ),
-          ),
-        );
+  final valid = [
+    for (final term in terms)
+      if (term.validData case final data?) data,
+  ];
+  if (valid.isEmpty) {
+    return (undergraduate: null, graduate: null, missingGraduate: false);
+  }
+  final graduateStats = [for (final data in valid) data.statistics];
+  if (graduateStats.any((value) => value != null)) {
+    if (graduateStats.any((value) => value == null)) {
+      return (undergraduate: null, graduate: null, missingGraduate: true);
+    }
+    final nonNull = graduateStats.cast<GradeStatistics>();
+    final combined = nonNull.length == 1
+        ? nonNull.single
+        : client?.combineGraduateStatistics(nonNull);
+    return (
+      undergraduate: null,
+      graduate: combined,
+      missingGraduate: combined == null,
+    );
+  }
+  final calculated = [
+    for (final data in valid)
+      if (data.undergraduateStatistics case final calc?) calc,
+  ];
+  if (calculated.isEmpty) {
+    return (undergraduate: null, graduate: null, missingGraduate: false);
+  }
+  final combined = calculated.length == 1
+      ? calculated.single
+      : client?.combineUndergraduateStatistics(calculated);
+  return (undergraduate: combined, graduate: null, missingGraduate: false);
 }
 
 GradesAggregate projectGraduateAggregate(
-  GraduateGradesOverview overview,
+  GradeOverview overview,
   ConnectionMode? route, {
   DataEvidence? evidence,
   String? currentTermCode,
-}) {
-  return GradesAggregate(
-    currentTermCode: currentTermCode,
-    termsEvidence: evidence,
-    coreStatistics: GradeStatistics.fromGraduate(
-      overview.statistics,
-      overview.grades,
-    ),
-    terms: [
-      for (final term in overview.terms)
-        GradeTermRead(
-          code: term.code,
-          name: term.name,
-          result: projectGrades(
-            GradesTermOverview(
-              requestTerm: term.code,
-              termCode: term.code,
-              grades: overview.grades
-                  .where((g) => g.termCode == term.code)
-                  .toList(growable: false),
-              statistics: term.statistics,
-            ),
-            FeatureQueryView.summary,
-            route,
-            evidence: evidence,
+}) => GradesAggregate(
+  currentTermCode: currentTermCode,
+  termsEvidence: evidence,
+  graduateStatistics: overview.statistics,
+  terms: [
+    for (final term in overview.terms)
+      GradeTermRead(
+        code: term.termCode,
+        name: term.termName,
+        result: ReadResult<GradeData>(
+          data: GradeData(
+            termCode: term.termCode,
+            grades: overview.grades
+                .where((g) => g.termCode == term.termCode)
+                .toList(growable: false),
+            statistics: term.statistics,
           ),
+          resolvedRoute: route,
+          evidence: evidence,
         ),
-    ],
-  );
-}
+      ),
+  ],
+);
 
 String? gradeCurrentTermCode(Iterable<FeatureDetail> details) {
   final selected = details

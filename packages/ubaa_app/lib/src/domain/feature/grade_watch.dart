@@ -21,13 +21,26 @@ final class GradeScoreBaseline {
   });
   final String termCode, termName;
   final List<GradeScoreEntry> scores;
+
   factory GradeScoreBaseline.fromRead(GradeTermRead read) {
-    final overview = read.overview;
-    if (overview == null) throw ArgumentError('成绩基线需要匹配学期的完整成功集合');
+    final data = read.validData;
+    if (data == null) throw ArgumentError('成绩基线需要匹配学期的完整成功集合');
+    return GradeScoreBaseline.fromGrades(
+      termCode: read.code,
+      termName: read.name,
+      grades: data.grades,
+    );
+  }
+
+  factory GradeScoreBaseline.fromGrades({
+    required String termCode,
+    required String termName,
+    required Iterable<Grade> grades,
+  }) {
     String? nonBlank(String? value) =>
         value?.trim().isNotEmpty == true ? value!.trim() : null;
     final entries = <GradeScoreEntry>[];
-    for (final grade in overview.grades) {
+    for (final grade in grades) {
       final code = nonBlank(grade.courseCode),
           name = nonBlank(grade.courseName);
       final key = code != null
@@ -35,7 +48,7 @@ final class GradeScoreBaseline {
           : name != null
           ? 'name:$name'
           : null;
-      if (key != null)
+      if (key != null) {
         entries.add(
           GradeScoreEntry(
             key: key,
@@ -44,11 +57,12 @@ final class GradeScoreBaseline {
             score: nonBlank(grade.score),
           ),
         );
+      }
     }
     entries.sort((a, b) => a.key.compareTo(b.key));
     return GradeScoreBaseline(
-      termCode: read.code,
-      termName: read.name,
+      termCode: termCode,
+      termName: termName,
       scores: List.unmodifiable(entries),
     );
   }
@@ -57,8 +71,9 @@ final class GradeScoreBaseline {
     GradeScoreBaseline? previous,
     ConnectionMode route,
   ) {
-    if (previous == null || previous.termCode != termCode || scores.isEmpty)
+    if (previous == null || previous.termCode != termCode || scores.isEmpty) {
       return null;
+    }
     Map<String, List<GradeScoreEntry>> grouped(List<GradeScoreEntry> entries) {
       final result = <String, List<GradeScoreEntry>>{};
       for (final entry in entries) {
@@ -70,12 +85,14 @@ final class GradeScoreBaseline {
     final old = grouped(previous.scores), latest = grouped(scores);
     final changes = <ChangedGradeScore>[];
     for (final entry in scores) {
-      if (latest[entry.key]!.length != 1 || (old[entry.key]?.length ?? 0) > 1)
+      if (latest[entry.key]!.length != 1 || (old[entry.key]?.length ?? 0) > 1) {
         continue;
+      }
       final before = old[entry.key]?.single;
       if (before?.score == entry.score ||
-          (before == null && entry.score == null))
+          (before == null && entry.score == null)) {
         continue;
+      }
       changes.add(
         ChangedGradeScore(
           courseName:

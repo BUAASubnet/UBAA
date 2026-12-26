@@ -541,7 +541,7 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   AgendaAccess get agenda => _features.agendaAccess;
   @override
-  Future<FeatureResult> Function(bool)? get loadExamTerms =>
+  Future<ReadResult<List<Term>>> Function(bool)? get loadExamTerms =>
       _features.loadExamTerms;
   @override
   Future<FeatureResult> Function(bool)? get loadScheduleTerms =>

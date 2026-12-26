@@ -1,10 +1,11 @@
-import 'package:ubaa_app/src/ui/theme.dart';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import 'card.dart' show AcademicCard;
-import '../grades/cards.dart' show GradeCard;
+
+import '../../theme.dart';
 import '../schedule/content.dart' show ScheduleContent;
+import 'card.dart' show AcademicCard;
 
 bool uiSupportsAcademicContent(
   FeatureId feature,
@@ -16,7 +17,6 @@ bool uiSupportsAcademicContent(
           detail.presentation is TermPresentation ||
           detail.presentation is WeekPresentation ||
           detail.presentation is ScheduleCoursePresentation,
-    FeatureId.grades => detail.presentation is GradePresentation,
     _ => false,
   },
 );
@@ -24,6 +24,7 @@ bool uiSupportsAcademicContent(
 /// 学业内容直接消费 typed 展示模型；本地展开不会发起业务读取。
 class AcademicResultContent extends StatelessWidget {
   const AcademicResultContent({
+    super.key,
     required this.feature,
     required this.details,
     this.timeline,
@@ -31,6 +32,7 @@ class AcademicResultContent extends StatelessWidget {
     this.onQuery,
     this.onNavigate,
   });
+
   final FeatureId feature;
   final List<FeatureDetail> details;
   final ScheduleWeekOverview? timeline;
@@ -52,9 +54,7 @@ class AcademicResultContent extends StatelessWidget {
         itemCount: details.length,
         itemBuilder: (context, index) => Padding(
           padding: const EdgeInsets.only(bottom: 12),
-          child: feature == FeatureId.grades
-              ? GradeCard(detail: details[index])
-              : AcademicCard(detail: details[index], onNavigate: onNavigate),
+          child: AcademicCard(detail: details[index], onNavigate: onNavigate),
         ),
       );
     },

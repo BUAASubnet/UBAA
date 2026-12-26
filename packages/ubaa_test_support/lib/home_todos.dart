@@ -118,6 +118,33 @@ Future<HomeTodoProjection> homeTodoFixture(
         }
       }
     }
+    if (request.exams case final examsSlot?) {
+      final result = examsSlot.data;
+      if (result != null) {
+        final term =
+            result.evidence?.scopeTerm ?? request.currentWeek?.responseTerm;
+        for (final exam in result.data.arranged) {
+          todos.add(
+            HomeTodo(
+              id: 'exam:${exam.courseName}',
+              feature: FeatureId.exam,
+              title: exam.courseName,
+              subtitle: exam.examPlace ?? '合成来源',
+              statusLabel: statuses[exam.courseName] ?? '',
+              timeLabel: '明天 12:00 截止',
+              sortTime: request.now,
+              navigation: FeatureReadNavigation(
+                feature: FeatureId.exam,
+                query: FeatureQuery(
+                  view: FeatureQueryView.examArranged,
+                  term: term,
+                ),
+              ),
+            ),
+          );
+        }
+      }
+    }
   }
   return HomeTodoProjection(todos);
 }
@@ -132,9 +159,6 @@ FeatureReadNavigation? _navigation(FeatureId feature, Object? p) {
       view: FeatureQueryView.judgeDetail,
       courseId: p.courseId,
       assignmentId: p.assignmentId,
-    ),
-    ExamPresentation() => const FeatureQuery(
-      view: FeatureQueryView.examArranged,
     ),
     _ => null,
   };

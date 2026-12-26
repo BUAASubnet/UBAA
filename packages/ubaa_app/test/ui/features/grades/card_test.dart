@@ -11,7 +11,7 @@ void main() {
           body: GradeSummaryCard(
             title: '本学期',
             showCourseAndCredits: true,
-            statistics: GradeStatistics(
+            statistics: GradeSummaryMetrics(
               courseCount: 1,
               totalCredits: 3,
               gpa: scored ? 3.81 : null,
@@ -38,7 +38,7 @@ void main() {
     ([.25, .5], '0.75'),
   ]) {
     testWidgets('学分累加后的统计显示 $expected，避免浮点尾数并保留有效小数', (tester) async {
-      final statistics = GradeStatistics(
+      final statistics = GradeSummaryMetrics(
         courseCount: credits.length,
         totalCredits: credits.reduce((left, right) => left + right),
         weightedAverage: 90,

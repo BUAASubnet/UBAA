@@ -14,6 +14,7 @@ class DataEvidence {
     required this.complete,
     required this.savedForOffline,
     this.scopeDate,
+    this.scopeTerm,
     this.cacheFailure,
   });
   final String accountId;
@@ -22,6 +23,7 @@ class DataEvidence {
   final bool complete;
   final bool savedForOffline;
   final String? scopeDate;
+  final String? scopeTerm;
 
   /// 本地保存失败与学校读取、覆盖完整度独立。
   final CacheError? cacheFailure;

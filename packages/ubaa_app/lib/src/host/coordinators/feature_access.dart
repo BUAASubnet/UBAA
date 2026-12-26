@@ -386,8 +386,8 @@ final class HostFeatureAccess {
   Future<SpocSubmitFile?> pickSpocFile() =>
       pickSpocSubmitFile(_inputs().bhpanFilePicker);
 
-  Future<FeatureResult> loadExamTerms(bool force) =>
-      _auth.loadTerms(CoreSlotId.examTerms, force);
+  Future<ReadResult<List<Term>>> loadExamTerms(bool force) =>
+      _auth.loadExamTerms(force);
   Future<FeatureResult> loadScheduleTerms(bool force) =>
       _auth.loadTerms(CoreSlotId.scheduleTerms, force);
   Future<FeatureResult> loadScheduleWeeks(String term, bool force) =>

@@ -27,8 +27,8 @@ void main() {
               const GradesTermKey('T2'),
               accountId: 'fixture',
             )
-            as FeatureResult;
-    expect(result.error?.code, UbaaErrorCode.upstreamUnavailable);
+            as ReadResult<GradeData>;
+    expect(result.partialError?.code, UbaaErrorCode.upstreamUnavailable);
     expect(result.evidence?.origin, DataOrigin.persisted);
     expect(result.evidence?.complete, isFalse);
     expect(result.resolvedRoute, ConnectionMode.webVpn);

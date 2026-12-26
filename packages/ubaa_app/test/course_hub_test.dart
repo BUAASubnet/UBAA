@@ -81,20 +81,11 @@ void main() {
         judge('span', '2026-09-01', '2026-09-21'),
         judge('old', '', '2025-09-15'),
       ],
-      exams: [
-        for (final code in [term, 'old'])
-          FeatureDetail(
-            title: '考试',
-            presentation: ExamPresentation(
-              arranged: true,
-              courseNo: 'A',
-              requestTerm: code,
-            ),
-          ),
-      ],
+      exams: const [Exam(courseName: '考试', courseNo: 'A')],
+      examTerm: term,
       grades: [
         for (final code in [term, 'old'])
-          GradeRecord(courseCode: 'A', termCode: code),
+          Grade(courseCode: 'A', termCode: code),
       ],
       statuses: const {
         CourseHubSource.grades: CourseHubSourceStatus(
