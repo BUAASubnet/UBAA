@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/app/navigation/shell_utility.dart';
+import 'package:ubaa_app/src/ui/common/error_card.dart' show UiDiagnosticsScope;
 import 'package:ubaa_app/src/ui/features/dormitory/view.dart';
 import 'package:ubaa_app/src/ui/features/home/shortcuts.dart';
 import 'package:ubaa_app/src/ui/shared/loading.dart';
@@ -137,9 +138,59 @@ void main() {
 
     expect(find.text(notice), findsOneWidget);
     expect(find.text('错误详情'), findsOneWidget);
+    expect(find.textContaining('更多宿舍区等待适配中'), findsNothing);
     await tester.tap(find.text('错误详情'));
     await tester.pumpAndSettle();
     expect(find.text('错误编号：UBAA-test-dorm-1'), findsOneWidget);
+  });
+
+  testWidgets('未找到电表时说明已覆盖宿舍区并提供 GitHub 贡献入口', (tester) async {
+    const notice = '未找到空调电表；未找到照明电表';
+    final meterError = UiError(
+      code: UbaaErrorCode.upstreamChanged,
+      title: '未找到房间电表',
+      message: '当前宿舍可能尚未纳入已适配的电表目录；如确认属于已覆盖楼栋，可通过完整诊断反馈本次问题',
+      issueId: 'UBAA-test-dorm-2',
+      diagnostic: ErrorDiagnostic.parse(
+        '{"source":"crates/ubaa_core/src/features/dormitory/parser.rs:508","stage":"meter_match","reason":"both_meters_not_found"}',
+      ),
+    );
+    AppLink? opened;
+    await tester.pumpWidget(
+      UiDiagnosticsScope(
+        openAppLink: (link) async {
+          opened = link;
+          return true;
+        },
+        child: MaterialApp(
+          home: Scaffold(
+            body: DormitoryView(
+              read: () async => _fixture(
+                meters: const [],
+                meterNotice: notice,
+                meterError: meterError,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(notice), findsOneWidget);
+    expect(find.textContaining('当前电费查询仅覆盖：'), findsOneWidget);
+    expect(find.textContaining('沙河校区：1～4 号公寓'), findsOneWidget);
+    expect(
+      find.textContaining('学院路校区：南区 1 / 3 / 5～11 / 20 / 21 号楼，北区 12 / 16 号楼'),
+      findsOneWidget,
+    );
+    expect(find.text('更多宿舍区等待适配中，您也可以提交 PR 贡献。'), findsOneWidget);
+    expect(find.text('错误详情'), findsOneWidget);
+    expect(find.text('前往 GitHub 贡献'), findsOneWidget);
+
+    await tester.tap(find.text('前往 GitHub 贡献'));
+    await tester.pumpAndSettle();
+    expect(opened, AppLink.project);
   });
 
   testWidgets('连接中显示加载占位，连上后自动读取；同号重连保留上次读数', (tester) async {

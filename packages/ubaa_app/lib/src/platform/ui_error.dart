@@ -556,17 +556,17 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
   ),
   (UbaaErrorCode.upstreamChanged, 'both_meters_not_found') => (
     title: '未找到房间电表',
-    message: '未能从电表目录匹配到空调和照明电表，可通过完整诊断反馈本次问题',
+    message: '当前宿舍可能尚未纳入已适配的电表目录；如确认属于已覆盖楼栋，可通过完整诊断反馈本次问题',
     actionLabel: null,
   ),
   (UbaaErrorCode.upstreamChanged, 'air_conditioning_not_found') => (
     title: '未找到空调电表',
-    message: '未能从电表目录匹配到空调电表，可通过完整诊断反馈本次问题',
+    message: '未能从电表目录匹配到空调电表（部分楼栋仅收录照明表）；如确认应有空调表，可通过完整诊断反馈本次问题',
     actionLabel: null,
   ),
   (UbaaErrorCode.upstreamChanged, 'lighting_not_found') => (
     title: '未找到照明电表',
-    message: '未能从电表目录匹配到照明电表，可通过完整诊断反馈本次问题',
+    message: '未能从电表目录匹配到照明电表；如确认属于已覆盖楼栋，可通过完整诊断反馈本次问题',
     actionLabel: null,
   ),
   (UbaaErrorCode.upstreamChanged, 'meter_match_mixed') => (
@@ -576,7 +576,7 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
   ),
   (UbaaErrorCode.upstreamChanged, 'location_unmatchable') => (
     title: '宿舍位置缺少可匹配字段',
-    message: '宿舍位置缺少可用于匹配电表的楼栋、楼层或房间字段，可通过完整诊断反馈本次问题',
+    message: '宿舍位置缺少可用于匹配电表的楼栋、楼层或房间字段，或所在宿舍区暂未适配，可通过完整诊断反馈本次问题',
     actionLabel: null,
   ),
   _ => null,
