@@ -26,7 +26,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 <a id="6-写-intent"></a>
 
-- **直接写入与协议句柄。** [Bridge 写入 API](../../crates/ubaa_flutter_bridge/src/api/write/) 直接投影 Core [`CommandExecutor`](../../crates/ubaa_core/src/facade/command_executor.rs) 的领域写入口（`bykc_select_course`、`bykc_deselect_course`、`bykc_sign_course`、`libbook_reserve`、`libbook_cancel_booking`、`library_loan_renew`、`ygdk_submit`、`cgyy_submit_reservation`、`cgyy_cancel_order`、`hangzhou_cgyy_submit_reservation`、`hangzhou_cgyy_cancel_order`、`evaluation_submit_courses`、`spoc_submit_assignment`、`ihome_set_reaction`、`cloud_print_upload`、`cloud_print_delete` 及 `bhpan` 直接写）。仅 4 个真实协议特例保留轻量句柄：
+- **直接写入与协议句柄。** [Bridge 写入 API](../../crates/ubaa_flutter_bridge/src/api/write/) 与 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 直接投影 Core [`CommandExecutor`](../../crates/ubaa_core/src/facade/command_executor.rs) 的领域写入口（`bykc_select_course`、`bykc_deselect_course`、`bykc_sign_course`、`libbook_reserve`、`libbook_cancel_booking`、`library_loan_renew`、`ygdk_submit`、`cgyy_submit_reservation`、`cgyy_cancel_order`、`hangzhou_cgyy_submit_reservation`、`hangzhou_cgyy_cancel_order`、`evaluation_submit_courses`、`spoc_submit_assignment`、`ihome_set_reaction`、`repair_create`、`repair_review_submit`、`cloud_print_upload`、`cloud_print_delete` 及 `bhpan` 直接写）。仅 4 个真实协议特例保留轻量句柄：
   - **iClass 扫码签到**：`prepareSigninScan` / `commitSigninScan` / `cancel`、`decodeQrImage` / `parseSigninScanQr`。
   - **杭州预约验证码**：`hangzhou_cgyy_captcha` 返回滑块图片与本地挑战标识。
   - **教学评教**：完整问卷保留在 Core，按课程提交并返回四态结果。
@@ -36,6 +36,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 - **评教核对事件。** 有已提交项、结果未知项或已发送后批次出错时，Core 发送一次 `ResourceNeedsRefresh`，宿主撤下旧写权限并只读刷新。
 - **财务与遥测。** `FinanceIncome` 提供可空 `department`、`projectCode`、`projectName`；报销款查询通过独立 `financePrivateReimbursements` 读取 `FinancePrivateReimbursements`，只投影凭证日期、凭证编号、分录编号、摘要、报销金额、对方单位、对方银行与交易状态，不提供对方账号、回单图片或认证材料。两类查询均返回 `BridgeFinanceMeta`。在线读取时，只有本次快照写入成功，`savedForOffline` 才为真。写入失败时保留在线结果，`saveError` 返回 `CacheError`。未绑定仓储时没有保存回执。Dart 崩溃只上报净化异常类型和可选仓库内栈帧；功能标识与 `app_service.schema.json` 同步（`library_loans`、`dormitory` 等）。
 - **宿舍与电表。** `dormitory_snapshot` 经 `#[frb(mirror(...))]` 投影 `DormitorySnapshot` 与 `BridgeDormitoryMeta`（内含 `BridgeReadMeta` 与可选 `meterError: BridgeError`），由 `BridgeReadMode::Auto.read` 和 `RecoveryTarget::Dormitory` 负责账号代次检查和读取恢复。电表匹配不唯一/缺失或单表读取失败时，`meters` 保留成功的读数，`meterNotice` 标明提示，`read.complete` 记为 `false`，并通过 `meterError` 透出安全诊断错误供本地诊断与「错误详情」记录。电价以万分之一元投影，参考金额以分投影。宿主无法取得 SSO Cookie、公寓 token、学号或个人详情中的其他字段。
+- **随手拍（报修与诉求）。** `repair_*` 共 9 个只读接口与 2 个写入接口（`repair_create`、`repair_review_submit`）经 `#[frb(mirror(...))]` 直接投影 21 个 `Repair*` 领域类型并返回 `(T, BridgeReadMeta)`；只读调用经 `BridgeReadMode::Auto.read` 与 `RecoveryTarget::Repair` 保护，写入调用经 `BridgeReadMode::Auto.online` 绑定 `expectedRoute`、单次提交且发后不重试，结果不明时返回 `OutcomeUnknown` 并由页面刷新核对，不进入 `ResourceStore` 持久化。WebForms 隐藏字段、客户隐藏字段、`pn`、照片路径与 `ClientCode` 均在诊断导出边界脱敏。
 
 ## 校园助手
 

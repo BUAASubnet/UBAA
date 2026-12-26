@@ -1,6 +1,7 @@
 use super::HIDDEN;
 use chrono::NaiveDate;
 use regex::{Captures, Regex};
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 pub(super) fn normalized(key: &str) -> String {
@@ -37,6 +38,10 @@ pub(super) fn sensitive(key: &str) -> bool {
                 | "signature"
                 | "signsecret"
                 | "nonce"
+                | "viewstate"
+                | "viewstategenerator"
+                | "viewstateencrypted"
+                | "eventvalidation"
                 | "lockcode"
                 | "opencode"
                 | "pwdcode"
@@ -123,6 +128,12 @@ fn personal_key(key: &str) -> bool {
             | "bankcard"
             | "address"
             | "homeaddress"
+            | "hidcusname"
+            | "hidcusphone"
+            | "hidcusidnumber"
+            | "inplinkman"
+            | "inpphone"
+            | "detailaddress"
             | "joiners"
             | "openid"
             | "unionid"
@@ -142,9 +153,10 @@ fn personal_key(key: &str) -> bool {
     )
 }
 
-pub(super) fn query_key(key: &str) -> bool {
+pub(super) fn query_key(key: &str, repair: bool) -> bool {
     let key = normalized(key);
     sensitive(&key)
+        || (repair && matches!(key.as_str(), "c" | "fid" | "billno" | "billid"))
         || matches!(
             key.as_str(),
             "st" | "sid"
@@ -170,6 +182,15 @@ static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .unwrap()
 });
+static REPAIR_REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"(?i)(\bDownloadPhoto/)[^\s<>"'?]+|"#,
+        r#"(\b(?:GoComment|GoViewProcess|DownloadImage)\s*\()[^)]*|"#,
+        r#"(\bpn\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s&;<>"',)]+)"#,
+    ))
+    .unwrap()
+});
+
 static QUERY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"([?&](?:amp;)?)([a-zA-Z0-9_-]+)=[^\s&<>"']+"#).unwrap());
 static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
@@ -205,8 +226,20 @@ fn mac_address(value: &str) -> bool {
 }
 
 pub(super) fn text(value: &str, pii: &[String]) -> String {
-    let urls = QUERY.replace_all(value, |parts: &Captures<'_>| {
-        if query_key(&parts[2]) {
+    markup_text(value, pii, false)
+}
+
+pub(super) fn markup_text(value: &str, pii: &[String], repair: bool) -> String {
+    let references = if repair {
+        REPAIR_REFERENCE.replace_all(value, |parts: &Captures<'_>| {
+            let (_, [prefix]) = parts.extract();
+            format!("{prefix}{HIDDEN}")
+        })
+    } else {
+        Cow::Borrowed(value)
+    };
+    let urls = QUERY.replace_all(&references, |parts: &Captures<'_>| {
+        if query_key(&parts[2], repair) {
             format!("{}{}={HIDDEN}", &parts[1], &parts[2])
         } else {
             parts[0].to_owned()

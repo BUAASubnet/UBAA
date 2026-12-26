@@ -65,7 +65,7 @@ fn direct_url(target: &Url, pii: &[String]) -> String {
             redact::text(&key, pii).as_bytes(),
         ));
         result.push('=');
-        if redact::query_key(&key)
+        if redact::query_key(&key, host == "repair.buaa.edu.cn")
             || (signin && matches!(key.as_ref(), "id" | "taskid"))
             || redact::text(&value, pii) != value
         {
@@ -82,6 +82,12 @@ fn dynamic_segment(host: &str, segments: &[&str]) -> Option<usize> {
     match (host, segments) {
         ("bhpan.buaa.edu.cn", ["", "link", _] | ["", "folders", _, ..]) => Some(2),
         ("bhpan.buaa.edu.cn", ["", "api", "efast", "v1", "folders", _, ..]) => Some(5),
+        ("repair.buaa.edu.cn", ["", root, directory, _])
+            if root.eq_ignore_ascii_case("Buaa")
+                && directory.eq_ignore_ascii_case("DownloadPhoto") =>
+        {
+            Some(3)
+        }
         ("print.lib.buaa.edu.cn", ["", "authcenter", "doAuth", _]) => Some(3),
         ("cgyy.buaa.edu.cn", ["", "api", "orders", id]) if *id != "mine" => Some(3),
         ("cgyy.buaa.edu.cn", ["", "venue-zhjs-server", "api", "orders", id]) if *id != "mine" => {

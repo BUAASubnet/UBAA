@@ -9,7 +9,9 @@ use super::parser::{
     source_host,
 };
 use super::{MeterCacheUpdate, snapshot_read_with_cache};
-use crate::cache::{CachedDormitoryMeter, CachedDormitoryMeters, DORMITORY_METERS_TTL_SECS};
+#[cfg(feature = "test-support")]
+use crate::cache::DORMITORY_METERS_TTL_SECS;
+use crate::cache::{CachedDormitoryMeter, CachedDormitoryMeters};
 use crate::domain::{ConnectionMode, DormitoryInfo, MeterKind};
 use crate::error::ErrorCode;
 use crate::facade::testing::FnTransport;

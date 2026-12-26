@@ -38,7 +38,7 @@ pub(super) fn project(response: &HttpResponse, path: &str, pii: &[String]) -> St
         sanitize_json(&mut value, path, pii);
         value.to_string()
     } else {
-        sanitize_markup(text, pii)
+        sanitize_markup(text, path, pii)
     };
     if !path.eq_ignore_ascii_case("/PubBuaa/QueryIdData") && projected.len() > LIMIT {
         projected.truncate(projected.floor_char_boundary(LIMIT - TRUNCATED.len()));
@@ -112,7 +112,7 @@ pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[Stri
                 sanitize_json(&mut nested, path, pii);
                 *text = nested.to_string();
             } else {
-                *text = sanitize_markup(text, pii);
+                *text = sanitize_markup(text, path, pii);
             }
         }
         Value::Number(number) => {
@@ -135,16 +135,29 @@ static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
 static CHALLENGE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)captcha\s*=\s*\{[^}]*\}").unwrap());
 
-fn sanitize_markup(text: &str, pii: &[String]) -> String {
+fn sanitize_markup(text: &str, path: &str, pii: &[String]) -> String {
+    const REPAIR_ROOT: &str = "/Buaa/";
+    let repair = path
+        .get(..REPAIR_ROOT.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(REPAIR_ROOT));
     if !text.contains('<') {
-        return redact::text(text, pii);
+        return redact::markup_text(text, pii, repair);
     }
     let html = TAG.replace_all(text, |tag: &Captures<'_>| {
         let sensitive = ATTRIBUTE.captures_iter(&tag[0]).any(|attr| {
             let value = attr[2].trim_matches(['\'', '"']);
-            (attr[1].eq_ignore_ascii_case("type") && value.eq_ignore_ascii_case("password"))
-                || (attr[1].eq_ignore_ascii_case("name")
-                    && redact::sensitive(&redact::normalized(value)))
+            if attr[1].eq_ignore_ascii_case("type") {
+                return value.eq_ignore_ascii_case("password")
+                    || (repair && value.eq_ignore_ascii_case("hidden"));
+            }
+            if !attr[1].eq_ignore_ascii_case("name") {
+                return false;
+            }
+            let name = redact::normalized(value);
+            redact::sensitive(&name)
+                || name
+                    .rsplit_once('$')
+                    .is_some_and(|(_, field)| redact::sensitive(field))
         });
         if !sensitive {
             return tag[0].to_owned();
@@ -160,5 +173,5 @@ fn sanitize_markup(text: &str, pii: &[String]) -> String {
             })
             .into_owned()
     });
-    redact::text(&CHALLENGE.replace_all(&html, HIDDEN), pii)
+    redact::markup_text(&CHALLENGE.replace_all(&html, HIDDEN), pii, repair)
 }

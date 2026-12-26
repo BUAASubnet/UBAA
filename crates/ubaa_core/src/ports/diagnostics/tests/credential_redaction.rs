@@ -174,6 +174,87 @@ async fn 业务认证诊断遮蔽已证端点的凭据和身份字段() {
 }
 
 #[tokio::test]
+async fn 随手拍诊断遮蔽表单与工单照片和评价标识() {
+    let form = r#"<form>
+        <input name="__VIEWSTATE" value="fixture-private-state">
+        <input type="hidden" name="ctl00$content$sevHeader$hidlbl_houseId" value="fixture-private-house">
+        <input name="__VIEWSTATEENCRYPTED" value="fixture-private-encrypted">
+        <input name="__EVENTVALIDATION" value="fixture-private-event">
+        <input name="ctl00$hidCusName" value="fixture-private-name">
+        <input name="ctl00$hidCusPhone" value="fixture-private-phone">
+        <input name="ctl00$hidCusIdNumber" value="fixture-private-id">
+        <input disabled name="inpLinkMan" value="fixture-private-contact">
+        <input value='fixture-private-mobile' name='ctl00$content$inpPhone'>
+        <input name="ctl00$content$DetailAddress" value="fixture-private-address">
+        <input name="inpDate" value="2026-12-26">
+        <script>var link = 'pn=fixture-private-script';</script>
+    </form>"#;
+    let list = r#"<a onclick="GoComment('fixture-private-bill','fixture-private-client')">评价</a>
+        <a onclick="GoViewProcess('fixture-private-id','fixture-private-no')">详情</a>
+        <a onclick="DownloadImage('fixture-private-file')">照片</a>
+        <a href="/Buaa/ImageDownload.aspx?fId=fixture-private-link">查看</a>
+        <a href="comment.aspx?type=1&amp;BillNo=fixture-private-ref&amp;c=fixture-private-code">评价</a>"#;
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let cases = [
+            (
+                "https://repair.buaa.edu.cn/Buaa/fwsq.aspx?pn=fixture-private-pn",
+                form,
+            ),
+            ("https://repair.buaa.edu.cn/Buaa/FwList.aspx", list),
+            (
+                "https://repair.buaa.edu.cn/Buaa/ImageDownload.aspx?fId=fixture-private-fid",
+                r#"<img src="DownloadPhoto/fixture-private-inline.jpg">"#,
+            ),
+            (
+                "https://repair.buaa.edu.cn/Buaa/DownloadPhoto/fixture-private-photo.jpg",
+                "",
+            ),
+            (
+                "https://repair.buaa.edu.cn/Buaa/comment.aspx?type=1&BillNo=fixture-private-no&c=fixture-private-c",
+                "",
+            ),
+            (
+                "https://repair.buaa.edu.cn/Buaa/ProcessInfo.aspx?BillId=fixture-private-id",
+                r#"<script>var pn = "fixture-private-detail";</script>"#,
+            ),
+            (
+                "https://example.test/page?c=ordinary",
+                "<script>var link = 'pn=ordinary';</script>",
+            ),
+        ];
+        let exchanges = cases
+            .into_iter()
+            .map(|(direct, body)| {
+                let url = route_url(route, direct);
+                (
+                    HttpRequest::get(&url),
+                    HttpResponse::new(200, &url, body.as_bytes().to_vec()),
+                )
+            })
+            .collect();
+        let text = record_exchanges(route, exchanges).await;
+        assert!(
+            !text.contains("fixture-private-"),
+            "{route:?} 的随手拍隐私数据进入了诊断"
+        );
+        for expected in [
+            "fwsq.aspx?pn=[已隐藏]",
+            "pn=[已隐藏]'",
+            "2026-12-26",
+            "查看",
+            "ImageDownload.aspx?fId=[已隐藏]",
+            "/Buaa/DownloadPhoto/[已隐藏]",
+            "type=1&BillNo=[已隐藏]&c=[已隐藏]",
+            "BillId=[已隐藏]",
+            "c=ordinary",
+            "pn=ordinary",
+        ] {
+            assert!(text.contains(expected), "{route:?} 缺少 {expected}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn 宿舍电表诊断保留完整目录与公开电表地址() {
     let catalog: Vec<Value> = (0..650)
         .map(|index| {
