@@ -49,7 +49,7 @@ class _IhomeViewState extends State<IhomeView> {
   UiError? _error, _configError;
   ConnectionMode? _route;
   int _epoch = 0;
-  final _details = <int, IhomeResult<IhomeAppeal>>{};
+  final _details = <int, ReadResult<IhomeAppeal>>{};
   final _expanded = <String>{};
   final _detailLoading = <int>{};
   final _detailErrors = <int, UiError>{};
@@ -187,7 +187,7 @@ class _IhomeViewState extends State<IhomeView> {
         if (!mounted || revision != _revision) return;
         setState(() {
           _announcements = result.data;
-          _route = result.route;
+          _route = result.resolvedRoute;
         });
       } else {
         IhomeQuery query(int page) => IhomeQuery(
@@ -232,7 +232,7 @@ class _IhomeViewState extends State<IhomeView> {
               !stagnant &&
               unique.isNotEmpty &&
               result.data.page < result.data.lastPage;
-          _route = result.route;
+          _route = result.resolvedRoute;
         });
         for (final entry in _entries) {
           if (_expanded.contains(_entryKey(entry)) &&

@@ -343,8 +343,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       <String, GradeScoreBaseline>{};
   CacheUsageSummary? fakeCacheUsage;
   CampusAccountSnapshot cachedCampusAccount = const CampusAccountSnapshot();
-  FinanceSnapshot? cachedFinance;
-  FinancePrivateReimbursementSnapshot? cachedFinancePrivateReimbursements;
+  ReadResult<FinanceIncomes>? cachedFinance;
+  ReadResult<FinancePrivateReimbursements>? cachedFinancePrivateReimbursements;
 
   AccountScope _scope;
   List<HomeTodo>? _bootstrapHomeTodos;
@@ -802,36 +802,43 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       cachedCampusAccount;
 
   @override
-  Future<FinanceSnapshot?> readCachedFinance() async => cachedFinance;
+  Future<ReadResult<FinanceIncomes>?> readCachedFinance() async =>
+      cachedFinance;
 
   @override
-  Future<FinanceSnapshot> fetchFinanceIncomes() async =>
+  Future<ReadResult<FinanceIncomes>> fetchFinanceIncomes() async =>
       cachedFinance ??
-      FinanceSnapshot(
-        entries: const [],
-        total: 0,
-        route: ConnectionMode.direct,
-        fetchedAt: DateTime.now(),
-        fromCache: false,
-        savedForOffline: true,
+      ReadResult(
+        data: FinanceIncomes(entries: const [], total: 0),
+        resolvedRoute: ConnectionMode.direct,
+        evidence: DataEvidence(
+          accountId: 'fixture',
+          complete: true,
+          fetchedAt: DateTime.now(),
+          origin: DataOrigin.online,
+          savedForOffline: true,
+        ),
       );
 
   @override
-  Future<FinancePrivateReimbursementSnapshot?>
+  Future<ReadResult<FinancePrivateReimbursements>?>
   readCachedFinancePrivateReimbursements() async =>
       cachedFinancePrivateReimbursements;
 
   @override
-  Future<FinancePrivateReimbursementSnapshot>
+  Future<ReadResult<FinancePrivateReimbursements>>
   fetchFinancePrivateReimbursements() async =>
       cachedFinancePrivateReimbursements ??
-      FinancePrivateReimbursementSnapshot(
-        entries: const [],
-        total: 0,
-        route: ConnectionMode.direct,
-        fetchedAt: DateTime.now(),
-        fromCache: false,
-        savedForOffline: true,
+      ReadResult(
+        data: FinancePrivateReimbursements(entries: const [], total: 0),
+        resolvedRoute: ConnectionMode.direct,
+        evidence: DataEvidence(
+          accountId: 'fixture',
+          complete: true,
+          fetchedAt: DateTime.now(),
+          origin: DataOrigin.online,
+          savedForOffline: true,
+        ),
       );
 
   @override

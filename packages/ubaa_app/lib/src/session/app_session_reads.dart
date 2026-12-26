@@ -51,23 +51,23 @@ mixin AppSessionReads {
     (client) => client.readCachedCampusAccount(),
   );
 
-  Future<FinanceSnapshot?> readCachedFinance() => runService(
+  Future<ReadResult<FinanceIncomes>?> readCachedFinance() => runService(
     DiagnosticOperation.financeCache,
     (client) => client.readCachedFinance(),
   );
 
-  Future<FinanceSnapshot> fetchFinanceIncomes() => runService(
+  Future<ReadResult<FinanceIncomes>> fetchFinanceIncomes() => runService(
     DiagnosticOperation.financeRefresh,
     (client) => client.fetchFinanceIncomes(),
   );
 
-  Future<FinancePrivateReimbursementSnapshot?>
+  Future<ReadResult<FinancePrivateReimbursements>?>
   readCachedFinancePrivateReimbursements() => runService(
     DiagnosticOperation.financeCache,
     (client) => client.readCachedFinancePrivateReimbursements(),
   );
 
-  Future<FinancePrivateReimbursementSnapshot>
+  Future<ReadResult<FinancePrivateReimbursements>>
   fetchFinancePrivateReimbursements() => runService(
     DiagnosticOperation.financeRefresh,
     (client) => client.fetchFinancePrivateReimbursements(),

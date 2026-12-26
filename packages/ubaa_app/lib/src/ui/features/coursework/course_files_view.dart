@@ -468,7 +468,7 @@ class _CourseFilesViewState extends State<CourseFilesView> {
           Icon(
             file.isFolder
                 ? Icons.folder_outlined
-                : uiCourseFileIcon(file.extension),
+                : uiCourseFileIcon(file.fileExtension),
             size: 22,
             color: file.isFolder ? colors.primary : colors.onSurfaceVariant,
           ),

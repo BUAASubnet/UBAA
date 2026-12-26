@@ -5,7 +5,6 @@ import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 import 'package:ubaa_app/domain.dart';
 
 import '../controller/error_mapper.dart';
-import 'bhpan/projection.dart';
 import 'bridge_adapter.dart';
 import 'bridge_exceptions.dart';
 import 'features/bhpan_cloud_print.dart';
@@ -504,10 +503,7 @@ ActionResult mapBhpanReceiptResult(BhpanWriteReceipt receipt) => ActionResult(
   operation: WriteOperation.bhpan,
   success: true,
   message: '操作成功',
-  bhpanReceipt: BhpanReceipt(
-    item: receipt.item == null ? null : bhpanItem(receipt.item!),
-    share: receipt.share,
-  ),
+  bhpanReceipt: mapBhpanReceipt(receipt),
 );
 
 List<UiError?> mapCloudPrintErrors(List<BridgeError?> raw) => [

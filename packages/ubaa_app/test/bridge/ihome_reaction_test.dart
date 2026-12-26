@@ -58,7 +58,7 @@ void main() {
         true,
         mode,
       );
-      expect(result.route, mode);
+      expect(result.resolvedRoute, mode);
       expect(native.calls, [(42, IhomeReaction.follow, true, mode)]);
     });
   }

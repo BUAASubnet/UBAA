@@ -7,22 +7,25 @@ import 'support.dart';
 
 class RecycleFiles extends Files {
   @override
-  Future<BhpanPage> read(BhpanRead query) async {
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) async {
     if (query.view != BhpanReadView.recycle) return super.read(query);
     reads.add(query);
-    return BhpanPage(
-      items: [
-        for (final item in [folder, file])
-          BhpanItem(
-            handle: 'deleted-${item.handle}',
-            name: item.name,
-            kind: item.kind,
-            scope: BhpanScope.recycle,
-          ),
-      ],
-      range: BhpanListRange.firstHundred,
-      route: ConnectionMode.direct,
-      fetchedAt: DateTime.utc(2026, 11, 5),
+    return ReadResult(
+      resolvedRoute: ConnectionMode.direct,
+      data: BhpanPage(
+        items: [
+          for (final item in [folder, file])
+            BhpanItem(
+              handle: 'deleted-${item.handle}',
+              name: item.name,
+              kind: item.kind,
+              scope: BhpanScope.recycle,
+            ),
+        ],
+        range: BhpanListRange.firstHundred,
+        route: ConnectionMode.direct,
+        fetchedAt: DateTime.utc(2026, 11, 5).millisecondsSinceEpoch ~/ 1000,
+      ),
     );
   }
 }

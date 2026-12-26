@@ -73,29 +73,33 @@ NetworkUsage mapBridgeNetworkUsage(rust.NetworkUsage data) => NetworkUsage(
   ),
 );
 
-FinanceQuerySnapshot<T> _financeSnapshot<T>(
-  List<T> entries,
-  int total,
+ReadResult<T> _financeResult<T>(
+  T data,
   rust.BridgeFinanceMeta meta,
+  String accountId,
 ) {
   final read = meta.read;
   final cached = read.origin == rust.BridgeReadOrigin.cached;
-  return FinanceQuerySnapshot(
-    entries: entries,
-    total: total,
-    route: read.route,
-    fetchedAt: bridgeCacheTime(
-      read.fetchedAt ??
-          (cached ? 0 : DateTime.now().millisecondsSinceEpoch ~/ 1000),
+  return ReadResult(
+    data: data,
+    resolvedRoute: read.route,
+    evidence: DataEvidence(
+      accountId: accountId,
+      origin: cached ? DataOrigin.persisted : DataOrigin.online,
+      complete: read.complete,
+      fetchedAt: bridgeCacheTime(
+        read.fetchedAt ??
+            (cached ? 0 : DateTime.now().millisecondsSinceEpoch ~/ 1000),
+      ),
+      savedForOffline: meta.savedForOffline,
+      cacheFailure: bridgeCacheMaintenanceFailure(meta.saveError),
     ),
-    fromCache: cached,
-    savedForOffline: meta.savedForOffline,
-    saveError: bridgeCacheMaintenanceFailure(meta.saveError),
   );
 }
 
-Future<FinanceSnapshot?> bridgeReadCachedFinance(
+Future<ReadResult<FinanceIncomes>?> bridgeReadCachedFinance(
   rust.BridgeClient client,
+  String accountId,
 ) async {
   try {
     final cached = await client.financeIncomes(
@@ -103,46 +107,53 @@ Future<FinanceSnapshot?> bridgeReadCachedFinance(
     );
     if (cached == null) return null;
     final (data, meta) = cached;
-    return _financeSnapshot(data.entries, data.total, meta);
+    return _financeResult(data, meta, accountId);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
 }
 
-Future<FinanceSnapshot> bridgeFetchFinanceIncomes(
+Future<ReadResult<FinanceIncomes>> bridgeFetchFinanceIncomes(
   rust.BridgeClient client,
+  String accountId,
 ) async {
   try {
     final (data, meta) = bridgeRequireOnlineRead(
       await client.financeIncomes(mode: rust.BridgeReadMode.auto),
     );
-    return _financeSnapshot(data.entries, data.total, meta);
+    return _financeResult(data, meta, accountId);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
 }
 
-Future<FinancePrivateReimbursementSnapshot?>
-bridgeReadCachedFinancePrivateReimbursements(rust.BridgeClient client) async {
+Future<ReadResult<FinancePrivateReimbursements>?>
+bridgeReadCachedFinancePrivateReimbursements(
+  rust.BridgeClient client,
+  String accountId,
+) async {
   try {
     final cached = await client.financePrivateReimbursements(
       mode: rust.BridgeReadMode.cached,
     );
     if (cached == null) return null;
     final (data, meta) = cached;
-    return _financeSnapshot(data.entries, data.total, meta);
+    return _financeResult(data, meta, accountId);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
 }
 
-Future<FinancePrivateReimbursementSnapshot>
-bridgeFetchFinancePrivateReimbursements(rust.BridgeClient client) async {
+Future<ReadResult<FinancePrivateReimbursements>>
+bridgeFetchFinancePrivateReimbursements(
+  rust.BridgeClient client,
+  String accountId,
+) async {
   try {
     final (data, meta) = bridgeRequireOnlineRead(
       await client.financePrivateReimbursements(mode: rust.BridgeReadMode.auto),
     );
-    return _financeSnapshot(data.entries, data.total, meta);
+    return _financeResult(data, meta, accountId);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
@@ -177,7 +188,7 @@ Future<DormitorySnapshot> bridgeFetchDormitorySnapshot(
 }
 
 /// 普通页面和助手都使用目标读取时的路线。写后回执冲突只能只读核对。
-Future<IhomeResult<IhomeAppeal>> bridgeSetIhomeReaction(
+Future<ReadResult<IhomeAppeal>> bridgeSetIhomeReaction(
   rust.BridgeClient client,
   int id,
   IhomeReaction reaction,
@@ -201,7 +212,7 @@ Future<IhomeResult<IhomeAppeal>> bridgeSetIhomeReaction(
       retryable: false,
     );
   }
-  return IhomeResult(data, route);
+  return ReadResult(data: data, resolvedRoute: route);
 }
 
 final class LiveIhomeService implements IhomeService {
@@ -227,39 +238,34 @@ final class LiveIhomeService implements IhomeService {
     }
   }
 
-  @override
-  Future<IhomeResult<IhomePage>> page(IhomeQuery q) => _call(() async {
-    final (data, meta) = await _client.ihomePage(query: q);
-    return IhomeResult(data, meta.route);
+  Future<ReadResult<T>> _read<T>(
+    Future<(T, rust.BridgeReadMeta)> Function() call,
+  ) => _call(() async {
+    final (data, meta) = await call();
+    return ReadResult(data: data, resolvedRoute: meta.route);
   });
 
   @override
-  Future<IhomeResult<IhomeAppeal>> detail(int id, {bool mine = false}) =>
-      _call(() async {
-        final (data, meta) = await _client.ihomeDetail(id: id, mine: mine);
-        return IhomeResult(data, meta.route);
-      });
+  Future<ReadResult<IhomePage>> page(IhomeQuery q) =>
+      _read(() => _client.ihomePage(query: q));
 
   @override
-  Future<IhomeResult<IhomeConfig>> config() => _call(() async {
-    final (data, meta) = await _client.ihomeConfig();
-    return IhomeResult(data, meta.route);
-  });
+  Future<ReadResult<IhomeAppeal>> detail(int id, {bool mine = false}) =>
+      _read(() => _client.ihomeDetail(id: id, mine: mine));
 
   @override
-  Future<IhomeResult<List<IhomeNotice>>> notices() => _call(() async {
-    final (data, meta) = await _client.ihomeNotices();
-    return IhomeResult(data, meta.route);
-  });
+  Future<ReadResult<IhomeConfig>> config() => _read(_client.ihomeConfig);
 
   @override
-  Future<IhomeResult<IhomeNotice>> notice(int id) => _call(() async {
-    final (data, meta) = await _client.ihomeNotice(id: id);
-    return IhomeResult(data, meta.route);
-  });
+  Future<ReadResult<List<IhomeNotice>>> notices() =>
+      _read(_client.ihomeNotices);
 
   @override
-  Future<IhomeResult<IhomeAppeal>> setReaction(
+  Future<ReadResult<IhomeNotice>> notice(int id) =>
+      _read(() => _client.ihomeNotice(id: id));
+
+  @override
+  Future<ReadResult<IhomeAppeal>> setReaction(
     int id,
     IhomeReaction reaction,
     bool enabled,

@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/bridge/bridge_exceptions.dart'
+    show BackendException;
 import 'package:ubaa_app/src/bridge/home/agenda_projection.dart';
 import 'package:ubaa_app/src/bridge/live_bridge_mappers.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -23,15 +25,71 @@ final class _FinanceClient extends Fake implements BridgeClient {
   );
 }
 
+final class _FilesClient extends Fake implements BridgeClient {
+  @override
+  Future<(List<SpocCourseFile>, BridgeReadMeta)> spocCourseFiles({
+    required String courseId,
+    String? folderId,
+  }) async => const (
+    [
+      SpocCourseFile(
+        id: 'folder',
+        name: '目录',
+        isFolder: true,
+        downloadAllowed: true,
+      ),
+      SpocCourseFile(
+        id: 'locked',
+        name: '课件.pdf',
+        extension_: 'pdf',
+        isFolder: false,
+        downloadAllowed: false,
+      ),
+    ],
+    BridgeReadMeta(
+      origin: BridgeReadOrigin.online,
+      route: ConnectionMode.webVpn,
+      complete: true,
+      failedSubscopes: [],
+    ),
+  );
+}
+
 void main() {
+  test('课件保留读取路线和扩展名，目录与禁用下载的文件均在调用下载前拒绝', () async {
+    final files = LiveBridgeSessionClient(
+      _FilesClient(),
+      configDir: 'fixture',
+    ).spocFiles;
+    final result = await files.courseFiles('course');
+    expect(result.resolvedRoute, ConnectionMode.webVpn);
+    expect(result.data.last.fileExtension, 'pdf');
+    for (final file in result.data) {
+      await expectLater(
+        files.downloadCourseFile(file, 'fixture'),
+        throwsA(
+          isA<BackendException>().having(
+            (error) => error.code,
+            '错误码',
+            UbaaErrorCode.invalidInput,
+          ),
+        ),
+      );
+    }
+  });
+
   test('报销在线结果完整但写入超限时不标记已保存', () async {
     final client = LiveBridgeSessionClient(
       _FinanceClient(),
       configDir: 'fixture',
+      accountId: 'fixture-user',
     );
     final result = await client.fetchFinancePrivateReimbursements();
-    expect(result.savedForOffline, isFalse);
-    expect(result.saveError, CacheMaintenanceFailure.capacity);
+    expect(result.resolvedRoute, ConnectionMode.direct);
+    expect(result.evidence?.accountId, 'fixture-user');
+    expect(result.evidence?.origin, DataOrigin.online);
+    expect(result.evidence?.savedForOffline, isFalse);
+    expect(result.evidence?.cacheFailure, CacheMaintenanceFailure.capacity);
   });
 
   test('空库激活已有失效水位，今日课表仍未读取', () {

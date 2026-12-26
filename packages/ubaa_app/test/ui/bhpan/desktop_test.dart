@@ -17,7 +17,7 @@ class _ErrorFiles extends Files {
   AsyncPause? loginPause;
 
   @override
-  Future<BhpanPage> read(BhpanRead query) async {
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) async {
     if (fail && query.view == BhpanReadView.directory) {
       reads.add(query);
       throw UiError(
@@ -73,7 +73,7 @@ class _SerializedLoginFiles extends Files {
   }
 
   @override
-  Future<BhpanPage> read(BhpanRead query) async {
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) async {
     reads.add(query);
     await _loginLock?.future;
     if (query.view == BhpanReadView.personalRoot) {

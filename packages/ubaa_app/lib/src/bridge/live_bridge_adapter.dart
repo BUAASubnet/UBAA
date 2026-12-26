@@ -494,22 +494,22 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       bridgeReadCachedCampusAccount(_client);
 
   @override
-  Future<FinanceSnapshot?> readCachedFinance() =>
-      bridgeReadCachedFinance(_client);
+  Future<ReadResult<FinanceIncomes>?> readCachedFinance() =>
+      bridgeReadCachedFinance(_client, accountId ?? '');
 
   @override
-  Future<FinanceSnapshot> fetchFinanceIncomes() =>
-      bridgeFetchFinanceIncomes(_client);
+  Future<ReadResult<FinanceIncomes>> fetchFinanceIncomes() =>
+      bridgeFetchFinanceIncomes(_client, accountId ?? '');
 
   @override
-  Future<FinancePrivateReimbursementSnapshot?>
+  Future<ReadResult<FinancePrivateReimbursements>?>
   readCachedFinancePrivateReimbursements() =>
-      bridgeReadCachedFinancePrivateReimbursements(_client);
+      bridgeReadCachedFinancePrivateReimbursements(_client, accountId ?? '');
 
   @override
-  Future<FinancePrivateReimbursementSnapshot>
+  Future<ReadResult<FinancePrivateReimbursements>>
   fetchFinancePrivateReimbursements() =>
-      bridgeFetchFinancePrivateReimbursements(_client);
+      bridgeFetchFinancePrivateReimbursements(_client, accountId ?? '');
 
   @override
   Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>

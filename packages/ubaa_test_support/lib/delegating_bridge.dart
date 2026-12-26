@@ -293,18 +293,20 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
       inner.readCachedCampusAccount();
 
   @override
-  Future<FinanceSnapshot?> readCachedFinance() => inner.readCachedFinance();
+  Future<ReadResult<FinanceIncomes>?> readCachedFinance() =>
+      inner.readCachedFinance();
 
   @override
-  Future<FinanceSnapshot> fetchFinanceIncomes() => inner.fetchFinanceIncomes();
+  Future<ReadResult<FinanceIncomes>> fetchFinanceIncomes() =>
+      inner.fetchFinanceIncomes();
 
   @override
-  Future<FinancePrivateReimbursementSnapshot?>
+  Future<ReadResult<FinancePrivateReimbursements>?>
   readCachedFinancePrivateReimbursements() =>
       inner.readCachedFinancePrivateReimbursements();
 
   @override
-  Future<FinancePrivateReimbursementSnapshot>
+  Future<ReadResult<FinancePrivateReimbursements>>
   fetchFinancePrivateReimbursements() =>
       inner.fetchFinancePrivateReimbursements();
 

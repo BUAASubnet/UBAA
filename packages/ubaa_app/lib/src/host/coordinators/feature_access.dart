@@ -490,16 +490,19 @@ final class _SessionFinanceService implements FinanceService {
   final AuthenticatedSession _session;
 
   @override
-  Future<FinanceSnapshot?> cached() => _session.readCachedFinance();
+  Future<ReadResult<FinanceIncomes>?> cached() => _session.readCachedFinance();
 
   @override
-  Future<FinanceSnapshot> refresh() => _session.fetchFinanceIncomes();
+  Future<ReadResult<FinanceIncomes>> refresh() =>
+      _session.fetchFinanceIncomes();
 
   @override
-  Future<FinancePrivateReimbursementSnapshot?> cachedPrivateReimbursements() =>
+  Future<ReadResult<FinancePrivateReimbursements>?>
+  cachedPrivateReimbursements() =>
       _session.readCachedFinancePrivateReimbursements();
 
   @override
-  Future<FinancePrivateReimbursementSnapshot> refreshPrivateReimbursements() =>
+  Future<ReadResult<FinancePrivateReimbursements>>
+  refreshPrivateReimbursements() =>
       _session.fetchFinancePrivateReimbursements();
 }

@@ -10,14 +10,11 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
     show
         BridgeClient,
         BridgeError,
-        ClassChapter,
-        ClassQuestion,
         ClassSummary,
         ClassroomNotesExportOptions,
         ClassroomNotesMetadata,
         FormattedClassroomNotes,
-        Transcript,
-        TranscriptSegment;
+        Transcript;
 
 import '../bridge/support/mapping.dart' show bridgeMapError;
 import '../controller/error_mapper.dart' show UbaaErrorMapper;
@@ -44,8 +41,8 @@ Future<ClassroomNotesExportReceipt?> exportClassroomNotes({
   try {
     formatted = (format ?? rust.BridgeClient.formatClassroomNotes)(
       metadata: metadata,
-      summary: summary == null ? null : _toRustSummary(summary),
-      transcript: transcript == null ? null : _toRustTranscript(transcript),
+      summary: summary,
+      transcript: transcript,
       options: options,
     );
   } on rust.BridgeError catch (error, stack) {
@@ -83,37 +80,3 @@ Future<ClassroomNotesExportReceipt?> exportClassroomNotes({
     rethrow;
   }
 }
-
-rust.ClassSummary _toRustSummary(ClassroomSummary summary) => rust.ClassSummary(
-  summary: summary.summary,
-  keywords: summary.keywords,
-  qa: [
-    for (final item in summary.qa)
-      rust.ClassQuestion(
-        question: item.question,
-        answer: item.answer,
-        startMs: item.startMs,
-      ),
-  ],
-  chapters: [
-    for (final chapter in summary.chapters)
-      rust.ClassChapter(
-        startMs: chapter.startMs,
-        endMs: chapter.endMs,
-        headline: chapter.headline,
-        summary: chapter.summary,
-      ),
-  ],
-);
-
-rust.Transcript _toRustTranscript(ClassroomTranscript transcript) =>
-    rust.Transcript(
-      segments: [
-        for (final segment in transcript.segments)
-          rust.TranscriptSegment(
-            beginMs: segment.beginMs,
-            endMs: segment.endMs,
-            text: segment.text,
-          ),
-      ],
-    );

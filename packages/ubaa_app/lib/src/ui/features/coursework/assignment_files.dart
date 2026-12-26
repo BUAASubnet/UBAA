@@ -23,10 +23,11 @@ class SpocAssignmentFiles {
       _FileRow(
         key: ValueKey(('assignment-attachment', file.fileId)),
         label: '作业附件',
-        file: file,
+        file: SpocSubmittedFile(fileId: file.fileId, fileName: file.fileName),
+        fileExtension: file.fileExtension,
         meta: [
           if (uiNonBlank(file.sizeText) case final size?) '约 $size',
-          if (uiNonBlank(file.extension) case final ext?) ext.toUpperCase(),
+          if (uiNonBlank(file.fileExtension) case final ext?) ext.toUpperCase(),
         ],
         access: access,
       ),
@@ -46,11 +47,13 @@ class _FileRow extends StatefulWidget {
     super.key,
     required this.label,
     required this.file,
+    this.fileExtension,
     required this.meta,
     required this.access,
   });
   final String label;
   final SpocSubmittedFile file;
+  final String? fileExtension;
   final List<String> meta;
   final SpocFilesAccess? access;
 
@@ -114,10 +117,7 @@ class _FileRowState extends State<_FileRow> {
         child: Row(
           children: [
             Icon(
-              uiCourseFileIcon(switch (widget.file) {
-                SpocAttachment file => file.extension,
-                _ => null,
-              }),
+              uiCourseFileIcon(widget.fileExtension),
               size: 22,
               color: colors.onSurfaceVariant,
             ),

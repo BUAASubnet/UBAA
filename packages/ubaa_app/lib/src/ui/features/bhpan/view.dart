@@ -781,8 +781,8 @@ class _BhpanViewState extends State<BhpanView> {
     if (a.isFolder != b.isFolder) return a.isFolder ? -1 : 1;
     final order = switch (_sort) {
       BhpanSortKey.name => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-      BhpanSortKey.modified => (a.modifiedAt ?? DateTime(0)).compareTo(
-        b.modifiedAt ?? DateTime(0),
+      BhpanSortKey.modified => (a.modifiedAtTime ?? DateTime(0)).compareTo(
+        b.modifiedAtTime ?? DateTime(0),
       ),
       BhpanSortKey.size => (a.bytes ?? 0).compareTo(b.bytes ?? 0),
     };

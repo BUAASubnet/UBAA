@@ -253,7 +253,7 @@ Future<(BhpanPage, List<BhpanItem>, BhpanRead)?> restoreBhpanLocation(
 ) async {
   final trail = <BhpanItem>[];
   var query = base;
-  var result = await service.read(query);
+  var result = (await service.read(query)).data;
   if (previous.isEmpty &&
       base.view == BhpanReadView.personalRoot &&
       result.items.length == 1) {
@@ -278,7 +278,7 @@ Future<(BhpanPage, List<BhpanItem>, BhpanRead)?> restoreBhpanLocation(
     }
     trail.add(matches.single);
     query = BhpanRead(BhpanReadView.directory, target: matches.single.handle);
-    result = await service.read(query);
+    result = (await service.read(query)).data;
   }
   return (result, trail, query);
 }

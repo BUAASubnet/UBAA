@@ -115,8 +115,8 @@ class _ClassroomAndFilesService implements ClassroomService, SpocFilesService {
   String? selectedCourseId;
 
   @override
-  Future<SpocRead<List<SpocCourse>>> courses() async => (
-    route: ConnectionMode.direct,
+  Future<ReadResult<List<SpocCourse>>> courses() async => ReadResult(
+    resolvedRoute: ConnectionMode.direct,
     data: const [
       SpocCourse(courseId: 'fixture-001', name: '同名课堂'),
       SpocCourse(courseId: 'fixture-002', name: '同名课堂'),
@@ -124,10 +124,10 @@ class _ClassroomAndFilesService implements ClassroomService, SpocFilesService {
   );
 
   @override
-  Future<ClassroomRead<ClassroomCatalog>> catalog(String kcid) async {
+  Future<ReadResult<ClassroomCatalog>> catalog(String kcid) async {
     selectedCourseId = kcid;
-    return (
-      route: ConnectionMode.direct,
+    return ReadResult(
+      resolvedRoute: ConnectionMode.direct,
       data: const ClassroomCatalog(
         courseId: '102',
         title: '同名课堂',
@@ -144,44 +144,42 @@ class _ClassroomAndFilesService implements ClassroomService, SpocFilesService {
   );
 
   @override
-  Future<SpocRead<SpocDownloadReceipt>> downloadAssignmentFile(
+  Future<ReadResult<SpocDownloadReceipt>> downloadAssignmentFile(
     SpocSubmittedFile file,
     String destPath,
   ) async => throw _downloadFailure;
 
   @override
-  Future<SpocRead<SpocDownloadReceipt>> downloadCourseFile(
+  Future<ReadResult<SpocDownloadReceipt>> downloadCourseFile(
     SpocCourseFile file,
     String destPath,
   ) async => throw _downloadFailure;
 
   @override
-  Future<ClassroomRead<ClassroomSession>> session(
-    String courseId,
-    String subId,
-  ) => _base.session(courseId, subId);
+  Future<ReadResult<ClassroomSession>> session(String courseId, String subId) =>
+      _base.session(courseId, subId);
 
   @override
-  Future<ClassroomRead<ClassroomTranscript>> transcript(
+  Future<ReadResult<ClassroomTranscript>> transcript(
     String subId,
     String resourceGuid,
   ) => _base.transcript(subId, resourceGuid);
 
   @override
-  Future<ClassroomRead<ClassroomSummary>> summary(
+  Future<ReadResult<ClassroomSummary>> summary(
     String subId,
     String resourceGuid,
   ) => _base.summary(subId, resourceGuid);
 
   @override
-  Future<ClassroomRead<ClassroomSlides>> slides(
+  Future<ReadResult<ClassroomSlides>> slides(
     String courseId,
     String subId,
     String resourceGuid,
   ) => _base.slides(courseId, subId, resourceGuid);
 
   @override
-  Future<SpocRead<List<SpocCourseFile>>> courseFiles(
+  Future<ReadResult<List<SpocCourseFile>>> courseFiles(
     String courseId, {
     String? folderId,
   }) => _base.courseFiles(courseId, folderId: folderId);

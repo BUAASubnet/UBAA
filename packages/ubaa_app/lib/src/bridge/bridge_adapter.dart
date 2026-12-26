@@ -270,14 +270,14 @@ abstract interface class BridgeSessionClient {
 
   Future<CampusAccountSnapshot> readCachedCampusAccount();
 
-  Future<FinanceSnapshot?> readCachedFinance();
+  Future<ReadResult<FinanceIncomes>?> readCachedFinance();
 
-  Future<FinanceSnapshot> fetchFinanceIncomes();
+  Future<ReadResult<FinanceIncomes>> fetchFinanceIncomes();
 
-  Future<FinancePrivateReimbursementSnapshot?>
+  Future<ReadResult<FinancePrivateReimbursements>?>
   readCachedFinancePrivateReimbursements();
 
-  Future<FinancePrivateReimbursementSnapshot>
+  Future<ReadResult<FinancePrivateReimbursements>>
   fetchFinancePrivateReimbursements();
 
   Future<HealthCloudPage> fetchHealthCloudPage({String? year});

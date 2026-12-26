@@ -50,7 +50,8 @@ extension _IhomeActions on _IhomeViewState {
     final current = reaction == IhomeReaction.follow
         ? appeal.isFollowed
         : appeal.isSupported;
-    final route = _details[id]?.route ?? _route;
+    final detail = _details[id];
+    final route = detail == null ? _route : detail.resolvedRoute;
     if (service == null ||
         widget.connecting ||
         route == null ||
@@ -81,7 +82,7 @@ extension _IhomeActions on _IhomeViewState {
         _submitting.add(id);
       });
       final result = await service.setReaction(id, reaction, enabled, route);
-      if (result.route != route || result.data.id != id) {
+      if (result.resolvedRoute != route || result.data.id != id) {
         throw const UiError(
           code: UbaaErrorCode.outcomeUnknown,
           title: '结果未确认',
@@ -107,7 +108,7 @@ extension _IhomeActions on _IhomeViewState {
           final actual = reaction == IhomeReaction.follow
               ? value.data.isFollowed
               : value.data.isSupported;
-          if (value.route == route &&
+          if (value.resolvedRoute == route &&
               value.data.id == id &&
               actual == enabled) {
             _update(() => _details[id] = value);

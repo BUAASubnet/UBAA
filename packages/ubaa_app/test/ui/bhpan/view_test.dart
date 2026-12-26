@@ -11,7 +11,7 @@ import 'support.dart';
 
 class MoveFiles extends Files {
   @override
-  Future<BhpanPage> read(BhpanRead query) async {
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) async {
     reads.add(query);
     if (query.view == BhpanReadView.personalRoot) return page([root]);
     if (query.target == 'folder') return page([file]);
@@ -168,7 +168,7 @@ void main() {
     expect(tester.widget<FilledButton>(pick).onPressed, isNull);
   });
   testWidgets('账号服务替换后迟到目录不能进入新账号页面', (tester) async {
-    final old = Files()..gate = Completer<BhpanPage>();
+    final old = Files()..gate = Completer<ReadResult<BhpanPage>>();
     final next = Files()..contents = [];
     await tester.pumpWidget(
       MaterialApp(

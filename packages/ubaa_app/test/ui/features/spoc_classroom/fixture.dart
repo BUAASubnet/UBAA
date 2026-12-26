@@ -11,14 +11,14 @@ final class ClassroomFixture implements ClassroomService {
 
   static const demo = DemoClassroomService();
   final SpocCourse course;
-  final ClassroomRead<ClassroomCatalog> demoCatalog;
+  final ReadResult<ClassroomCatalog> demoCatalog;
   final catalogCalls = <String>[];
   final sessionCalls = <(String, String)>[];
   final externalUrls = <Uri>[];
   ClassroomSlides? overrideSlides;
-  Future<ClassroomRead<ClassroomCatalog>> Function(String)? readCatalog;
-  Future<ClassroomRead<ClassroomSummary>> Function(String, String)? readSummary;
-  Future<ClassroomRead<ClassroomTranscript>> Function(String, String)?
+  Future<ReadResult<ClassroomCatalog>> Function(String)? readCatalog;
+  Future<ReadResult<ClassroomSummary>> Function(String, String)? readSummary;
+  Future<ReadResult<ClassroomTranscript>> Function(String, String)?
   readTranscript;
 
   static Future<ClassroomFixture> load() async {
@@ -32,7 +32,7 @@ final class ClassroomFixture implements ClassroomService {
       data.sessions.singleWhere((session) => session.status == status);
 
   SpocClassroomAccess access({
-    Future<SpocRead<List<SpocCourse>>> Function()? courses,
+    Future<ReadResult<List<SpocCourse>>> Function()? courses,
     VideoPlaybackCapability? playback,
     Future<ClassroomSlideExportSession> Function(
       List<ClassroomSlide>, {
@@ -55,10 +55,10 @@ final class ClassroomFixture implements ClassroomService {
     courseName: course.name,
   );
 
-  ClassroomRead<ClassroomCatalog> withPeriods(
+  ReadResult<ClassroomCatalog> withPeriods(
     List<ClassroomSessionSummary> periods,
-  ) => (
-    route: demoCatalog.route,
+  ) => ReadResult(
+    resolvedRoute: demoCatalog.resolvedRoute,
     data: ClassroomCatalog(
       courseId: data.courseId,
       title: data.title,
@@ -69,40 +69,37 @@ final class ClassroomFixture implements ClassroomService {
   );
 
   @override
-  Future<ClassroomRead<ClassroomCatalog>> catalog(String kcid) {
+  Future<ReadResult<ClassroomCatalog>> catalog(String kcid) {
     catalogCalls.add(kcid);
     return (readCatalog ?? demo.catalog)(kcid);
   }
 
   @override
-  Future<ClassroomRead<ClassroomSession>> session(
-    String courseId,
-    String subId,
-  ) {
+  Future<ReadResult<ClassroomSession>> session(String courseId, String subId) {
     sessionCalls.add((courseId, subId));
     return demo.session(courseId, subId);
   }
 
   @override
-  Future<ClassroomRead<ClassroomTranscript>> transcript(
+  Future<ReadResult<ClassroomTranscript>> transcript(
     String subId,
     String resourceGuid,
   ) => (readTranscript ?? demo.transcript)(subId, resourceGuid);
 
   @override
-  Future<ClassroomRead<ClassroomSummary>> summary(
+  Future<ReadResult<ClassroomSummary>> summary(
     String subId,
     String resourceGuid,
   ) => (readSummary ?? demo.summary)(subId, resourceGuid);
 
   @override
-  Future<ClassroomRead<ClassroomSlides>> slides(
+  Future<ReadResult<ClassroomSlides>> slides(
     String courseId,
     String subId,
     String resourceGuid,
   ) async => overrideSlides == null
       ? await demo.slides(courseId, subId, resourceGuid)
-      : (route: ConnectionMode.direct, data: overrideSlides!);
+      : ReadResult(resolvedRoute: ConnectionMode.direct, data: overrideSlides!);
 }
 
 const catalogFailure = UiError(

@@ -1,11 +1,21 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show SpocCourse, SpocDownloadReceipt, SpocSubmittedFile;
+    show
+        SpocAttachment,
+        SpocCourseFile,
+        SpocCourse,
+        SpocDownloadReceipt,
+        SpocSubmittedFile;
 
 import '../bhpan/models.dart';
-import '../common/route.dart';
+import '../store/read_result.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
-    show SpocCourse, SpocDownloadReceipt, SpocSubmittedFile;
+    show
+        SpocAttachment,
+        SpocCourseFile,
+        SpocCourse,
+        SpocDownloadReceipt,
+        SpocSubmittedFile;
 
 extension SpocUploadProgress on BhpanTransferProgress {
   ({int number, int totalChunks})? get spocChunk {
@@ -16,44 +26,25 @@ extension SpocUploadProgress on BhpanTransferProgress {
   }
 }
 
-final class SpocAttachment extends SpocSubmittedFile {
-  const SpocAttachment({
-    required super.fileId,
-    super.fileName,
-    this.sizeText,
-    this.extension,
-  });
-  final String? sizeText, extension;
+extension SpocCourseFileX on SpocCourseFile {
+  String? get fileExtension => extension_;
 }
 
-final class SpocCourseFile {
-  const SpocCourseFile({
-    required this.id,
-    required this.name,
-    required this.isFolder,
-    required this.downloadAllowed,
-    this.sizeText,
-    this.extension,
-    this.uploadedAtText,
-  });
-  final String id, name;
-  final bool isFolder, downloadAllowed;
-  final String? sizeText, extension, uploadedAtText;
+extension SpocAttachmentX on SpocAttachment {
+  String? get fileExtension => extension_;
 }
-
-typedef SpocRead<T> = ({T data, ConnectionMode route});
 
 abstract interface class SpocFilesService {
-  Future<SpocRead<List<SpocCourse>>> courses();
-  Future<SpocRead<List<SpocCourseFile>>> courseFiles(
+  Future<ReadResult<List<SpocCourse>>> courses();
+  Future<ReadResult<List<SpocCourseFile>>> courseFiles(
     String courseId, {
     String? folderId,
   });
-  Future<SpocRead<SpocDownloadReceipt>> downloadAssignmentFile(
+  Future<ReadResult<SpocDownloadReceipt>> downloadAssignmentFile(
     SpocSubmittedFile file,
     String destPath,
   );
-  Future<SpocRead<SpocDownloadReceipt>> downloadCourseFile(
+  Future<ReadResult<SpocDownloadReceipt>> downloadCourseFile(
     SpocCourseFile file,
     String destPath,
   );

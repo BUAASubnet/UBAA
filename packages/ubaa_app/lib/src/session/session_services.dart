@@ -88,25 +88,25 @@ final class _Ihome implements IhomeService {
   final SessionServices scope;
   final IhomeService service;
   @override
-  Future<IhomeResult<IhomePage>> page(IhomeQuery query) =>
+  Future<ReadResult<IhomePage>> page(IhomeQuery query) =>
       scope.run(DiagnosticOperation.ihomeList, () => service.page(query));
   @override
-  Future<IhomeResult<IhomeAppeal>> detail(int id, {bool mine = false}) =>
+  Future<ReadResult<IhomeAppeal>> detail(int id, {bool mine = false}) =>
       scope.run(
         DiagnosticOperation.ihomeDetail,
         () => service.detail(id, mine: mine),
       );
   @override
-  Future<IhomeResult<IhomeConfig>> config() =>
+  Future<ReadResult<IhomeConfig>> config() =>
       scope.run(DiagnosticOperation.ihomeConfig, service.config);
   @override
-  Future<IhomeResult<List<IhomeNotice>>> notices() =>
+  Future<ReadResult<List<IhomeNotice>>> notices() =>
       scope.run(DiagnosticOperation.ihomeNotices, service.notices);
   @override
-  Future<IhomeResult<IhomeNotice>> notice(int id) =>
+  Future<ReadResult<IhomeNotice>> notice(int id) =>
       scope.run(DiagnosticOperation.ihomeNotice, () => service.notice(id));
   @override
-  Future<IhomeResult<IhomeAppeal>> setReaction(
+  Future<ReadResult<IhomeAppeal>> setReaction(
     int id,
     IhomeReaction reaction,
     bool enabled,
@@ -212,7 +212,7 @@ final class _Pan implements BhpanService {
   Future<void> login() =>
       scope.run(DiagnosticOperation.bhpanLogin, service.login);
   @override
-  Future<BhpanPage> read(BhpanRead query) =>
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) =>
       scope.run(DiagnosticOperation.bhpanList, () => service.read(query));
   @override
   Future<BhpanSize> size(String item) =>
@@ -244,10 +244,10 @@ final class _Files implements SpocFilesService {
   final SessionServices scope;
   final SpocFilesService service;
   @override
-  Future<SpocRead<List<SpocCourse>>> courses() =>
+  Future<ReadResult<List<SpocCourse>>> courses() =>
       scope.run(DiagnosticOperation.spocCourses, service.courses);
   @override
-  Future<SpocRead<List<SpocCourseFile>>> courseFiles(
+  Future<ReadResult<List<SpocCourseFile>>> courseFiles(
     String courseId, {
     String? folderId,
   }) => scope.run(
@@ -255,7 +255,7 @@ final class _Files implements SpocFilesService {
     () => service.courseFiles(courseId, folderId: folderId),
   );
   @override
-  Future<SpocRead<SpocDownloadReceipt>> downloadAssignmentFile(
+  Future<ReadResult<SpocDownloadReceipt>> downloadAssignmentFile(
     SpocSubmittedFile file,
     String destPath,
   ) => scope.run(
@@ -263,7 +263,7 @@ final class _Files implements SpocFilesService {
     () => service.downloadAssignmentFile(file, destPath),
   );
   @override
-  Future<SpocRead<SpocDownloadReceipt>> downloadCourseFile(
+  Future<ReadResult<SpocDownloadReceipt>> downloadCourseFile(
     SpocCourseFile file,
     String destPath,
   ) => scope.run(
@@ -277,20 +277,18 @@ final class _Classroom implements ClassroomService {
   final SessionServices scope;
   final ClassroomService service;
   @override
-  Future<ClassroomRead<ClassroomCatalog>> catalog(String kcid) => scope.run(
+  Future<ReadResult<ClassroomCatalog>> catalog(String kcid) => scope.run(
     DiagnosticOperation.classroomCatalog,
     () => service.catalog(kcid),
   );
   @override
-  Future<ClassroomRead<ClassroomSession>> session(
-    String courseId,
-    String subId,
-  ) => scope.run(
-    DiagnosticOperation.classroomPlayback,
-    () => service.session(courseId, subId),
-  );
+  Future<ReadResult<ClassroomSession>> session(String courseId, String subId) =>
+      scope.run(
+        DiagnosticOperation.classroomPlayback,
+        () => service.session(courseId, subId),
+      );
   @override
-  Future<ClassroomRead<ClassroomTranscript>> transcript(
+  Future<ReadResult<ClassroomTranscript>> transcript(
     String subId,
     String resourceGuid,
   ) => scope.run(
@@ -298,7 +296,7 @@ final class _Classroom implements ClassroomService {
     () => service.transcript(subId, resourceGuid),
   );
   @override
-  Future<ClassroomRead<ClassroomSummary>> summary(
+  Future<ReadResult<ClassroomSummary>> summary(
     String subId,
     String resourceGuid,
   ) => scope.run(
@@ -306,7 +304,7 @@ final class _Classroom implements ClassroomService {
     () => service.summary(subId, resourceGuid),
   );
   @override
-  Future<ClassroomRead<ClassroomSlides>> slides(
+  Future<ReadResult<ClassroomSlides>> slides(
     String courseId,
     String subId,
     String resourceGuid,
