@@ -16,6 +16,25 @@ import 'package:ubaa_app/src/ui/features/agenda/view.dart';
 import '../support/shell_mount.dart';
 
 void main() {
+  testWidgets('键盘动画调整可用高度时不重建主壳和各标签导航栈', (tester) async {
+    await mount(tester);
+    addTearDown(tester.view.resetViewInsets);
+    final previous = debugOnRebuildDirtyWidget;
+    var builds = 0;
+    debugOnRebuildDirtyWidget = (element, builtOnce) {
+      previous?.call(element, builtOnce);
+      if (element.widget is UbaaMainShell) builds++;
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = previous);
+    final before = tester.getSize(find.byType(HomeView)).height;
+    for (final bottom in [100.0, 200.0, 300.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: bottom);
+      await tester.pump();
+    }
+    expect(tester.getSize(find.byType(HomeView)).height, lessThan(before));
+    expect(builds, 0);
+  });
+
   for (final tab in [UiDestination.home, UiDestination.agenda]) {
     testWidgets('${tab.label}点击课程保留学期和周次', (tester) async {
       final navigation = AgendaNavigation(
