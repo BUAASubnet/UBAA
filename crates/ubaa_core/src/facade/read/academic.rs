@@ -63,7 +63,7 @@ impl UbaaClient {
         if term.trim().is_empty() || week <= 0 {
             return Err(routed_error(
                 invalid_input("term and positive week are required"),
-                resolution,
+                resolution.resolution,
             ));
         }
         self.read_and_cache(
@@ -117,7 +117,10 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Exam))
             .await?;
         if term.trim().is_empty() {
-            return Err(routed_error(invalid_input("term is required"), resolution));
+            return Err(routed_error(
+                invalid_input("term is required"),
+                resolution.resolution,
+            ));
         }
         self.read_and_cache(
             resolution,

@@ -92,6 +92,7 @@ impl<P: GatewayProbe + 'static> AsyncGatewayProbe for Arc<CachingGatewayProbe<P>
 /// 软路由初始选择结果。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct RouteSelection {
+    pub(crate) target: RouteTarget,
     pub(crate) resolution: RouteResolution,
     pub(crate) use_fast_connect: bool,
     pub(crate) allow_webvpn_fallback: bool,
@@ -162,7 +163,12 @@ impl RoutingEngine {
         state
     }
 
-    /// 换网后失效旧探测结果，后台刷新软路由。
+    pub(crate) fn on_network_changed(self: &Arc<Self>) {
+        self.domain_routes.clear();
+        self.probe_in_background();
+    }
+
+    /// 失效旧探测结果，后台刷新软路由。
     pub(crate) fn probe_in_background(self: &Arc<Self>) {
         self.probe.invalidate();
         let routing = Arc::clone(self);
@@ -322,6 +328,7 @@ impl RoutingEngine {
             && initial_mode == ConnectionMode::Direct
             && network != NetworkState::Campus;
         RouteSelection {
+            target,
             resolution: RouteResolution {
                 mode: initial_mode,
                 policy: RoutePolicy::Auto,
@@ -335,6 +342,10 @@ impl RoutingEngine {
         }
     }
 
+    pub(crate) fn forget_target(&self, target: RouteTarget) {
+        self.domain_routes.forget_target(target);
+    }
+
     pub(crate) fn observe_webvpn_recovery(
         &self,
         confirmed: bool,
@@ -344,7 +355,7 @@ impl RoutingEngine {
         if confirmed {
             for domain in &obs.reached_domains {
                 if obs.failure_domain.as_deref() != Some(domain.as_str()) {
-                    self.record_webvpn_fallback(Some(domain));
+                    self.record_webvpn_fallback(domain);
                 }
             }
         } else if forget_failure && let Some(domain) = &obs.failure_domain {
@@ -358,11 +369,9 @@ impl RoutingEngine {
             .remember(domain, RealTimestamp::now(), false);
     }
 
-    pub(crate) fn record_webvpn_fallback(&self, domain: Option<&str>) {
-        if let Some(domain) = domain {
-            self.domain_routes
-                .remember(domain, RealTimestamp::now(), true);
-        }
+    pub(crate) fn record_webvpn_fallback(&self, domain: &str) {
+        self.domain_routes
+            .remember(domain, RealTimestamp::now(), true);
     }
 }
 
@@ -406,6 +415,7 @@ impl RoutingEngine {
                 ConnectionMode::WebVpn => RoutePolicy::WebVpn,
             };
             return Some(RouteSelection {
+                target,
                 resolution: RouteResolution {
                     mode: pinned,
                     policy,

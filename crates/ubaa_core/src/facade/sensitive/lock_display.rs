@@ -67,7 +67,7 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await
             .map_err(|e| e.error)?;
-        Ok(self.build_cgyy_lock_display(resolution.mode))
+        Ok(self.build_cgyy_lock_display(resolution.resolution.mode))
     }
 
     fn build_cgyy_lock_display(&self, route: ConnectionMode) -> CgyyLockDisplayLease {

@@ -27,14 +27,14 @@ impl UbaaClient {
         if venue_site_id <= 0 || date.trim().is_empty() {
             return Err(super::super::routing::routed_error(
                 invalid_input("场地和日期不能为空"),
-                resolution,
+                resolution.resolution,
             ));
         }
         let trimmed_date = date.trim().to_owned();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            Operation::HangzhouCgyy => crate::features::cgyy::get_hangzhou_day_info(
+            crate::features::cgyy::get_hangzhou_day_info(
                 &mut self.runtime_for(resolution.mode),
                 venue_site_id,
                 &trimmed_date,
@@ -55,7 +55,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            Operation::HangzhouCgyy => crate::features::cgyy::hangzhou_captcha(&mut self.runtime_for(resolution.mode)).await
+            crate::features::cgyy::hangzhou_captcha(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
@@ -129,7 +129,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            Operation::HangzhouCgyy => crate::features::cgyy::hangzhou_preflight_cancel(
+            crate::features::cgyy::hangzhou_preflight_cancel(
                 &mut self.runtime_for(resolution.mode),
                 request,
             )

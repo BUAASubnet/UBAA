@@ -309,7 +309,11 @@ async fn 已记录的网关路线网络失败后下次重新判断域名() {
 
 #[tokio::test]
 async fn 内存域名记录不写盘且重开重新直连_两路失败不记录() {
-    for vpn_error in [None, Some(ErrorCode::NetworkError)] {
+    for vpn_error in [
+        None,
+        Some(ErrorCode::NetworkError),
+        Some(ErrorCode::AuthenticationRequired),
+    ] {
         let root = test_root("domain-memory-only");
         let slot = RouteSessionSnapshot {
             cookies: Vec::new(),
@@ -337,6 +341,20 @@ async fn 内存域名记录不写盘且重开重新直连_两路失败不记录(
             .unwrap()
         };
         let client = open();
+        if vpn_error == Some(ErrorCode::AuthenticationRequired) {
+            let failure = client.portal_profile().await.unwrap_err();
+            assert!(failure.resolution.unwrap().diagnostic.used_fallback);
+            assert_eq!(
+                client
+                    .resolve_route_for_feature(ReadonlyFeature::Portal)
+                    .await
+                    .mode,
+                ConnectionMode::Direct
+            );
+            drop(client);
+            std::fs::remove_dir_all(root).unwrap();
+            continue;
+        }
         assert_eq!(client.portal_profile().await.is_ok(), vpn_error.is_none());
         visits.lock().unwrap().clear();
         assert_eq!(client.portal_profile().await.is_ok(), vpn_error.is_none());

@@ -22,7 +22,7 @@ impl UbaaClient {
         if page <= 0 || size <= 0 {
             return Err(routed_error(
                 invalid_input("页码和每页数量必须为正数"),
-                resolution,
+                resolution.resolution,
             ));
         }
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
@@ -50,7 +50,7 @@ impl UbaaClient {
         if id <= 0 {
             return Err(routed_error(
                 invalid_input("课程标识必须为正数"),
-                resolution,
+                resolution.resolution,
             ));
         }
         let (resolution, result) = crate::facade::routing::read_with_fallback!(

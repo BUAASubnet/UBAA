@@ -404,7 +404,8 @@ impl UbaaClient {
                 .await
                 .map_err(|failure| failure.error)?;
             if !pin_ready_route
-                && resolution.diagnostic.network == crate::connection::NetworkState::Campus
+                && resolution.resolution.diagnostic.network
+                    == crate::connection::NetworkState::Campus
                 && selected_route != ConnectionMode::Direct
             {
                 return Err(UbaaError::authentication_required(

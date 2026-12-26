@@ -92,7 +92,7 @@ impl UbaaClient {
         if page <= 0 || size <= 0 {
             return Err(routed_error(
                 invalid_input("页码和每页数量必须为正数"),
-                resolution,
+                resolution.resolution,
             ));
         }
         self.read_routed(resolution, |mut runtime| async move {
@@ -113,7 +113,7 @@ impl UbaaClient {
         if id <= 0 {
             return Err(routed_error(
                 invalid_input("课程标识必须为正数"),
-                resolution,
+                resolution.resolution,
             ));
         }
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
@@ -260,7 +260,7 @@ impl UbaaClient {
         if site_id <= 0 || date.trim().is_empty() {
             return Err(routed_error(
                 invalid_input("研讨室站点和日期不能为空"),
-                resolution,
+                resolution.resolution,
             ));
         }
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
@@ -287,7 +287,10 @@ impl UbaaClient {
             .await?;
         Self::log_cgyy_route(resolution, "orders.list");
         if page < 0 || size <= 0 {
-            return Err(routed_error(invalid_input("分页参数无效"), resolution));
+            return Err(routed_error(
+                invalid_input("分页参数无效"),
+                resolution.resolution,
+            ));
         }
         self.read_and_cache(
             resolution,
@@ -318,7 +321,7 @@ impl UbaaClient {
         let (resolution, result) = read_with_fallback!(
             self,
             resolution,
-            Operation::HangzhouCgyy => crate::features::cgyy::get_hangzhou_sites(&mut self.runtime_for(resolution.mode)).await
+            crate::features::cgyy::get_hangzhou_sites(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
@@ -332,12 +335,15 @@ impl UbaaClient {
         let resolution = self.resolve_operation(Operation::HangzhouCgyy).await?;
         Self::log_cgyy_route(resolution, "hangzhou.orders.list");
         if page < 0 || size <= 0 {
-            return Err(routed_error(invalid_input("分页参数无效"), resolution));
+            return Err(routed_error(
+                invalid_input("分页参数无效"),
+                resolution.resolution,
+            ));
         }
         let (resolution, result) = read_with_fallback!(
             self,
             resolution,
-            Operation::HangzhouCgyy => crate::features::cgyy::get_hangzhou_orders(
+            crate::features::cgyy::get_hangzhou_orders(
                 &mut self.runtime_for(resolution.mode),
                 page,
                 size,
@@ -406,7 +412,7 @@ impl UbaaClient {
         if id <= 0 {
             return Err(routed_error(
                 invalid_input("订单标识必须为正数"),
-                resolution,
+                resolution.resolution,
             ));
         }
         self.read_and_cache(

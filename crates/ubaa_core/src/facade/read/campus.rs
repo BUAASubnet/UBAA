@@ -126,7 +126,7 @@ impl UbaaClient {
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            operation => crate::features::campus::get_usage(&mut self.runtime_for(route.mode)).await
+            crate::features::campus::get_usage(&mut self.runtime_for(route.mode)).await
         );
         let routed = self.finish_routed(route, result)?;
         let _ = self.persist_read_cache(
@@ -152,7 +152,7 @@ impl UbaaClient {
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            Operation::Feature(ReadonlyFeature::Library) => crate::features::campus::current_loans(&mut self.runtime_for(route.mode)).await
+            crate::features::campus::current_loans(&mut self.runtime_for(route.mode)).await
         );
         self.finish_routed(route, result)
     }
@@ -189,7 +189,7 @@ impl UbaaClient {
         let (route, result) = read_with_fallback!(
             self,
             route,
-            Operation::Feature(ReadonlyFeature::Library) => crate::features::campus::renew_preflight(&mut self.runtime_for(route.mode), loan_id)
+            crate::features::campus::renew_preflight(&mut self.runtime_for(route.mode), loan_id)
                 .await
         );
         self.finish_routed(route, result)

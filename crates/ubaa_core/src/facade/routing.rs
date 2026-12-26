@@ -15,22 +15,13 @@ use crate::routing::domains::{is_allowed_domain, is_direct_only_domain};
 /// 同一个只读表达式：
 /// 1. 在解析到的初始路线上执行，若遇 401/认证失效通过 `AuthTree` 执行 L1 单飞重认证并重放 1 次；
 /// 2. 仅当非 `DIRECT_ONLY` 且 `Auto` 遇到 0 字节连接失败或明确 69 字节校园网拦截页时，
-///    记录域名至纯内存 `DomainRoutes`（`TTL = 900s`）并回退到 `WebVPN` 执行。
+///    回退到 `WebVPN` 执行，业务读取确认成功后才记录域名偏好。
 macro_rules! read_with_fallback {
     ($client:ident, $resolution:ident, $read:expr) => {
         $crate::facade::routing::read_with_fallback!(
             $client,
             $resolution,
             |result: &crate::error::Result<_>| result.is_ok(),
-            $read
-        )
-    };
-    ($client:ident, $resolution:ident, $target:expr => $read:expr) => {
-        $crate::facade::routing::read_with_fallback!(
-            $client,
-            $resolution,
-            |result: &crate::error::Result<_>| result.is_ok(),
-            !crate::routing::domains::is_direct_only_target($target),
             $read
         )
     };
@@ -45,13 +36,11 @@ macro_rules! read_with_fallback {
     };
     ($client:ident, $resolution:ident, $confirms_success:expr, $allow_fallback:expr, $read:expr) => {{
         let confirms_success = $confirms_success;
-        let mut $resolution = $resolution;
+        let selection = $resolution;
+        let mut $resolution = selection.resolution;
         let initial_resolution = $resolution;
-        let allow_fallback = $allow_fallback;
-        let fast_connect = allow_fallback
-            && $resolution.policy == crate::domain::RoutePolicy::Auto
-            && $resolution.mode == crate::domain::ConnectionMode::Direct
-            && $resolution.diagnostic.network != crate::connection::NetworkState::Campus;
+        let allow_fallback = $allow_fallback && selection.allow_webvpn_fallback;
+        let fast_connect = allow_fallback && selection.use_fast_connect;
 
         let network = $client.network_control();
         let (result, obs) =
@@ -59,7 +48,12 @@ macro_rules! read_with_fallback {
                 .await;
 
         if $resolution.mode == crate::domain::ConnectionMode::WebVpn {
-            $client.observe_webvpn_read_obs(&result, confirms_success(&result), &obs);
+            $client.observe_webvpn_read_obs(
+                selection.target,
+                &result,
+                confirms_success(&result),
+                &obs,
+            );
         }
 
         let campus_network_required = result
@@ -92,6 +86,7 @@ macro_rules! read_with_fallback {
                         )
                         .await;
                     $client.observe_webvpn_read_obs(
+                        selection.target,
                         &fallback_result,
                         confirms_success(&fallback_result),
                         &vpn_obs,
@@ -177,17 +172,19 @@ impl UbaaClient {
 
     pub(super) fn observe_webvpn_read_obs<T>(
         &self,
+        target: Operation,
         result: &Result<T>,
         confirms_success: bool,
         obs: &crate::transport::context::TaskNetworkObservation,
     ) {
-        self.routing.observe_webvpn_recovery(
-            confirms_success,
-            result
-                .as_ref()
-                .is_err_and(|error| error.code != ErrorCode::AuthenticationRequired),
-            obs,
-        );
+        let failed = result
+            .as_ref()
+            .is_err_and(|error| error.code != ErrorCode::AuthenticationRequired);
+        if failed {
+            self.routing.forget_target(target);
+        }
+        self.routing
+            .observe_webvpn_recovery(confirms_success, failed, obs);
     }
 
     pub(super) async fn prepare_read_fallback_obs<T>(
@@ -221,10 +218,7 @@ impl UbaaClient {
         let observed = self.auth_tree.l1_gate(mode).current_gen();
         if self.webvpn_state.has_local_session() {
             match Box::pin(self.ensure_route_owner(mode)).await {
-                Ok(()) => {
-                    self.routing.record_webvpn_fallback(domain);
-                    return Ok(());
-                }
+                Ok(()) => return Ok(()),
                 Err(error) if !error.permits_primary_reauth() => return Err(error),
                 Err(_) => {}
             }
@@ -248,7 +242,6 @@ impl UbaaClient {
             }
             return Err(error);
         }
-        self.routing.record_webvpn_fallback(domain);
         Ok(())
     }
 
@@ -260,7 +253,8 @@ impl UbaaClient {
             .resolution
     }
 
-    pub(super) fn log_cgyy_route(resolution: RouteResolution, operation: &str) {
+    pub(super) fn log_cgyy_route(selection: crate::routing::RouteSelection, operation: &str) {
+        let resolution = selection.resolution;
         tracing::debug!(
             target: "ubaa::cgyy",
             feature = "cgyy",
@@ -308,14 +302,14 @@ impl UbaaClient {
     pub(super) async fn resolve_operation(
         &self,
         operation: Operation,
-    ) -> std::result::Result<RouteResolution, RoutedError> {
+    ) -> std::result::Result<crate::routing::RouteSelection, RoutedError> {
         self.check_school_requests().map_err(|error| RoutedError {
             error: error.for_facade(),
             resolution: None,
         })?;
         self.guard_latest_routed()?;
         let selection = self.routing.select_initial_route(operation, false).await;
-        Ok(selection.resolution)
+        Ok(selection)
     }
 
     pub(super) fn resolve_operation_sync(
@@ -336,7 +330,10 @@ impl UbaaClient {
         expected_route: Option<ConnectionMode>,
     ) -> std::result::Result<RouteResolution, RoutedError> {
         self.guard_latest_routed()?;
-        let resolution = self.resolve_operation(Operation::Feature(feature)).await?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(feature))
+            .await?
+            .resolution;
         if let Some(expected) = expected_route
             && resolution.mode != expected
         {
@@ -551,3 +548,51 @@ pub(super) fn routed_error(error: UbaaError, resolution: RouteResolution) -> Rou
 #[cfg(all(test, feature = "test-support"))]
 #[path = "routing/tests/business_revocation.rs"]
 mod business_revocation;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::facade::testing::{
+        DualSessionSnapshot, FileSessionStore, FnTransport, HttpRequest, PanicTransport,
+        RouteSessionSnapshot, TestProbe, from_webvpn_url, zero_byte_connect_error,
+    };
+
+    #[tokio::test]
+    async fn 网关核对账号时连接单点登录失败会清除成绩的全部候选域名() {
+        let root = ubaa_test_support::test_temp_dir("owner_route").unwrap();
+        let store = FileSessionStore::new(&root).unwrap();
+        let slot = RouteSessionSnapshot {
+            cookies: vec![],
+            authenticated_at: 1000,
+            last_activity: 1000,
+        };
+        store
+            .save_dual(&DualSessionSnapshot::new(None, Some(slot)))
+            .unwrap();
+        let client = UbaaClient::with_routing(
+            PanicTransport,
+            FnTransport(|request: HttpRequest| {
+                let url = from_webvpn_url(&request.url).unwrap();
+                assert!(url.starts_with("https://sso.buaa.edu.cn/"));
+                Err(zero_byte_connect_error("单点登录连接失败"))
+            }),
+            store,
+            None,
+            TestProbe::Fixed(NetworkState::Unknown),
+        )
+        .unwrap();
+        client.remember_account_username("fixture-user");
+        let target = Operation::Feature(ReadonlyFeature::Grades);
+        for domain in crate::routing::domains::domains_for(target) {
+            client.routing.record_webvpn_fallback(domain);
+        }
+        let route = client.resolve_operation(target).await.unwrap();
+        let (resolved, result) = read_with_fallback!(client, route, Ok(()));
+        assert_eq!(resolved.mode, ConnectionMode::WebVpn);
+        assert_eq!(result.unwrap_err().code, ErrorCode::NetworkError);
+        assert_eq!(
+            client.routing.select_initial_route_sync(target).mode,
+            ConnectionMode::Direct
+        );
+    }
+}

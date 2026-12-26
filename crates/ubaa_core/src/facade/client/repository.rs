@@ -9,9 +9,9 @@ use crate::cache::{
     CacheError, CacheObservation, CachePayload, CacheQuery, CacheRecord, CacheResult, CacheScope,
     CacheWriteMode, CachedSemesterSchedule, OfflineRepository, ReadFence,
 };
-use crate::connection::RouteResolution;
 use crate::domain::{ConnectionMode, EvaluationCoursesResponse, SpocAssignments};
 use crate::repository::BootstrapSnapshot;
+use crate::routing::RouteSelection;
 use crate::runtime::ClientRuntime;
 
 use super::super::offline::OfflineCache;
@@ -69,7 +69,7 @@ impl UbaaClient {
 
     pub(in crate::facade) async fn read_routed<T, F: Future<Output = crate::error::Result<T>>>(
         &self,
-        resolution: RouteResolution,
+        resolution: RouteSelection,
         read: impl Fn(ClientRuntime) -> F,
     ) -> RoutedResult<T> {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
@@ -85,7 +85,7 @@ impl UbaaClient {
         F: Future<Output = crate::error::Result<T>>,
     >(
         &self,
-        resolution: RouteResolution,
+        resolution: RouteSelection,
         query: Option<CacheQuery>,
         read: impl Fn(ClientRuntime) -> F,
         project: impl FnOnce(&T) -> (CachePayload, bool),
@@ -424,7 +424,7 @@ impl UbaaClient {
         let fence = fence.map_err(|error| {
             super::super::routing::routed_error(
                 crate::repository::scanners::import_error(error),
-                resolution,
+                resolution.resolution,
             )
         })?;
         let now_secs = chrono::Utc::now().timestamp();

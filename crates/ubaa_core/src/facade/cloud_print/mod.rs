@@ -116,7 +116,9 @@ impl PrintOptions {
 }
 
 impl UbaaClient {
-    async fn print_route(&self) -> std::result::Result<RouteResolution, RoutedError> {
+    async fn print_route(
+        &self,
+    ) -> std::result::Result<crate::routing::RouteSelection, RoutedError> {
         self.resolve_operation(Operation::CloudPrint).await
     }
 

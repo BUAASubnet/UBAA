@@ -29,7 +29,8 @@ impl UbaaClient {
         let resolved = self
             .resolve_operation(super::types::Operation::ConnectionRecovery)
             .await;
-        self.recover_session_for_resolution(resolved).await
+        self.recover_session_for_resolution(resolved.map(|selection| selection.resolution))
+            .await
     }
 
     /// 在云盘专用路线能力通过后读取学校身份。
@@ -37,7 +38,8 @@ impl UbaaClient {
     /// 未支持路线或认证失败时保留原错误。
     pub async fn recover_bhpan_session(&self) -> RoutedResult<AuthStatus> {
         let resolved = self.resolve_operation(super::types::Operation::Bhpan).await;
-        self.recover_session_for_resolution(resolved).await
+        self.recover_session_for_resolution(resolved.map(|selection| selection.resolution))
+            .await
     }
 
     /// 校验用户资料所需路线，不提交密码。

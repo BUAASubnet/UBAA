@@ -195,16 +195,11 @@ fn ihome_unauthorized_requests(mode: ConnectionMode) -> MockTransport {
             HttpResponse::new(401, &detail, Vec::new()),
         ),
     ];
-    MockTransport::new(
-        [steps.clone(), steps]
-            .into_iter()
-            .flatten()
-            .chain([ExpectedRequest::expired_sso(mode)]),
-    )
+    MockTransport::new([steps.clone(), steps].into_iter().flatten())
 }
 
 #[tokio::test]
-async fn ihome_业务读取二次401撤销所选路线主会话() {
+async fn ihome_业务读取二次401保留所选路线主会话() {
     for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let transport = ihome_unauthorized_requests(mode);
         let empty = MockTransport::new([]);
@@ -240,13 +235,9 @@ async fn ihome_业务读取二次401撤销所选路线主会话() {
         direct.assert_exhausted().unwrap();
         webvpn.assert_exhausted().unwrap();
 
-        let after = store.load_dual().unwrap().unwrap();
-        let expected = match mode {
-            ConnectionMode::Direct => DualSessionSnapshot::new(None, before.webvpn.clone()),
-            ConnectionMode::WebVpn => DualSessionSnapshot::new(before.direct.clone(), None),
-        };
-        assert_eq!(after, expected);
-        assert!(!parent.runtime_for(mode).has_local_session());
+        assert_eq!(store.load_dual().unwrap().unwrap(), before);
+        assert!(parent.runtime_for(mode).has_local_session());
+        assert!(!parent.runtime_for(mode).authentication_revoked());
         assert!(!parent.runtime_for(other).authentication_revoked());
     }
 }
@@ -571,9 +562,10 @@ async fn 并发核验遇到直连失败时每个读取都回退到_webvpn() {
             .runtime_for(ConnectionMode::WebVpn)
             .remember_account_name(Some("fixture-user"));
         let resolution = client
-            .resolve_route_for_feature(ReadonlyFeature::Classroom)
-            .await;
-        assert_eq!(resolution.mode, ConnectionMode::Direct);
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Classroom))
+            .await
+            .unwrap();
+        assert_eq!(resolution.resolution.mode, ConnectionMode::Direct);
         let workflow = client
             .auth_tree
             .l1_gate(ConnectionMode::Direct)

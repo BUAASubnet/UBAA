@@ -178,6 +178,11 @@ impl UbaaClient {
                 let (vpn_res, vpn_sent, _) = self
                     .run_write_once_with_reauth(ConnectionMode::WebVpn, false, &op)
                     .await;
+                if vpn_res.is_ok()
+                    && let Some(domain) = obs.failure_domain.as_deref()
+                {
+                    self.routing.record_webvpn_fallback(domain);
+                }
                 (vpn_res, vpn_sent)
             }
             result => (result, first_sent),

@@ -131,17 +131,20 @@ impl UbaaClient {
         self.auth_tree.clear_transient_cooldown();
     }
 
-    /// 换网通知：仅调用 `reset_connections()` 失效旧池并后台 500ms 探针更新 `RouteHint`，
+    /// 换网时清除域名偏好、回收旧连接并在后台重新探测网关，
     /// 绝不取消健康的在途请求。
     pub fn on_network_changed(&self) {
         self.prepare_manual_retry();
-        self.routing.probe_in_background();
+        self.routing.on_network_changed();
     }
 
     /// 恢复前台时，换网或后台停留满十秒才重置连接并重新探测网关。
     pub fn on_foreground_resumed(&self, background_duration: Duration, network_changed: bool) {
-        if network_changed || background_duration >= FOREGROUND_RESUME_RESET_THRESHOLD {
+        if network_changed {
             self.on_network_changed();
+        } else if background_duration >= FOREGROUND_RESUME_RESET_THRESHOLD {
+            self.prepare_manual_retry();
+            self.routing.probe_in_background();
         }
     }
 
@@ -559,7 +562,7 @@ fn build_route_state(
 
 #[cfg(test)]
 #[test]
-fn 手动重试保留路线代次和域名回退记录() {
+fn 手动重试保留域名回退记录而换网立即清除() {
     use crate::facade::testing::{PanicTransport, TestProbe};
     use crate::routing::domains::RouteTarget;
     let root = ubaa_test_support::test_temp_dir("manual_retry").unwrap();
@@ -573,14 +576,17 @@ fn 手动重试保留路线代次和域名回退记录() {
     .unwrap();
     let generation = client.route_generation.load(Ordering::Acquire);
     let target = RouteTarget::Feature(crate::domain::ReadonlyFeature::Spoc);
-    client
-        .routing
-        .record_webvpn_fallback(Some("spoc.buaa.edu.cn"));
+    client.routing.record_webvpn_fallback("spoc.buaa.edu.cn");
     client.prepare_manual_retry();
     assert_eq!(client.route_generation.load(Ordering::Acquire), generation);
     let route = client.routing.select_initial_route_sync(target);
     assert_eq!(route.mode, ConnectionMode::WebVpn);
     assert!(route.diagnostic.used_fallback);
+    client.on_network_changed();
+    assert_eq!(
+        client.routing.select_initial_route_sync(target).mode,
+        ConnectionMode::Direct
+    );
 }
 
 #[cfg(test)]

@@ -112,6 +112,16 @@ impl DomainRoutes {
         guard.clear();
     }
 
+    pub(crate) fn forget_target(&self, target: RouteTarget) {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for domain in domains_for(target) {
+            entries.remove(*domain);
+        }
+    }
+
     pub(crate) fn forget(&self, domain: &str) {
         let mut guard = self
             .entries

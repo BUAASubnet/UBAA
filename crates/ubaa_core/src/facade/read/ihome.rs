@@ -106,10 +106,15 @@ impl UbaaClient {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))
             .await?;
-        let initial_auth = self.state_for(route.mode).authentication_generation();
+        let initial_auth = self
+            .state_for(route.resolution.mode)
+            .authentication_generation();
         let key = SingleflightKey::new(
             DOMAIN,
-            format!("{name}:{scope:?}:{:?}:{initial_auth}", route.mode),
+            format!(
+                "{name}:{scope:?}:{:?}:{initial_auth}",
+                route.resolution.mode
+            ),
         );
         let result = self
             .repository
@@ -143,7 +148,7 @@ impl UbaaClient {
             }
             Ok((data, mode))
         });
-        let (resolved_route, result) = singleflight_route(route, result);
+        let (resolved_route, result) = singleflight_route(route.resolution, result);
         self.finish_routed(resolved_route, result)
     }
     pub async fn ihome_notice(&self, id: i64) -> RoutedResult<IhomeNotice> {
