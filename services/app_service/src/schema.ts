@@ -64,7 +64,7 @@ export type TelemetryDay = {
     error_kind: string;
     retryable: boolean;
     source?: string;
-    diagnostic?: Record<string, unknown>;
+    diagnostic?: Record<string, unknown> & { source: string };
   })[];
   timings: (FeatureCount & { metric: string; bucket: string })[];
   minutes?: {
@@ -82,6 +82,16 @@ export type TelemetryRequest = EraseRequest & {
   channel: string;
   days: TelemetryDay[];
 };
+
+function hasDuplicates<T>(items: T[], key: (item: T) => string): boolean {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const value = key(item);
+    if (seen.has(value)) return true;
+    seen.add(value);
+  }
+  return false;
+}
 
 // Schema 校验单个字段；组合唯一性和随校园年份变化的上限在这里判断。
 export function validateTelemetryRequest(
@@ -105,11 +115,26 @@ export function validateTelemetryRequest(
       return false;
     }
     seen.add(key);
-    const minuteKeys = new Set<string>();
-    for (const { minute, event, feature, result } of day.minutes ?? []) {
-      const minuteKey = `${minute}/${event}/${feature}/${result}`;
-      if (minuteKeys.has(minuteKey)) return false;
-      minuteKeys.add(minuteKey);
+    if (
+      hasDuplicates(
+        day.counters,
+        (c) => `${c.event}/${c.feature}/${c.route}/${c.result}`,
+      ) ||
+      hasDuplicates(
+        day.errors,
+        (e) =>
+          `${e.event}/${e.feature}/${e.route}/${e.error_code}/${e.error_kind}/${e.retryable}/${e.source ?? ""}`,
+      ) ||
+      hasDuplicates(
+        day.timings,
+        (t) => `${t.metric}/${t.feature}/${t.route}/${t.bucket}`,
+      ) ||
+      hasDuplicates(
+        day.minutes ?? [],
+        (m) => `${m.minute}/${m.event}/${m.feature}/${m.result}`,
+      )
+    ) {
+      return false;
     }
   }
   return true;

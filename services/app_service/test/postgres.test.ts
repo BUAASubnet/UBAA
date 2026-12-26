@@ -48,12 +48,38 @@ it("从固定 v1 记录迁移并保留已有任务日期", async () => {
     "0001_initial.sql",
     "0002_minute_counts.sql",
     "0003_error_samples.sql",
+    "0004_telemetry_refinements.sql",
   ]);
   const tables = await pool.query(
-    "SELECT to_regclass('minute_counts')::text AS minute_counts, to_regclass('error_samples')::text AS error_samples",
+    "SELECT to_regclass('minute_counts')::text AS minute_counts, to_regclass('error_samples')::text AS error_samples, to_regclass('minute_counts_event_time')::text AS minute_counts_event_time",
   );
   expect(tables.rows[0]).toEqual({
     minute_counts: "minute_counts",
     error_samples: "error_samples",
+    minute_counts_event_time: "minute_counts_event_time",
   });
+  const sampleColumns = await pool.query<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'error_samples'
+       AND column_name = ANY($1)
+     ORDER BY column_name`,
+    [
+      [
+        "channel",
+        "error_kind",
+        "platform",
+        "retryable",
+        "sample_count",
+        "updated_at",
+      ],
+    ],
+  );
+  expect(sampleColumns.rows.map(({ column_name }) => column_name)).toEqual([
+    "channel",
+    "error_kind",
+    "platform",
+    "retryable",
+    "sample_count",
+    "updated_at",
+  ]);
 });

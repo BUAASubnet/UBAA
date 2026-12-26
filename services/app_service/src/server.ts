@@ -276,9 +276,9 @@ async function main(): Promise<void> {
     shareId: process.env.BHPAN_SHARE_ID || DEFAULT_BHPAN_SHARE_ID,
     limits: {
       telemetry: new RateLimit(5),
-      telemetryIp: new RateLimit(60),
+      telemetryIp: new RateLimit(300),
       erase: new RateLimit(3),
-      eraseIp: new RateLimit(20),
+      eraseIp: new RateLimit(60),
       bootstrap: new RateLimit(600),
     },
   });

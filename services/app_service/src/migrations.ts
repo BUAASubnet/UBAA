@@ -13,6 +13,7 @@ export async function migrateSchema(
     "0001_initial.sql",
     "0002_minute_counts.sql",
     "0003_error_samples.sql",
+    "0004_telemetry_refinements.sql",
   ]) {
     const existing = await pool.query(
       "SELECT name FROM schema_versions WHERE name = $1",

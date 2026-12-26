@@ -10,18 +10,19 @@ export class RateLimit {
   ) {}
   allow(key: string): boolean {
     const now = Date.now();
-    for (const [id, entry] of this.windows) {
-      if (entry.start + this.period <= now) this.windows.delete(id);
-      else break;
-    }
     let entry = this.windows.get(key);
     if (!entry || entry.start + this.period <= now) {
       entry = { start: now, count: 0 };
       this.windows.delete(key);
-      while (this.windows.size >= this.maxEntries) {
+      if (this.windows.size >= this.maxEntries) {
+        for (const [id, window] of this.windows) {
+          if (window.start + this.period > now) break;
+          this.windows.delete(id);
+        }
+      }
+      if (this.windows.size >= this.maxEntries) {
         const oldest = this.windows.keys().next().value;
-        if (oldest === undefined) break;
-        this.windows.delete(oldest);
+        if (oldest !== undefined) this.windows.delete(oldest);
       }
       this.windows.set(key, entry);
     }

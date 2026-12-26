@@ -1,4 +1,5 @@
 import { beforeAll, expect, it, vi } from "vitest";
+import { runAggregation } from "../src/aggregate";
 import { campusDay } from "../src/campus_time";
 import { pool, startServer, USER_KEY_SECRET } from "./runtime";
 import {
@@ -527,26 +528,170 @@ it("并发删除与上报完成后不留下安装明细", async () => {
   ).toBe(410);
 });
 
-it("诊断样本与计数分开保存并随安装删除", async () => {
+it.each(["有账号批次在先", "匿名在先"])(
+  "%s时日计数合并入口并补全年级",
+  async (order) => {
+    const batch = createBatch();
+    const [day] = batch.days;
+    const key = await syntheticKey();
+    const named = {
+      ...day,
+      users: [{ key, cohort_type: "unknown", cohort_year: null }],
+      surfaces: ["command"],
+    };
+    const days = order === "有账号批次在先" ? [named, day] : [day, named];
+    for (const entry of days) {
+      expect(
+        (
+          await postTelemetry({
+            ...batch,
+            batch_id: crypto.randomUUID(),
+            days: [entry],
+          })
+        ).status,
+      ).toBe(204);
+    }
+    const active = async () =>
+      (
+        await pool.query(
+          `SELECT user_key <> '' AS named, surface_mask, cohort_type, cohort_year
+           FROM active_days WHERE install_id = $1`,
+          [batch.install_id],
+        )
+      ).rows;
+    expect(await active()).toEqual([
+      { named: true, surface_mask: 3, cohort_type: "unknown", cohort_year: "" },
+    ]);
+    day.users = [{ key, cohort_type: "undergrad", cohort_year: 2024 }];
+    expect((await postTelemetry(batch)).status).toBe(204);
+    expect(await active()).toEqual([
+      {
+        named: true,
+        surface_mask: 3,
+        cohort_type: "undergrad",
+        cohort_year: "2024",
+      },
+    ]);
+  },
+);
+
+it("诊断样本按来源累加，保留最新诊断并随安装删除", async () => {
   const payload = createBatch();
-  const diagnostic = {
-    source: "crates/ubaa_core/src/features/http.rs:12",
-    stage: "response",
-    reason: "http_server_error",
-    status: 503,
+  const [day] = payload.days;
+  const error = { ...day.errors[0], feature: "repair", count: 2 };
+  const source = "crates/ubaa_core/src/features/http.rs:12";
+  const other = "crates/ubaa_core/src/features/http.rs:13";
+  const diagnostic = { source, stage: "response", status: 503 };
+  const first = {
+    ...payload,
+    days: [{ ...day, errors: [{ ...error, diagnostic }] }],
   };
-  Object.assign(payload.days[0].errors[0], { diagnostic });
-  expect((await postTelemetry(payload)).status).toBe(204);
-  expect((await postTelemetry(payload)).status).toBe(204);
-  const row = await pool.query<{ diagnostic: typeof diagnostic }>(
-    "SELECT diagnostic FROM error_samples WHERE install_id = $1",
+  expect((await postTelemetry(first)).status).toBe(204);
+  expect((await postTelemetry(first)).status).toBe(204);
+  const latest = { ...diagnostic, status: 502 };
+  const errors = [
+    { ...error, diagnostic: latest, count: 3 },
+    { ...error, diagnostic: latest, retryable: true, error_kind: "network" },
+    { ...error, source: other, diagnostic, count: 4 },
+  ];
+  expect(
+    (
+      await postTelemetry({
+        ...payload,
+        batch_id: crypto.randomUUID(),
+        days: [{ ...day, errors }],
+      })
+    ).status,
+  ).toBe(204);
+  const rows = await pool.query(
+    `SELECT source, diagnostic, platform, channel, error_kind, retryable, sample_count, updated_at
+     FROM error_samples WHERE install_id = $1 ORDER BY source`,
     [payload.install_id],
   );
-  expect(row.rows[0]?.diagnostic).toEqual(diagnostic);
+  const common = {
+    platform: "linux",
+    channel: "github",
+    updated_at: expect.stringMatching(/^\d{4}-/),
+  };
+  expect(rows.rows).toEqual([
+    {
+      ...common,
+      source,
+      diagnostic: latest,
+      error_kind: "network",
+      retryable: 1,
+      sample_count: 7,
+    },
+    {
+      ...common,
+      source: other,
+      diagnostic,
+      error_kind: "upstream",
+      retryable: 0,
+      sample_count: 4,
+    },
+  ]);
   expect((await erase(payload.install_id)).status).toBe(204);
   const deleted = await pool.query(
     "SELECT diagnostic FROM error_samples WHERE install_id = $1",
     [payload.install_id],
   );
   expect(deleted.rows).toHaveLength(0);
+});
+
+it("汇总锁被占用时跳过，释放后仅汇总北京时间昨天及以前的数据", async () => {
+  const payload = createBatch();
+  const [day] = payload.days;
+  const version = "2.0.0+43210";
+  const key = await syntheticKey();
+  const days = [-1, 0, 1].map((offset) => ({
+    ...day,
+    day: relativeDay(offset),
+    app_version: version,
+    users:
+      offset === -1 ? [] : [{ key, cohort_type: "unknown", cohort_year: null }],
+  }));
+  expect((await postTelemetry({ ...payload, days })).status).toBe(204);
+  const active = async () =>
+    (
+      await pool.query(
+        "SELECT day FROM active_daily WHERE dimension = 'app_version' AND value = $1 ORDER BY day",
+        [version],
+      )
+    ).rows;
+  await pool.query(
+    "INSERT INTO active_daily (day, dimension, value, users, devices) VALUES ($1, 'app_version', $2, 1, 1)",
+    [day.day, version],
+  );
+  const client = await pool.connect();
+  const scheduled = Date.parse(`${day.day}T00:00:00+08:00`);
+  try {
+    await client.query(
+      "SELECT pg_advisory_lock(hashtextextended('ubaa:aggregate', 0))",
+    );
+    await runAggregation(pool, scheduled);
+    expect(await active()).toEqual([{ day: day.day }]);
+  } finally {
+    await client.query(
+      "SELECT pg_advisory_unlock(hashtextextended('ubaa:aggregate', 0))",
+    );
+    client.release();
+  }
+  await runAggregation(pool, scheduled);
+  const yesterday = days[0].day;
+  expect(await active()).toEqual([{ day: yesterday }]);
+  for (const table of ["counter_daily", "error_daily", "timing_daily"]) {
+    const result = await pool.query(
+      `SELECT day FROM ${table} WHERE app_version = $1`,
+      [version],
+    );
+    expect(result.rows).toEqual([{ day: yesterday }]);
+  }
+  const monthly = await pool.query(
+    "SELECT month, users, devices FROM active_monthly WHERE dimension = 'app_version' AND value = $1",
+    [version],
+  );
+  expect(monthly.rows).toEqual([
+    { month: yesterday.slice(0, 7), users: 0, devices: 1 },
+  ]);
 });

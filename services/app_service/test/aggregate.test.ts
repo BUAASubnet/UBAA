@@ -106,24 +106,26 @@ async function groups(period: string) {
   );
 }
 
-it("首次运行按计划时间覆盖十个校园日及相交月份，并独立去重各维度", async () => {
+it("首次运行按计划时间覆盖八个已完成校园日及相交月份，并独立去重各维度", async () => {
   await runQueries([
     active("2025-11-21", "old"),
     active("2025-11-22", "first"),
     active("2025-12-02", "future"),
-    active("2025-11-30", "device-a", "shared"),
-    active("2025-11-30", "device-a", "shared", "2.1.0"),
-    active("2025-11-30", "device-b", "shared", "2.0.0", "ios", "app_store"),
-    active("2025-11-30", "device-c"),
-    active("2025-12-01", "last"),
+    active("2025-11-29", "device-a", "shared"),
+    active("2025-11-29", "device-a", "shared", "2.1.0"),
+    active("2025-11-29", "device-b", "shared", "2.0.0", "ios", "app_store"),
+    active("2025-11-29", "device-c"),
+    active("2025-11-30", "today"),
+    active("2025-12-01", "tomorrow"),
   ]);
 
-  // UTC 29 日 19:00 是校园 30 日 03:00。
+  // UTC 29 日 19:00 是校园 30 日 03:00，只汇总截至 29 日的已完成日期。
   await scheduled("2025-11-29T19:00:00Z");
   expect(await lastSuccess()).toBe("2025-11-30");
   expect(await groups("2025-11-21")).toEqual({});
   expect((await groups("2025-11-22"))["all/"]).toEqual([0, 1]);
-  expect((await groups("2025-12-01"))["all/"]).toEqual([0, 1]);
+  expect(await groups("2025-11-30")).toEqual({});
+  expect(await groups("2025-12-01")).toEqual({});
   expect(await groups("2025-12-02")).toEqual({});
   const day = {
     "all/": [1, 3],
@@ -136,12 +138,12 @@ it("首次运行按计划时间覆盖十个校园日及相交月份，并独立�
     "cohort/undergrad:2024": [1, 2],
     "cohort/": [0, 1],
   };
-  expect(await groups("2025-11-30")).toEqual(day);
+  expect(await groups("2025-11-29")).toEqual(day);
   expect((await groups("2025-11"))["all/"]).toEqual([1, 5]);
-  expect((await groups("2025-12"))["all/"]).toEqual([0, 2]);
+  expect(await groups("2025-12")).toEqual({});
 
   await scheduled("2025-11-29T19:00:00Z");
-  expect(await groups("2025-11-30")).toEqual(day);
+  expect(await groups("2025-11-29")).toEqual(day);
 });
 
 it("月底第七天晚间上报进入日表和月表；八日定稿后删除不改写旧结果", async () => {

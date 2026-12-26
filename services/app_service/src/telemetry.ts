@@ -32,64 +32,68 @@ const INSTALL_ERASED: HttpResponse = {
   body: JSON.stringify("install_erased"),
 };
 
-function detailUpsertSql(
-  table: string,
-  key: string[],
-  columns: string[],
-  update: string,
-): string {
-  const names = [...key, ...columns];
+const ACTIVE_GROUP = "day = $1 AND install_id = $2 AND app_version = $3";
+
+function countUpsert(table: string, dimensions: string) {
   return `
-    INSERT INTO ${table} (${names.join(", ")})
-    SELECT ${names.map((_, index) => `$${index + 1}`).join(", ")}
-    WHERE ${acceptedBatch(names.length)}
-    ON CONFLICT (${key.join(", ")}) DO UPDATE SET ${update.replaceAll("= count", `= ${table}.count`).replaceAll("= surface_mask", `= ${table}.surface_mask`)}
+    INSERT INTO ${table} (day, install_id, app_version, platform, channel, ${dimensions}, count)
+    SELECT $1, $2, $3, $4, $5, ${dimensions}, count
+    FROM jsonb_populate_recordset(NULL::${table}, $6::jsonb)
+    WHERE ${acceptedBatch(6)}
+    ON CONFLICT (day, install_id, app_version, ${dimensions})
+    DO UPDATE SET count = ${table}.count + excluded.count
   `;
 }
 
-const KEYED_BY_VERSION = ["day", "install_id", "app_version"];
-const EVENT_DIMENSIONS = ["event", "feature", "route"];
-const UPDATE_COUNT = "count = count + excluded.count";
-const COUNT_COLUMNS = ["platform", "channel", "count"];
-
 const UPSERTS = {
-  active: detailUpsertSql(
-    "active_days",
-    ["day", "install_id", "user_key", "app_version"],
-    ["platform", "channel", "cohort_type", "cohort_year", "surface_mask"],
-    "surface_mask = surface_mask | excluded.surface_mask",
-  ),
-  counter: detailUpsertSql(
-    "counter_days",
-    [...KEYED_BY_VERSION, ...EVENT_DIMENSIONS, "result"],
-    COUNT_COLUMNS,
-    UPDATE_COUNT,
-  ),
-  error: detailUpsertSql(
+  active: `
+    INSERT INTO active_days (day, install_id, app_version, surface_mask, platform, channel,
+                             user_key, cohort_type, cohort_year)
+    SELECT $1, $2, $3, $4::int | COALESCE((
+      SELECT surface_mask FROM active_days WHERE ${ACTIVE_GROUP} AND user_key = ''
+    ), 0), $5, $6, $7, $8, $9
+    WHERE ${acceptedBatch(9)}
+      AND ($7::text <> '' OR NOT EXISTS (
+        SELECT 1 FROM active_days WHERE ${ACTIVE_GROUP} AND user_key <> ''
+      ))
+    ON CONFLICT (day, install_id, user_key, app_version) DO UPDATE SET
+      surface_mask = active_days.surface_mask | excluded.surface_mask,
+      platform = COALESCE(NULLIF(active_days.platform, ''), excluded.platform),
+      channel = COALESCE(NULLIF(active_days.channel, ''), excluded.channel),
+      cohort_type = CASE WHEN active_days.cohort_type IN ('', 'unknown')
+                          AND excluded.cohort_type NOT IN ('', 'unknown')
+                         THEN excluded.cohort_type ELSE active_days.cohort_type END,
+      cohort_year = CASE WHEN active_days.cohort_year IN ('', 'unknown')
+                          AND excluded.cohort_year NOT IN ('', 'unknown')
+                         THEN excluded.cohort_year ELSE active_days.cohort_year END
+  `,
+  updateNamed: `
+    UPDATE active_days SET surface_mask = surface_mask | $4,
+      platform = COALESCE(NULLIF(platform, ''), $5),
+      channel = COALESCE(NULLIF(channel, ''), $6)
+    WHERE ${ACTIVE_GROUP} AND user_key <> '' AND ${acceptedBatch(6)}
+  `,
+  deleteAnonymous: `
+    DELETE FROM active_days WHERE ${ACTIVE_GROUP} AND user_key = '' AND ${acceptedBatch(3)}
+  `,
+  counter: countUpsert("counter_days", "event, feature, route, result"),
+  error: countUpsert(
     "error_days",
-    [
-      ...KEYED_BY_VERSION,
-      ...EVENT_DIMENSIONS,
-      "error_code",
-      "error_kind",
-      "retryable",
-      "source",
-    ],
-    COUNT_COLUMNS,
-    UPDATE_COUNT,
+    "event, feature, route, error_code, error_kind, retryable, source",
   ),
-  sample: detailUpsertSql(
-    "error_samples",
-    [...KEYED_BY_VERSION, ...EVENT_DIMENSIONS, "error_code", "source"],
-    ["diagnostic"],
-    "diagnostic = excluded.diagnostic",
-  ),
-  timing: detailUpsertSql(
-    "timing_days",
-    [...KEYED_BY_VERSION, "metric", "feature", "route", "bucket"],
-    COUNT_COLUMNS,
-    UPDATE_COUNT,
-  ),
+  timing: countUpsert("timing_days", "metric, feature, route, bucket"),
+  sample: `
+    INSERT INTO error_samples (day, install_id, app_version, platform, channel,
+      event, feature, route, error_code, source, diagnostic, error_kind, retryable, sample_count, updated_at)
+    SELECT $1, $2, $3, $4, $5, event, feature, route, error_code, source,
+           diagnostic, error_kind, retryable, sample_count, $7
+    FROM jsonb_populate_recordset(NULL::error_samples, $6::jsonb)
+    WHERE ${acceptedBatch(7)}
+    ON CONFLICT (day, install_id, app_version, event, feature, route, error_code, source)
+    DO UPDATE SET diagnostic = excluded.diagnostic, platform = excluded.platform,
+      channel = excluded.channel, error_kind = excluded.error_kind, retryable = excluded.retryable,
+      sample_count = error_samples.sample_count + excluded.sample_count, updated_at = excluded.updated_at
+  `,
   // 每个日期版本组合只占一条语句，分钟数组作为一个 JSON 参数传入。
   minute: `
     INSERT INTO minute_counts (minute_at, event, feature, result, platform, channel, count)
@@ -165,6 +169,7 @@ export async function reportTelemetry(
     ({ day }) => firstDay <= day && day <= lastDay,
   );
   const keys = await userKeys(days, deps.userKeySecret);
+  const receivedAt = now.toISOString();
   const nonce = crypto.randomUUID();
   const gate = [install_id, batch_id, nonce];
   const queries: [string, unknown[]][] = [
@@ -174,7 +179,7 @@ export async function reportTelemetry(
         SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM erased_installs WHERE install_id = $4)
         ON CONFLICT (batch_id) DO NOTHING
       `,
-      [batch_id, nonce, now.toISOString(), install_id],
+      [batch_id, nonce, receivedAt, install_id],
     ],
   ];
 
@@ -193,118 +198,71 @@ export async function reportTelemetry(
       (surfaces.includes("command") ? 2 : 0);
     const dimensions = [day, install_id, app_version];
     const hasDailyCounts = counters.length || errors.length || timings.length;
-    // 纯分钟续批没有新的按天活跃记录。
-    if (users.length === 0 && (!minutes?.length || hasDailyCounts)) {
-      queries.push([
-        UPSERTS.active,
-        [
-          day,
-          install_id,
-          "",
-          app_version,
-          platform,
-          channel,
-          "",
-          "",
-          surfaceMask,
-          ...gate,
-        ],
-      ]);
-    } else {
+    const active = [...dimensions, surfaceMask, platform, channel];
+    if (users.length) {
       for (const { key, cohort_type, cohort_year } of users) {
         const userKey = keys.get(key);
         if (userKey === undefined) throw new Error("缺少用户标识转换结果");
         queries.push([
           UPSERTS.active,
-          [
-            day,
-            install_id,
-            userKey,
-            app_version,
-            platform,
-            channel,
-            cohort_type,
-            cohort_year ?? "",
-            surfaceMask,
-            ...gate,
-          ],
+          [...active, userKey, cohort_type, cohort_year ?? "", ...gate],
         ]);
       }
+      queries.push([UPSERTS.deleteAnonymous, [...dimensions, ...gate]]);
+    } else if (!minutes?.length || hasDailyCounts) {
+      // 纯分钟续批不改变活跃记录。日计数优先归入已有账号。
+      queries.push(
+        [UPSERTS.updateNamed, [...active, ...gate]],
+        [UPSERTS.active, [...active, "", "", "", ...gate]],
+      );
     }
-    for (const { event, feature, route, result, count } of counters) {
+
+    const detail = [...dimensions, platform, channel];
+    if (counters.length) {
       queries.push([
         UPSERTS.counter,
-        [
-          ...dimensions,
-          event,
-          feature,
-          route,
-          result,
-          platform,
-          channel,
-          count,
-          ...gate,
-        ],
+        [...detail, JSON.stringify(counters), ...gate],
       ]);
     }
-    for (const {
-      event,
-      feature,
-      route,
-      error_code,
-      error_kind,
-      retryable,
-      source,
-      diagnostic,
-      count,
-    } of errors) {
-      if (diagnostic) {
+    if (errors.length) {
+      const rows = errors.map(({ source, retryable, ...error }) => ({
+        ...error,
+        source: source ?? "",
+        retryable: Number(retryable),
+      }));
+      queries.push([UPSERTS.error, [...detail, JSON.stringify(rows), ...gate]]);
+
+      // 样本键不含分类和重试标记。同批相同来源只写一次，保留最后的诊断。
+      const samples = new Map<
+        string,
+        (typeof rows)[number] & { sample_count: number }
+      >();
+      for (const error of rows) {
+        if (!error.diagnostic) continue;
+        const source = error.source || error.diagnostic.source;
+        const key = `${error.event}/${error.feature}/${error.route}/${error.error_code}/${source}`;
+        samples.set(key, {
+          ...error,
+          source,
+          sample_count: (samples.get(key)?.sample_count ?? 0) + error.count,
+        });
+      }
+      if (samples.size) {
         queries.push([
           UPSERTS.sample,
           [
-            ...dimensions,
-            event,
-            feature,
-            route,
-            error_code,
-            source ?? "",
-            JSON.stringify(diagnostic),
+            ...detail,
+            JSON.stringify([...samples.values()]),
+            receivedAt,
             ...gate,
           ],
         ]);
       }
-      queries.push([
-        UPSERTS.error,
-        [
-          ...dimensions,
-          event,
-          feature,
-          route,
-          error_code,
-          error_kind,
-          Number(retryable),
-          source ?? "",
-          platform,
-          channel,
-          count,
-          ...gate,
-        ],
-      ]);
     }
-    for (const { metric, feature, route, bucket, count } of timings) {
+    if (timings.length) {
       queries.push([
         UPSERTS.timing,
-        [
-          ...dimensions,
-          metric,
-          feature,
-          route,
-          bucket,
-          platform,
-          channel,
-          count,
-          ...gate,
-        ],
+        [...detail, JSON.stringify(timings), ...gate],
       ]);
     }
     if (minutes?.length) {
