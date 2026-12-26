@@ -9,7 +9,10 @@ final class LocalNetworkMonitor {
   LocalNetworkMonitor({
     Future<Set<String>> Function()? readState,
     Stream<Set<String>>? events,
-    Duration debounceDuration = defaultDebounceDuration,
+    Duration offlineGraceDuration = defaultOfflineGraceDuration,
+    Duration onlineRecoveryDuration = defaultOnlineRecoveryDuration,
+    Duration networkChangeDebounceDuration =
+        defaultNetworkChangeDebounceDuration,
   }) : _readState =
            readState ??
            (_android
@@ -25,11 +28,27 @@ final class LocalNetworkMonitor {
                : ConnectivityPlatform.instance.onConnectivityChanged.map(
                    _types,
                  )),
-       _debounceDuration = debounceDuration {
-    if (_debounceDuration.isNegative) {
+       _offlineGraceDuration = offlineGraceDuration,
+       _onlineRecoveryDuration = onlineRecoveryDuration,
+       _networkChangeDebounceDuration = networkChangeDebounceDuration {
+    if (_offlineGraceDuration.isNegative) {
       throw ArgumentError.value(
-        debounceDuration,
-        'debounceDuration',
+        offlineGraceDuration,
+        'offlineGraceDuration',
+        'must not be negative',
+      );
+    }
+    if (_onlineRecoveryDuration.isNegative) {
+      throw ArgumentError.value(
+        onlineRecoveryDuration,
+        'onlineRecoveryDuration',
+        'must not be negative',
+      );
+    }
+    if (_networkChangeDebounceDuration.isNegative) {
+      throw ArgumentError.value(
+        networkChangeDebounceDuration,
+        'networkChangeDebounceDuration',
         'must not be negative',
       );
     }
@@ -39,7 +58,15 @@ final class LocalNetworkMonitor {
     );
   }
 
-  static const Duration defaultDebounceDuration = Duration(milliseconds: 800);
+  static const Duration defaultOfflineGraceDuration = Duration(
+    milliseconds: 350,
+  );
+  static const Duration defaultOnlineRecoveryDuration = Duration(
+    milliseconds: 100,
+  );
+  static const Duration defaultNetworkChangeDebounceDuration = Duration(
+    milliseconds: 300,
+  );
   static bool get _android =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   static const _methods = MethodChannel('cn.edu.ubaa/default_network');
@@ -59,7 +86,9 @@ final class LocalNetworkMonitor {
 
   final Future<Set<String>> Function() _readState;
   final Stream<Set<String>> _events;
-  final Duration _debounceDuration;
+  final Duration _offlineGraceDuration;
+  final Duration _onlineRecoveryDuration;
+  final Duration _networkChangeDebounceDuration;
   late final StreamController<bool> _controller;
   StreamSubscription<Set<String>>? _subscription;
   Timer? _debounceTimer;
@@ -75,7 +104,7 @@ final class LocalNetworkMonitor {
   /// 后台挂起或取消在途恢复读取，避免迟到结果污染已提交基线。
   void pause() => _stop();
 
-  /// 前台恢复时同步读取当前网络状态并立即提交基线，避免重订阅后 800ms 延迟重复通知。
+  /// 前台恢复时同步读取当前网络状态并立即提交基线，避免重订阅后防抖延迟重复通知。
   Future<({bool online, bool changed})> resume() async {
     if (_disposed) {
       return (online: _committed?.isNotEmpty ?? true, changed: false);
@@ -134,20 +163,13 @@ final class LocalNetworkMonitor {
     if (_disposed || epoch != _epoch || !_controller.hasListener) return;
     final state = _normalize(rawState);
 
-    if (state.isEmpty) {
-      _cancelDebounce();
-      final committed = _committed;
-      if (committed == null || committed.isNotEmpty) {
-        _committed = const <String>{};
-        _controller.add(false);
-      }
-      return;
-    }
-
     final committed = _committed;
     if (committed == null) {
       _cancelDebounce();
       _committed = Set<String>.unmodifiable(state);
+      if (state.isEmpty) {
+        _controller.add(false);
+      }
       return;
     }
 
@@ -163,21 +185,29 @@ final class LocalNetworkMonitor {
       return;
     }
 
-    _scheduleDebounce(state, epoch);
+    final Duration delay;
+    if (state.isEmpty) {
+      delay = _offlineGraceDuration;
+    } else if (committed.isEmpty) {
+      delay = _onlineRecoveryDuration;
+    } else {
+      delay = _networkChangeDebounceDuration;
+    }
+    _scheduleDebounce(state, delay, epoch);
   }
 
-  void _scheduleDebounce(Set<String> state, int epoch) {
+  void _scheduleDebounce(Set<String> state, Duration delay, int epoch) {
     _cancelDebounce();
     final target = Set<String>.unmodifiable(state);
     _pending = target;
-    _debounceTimer = Timer(_debounceDuration, () {
+    _debounceTimer = Timer(delay, () {
       if (_disposed || epoch != _epoch || !_controller.hasListener) return;
       _debounceTimer = null;
       _pending = null;
       final committed = _committed;
       if (committed != null && setEquals(committed, target)) return;
       _committed = target;
-      _controller.add(true);
+      _controller.add(target.isNotEmpty);
     });
   }
 

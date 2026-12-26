@@ -50,7 +50,8 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
                   onFeatureOpened: _recordFeatureOpened,
                   onGradeCheckComplete: widget.onGradeCheckComplete,
                   foregroundResumed: _foregroundResumed,
-                  isBackgrounded: () => _wasBackgrounded,
+                  backgrounded: _backgrounded,
+                  resumed: _appResumed,
                   session: auth,
                   navigator: navigator!,
                 );

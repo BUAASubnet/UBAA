@@ -35,7 +35,8 @@ class AuthenticatedHost extends StatefulWidget {
     required this.onFeatureOpened,
     this.onGradeCheckComplete,
     required this.foregroundResumed,
-    required this.isBackgrounded,
+    required this.backgrounded,
+    required this.resumed,
   });
 
   final AppSession controller;
@@ -52,7 +53,8 @@ class AuthenticatedHost extends StatefulWidget {
   final ValueChanged<String> onFeatureOpened;
   final ValueChanged<bool>? onGradeCheckComplete;
   final Listenable foregroundResumed;
-  final bool Function() isBackgrounded;
+  final ValueListenable<bool> backgrounded;
+  final Listenable resumed;
 
   static Widget shellOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_SessionShell>()?.shell ??
@@ -69,8 +71,7 @@ class _SessionShell extends InheritedWidget {
   bool updateShouldNotify(_SessionShell oldWidget) => oldWidget.shell != shell;
 }
 
-class _AuthenticatedHostState extends State<AuthenticatedHost>
-    with WidgetsBindingObserver {
+class _AuthenticatedHostState extends State<AuthenticatedHost> {
   late final _session = widget.controller;
   late final _auth = widget.session;
   HostStores get _stores => widget.stores;
@@ -82,12 +83,6 @@ class _AuthenticatedHostState extends State<AuthenticatedHost>
   bool _homeFrameReported = false;
   bool _homeFrameCallbackScheduled = false;
   bool _disposed = false;
-  late bool _background = switch (WidgetsBinding.instance.lifecycleState) {
-    AppLifecycleState.hidden ||
-    AppLifecycleState.paused ||
-    AppLifecycleState.detached => true,
-    _ => false,
-  };
   int _preferenceRevision = 0;
   late final HostLocalData _localData = HostLocalData(
     session: _session,
@@ -107,9 +102,8 @@ class _AuthenticatedHostState extends State<AuthenticatedHost>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _bindings = HostSessionBindings(session: _session);
-    if (_background || widget.isBackgrounded()) {
+    if (widget.backgrounded.value) {
       _bindings.onBackgrounded();
     }
     _gradeWatch = HostGradeScoreWatch(
@@ -123,6 +117,8 @@ class _AuthenticatedHostState extends State<AuthenticatedHost>
     );
     _bindings.homeState.addListener(_checkHomeGrades);
     widget.foregroundResumed.addListener(_onForegroundResumed);
+    widget.backgrounded.addListener(_onBackgroundedChanged);
+    widget.resumed.addListener(_onAppResumed);
     _installFeatures();
     _session.user.addListener(_syncLocalPreferences);
     unawaited(_places.restore(_auth));
@@ -186,7 +182,7 @@ class _AuthenticatedHostState extends State<AuthenticatedHost>
 
   bool _canCheckGrades() =>
       !_disposed &&
-      !widget.isBackgrounded() &&
+      !widget.backgrounded.value &&
       _homeFrameReported &&
       _session.phase.value == AppPhase.home;
 
@@ -199,26 +195,9 @@ class _AuthenticatedHostState extends State<AuthenticatedHost>
     _gradeWatch?.onForegroundResumed(_bindings.homeState.value);
   }
 
-  @override
-  void didUpdateWidget(covariant AuthenticatedHost oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.foregroundResumed != widget.foregroundResumed) {
-      oldWidget.foregroundResumed.removeListener(_onForegroundResumed);
-      widget.foregroundResumed.addListener(_onForegroundResumed);
-    }
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_auth.isActive) return;
-    if (state == AppLifecycleState.resumed) _widgets?.onResumed();
-    final hidden =
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached;
-    if (_background == hidden) return;
-    _background = hidden;
-    if (hidden) {
+  void _onBackgroundedChanged() {
+    if (_disposed || !_auth.isActive) return;
+    if (widget.backgrounded.value) {
       _bindings.onBackgrounded();
       _widgets?.publish(immediate: true);
     } else {
@@ -227,11 +206,34 @@ class _AuthenticatedHostState extends State<AuthenticatedHost>
     }
   }
 
+  void _onAppResumed() {
+    if (_disposed || !_auth.isActive) return;
+    _widgets?.onResumed();
+  }
+
+  @override
+  void didUpdateWidget(covariant AuthenticatedHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.foregroundResumed != widget.foregroundResumed) {
+      oldWidget.foregroundResumed.removeListener(_onForegroundResumed);
+      widget.foregroundResumed.addListener(_onForegroundResumed);
+    }
+    if (oldWidget.backgrounded != widget.backgrounded) {
+      oldWidget.backgrounded.removeListener(_onBackgroundedChanged);
+      widget.backgrounded.addListener(_onBackgroundedChanged);
+    }
+    if (oldWidget.resumed != widget.resumed) {
+      oldWidget.resumed.removeListener(_onAppResumed);
+      widget.resumed.addListener(_onAppResumed);
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;
     widget.foregroundResumed.removeListener(_onForegroundResumed);
-    WidgetsBinding.instance.removeObserver(this);
+    widget.backgrounded.removeListener(_onBackgroundedChanged);
+    widget.resumed.removeListener(_onAppResumed);
     _session.user.removeListener(_syncLocalPreferences);
     _widgets?.dispose();
     _bindings.homeState.removeListener(_checkHomeGrades);

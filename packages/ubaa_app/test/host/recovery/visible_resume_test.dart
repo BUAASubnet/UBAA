@@ -153,7 +153,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('后端打开期间进入后台，迟到实例等待窗口可见才订阅和恢复', (tester) async {
+  testWidgets('后端打开期间进入后台，迟到实例等待 resumed 才订阅和恢复', (tester) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final events = StreamController<bool>.broadcast();
     final opened = Completer<FakeBridgeAdapter>();
@@ -178,17 +178,23 @@ void main() {
     expect(events.hasListener, isFalse);
     expect(client.fetchedCoreSlots, isEmpty);
 
+    // 仅进入 inactive 不提前消费后台状态，直到 resumed 才订阅并启动恢复。
     tester.showApp(resume: false);
-    await accounts.settle(tester);
     await tester.pump();
-    expect(events.hasListener, isTrue);
-    expect(client.fetchedCoreSlots, isNotEmpty);
-    final readsBeforeResumed = client.fetchedCoreSlots.length;
+    expect(events.hasListener, isFalse);
+    expect(client.fetchedCoreSlots, isEmpty);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await accounts.settle(tester);
     await tester.pump();
-    expect(client.fetchedCoreSlots.length, readsBeforeResumed);
+    expect(events.hasListener, isTrue);
+    expect(client.fetchedCoreSlots, isNotEmpty);
+    final readsAfterResumed = client.fetchedCoreSlots.length;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await accounts.settle(tester);
+    await tester.pump();
+    expect(client.fetchedCoreSlots.length, readsAfterResumed);
     await tester.pumpWidget(const SizedBox());
     await events.close();
   });
@@ -210,7 +216,7 @@ void main() {
       ),
     );
     tester.hideApp();
-    tester.showApp(resume: false);
+    tester.showApp();
     opened.complete(backend);
     await accounts.settle(tester);
     await tester.pump();
@@ -220,7 +226,9 @@ void main() {
   });
 
   for (final hidden in [AppLifecycleState.hidden, AppLifecycleState.paused]) {
-    testWidgets('$hidden 后窗口可见但未获焦点，恢复订阅与重验且获焦点不重复恢复', (tester) async {
+    testWidgets('$hidden 经 inactive 恢复到 resumed 时仅在 resumed 恢复一次并保留后台时长', (
+      tester,
+    ) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final events = StreamController<bool>.broadcast();
       final accounts = await fixtures.widgetAccounts(tester);
@@ -249,6 +257,12 @@ void main() {
       await tester.pump(const Duration(hours: 1));
 
       tester.showApp(resume: false);
+      await tester.pump();
+      expect(events.hasListener, isFalse);
+      expect(client.foregroundResumes, isEmpty);
+      expect(client.fetchedCoreSlots, isEmpty);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await accounts.settle(tester);
       await tester.pump();
       expect(events.hasListener, isTrue);
@@ -256,20 +270,20 @@ void main() {
         (backgroundDuration: const Duration(hours: 1), networkChanged: false),
       ]);
       expect(client.fetchedCoreSlots, isNotEmpty);
-      final readsAfterShow = client.fetchedCoreSlots.length;
+      final readsAfterResume = client.fetchedCoreSlots.length;
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await accounts.settle(tester);
       await tester.pump();
       expect(client.foregroundResumes.length, 1);
-      expect(client.fetchedCoreSlots.length, readsAfterShow);
+      expect(client.fetchedCoreSlots.length, readsAfterResume);
       await tester.pumpWidget(const SizedBox());
       expect(events.hasListener, isFalse);
       await events.close();
     });
   }
 
-  testWidgets('仅窗口焦点变化不重启恢复，在途恢复跨隐藏与重新可见不重复并发', (tester) async {
+  testWidgets('仅窗口焦点变化不重启恢复，且 inactive 不提前消费后台状态', (tester) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final accounts = await fixtures.widgetAccounts(tester);
     final client = FakeBridgeSessionClient()..savedSession = true;
@@ -287,25 +301,26 @@ void main() {
     await accounts.settle(tester);
     await tester.pump();
     client.fetchedCoreSlots.clear();
+    client.foregroundResumes.clear();
     await tester.pump(const Duration(hours: 1));
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await accounts.settle(tester);
     await tester.pump();
+    expect(client.foregroundResumes, isEmpty);
     expect(client.fetchedCoreSlots, isEmpty);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
-    expect(client.fetchedCoreSlots, isNotEmpty);
+    expect(client.foregroundResumes, isEmpty);
+    expect(client.fetchedCoreSlots, isEmpty);
 
-    client.fetchedCoreSlots.clear();
-    await tester.pump(const Duration(hours: 1));
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await accounts.settle(tester);
     await tester.pump();
+    expect(client.foregroundResumes, hasLength(1));
     expect(client.fetchedCoreSlots, isNotEmpty);
     await tester.pumpWidget(const SizedBox());
   });

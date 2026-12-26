@@ -45,6 +45,9 @@ export class Connectivity {
     if (capabilities.length == 0) {
       return Connectivity.CONNECTIVITY_NONE;
     }
+    if (capabilities.includes(connection.NetBearType.BEARER_VPN)) {
+      return Connectivity.CONNECTIVITY_VPN;
+    }
     if (capabilities.includes(connection.NetBearType.BEARER_WIFI)) {
       return Connectivity.CONNECTIVITY_WIFI;
     }

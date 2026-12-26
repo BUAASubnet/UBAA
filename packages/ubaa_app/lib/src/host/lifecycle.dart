@@ -58,10 +58,12 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   }
 
   bool _disposed = false;
-  bool _wasBackgrounded = false;
+  final _backgrounded = ValueNotifier<bool>(false);
+  bool get _wasBackgrounded => _backgrounded.value;
   DateTime? _backgroundedAt;
   int _resumeGeneration = 0;
   final _foregroundResumed = ValueNotifier<int>(0);
+  final _appResumed = ValueNotifier<int>(0);
   ({bool privacyAccepted})? _pendingStartupBootstrap;
   DartCrashHandlers? _crashHandlers;
   late TelemetryClient _appServiceTelemetry;
@@ -99,7 +101,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _listenForLaunch();
-    _wasBackgrounded = switch (WidgetsBinding.instance.lifecycleState) {
+    _backgrounded.value = switch (WidgetsBinding.instance.lifecycleState) {
       AppLifecycleState.paused ||
       AppLifecycleState.hidden ||
       AppLifecycleState.detached => true,
@@ -415,7 +417,9 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _stopNetworkChanges();
     _disposeOwnedNetworkMonitor();
     _networkMonitor = null;
+    _backgrounded.dispose();
     _foregroundResumed.dispose();
+    _appResumed.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _readySession?.phase.removeListener(_onPhase);
     unawaited(_readySession?.dispose());
@@ -476,22 +480,21 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
       final enteringBackground = !_wasBackgrounded;
-      _wasBackgrounded = true;
       _resumeGeneration++;
       if (enteringBackground) {
         _backgroundedAt ??= clock.now();
-        if (_mobile) {
-          unawaited(_appSync?.attempt(force: true) ?? Future<void>.value());
-        }
       }
       _stopNetworkChanges();
+      _backgrounded.value = true;
+      if (enteringBackground && _mobile) {
+        unawaited(_appSync?.attempt(force: true) ?? Future<void>.value());
+      }
       return;
     }
-    final visible =
-        state == AppLifecycleState.resumed ||
-        state == AppLifecycleState.inactive;
-    if (visible && _wasBackgrounded) {
-      _wasBackgrounded = false;
+    if (state != AppLifecycleState.resumed) {
+      return;
+    }
+    if (_wasBackgrounded) {
       final backgroundedAt = _backgroundedAt;
       final rawDuration = backgroundedAt == null
           ? Duration.zero
@@ -499,11 +502,10 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       final backgroundDuration = rawDuration.isNegative
           ? Duration.zero
           : rawDuration;
+      _backgrounded.value = false;
       if (_readySession == null) {
         _backgroundedAt = null;
-        return;
-      }
-      if (_networkMonitor case final monitor?) {
+      } else if (_networkMonitor case final monitor?) {
         final generation = ++_resumeGeneration;
         unawaited(_resumeWithMonitor(monitor, backgroundDuration, generation));
       } else {
@@ -511,6 +513,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         _completeForegroundResume(backgroundDuration: backgroundDuration);
       }
     }
+    _appResumed.value++;
   }
 
   @override

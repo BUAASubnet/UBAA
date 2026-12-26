@@ -83,7 +83,7 @@ void main() {
     await events.close();
   });
 
-  testWidgets('LocalNetworkMonitor 前台恢复：先通知 Core 再重验，无 800ms 重复事件，支持离线与复网切换', (
+  testWidgets('LocalNetworkMonitor 前台恢复：先通知 Core 再重验，无防抖重复事件，支持离线与复网切换', (
     tester,
   ) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -152,7 +152,7 @@ void main() {
       client.order.where((entry) => entry.startsWith('fetch:')),
       isNotEmpty,
     );
-    // monitor.resume() 已提交基线，800ms 后不再重复发 onNetworkChanged(true)。
+    // monitor.resume() 已提交基线，防抖窗口后不再重复发 onNetworkChanged(true)。
     expect(client.networkChangedCalls, isEmpty);
 
     // 场景 2：后台期间断网 -> 恢复前台立即显示离线且不触发 Core 恢复或槽位重验。
@@ -238,14 +238,14 @@ void main() {
     await accounts.settle(tester);
     await tester.pumpAndSettle();
 
-    // 进入后台 -> 触发可见（发起异步 monitor.resume）-> 在 readState 返回前再次退后台。
+    // 进入后台 -> 恢复前台（发起异步 monitor.resume）-> 在 readState 返回前再次退后台。
     tester.hideApp(pause: true);
     await tester.pump();
     client.fetchedCoreSlots.clear();
     client.foregroundResumes.clear();
     await tester.pump(const Duration(hours: 1));
 
-    tester.showApp(resume: false);
+    tester.showApp();
     await tester.pump();
     expect(pendingRead, isNotNull);
     expect(rawEvents.hasListener, isFalse);
@@ -313,7 +313,7 @@ void main() {
     await tester.pump(const Duration(hours: 1));
 
     // 短暂回到前台发起 monitor.resume()，在结果返回前重新退后台。
-    tester.showApp(resume: false);
+    tester.showApp();
     await tester.pump();
     expect(cancelledRead, isNotNull);
 

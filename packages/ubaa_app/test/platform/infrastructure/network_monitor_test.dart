@@ -45,9 +45,9 @@ void main() {
         time.elapse(const Duration(seconds: 2));
         expect(hints, isEmpty);
 
-        // 新增第二个接口：800ms 防抖后触发一次，顺序不同视为同一集合。
+        // 新增第二个接口：300ms 在线切网防抖后触发一次，顺序不同视为同一集合。
         fake.emit(const [ConnectivityResult.wifi, ConnectivityResult.ethernet]);
-        time.elapse(const Duration(milliseconds: 799));
+        time.elapse(const Duration(milliseconds: 299));
         expect(hints, isEmpty);
         time.elapse(const Duration(milliseconds: 1));
         expect(hints, [true]);
@@ -56,9 +56,11 @@ void main() {
         time.elapse(const Duration(seconds: 2));
         expect(hints, [true]);
 
-        // 仅剩 none 时 0ms 立即收敛为离线。
+        // 仅剩 none 时经 350ms 断网宽限后收敛为离线。
         fake.emit(const [ConnectivityResult.none]);
-        time.flushMicrotasks();
+        time.elapse(const Duration(milliseconds: 349));
+        expect(hints, [true]);
+        time.elapse(const Duration(milliseconds: 1));
         expect(hints, [true, false]);
 
         unawaited(sub.cancel());
@@ -69,17 +71,17 @@ void main() {
     }
   });
 
-  test('Android 原生通道事件去重、800ms 防抖与 0ms 断网收敛', () {
+  test('Android 原生通道事件去重与非对称防抖（350ms 断网宽限 / 100ms 复网 / 300ms 切网）', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     const methods = MethodChannel('cn.edu.ubaa/default_network');
     const eventChannelName = 'cn.edu.ubaa/default_network/events';
     final codec = const StandardMethodCodec();
-    var currentHandle = '336';
+    var currentToken = 'online:1';
 
     messenger.setMockMethodCallHandler(methods, (call) async {
-      if (call.method == 'current') return currentHandle;
+      if (call.method == 'current') return currentToken;
       return null;
     });
     messenger.setMockMessageHandler(eventChannelName, (message) async {
@@ -101,7 +103,7 @@ void main() {
       time.flushMicrotasks();
       expect(hints, isEmpty);
 
-      void pushHandle(String? value) {
+      void pushToken(String? value) {
         messenger.handlePlatformMessage(
           eventChannelName,
           codec.encodeSuccessEnvelope(value),
@@ -109,27 +111,32 @@ void main() {
         );
       }
 
-      pushHandle('336');
-      pushHandle('336');
+      pushToken('online:1');
+      pushToken('online:1');
       time.elapse(const Duration(seconds: 1));
       expect(hints, isEmpty);
 
-      pushHandle('337');
-      time.elapse(const Duration(milliseconds: 799));
+      // 在线 -> 在线身份变更：300ms 防抖。
+      pushToken('online:2');
+      time.elapse(const Duration(milliseconds: 299));
       expect(hints, isEmpty);
       time.elapse(const Duration(milliseconds: 1));
       expect(hints, [true]);
 
-      pushHandle(null);
-      time.flushMicrotasks();
+      // 在线 -> 离线：350ms 宽限期，重复空事件不重置计时器。
+      pushToken(null);
+      time.elapse(const Duration(milliseconds: 200));
+      pushToken('');
+      time.elapse(const Duration(milliseconds: 149));
+      expect(hints, [true]);
+      time.elapse(const Duration(milliseconds: 1));
       expect(hints, [true, false]);
 
-      pushHandle('');
-      time.flushMicrotasks();
+      // 离线 -> 在线：100ms 快速收敛。
+      pushToken('online:3');
+      time.elapse(const Duration(milliseconds: 99));
       expect(hints, [true, false]);
-
-      pushHandle('338');
-      time.elapse(const Duration(milliseconds: 800));
+      time.elapse(const Duration(milliseconds: 1));
       expect(hints, [true, false, true]);
 
       unawaited(sub.cancel());
@@ -138,37 +145,50 @@ void main() {
     });
   });
 
-  test('0ms 断网收敛：空集合立即取消待触发的 800ms 联网定时器', () {
+  test('350ms 断网宽限：避免 Wi-Fi <-> 5G 瞬时断网闪烁，真断网后 100ms 复网', () {
     fakeAsync((time) {
       final events = StreamController<Set<String>>.broadcast();
       final monitor = LocalNetworkMonitor(
-        readState: () async => {'wifi'},
+        readState: () async => {'online:1'},
         events: events.stream,
       );
       final hints = <bool>[];
       final sub = monitor.changes.listen(hints.add);
       time.flushMicrotasks();
-
-      // 在线切换中突然断网：立即取消 800ms 定时器并 0ms 发出 false。
-      events.add({'mobile'});
-      time.elapse(const Duration(milliseconds: 200));
       expect(hints, isEmpty);
-      expect(time.pendingTimers, isNotEmpty);
 
+      // 场景 1：Wi-Fi -> 短暂空集合（120ms）-> 5G：取消离线宽限，不闪断网，300ms 后发一次 true。
       events.add(const <String>{});
-      time.flushMicrotasks();
-      expect(hints, [false]);
+      time.elapse(const Duration(milliseconds: 120));
+      expect(hints, isEmpty);
+      events.add({'online:2'});
+      time.elapse(const Duration(milliseconds: 299));
+      expect(hints, isEmpty);
+      time.elapse(const Duration(milliseconds: 1));
+      expect(hints, [true]);
 
-      time.elapse(const Duration(seconds: 2));
-      expect(hints, [false]);
-
-      // 离线短暂闪烁恢复后又掉线：取消 800ms 定时器，不误报 true 或重复 false。
-      events.add({'wifi'});
-      time.elapse(const Duration(milliseconds: 300));
+      // 场景 2：短暂掉线 200ms 后回到同一在线身份：取消离线宽限，零事件。
       events.add(const <String>{});
-      time.flushMicrotasks();
+      time.elapse(const Duration(milliseconds: 200));
+      events.add({'online:2'});
+      time.elapse(const Duration(seconds: 1));
+      expect(hints, [true]);
+
+      // 场景 3：在线切网防抖中途真断网：取消 300ms 定时器，350ms 后发 false。
+      events.add({'online:3'});
+      time.elapse(const Duration(milliseconds: 150));
+      events.add(const <String>{});
+      time.elapse(const Duration(milliseconds: 349));
+      expect(hints, [true]);
+      time.elapse(const Duration(milliseconds: 1));
+      expect(hints, [true, false]);
+
+      // 场景 4：离线短暂闪烁恢复后又掉线（<100ms）：取消复网定时器，不误报 true 或重复 false。
+      events.add({'online:4'});
+      time.elapse(const Duration(milliseconds: 50));
+      events.add(const <String>{});
       time.elapse(const Duration(seconds: 2));
-      expect(hints, [false]);
+      expect(hints, [true, false]);
 
       unawaited(sub.cancel());
       monitor.dispose();
@@ -177,7 +197,7 @@ void main() {
     });
   });
 
-  test('800ms 防抖迟滞：快速抖动合并为单次通知且不因重复事件饿死', () {
+  test('非对称防抖迟滞：快速抖动合并为单次通知且不因重复事件饿死', () {
     fakeAsync((time) {
       final events = StreamController<Set<String>>.broadcast();
       final monitor = LocalNetworkMonitor(
@@ -189,15 +209,15 @@ void main() {
       time.flushMicrotasks();
       expect(hints, [false]);
 
-      // 离线 -> 在线快速抖动：每次变化重置 800ms 窗口，最终仅合并发 1 次 true。
+      // 离线 -> 在线快速抖动：每次变化重置 100ms 窗口，最终仅合并发 1 次 true。
       events.add({'wifi'});
-      time.elapse(const Duration(milliseconds: 300));
+      time.elapse(const Duration(milliseconds: 60));
       events.add({'mobile'});
-      time.elapse(const Duration(milliseconds: 300));
+      time.elapse(const Duration(milliseconds: 60));
       events.add({'wifi', 'mobile'});
-      time.elapse(const Duration(milliseconds: 300));
+      time.elapse(const Duration(milliseconds: 60));
       events.add({'mobile'});
-      time.elapse(const Duration(milliseconds: 799));
+      time.elapse(const Duration(milliseconds: 99));
       expect(hints, [false]);
 
       // 同一待生效状态的重复通知不能重置计时器导致饿死。
@@ -208,7 +228,7 @@ void main() {
 
       // 已在线时短暂切换后又回退到原接口，直接收敛且不触发通知。
       events.add({'wifi'});
-      time.elapse(const Duration(milliseconds: 300));
+      time.elapse(const Duration(milliseconds: 150));
       events.add({'mobile'});
       time.elapse(const Duration(seconds: 2));
       expect(hints, [false, true]);
@@ -220,10 +240,22 @@ void main() {
     });
   });
 
-  test('支持注入防抖时长并校验负数参数', () {
+  test('支持注入三段防抖时长并校验负数参数', () {
     expect(
       () => LocalNetworkMonitor(
-        debounceDuration: const Duration(milliseconds: -1),
+        offlineGraceDuration: const Duration(milliseconds: -1),
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => LocalNetworkMonitor(
+        onlineRecoveryDuration: const Duration(milliseconds: -1),
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => LocalNetworkMonitor(
+        networkChangeDebounceDuration: const Duration(milliseconds: -1),
       ),
       throwsArgumentError,
     );
@@ -233,18 +265,35 @@ void main() {
       final monitor = LocalNetworkMonitor(
         readState: () async => const <String>{},
         events: events.stream,
-        debounceDuration: const Duration(milliseconds: 250),
+        offlineGraceDuration: const Duration(milliseconds: 400),
+        onlineRecoveryDuration: const Duration(milliseconds: 120),
+        networkChangeDebounceDuration: const Duration(milliseconds: 250),
       );
       final hints = <bool>[];
       final sub = monitor.changes.listen(hints.add);
       time.flushMicrotasks();
       expect(hints, [false]);
 
+      // 离线 -> 在线：120ms。
       events.add({'wifi'});
-      time.elapse(const Duration(milliseconds: 249));
+      time.elapse(const Duration(milliseconds: 119));
       expect(hints, [false]);
       time.elapse(const Duration(milliseconds: 1));
       expect(hints, [false, true]);
+
+      // 在线 -> 在线切换：250ms。
+      events.add({'mobile'});
+      time.elapse(const Duration(milliseconds: 249));
+      expect(hints, [false, true]);
+      time.elapse(const Duration(milliseconds: 1));
+      expect(hints, [false, true, true]);
+
+      // 在线 -> 离线：400ms。
+      events.add(const <String>{});
+      time.elapse(const Duration(milliseconds: 399));
+      expect(hints, [false, true, true]);
+      time.elapse(const Duration(milliseconds: 1));
+      expect(hints, [false, true, true, false]);
 
       unawaited(sub.cancel());
       monitor.dispose();
@@ -277,8 +326,10 @@ void main() {
       time.flushMicrotasks();
       gate.complete({'ethernet'});
       time.flushMicrotasks();
-      // 迟到查询被忽略，仅在 800ms 后由第二次订阅的 {'mobile'} 触发切换。
-      time.elapse(const Duration(milliseconds: 800));
+      // 迟到查询被忽略，仅在 300ms 后由第二次订阅的 {'mobile'} 触发切换。
+      time.elapse(const Duration(milliseconds: 299));
+      expect(hints, isEmpty);
+      time.elapse(const Duration(milliseconds: 1));
       expect(hints, [true]);
 
       events.add({'mobile'});
@@ -310,9 +361,9 @@ void main() {
       final sub = monitor.changes.listen(hints.add, onDone: () => done = true);
       time.flushMicrotasks();
 
-      // 挂起 800ms 定时器期间调用 dispose。
+      // 挂起 300ms 定时器期间调用 dispose。
       events.add({'mobile'});
-      time.elapse(const Duration(milliseconds: 200));
+      time.elapse(const Duration(milliseconds: 150));
       expect(events.hasListener, isTrue);
 
       monitor.dispose();
@@ -353,7 +404,7 @@ void main() {
   });
 
   test(
-    'resume(): 后台离线->联网、联网->离线、WiFi->5G 均立即返回且无 800ms 重复事件，前台后续切换仍保持 800ms 防抖',
+    'resume(): 后台离线->联网、联网->离线、WiFi->5G 均立即返回且无防抖重复事件，前台后续切换仍保持 300ms 防抖',
     () {
       fakeAsync((time) {
         final events = StreamController<Set<String>>.broadcast();
@@ -380,7 +431,7 @@ void main() {
         time.flushMicrotasks();
         expect(resumed, (online: true, changed: true));
 
-        // 重新订阅后 800ms 内外均不重复触发。
+        // 重新订阅后防抖窗口内外均不重复触发。
         sub = monitor.changes.listen(hints.add);
         time.elapse(const Duration(seconds: 2));
         expect(hints, isEmpty);
@@ -416,9 +467,9 @@ void main() {
         time.elapse(const Duration(seconds: 2));
         expect(hints, isEmpty);
 
-        // 恢复到前台后，再次切换网络仍严格遵守 800ms 防抖。
+        // 恢复到前台后，再次切换网络仍严格遵守 300ms 防抖。
         events.add(const {'wifi'});
-        time.elapse(const Duration(milliseconds: 799));
+        time.elapse(const Duration(milliseconds: 299));
         expect(hints, isEmpty);
         time.elapse(const Duration(milliseconds: 1));
         expect(hints, [true]);

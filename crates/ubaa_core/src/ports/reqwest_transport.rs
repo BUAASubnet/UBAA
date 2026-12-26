@@ -324,9 +324,44 @@ impl ReqwestTransport {
         Arc::clone(&guard.clients)
     }
 
+    fn retire_if_current(&self, failed: &Arc<TransportClients>) {
+        let guard = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if Arc::ptr_eq(&guard.clients, failed) {
+            // 同一代已有重置请求时，交给 current_clients 按需重建。
+            let _ = self.desired_generation.compare_exchange(
+                guard.generation,
+                guard.generation.wrapping_add(1),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+        }
+    }
+
+    fn retire_on_fault(
+        &self,
+        clients: &Arc<TransportClients>,
+        connect: bool,
+        reason: diagnostic::FailureReason,
+    ) {
+        use diagnostic::FailureReason::{
+            BrokenPipe, ConnectionAborted, ConnectionReset, Timeout, UnexpectedEof,
+        };
+        if !connect
+            && matches!(
+                reason,
+                UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe | Timeout
+            )
+        {
+            self.retire_if_current(clients);
+        }
+    }
+
     async fn execute_school_request(
         &self,
-        clients: &TransportClients,
+        clients: &Arc<TransportClients>,
         use_fast_connect: bool,
         request: HttpRequest,
     ) -> Result<HttpResponse> {
@@ -338,7 +373,7 @@ impl ReqwestTransport {
             clients.client().await?
         };
         let body_limit = response_body_limit(request.method, &request.url);
-        execute_with_client(client, request, body_limit).await
+        execute_attempt(client, request, body_limit, Some((self, clients))).await
     }
 }
 
@@ -382,6 +417,7 @@ impl HttpTransport for ReqwestTransport {
             builder = builder.header(name, value);
         }
         let response = builder.body(request.body).send().await.map_err(|error| {
+            self.retire_on_fault(&clients, error.is_connect(), diagnostic::classify(&error));
             let err = transport_error(&error);
             if error.is_connect() {
                 err.with_zero_byte_connect_failure()
@@ -405,9 +441,10 @@ impl HttpTransport for ReqwestTransport {
         }
         sink.receive(
             head,
-            response
-                .bytes_stream()
-                .map_err(|error| transport_error(&error)),
+            response.bytes_stream().map_err(|error| {
+                self.retire_on_fault(&clients, error.is_connect(), diagnostic::classify(&error));
+                transport_error(&error)
+            }),
         )
         .await
     }
@@ -452,7 +489,7 @@ impl HttpTransport for ReqwestTransport {
             .await?;
         let body_limit = response_body_limit(request.method, &request.url);
         permit()?;
-        execute_with_client(client, request, body_limit).await
+        execute_attempt(client, request, body_limit, Some((self, &clients))).await
     }
 
     fn reset_connections(&self) {
@@ -465,6 +502,31 @@ pub(crate) async fn execute_with_client(
     client: &reqwest::Client,
     request: HttpRequest,
     body_limit: usize,
+) -> Result<HttpResponse> {
+    execute_attempt(client, request, body_limit, None).await
+}
+
+type AttemptPool<'a> = (&'a ReqwestTransport, &'a Arc<TransportClients>);
+
+fn attempt_error(
+    pool: Option<AttemptPool<'_>>,
+    stage: diagnostic::TransportStage,
+    error: &reqwest::Error,
+    elapsed: Duration,
+) -> UbaaError {
+    diagnostic::record_reqwest_failure(stage, error, elapsed);
+    let reason = diagnostic::classify(error);
+    if let Some((transport, clients)) = pool {
+        transport.retire_on_fault(clients, error.is_connect(), reason);
+    }
+    transport_error(error).with_diagnostic(stage.as_str(), reason.as_str())
+}
+
+async fn execute_attempt(
+    client: &reqwest::Client,
+    request: HttpRequest,
+    body_limit: usize,
+    pool: Option<AttemptPool<'_>>,
 ) -> Result<HttpResponse> {
     let started = Instant::now();
     let method = match request.method {
@@ -488,13 +550,12 @@ pub(crate) async fn execute_with_client(
             connect = error.is_connect(),
             "HTTP 请求发送失败"
         );
-        diagnostic::record_reqwest_failure(
+        let err = attempt_error(
+            pool,
             diagnostic::TransportStage::Send,
             &error,
             started.elapsed(),
         );
-        let err =
-            transport_error(&error).with_diagnostic("send", diagnostic::classify(&error).as_str());
         if error.is_connect() {
             err.with_zero_byte_connect_failure()
         } else {
@@ -512,7 +573,7 @@ pub(crate) async fn execute_with_client(
                 .push(value.to_string());
         }
     }
-    let body = collect_response_body(&mut response, started, body_limit).await?;
+    let body = collect_attempt_body(&mut response, started, body_limit, pool).await?;
     tracing::debug!(
         target: "ubaa::transport",
         status = status,
@@ -567,6 +628,15 @@ async fn collect_response_body(
     started: Instant,
     limit: usize,
 ) -> Result<Vec<u8>> {
+    collect_attempt_body(response, started, limit, None).await
+}
+
+async fn collect_attempt_body(
+    response: &mut reqwest::Response,
+    started: Instant,
+    limit: usize,
+    pool: Option<AttemptPool<'_>>,
+) -> Result<Vec<u8>> {
     if response
         .content_length()
         .is_some_and(|length| length > limit as u64)
@@ -582,13 +652,12 @@ async fn collect_response_body(
     let mut body = Vec::new();
     loop {
         let chunk = response.chunk().await.map_err(|error| {
-            diagnostic::record_reqwest_failure(
+            attempt_error(
+                pool,
                 diagnostic::TransportStage::Receive,
                 &error,
                 started.elapsed(),
-            );
-            transport_error(&error)
-                .with_diagnostic("receive", diagnostic::classify(&error).as_str())
+            )
         })?;
         let Some(chunk) = chunk else {
             break;
@@ -651,3 +720,68 @@ mod tests;
 
 #[path = "reqwest_object.rs"]
 mod object;
+
+#[cfg(test)]
+mod retirement_tests {
+    use super::diagnostic::FailureReason::*;
+    use super::*;
+
+    #[test]
+    fn only_active_connection_faults_retire_the_pool() {
+        for reason in [
+            UnexpectedEof,
+            ConnectionReset,
+            ConnectionAborted,
+            BrokenPipe,
+            Timeout,
+        ] {
+            let transport = ReqwestTransport::new();
+            let clients = transport.current_clients();
+            transport.retire_on_fault(&clients, true, reason);
+            assert_eq!(transport.desired_generation.load(Ordering::Acquire), 0);
+            transport.retire_on_fault(&clients, false, reason);
+            assert!(!Arc::ptr_eq(&clients, &transport.current_clients()));
+        }
+        let transport = ReqwestTransport::new();
+        let clients = transport.current_clients();
+        for reason in [ConnectionRefused, Connect, Status, ResponseTooLarge, Decode] {
+            transport.retire_on_fault(&clients, false, reason);
+        }
+        assert!(Arc::ptr_eq(&clients, &transport.current_clients()));
+    }
+
+    #[test]
+    fn concurrent_and_late_failures_retire_only_one_generation() {
+        let transport = ReqwestTransport::new();
+        let clients = transport.current_clients();
+        let barrier = std::sync::Barrier::new(10);
+        std::thread::scope(|scope| {
+            for _ in 0..10 {
+                scope.spawn(|| {
+                    barrier.wait();
+                    transport.retire_if_current(&clients);
+                });
+            }
+        });
+        assert_eq!(transport.desired_generation.load(Ordering::Acquire), 1);
+        let next = transport.current_clients();
+        assert!(!Arc::ptr_eq(&clients, &next));
+        transport.retire_if_current(&clients);
+        assert_eq!(transport.desired_generation.load(Ordering::Acquire), 1);
+        assert!(Arc::ptr_eq(&next, &transport.current_clients()));
+    }
+
+    #[tokio::test]
+    async fn connect_error_keeps_pool() {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let transport =
+            ReqwestTransport::from_clients(client.clone(), client.clone(), client.clone(), client);
+        let clients = transport.current_clients();
+        let error = transport
+            .execute(HttpRequest::get("http://127.0.0.1:0/"))
+            .await
+            .unwrap_err();
+        assert!(error.is_zero_byte_connect_failure());
+        assert!(Arc::ptr_eq(&clients, &transport.current_clients()));
+    }
+}
