@@ -166,7 +166,7 @@ void main() {
     );
     for (final data in [
       snapshot([course], sources: [coverage(1)]),
-      snapshot([course], failure: CacheMaintenanceFailure.unavailable),
+      snapshot([course], failure: CacheError.unavailable),
     ]) {
       for (final key in ['upNext', 'today'])
         expect(segment(data, key, wall(4, 21))['message'], '部分课表未载入');
@@ -458,7 +458,7 @@ void main() {
         [],
         build: wall(7),
         index: weeks().take(1).toList(),
-        failure: CacheMaintenanceFailure.unavailable,
+        failure: CacheError.unavailable,
       ),
       snapshot(
         [],

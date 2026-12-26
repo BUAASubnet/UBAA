@@ -14,6 +14,7 @@ import '../../common/slot_visibility_scope.dart';
 import '../../common/state_panel.dart';
 import '../../shared/layout/page_transition.dart' show uiIsRouteEnteringOf;
 import '../../shared/loading.dart' show LoadingPlaceholder;
+import '../../shared/refresh.dart' show PullToRefresh;
 import '../../theme.dart';
 import '../../write/cgyy/draft.dart' show CgyyFormContext;
 import '../../write/cgyy/form.dart'
@@ -471,14 +472,18 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
 
     return SlotVisibilityScope(
       slots: [_sitesSlot, ?_daySlot],
-      child: _buildBody(
-        context,
-        sitesState: sitesState,
-        dayState: currentDayState,
-        viewState: viewState,
-        day: day,
-        dayIndex: dayIndex,
-        actions: actions,
+      child: PullToRefresh(
+        onRefresh: refresh,
+        enabled: !widget.writeBusy,
+        child: _buildBody(
+          context,
+          sitesState: sitesState,
+          dayState: currentDayState,
+          viewState: viewState,
+          day: day,
+          dayIndex: dayIndex,
+          actions: actions,
+        ),
       ),
     );
   }

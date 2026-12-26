@@ -43,6 +43,89 @@ Future<ResourceStore> _mountGrades(
 }
 
 void main() {
+  const issue = UiError(
+    code: UbaaErrorCode.networkError,
+    title: '网络异常',
+    message: '学期更新失败',
+  );
+  testWidgets('本学期无缓存且读取失败时仍展示研究生成绩总览', (tester) async {
+    final store = ResourceStore();
+    addTearDown(store.dispose);
+    store.grades.recordFailure(issue);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: GradesPage(
+            store: store,
+            cacheEpoch: 0,
+            visible: true,
+            loadAllGrades: (_, _) async => const GradesAggregate(
+              graduateStatistics: GradeStatistics(
+                gpa: 3,
+                averageScore: 82,
+                gpaCredits: 2,
+                averageCredits: 2,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<GradeSummaryCard>(find.byType(GradeSummaryCard))
+          .statistics
+          ?.gpa,
+      3,
+    );
+    expect(find.text('学期更新失败'), findsOneWidget);
+  });
+
+  testWidgets('历史学期刷新失败保留同学期课程，统计排除失败学期', (tester) async {
+    const current = ReadResult(
+      data: GradeData(termCode: 'b', grades: []),
+    );
+    final pending = Completer<GradesAggregate>();
+    const old = ReadResult(
+      data: GradeData(
+        termCode: 'a',
+        grades: [Grade(courseName: '历史课程', score: '92', credit: 2)],
+      ),
+    );
+    GradesAggregate aggregate(UiError? error) => GradesAggregate(
+      currentTermCode: 'b',
+      terms: [
+        GradeTermRead(code: 'a', name: '上学期', result: old, error: error),
+        const GradeTermRead(code: 'b', name: '本学期', result: current),
+      ],
+    );
+    await _mountGrades(
+      tester,
+      current,
+      loadAllGrades: (_, publish) {
+        publish(aggregate(null));
+        return pending.future;
+      },
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('上一学期'));
+    await tester.pump();
+    expect(find.text('历史课程'), findsOneWidget);
+    pending.complete(aggregate(issue));
+    await tester.pumpAndSettle();
+    expect(find.text('历史课程'), findsOneWidget);
+    expect(find.textContaining('更新失败'), findsOneWidget);
+    expect(
+      tester
+          .widget<GradeSummaryCard>(find.byType(GradeSummaryCard))
+          .overall
+          ?.courseCount,
+      0,
+    );
+  });
+
   testWidgets('研究生展示Core统计且历史学期不冒充当前学期', (tester) async {
     await _mountGrades(
       tester,

@@ -52,6 +52,15 @@ class _LibbookPageState extends State<LibbookPage> {
 
   @override
   Widget build(BuildContext context) {
+    final owner = _tab;
+    void registerRefresh(Future<void> Function()? refresh) {
+      if (_tab == owner) widget.onRegisterRefresh?.call(refresh);
+    }
+
+    void registerSlot(ResourceSlot<dynamic>? slot) {
+      if (_tab == owner) widget.onSyncSlotChanged?.call(slot);
+    }
+
     if (_tab == LibbookTab.bookings) {
       UiAppBarSlot.publish(context, FeatureId.libbook, null);
     }
@@ -87,16 +96,16 @@ class _LibbookPageState extends State<LibbookPage> {
                   onReserve: widget.onReserve,
                   writeBusy: widget.writeBusy,
                   now: widget.now,
-                  onRegisterRefresh: widget.onRegisterRefresh,
-                  onSyncSlotChanged: widget.onSyncSlotChanged,
+                  onRegisterRefresh: registerRefresh,
+                  onSyncSlotChanged: registerSlot,
                 )
               : LibbookBookingsView(
                   store: widget.store,
                   cacheEpoch: widget.cacheEpoch,
                   onCancel: widget.onCancel,
                   writeBusy: widget.writeBusy,
-                  onRegisterRefresh: widget.onRegisterRefresh,
-                  onSyncSlotChanged: widget.onSyncSlotChanged,
+                  onRegisterRefresh: registerRefresh,
+                  onSyncSlotChanged: registerSlot,
                 ),
         ),
       ],

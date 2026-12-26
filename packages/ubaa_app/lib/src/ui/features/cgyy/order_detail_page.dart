@@ -107,6 +107,7 @@ class _CgyyOrderDetailPageState extends State<CgyyOrderDetailPage> {
   Widget build(BuildContext context) => SlotVisibilityScope(
     slots: [_slot],
     child: ResourcePageScaffold<CgyyOrder>(
+      hasWriteActions: true,
       state: _slot.value,
       isEmpty: (order) => order.id <= 0,
       emptyTitle: '暂无订单详情',

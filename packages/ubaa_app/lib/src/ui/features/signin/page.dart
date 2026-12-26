@@ -105,6 +105,7 @@ class _SigninPageState extends State<SigninPage> {
       child: ValueListenableBuilder<SlotState<ReadResult<List<SigninClass>>>>(
         valueListenable: widget.slot,
         builder: (context, state, _) => ResourcePageScaffold<List<SigninClass>>(
+          hasWriteActions: true,
           state: state,
           isEmpty: (courses) => courses.isEmpty,
           emptyTitle: '今日没有课程',

@@ -45,7 +45,6 @@ class _GradesPageState extends State<GradesPage> {
   late ResourceSlot<ReadResult<GradeData>> _slot;
   late GradeScoreFilter _scoreFilter = widget.initialFilter;
   String _searchText = '';
-  int _refreshRevision = 0;
 
   GradesTermKey? get _termKey {
     final term = widget.initialTermCode?.trim();
@@ -129,9 +128,6 @@ class _GradesPageState extends State<GradesPage> {
         ),
       if (_flowKey.currentState case final flow?) flow.reload(force: true),
     ];
-    if (_flowKey.currentState == null && mounted) {
-      setState(() => _refreshRevision++);
-    }
     await Future.wait<void>(futures);
   }
 
@@ -182,33 +178,34 @@ class _GradesPageState extends State<GradesPage> {
       slots: [_slot],
       child: ValueListenableBuilder<SlotState<ReadResult<GradeData>>>(
         valueListenable: _slot,
-        builder: (context, state, _) => ResourcePageScaffold<GradeData>(
-          state: state,
-          isEmpty: (_) => false,
-          emptyTitle: '暂无成绩查询数据',
-          emptyIcon: Icons.grade_outlined,
-          searchHint: '搜索成绩',
-          searchMemoryKey: 'grades',
-          hasActiveFilter: _scoreFilter != GradeScoreFilter.all,
-          onSearchChanged: (value) {
-            if (_searchText != value) {
-              setState(() => _searchText = value);
-            }
-          },
-          onOpenFilter: _openFilterSheet,
-          onRetry: () => unawaited(refresh()),
-          onRefresh: refresh,
-          builder: (context, data, _) => GradesFlow(
-            key: _flowKey,
-            currentData: data,
-            isLoading: state.isBusy,
-            visible: widget.visible,
-            cacheEpoch: widget.cacheEpoch,
-            filter: _searchText,
-            scoreFilter: _scoreFilter,
-            initialTermCode: widget.initialTermCode,
-            refreshRevision: _refreshRevision,
-            loader: widget.loadAllGrades,
+        builder: (context, state, _) => GradesFlow(
+          key: _flowKey,
+          currentData: state.data?.data,
+          isLoading: state.isBusy,
+          visible: widget.visible,
+          cacheEpoch: widget.cacheEpoch,
+          filter: _searchText,
+          scoreFilter: _scoreFilter,
+          initialTermCode: widget.initialTermCode,
+          loader: widget.loadAllGrades,
+          pageBuilder: (content) => ResourcePageScaffold<GradeData>(
+            contentWhenMissing: content,
+            state: state,
+            isEmpty: (_) => false,
+            emptyTitle: '暂无成绩查询数据',
+            emptyIcon: Icons.grade_outlined,
+            searchHint: '搜索成绩',
+            searchMemoryKey: 'grades',
+            hasActiveFilter: _scoreFilter != GradeScoreFilter.all,
+            onSearchChanged: (value) {
+              if (_searchText != value) {
+                setState(() => _searchText = value);
+              }
+            },
+            onOpenFilter: _openFilterSheet,
+            onRetry: () => unawaited(refresh()),
+            onRefresh: refresh,
+            builder: (_, _, _) => content!,
           ),
         ),
       ),

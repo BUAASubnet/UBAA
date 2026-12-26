@@ -66,7 +66,9 @@ class ResourcePageScaffold<T> extends StatefulWidget {
     this.emptyMessage,
     this.emptyIcon = Icons.inbox_outlined,
     this.loadingPlaceholder,
+    this.contentWhenMissing,
     this.writeBusy = false,
+    this.hasWriteActions = false,
     this.searchHint,
     this.searchMemoryKey,
     this.onSearchChanged,
@@ -89,7 +91,11 @@ class ResourcePageScaffold<T> extends StatefulWidget {
   final String? emptyMessage;
   final IconData emptyIcon;
   final Widget? loadingPlaceholder;
+
+  /// 主资源尚无数据时，页面可独立展示的其他内容。
+  final Widget? contentWhenMissing;
   final bool writeBusy;
+  final bool hasWriteActions;
   final String? searchHint;
   final String? searchMemoryKey;
   final ValueChanged<String>? onSearchChanged;
@@ -165,7 +171,9 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
 
   ({UiError? error, IconData icon, String message, String actionLabel})?
   _resolveBanner(SlotState<ReadResult<T>> state, ReadResult<T>? result) {
-    if (result == null || state.showsSpinner) return null;
+    if (state.isBusy || (result == null && widget.contentWhenMissing == null)) {
+      return null;
+    }
     if (state.issue case final issue?) {
       return (
         error: issue,
@@ -174,6 +182,7 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
         actionLabel: '重试',
       );
     }
+    if (result == null) return null;
     if (result.partialError case final partial?) {
       return (
         error: partial,
@@ -182,7 +191,8 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
         actionLabel: '重试',
       );
     }
-    if (result.evidence?.origin == DataOrigin.persisted) {
+    if (widget.hasWriteActions &&
+        result.evidence?.origin == DataOrigin.persisted) {
       return (
         error: null,
         icon: Icons.cloud_off_outlined,
@@ -194,11 +204,11 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
       return (
         error: null,
         icon: Icons.sync_problem,
-        message: '部分数据未更新完整，刷新后可执行操作。',
+        message: widget.hasWriteActions ? '部分数据未更新完整，刷新后可执行操作。' : '部分数据未更新完整。',
         actionLabel: '重试',
       );
     }
-    if (state.stale) {
+    if (widget.hasWriteActions && state.stale) {
       return (
         error: null,
         icon: Icons.sync_problem,
@@ -215,12 +225,16 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
     final result = state.data;
     final hasData = result != null;
     final dataEmpty = result == null || widget.isEmpty(result.data);
-    final showContent = hasData && !dataEmpty;
+    final showContent = hasData
+        ? !dataEmpty
+        : widget.contentWhenMissing != null;
     final writesEnabled = state.canExecuteWrites && !widget.writeBusy;
 
     if (showContent) {
       _hasShownContent = true;
-      _cachedContent = widget.builder(context, result.data, writesEnabled);
+      _cachedContent = result == null
+          ? widget.contentWhenMissing
+          : widget.builder(context, result.data, writesEnabled);
     }
 
     final hasToolbarControls =
@@ -232,7 +246,7 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
                 (widget.hasActiveFilter || _searchController.text.isNotEmpty)));
 
     final cacheFailureMessage =
-        !state.showsSpinner && result?.evidence?.cacheFailure != null
+        !state.isBusy && result?.evidence?.cacheFailure != null
         ? uiCacheReadFailureText(result!.evidence!.cacheFailure!)
         : null;
     final banner = _resolveBanner(state, result);

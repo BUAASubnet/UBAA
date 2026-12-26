@@ -5,6 +5,8 @@ import 'package:ubaa_app/ubaa_app.dart' show CgyyOrdersKey, ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
+import 'package:ubaa_app/src/ui/features/cgyy/orders_view.dart';
+import 'package:ubaa_app/src/ui/shared/infinite_scroll.dart';
 import '../../support/write_harness.dart';
 
 void _registerCgyyCancellationWriteTest() {
@@ -197,6 +199,71 @@ Future<void> _openCgyyCancellation(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('场馆订单从零基首页重放已加载范围，首页删除后不保留旧记录', (tester) async {
+    final reads = <int>[];
+    var changed = false;
+    final client = FakeBridgeSessionClient()
+      ..onFetchDynamicSlot = (key, _, _) async {
+        final page = (key as CgyyOrdersKey).page;
+        reads.add(page);
+        final id = page + (changed ? 2 : 1);
+        return ReadResult(
+          data: CgyyOrdersPage(
+            complete: true,
+            content: [
+              CgyyOrder(
+                id: id,
+                venueName: '订单$id',
+                reservationDateDetail: '2026-10-27 08:00–09:00',
+                orderStatus: 1,
+                checkStatus: 2,
+                cancelEligibility: ActionEligibility.denied,
+              ),
+            ],
+            totalElements: 2,
+            totalPages: 2,
+            size: 1,
+            number: page,
+          ),
+        );
+      };
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: CgyyOrdersView(store: store, cacheEpoch: 0, pageSize: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    if (reads.length == 1) {
+      await tester
+          .widget<InfiniteScroll>(find.byType(InfiniteScroll))
+          .onLoadMore!();
+      await tester.pumpAndSettle();
+    }
+    expect(reads, [0, 1]);
+    expect(find.text('订单1'), findsOneWidget);
+    changed = true;
+    store.invalidateDynamicMatching('cgyy');
+    await tester.pumpAndSettle();
+    expect(reads, [0, 1, 0, 1]);
+    expect(find.text('订单1'), findsNothing);
+    expect(find.text('订单3'), findsOneWidget);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push<void>(MaterialPageRoute(builder: (_) => const Scaffold()));
+    await tester.pumpAndSettle();
+    changed = false;
+    store.invalidateDynamicMatching('cgyy');
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('订单1'), findsOneWidget);
+    expect(reads, [0, 1, 0, 1, 0, 1]);
+    expect(find.text('列表已更新，请刷新'), findsNothing);
+  });
+
   _registerCgyyCancellationWriteTest();
 }
 

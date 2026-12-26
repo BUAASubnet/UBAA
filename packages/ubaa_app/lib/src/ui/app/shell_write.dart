@@ -255,6 +255,12 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     UiError? unknown,
   ) async {
     try {
+      if (unknown != null &&
+          (operation == WriteOperation.libbookReserve ||
+              operation == WriteOperation.libbookCancelBooking)) {
+        await _host.store?.reconcileAfterWrite('libbook');
+        return;
+      }
       await _host.onWriteCompleted?.call(operation);
     } on Object catch (error) {
       if (!mounted) return;

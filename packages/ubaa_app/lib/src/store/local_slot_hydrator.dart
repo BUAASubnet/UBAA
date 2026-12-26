@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:ubaa_app/domain.dart' show ReadMetadata;
+import 'package:ubaa_app/domain.dart'
+    show LibBookBookingsPage, ReadMetadata, ReadResult;
 
 import '../bridge/bridge_adapter.dart';
 import 'dynamic_slot_registry.dart';
@@ -352,7 +353,7 @@ final class LocalSlotHydrator {
         slot.seedUntyped(
           local,
           fallbackUpdatedAt: cachedCoreSlotTimestamp(local) ?? _now(),
-          stale: false,
+          stale: key.revalidatePersistedOnOpen,
         );
       }
     } on Object {
@@ -369,6 +370,8 @@ final class LocalSlotHydrator {
       _coreSlots[id]!.reset();
       reads.add(_refreshCoreSlot(id, userInitiated: false, forceRefresh: true));
     }
+    // 在座位页提交时，预约记录可能尚未打开，仍需只读核对首页。
+    var verifyBookings = resource == 'libbook';
     for (final entry in _dynamicRegistry.entries.toList()) {
       if (!matchesDynamicResource(entry.key, resource)) continue;
       final slot = entry.value;
@@ -378,6 +381,7 @@ final class LocalSlotHydrator {
       }
       slot.reset();
       if (slot.isVisible) {
+        if (entry.key is LibbookBookingsKey) verifyBookings = false;
         reads.add(
           _loadDynamicSlot(
             entry.key,
@@ -387,6 +391,17 @@ final class LocalSlotHydrator {
           ),
         );
       }
+    }
+    if (verifyBookings) {
+      const key = LibbookBookingsKey();
+      reads.add(
+        _loadDynamicSlot(
+          key,
+          _dynamicRegistry.slot<ReadResult<LibBookBookingsPage>>(key),
+          userInitiated: false,
+          forceRefresh: true,
+        ),
+      );
     }
     await Future.wait(reads);
   }

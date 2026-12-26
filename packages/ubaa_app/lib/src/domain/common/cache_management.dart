@@ -4,9 +4,6 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
 export 'package:ubaa_bindings/ubaa_bindings.dart'
     show BridgeCacheUsage, CacheError;
 
-/// 兼容别名：供并行分支尚未清理的旧引用（如 finance）使用，Wave 7 统一移除。
-typedef CacheMaintenanceFailure = CacheError;
-
 extension BridgeCacheUsageX on BridgeCacheUsage {
   int get totalBytes => contentBytes + databaseBytes;
 

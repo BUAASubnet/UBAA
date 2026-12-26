@@ -4,6 +4,7 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/app/home.dart';
 import 'package:ubaa_app/src/ui/common/resource_page_scaffold.dart';
 import 'package:ubaa_app/src/ui/app/navigation/tab_navigator.dart';
+import 'package:ubaa_app/src/ui/features/evaluation/page.dart';
 import 'package:ubaa_app/src/ui/features/exam/page.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart'
     show FakeBridgeSessionClient;
@@ -161,7 +162,29 @@ void main() {
 
   testWidgets('两层子路由覆盖期间列表失效，回退后显示过期状态', (tester) async {
     final store = fixtureStore();
-    store.exams.seed(fixtureExams, updatedAt: DateTime.now());
+    store.evaluation.seed(
+      const ReadResult(
+        data: EvaluationCoursesResponse(
+          failedScopes: [],
+          courses: [
+            EvaluationCourse(
+              id: 'eval-1',
+              kcmc: '保留课程 1',
+              bpmc: '教师',
+              isEvaluated: false,
+              submitEligibility: ActionEligibility.allowed,
+            ),
+          ],
+          progress: EvaluationProgress(
+            totalCourses: 1,
+            evaluatedCourses: 0,
+            pendingCourses: 1,
+          ),
+        ),
+        resolvedRoute: ConnectionMode.direct,
+      ),
+      updatedAt: DateTime.now(),
+    );
     final nav = GlobalKey<NavigatorState>();
     Future<void> mount(bool active) => tester.pumpWidget(
       MaterialApp(
@@ -171,8 +194,12 @@ void main() {
             key: nav,
             onGenerateInitialRoutes: (_, _) => [
               MaterialPageRoute<void>(
-                builder: (_) =>
-                    Scaffold(body: ExamPage(store: store, cacheEpoch: 0)),
+                builder: (_) => Scaffold(
+                  body: EvaluationPage(
+                    slot: store.evaluation,
+                    onRefresh: () async {},
+                  ),
+                ),
               ),
             ],
           ),
@@ -190,13 +217,13 @@ void main() {
       expect(find.text(title), findsOneWidget);
     }
     await mount(false);
-    expect(store.exams.isVisible, isFalse);
-    store.exams.markStale();
+    expect(store.evaluation.isVisible, isFalse);
+    store.evaluation.markStale();
     await tester.pump();
     await mount(true);
     nav.currentState!.popUntil((r) => r.isFirst);
     await tester.pumpAndSettle();
-    expect(store.exams.isVisible, isTrue);
+    expect(store.evaluation.isVisible, isTrue);
     expect(find.text('当前数据已过期，刷新后可执行操作。'), findsOneWidget);
     expect(find.text('保留课程 1'), findsOneWidget);
   });

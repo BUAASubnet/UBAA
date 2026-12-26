@@ -50,12 +50,11 @@ class CgyyOrdersView extends StatefulWidget {
 class CgyyOrdersViewState extends State<CgyyOrdersView> {
   final _paged = PagedList<CgyyOrder>(keyOf: (order) => order.id, firstPage: 0);
   final _scrollController = ScrollController();
-  int _requestedPage = 0;
+  bool _currentRoute = true;
   String _searchText = '';
   int _filterGeneration = 0;
   ReadResult<CgyyOrdersPage>? _lastConsumed;
   late ResourceSlot<ReadResult<CgyyOrdersPage>> _slot;
-  int _generation = 0;
 
   CgyyOrdersKey _keyFor(int page) => CgyyOrdersKey(
     page: page,
@@ -66,14 +65,22 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
   @override
   void initState() {
     super.initState();
-    _slot = widget.store.dynamicSlot<ReadResult<CgyyOrdersPage>>(
-      _keyFor(_requestedPage),
-    );
+    _slot = widget.store.dynamicSlot<ReadResult<CgyyOrdersPage>>(_keyFor(0));
     _slot.addListener(_onSlotChanged);
     widget.onRegisterRefresh?.call(refresh);
     widget.onSyncSlotChanged?.call(_slot);
     _consumeCurrentSlot();
     unawaited(_ensureLoaded());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    if (current && !_currentRoute && _slot.value.stale && !_slot.value.isBusy) {
+      unawaited(_ensureLoaded());
+    }
+    _currentRoute = current;
   }
 
   @override
@@ -83,11 +90,6 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
         oldWidget.cacheEpoch != widget.cacheEpoch ||
         oldWidget.hangzhou != widget.hangzhou ||
         oldWidget.pageSize != widget.pageSize) {
-      _generation++;
-      _paged.reset();
-      _requestedPage = 0;
-      _lastConsumed = null;
-      _rebindSlot(_keyFor(0));
       unawaited(refresh());
     }
     if (oldWidget.onRegisterRefresh != widget.onRegisterRefresh) {
@@ -97,6 +99,7 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
 
   @override
   void dispose() {
+    _paged.reset();
     _slot.removeListener(_onSlotChanged);
     widget.onRegisterRefresh?.call(null);
     widget.onSyncSlotChanged?.call(null);
@@ -123,7 +126,7 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
   // 失效后的首屏重读不能让旧订单重新进入已经清空的分页列表。
   SlotState<ReadResult<CgyyOrdersPage>> get _pageState {
     final state = _slot.value;
-    if (_requestedPage == 0 &&
+    if (state.data?.evidence?.origin != DataOrigin.persisted &&
         _paged.items.isEmpty &&
         state.stale &&
         (state.isBusy || state.issue != null)) {
@@ -134,15 +137,20 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
 
   void _consumeCurrentSlot() {
     final state = _pageState;
-    final result = state.data;
-    if (result == null) {
-      if (!state.isBusy && state.issue != null && _paged.isLoading) {
-        _paged.fail();
-      }
+    if (state.isBusy) {
+      _lastConsumed = null;
       return;
     }
-    if (identical(_lastConsumed, result)) return;
+    final result = state.data;
+    if (result == null || identical(_lastConsumed, result)) return;
+    if (state.issue != null) return;
     _lastConsumed = result;
+    _paged.prepareFirstPage();
+    _acceptPage(result);
+    if (_paged.nextRecoveryRequestPage != null) unawaited(_loadMore());
+  }
+
+  void _acceptPage(ReadResult<CgyyOrdersPage> result) {
     final data = result.data;
     final pagination =
         result.pagination ??
@@ -164,7 +172,7 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
     final state = _slot.value;
     if (!state.hasData || _slot.isStale(clock.now())) {
       return widget.store.refreshDynamicSlot<ReadResult<CgyyOrdersPage>>(
-        _keyFor(_requestedPage),
+        _keyFor(0),
         userInitiated: false,
         forceRefresh: false,
       );
@@ -173,8 +181,6 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
   }
 
   Future<void> refresh() async {
-    final generation = ++_generation;
-    _requestedPage = 0;
     _lastConsumed = null;
     _paged.reset();
     _rebindSlot(_keyFor(0));
@@ -187,33 +193,18 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
       userInitiated: true,
       forceRefresh: true,
     );
-    if (mounted && generation == _generation) {
-      _consumeCurrentSlot();
-      setState(() {});
-    }
   }
 
   Future<void> _loadMore() async {
-    final nextPage = _paged.beginNextPage();
-    if (nextPage == null) return;
-    final generation = ++_generation;
-    _requestedPage = nextPage;
-    _lastConsumed = null;
-    _rebindSlot(_keyFor(nextPage));
-    if (mounted) setState(() {});
-    await widget.store.refreshDynamicSlot<ReadResult<CgyyOrdersPage>>(
-      _keyFor(nextPage),
-      userInitiated: false,
-      forceRefresh: true,
+    if (_slot.value.isBusy || _paged.isLoading) return;
+    final loading = _paged.loadNext<CgyyOrdersPage>(
+      store: widget.store,
+      keyFor: _keyFor,
+      accept: _acceptPage,
     );
-    if (!mounted || generation != _generation) return;
-    final state = _slot.value;
-    if (state.issue != null && state.data == null) {
-      _paged.fail();
-    } else {
-      _consumeCurrentSlot();
-    }
     setState(() {});
+    await loading;
+    if (mounted) setState(() {});
   }
 
   List<CgyyOrder> _filtered(List<CgyyOrder> items) {
@@ -233,39 +224,16 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
   Widget build(BuildContext context) {
     final state = _pageState;
     final items = _paged.items;
-    final scaffoldState = _requestedPage > 0 && items.isNotEmpty
-        ? SlotState<ReadResult<CgyyOrdersPage>>(
-            data:
-                state.data ??
-                ReadResult<CgyyOrdersPage>(
-                  data: CgyyOrdersPage(
-                    complete: true,
-                    content: items,
-                    totalElements: _paged.pageInfo?.total ?? items.length,
-                    totalPages: _paged.pageInfo?.effectiveTotalPages ?? 1,
-                    size: widget.pageSize,
-                    number: _paged.lastLoadedPage > 0
-                        ? _paged.lastLoadedPage - 1
-                        : 0,
-                  ),
-                  resolvedRoute: _lastConsumed?.resolvedRoute,
-                  evidence: _lastConsumed?.evidence,
-                  partialError: _lastConsumed?.partialError,
-                ),
-            activity: SyncActivity.idle,
-            updatedAt: state.updatedAt,
-            stale: state.stale,
-          )
-        : state;
     final paging = _paged.pagingState;
     return SlotVisibilityScope(
       slots: [_slot],
       child: ResourcePageScaffold<CgyyOrdersPage>(
-        state: scaffoldState,
+        hasWriteActions: true,
+        state: state,
         isEmpty: (data) => items.isEmpty && data.content.isEmpty,
         emptyTitle: widget.hangzhou ? '暂无杭州空间预约记录' : '暂无研讨室预约记录',
         emptyIcon: Icons.meeting_room_outlined,
-        writeBusy: widget.writeBusy,
+        writeBusy: widget.writeBusy || _paged.isRecovering,
         searchHint: '搜索预约记录',
         searchMemoryKey: widget.hangzhou
             ? 'hangzhou_cgyy_orders'
@@ -288,7 +256,7 @@ class CgyyOrdersViewState extends State<CgyyOrdersView> {
             onLoadMore: _loadMore,
             loading: paging.loading,
             error: paging.error,
-            hasMore: paging.hasMore,
+            hasMore: paging.hasMore && !state.isBusy && !state.stale,
             child: KeyedSubtree(
               key: ValueKey((paging.generation, _filterGeneration)),
               child: visibleItems.isEmpty

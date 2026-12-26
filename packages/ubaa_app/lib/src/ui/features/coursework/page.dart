@@ -180,12 +180,7 @@ class JudgePage extends StatefulWidget {
   final ResourceStore store;
   final int cacheEpoch;
   final bool initialIncludeExpired;
-  final void Function(
-    String courseId,
-    String assignmentId,
-    bool includeExpired,
-  )?
-  onOpenDetail;
+  final void Function(String courseId, String assignmentId)? onOpenDetail;
   final ValueChanged<Future<void> Function()?>? onRegisterRefresh;
   final ValueChanged<ResourceSlot<dynamic>?>? onSyncSlotChanged;
 
@@ -372,13 +367,7 @@ class _JudgePageState extends State<JudgePage> {
                   }
                   return JudgeAssignmentList(
                     assignments: visible,
-                    onOpenDetail: widget.onOpenDetail == null
-                        ? null
-                        : (courseId, assignmentId) => widget.onOpenDetail!(
-                            courseId,
-                            assignmentId,
-                            _includeExpired,
-                          ),
+                    onOpenDetail: widget.onOpenDetail,
                   );
                 },
               ),

@@ -113,6 +113,11 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
       _lastConsumed = null;
       _rebindSlot(_keyFor(1));
       unawaited(_reloadFirstPage(userInitiated: false));
+    } else if (!oldWidget.visible &&
+        widget.visible &&
+        _slot.value.stale &&
+        !_writeRefreshing) {
+      unawaited(_refreshUpToCourse(null));
     }
     if (oldWidget.onRegisterRefresh != widget.onRegisterRefresh) {
       widget.onRegisterRefresh?.call(refresh);
@@ -162,7 +167,7 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
 
   void _onSlotChanged() {
     if (!mounted || _writeRefreshing) return;
-    _consumeCurrentSlot();
+    if (_requestedPage == 1) _consumeCurrentSlot();
     _scheduleFilterRefresh();
     setState(() {});
   }
@@ -170,13 +175,7 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
   void _consumeCurrentSlot() {
     final state = _slot.value;
     final result = state.data;
-    if (result == null) {
-      if (!state.isBusy && state.issue != null && _paged.isLoading) {
-        _paged.fail();
-      }
-      return;
-    }
-    if (identical(_lastConsumed, result)) return;
+    if (result == null || identical(_lastConsumed, result)) return;
     _lastConsumed = result;
     final data = result.data;
     final pagination =
@@ -232,6 +231,7 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
   }
 
   Future<void> _loadMore() async {
+    if (_writeRefreshing) return;
     final nextPage = _paged.beginNextPage();
     if (nextPage == null) return;
     final generation = ++_generation;
@@ -246,7 +246,7 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
     );
     if (!mounted || generation != _generation) return;
     final state = _slot.value;
-    if (state.issue != null && state.data == null) {
+    if (!state.canExecuteWrites) {
       _paged.fail();
     } else {
       _consumeCurrentSlot();
@@ -256,11 +256,13 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
   }
 
   /// 只重刷到目标课程所在页，避免自动翻页越过大量已结束课程后选退课串行重拉十几页。
-  Future<bool> _refreshUpToCourse(int courseId) async {
+  Future<bool> _refreshUpToCourse(int? courseId) async {
     if (!mounted) return false;
     final generation = ++_generation;
     final loadedPage = _paged.lastLoadedPage > 0 ? _paged.lastLoadedPage : 1;
-    final index = _paged.items.indexWhere((item) => item.course.id == courseId);
+    final index = courseId == null
+        ? -1
+        : _paged.items.indexWhere((item) => item.course.id == courseId);
     final pageSize = _paged.pageInfo?.size ?? widget.pageSize;
     final targetPage = index < 0 || pageSize <= 0 || loadedPage <= 1
         ? loadedPage
@@ -282,11 +284,7 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
             .dynamicSlot<ReadResult<BykcCourseCatalogPage>>(key)
             .value;
         final result = state.data;
-        if (state.issue != null ||
-            result == null ||
-            result.partialError != null ||
-            result.evidence?.complete == false ||
-            result.evidence?.origin == DataOrigin.persisted) {
+        if (!state.canExecuteWrites || result == null) {
           return false;
         }
         collected.add(result);
@@ -422,7 +420,7 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
                   evidence: _lastConsumed?.evidence,
                   partialError: _lastConsumed?.partialError,
                 ),
-            activity: SyncActivity.idle,
+            activity: state.activity,
             updatedAt: state.updatedAt,
             stale: state.stale,
           )
@@ -443,6 +441,7 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
     return SlotVisibilityScope(
       slots: [_slot],
       child: ResourcePageScaffold<BykcCourseCatalogPage>(
+        hasWriteActions: true,
         state: scaffoldState,
         isEmpty: (_) => false,
         emptyTitle: '暂无博雅课程数据',
@@ -492,6 +491,7 @@ class _BykcCatalogViewState extends State<BykcCatalogView> {
                   (scaffoldWritesEnabled || paging.loading) &&
                   widget.pendingCourseId == null &&
                   !widget.writeBusy &&
+                  !_writeRefreshing &&
                   !checkingSelection &&
                   state.data?.evidence?.origin != DataOrigin.persisted &&
                   state.data?.evidence?.complete != false &&

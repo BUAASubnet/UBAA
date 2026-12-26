@@ -166,8 +166,6 @@ TeachingWeekRule fromTeachingWeekRule(BridgeTeachingWeekRule v) =>
       rrule: v.rrule,
       exdates: v.exdates.map((v) => fromAgendaTime(v)).toList(),
     );
-CacheError fromCacheFailure(CacheError v) => v;
-CacheError toCacheFailure(CacheError v) => v;
 
 BridgeAgendaItem toAgendaItem(AgendaItem item) => BridgeAgendaItem(
   id: item.id,

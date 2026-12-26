@@ -117,7 +117,7 @@ void main() {
           totalWeeks: 2,
           finished: true,
           route: ConnectionMode.direct,
-          saveFailure: CacheMaintenanceFailure.capacity,
+          saveFailure: CacheError.capacity,
         ),
       ),
     );

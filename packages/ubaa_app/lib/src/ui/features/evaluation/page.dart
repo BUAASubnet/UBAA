@@ -132,6 +132,7 @@ class _EvaluationPageState extends State<EvaluationPage> {
             builder: (context, state, _) {
               final complete = state.data?.evidence?.complete != false;
               return ResourcePageScaffold<EvaluationCoursesResponse>(
+                hasWriteActions: true,
                 state: state,
                 isEmpty: (data) =>
                     data.courses.isEmpty && data.progress.totalCourses == 0,

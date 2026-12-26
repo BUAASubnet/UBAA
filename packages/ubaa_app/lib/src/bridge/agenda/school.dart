@@ -158,7 +158,5 @@ AgendaQueryResult fromAgendaQueryResult(BridgeAgendaQueryResult v) =>
     AgendaQueryResult(
       entries: v.entries.map((v) => fromAgendaEntry(v)).toList(),
       sources: v.sources.map((v) => fromAgendaSource(v)).toList(),
-      schoolCacheFailure: v.schoolCacheFailure == null
-          ? null
-          : fromCacheFailure(v.schoolCacheFailure!),
+      schoolCacheFailure: v.schoolCacheFailure,
     );

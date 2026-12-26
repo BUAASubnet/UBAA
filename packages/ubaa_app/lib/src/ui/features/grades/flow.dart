@@ -15,24 +15,24 @@ class GradesFlow extends StatefulWidget {
   const GradesFlow({
     super.key,
     required this.currentData,
+    required this.pageBuilder,
     required this.isLoading,
     required this.visible,
     required this.cacheEpoch,
     required this.filter,
     this.scoreFilter = GradeScoreFilter.all,
     this.initialTermCode,
-    this.refreshRevision = 0,
     this.loader,
   });
 
   final GradeData? currentData;
+  final Widget Function(Widget? content) pageBuilder;
   final bool isLoading;
   final bool visible;
   final int cacheEpoch;
   final String filter;
   final GradeScoreFilter scoreFilter;
   final String? initialTermCode;
-  final int refreshRevision;
   final GradesAggregateLoader? loader;
 
   @override
@@ -49,7 +49,7 @@ class GradesFlowState extends State<GradesFlow> {
   }
 
   GradesAggregate? _aggregate;
-  bool _loading = false, _refreshAfterRead = false, _scheduled = false;
+  bool _loading = false, _scheduled = false;
   int _serial = 0;
   String? _selectedTermCode;
 
@@ -74,10 +74,7 @@ class GradesFlowState extends State<GradesFlow> {
       _serial++;
       _aggregate = null;
       _loading = false;
-      _refreshAfterRead = false;
       _selectedTermCode = widget.initialTermCode;
-    } else if (oldWidget.refreshRevision != widget.refreshRevision) {
-      _refreshAfterRead = true;
     }
     _schedule();
   }
@@ -89,14 +86,14 @@ class GradesFlowState extends State<GradesFlow> {
         !widget.visible ||
         _loading ||
         widget.loader == null ||
-        (_aggregate != null && !_refreshAfterRead)) {
+        _aggregate != null) {
       return;
     }
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
       if (mounted && widget.visible && !_loading) {
-        unawaited(_load(force: _refreshAfterRead));
+        unawaited(_load(force: false));
       }
     });
   }
@@ -105,10 +102,7 @@ class GradesFlowState extends State<GradesFlow> {
     final loader = widget.loader;
     if (loader == null) return;
     final serial = ++_serial;
-    setState(() {
-      _loading = true;
-      _refreshAfterRead = false;
-    });
+    setState(() => _loading = true);
     GradesAggregate result;
     try {
       result = await loader(force, (value) {
@@ -138,14 +132,20 @@ class GradesFlowState extends State<GradesFlow> {
   };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => widget.pageBuilder(_content(context));
+
+  Widget? _content(BuildContext context) {
     final aggregate = _aggregate;
     final terms = aggregate?.terms ?? const <GradeTermRead>[];
     final savedCurrent =
         terms
-            .where((term) => term.code == aggregate?.currentTermCode)
+            .where(
+              (term) =>
+                  term.code == aggregate?.currentTermCode &&
+                  term.displayData != null,
+            )
             .firstOrNull ??
-        terms.where((term) => term.validData != null).firstOrNull;
+        terms.where((term) => term.displayData != null).firstOrNull;
     final current =
         widget.currentData != null &&
             (widget.currentData!.termCode.trim().isNotEmpty ||
@@ -153,11 +153,11 @@ class GradesFlowState extends State<GradesFlow> {
                 widget.currentData!.statistics != null ||
                 widget.currentData!.undergraduateStatistics != null)
         ? widget.currentData
-        : savedCurrent?.validData ?? widget.currentData;
+        : savedCurrent?.displayData ?? widget.currentData;
 
     if (current == null) {
       if (aggregate == null || aggregate.error != null) {
-        return const SizedBox.shrink();
+        return null;
       }
       return ListView(
         padding: UbaaTheme.pageInsets(context, top: 8),
@@ -172,16 +172,20 @@ class GradesFlowState extends State<GradesFlow> {
       );
     }
 
-    final currentCode = current.termCode.trim();
+    final currentCode =
+        aggregate?.currentTermCode ?? widget.currentData?.termCode.trim();
     final selectedCode = terms.any((term) => term.code == _selectedTermCode)
         ? _selectedTermCode!
-        : currentCode;
+        : current.termCode.trim();
     final termIndex = terms.indexWhere((t) => t.code == selectedCode);
     final hasTerms = terms.length > 1;
     final activeTerm = termIndex >= 0 ? terms[termIndex] : null;
     final isCurrentTerm = activeTerm == null || activeTerm.code == currentCode;
     final currentSuffix = !current.isGraduate ? '（本学期）' : '';
-    final activeData = isCurrentTerm ? current : activeTerm.validData;
+    final activeData =
+        activeTerm != null && activeTerm.code != current.termCode.trim()
+        ? activeTerm.displayData
+        : current;
     final canPrev = hasTerms && termIndex > 0;
     final canNext = hasTerms && termIndex >= 0 && termIndex < terms.length - 1;
 
@@ -200,6 +204,16 @@ class GradesFlowState extends State<GradesFlow> {
         .toList(growable: false);
 
     final header = <Widget>[
+      if (!_loading && activeTerm?.effectiveError != null && activeData != null)
+        MaterialBanner(
+          content: const Text('学期成绩更新失败，已保留上次读取的成绩。'),
+          actions: [
+            TextButton(
+              onPressed: () => _load(force: true),
+              child: const Text('重试'),
+            ),
+          ],
+        ),
       if (widget.loader != null || hasTerms) ...[
         UiPeriodSwitcher(
           prevTooltip: '上一学期',
@@ -256,7 +270,7 @@ class GradesFlowState extends State<GradesFlow> {
                   Flexible(
                     child: Text(
                       isCurrentTerm
-                          ? '${activeTerm?.name ?? currentCode}$currentSuffix'
+                          ? '${activeTerm?.name ?? selectedCode}$currentSuffix'
                           : activeTerm.name,
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w500,

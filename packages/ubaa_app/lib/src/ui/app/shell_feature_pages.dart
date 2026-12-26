@@ -502,14 +502,9 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
       FeatureId.judge => JudgePage(
         store: store,
         cacheEpoch: shell._contentEpoch,
-        onOpenDetail: (courseId, assignmentId, includeExpired) =>
-            shell._pushFeatureRoute(
-              OpenJudgeDetailTarget(
-                courseId: courseId,
-                assignmentId: assignmentId,
-                includeExpired: includeExpired,
-              ),
-            ),
+        onOpenDetail: (courseId, assignmentId) => shell._pushFeatureRoute(
+          OpenJudgeDetailTarget(courseId: courseId, assignmentId: assignmentId),
+        ),
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,
       ),

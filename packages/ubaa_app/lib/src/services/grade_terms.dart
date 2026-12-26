@@ -46,19 +46,27 @@ Future<GradesAggregate?> loadUndergraduateGradeTerms(
   }
 
   if (onProgress != null) {
+    var allFresh = true;
+    final now = store.currentTimestamp();
     for (final (i, (code, name)) in entries.indexed) {
-      final cached = store
-          .dynamicSlot<ReadResult<GradeData>>(GradesTermKey(code))
-          .value
-          .data;
-      if (cached != null) {
-        reads[i] = GradeTermRead(code: code, name: name, result: cached);
+      final resource = store.dynamicSlot<ReadResult<GradeData>>(
+        GradesTermKey(code),
+      );
+      final slot = resource.value;
+      if (!slot.hasData || resource.isStale(now)) allFresh = false;
+      if (slot.data != null) {
+        reads[i] = GradeTermRead(
+          code: code,
+          name: name,
+          result: slot.data,
+          error: slot.issue,
+        );
       }
     }
     if (reads.any((read) => read != null)) {
       final saved = aggregate();
       onProgress(saved);
-      if (!forceRefresh && reads.every((read) => read != null)) return saved;
+      if (!forceRefresh && allFresh) return saved;
     }
   }
 
@@ -67,7 +75,7 @@ Future<GradesAggregate?> loadUndergraduateGradeTerms(
     if (checkAccess != null) await checkAccess();
     await store.refreshDynamicSlot<ReadResult<GradeData>>(
       key,
-      userInitiated: true,
+      userInitiated: forceRefresh,
       forceRefresh: forceRefresh,
     );
     if (checkAccess != null) await checkAccess();

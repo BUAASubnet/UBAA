@@ -35,7 +35,6 @@ ubaa_app/lib/src/
     interactive_login_flow.dart   # 交互式登录（验证码 / L0b）状态流
   store/
     resource_store.dart           # 会话级资源槽位与事件路由
-    feature_targets.dart          # 按查询、本研、校区和日期选取槽位
     resource_slot.dart            # 单个资源槽位的请求令牌、取消与局部订阅
     dynamic_slot_registry.dart    # 按查询键隔离的动态槽位注册表与淘汰
     course_hub_store.dart         # 课程主页聚合槽位
@@ -44,7 +43,7 @@ ubaa_app/lib/src/
   bridge/
     bridge_adapter.dart           # 抽象 Bridge 适配器接口
     live_bridge_adapter.dart      # 生产单槽 BridgeClient 绑定与子域分派
-    agenda/ assignments/ bhpan/ features/ home/ support/
+    agenda/ features/ home/ support/
   write/                          # 前端提交前输入预校验（cgyy_validation / ygdk_validation）
   controller/
     error_mapper.dart             # Core / Bridge 错误到平台 UiError 的映射适配

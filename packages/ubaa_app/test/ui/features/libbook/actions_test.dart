@@ -16,6 +16,9 @@ import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart'
     show FakeBridgeSessionClient;
 
+import 'package:ubaa_app/src/ui/features/libbook/page.dart';
+import 'package:ubaa_app/src/ui/features/libbook/bookings_view.dart';
+import 'package:ubaa_app/src/ui/shared/infinite_scroll.dart';
 import '../../support/write_harness.dart';
 
 ResourceStore _libbookStore({
@@ -101,7 +104,205 @@ ResourceStore _libbookStore({
   return ResourceStore(client: client);
 }
 
+ReadResult<LibBookBookingsPage> _bookings(
+  int page,
+  String label, {
+  int total = 2,
+}) => ReadResult(
+  data: LibBookBookingsPage(
+    complete: true,
+    bookings: [
+      LibBookBooking(
+        id: 'b$page',
+        nameMerge: '$label$page',
+        areaName: '自习区',
+        seatNo: 'A$page',
+        day: '2026-09-04',
+        beginTime: '08:00',
+        endTime: '10:00',
+        status: 1,
+        statusName: '有效',
+        cancelEligibility: ActionEligibility.allowed,
+        cancelTarget: 'b$page',
+      ),
+    ],
+    page: page,
+    limit: 1,
+    total: total,
+  ),
+  pagination: PageInfo(page: page, size: 1, total: total),
+);
 void main() {
+  testWidgets('预约回执结果未知时核对尚未打开的预约记录', (tester) async {
+    final store = _libbookStore(
+      seats: const [
+        LibBookSeat(
+          id: 'seat',
+          name: '合成座位',
+          no: 'A1',
+          status: 1,
+          statusName: '空闲',
+          reserveEligibility: ActionEligibility.allowed,
+          reserveTarget: 'seat',
+        ),
+      ],
+    );
+    addTearDown(store.dispose);
+    var writes = 0;
+    await _pumpLibbookShell(
+      tester,
+      store: store,
+      onReserve: (_) async {
+        writes++;
+        return const ActionResult(
+          operation: WriteOperation.libbookReserve,
+          success: false,
+          message: '请核对预约记录',
+          issue: UiError(
+            code: UbaaErrorCode.outcomeUnknown,
+            title: '结果未知',
+            message: '请核对预约记录',
+          ),
+        );
+      },
+    );
+    await tester.tap(find.text('A1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('预约此座位'));
+    await tester.pumpAndSettle();
+    final client = store.activeBridgeClient! as FakeBridgeSessionClient;
+    expect(client.fetchedDynamicSlots.whereType<LibbookBookingsKey>(), [
+      const LibbookBookingsKey(),
+    ]);
+    expect(writes, 1);
+  });
+
+  testWidgets('切换到我的预约后保留新分段的刷新回调和同步槽位', (tester) async {
+    final store = _libbookStore();
+    addTearDown(store.dispose);
+    Future<void> Function()? refresh;
+    Object? sync;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: LibbookPage(
+            store: store,
+            cacheEpoch: 0,
+            onRegisterRefresh: (value) => refresh = value,
+            onSyncSlotChanged: (value) => sync = value,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我的预约'));
+    await tester.pumpAndSettle();
+    final slot = store.dynamicSlot<ReadResult<LibBookBookingsPage>>(
+      const LibbookBookingsKey(),
+    );
+    expect(sync, same(slot));
+    final before = slot.value.data;
+    await refresh!();
+    await tester.pumpAndSettle();
+    expect(slot.value.data, isNot(same(before)));
+  });
+
+  testWidgets('第二页只接受本次读取结果，写后重新核对首页与续页', (tester) async {
+    final gate = Completer<void>();
+    final reads = <int>[];
+    var changed = false;
+    final client = FakeBridgeSessionClient()
+      ..onFetchDynamicSlot = (key, _, _) async {
+        final page = (key as LibbookBookingsKey).page;
+        reads.add(page);
+        if (page == 2) await gate.future;
+        return _bookings(page, changed ? '核对' : '在线');
+      };
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    store
+        .dynamicSlot<ReadResult<LibBookBookingsPage>>(
+          const LibbookBookingsKey(page: 2, limit: 1),
+        )
+        .seed(_bookings(2, '旧'), updatedAt: DateTime.now(), stale: true);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: LibbookBookingsView(store: store, cacheEpoch: 0, pageSize: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    if (!reads.contains(2)) {
+      unawaited(
+        tester
+            .widget<InfiniteScroll>(find.byType(InfiniteScroll))
+            .onLoadMore!(),
+      );
+      await tester.pump();
+    }
+    expect(reads, [1, 2]);
+    expect(find.text('旧2'), findsNothing);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('在线2'), findsOneWidget);
+    changed = true;
+    store.invalidateDynamicMatching('libbook');
+    await tester.pumpAndSettle();
+    expect(reads, [1, 2, 1, 2]);
+    expect(find.text('核对1'), findsOneWidget);
+    expect(find.text('核对2'), findsOneWidget);
+    expect(find.text('在线1'), findsNothing);
+    expect(find.text('列表已更新，请刷新'), findsNothing);
+  });
+
+  testWidgets('取消结果未知立即撤下旧资格并只读核对一次', (tester) async {
+    var writes = 0;
+    final gate = Completer<void>();
+    final client = FakeBridgeSessionClient()
+      ..onFetchDynamicSlot = (key, _, _) async {
+        if (key is! LibbookBookingsKey) return null;
+        await gate.future;
+        return _bookings(1, '核对', total: 1);
+      };
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    final slot = store.dynamicSlot<ReadResult<LibBookBookingsPage>>(
+      const LibbookBookingsKey(),
+    );
+    slot.seed(_bookings(1, '取消前', total: 1), updatedAt: DateTime.now());
+    await _pumpLibbookShell(
+      tester,
+      store: store,
+      bookingsTab: true,
+      onCancel: (_) async {
+        writes++;
+        throw const UiError(
+          code: UbaaErrorCode.outcomeUnknown,
+          title: '结果未知',
+          message: '请核对预约记录',
+        );
+      },
+    );
+    await tester.tap(find.text('取消预约'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认取消'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(slot.value.canExecuteWrites, isFalse);
+    expect(slot.value.isBusy, isTrue);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('核对1'), findsOneWidget);
+    expect(
+      client.fetchedDynamicSlots.whereType<LibbookBookingsKey>(),
+      hasLength(1),
+    );
+    expect(writes, 1);
+  });
+
   testWidgets('图书馆预约 denied unknown 或 target 缺失时默认拒绝', (tester) async {
     var reserveCalls = 0;
     final store = _libbookStore(

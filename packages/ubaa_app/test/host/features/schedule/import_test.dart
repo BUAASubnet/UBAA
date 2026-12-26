@@ -37,7 +37,7 @@ void main() {
         );
         throw const BackendException(
           UbaaErrorCode.internalError,
-          cacheFailure: CacheMaintenanceFailure.capacity,
+          cacheFailure: CacheError.capacity,
           resolvedRoute: ConnectionMode.direct,
         );
       }
@@ -52,7 +52,7 @@ void main() {
     await tester.pumpAndSettle();
     final state = host().scheduleImports['selected']!;
     expect(state.status, ScheduleImportStatus.failed);
-    expect(state.progress!.saveFailure, CacheMaintenanceFailure.capacity);
+    expect(state.progress!.saveFailure, CacheError.capacity);
     expect(state.progress!.completedWeeks, 12);
     expect(state.progress!.totalWeeks, 12);
     expect(state.progress!.finished, isTrue);

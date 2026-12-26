@@ -33,12 +33,10 @@ final class OpenJudgeDetailTarget extends FeatureNavigationTarget {
   const OpenJudgeDetailTarget({
     required this.courseId,
     required this.assignmentId,
-    this.includeExpired = false,
   }) : super(FeatureId.judge);
 
   final String courseId;
   final String assignmentId;
-  final bool includeExpired;
 }
 
 final class OpenBykcCourseTarget extends FeatureNavigationTarget {

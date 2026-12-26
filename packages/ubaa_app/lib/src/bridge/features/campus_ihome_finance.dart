@@ -15,11 +15,7 @@ import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../bridge_exceptions.dart' show BackendException;
 import '../live_bridge_mappers.dart';
 import '../support/mapping.dart'
-    show
-        bridgeCacheMaintenanceFailure,
-        bridgeCacheTime,
-        bridgeMapError,
-        bridgeRequireOnlineRead;
+    show bridgeCacheTime, bridgeMapError, bridgeRequireOnlineRead;
 
 Future<CampusAccountSnapshot> bridgeReadCachedCampusAccount(
   rust.BridgeClient client,
@@ -71,7 +67,7 @@ ReadResult<T> _financeResult<T>(
             (cached ? 0 : DateTime.now().millisecondsSinceEpoch ~/ 1000),
       ),
       savedForOffline: meta.savedForOffline,
-      cacheFailure: bridgeCacheMaintenanceFailure(meta.saveError),
+      cacheFailure: meta.saveError,
     ),
   );
 }

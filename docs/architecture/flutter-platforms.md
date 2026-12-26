@@ -66,7 +66,7 @@
 
 ### 4.1 共享平台通道
 
-`packages/ubaa_app/platform.dart` 通过 `cn.edu.buaa.ubaa/platform` MethodChannel 暴露稳定边界：
+`packages/ubaa_app/lib/platform.dart` 通过 `cn.edu.buaa.ubaa/platform` MethodChannel 暴露稳定边界：
 
 | 方法 | 边界 |
 |---|---|

@@ -53,7 +53,7 @@ class _StatefulScrollProbeState extends State<_StatefulScrollProbe> {
 DataEvidence _evidence({
   DataOrigin origin = DataOrigin.online,
   bool complete = true,
-  CacheMaintenanceFailure? cacheFailure,
+  CacheError? cacheFailure,
 }) => DataEvidence(
   accountId: 'acc-1',
   origin: origin,
@@ -69,6 +69,34 @@ Widget _wrap(Widget child) => MaterialApp(
 );
 
 void main() {
+  testWidgets('静默重验与只读页面不显示写锁定横幅', (tester) async {
+    for (final activity in [
+      SyncActivity.silentRevalidating,
+      SyncActivity.idle,
+    ]) {
+      await tester.pumpWidget(
+        _wrap(
+          ResourcePageScaffold<String>(
+            hasWriteActions: activity == SyncActivity.silentRevalidating,
+            state: SlotState(
+              data: ReadResult(
+                data: '缓存',
+                evidence: _evidence(origin: DataOrigin.persisted),
+              ),
+              activity: activity,
+              stale: true,
+            ),
+            isEmpty: (_) => false,
+            onRetry: () {},
+            builder: (_, data, _) => Text(data),
+          ),
+        ),
+      );
+      expect(find.text('缓存'), findsOneWidget);
+      expect(find.byType(MaterialBanner), findsNothing);
+    }
+  });
+
   group('ResourcePageScaffold', () {
     testWidgets('loading → data → refreshing 保留子组件状态与滚动位置，并正确切分状态', (
       tester,
@@ -191,6 +219,7 @@ void main() {
           emptyTitle: '暂无课程',
           emptyMessage: '稍后再试',
           writeBusy: writeBusy,
+          hasWriteActions: true,
           onRetry: () => retryCount++,
           builder: (_, data, writesEnabled) {
             latestWritesEnabled = writesEnabled;
@@ -239,9 +268,7 @@ void main() {
           SlotState<ReadResult<List<String>>>(
             data: ReadResult<List<String>>(
               data: const ['高等数学'],
-              evidence: _evidence(
-                cacheFailure: CacheMaintenanceFailure.capacity,
-              ),
+              evidence: _evidence(cacheFailure: CacheError.capacity),
               partialError: partial,
             ),
           ),

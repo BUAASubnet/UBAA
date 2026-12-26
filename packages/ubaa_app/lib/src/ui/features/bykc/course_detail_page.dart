@@ -141,6 +141,7 @@ class _BykcCourseDetailPageState extends State<BykcCourseDetailPage> {
     return SlotVisibilityScope(
       slots: [_slot],
       child: ResourcePageScaffold<BykcCourseFullDetail>(
+        hasWriteActions: true,
         state: state,
         isEmpty: (detail) => detail.course.course.id <= 0,
         emptyTitle: '暂无课程详情',
@@ -404,6 +405,7 @@ class _BykcChosenDetailPageState extends State<BykcChosenDetailPage> {
     return SlotVisibilityScope(
       slots: [_slot],
       child: ResourcePageScaffold<(BykcChosenCourse?, BykcCourseFullDetail?)>(
+        hasWriteActions: true,
         state: effectiveState,
         isEmpty: (pair) => pair.$1 == null,
         emptyTitle: '暂时无法显示这条选课记录',

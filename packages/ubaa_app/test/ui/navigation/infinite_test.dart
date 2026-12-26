@@ -13,6 +13,22 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../support/home_shell_harness.dart';
 
 void main() {
+  testWidgets('从详情返回时自动核对已失效的博雅目录', (tester) async {
+    final key = GlobalKey<_HarnessState>();
+    await tester.pumpWidget(MaterialApp(home: _Harness(key: key)));
+    await tester.pumpAndSettle();
+    await openFeature(tester, FeatureId.bykc);
+    final state = key.currentState!;
+    await tester.tap(find.text('项目0'));
+    await tester.pumpAndSettle();
+    state.epoch++;
+    state._store.invalidateDynamicMatching('bykc');
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.text('新项目0'), findsOneWidget);
+    expect(state.requestedPages.where((page) => page == 1), hasLength(2));
+  });
+
   testWidgets('只有在线完整末页才展示已到末尾，缓存、不完整和刷新中不误报', (tester) async {
     for (final kind in ['在线空列表', '缓存', '不完整', '刷新中', '失败']) {
       final client = FakeBridgeSessionClient()

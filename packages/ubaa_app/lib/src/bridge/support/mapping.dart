@@ -2,7 +2,6 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
     show BridgeError, BridgeErrorCode, ErrorKind, UserProfile;
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
-part 'cache_failures.dart';
 part 'time.dart';
 
 UserSummary? bridgeProfileSummary(

@@ -112,6 +112,7 @@ class _SpocDetailPageState extends State<SpocDetailPage> {
       valueListenable: _slot,
       builder: (context, state, _) =>
           ResourcePageScaffold<SpocAssignmentDetail>(
+            hasWriteActions: true,
             state: state,
             isEmpty: (detail) =>
                 detail.assignmentId.trim().isEmpty &&

@@ -89,7 +89,7 @@ void main() {
     expect(result.evidence?.accountId, 'fixture-user');
     expect(result.evidence?.origin, DataOrigin.online);
     expect(result.evidence?.savedForOffline, isFalse);
-    expect(result.evidence?.cacheFailure, CacheMaintenanceFailure.capacity);
+    expect(result.evidence?.cacheFailure, CacheError.capacity);
   });
 
   test('空库激活已有失效水位，今日课表仍未读取', () {

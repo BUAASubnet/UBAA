@@ -95,7 +95,7 @@
 
 ## 实现定位与验证边界
 
-公共导出继续经 `packages/ubaa_app/lib/ui.dart`；`lib/src/widgets.dart` 显式导出独立 library。维护实现时按下表定位，调用方不直接导入 part 文件。
+公共导出继续经 `packages/ubaa_app/lib/ui.dart`；`lib/src/ui/widgets.dart` 显式导出独立 library。维护实现时按下表定位，调用方不直接导入 part 文件。
 
 | 修改内容 | 实际实现 |
 |---|---|

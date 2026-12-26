@@ -634,7 +634,7 @@ class _FinanceFooter extends StatelessWidget {
     ];
     if (snapshots.isEmpty) return Text('共 $count 条', style: style);
     final capacity = snapshots.any(
-      (s) => s.cacheFailure == CacheMaintenanceFailure.capacity,
+      (s) => s.cacheFailure == CacheError.capacity,
     );
     final cachedSnapshots = snapshots
         .where((snapshot) => snapshot.origin == DataOrigin.persisted)

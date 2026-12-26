@@ -37,7 +37,7 @@ FinanceIncome income(
 ReadResult<FinanceIncomes> snapshot(
   List<FinanceIncome> entries, {
   bool fromCache = false,
-  CacheMaintenanceFailure? saveError,
+  CacheError? saveError,
 }) => ReadResult(
   data: FinanceIncomes(entries: entries, total: entries.length),
   resolvedRoute: ConnectionMode.direct,
@@ -76,7 +76,7 @@ FinancePrivateReimbursement privateReimbursement(
 ReadResult<FinancePrivateReimbursements> privateReimbursementSnapshot(
   List<FinancePrivateReimbursement> entries, {
   bool fromCache = false,
-  CacheMaintenanceFailure? saveError,
+  CacheError? saveError,
 }) => ReadResult(
   data: FinancePrivateReimbursements(entries: entries, total: entries.length),
   resolvedRoute: ConnectionMode.direct,
@@ -141,7 +141,7 @@ void main() {
       ..onRefresh = (() async => snapshot([income('inc')]))
       ..onRefreshPrivate = () async => privateReimbursementSnapshot([
         privateReimbursement('reimbursement'),
-      ], saveError: CacheMaintenanceFailure.capacity);
+      ], saveError: CacheError.capacity);
     await pump(tester, service);
     expect(find.text('合成报销'), findsOneWidget);
     expect(find.text('国家助学金'), findsOneWidget);
@@ -153,7 +153,7 @@ void main() {
       ..onRefresh = (() async => snapshot([income('inc')]))
       ..onRefreshPrivate = () async => privateReimbursementSnapshot([
         privateReimbursement('reimbursement'),
-      ], saveError: CacheMaintenanceFailure.busy);
+      ], saveError: CacheError.busy);
     await pump(tester, service);
     expect(find.text('合成报销'), findsOneWidget);
     expect(find.text('国家助学金'), findsOneWidget);

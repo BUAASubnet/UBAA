@@ -85,5 +85,19 @@ void main() {
     expect(aggregate.currentTermCode, term2);
     expect(aggregate.terms.map((t) => t.code), [term1, term2]);
     expect(updates, isNotEmpty);
+
+    final slot = shell.host.store!.dynamicSlot<ReadResult<GradeData>>(
+      const GradesTermKey(term1),
+    );
+    slot.markStale();
+    client.fetchedDynamicSlots.clear();
+    updates.clear();
+    await shell.host.loadAllGrades!(false, updates.add);
+    expect(
+      updates.first.terms.first.displayData?.grades.single.courseName,
+      '数据结构',
+    );
+    expect(client.fetchedDynamicSlots, [const GradesTermKey(term1)]);
+    expect(slot.value.stale, isFalse);
   });
 }

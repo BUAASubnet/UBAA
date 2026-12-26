@@ -12,6 +12,19 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../../support/home_shell_harness.dart';
 
 void main() {
+  testWidgets('下拉预约表重新读取当前场馆和日期', (tester) async {
+    final queries = <CgyyKey>[];
+    await _open(tester, day: _dayInfo, queries: queries);
+    final day = CgyyDayKey(
+      siteId: _dayInfo.venueSiteId,
+      date: homeDateKey(homeCampusTime(clock.now())),
+    );
+    queries.clear();
+    await tester.drag(find.text('合成研讨室').first, const Offset(0, 360));
+    await tester.pumpAndSettle();
+    expect(queries, [day]);
+  });
+
   testWidgets('整页无可用时段提示并允许恢复全部表格', (tester) async {
     await _open(tester, day: _unavailableDay, queries: []);
     expect(find.text('这一天该楼层没有可预约时段'), findsOneWidget);

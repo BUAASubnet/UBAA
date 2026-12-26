@@ -1,5 +1,4 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show BykcChosenCourse, BykcCourse;
+import 'package:ubaa_bindings/ubaa_bindings.dart' show BykcCourse;
 
 import 'models.dart';
 import 'school.dart';
@@ -17,9 +16,6 @@ final class BykcCourseInterval {
   }
 
   static BykcCourseInterval? fromCourse(BykcCourse course) =>
-      parse(course.courseStartDate, course.courseEndDate);
-
-  static BykcCourseInterval? fromChosen(BykcChosenCourse course) =>
       parse(course.courseStartDate, course.courseEndDate);
 
   bool overlaps(BykcCourseInterval other) =>
@@ -73,16 +69,6 @@ List<AgendaEntry> bykcCourseAgendaConflicts(
   return interval == null
       ? const []
       : bykcAgendaConflicts(interval, entries, courseId: course.id);
-}
-
-List<AgendaEntry> bykcChosenAgendaConflicts(
-  BykcChosenCourse course,
-  Iterable<AgendaEntry> entries,
-) {
-  final interval = BykcCourseInterval.fromChosen(course);
-  return interval == null
-      ? const []
-      : bykcAgendaConflicts(interval, entries, courseId: course.courseId);
 }
 
 BykcCourseInterval? _interval(AgendaEntry entry) {

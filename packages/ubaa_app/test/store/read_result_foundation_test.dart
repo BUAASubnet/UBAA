@@ -28,6 +28,64 @@ void main() {
     scopeDate: scopeDate,
   );
 
+  for (final key in const <DynamicResourceKey>[
+    CgyyOrdersKey(),
+    SpocDetailKey('a'),
+    GradesTermKey('20251'),
+    ScheduleWeekKey(term: '20251', week: 1),
+    ScheduleWeeksKey('20251'),
+  ]) {
+    test('${key.runtimeType} 先显示持久化数据，仅课表在有效期内跳过在线重验', () async {
+      final local = ReadResult(
+        data: 1,
+        evidence: evidence(origin: DataOrigin.persisted),
+      );
+      final online = ReadResult(data: 2, evidence: evidence());
+      final client = FakeBridgeSessionClient()
+        ..localDynamicData[key] = local
+        ..onFetchDynamicSlot = (_, _, _) async => online;
+      final store = ResourceStore(client: client, now: () => fetchedAt);
+      addTearDown(store.dispose);
+      final slot = store.dynamicSlot<ReadResult<int>>(key);
+      await store.hydrateDynamicIfEmpty<ReadResult<int>>(key);
+      final schedule = key is ScheduleWeekKey || key is ScheduleWeeksKey;
+      expect(slot.value.data, same(local));
+      expect(slot.value.stale, !schedule);
+      final pending = store.refreshDynamicSlot<ReadResult<int>>(
+        key,
+        userInitiated: false,
+      );
+      expect(
+        slot.value.activity,
+        schedule ? SyncActivity.idle : SyncActivity.silentRevalidating,
+      );
+      expect(slot.value.data, same(local));
+      await pending;
+      expect(client.fetchedDynamicSlots, schedule ? isEmpty : equals([key]));
+      expect(slot.value.data, same(schedule ? local : online));
+      expect(slot.value.canExecuteWrites, !schedule);
+    });
+  }
+  test('课程中心扫描部分失败时按可展示内容区分失败与部分成功', () {
+    for (final items in [
+      <int>[],
+      [1],
+    ]) {
+      final status = courseHubSlotStatus(
+        SlotState(
+          data: ReadResult(data: items, partialError: issue),
+        ),
+      );
+      expect(
+        status.state,
+        items.isEmpty
+            ? CourseHubSourceState.failed
+            : CourseHubSourceState.partial,
+      );
+      expect(status.error, same(issue));
+    }
+  });
+
   test('分页优先采用服务端的续页标记和总页数，缺失时按条数向上取整', () {
     const page = PageInfo(
       page: 1,

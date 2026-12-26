@@ -82,7 +82,7 @@ Provider 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 
 
 ### 事实与提交前复核
 
-成绩页、课程聚合、成绩监测和助手共用 `GradeRecord`。本科成绩先按查询条件筛选，再汇总，最后分页。研究生沿用学校给出的统计范围。博雅课程和修读进度来自 `BykcOverview`，借阅来自 `LibraryLoan`，作业文件的名称和标识来自 `SpocTermOverview`。文件选择、单次访问授权和打开文件留在宿主。
+成绩页、课程聚合、成绩监测和助手共用镜像类型 `Grade`。本科成绩先按查询条件筛选，再汇总，最后分页。研究生沿用学校给出的统计范围。博雅课程和修读进度来自 `BykcCourseCatalogPage` / `BykcChosenCourse`，借阅来自 `LibraryLoan`，作业文件的名称和标识来自 `SpocAssignments`。文件选择、单次访问授权和打开文件留在宿主。
 
 共享后端按请求的校区、日期和楼馆读取必要的日表，再按时间、时长和关键字筛选并排序。界面和工具都从记录读取场地标识、节次和订单状态。写入还需要本次在线读取附带的独立操作资格。
 

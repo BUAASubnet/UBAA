@@ -30,7 +30,7 @@ void main() {
     await mount(
       tester,
       date: '2026-09-21',
-      cacheFailureKind: CacheMaintenanceFailure.capacity,
+      cacheFailureKind: CacheError.capacity,
     );
     expect(find.textContaining('手机存储空间不足'), findsOneWidget);
     expect(find.textContaining('希冀：刷新失败'), findsNothing);
@@ -48,7 +48,7 @@ void main() {
     await mount(
       tester,
       date: '2026-09-21',
-      cacheFailureKind: CacheMaintenanceFailure.corrupt,
+      cacheFailureKind: CacheError.corrupt,
     );
     expect(find.textContaining('未能保存'), findsNothing);
     await openFeature(tester, FeatureId.judge);
@@ -84,7 +84,7 @@ Future<void> mount(
   bool empty = false,
   bool partial = false,
   bool failSupplement = false,
-  CacheMaintenanceFailure? cacheFailureKind,
+  CacheError? cacheFailureKind,
 }) async {
   final cacheFailure = cacheFailureKind != null;
   final store = ResourceStore();

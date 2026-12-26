@@ -184,7 +184,7 @@ Map<String, dynamic> snapshot(
   List<Week>? index,
   List<AgendaSource>? sources,
   List<Map<String, Object?>> semesters = const [],
-  CacheMaintenanceFailure? failure,
+  CacheError? failure,
 }) => buildWidgetSnapshot(
   owner: owner,
   semesters: semesters,

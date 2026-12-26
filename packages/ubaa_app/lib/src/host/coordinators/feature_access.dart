@@ -453,13 +453,8 @@ final class HostFeatureAccess {
       _auth.guard(() => _auth.bhpanWrite(mutation));
 
   Future<void> onWriteCompleted(WriteOperation operation) async {
-    // 评教由 Core 核对事件统一刷新；图书馆预约由 `invalidateDynamicMatching('libbook')`
-    // 刷新可见类型化槽位。
-    if (operation == WriteOperation.evaluationSubmitCourses ||
-        operation == WriteOperation.libbookReserve ||
-        operation == WriteOperation.libbookCancelBooking) {
-      return;
-    }
+    // 评教由 Core 核对事件刷新。图书馆成功时会话已使槽位失效，结果未知时由写入入口只读核对。
+    if (operation == WriteOperation.evaluationSubmitCourses) return;
     if (operation == WriteOperation.spocSubmitAssignment) {
       final detailIssue = await _auth.store.refreshVisibleDynamicResource(
         'spoc',

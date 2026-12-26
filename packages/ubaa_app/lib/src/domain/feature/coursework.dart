@@ -21,9 +21,6 @@ export 'package:ubaa_bindings/ubaa_bindings.dart'
 typedef SpocSubmitCapability = rust.SpocSubmitAction;
 
 extension SpocAssignmentSummaryX on rust.SpocAssignmentSummary {
-  /// 摘要项不携带写入资格，只有 fresh 详情读取可授予提交动作。
-  SpocSubmitAction? resolveSubmitAction({required bool writesEnabled}) => null;
-
   OpenSpocDetailTarget? get navigationTarget => assignmentId.trim().isEmpty
       ? null
       : OpenSpocDetailTarget(assignmentId: assignmentId);
@@ -68,14 +65,10 @@ extension SpocAssignmentDetailWriteX on rust.SpocAssignmentDetail {
 }
 
 extension JudgeAssignmentSummaryX on rust.JudgeAssignmentSummary {
-  OpenJudgeDetailTarget? navigationTarget({bool includeExpired = false}) =>
+  OpenJudgeDetailTarget? navigationTarget() =>
       courseId.trim().isEmpty || assignmentId.trim().isEmpty
       ? null
-      : OpenJudgeDetailTarget(
-          courseId: courseId,
-          assignmentId: assignmentId,
-          includeExpired: includeExpired,
-        );
+      : OpenJudgeDetailTarget(courseId: courseId, assignmentId: assignmentId);
 
   List<String> get searchValues => <String>[
     title,

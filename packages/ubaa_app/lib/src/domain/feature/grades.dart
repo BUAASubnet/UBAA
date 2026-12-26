@@ -113,16 +113,14 @@ final class GradeTermRead {
 
   UiError? get effectiveError => error ?? result?.partialError;
 
-  /// 仅当本次读取无错且返回学期与请求学期一致时视为有效。
-  GradeData? get validData {
-    final res = result;
-    if (error != null || res == null || res.partialError != null) {
-      return null;
-    }
-    final resolved = res.data.termCode.trim();
-    if (code.isNotEmpty && resolved != code) return null;
-    return res.data;
+  GradeData? get displayData {
+    final data = result?.data;
+    if (code.isNotEmpty && data?.termCode.trim() != code) return null;
+    return data;
   }
+
+  /// 刷新失败时仍可展示原学期成绩，但不参与全部学期统计。
+  GradeData? get validData => effectiveError == null ? displayData : null;
 
   ConnectionMode? get resolvedRoute => result?.resolvedRoute;
 }

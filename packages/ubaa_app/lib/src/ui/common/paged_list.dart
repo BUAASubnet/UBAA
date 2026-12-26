@@ -1,6 +1,9 @@
 import 'package:meta/meta.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../store/resource_keys.dart';
+import '../../store/resource_store.dart';
+
 /// 供 [InfiniteScroll] 消费的不可变分页展示状态。
 @immutable
 final class PagingState {
@@ -142,6 +145,38 @@ class PagedList<T> {
     _expectedLogicalPage = null;
     _error = null;
     _clearRecovery();
+  }
+
+  /// 页面始终订阅首页。首页重读后按原范围重放，过期的续页请求不能再合并。
+  void prepareFirstPage() {
+    if (lastLoadedPage > 1) {
+      beginRecovery();
+    } else if (isLoading || isRecovering) {
+      reset();
+    }
+  }
+
+  /// 续页只取本次读取完成后的结果，不订阅槽位中途发布的旧值。
+  Future<void> loadNext<R>({
+    required ResourceStore store,
+    required DynamicResourceKey Function(int) keyFor,
+    required void Function(ReadResult<R> result) accept,
+  }) async {
+    final generation = _generation;
+    do {
+      final page = beginNextPage();
+      if (page == null) return;
+      final key = keyFor(page);
+      final slot = store.dynamicSlot<ReadResult<R>>(key);
+      await store.refreshDynamicSlot<ReadResult<R>>(key, forceRefresh: true);
+      if (_generation != generation || slot.isDisposed) return;
+      final state = slot.value;
+      if (!state.canExecuteWrites) {
+        fail();
+        return;
+      }
+      accept(state.data!);
+    } while (nextRecoveryRequestPage != null);
   }
 
   void acceptResult<R>(

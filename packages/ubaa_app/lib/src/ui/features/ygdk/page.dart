@@ -70,9 +70,7 @@ class _YgdkPageState extends State<YgdkPage> {
   late final TextEditingController _searchController;
   late ResourceSlot<ReadResult<YgdkRecordsPage>> _recordsSlot;
   ReadResult<YgdkRecordsPage>? _lastConsumedRecords;
-  int _requestedPage = 1;
   int? _lastClassifyId;
-  int _generation = 0;
 
   YgdkRecordsKey _recordsKey(int page) => YgdkRecordsKey(
     classifyId: widget.classifyId,
@@ -97,7 +95,7 @@ class _YgdkPageState extends State<YgdkPage> {
     widget.onRegisterRefresh?.call(refresh);
     widget.onSyncSlotChanged?.call(widget.store.ygdk);
     _lastClassifyId = widget.store.ygdk.value.data?.data.classifyId;
-    _consumeRecords();
+    _consumeRecords(initial: true);
     unawaited(_ensureLoaded());
   }
 
@@ -123,12 +121,7 @@ class _YgdkPageState extends State<YgdkPage> {
         oldWidget.classifyId != widget.classifyId ||
         oldWidget.pageSize != widget.pageSize) {
       if (oldWidget.cacheEpoch != widget.cacheEpoch) _draft.clear();
-      _generation++;
-      _paged.reset();
-      _requestedPage = 1;
-      _lastConsumedRecords = null;
       _lastClassifyId = widget.store.ygdk.value.data?.data.classifyId;
-      _rebindRecordsSlot(_recordsKey(1));
       unawaited(refresh());
     }
     if (oldWidget.onRegisterRefresh != widget.onRegisterRefresh) {
@@ -138,6 +131,7 @@ class _YgdkPageState extends State<YgdkPage> {
 
   @override
   void dispose() {
+    _paged.reset();
     widget.store.ygdk.removeListener(_onOverviewChanged);
     _recordsSlot.removeListener(_onRecordsChanged);
     widget.onRegisterRefresh?.call(null);
@@ -164,12 +158,15 @@ class _YgdkPageState extends State<YgdkPage> {
         _lastClassifyId != null &&
         nextClassify != _lastClassifyId) {
       _lastClassifyId = nextClassify;
-      _generation++;
       _paged.reset();
-      _requestedPage = 1;
       _lastConsumedRecords = _recordsSlot.value.data;
       _rebindRecordsSlot(_recordsKey(1));
-      unawaited(_loadRecordsPage(1, userInitiated: false, forceRefresh: true));
+      unawaited(
+        widget.store.refreshDynamicSlot<ReadResult<YgdkRecordsPage>>(
+          _recordsKey(1),
+          forceRefresh: true,
+        ),
+      );
     } else if (nextClassify != null && _lastClassifyId == null) {
       _lastClassifyId = nextClassify;
     }
@@ -178,22 +175,39 @@ class _YgdkPageState extends State<YgdkPage> {
 
   void _onRecordsChanged() {
     if (!mounted) return;
+    final state = _recordsSlot.value;
+    if (state.stale && !state.isBusy && state.issue == null) {
+      unawaited(
+        widget.store.refreshDynamicSlot<ReadResult<YgdkRecordsPage>>(
+          _recordsKey(1),
+          forceRefresh: true,
+        ),
+      );
+      return;
+    }
     _consumeRecords();
     setState(() {});
   }
 
-  void _consumeRecords() {
+  void _consumeRecords({bool initial = false}) {
     final state = _recordsSlot.value;
-    final result = state.data;
-    if (result == null) {
-      if (!state.isBusy && state.issue != null && _paged.isLoading) {
-        _paged.fail();
-      }
+    if (state.isBusy) {
+      _lastConsumedRecords = null;
       return;
     }
-    if (identical(_lastConsumedRecords, result)) return;
+    final result = state.data;
+    if (result == null || identical(_lastConsumedRecords, result)) return;
+    if (!initial && state.issue != null) return;
     _lastConsumedRecords = result;
-    final page = result.data.page > 0 ? result.data.page : _requestedPage;
+    _paged.prepareFirstPage();
+    _acceptPage(result);
+    if (_paged.nextRecoveryRequestPage != null) unawaited(_loadMore());
+  }
+
+  void _acceptPage(ReadResult<YgdkRecordsPage> result) {
+    final page = result.data.page > 0
+        ? result.data.page
+        : _paged.lastLoadedPage + 1;
     final size = result.data.size > 0 ? result.data.size : widget.pageSize;
     final pagination =
         result.pagination ??
@@ -225,43 +239,16 @@ class _YgdkPageState extends State<YgdkPage> {
       );
     }
     if (!_recordsSlot.value.hasData || _recordsSlot.isStale(now)) {
-      tasks.add(_loadRecordsPage(1, userInitiated: false, forceRefresh: false));
+      tasks.add(
+        widget.store.refreshDynamicSlot<ReadResult<YgdkRecordsPage>>(
+          _recordsKey(1),
+        ),
+      );
     }
     if (tasks.isNotEmpty) await Future.wait<void>(tasks);
   }
 
-  Future<void> _loadRecordsPage(
-    int page, {
-    required bool userInitiated,
-    required bool forceRefresh,
-  }) async {
-    final generation = ++_generation;
-    _requestedPage = page;
-    final key = _recordsKey(page);
-    final nextSlot = widget.store.dynamicSlot<ReadResult<YgdkRecordsPage>>(key);
-    if (!identical(_recordsSlot, nextSlot)) {
-      _lastConsumedRecords = null;
-    }
-    _rebindRecordsSlot(key);
-    if (mounted) setState(() {});
-    await widget.store.refreshDynamicSlot<ReadResult<YgdkRecordsPage>>(
-      key,
-      userInitiated: userInitiated,
-      forceRefresh: forceRefresh,
-    );
-    if (!mounted || generation != _generation) return;
-    final state = _recordsSlot.value;
-    if (state.issue != null && state.data == null) {
-      _paged.fail();
-    } else {
-      _consumeRecords();
-    }
-    setState(() {});
-  }
-
   Future<void> refresh() async {
-    final generation = ++_generation;
-    _requestedPage = 1;
     _lastConsumedRecords = null;
     _paged.reset();
     _rebindRecordsSlot(_recordsKey(1));
@@ -278,19 +265,26 @@ class _YgdkPageState extends State<YgdkPage> {
         forceRefresh: true,
       ),
     ]);
-    if (mounted && generation == _generation) {
-      _consumeRecords();
-      setState(() {});
-    }
   }
 
-  Future<void> _retryRecords() =>
-      _loadRecordsPage(_requestedPage, userInitiated: true, forceRefresh: true);
+  Future<void> _retryRecords() => _paged.error != null
+      ? _loadMore()
+      : widget.store.refreshDynamicSlot<ReadResult<YgdkRecordsPage>>(
+          _recordsKey(1),
+          userInitiated: true,
+          forceRefresh: true,
+        );
 
   Future<void> _loadMore() async {
-    final nextPage = _paged.beginNextPage();
-    if (nextPage == null) return;
-    await _loadRecordsPage(nextPage, userInitiated: false, forceRefresh: true);
+    if (_recordsSlot.value.isBusy || _paged.isLoading) return;
+    final loading = _paged.loadNext<YgdkRecordsPage>(
+      store: widget.store,
+      keyFor: _recordsKey,
+      accept: _acceptPage,
+    );
+    setState(() {});
+    await loading;
+    if (mounted) setState(() {});
   }
 
   void _handleSearchChanged(String value) {
@@ -334,6 +328,7 @@ class _YgdkPageState extends State<YgdkPage> {
     return SlotVisibilityScope(
       slots: [widget.store.ygdk, _recordsSlot],
       child: ResourcePageScaffold<YgdkOverview>(
+        hasWriteActions: widget.onSubmit != null,
         state: overviewState,
         isEmpty: (_) => false,
         emptyTitle: '暂无阳光打卡数据',

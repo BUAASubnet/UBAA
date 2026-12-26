@@ -187,6 +187,7 @@ class _BykcChosenViewState extends State<BykcChosenView> {
     return SlotVisibilityScope(
       slots: [_slot],
       child: ResourcePageScaffold<List<BykcChosenCourse>>(
+        hasWriteActions: true,
         state: state,
         isEmpty: (courses) => courses.isEmpty,
         emptyTitle: '暂无已选博雅课程',

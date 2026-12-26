@@ -543,15 +543,23 @@ CourseHubSourceStatus courseHubSlotStatus(
   if (forceLoading || (state.isBusy && !state.hasData)) {
     return const CourseHubSourceStatus(CourseHubSourceState.loading);
   }
-  if (state.issue != null && !state.hasData) {
-    return CourseHubSourceStatus(CourseHubSourceState.failed, state.issue);
+  final issue = state.issue ?? _slotDataError(state.data);
+  if (issue != null) {
+    final empty = switch (state.data) {
+      null => true,
+      ReadResult(data: Iterable items) => items.isEmpty,
+      ReadResult(data: SpocAssignments assignments) =>
+        assignments.assignments.isEmpty,
+      _ => false,
+    };
+    return CourseHubSourceStatus(
+      empty ? CourseHubSourceState.failed : CourseHubSourceState.partial,
+      issue,
+    );
   }
-  if (state.hasData) {
-    return state.issue == null
-        ? const CourseHubSourceStatus(CourseHubSourceState.ready)
-        : CourseHubSourceStatus(CourseHubSourceState.partial, state.issue);
-  }
-  return const CourseHubSourceStatus(CourseHubSourceState.notLoaded);
+  return CourseHubSourceStatus(
+    state.hasData ? CourseHubSourceState.ready : CourseHubSourceState.notLoaded,
+  );
 }
 
 DateTime? cachedCoreSlotTimestamp(Object data) => switch (data) {

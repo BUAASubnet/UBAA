@@ -75,6 +75,9 @@ sealed class DynamicResourceKey extends FeatureTarget {
   /// 收到 `ResourceUpdated` 或写失效事件时是否自动在线重刷可见槽位；
   /// 自驱读扫描器与由页面分页流控接管的动态槽位设为 `false`，防止自激重扫与乱序重拉。
   bool get autoRefreshOnEvent => true;
+
+  /// 打开页面时先显示本地数据，再静默核对。课表在有效期内直接使用缓存。
+  bool get revalidatePersistedOnOpen => true;
 }
 
 sealed class CgyyKey extends DynamicResourceKey {
@@ -229,6 +232,9 @@ final class LibbookSeatsKey extends LibbookKey {
 }
 
 final class LibbookBookingsKey extends LibbookKey {
+  @override
+  bool get autoRefreshOnEvent => false;
+
   const LibbookBookingsKey({this.page = 1, this.limit = 20});
 
   final int page;
@@ -301,6 +307,9 @@ final class ClassroomsKey extends DynamicResourceKey {
 }
 
 final class ScheduleWeekKey extends DynamicResourceKey {
+  @override
+  bool get revalidatePersistedOnOpen => false;
+
   const ScheduleWeekKey({required this.term, required this.week});
 
   final String term;
@@ -321,6 +330,9 @@ final class ScheduleWeekKey extends DynamicResourceKey {
 }
 
 final class ScheduleWeeksKey extends DynamicResourceKey {
+  @override
+  bool get revalidatePersistedOnOpen => false;
+
   const ScheduleWeeksKey(this.term);
 
   final String term;
@@ -419,6 +431,9 @@ final class JudgeDetailKey extends DynamicResourceKey {
 }
 
 final class YgdkRecordsKey extends DynamicResourceKey {
+  @override
+  bool get autoRefreshOnEvent => false;
+
   const YgdkRecordsKey({this.classifyId, this.page = 1, this.size = 20});
 
   final int? classifyId;

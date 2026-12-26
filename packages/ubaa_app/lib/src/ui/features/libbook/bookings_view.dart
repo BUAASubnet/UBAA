@@ -51,12 +51,10 @@ class LibbookBookingsViewState extends State<LibbookBookingsView> {
   );
   final Map<String, (int page, int limit)> _bookingPages =
       <String, (int, int)>{};
-  int _requestedPage = 1;
   String _searchText = '';
   int _filterGeneration = 0;
   ReadResult<LibBookBookingsPage>? _lastConsumed;
   late ResourceSlot<ReadResult<LibBookBookingsPage>> _slot;
-  int _generation = 0;
 
   LibbookBookingsKey _keyFor(int page) =>
       LibbookBookingsKey(page: page, limit: widget.pageSize);
@@ -65,7 +63,7 @@ class LibbookBookingsViewState extends State<LibbookBookingsView> {
   void initState() {
     super.initState();
     _slot = widget.store.dynamicSlot<ReadResult<LibBookBookingsPage>>(
-      _keyFor(_requestedPage),
+      _keyFor(1),
     );
     _slot.addListener(_onSlotChanged);
     widget.onRegisterRefresh?.call(refresh);
@@ -80,12 +78,6 @@ class LibbookBookingsViewState extends State<LibbookBookingsView> {
     if (!identical(oldWidget.store, widget.store) ||
         oldWidget.cacheEpoch != widget.cacheEpoch ||
         oldWidget.pageSize != widget.pageSize) {
-      _generation++;
-      _paged.reset();
-      _bookingPages.clear();
-      _requestedPage = 1;
-      _lastConsumed = null;
-      _rebindSlot(_keyFor(1));
       unawaited(refresh());
     }
     if (oldWidget.onRegisterRefresh != widget.onRegisterRefresh) {
@@ -95,6 +87,7 @@ class LibbookBookingsViewState extends State<LibbookBookingsView> {
 
   @override
   void dispose() {
+    _paged.reset();
     _slot.removeListener(_onSlotChanged);
     widget.onRegisterRefresh?.call(null);
     widget.onSyncSlotChanged?.call(null);
@@ -113,22 +106,39 @@ class LibbookBookingsViewState extends State<LibbookBookingsView> {
 
   void _onSlotChanged() {
     if (!mounted) return;
+    final state = _slot.value;
+    if (state.stale && !state.isBusy && state.issue == null) {
+      unawaited(
+        widget.store.refreshDynamicSlot<ReadResult<LibBookBookingsPage>>(
+          _keyFor(1),
+          forceRefresh: true,
+        ),
+      );
+      return;
+    }
     _consumeCurrentSlot();
     setState(() {});
   }
 
   void _consumeCurrentSlot() {
     final state = _slot.value;
-    final result = state.data;
-    if (result == null) {
-      if (!state.isBusy && state.issue != null && _paged.isLoading) {
-        _paged.fail();
-      }
+    if (state.isBusy) {
+      _lastConsumed = null;
       return;
     }
-    if (identical(_lastConsumed, result)) return;
+    final result = state.data;
+    if (result == null || identical(_lastConsumed, result)) return;
+    if (state.issue != null) return;
     _lastConsumed = result;
-    final page = result.data.page > 0 ? result.data.page : _requestedPage;
+    _paged.prepareFirstPage();
+    _acceptPage(result);
+    if (_paged.nextRecoveryRequestPage != null) unawaited(_loadMore());
+  }
+
+  void _acceptPage(ReadResult<LibBookBookingsPage> result) {
+    final page = result.data.page > 0
+        ? result.data.page
+        : _paged.lastLoadedPage + 1;
     final limit = result.data.limit > 0 ? result.data.limit : widget.pageSize;
     if (page <= 1) _bookingPages.clear();
     for (final booking in result.data.bookings) {
@@ -141,7 +151,7 @@ class LibbookBookingsViewState extends State<LibbookBookingsView> {
     final state = _slot.value;
     if (!state.hasData || _slot.isStale(clock.now())) {
       return widget.store.refreshDynamicSlot<ReadResult<LibBookBookingsPage>>(
-        _keyFor(_requestedPage),
+        _keyFor(1),
         userInitiated: false,
         forceRefresh: false,
       );
@@ -150,8 +160,6 @@ class LibbookBookingsViewState extends State<LibbookBookingsView> {
   }
 
   Future<void> refresh() async {
-    final generation = ++_generation;
-    _requestedPage = 1;
     _lastConsumed = null;
     _paged.reset();
     _bookingPages.clear();
@@ -162,33 +170,18 @@ class LibbookBookingsViewState extends State<LibbookBookingsView> {
       userInitiated: true,
       forceRefresh: true,
     );
-    if (mounted && generation == _generation) {
-      _consumeCurrentSlot();
-      setState(() {});
-    }
   }
 
   Future<void> _loadMore() async {
-    final nextPage = _paged.beginNextPage();
-    if (nextPage == null) return;
-    final generation = ++_generation;
-    _requestedPage = nextPage;
-    _lastConsumed = null;
-    _rebindSlot(_keyFor(nextPage));
-    if (mounted) setState(() {});
-    await widget.store.refreshDynamicSlot<ReadResult<LibBookBookingsPage>>(
-      _keyFor(nextPage),
-      userInitiated: false,
-      forceRefresh: true,
+    if (_slot.value.isBusy || _paged.isLoading) return;
+    final loading = _paged.loadNext<LibBookBookingsPage>(
+      store: widget.store,
+      keyFor: _keyFor,
+      accept: _acceptPage,
     );
-    if (!mounted || generation != _generation) return;
-    final state = _slot.value;
-    if (state.issue != null && state.data == null) {
-      _paged.fail();
-    } else {
-      _consumeCurrentSlot();
-    }
     setState(() {});
+    await loading;
+    if (mounted) setState(() {});
   }
 
   List<LibBookBooking> _filtered(List<LibBookBooking> items) {
@@ -214,33 +207,16 @@ class LibbookBookingsViewState extends State<LibbookBookingsView> {
   Widget build(BuildContext context) {
     final state = _slot.value;
     final items = _paged.items;
-    final scaffoldState = _requestedPage > 1 && items.isNotEmpty
-        ? SlotState<ReadResult<LibBookBookingsPage>>(
-            data:
-                state.data ??
-                ReadResult<LibBookBookingsPage>(
-                  data: LibBookBookingsPage(
-                    complete: true,
-                    bookings: items,
-                    page: _paged.lastLoadedPage,
-                    limit: widget.pageSize,
-                    total: _paged.pageInfo?.total ?? items.length,
-                  ),
-                ),
-            activity: SyncActivity.idle,
-            updatedAt: state.updatedAt,
-            stale: state.stale,
-          )
-        : state;
     final paging = _paged.pagingState;
     return SlotVisibilityScope(
       slots: [_slot],
       child: ResourcePageScaffold<LibBookBookingsPage>(
-        state: scaffoldState,
+        hasWriteActions: true,
+        state: state,
         isEmpty: (data) => items.isEmpty && data.bookings.isEmpty,
         emptyTitle: '暂无预约记录',
         emptyIcon: Icons.event_seat_outlined,
-        writeBusy: widget.writeBusy,
+        writeBusy: widget.writeBusy || _paged.isRecovering,
         searchHint: '搜索预约记录',
         searchMemoryKey: 'libbook_bookings',
         onSearchChanged: (value) {
@@ -261,7 +237,7 @@ class LibbookBookingsViewState extends State<LibbookBookingsView> {
             onLoadMore: _loadMore,
             loading: paging.loading,
             error: paging.error,
-            hasMore: paging.hasMore,
+            hasMore: paging.hasMore && !state.isBusy && !state.stale,
             child: KeyedSubtree(
               key: ValueKey((paging.generation, _filterGeneration)),
               child: visibleItems.isEmpty
