@@ -306,7 +306,7 @@ extension CourseHubResourceStore on ResourceStore {
       if (cached.identity case final identity?) {
         portalIdentity.seed(
           identity,
-          updatedAt: identity.fetchedAt,
+          updatedAt: identity.fetchedAtTime,
           stale: false,
         );
       }

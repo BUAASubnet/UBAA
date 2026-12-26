@@ -7,14 +7,12 @@ import 'spoc_files.dart';
 
 export 'presentation/bykc_models.dart';
 export 'presentation/cgyy_models.dart';
-export 'presentation/libbook_models.dart';
 
 part 'presentation/schedule.dart';
 part 'presentation/exam.dart';
 part 'presentation/grade.dart';
 part 'presentation/assignment.dart';
 part 'presentation/signin.dart';
-part 'presentation/evaluation.dart';
 part 'presentation/cgyy.dart';
 part 'presentation/bykc.dart';
 part 'presentation/ygdk.dart';

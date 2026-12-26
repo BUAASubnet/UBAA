@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
 import '../academic/card.dart' show uiShowAcademicDetails;
-import '../classroom/content.dart' show uiClassroomCampusName;
 import '../../shared/text.dart' show uiNonBlank, uiTimeRange;
 import '../../common/section.dart' show UiSectionTitle;
 
@@ -290,15 +289,6 @@ Iterable<String> uiAcademicSearchValues(Object? p) => switch (p) {
     p.place,
     p.weeksAndTeachers,
     p.teachingTarget,
-  ].whereType<String>(),
-  ClassroomRecord p => [
-    p.roomId,
-    p.floorId,
-    p.floorName,
-    p.availableSections,
-    p.queryDate,
-    p.campus?.toString(),
-    if (p.campus case final campus?) uiClassroomCampusName(campus),
   ].whereType<String>(),
   GradePresentation(record: final p) => [
     p.courseName,

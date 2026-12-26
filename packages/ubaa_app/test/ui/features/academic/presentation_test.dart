@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/ui/features/classroom/content.dart';
 import 'package:ubaa_app/ui.dart';
 import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('不同领域的展示模型仍可通过通用详情读取原字段', (tester) async {
-    await _show(tester, FeatureId.classroom, const [
+    await _show(tester, FeatureId.schedule, const [
       FeatureDetail(
         title: '保留的详情',
         fields: [FeatureField(label: '原字段', value: '原值')],
@@ -68,17 +69,35 @@ void main() {
   testWidgets('空教室明确显示楼层与完整节次令牌', (tester) async {
     final semantics = tester.ensureSemantics();
     try {
-      await _show(tester, FeatureId.classroom, const [
-        FeatureDetail(
-          title: 'A203',
-          space: ClassroomRecord(
-            roomId: 'room-3',
-            floorId: 'F03',
-            floorName: '三层',
-            availableSections: '3,13',
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UbaaTheme.light(),
+          home: Scaffold(
+            body: ClassroomContent(
+              campus: 1,
+              date: DateTime(2026, 9, 9),
+              data: const BridgeClassroomQuery(
+                code: 0,
+                message: '',
+                floors: [
+                  BridgeClassroomFloor(
+                    name: '三层',
+                    rooms: [
+                      ClassroomInfo(
+                        id: 'room-3',
+                        floorId: 'F03',
+                        name: 'A203',
+                        availableSections: '3,13',
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
-      ]);
+      );
+      await tester.pumpAndSettle();
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('classroom-table-scroll')),

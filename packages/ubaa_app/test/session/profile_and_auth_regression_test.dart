@@ -175,10 +175,10 @@ void main() {
       displayName: '李四',
       schoolId: '2020222',
     );
-    client.remoteCoreData[CoreSlotId.portalIdentity] = PortalIdentity(
+    client.remoteCoreData[CoreSlotId.portalIdentity] = PortalProfile(
       identity: '硕士研究生',
       department: '人工智能学院',
-      fetchedAt: DateTime.utc(2026, 9, 21),
+      fetchedAt: DateTime.utc(2026, 9, 21).millisecondsSinceEpoch ~/ 1000,
     );
 
     await session.store.refreshCoreSlot(CoreSlotId.campusProfile);

@@ -189,7 +189,7 @@ final class ResourceStore with CoreResourceSlots {
     if (snapshot.campusProfile case final identity?) {
       portalIdentity.seed(
         identity,
-        updatedAt: identity.fetchedAt,
+        updatedAt: identity.fetchedAtTime,
         stale: true,
         preserveNewer: true,
       );

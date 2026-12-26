@@ -1,14 +1,76 @@
 import 'dart:async';
 
-import 'package:ubaa_app/src/ui/features/evaluation/detail_list.dart';
-import 'package:ubaa_app/src/ui/features/evaluation/detail_view.dart';
-import 'package:ubaa_app/src/ui/common/detail_paging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_slot.dart';
+import 'package:ubaa_app/src/ui/features/evaluation/course_list.dart';
+import 'package:ubaa_app/src/ui/features/evaluation/page.dart';
+import 'package:ubaa_app/ubaa_app.dart'
+    show CoreSlotId, ResourceBacking, ResourceStore;
 import 'package:ubaa_app/ui.dart';
-import '../../support/write_harness.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+
+import '../../support/home_shell_harness.dart';
+import '../../support/write_harness.dart';
+
+String _courseId(EvaluationSubmitTarget t) =>
+    '${t.rwid}_${t.wjid}_${t.kcdm}_${t.bpdm ?? ''}';
+
+EvaluationCourse _course(
+  String name,
+  String teacher, {
+  required EvaluationSubmitTarget? target,
+  ActionEligibility eligibility = ActionEligibility.allowed,
+  bool evaluated = false,
+  String? id,
+}) => EvaluationCourse(
+  id: id ?? (target == null ? name : _courseId(target)),
+  kcmc: name,
+  bpmc: teacher,
+  isEvaluated: evaluated,
+  submitEligibility: eligibility,
+  submitTarget: target,
+);
+
+ReadResult<EvaluationCoursesResponse> _responseResult(
+  List<EvaluationCourse> courses, {
+  DataOrigin origin = DataOrigin.online,
+  bool complete = true,
+  List<String> failedScopes = const [],
+}) {
+  final evaluated = courses.where((c) => c.isEvaluated).length;
+  return ReadResult<EvaluationCoursesResponse>(
+    data: EvaluationCoursesResponse(
+      failedScopes: failedScopes,
+      courses: courses,
+      progress: EvaluationProgress(
+        totalCourses: courses.length,
+        evaluatedCourses: evaluated,
+        pendingCourses: courses.length - evaluated,
+      ),
+    ),
+    resolvedRoute: ConnectionMode.direct,
+    evidence: DataEvidence(
+      accountId: 'student',
+      origin: origin,
+      fetchedAt: DateTime.utc(2026, 12, 8),
+      complete: complete,
+      savedForOffline: true,
+    ),
+  );
+}
+
+ResourceStore _storeWithEvaluation(List<EvaluationCourse> courses) {
+  final result = _responseResult(courses);
+  final client = FakeBridgeSessionClient(accountId: 'student')
+    ..remoteCoreData[CoreSlotId.evaluation] = result;
+  final store = ResourceStore(client: client);
+  store.evaluation.seed(result, updatedAt: DateTime.now(), stale: false);
+  return store;
+}
 
 void _registerEvaluationWriteTests() {
   testWidgets('评教课程行只消费 typed action 且展示字段改名不改变提交目标', (tester) async {
@@ -24,37 +86,10 @@ void _registerEvaluationWriteTests() {
       kcdm: 'K1',
       bpdm: 'teacher-1',
     );
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.evaluation
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '课程 A',
-                    subtitle: '教师 A',
-                    presentation: EvaluationCoursePresentation(
-                      courseId: '展示课程编号',
-                      isEvaluated: false,
-                    ),
-                    fields: <FeatureField>[
-                      FeatureField(label: '展示状态（已改名）', value: '已评'),
-                      FeatureField(label: '展示任务（已改名）', value: 'wrong-task'),
-                      FeatureField(label: '展示问卷（已改名）', value: 'wrong-form'),
-                    ],
-                    actions: <FeatureAction>[
-                      EvaluationSubmitAction(
-                        eligibility: ActionEligibility.allowed,
-                        target: expectedTarget,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
-        ),
-    };
+    final store = _storeWithEvaluation([
+      _course('课程 A', '教师 A', target: expectedTarget),
+    ]);
+    addTearDown(store.dispose);
     var submitCalls = 0;
     final submit = Completer<ActionResult>();
     await tester.pumpWidget(
@@ -68,7 +103,8 @@ void _registerEvaluationWriteTests() {
         ),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: resolvedHomeSnapshots(),
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onSubmitEvaluation: (targets) async {
@@ -98,7 +134,7 @@ void _registerEvaluationWriteTests() {
     );
     await tester.tap(find.byTooltip('课程详情'));
     await tester.pumpAndSettle();
-    expect(find.text('wrong-task'), findsOneWidget);
+    expect(find.text('教师 A'), findsWidgets);
     expect(submitCalls, 0);
     await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
@@ -149,61 +185,19 @@ void _registerEvaluationWriteTests() {
       kcdm: 'KB',
       bpdm: 'teacher-b',
     );
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.evaluation
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '课程 A',
-                    subtitle: '教师 A',
-                    fields: <FeatureField>[
-                      FeatureField(label: '状态', value: '待评'),
-                      FeatureField(label: '课程 ID', value: 'course-shared'),
-                      FeatureField(label: '任务 ID', value: 'task-a'),
-                      FeatureField(label: '问卷 ID', value: 'questionnaire-a'),
-                      FeatureField(label: '课程代码', value: 'KA'),
-                      FeatureField(label: '模型 ID', value: 'MA'),
-                    ],
-                    actions: <FeatureAction>[
-                      EvaluationSubmitAction(
-                        eligibility: ActionEligibility.allowed,
-                        target: firstTarget,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '课程 B',
-                    subtitle: '教师 B',
-                    fields: <FeatureField>[
-                      FeatureField(label: '状态', value: '待评'),
-                      FeatureField(label: '课程 ID', value: 'course-shared'),
-                      FeatureField(label: '任务 ID', value: 'task-b'),
-                      FeatureField(label: '问卷 ID', value: 'questionnaire-b'),
-                      FeatureField(label: '课程代码', value: 'KB'),
-                      FeatureField(label: '模型 ID', value: 'MB'),
-                    ],
-                    actions: <FeatureAction>[
-                      EvaluationSubmitAction(
-                        eligibility: ActionEligibility.allowed,
-                        target: secondTarget,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
-        ),
-    };
+    final store = _storeWithEvaluation([
+      _course('课程 A', '教师 A', target: firstTarget),
+      _course('课程 B', '教师 B', target: secondTarget),
+    ]);
+    addTearDown(store.dispose);
     var submitCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: resolvedHomeSnapshots(),
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onSubmitEvaluation: (targets) async {
@@ -228,7 +222,7 @@ void _registerEvaluationWriteTests() {
     await openFeature(tester, FeatureId.evaluation);
     await tester.pumpAndSettle();
 
-    expect(find.text('待评 2 门'), findsOneWidget);
+    expect(find.text('待评 2 门'), findsWidgets);
     expect(
       tester
           .widget<FilledButton>(find.widgetWithText(FilledButton, '提交评教'))
@@ -256,76 +250,44 @@ void _registerEvaluationWriteTests() {
     expect(find.text('评教结果已提交，请刷新确认'), findsOneWidget);
   });
 
-  testWidgets('评教 denied unknown 或缺少 action 时均不可提交', (tester) async {
+  testWidgets('评教 denied unknown 或缺少 target 时均不可提交', (tester) async {
     const target = EvaluationSubmitTarget(
       rwid: 'task-safe',
       wjid: 'questionnaire-safe',
       kcdm: 'course-safe',
     );
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.evaluation
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '明确拒绝',
-                    fields: <FeatureField>[
-                      FeatureField(label: '状态', value: '待评'),
-                      FeatureField(label: '课程 ID', value: 'denied'),
-                      FeatureField(label: '任务 ID', value: 'task-safe'),
-                      FeatureField(label: '问卷 ID', value: 'questionnaire-safe'),
-                      FeatureField(label: '课程代码', value: 'course-safe'),
-                      FeatureField(label: '模型 ID', value: 'model-safe'),
-                    ],
-                    actions: <FeatureAction>[
-                      EvaluationSubmitAction(
-                        eligibility: ActionEligibility.denied,
-                        target: target,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '状态未知',
-                    fields: <FeatureField>[
-                      FeatureField(label: '状态', value: '待评'),
-                      FeatureField(label: '课程 ID', value: 'unknown'),
-                      FeatureField(label: '任务 ID', value: 'task-safe'),
-                      FeatureField(label: '问卷 ID', value: 'questionnaire-safe'),
-                      FeatureField(label: '课程代码', value: 'course-safe'),
-                      FeatureField(label: '模型 ID', value: 'model-safe'),
-                    ],
-                    actions: <FeatureAction>[
-                      EvaluationSubmitAction(
-                        eligibility: ActionEligibility.unknown,
-                        target: target,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '没有 typed action',
-                    fields: <FeatureField>[
-                      FeatureField(label: '状态', value: '待评'),
-                      FeatureField(label: '课程 ID', value: 'missing-action'),
-                      FeatureField(label: '任务 ID', value: 'task-safe'),
-                      FeatureField(label: '问卷 ID', value: 'questionnaire-safe'),
-                      FeatureField(label: '课程代码', value: 'course-safe'),
-                      FeatureField(label: '模型 ID', value: 'model-safe'),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
-        ),
-    };
+    final store = _storeWithEvaluation([
+      _course(
+        '明确拒绝',
+        '教师',
+        target: target,
+        eligibility: ActionEligibility.denied,
+        id: 'denied',
+      ),
+      _course(
+        '状态未知',
+        '教师',
+        target: target,
+        eligibility: ActionEligibility.unknown,
+        id: 'unknown',
+      ),
+      _course(
+        '没有 typed target',
+        '教师',
+        target: null,
+        eligibility: ActionEligibility.allowed,
+        id: 'missing-target',
+      ),
+    ]);
+    addTearDown(store.dispose);
     var submitCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: resolvedHomeSnapshots(),
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onSubmitEvaluation: (_) async {
@@ -360,27 +322,10 @@ void _registerEvaluationWriteTests() {
         wjid: 'questionnaire-readback',
         kcdm: 'course-readback',
       );
-      final snapshots = <FeatureId, FeatureSnapshot>{
-        for (final feature in FeatureId.values)
-          feature: FeatureSnapshot(
-            feature: feature,
-            status: FeatureLoadStatus.success,
-            summary: '已加载',
-            details: feature == FeatureId.evaluation
-                ? const <FeatureDetail>[
-                    FeatureDetail(
-                      title: '回读课程',
-                      actions: <FeatureAction>[
-                        EvaluationSubmitAction(
-                          eligibility: ActionEligibility.allowed,
-                          target: target,
-                        ),
-                      ],
-                    ),
-                  ]
-                : const <FeatureDetail>[],
-          ),
-      };
+      final store = _storeWithEvaluation([
+        _course('回读课程', '教师', target: target),
+      ]);
+      addTearDown(store.dispose);
       var submitCalls = 0;
       var completedCalls = 0;
       await tester.pumpWidget(
@@ -388,7 +333,8 @@ void _registerEvaluationWriteTests() {
           theme: UbaaTheme.light(),
           home: coordinatedShell(
             user: const UserSummary(username: 'student'),
-            snapshots: snapshots,
+            store: store,
+            snapshots: resolvedHomeSnapshots(),
             onRefresh: () async {},
             onRetryFeature: (_) async {},
             onSubmitEvaluation: (_) async {
@@ -520,58 +466,48 @@ void _registerEvaluationWriteTests() {
 
 void main() {
   testWidgets('评教资格只使用当前完整在线结果', (tester) async {
-    for (final (status, origin, complete, allowed) in [
-      (FeatureLoadStatus.stale, DataOrigin.online, true, false),
-      (FeatureLoadStatus.success, DataOrigin.persisted, true, false),
-      (FeatureLoadStatus.success, DataOrigin.online, false, false),
-      (FeatureLoadStatus.success, DataOrigin.online, true, true),
+    const target = EvaluationSubmitTarget(rwid: 'r', wjid: 'w', kcdm: 'k');
+    for (final (stale, origin, complete, allowed) in [
+      (true, DataOrigin.online, true, false),
+      (false, DataOrigin.persisted, true, false),
+      (false, DataOrigin.online, false, false),
+      (false, DataOrigin.online, true, true),
     ]) {
+      final slot = ResourceSlot<ReadResult<EvaluationCoursesResponse>>(
+        staleTime: const Duration(minutes: 15),
+        backing: ResourceBacking.sqliteBacked,
+      );
+      addTearDown(slot.dispose);
+      slot.seed(
+        _responseResult(
+          [_course('待评课程', '教师', target: target)],
+          origin: origin,
+          complete: complete,
+        ),
+        updatedAt: DateTime.utc(2026, 12, 8),
+        stale: stale,
+      );
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: EvaluationDetailView(
-              snapshot: FeatureSnapshot(
-                feature: FeatureId.evaluation,
-                status: status,
-                details: const [
-                  FeatureDetail(
-                    title: '待评课程',
-                    presentation: EvaluationCoursePresentation(
-                      courseId: 'fixture',
-                      isEvaluated: false,
-                    ),
-                    actions: [
-                      EvaluationSubmitAction(
-                        eligibility: ActionEligibility.allowed,
-                        target: EvaluationSubmitTarget(
-                          rwid: 'r',
-                          wjid: 'w',
-                          kcdm: 'k',
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                evidence: DataEvidence(
-                  accountId: 'fixture',
-                  origin: origin,
-                  fetchedAt: DateTime.utc(2026, 12, 8),
-                  complete: complete,
-                  savedForOffline: true,
-                ),
-              ),
-              onBack: () {},
-              onRetry: () async {},
+            body: EvaluationPage(
+              slot: slot,
+              onRefresh: () async {},
               onSubmit: (_) async => null,
             ),
           ),
         ),
       );
+      await tester.pumpAndSettle();
       expect(
         tester
-            .widget<EvaluationDetailList>(find.byType(EvaluationDetailList))
-            .writesEnabled,
+            .widget<EvaluationCourseList>(find.byType(EvaluationCourseList))
+            .canExecuteWrites,
         allowed,
+      );
+      expect(
+        find.widgetWithText(FilledButton, '提交评教'),
+        allowed ? findsOneWidget : findsNothing,
       );
     }
   });
@@ -585,37 +521,31 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: EvaluationDetailList(
-            paging: const FeatureDetailPaging(),
-            filter: '',
-            writesEnabled: true,
+          body: EvaluationCourseList(
+            canExecuteWrites: true,
             onSubmit: (targets) async {
               submitted.add(targets);
               return null;
             },
-            details: [
-              const FeatureDetail(
-                title: '已评课程',
-                presentation: EvaluationCoursePresentation(
-                  courseId: 'done',
-                  isEvaluated: true,
-                ),
+            response: EvaluationCoursesResponse(
+              failedScopes: const [],
+              progress: const EvaluationProgress(
+                totalCourses: 3,
+                evaluatedCourses: 1,
+                pendingCourses: 2,
               ),
-              for (var i = 0; i < targets.length; i++)
-                FeatureDetail(
-                  title: '待评课程$i',
-                  presentation: EvaluationCoursePresentation(
-                    courseId: 'pending$i',
-                    isEvaluated: false,
-                  ),
-                  actions: [
-                    EvaluationSubmitAction(
-                      target: targets[i],
-                      eligibility: ActionEligibility.allowed,
-                    ),
-                  ],
+              courses: [
+                _course(
+                  '已评课程',
+                  '教师',
+                  target: null,
+                  evaluated: true,
+                  id: 'done',
                 ),
-            ],
+                for (var i = 0; i < targets.length; i++)
+                  _course('待评课程$i', '教师$i', target: targets[i]),
+              ],
+            ),
           ),
         ),
       ),
@@ -623,7 +553,7 @@ void main() {
     await tester.pumpAndSettle();
     final submit = find.widgetWithText(FilledButton, '提交评教');
     expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-    expect(find.text('待评 2 门'), findsOneWidget);
+    expect(find.text('待评 2 门'), findsWidgets);
     expect(find.text('已评课程'), findsNothing);
     await tester.tap(find.text('已评 1 门'));
     await tester.pumpAndSettle();

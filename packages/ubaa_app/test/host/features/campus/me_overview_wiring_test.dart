@@ -20,6 +20,7 @@ void main() {
 
     final profilePause = AsyncPause();
     final fetchedAt = DateTime.utc(2026, 9, 21, 10, 0);
+    final fetchedAtSec = fetchedAt.millisecondsSinceEpoch ~/ 1000;
     final client = FakeBridgeSessionClient(accountId: 'acc-me')
       ..savedSession = true
       ..activateSnapshot = sampleBootstrapData(
@@ -35,10 +36,10 @@ void main() {
         department: '计算机学院',
         idCardTypeName: '本科生',
       )
-      ..remoteCoreData[CoreSlotId.portalIdentity] = PortalIdentity(
+      ..remoteCoreData[CoreSlotId.portalIdentity] = PortalProfile(
         identity: '全日制本科生',
         department: '计算机学院',
-        fetchedAt: fetchedAt,
+        fetchedAt: fetchedAtSec,
       )
       ..remoteCoreData[CoreSlotId.campusMetrics] = CampusMetrics(
         cardBalance: CampusMetricValue(
@@ -64,7 +65,8 @@ void main() {
             freeRemaining: CampusAmount(value: '37.5', unit: 'GB'),
           ),
         ],
-        fetchedAt: fetchedAt,
+        remainingExcludesPackages: true,
+        fetchedAt: fetchedAtSec,
       );
 
     await tester.pumpWidget(

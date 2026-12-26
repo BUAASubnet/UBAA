@@ -24,5 +24,5 @@ class DataEvidence {
   final String? scopeDate;
 
   /// 本地保存失败与学校读取、覆盖完整度独立。
-  final CacheMaintenanceFailure? cacheFailure;
+  final CacheError? cacheFailure;
 }

@@ -423,12 +423,9 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       cancelLiveInteractiveLogin(_client, current);
 
   @override
-  Future<CacheUsageSummary> cacheUsage() async {
+  Future<BridgeCacheUsage> cacheUsage() async {
     try {
-      return bridgeCacheUsageSummary(
-        await _client.cacheUsage(),
-        accountId ?? '',
-      );
+      return await _client.cacheUsage();
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -439,10 +436,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
     try {
       await _client.clearCache(includeBusinessSession: true);
       final usage = await _client.cacheUsage();
-      return CacheClearOutcome(
-        usage: bridgeCacheUsageSummary(usage, accountId ?? ''),
-        compacted: true,
-      );
+      return CacheClearOutcome(usage: usage, compacted: true);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }

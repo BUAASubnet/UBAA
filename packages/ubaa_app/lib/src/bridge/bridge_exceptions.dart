@@ -70,7 +70,7 @@ class BackendException implements Exception {
   final bool captchaRequired;
 
   /// 与学校错误分列的本地缓存处理故障。
-  final CacheMaintenanceFailure? cacheFailure;
+  final CacheError? cacheFailure;
 
   @override
   String toString() => 'BackendException(${code.wireName})';

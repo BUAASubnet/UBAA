@@ -8,9 +8,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
         BridgeFinanceMeta,
         BridgeReadMeta,
         BridgeReadOrigin,
-        BridgeReadMode,
-        NetworkUsage,
-        PortalProfile;
+        BridgeReadMode;
 import 'package:ubaa_app/domain.dart';
 
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
@@ -48,30 +46,11 @@ Future<CampusAccountSnapshot> bridgeReadCachedCampusAccount(
     () => client.networkUsage(mode: rust.BridgeReadMode.cached),
   );
   return CampusAccountSnapshot(
-    identity: profile == null ? null : mapBridgePortalIdentity(profile.$1),
+    identity: profile?.$1,
     metrics: metrics == null ? null : mapBridgeCampusMetrics(metrics.$1),
-    network: network == null ? null : mapBridgeNetworkUsage(network.$1),
+    network: network?.$1,
   );
 }
-
-PortalIdentity mapBridgePortalIdentity(rust.PortalProfile value) =>
-    PortalIdentity(
-      identity: value.identity,
-      department: value.department,
-      fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-        value.fetchedAt * 1000,
-        isUtc: true,
-      ),
-    );
-
-NetworkUsage mapBridgeNetworkUsage(rust.NetworkUsage data) => NetworkUsage(
-  products: data.products,
-  remainingExcludesPackages: data.remainingExcludesPackages,
-  fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-    data.fetchedAt * 1000,
-    isUtc: true,
-  ),
-);
 
 FinanceQuerySnapshot<T> _financeSnapshot<T>(
   List<T> entries,

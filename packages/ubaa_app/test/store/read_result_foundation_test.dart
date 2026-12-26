@@ -233,9 +233,10 @@ void main() {
     final store = ResourceStore(client: FakeBridgeSessionClient());
     addTearDown(store.dispose);
     const key = LibraryLoansKey();
-    await store.refreshDynamicSlot<List<LibraryLoan>>(key);
-    final state = store.dynamicSlot<List<LibraryLoan>>(key).value;
+    await store.refreshDynamicSlot<ReadResult<LibraryLoans>>(key);
+    final state = store.dynamicSlot<ReadResult<LibraryLoans>>(key).value;
     expect(state.issue, isNull);
-    expect(state.data, isEmpty);
+    expect(state.data?.data.entries, isEmpty);
+    expect(state.data?.data.total, 0);
   });
 }

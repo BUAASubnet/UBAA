@@ -84,14 +84,6 @@ FeatureSnapshot applyFeatureViewFilter(
         ) when gradeMatchesView(record, view))
           detail,
     ];
-  } else if (view == FeatureQueryView.evaluationPending) {
-    filtered = base.details
-        .where(
-          (d) =>
-              d.presentation is EvaluationCoursePresentation &&
-              !(d.presentation! as EvaluationCoursePresentation).isEvaluated,
-        )
-        .toList(growable: false);
   } else if (view == FeatureQueryView.signinPending) {
     filtered = base.details
         .where(
@@ -133,7 +125,7 @@ final class StoreCampusAccountService implements CampusAccountService {
           when !store.portalIdentity.value.hasData) {
         store.portalIdentity.seed(
           identity,
-          updatedAt: identity.fetchedAt,
+          updatedAt: identity.fetchedAtTime,
           stale: false,
         );
       }
@@ -145,7 +137,7 @@ final class StoreCampusAccountService implements CampusAccountService {
           when !store.networkUsage.value.hasData) {
         store.networkUsage.seed(
           network,
-          updatedAt: network.fetchedAt,
+          updatedAt: network.fetchedAtTime,
           stale: false,
         );
       }
@@ -156,7 +148,7 @@ final class StoreCampusAccountService implements CampusAccountService {
   }
 
   @override
-  Future<PortalIdentity> identity() async {
+  Future<PortalProfile> identity() async {
     final store = _auth.store;
     if (!store.campusProfile.value.hasData || store.campusProfile.value.stale) {
       unawaited(
@@ -238,10 +230,11 @@ CampusAccountOverview computeCampusOverview(
   final user = profileSlot.data;
   final hasDepartment = user?.department?.trim().isNotEmpty == true;
   final fallbackIdentity = hasDepartment
-      ? PortalIdentity(
+      ? PortalProfile(
           identity: '',
           department: user!.department!.trim(),
-          fetchedAt: profileSlot.updatedAt ?? _now(),
+          fetchedAt:
+              (profileSlot.updatedAt ?? _now()).millisecondsSinceEpoch ~/ 1000,
         )
       : null;
   final identity =

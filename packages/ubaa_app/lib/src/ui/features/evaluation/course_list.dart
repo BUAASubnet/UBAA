@@ -1,48 +1,46 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import '../../common/detail_paging.dart';
-import '../../shared/infinite_scroll.dart';
-import '../../shared/refresh.dart' show RefreshViewport;
+
 import '../../shared/dialogs/sheet.dart'
     show UiInfoRow, UiSheetBody, showUiSheet;
-import '../../shared/text.dart' show uiHiddenAcademicField;
-import '../exam/timeline.dart' show uiAcademicSearchValues;
+import '../../shared/refresh.dart' show RefreshViewport;
 import '../../theme.dart' show UbaaTheme;
 import '../../write_callbacks.dart';
 
-/// 评教列表承接课程选择、批量操作和提交按钮。
-class EvaluationDetailList extends StatefulWidget {
-  const EvaluationDetailList({
-    required this.details,
-    required this.paging,
-    required this.filter,
-    required this.writesEnabled,
+/// 评教列表：直接消费 `EvaluationCoursesResponse` 与 `EvaluationCourseWriteX`。
+class EvaluationCourseList extends StatefulWidget {
+  const EvaluationCourseList({
+    super.key,
+    required this.response,
+    required this.canExecuteWrites,
+    this.filter = '',
+    this.writeBusy = false,
     this.onSubmit,
   });
 
-  final List<FeatureDetail> details;
-  final FeatureDetailPaging paging;
+  final EvaluationCoursesResponse response;
   final String filter;
-  final bool writesEnabled;
+  final bool canExecuteWrites;
+  final bool writeBusy;
   final EvaluationSubmitStarter? onSubmit;
 
   @override
-  State<EvaluationDetailList> createState() => _EvaluationDetailListState();
+  State<EvaluationCourseList> createState() => _EvaluationCourseListState();
 }
 
-class _EvaluationDetailListState extends State<EvaluationDetailList> {
-  int _filterGeneration = 0;
+class _EvaluationCourseListState extends State<EvaluationCourseList> {
   final Set<String> _selected = <String>{};
   bool _awaitingReadback = false;
 
-  bool get _canSubmit => widget.onSubmit != null && !_awaitingReadback;
+  bool get _actionsEnabled => widget.canExecuteWrites && !_awaitingReadback;
+  bool get _canSubmit => widget.onSubmit != null && _actionsEnabled;
 
   Future<void> _submit(List<EvaluationSubmitTarget> targets) async {
-    final details = widget.details;
+    final response = widget.response;
     final result = await widget.onSubmit!(targets);
     if (!mounted || result?.issue?.action != UiErrorAction.verify) return;
     // 核对事件可能先于回执到达。只撤下发起本次提交的旧列表。
-    if (identical(widget.details, details)) {
+    if (identical(widget.response, response)) {
       setState(() {
         _selected.clear();
         _awaitingReadback = true;
@@ -51,31 +49,33 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
   }
 
   @override
-  void didUpdateWidget(covariant EvaluationDetailList oldWidget) {
+  void didUpdateWidget(covariant EvaluationCourseList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(widget.details, oldWidget.details)) {
+    if (!identical(widget.response, oldWidget.response)) {
       _awaitingReadback = false;
     }
-    if (oldWidget.filter != widget.filter) _filterGeneration++;
+    final counts = widget.response.normalizedTargetCounts;
     _selected.removeWhere(
-      (key) => !widget.details.any(
-        (detail) =>
-            detail.action<EvaluationSubmitAction>()?.target?.selectionKey ==
-            key,
-      ),
+      (key) => !widget.response.courses.any((course) {
+        final action = course.submitAction(
+          writesEnabled: _actionsEnabled,
+          normalizedTargetCounts: counts,
+        );
+        return action.hasCanonicalTarget && action.target!.selectionKey == key;
+      }),
     );
   }
 
-  List<FeatureDetail> _filtered() {
+  List<EvaluationCourse> _filtered() {
     final query = widget.filter.trim().toLowerCase();
-    if (query.isEmpty) return widget.details;
-    return widget.details
+    if (query.isEmpty) return widget.response.courses;
+    return widget.response.courses
         .where(
-          (detail) => <String>[
-            detail.title,
-            ...uiAcademicSearchValues(detail.presentation),
-            if (detail.subtitle case final subtitle?) subtitle,
-            for (final field in detail.fields) ...[field.label, field.value],
+          (course) => <String>[
+            course.kcmc,
+            course.bpmc,
+            course.id,
+            course.isEvaluated ? '已评' : '待评',
           ].any((value) => value.toLowerCase().contains(query)),
         )
         .toList(growable: false);
@@ -83,31 +83,31 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
 
   @override
   Widget build(BuildContext context) {
-    final details = _filtered();
-    final paging = widget.paging;
-    final targets = [
-      for (final detail in widget.details)
-        if (detail.action<EvaluationSubmitAction>() case final action?)
-          if (action.hasCanonicalTarget) action.target,
-    ].whereType<EvaluationSubmitTarget>().toList(growable: false);
+    final courses = _filtered();
+    final counts = widget.response.normalizedTargetCounts;
+    final actionsByCourse = <EvaluationCourse, EvaluationSubmitAction>{
+      for (final course in widget.response.courses)
+        course: course.submitAction(
+          writesEnabled: _actionsEnabled,
+          normalizedTargetCounts: counts,
+        ),
+    };
+    final targets = <EvaluationSubmitTarget>[
+      for (final course in widget.response.courses)
+        if (actionsByCourse[course] case final action?
+            when action.hasCanonicalTarget)
+          action.target!,
+    ];
     final selected = targets
         .where((target) => _selected.contains(target.selectionKey))
         .toList(growable: false);
+    final controlsEnabled = _canSubmit && !widget.writeBusy;
     return Column(
       children: [
         Expanded(
-          child: InfiniteScroll(
-            onLoadMore: paging.onLoadMore,
-            loading: paging.loading,
-            error: paging.error,
-            hasMore: paging.hasMore,
-            child: KeyedSubtree(
-              key: ValueKey((paging.generation, _filterGeneration)),
-              child: details.isEmpty
-                  ? const RefreshViewport(child: Center(child: Text('没有匹配的详情')))
-                  : _evaluationContent(details),
-            ),
-          ),
+          child: courses.isEmpty
+              ? const RefreshViewport(child: Center(child: Text('没有匹配的课程')))
+              : _courseSections(courses, actionsByCourse),
         ),
         if (targets.isNotEmpty && _canSubmit)
           Material(
@@ -124,7 +124,7 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
                     ),
                   ),
                   TextButton(
-                    onPressed: !widget.writesEnabled
+                    onPressed: !controlsEnabled
                         ? null
                         : () => setState(() {
                             if (selected.length == targets.length) {
@@ -143,7 +143,7 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
-                    onPressed: !widget.writesEnabled || selected.isEmpty
+                    onPressed: !controlsEnabled || selected.isEmpty
                         ? null
                         : () => _submit(selected),
                     child: Text(
@@ -158,22 +158,15 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
     );
   }
 
-  Widget _evaluationContent(List<FeatureDetail> details) {
-    final pending = details
-        .where(
-          (detail) =>
-              detail.presentation is! EvaluationCoursePresentation ||
-              !(detail.presentation! as EvaluationCoursePresentation)
-                  .isEvaluated,
-        )
+  Widget _courseSections(
+    List<EvaluationCourse> courses,
+    Map<EvaluationCourse, EvaluationSubmitAction> actionsByCourse,
+  ) {
+    final pending = courses
+        .where((course) => !course.isEvaluated)
         .toList(growable: false);
-    final done = details
-        .where(
-          (detail) =>
-              detail.presentation is EvaluationCoursePresentation &&
-              (detail.presentation! as EvaluationCoursePresentation)
-                  .isEvaluated,
-        )
+    final done = courses
+        .where((course) => course.isEvaluated)
         .toList(growable: false);
     final insets = UbaaTheme.pageInsets(context, top: 8);
     return CustomScrollView(
@@ -188,7 +181,8 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
             ),
             sliver: SliverList.builder(
               itemCount: pending.length,
-              itemBuilder: (context, index) => _row(pending[index]),
+              itemBuilder: (context, index) =>
+                  _row(pending[index], actionsByCourse[pending[index]]),
             ),
           ),
         if (done.isNotEmpty)
@@ -210,7 +204,10 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
                   childrenPadding: EdgeInsets.zero,
                   initiallyExpanded: pending.isEmpty,
                   title: Text('已评 ${done.length} 门'),
-                  children: [for (final detail in done) _row(detail)],
+                  children: [
+                    for (final course in done)
+                      _row(course, actionsByCourse[course]),
+                  ],
                 ),
               ),
             ),
@@ -219,19 +216,16 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
     );
   }
 
-  Widget _row(FeatureDetail detail) {
-    final presentation = detail.presentation is EvaluationCoursePresentation
-        ? detail.presentation! as EvaluationCoursePresentation
-        : null;
-    final action = detail.action<EvaluationSubmitAction>();
+  Widget _row(EvaluationCourse course, EvaluationSubmitAction? action) {
     final target = action?.hasCanonicalTarget == true ? action!.target : null;
     final selected = target != null && _selected.contains(target.selectionKey);
+    final title = course.kcmc.trim().isEmpty ? '未知课程' : course.kcmc;
+    final teacher = course.bpmc.trim().isEmpty ? '未知教师' : course.bpmc;
     final theme = Theme.of(context);
     final reason =
         target == null &&
-            presentation != null &&
-            !presentation.isEvaluated &&
-            action?.eligibility == ActionEligibility.denied
+            !course.isEvaluated &&
+            course.submitEligibility == ActionEligibility.denied
         ? '当前课程不允许提交评教。'
         : null;
     final info = IconButton(
@@ -240,18 +234,21 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
       onPressed: () => showUiSheet<void>(
         context,
         builder: (context) => UiSheetBody(
-          title: detail.title,
+          title: title,
           children: [
             if (reason != null)
               UiInfoRow(icon: Icons.block_outlined, text: reason),
-            for (final field in detail.fields)
-              if (!uiHiddenAcademicField(field.label) &&
-                  field.value.trim().isNotEmpty)
-                UiInfoRow(
-                  icon: Icons.info_outline,
-                  text: field.value,
-                  label: field.label,
-                ),
+            UiInfoRow(
+              icon: Icons.info_outline,
+              text: course.isEvaluated ? '已评' : '待评',
+              label: '状态',
+            ),
+            if (course.bpmc.trim().isNotEmpty)
+              UiInfoRow(
+                icon: Icons.person_outline,
+                text: course.bpmc,
+                label: '教师',
+              ),
           ],
         ),
       ),
@@ -262,32 +259,31 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
           ? CheckboxListTile(
               key: ValueKey<String>('evaluation-${target.selectionKey}'),
               value: selected,
-              onChanged: (value) => setState(() {
-                if (value == true) {
-                  _selected.add(target.selectionKey);
-                } else {
-                  _selected.remove(target.selectionKey);
-                }
-              }),
+              onChanged: widget.writeBusy
+                  ? null
+                  : (value) => setState(() {
+                      if (value == true) {
+                        _selected.add(target.selectionKey);
+                      } else {
+                        _selected.remove(target.selectionKey);
+                      }
+                    }),
               controlAffinity: ListTileControlAffinity.leading,
-              title: Text(detail.title),
-              subtitle: Text(detail.subtitle ?? '教师未提供'),
+              title: Text(title),
+              subtitle: Text(teacher),
               secondary: info,
             )
           : ListTile(
               leading: Icon(
-                presentation?.isEvaluated == true
+                course.isEvaluated
                     ? Icons.check_circle_outline
                     : Icons.help_outline,
               ),
-              title: Text(detail.title),
-              subtitle: Text(detail.subtitle ?? '教师未提供'),
+              title: Text(title),
+              subtitle: Text(teacher),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(presentation?.isEvaluated == true ? '已评' : '待评'),
-                  info,
-                ],
+                children: [Text(course.isEvaluated ? '已评' : '待评'), info],
               ),
             ),
     );

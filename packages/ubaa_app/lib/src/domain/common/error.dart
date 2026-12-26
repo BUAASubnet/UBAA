@@ -216,7 +216,7 @@ class UiError {
   final AuthFailureStage? authStage;
   final AuthFailureReason? authReason;
   final ErrorDiagnostic? diagnostic;
-  final CacheMaintenanceFailure? cacheFailure;
+  final CacheError? cacheFailure;
 
   /// 不得包含密码、Cookie、URL、上游响应正文或个人信息。
   final String? technicalDetail;

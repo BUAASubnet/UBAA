@@ -29,8 +29,7 @@ class ScheduleRefreshError extends StatelessWidget {
     if (state?.status != ScheduleImportStatus.failed) {
       return const SizedBox.shrink();
     }
-    final message =
-        state?.progress?.saveFailure == CacheMaintenanceFailure.capacity
+    final message = state?.progress?.saveFailure == CacheError.capacity
         ? '设备空间不足，请清理后重试'
         : '课表刷新失败，请重试';
     return Padding(

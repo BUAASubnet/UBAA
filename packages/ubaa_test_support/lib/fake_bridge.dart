@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide HealthCloudPage, NetworkUsage, SpocSubmitAction;
+    hide HealthCloudPage, SpocSubmitAction;
 
 import 'async_pause.dart';
 import 'demo_classroom.dart';
@@ -47,10 +47,10 @@ BootstrapData sampleBootstrapData({
     homeTodos: homeTodos,
     maskedProfile: UserSummary(username: accountId, displayName: displayName),
     displayProfile: UserSummary(username: accountId, displayName: displayName),
-    campusProfile: PortalIdentity(
+    campusProfile: PortalProfile(
       identity: '本科生',
       department: '计算机学院',
-      fetchedAt: ts,
+      fetchedAt: ts.millisecondsSinceEpoch ~/ 1000,
     ),
     mutationSeq: mutationSeq,
     accountEpoch: accountEpoch,
@@ -341,7 +341,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       <String, List<String>>{};
   final Map<String, GradeScoreBaseline> gradeScoreBaselines =
       <String, GradeScoreBaseline>{};
-  CacheUsageSummary? fakeCacheUsage;
+  BridgeCacheUsage? fakeCacheUsage;
   CampusAccountSnapshot cachedCampusAccount = const CampusAccountSnapshot();
   FinanceSnapshot? cachedFinance;
   FinancePrivateReimbursementSnapshot? cachedFinancePrivateReimbursements;
@@ -544,19 +544,73 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       return onFetchDynamicSlot!(key, forceRefresh, cancellation);
     }
     if (remoteDynamicData.containsKey(key)) return remoteDynamicData[key];
-    if (key is LibraryLoansKey) return const <LibraryLoan>[];
-    return FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+    return defaultDynamicValue(key);
   }
+
+  Object? defaultDynamicValue(DynamicResourceKey key) => switch (key) {
+    LibraryLoansKey() => ReadResult<LibraryLoans>(
+      data: const LibraryLoans(entries: <LibraryLoan>[], total: 0),
+      resolvedRoute: ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: accountId,
+        origin: DataOrigin.online,
+        fetchedAt: DateTime.now(),
+        complete: true,
+        savedForOffline: false,
+      ),
+    ),
+    ClassroomsKey() => const ReadResult<BridgeClassroomQuery>(
+      data: BridgeClassroomQuery(
+        code: 0,
+        message: '',
+        floors: <BridgeClassroomFloor>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    LibbookLibrariesKey() => const ReadResult<List<LibBookLibrary>>(
+      data: <LibBookLibrary>[],
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    LibbookAreasKey() => const ReadResult<List<LibBookArea>>(
+      data: <LibBookArea>[],
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    LibbookAreaDetailKey(:final areaId) => ReadResult<LibBookAreaSchedule>(
+      data: LibBookAreaSchedule(
+        id: areaId,
+        name: '',
+        days: const <LibBookDaySchedule>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    LibbookSeatsKey() => const ReadResult<List<LibBookSeat>>(
+      data: <LibBookSeat>[],
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    LibbookBookingsKey(:final page, :final limit) =>
+      ReadResult<LibBookBookingsPage>(
+        data: LibBookBookingsPage(
+          complete: true,
+          bookings: const <LibBookBooking>[],
+          page: page,
+          limit: limit,
+          total: 0,
+        ),
+        resolvedRoute: ConnectionMode.direct,
+        pagination: PageInfo(page: page, size: limit, total: 0),
+      ),
+    _ => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
+  };
 
   List<SpocCourse>? remoteSpocCourses;
   String? importedScheduleTermOverride;
 
   Object? defaultCoreValue(CoreSlotId id) => switch (id) {
     CoreSlotId.campusProfile => UserSummary(username: accountId),
-    CoreSlotId.portalIdentity => PortalIdentity(
+    CoreSlotId.portalIdentity => PortalProfile(
       identity: '本科生',
       department: '计算机学院',
-      fetchedAt: DateTime.utc(2026, 9, 21),
+      fetchedAt: DateTime.utc(2026, 9, 21).millisecondsSinceEpoch ~/ 1000,
     ),
     CoreSlotId.campusMetrics => const CampusMetrics(
       networkBalance: null,
@@ -567,7 +621,27 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     ),
     CoreSlotId.networkUsage => NetworkUsage(
       products: const [],
-      fetchedAt: DateTime.utc(2026, 9, 21),
+      remainingExcludesPackages: true,
+      fetchedAt: DateTime.utc(2026, 9, 21).millisecondsSinceEpoch ~/ 1000,
+    ),
+    CoreSlotId.evaluation => ReadResult<EvaluationCoursesResponse>(
+      data: const EvaluationCoursesResponse(
+        failedScopes: <String>[],
+        courses: <EvaluationCourse>[],
+        progress: EvaluationProgress(
+          totalCourses: 0,
+          evaluatedCourses: 0,
+          pendingCourses: 0,
+        ),
+      ),
+      resolvedRoute: ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: accountId,
+        origin: DataOrigin.online,
+        fetchedAt: DateTime.now(),
+        complete: true,
+        savedForOffline: true,
+      ),
     ),
     CoreSlotId.scheduleToday => FeatureResult.empty(
       resolvedRoute: ConnectionMode.direct,
@@ -759,10 +833,9 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
-  Future<CacheUsageSummary> cacheUsage() async =>
+  Future<BridgeCacheUsage> cacheUsage() async =>
       fakeCacheUsage ??
-      CacheUsageSummary(
-        accountId: accountId,
+      const BridgeCacheUsage(
         entryCount: 0,
         contentBytes: 0,
         databaseBytes: 0,

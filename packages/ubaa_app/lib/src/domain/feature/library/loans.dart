@@ -1,11 +1,13 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show LibraryLoan, LibraryLoanRenewRequest;
+    show LibraryLoan, LibraryLoans, LibraryLoanRenewRequest;
+
+import '../../store/read_result.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
-    show LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus;
+    show LibraryLoan, LibraryLoans, LibraryLoanRenewRequest, LibraryLoanStatus;
 
 typedef LibraryLoansReader =
-    Future<List<LibraryLoan>> Function({bool forceRefresh});
+    Future<ReadResult<LibraryLoans>> Function({bool forceRefresh});
 
 LibraryLoanRenewRequest libraryLoanRenewRequestFromLoan(LibraryLoan loan) =>
     LibraryLoanRenewRequest(

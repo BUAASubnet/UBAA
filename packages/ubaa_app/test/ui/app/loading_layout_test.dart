@@ -1,4 +1,7 @@
-import 'package:ubaa_app/src/ui/features/libbook/detail_view.dart';
+import 'package:ubaa_app/ubaa_app.dart' show LibbookBookingsKey, ResourceStore;
+import 'package:ubaa_app/src/ui/features/libbook/bookings_view.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
 import '../support/home_harness.dart';
 import 'dart:async';
 import 'package:clock/clock.dart';
@@ -95,31 +98,62 @@ void main() {
 
   testWidgets('刷新中的旧写入按钮原位禁用，新结果返回后恢复', (tester) async {
     var writes = 0;
-    const ready = FeatureSnapshot(
-      feature: FeatureId.libbook,
-      status: FeatureLoadStatus.success,
-      details: [
-        FeatureDetail(
-          title: '合成图书馆预约',
-          actions: [
-            LibbookCancelAction(
-              bookingId: 'synthetic-booking',
-              page: 1,
-              limit: 10,
-              eligibility: ActionEligibility.allowed,
-            ),
-          ],
-        ),
-        FeatureDetail(title: '下方内容'),
-      ],
+    final pageData = const ReadResult<LibBookBookingsPage>(
+      data: LibBookBookingsPage(
+        complete: true,
+        page: 1,
+        limit: 20,
+        total: 2,
+        bookings: [
+          LibBookBooking(
+            id: 'b1',
+            nameMerge: '合成图书馆预约',
+            areaName: '自习区',
+            seatNo: 'A1',
+            day: '2026-09-04',
+            beginTime: '08:00',
+            endTime: '10:00',
+            status: 1,
+            statusName: '有效',
+            cancelEligibility: ActionEligibility.allowed,
+            cancelTarget: 'synthetic-booking',
+          ),
+          LibBookBooking(
+            id: 'b2',
+            nameMerge: '下方内容',
+            areaName: '自习区',
+            seatNo: 'A2',
+            day: '2026-09-04',
+            beginTime: '10:00',
+            endTime: '12:00',
+            status: 6,
+            statusName: '已结束',
+            cancelEligibility: ActionEligibility.denied,
+          ),
+        ],
+      ),
+      pagination: PageInfo(page: 1, size: 20, total: 2),
     );
-    Future<void> mount(FeatureSnapshot snapshot) => tester.pumpWidget(
+    final refreshGate = Completer<void>();
+    var reads = 0;
+    final client = FakeBridgeSessionClient()
+      ..onFetchDynamicSlot = (key, _, _) async {
+        if (key is LibbookBookingsKey) {
+          if (++reads > 1) await refreshGate.future;
+          return pageData;
+        }
+        return null;
+      };
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    final viewKey = GlobalKey<LibbookBookingsViewState>();
+    await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: LibbookDetailView(
-            snapshot: snapshot,
-            onBack: () {},
-            onRetry: () async {},
+          body: LibbookBookingsView(
+            key: viewKey,
+            store: store,
+            cacheEpoch: 0,
             onCancel: (_) async {
               writes++;
             },
@@ -127,15 +161,23 @@ void main() {
         ),
       ),
     );
-    await mount(ready);
+    await tester.pumpAndSettle();
     final button = find.widgetWithText(OutlinedButton, '取消预约');
     final before = tester.getTopLeft(find.text('下方内容'));
-    await mount(ready.copyWith(status: FeatureLoadStatus.loading));
+    unawaited(
+      store.refreshDynamicSlot<ReadResult<LibBookBookingsPage>>(
+        const LibbookBookingsKey(page: 1, limit: 20),
+        userInitiated: true,
+        forceRefresh: true,
+      ),
+    );
+    await tester.pump();
     expect(tester.getTopLeft(find.text('下方内容')), before);
     expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
     await tester.tap(button);
     expect(writes, 0);
-    await mount(ready);
+    refreshGate.complete();
+    await tester.pumpAndSettle();
     await tester.tap(button);
     expect(writes, 1);
   });

@@ -250,60 +250,7 @@ FeatureResult _courseworkData(
         resolvedRoute: ConnectionMode.direct,
       );
     case FeatureId.evaluation:
-      final total = empty
-          ? 0
-          : state == 'many'
-          ? 42
-          : state == 'all-evaluated'
-          ? 4
-          : 6;
-      final allDone = state == 'all-evaluated';
-      final evaluated = allDone ? total : total ~/ 2;
-      final rows = <FeatureDetail>[];
-      for (var i = 0; i < total; i++) {
-        final done = allDone || i.isOdd;
-        if (query.view == FeatureQueryView.evaluationPending && done) continue;
-        final target = EvaluationSubmitTarget(
-          rwid: 'task-$i',
-          wjid: 'form-$i',
-          kcdm: 'course-$i',
-          bpdm: 'teacher-$i',
-        );
-        rows.add(
-          FeatureDetail(
-            title: title('同名合成评教课程'),
-            subtitle: i == 4 ? '' : '合成教师$i',
-            fields: [
-              FeatureField(
-                label: '课程 ID',
-                value: 'task-${i}_form-${i}_course-${i}_teacher-$i',
-              ),
-            ],
-            presentation: EvaluationCoursePresentation(
-              courseId: 'task-${i}_form-${i}_course-${i}_teacher-$i',
-              isEvaluated: done,
-            ),
-            actions: [
-              EvaluationSubmitAction(
-                eligibility: done
-                    ? ActionEligibility.denied
-                    : i == 4
-                    ? ActionEligibility.unknown
-                    : ActionEligibility.allowed,
-                target: done || i == 4 ? null : target,
-              ),
-            ],
-          ),
-        );
-      }
-      return result(
-        rows,
-        overview: EvaluationProgressOverview(
-          totalCourses: total,
-          evaluatedCourses: evaluated,
-          pendingCourses: total - evaluated,
-        ),
-      );
+      return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
     default:
       return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
   }

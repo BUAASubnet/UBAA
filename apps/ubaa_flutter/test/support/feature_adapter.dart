@@ -5,7 +5,10 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 FakeBridgeAdapter featureAdapter({
   required FutureOr<FeatureResult> Function(FeatureId, FeatureQuery) read,
-  Future<FeatureResult> Function(LibbookKey)? readLibrary,
+  Future<Object> Function(LibbookKey)? readLibrary,
+  Future<ReadResult<EvaluationCoursesResponse>> Function()? readEvaluation,
+  Future<ReadResult<BridgeClassroomQuery>> Function(ClassroomsKey)?
+  readClassrooms,
   Future<List<HomeTodo>> Function()? homeTodos,
   void Function(FakeBridgeSessionClient)? configure,
   int mutationSeq = 1,
@@ -81,7 +84,8 @@ FakeBridgeAdapter featureAdapter({
       CoreSlotId.spocAssignments => read(FeatureId.spoc, const FeatureQuery()),
       CoreSlotId.judgeSummaries => read(FeatureId.judge, const FeatureQuery()),
       CoreSlotId.ygdk => read(FeatureId.ygdk, const FeatureQuery()),
-      CoreSlotId.evaluation => read(FeatureId.evaluation, const FeatureQuery()),
+      CoreSlotId.evaluation =>
+        readEvaluation?.call() ?? client.defaultCoreValue(id),
       CoreSlotId.signinToday => read(FeatureId.signin, const FeatureQuery()),
       CoreSlotId.homeTodos => homeTodos?.call() ?? const <HomeTodo>[],
       CoreSlotId.courseHub => const CourseHubSnapshot(sources: {}),
@@ -121,10 +125,8 @@ FakeBridgeAdapter featureAdapter({
           courseId: '$courseId',
         ),
       ),
-      ClassroomsKey(:final campus, :final date) => read(
-        FeatureId.classroom,
-        FeatureQuery(campus: campus, date: DateTime.tryParse(date)),
-      ),
+      ClassroomsKey() =>
+        readClassrooms?.call(key) ?? client.defaultDynamicValue(key),
       SpocDetailKey(:final assignmentId) => read(
         FeatureId.spoc,
         FeatureQuery(
@@ -167,9 +169,8 @@ FakeBridgeAdapter featureAdapter({
         hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
         FeatureQuery(view: FeatureQueryView.cgyyOrders, page: page, size: size),
       ),
-      LibbookKey() =>
-        readLibrary?.call(key) ?? read(FeatureId.libbook, _libraryQuery(key)),
-      LibraryLoansKey() => const <LibraryLoan>[],
+      LibbookKey() => readLibrary?.call(key) ?? client.defaultDynamicValue(key),
+      LibraryLoansKey() => client.defaultDynamicValue(key),
       CgyySitesKey(:final hangzhou) => read(
         hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
         const FeatureQuery(view: FeatureQueryView.summary),
@@ -208,30 +209,3 @@ FakeBridgeAdapter featureAdapter({
     bootstrapFactory: (_, identity) => bootstrap(identity),
   );
 }
-
-FeatureQuery _libraryQuery(LibbookKey key) => switch (key) {
-  LibbookLibrariesKey() => FeatureQuery(date: DateTime.tryParse(key.day)),
-  LibbookAreasKey() => FeatureQuery(
-    view: FeatureQueryView.libbookAreas,
-    premisesId: key.premisesId,
-    storeyId: key.storeyId,
-    date: DateTime.tryParse(key.day),
-  ),
-  LibbookAreaDetailKey() => FeatureQuery(
-    view: FeatureQueryView.libbookAreaDetail,
-    areaId: key.areaId,
-  ),
-  LibbookBookingsKey() => FeatureQuery(
-    view: FeatureQueryView.libbookBookings,
-    page: key.page,
-    size: key.limit,
-  ),
-  LibbookSeatsKey() => FeatureQuery(
-    view: FeatureQueryView.libbookSeats,
-    areaId: key.areaId,
-    date: DateTime.tryParse(key.day),
-    segment: key.segment,
-    startTime: key.startTime,
-    endTime: key.endTime,
-  ),
-};

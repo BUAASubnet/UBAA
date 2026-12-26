@@ -17,7 +17,7 @@ class CacheSettings extends StatefulWidget {
   /// 设置页把多行合进同一张卡片时传 false，只给出行本身。
   final bool inCard;
   final String accountId;
-  final Future<CacheUsageSummary> Function(String) read;
+  final Future<BridgeCacheUsage> Function(String) read;
   final Future<CacheClearOutcome> Function(String) clear;
   final bool enabled;
   @override
@@ -25,7 +25,7 @@ class CacheSettings extends StatefulWidget {
 }
 
 class _CacheSettingsState extends State<CacheSettings> {
-  CacheUsageSummary? _usage;
+  BridgeCacheUsage? _usage;
   String? _notice;
   UiError? _issue;
   bool _busy = false, _failed = false;
@@ -55,8 +55,8 @@ class _CacheSettingsState extends State<CacheSettings> {
       final value = await widget.read(accountId);
       if (!mounted || generation != _generation) return;
       setState(() {
-        _usage = value.accountId == accountId ? value : null;
-        _failed = value.accountId != accountId;
+        _usage = value;
+        _failed = false;
       });
     } on Object catch (error) {
       if (mounted && generation == _generation) {
@@ -114,12 +114,6 @@ class _CacheSettingsState extends State<CacheSettings> {
     }
   }
 
-  String _bytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-
   @override
   Widget build(BuildContext context) {
     // 与其余设置行同一结构：图标、标题与说明，操作放在右侧。
@@ -133,7 +127,7 @@ class _CacheSettingsState extends State<CacheSettings> {
               children: [
                 Text(
                   _usage != null
-                      ? '已占用 ${_bytes(_usage!.databaseBytes)}'
+                      ? '已占用 ${_usage!.formattedDatabaseBytes}'
                       : (_failed ? '暂时无法读取占用空间' : '暂无占用统计'),
                 ),
                 if (_notice != null) Text(_notice!),

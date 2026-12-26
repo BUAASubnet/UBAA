@@ -22,8 +22,11 @@ void main() {
             : isA<LibbookSeatsKey>(),
       );
       if (state == 'missing-parents') {
-        final original = libraryData(backend.libraryReads[1], state);
-        final area = original.details.first.space! as LibbookAreaRecord;
+        final original = libraryData(
+          backend.libraryReads[1],
+          state,
+        ) as ReadResult<List<LibBookArea>>;
+        final area = original.data.first;
         expect(area.premisesId, isEmpty);
         expect(area.storeyId, isEmpty);
       }

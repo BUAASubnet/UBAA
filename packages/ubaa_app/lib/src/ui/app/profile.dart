@@ -35,7 +35,7 @@ class ProfileView extends StatelessWidget {
   final VoidCallback? onOpenProfile, onOpenAbout;
   final String? cacheAccountId;
   final bool canClearBusinessCache;
-  final Future<CacheUsageSummary> Function(String)? onReadCacheUsage;
+  final Future<BridgeCacheUsage> Function(String)? onReadCacheUsage;
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
   final UiAppearanceSettings appearance;
   final UserSummary? user;

@@ -1,5 +1,3 @@
-import 'dart:collection';
-
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/domain.dart';
 
@@ -9,7 +7,6 @@ import 'features/academic/graduate_projection.dart';
 import 'features/academic/projection.dart';
 import 'features/bykc/projection.dart';
 import 'features/cgyy/projection.dart';
-import 'features/libbook/projection.dart';
 import 'features/spoc/judge_scan_projection.dart';
 import 'features/spoc/projection.dart';
 import 'features/ygdk/projection.dart';
@@ -29,10 +26,20 @@ Future<Object?> fetchLiveDynamicSlot(
     case BykcKey():
       return _fetchBykc(client, key, accountId);
     case LibraryLoansKey():
-      final read = bridgeRequireOnlineRead(
+      final (data, meta) = bridgeRequireOnlineRead(
         await client.libraryLoans(mode: BridgeReadMode.auto),
       );
-      return OnlineLibraryLoans(read, accountId);
+      return ReadResult<LibraryLoans>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: meta.complete && data.total == data.entries.length,
+          savedForOffline: false,
+        ),
+      );
     case ClassroomsKey():
       return _fetchDynamicClassrooms(client, key);
     case ScheduleWeekKey():
@@ -117,7 +124,7 @@ Future<Object?> fetchLiveDynamicSlot(
   }
 }
 
-Future<FeatureResult> _fetchLibbook(
+Future<Object> _fetchLibbook(
   BridgeClient client,
   LibbookKey key,
   String accountId,
@@ -125,34 +132,70 @@ Future<FeatureResult> _fetchLibbook(
   switch (key) {
     case LibbookLibrariesKey():
       final (data, meta) = await client.libbookLibraries(day: key.day);
-      return bridgeProjectLibbookLibraries(data, meta.route, key);
+      return ReadResult<List<LibBookLibrary>>(
+        data: data,
+        resolvedRoute: meta.route,
+      );
     case LibbookAreasKey():
       final (data, meta) = await client.libbookAreas(
         premisesId: key.premisesId,
         storeyId: key.storeyId,
         day: key.day,
       );
-      return bridgeProjectLibbookAreas(data, meta.route, key);
+      return ReadResult<List<LibBookArea>>(
+        data: data,
+        resolvedRoute: meta.route,
+      );
     case LibbookAreaDetailKey():
       final (data, meta) = await client.libbookAreaSchedule(areaId: key.areaId);
-      return bridgeProjectLibbookSchedule(data, meta.route);
-    case LibbookSeatsKey():
-      final (data, meta) = await client.libbookSeats(
-        areaId: key.areaId,
-        day: key.day,
-        startTime: key.startTime,
-        endTime: key.endTime,
+      return ReadResult<LibBookAreaSchedule>(
+        data: data,
+        resolvedRoute: meta.route,
       );
-      return bridgeProjectLibbookSeats(data, meta.route, key);
+    case LibbookSeatsKey():
+      final areaId = bridgeRequiredQueryValue(key.areaId, '分区 ID');
+      bridgeRequiredQueryValue(key.segment, '时段');
+      final startTime = bridgeRequiredQueryValue(key.startTime, '开始时间');
+      final endTime = bridgeRequiredQueryValue(key.endTime, '结束时间');
+      final (data, meta) = await client.libbookSeats(
+        areaId: areaId,
+        day: key.day,
+        startTime: startTime,
+        endTime: endTime,
+      );
+      return ReadResult<List<LibBookSeat>>(
+        data: data,
+        resolvedRoute: meta.route,
+      );
     case LibbookBookingsKey():
       final (data, meta) = await client.libbookBookings(
         page: key.page,
         limit: key.limit,
       );
-      return bridgeOnlineRead(
-        bridgeProjectLibbookBookings(data, meta.route),
-        complete: meta.complete,
-        accountId: accountId,
+      final complete = meta.complete && data.complete;
+      return ReadResult<LibBookBookingsPage>(
+        data: data,
+        resolvedRoute: meta.route,
+        pagination: PageInfo(
+          page: data.page <= 0 ? 1 : data.page,
+          size: data.limit <= 0 ? 1 : data.limit,
+          total: data.total < 0 ? 0 : data.total,
+        ),
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: complete,
+          savedForOffline: false,
+        ),
+        partialError: complete
+            ? null
+            : const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              ),
       );
   }
 }
@@ -272,23 +315,6 @@ Future<FeatureResult> _fetchDynamicBykcChosenDetail(
   );
 }
 
-/// 空列表也保留本次读取的总数、原路线和证据；现有页面继续按列表展示。
-final class OnlineLibraryLoans extends UnmodifiableListView<LibraryLoan> {
-  OnlineLibraryLoans((LibraryLoans, BridgeReadMeta) source, String accountId)
-    : route = source.$2.route,
-      evidence = DataEvidence(
-        accountId: accountId,
-        origin: DataOrigin.online,
-        fetchedAt: DateTime.now(),
-        complete:
-            source.$2.complete && source.$1.total == source.$1.entries.length,
-        savedForOffline: false,
-      ),
-      super(source.$1.entries);
-  final ConnectionMode route;
-  final DataEvidence evidence;
-}
-
 /// 固定路线列表只用于查看，不能用来确认本次订单或证明无冲突。
 Future<(CgyyOrdersPage, BridgeReadMeta)> readPinnedOrders(
   BridgeClient client,
@@ -305,7 +331,7 @@ Future<(CgyyOrdersPage, BridgeReadMeta)> readPinnedOrders(
   ),
 );
 
-Future<FeatureResult> _fetchDynamicClassrooms(
+Future<ReadResult<BridgeClassroomQuery>> _fetchDynamicClassrooms(
   BridgeClient client,
   ClassroomsKey key,
 ) async {
@@ -313,31 +339,8 @@ Future<FeatureResult> _fetchDynamicClassrooms(
     campus: key.campus,
     date: key.date,
   );
-  final details = <FeatureDetail>[
-    for (final floor in data.floors)
-      for (final room in floor.rooms)
-        FeatureDetail(
-          title: room.name,
-          subtitle: floor.name,
-          space: ClassroomRecord(
-            roomId: room.id,
-            name: room.name,
-            floorId: room.floorId,
-            floorName: floor.name,
-            availableSections: room.availableSections,
-            queryDate: key.date,
-            campus: key.campus,
-          ),
-          fields: bridgeCompactFields(<FeatureField?>[
-            bridgeField('楼层', floor.name),
-            bridgeField('可用节次', room.availableSections),
-          ]),
-        ),
-  ];
-  return bridgeCountResult(
-    details.length,
-    '间空教室',
-    details: details,
+  return ReadResult<BridgeClassroomQuery>(
+    data: data,
     resolvedRoute: meta.route,
   );
 }

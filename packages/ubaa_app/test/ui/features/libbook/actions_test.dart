@@ -1,88 +1,154 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart'
+    show
+        LibbookAreaDetailKey,
+        LibbookAreasKey,
+        LibbookBookingsKey,
+        LibbookLibrariesKey,
+        LibbookSeatsKey,
+        ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+
+import '../../support/home_shell_harness.dart';
 import '../../support/write_harness.dart';
 
-const _reserveAction = LibbookReserveAction(
-  areaId: 'area-result-safe',
-  seatId: 'seat-result-safe',
-  day: '2026-09-04',
-  segment: 'segment-result-safe',
-  startTime: '08:00',
-  endTime: '10:00',
-  eligibility: ActionEligibility.allowed,
-);
-
-const _cancelAction = LibbookCancelAction(
-  bookingId: 'booking-authority',
-  page: 2,
-  limit: 10,
-  eligibility: ActionEligibility.allowed,
-);
+ResourceStore _libbookStore({
+  List<LibBookSeat> seats = const [],
+  List<LibBookBooking> bookings = const [],
+  int bookingsPage = 1,
+  int bookingsLimit = 20,
+}) {
+  final client = FakeBridgeSessionClient(accountId: 'student')
+    ..onFetchDynamicSlot = (key, _, _) async => switch (key) {
+      LibbookLibrariesKey() => const ReadResult<List<LibBookLibrary>>(
+        data: [
+          LibBookLibrary(
+            id: 'lib1',
+            name: '合成馆',
+            freeNum: 1,
+            totalNum: 1,
+            storeys: [
+              LibBookStorey(id: 'f1', name: '一层', freeNum: 1, totalNum: 1),
+            ],
+          ),
+        ],
+        resolvedRoute: ConnectionMode.direct,
+      ),
+      LibbookAreasKey() => const ReadResult<List<LibBookArea>>(
+        data: [
+          LibBookArea(
+            id: 'area-result-safe',
+            name: '自习区',
+            areaName: '合成馆',
+            premisesId: 'lib1',
+            storeyId: 'f1',
+            freeNum: 1,
+            totalNum: 1,
+          ),
+        ],
+        resolvedRoute: ConnectionMode.direct,
+      ),
+      LibbookAreaDetailKey() => const ReadResult<LibBookAreaSchedule>(
+        data: LibBookAreaSchedule(
+          id: 'area-result-safe',
+          name: '自习区',
+          days: [
+            LibBookDaySchedule(
+              day: '2026-09-04',
+              bookStart: '00:00',
+              bookEnd: '23:59',
+              bookClose: '23:59',
+              timeSlots: [
+                LibBookTimeSlot(
+                  id: 'segment-result-safe',
+                  start: '08:00',
+                  end: '10:00',
+                  label: '上午',
+                ),
+              ],
+            ),
+          ],
+        ),
+        resolvedRoute: ConnectionMode.direct,
+      ),
+      LibbookSeatsKey() => ReadResult<List<LibBookSeat>>(
+        data: seats,
+        resolvedRoute: ConnectionMode.direct,
+      ),
+      LibbookBookingsKey() => ReadResult<LibBookBookingsPage>(
+        data: LibBookBookingsPage(
+          complete: true,
+          bookings: bookings,
+          page: bookingsPage,
+          limit: bookingsLimit,
+          total: bookings.length,
+        ),
+        resolvedRoute: ConnectionMode.direct,
+        pagination: PageInfo(
+          page: bookingsPage,
+          size: bookingsLimit,
+          total: bookings.length,
+        ),
+      ),
+      _ => null,
+    };
+  return ResourceStore(client: client);
+}
 
 void main() {
-  testWidgets('图书馆预约 denied unknown 或 action 缺失时默认拒绝', (tester) async {
+  testWidgets('图书馆预约 denied unknown 或 target 缺失时默认拒绝', (tester) async {
     var reserveCalls = 0;
-    await _pumpLibbookShell(
-      tester,
-      details: const [
-        FeatureDetail(
-          title: '缺失 action 的座位',
-          fields: [
-            FeatureField(label: '分区 ID', value: 'display-area-only'),
-            FeatureField(label: '座位 ID', value: 'display-seat-only'),
-            FeatureField(label: '日期', value: '2026-09-04'),
-            FeatureField(label: '时段', value: '3'),
-            FeatureField(label: '开始时间', value: '08:00'),
-            FeatureField(label: '结束时间', value: '10:00'),
-            FeatureField(label: '可预约', value: '是'),
-          ],
+    final store = _libbookStore(
+      seats: const [
+        LibBookSeat(
+          id: 'seat-missing',
+          name: '缺失 target 座位',
+          no: 'M1',
+          status: 1,
+          statusName: '空闲',
+          reserveEligibility: ActionEligibility.allowed,
         ),
-        FeatureDetail(
-          title: 'denied 座位',
-          fields: [FeatureField(label: '可预约', value: '是')],
-          actions: [
-            LibbookReserveAction(
-              areaId: 'area-denied',
-              seatId: 'seat-denied',
-              day: '2026-09-04',
-              segment: '3',
-              startTime: '08:00',
-              endTime: '10:00',
-              eligibility: ActionEligibility.denied,
-            ),
-          ],
+        LibBookSeat(
+          id: 'seat-denied',
+          name: 'denied 座位',
+          no: 'D1',
+          status: 1,
+          statusName: '空闲',
+          reserveEligibility: ActionEligibility.denied,
+          reserveTarget: 'seat-denied',
         ),
-        FeatureDetail(
-          title: 'unknown 座位',
-          fields: [FeatureField(label: '可预约', value: '是')],
-          actions: [
-            LibbookReserveAction(
-              areaId: 'area-unknown',
-              seatId: 'seat-unknown',
-              day: '2026-09-04',
-              segment: '3',
-              startTime: '08:00',
-              endTime: '10:00',
-              eligibility: ActionEligibility.unknown,
-            ),
-          ],
+        LibBookSeat(
+          id: 'seat-unknown',
+          name: 'unknown 座位',
+          no: 'U1',
+          status: 1,
+          statusName: '空闲',
+          reserveEligibility: ActionEligibility.unknown,
+          reserveTarget: 'seat-unknown',
         ),
       ],
+    );
+    addTearDown(store.dispose);
+    await _pumpLibbookShell(
+      tester,
+      store: store,
       onReserve: (_) async {
         reserveCalls++;
         throw StateError('不应调用图书馆预约');
       },
     );
 
-    expect(_actionButtonFor('缺失 action 的座位', '预约此座位'), findsNothing);
-    for (final title in ['denied 座位', 'unknown 座位']) {
-      final button = _actionButtonFor(title, '预约此座位');
-      expect(button, findsOneWidget);
-      expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
+    for (final no in ['M1', 'D1', 'U1']) {
+      await tester.tap(find.text(no));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
     }
     expect(reserveCalls, 0);
   });
@@ -91,25 +157,38 @@ void main() {
     var reserveCalls = 0;
     var refreshCalls = 0;
     final submit = Completer<ActionResult>();
-    await _pumpLibbookShell(
-      tester,
-      details: const [
-        FeatureDetail(
-          title: '图书馆预约结果座位',
-          fields: [FeatureField(label: '可预约', value: '否')],
-          actions: [_reserveAction],
+    final store = _libbookStore(
+      seats: const [
+        LibBookSeat(
+          id: 'seat-1',
+          name: '图书馆预约结果座位',
+          no: 'A1',
+          status: 1,
+          statusName: '空闲',
+          reserveEligibility: ActionEligibility.allowed,
+          reserveTarget: 'seat-result-safe',
         ),
       ],
+    );
+    addTearDown(store.dispose);
+    await _pumpLibbookShell(
+      tester,
+      store: store,
       onReserve: (action) {
         reserveCalls++;
-        expect(identical(action, _reserveAction), isTrue);
+        expect(action.areaId, 'area-result-safe');
+        expect(action.seatId, 'seat-result-safe');
+        expect(action.day, '2026-09-04');
+        expect(action.segment, 'segment-result-safe');
+        expect(action.startTime, '08:00');
+        expect(action.endTime, '10:00');
         return submit.future;
       },
       onRefresh: (_) async => refreshCalls++,
     );
 
-    await tester.tap(find.text('预约此座位'));
-    await tester.pump();
+    await tester.tap(find.text('A1'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('预约此座位'));
     await tester.pump();
     expect(reserveCalls, 1);
@@ -132,22 +211,35 @@ void main() {
     var cancelCalls = 0;
     var refreshCalls = 0;
     final submit = Completer<ActionResult>();
-    await _pumpLibbookShell(
-      tester,
-      details: const [
-        FeatureDetail(
-          title: '图书馆预约',
-          fields: [
-            FeatureField(label: '预约 ID', value: 'display-id-wrong'),
-            FeatureField(label: '状态码', value: '8'),
-            FeatureField(label: '状态', value: '展示文案声称已结束'),
-          ],
-          actions: [_cancelAction],
+    final store = _libbookStore(
+      bookingsPage: 2,
+      bookingsLimit: 10,
+      bookings: const [
+        LibBookBooking(
+          id: 'display-id-wrong',
+          nameMerge: '图书馆预约',
+          areaName: '自习区',
+          seatNo: 'A1',
+          day: '2026-09-04',
+          beginTime: '08:00',
+          endTime: '10:00',
+          status: 1,
+          statusName: '有效',
+          cancelEligibility: ActionEligibility.allowed,
+          cancelTarget: 'booking-authority',
         ),
       ],
+    );
+    addTearDown(store.dispose);
+    await _pumpLibbookShell(
+      tester,
+      store: store,
+      bookingsTab: true,
       onCancel: (action) {
         cancelCalls++;
-        expect(identical(action, _cancelAction), isTrue);
+        expect(action.bookingId, 'booking-authority');
+        expect(action.page, 2);
+        expect(action.limit, 10);
         return submit.future;
       },
       onRefresh: (operation) async {
@@ -183,50 +275,55 @@ void main() {
     expect(find.text('预约取消已提交'), findsOneWidget);
   });
 
-  testWidgets('图书馆取消 denied unknown 或 action 缺失时默认拒绝', (tester) async {
+  testWidgets('图书馆取消 denied unknown 或 target 缺失时默认拒绝', (tester) async {
     var cancelCalls = 0;
-    await _pumpLibbookShell(
-      tester,
-      details: const [
-        FeatureDetail(
-          title: '缺失 action 的预约',
-          fields: [
-            FeatureField(label: '预约 ID', value: 'display-only'),
-            FeatureField(label: '状态码', value: '1'),
-            FeatureField(label: '状态', value: '有效'),
-          ],
+    final store = _libbookStore(
+      bookings: const [
+        LibBookBooking(
+          id: 'b-missing',
+          nameMerge: '缺失 action 的预约',
+          areaName: '自习区',
+          seatNo: 'A1',
+          day: '2026-09-04',
+          beginTime: '08:00',
+          endTime: '10:00',
+          status: 1,
+          statusName: '有效',
+          cancelEligibility: ActionEligibility.allowed,
         ),
-        FeatureDetail(
-          title: 'denied 预约',
-          fields: [
-            FeatureField(label: '状态码', value: '1'),
-            FeatureField(label: '状态', value: '有效'),
-          ],
-          actions: [
-            LibbookCancelAction(
-              bookingId: 'booking-denied',
-              page: 1,
-              limit: 20,
-              eligibility: ActionEligibility.denied,
-            ),
-          ],
+        LibBookBooking(
+          id: 'b-denied',
+          nameMerge: 'denied 预约',
+          areaName: '自习区',
+          seatNo: 'A2',
+          day: '2026-09-04',
+          beginTime: '08:00',
+          endTime: '10:00',
+          status: 1,
+          statusName: '有效',
+          cancelEligibility: ActionEligibility.denied,
+          cancelTarget: 'booking-denied',
         ),
-        FeatureDetail(
-          title: 'unknown 预约',
-          fields: [
-            FeatureField(label: '状态码', value: '1'),
-            FeatureField(label: '状态', value: '有效'),
-          ],
-          actions: [
-            LibbookCancelAction(
-              bookingId: 'booking-unknown',
-              page: 1,
-              limit: 20,
-              eligibility: ActionEligibility.unknown,
-            ),
-          ],
+        LibBookBooking(
+          id: 'b-unknown',
+          nameMerge: 'unknown 预约',
+          areaName: '自习区',
+          seatNo: 'A3',
+          day: '2026-09-04',
+          beginTime: '08:00',
+          endTime: '10:00',
+          status: 1,
+          statusName: '有效',
+          cancelEligibility: ActionEligibility.unknown,
+          cancelTarget: 'booking-unknown',
         ),
       ],
+    );
+    addTearDown(store.dispose);
+    await _pumpLibbookShell(
+      tester,
+      store: store,
+      bookingsTab: true,
       onCancel: (_) async {
         cancelCalls++;
         throw StateError('非 allowed action 不应调用取消');
@@ -243,11 +340,28 @@ void main() {
 
   testWidgets('图书馆取消确定业务 false 不刷新也不显示成功', (tester) async {
     var refreshCalls = 0;
+    final store = _libbookStore(
+      bookings: const [
+        LibBookBooking(
+          id: 'b-cancel',
+          nameMerge: '可取消预约',
+          areaName: '自习区',
+          seatNo: 'A1',
+          day: '2026-09-04',
+          beginTime: '08:00',
+          endTime: '10:00',
+          status: 1,
+          statusName: '有效',
+          cancelEligibility: ActionEligibility.allowed,
+          cancelTarget: 'booking-authority',
+        ),
+      ],
+    );
+    addTearDown(store.dispose);
     await _pumpLibbookShell(
       tester,
-      details: const [
-        FeatureDetail(title: '可取消预约', actions: [_cancelAction]),
-      ],
+      store: store,
+      bookingsTab: true,
       onCancel: (_) async => const ActionResult(
         operation: WriteOperation.libbookCancelBooking,
         success: false,
@@ -267,26 +381,21 @@ void main() {
 
 Future<void> _pumpLibbookShell(
   WidgetTester tester, {
-  required List<FeatureDetail> details,
+  required ResourceStore store,
+  bool bookingsTab = false,
   LibbookReserveExecutor? onReserve,
   LibbookCancelExecutor? onCancel,
   Future<void> Function(WriteOperation)? onRefresh,
 }) async {
   await tester.binding.setSurfaceSize(const Size(800, 1200));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
       home: coordinatedShell(
         user: const UserSummary(username: 'student'),
-        snapshots: {
-          for (final feature in FeatureId.values)
-            feature: FeatureSnapshot(
-              feature: feature,
-              status: FeatureLoadStatus.success,
-              summary: '已加载',
-              details: feature == FeatureId.libbook ? details : const [],
-            ),
-        },
+        store: store,
+        snapshots: resolvedHomeSnapshots(),
         onRefresh: () async {},
         onRetryFeature: (_) async {},
         onReserveLibbook: onReserve,
@@ -299,6 +408,10 @@ Future<void> _pumpLibbookShell(
   );
   await openFeature(tester, FeatureId.libbook);
   await tester.pumpAndSettle();
+  if (bookingsTab) {
+    await tester.tap(find.text('我的预约'));
+    await tester.pumpAndSettle();
+  }
 }
 
 Finder _actionButtonFor(String title, String label) {

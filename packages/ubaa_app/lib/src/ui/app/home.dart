@@ -302,7 +302,7 @@ class HomeViewState extends State<HomeView> {
     if (widget.state.sources.values.any(
       (s) =>
           s.status != FeatureLoadStatus.loading &&
-          s.evidence?.cacheFailure == CacheMaintenanceFailure.capacity,
+          s.evidence?.cacheFailure == CacheError.capacity,
     ))
       const Padding(
         padding: EdgeInsets.only(bottom: 12),
@@ -571,12 +571,11 @@ class HomeViewState extends State<HomeView> {
 }
 
 /// 提示存储空间不足或刷新已被替代，其他保存失败不影响已显示内容。
-String? uiCacheReadFailureText(CacheMaintenanceFailure failure) =>
-    switch (failure) {
-      CacheMaintenanceFailure.capacity => '手机存储空间不足，本次内容未能保存。',
-      CacheMaintenanceFailure.superseded => '本次刷新已被较新的请求替代。',
-      _ => null,
-    };
+String? uiCacheReadFailureText(CacheError failure) => switch (failure) {
+  CacheError.capacity => '手机存储空间不足，本次内容未能保存。',
+  CacheError.superseded => '本次刷新已被较新的请求替代。',
+  _ => null,
+};
 
 /// 构建“校园”顶层分页网格，按当前账号作用域过滤功能与校园服务。
 Widget uiBuildCampusTab({

@@ -178,42 +178,7 @@ extension _AcademicInspection on _InspectionData {
             }, presentation: const GradePresentation(GradeRecord(credit: 1.5))),
         ];
       case FeatureId.classroom:
-        final date = q.date ?? DateTime.now();
-        final queryDate =
-            '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-        final rooms = [
-          ClassroomRecord(
-            queryDate: queryDate,
-            campus: q.campus ?? 1,
-            roomId: 'room-a201',
-            floorId: 'F02',
-            floorName: '合成教学楼 / 二层',
-            availableSections: '1,2,5,6,9,10,13',
-          ),
-          ClassroomRecord(
-            queryDate: queryDate,
-            campus: q.campus ?? 1,
-            roomId: 'room-b305',
-            floorId: 'F03',
-            floorName: '合成教学楼 / 三层',
-            availableSections: '3,4,7,8',
-          ),
-        ];
-        return [
-          for (final room in rooms)
-            if ((q.floorId == null ||
-                    q.floorId!.isEmpty ||
-                    room.floorId.toLowerCase() == q.floorId!.toLowerCase() ||
-                    room.floorName.toLowerCase().contains(
-                      q.floorId!.toLowerCase(),
-                    )) &&
-                (q.section == null ||
-                    q.section!.isEmpty ||
-                    room.sectionTokens.contains(q.section)))
-              _item(room.roomId == 'room-a201' ? '合成教学楼 A201' : '合成教学楼 B305', {
-                '可用节次': room.availableSections,
-              }, space: room),
-        ];
+        return const <FeatureDetail>[];
       default:
         throw StateError('非学业巡检领域');
     }

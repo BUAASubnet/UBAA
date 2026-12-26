@@ -46,7 +46,7 @@ UserSummary? mergeSessionUserSummary({
   required String? activeUsername,
   UserSummary? base,
   UserSummary? override,
-  PortalIdentity? identity,
+  PortalProfile? identity,
 }) {
   final username =
       bridgeNonBlank(activeUsername) ??

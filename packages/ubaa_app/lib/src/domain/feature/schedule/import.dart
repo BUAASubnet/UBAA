@@ -17,7 +17,7 @@ final class ScheduleImportProgress {
   final int? totalWeeks;
   final bool finished;
   final ConnectionMode? route;
-  final CacheMaintenanceFailure? saveFailure;
+  final CacheError? saveFailure;
   bool get saved => finished && saveFailure == null;
 }
 

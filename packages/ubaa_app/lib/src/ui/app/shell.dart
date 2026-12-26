@@ -5,9 +5,12 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:ubaa_app/domain.dart';
-import '../common/feature_detail.dart'
-    show FeatureDetailView, FeatureSearchMemoryScope;
+import '../../store/resource_keys.dart';
+import '../../store/resource_slot.dart';
+import '../../store/resource_store.dart';
+import '../common/feature_detail.dart' show FeatureSearchMemoryScope;
 import '../common/feature_feed_controller.dart';
+import '../common/resource_page_scaffold.dart' show PageSearchMemoryScope;
 import '../features/agenda/format.dart' show AgendaAccess, AgendaLiveState;
 import '../features/agenda/view.dart';
 import '../features/assistant/assistant_shell.dart';
@@ -18,6 +21,7 @@ import '../features/bykc/agenda_conflicts.dart';
 import '../features/bykc/detail_view.dart';
 import '../features/bykc/write_coordinator.dart';
 import '../features/cgyy/detail_view.dart' show CgyyDetailView;
+import '../features/classroom/page.dart' show ClassroomPage;
 import '../features/cloud_print/access.dart' show CloudPrintAccess;
 import '../features/course_hub/entries.dart';
 import '../features/course_hub/navigation.dart';
@@ -27,13 +31,13 @@ import '../features/coursework/assignment_view.dart' show AssignmentDetailView;
 import '../features/coursework/spoc_classroom_access.dart'
     show SpocClassroomAccess;
 import '../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
-import '../features/evaluation/detail_view.dart' show EvaluationDetailView;
+import '../features/evaluation/page.dart' show EvaluationPage;
 import '../features/exam/detail_view.dart' show ExamDetailView;
 import '../features/grades/detail_view.dart' show GradesDetailView;
 import '../features/home/shell_helpers.dart';
 import '../features/home/shortcuts.dart';
 import '../features/home/ygdk_schedule.dart';
-import '../features/libbook/detail_view.dart' show LibbookDetailView;
+import '../features/libbook/page.dart' show LibbookPage, LibbookTab;
 import '../features/schedule/detail_view.dart' show ScheduleDetailView;
 import '../features/signin/detail_view.dart' show SigninDetailView;
 import '../features/ygdk/detail_view.dart' show YgdkDetailView;
@@ -46,7 +50,7 @@ import '../shared/layout/rail_identity.dart';
 import '../shared/layout/refresh_shortcuts.dart';
 import '../shared/place_memory.dart' show UiPlaceKeys, UiPlaceMemory;
 import '../shared/refresh.dart' show PullToRefresh;
-import '../shared/sync_status.dart' show uiIsTouchPlatform;
+import '../shared/sync_status.dart' show UiSyncStatus, uiIsTouchPlatform;
 import '../theme.dart' show UbaaTheme, UiAppearanceSettings;
 import '../write_callbacks.dart';
 import 'about.dart' show AboutView;
@@ -96,13 +100,14 @@ abstract interface class UbaaShellHost {
   String? get cacheAccountId;
   bool get canClearBusinessCache;
   Map<FeatureId, int> get featureMutations;
-  Future<CacheUsageSummary> Function(String)? get readCacheUsage;
+  Future<BridgeCacheUsage> Function(String)? get readCacheUsage;
   Future<CacheClearOutcome> Function(String)? get clearBusinessCache;
 
   bool get writesEnabled;
   Future<ActionResult> Function(BhpanMutation)? get bhpanWrite;
   Future<void> Function(WriteOperation)? get onWriteCompleted;
 
+  ResourceStore? get store;
   Map<FeatureId, FeatureSnapshot> get snapshots;
   Map<FeatureId, ValueListenable<FeatureSnapshot>> get snapshotListenables;
   Future<void> refresh();
@@ -423,6 +428,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
   late Map<UiDestination, TabRouteObserver> _tabObservers;
   final _featureMemory = FeatureViewMemory();
   final _featureControllers = <(FeatureId, FeatureFeedController)>[];
+  final _typedFeatureRefreshes = <FeatureId, Future<void> Function()>{};
+  final _typedSearchMemory = <String, String>{};
   final _bykcWriter = BykcWriteCoordinator();
 
   final _navRevision = ValueNotifier<int>(0);
@@ -539,6 +546,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
       _visitedTabs = {widget.initialDestination};
       _featureMemory.clear();
       _featureControllers.clear();
+      _typedFeatureRefreshes.clear();
+      _typedSearchMemory.clear();
       _initNavContainers();
       _syncNavNotifiers();
     }
@@ -590,6 +599,18 @@ class _UbaaMainShellState extends WidgetNavigationState {
 
   void _openFeatureList(FeatureId feature) {
     if (_writeBusy) return;
+    if (_isTypedFeature(feature) && _host.store != null) {
+      _pushFeatureRoute(
+        feature,
+        initialQuery: null,
+        forceInitialQuery: false,
+        restoreDetailAsList: false,
+        isRootRoute: true,
+        fromHome: false,
+        recordVisit: true,
+      );
+      return;
+    }
     final snapshot =
         _host.snapshotListenables[feature]?.value ?? _host.snapshots[feature]!;
     final restoreDetailAsList = uiIsDetailOnlySnapshot(

@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/home_todos.dart';
 
@@ -23,6 +24,7 @@ class ShellFixture {
   const ShellFixture({
     this.user = const UserSummary(username: 'synthetic'),
     this.homeClock,
+    this.store,
     this.snapshots = const {},
     this.snapshotListenables = const {},
     this.onLoadYgdkReminder,
@@ -124,6 +126,7 @@ class ShellFixture {
 
   final UserSummary? user;
   final Clock? homeClock;
+  final ResourceStore? store;
   final Map<FeatureId, FeatureSnapshot> snapshots;
   final Map<FeatureId, ValueListenable<FeatureSnapshot>> snapshotListenables;
   final Future<YgdkReminderSettings> Function()? onLoadYgdkReminder;
@@ -184,7 +187,7 @@ class ShellFixture {
   final bool canClearBusinessCache;
   final Map<String, String> placePreferences;
   final Future<void> Function(String key, String value)? onSavePlacePreference;
-  final Future<CacheUsageSummary> Function(String)? onReadCacheUsage;
+  final Future<BridgeCacheUsage> Function(String)? onReadCacheUsage;
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
   final Future<FeatureResult> Function(bool)? onLoadExamTerms;
   final Future<FeatureResult> Function(bool)? onLoadScheduleTerms;
@@ -290,7 +293,7 @@ final class _FixtureShellHost implements UbaaShellHost {
   @override
   Map<FeatureId, int> get featureMutations => const {};
   @override
-  Future<CacheUsageSummary> Function(String)? get readCacheUsage =>
+  Future<BridgeCacheUsage> Function(String)? get readCacheUsage =>
       _f.onReadCacheUsage;
   @override
   Future<CacheClearOutcome> Function(String)? get clearBusinessCache =>
@@ -305,6 +308,8 @@ final class _FixtureShellHost implements UbaaShellHost {
   Future<void> Function(WriteOperation)? get onWriteCompleted =>
       _f.onWriteCompleted;
 
+  @override
+  ResourceStore? get store => _f.store;
   @override
   Map<FeatureId, FeatureSnapshot> get snapshots => _f.snapshots;
   @override

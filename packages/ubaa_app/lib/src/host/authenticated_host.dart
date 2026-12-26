@@ -375,7 +375,7 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   Map<FeatureId, int> get featureMutations => _auth.featureMutations;
   @override
-  Future<CacheUsageSummary> Function(String)? get readCacheUsage =>
+  Future<BridgeCacheUsage> Function(String)? get readCacheUsage =>
       (accountId) async {
         _auth.checkCurrent();
         if (_auth.account.id != accountId) {
@@ -404,6 +404,8 @@ final class _HostShellAdapter implements UbaaShellHost {
   Future<void> Function(WriteOperation)? get onWriteCompleted =>
       _features.onWriteCompleted;
 
+  @override
+  ResourceStore? get store => _auth.store;
   @override
   Map<FeatureId, FeatureSnapshot> get snapshots => _bindings.initialSnapshots;
   @override

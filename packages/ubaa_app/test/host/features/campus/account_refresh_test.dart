@@ -12,6 +12,7 @@ void main() {
     final scenario = failed == null ? '两项成功' : '${failed.name} 失败保留旧值';
     test('我的资料和流量分别强制刷新：$scenario', () async {
       final now = DateTime.now();
+      final nowSec = now.millisecondsSinceEpoch ~/ 1000;
       NetworkUsage traffic(String used) => NetworkUsage(
         products: [
           NetworkProductUsage(
@@ -19,20 +20,21 @@ void main() {
             used: CampusAmount(value: used, unit: 'GB'),
           ),
         ],
-        fetchedAt: now,
+        remainingExcludesPackages: true,
+        fetchedAt: nowSec,
       );
       final cached = CampusAccountSnapshot(
-        identity: PortalIdentity(
+        identity: PortalProfile(
           identity: '本科生',
           department: '原学院',
-          fetchedAt: now,
+          fetchedAt: nowSec,
         ),
         network: traffic('8.0'),
       );
-      final profile = PortalIdentity(
+      final profile = PortalProfile(
         identity: '研究生',
         department: '新学院',
-        fetchedAt: now,
+        fetchedAt: nowSec,
       );
       final usage = traffic('12.5');
       final client = FakeBridgeSessionClient()..cachedCampusAccount = cached;

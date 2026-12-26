@@ -244,7 +244,6 @@ class PagedResults {
       switch (detail.space ?? detail.presentation) {
         BykcCoursePresentation value => ('bykc', value.id),
         CgyyOrderRecord value => ('cgyy', value.id),
-        LibbookBookingRecord value => ('libbook', value.id),
         YgdkRecordPresentation value => ('ygdk', value.recordId),
         _ => null,
       };

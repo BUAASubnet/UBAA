@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../../store/resource_slot.dart';
 import 'package:ubaa_app/src/ui/common/state_panel.dart';
 import '../../common/error_card.dart' show uiErrorDetailsAction;
 import 'package:ubaa_app/src/ui/common/tag.dart';
@@ -18,17 +19,23 @@ import 'package:ubaa_app/src/ui/write_callbacks.dart';
 ///
 /// 页面只消费 facade 投影；账号、路线与写入确认由外层保存和协调。
 class LibraryLoansView extends StatefulWidget {
-  const LibraryLoansView({required this.read, this.renew, super.key});
+  const LibraryLoansView({
+    required this.read,
+    this.renew,
+    this.slot,
+    super.key,
+  });
 
   final LibraryLoansReader read;
   final LibraryLoanRenewStarter? renew;
+  final ResourceSlot<ReadResult<LibraryLoans>>? slot;
 
   @override
   State<LibraryLoansView> createState() => _LibraryLoansViewState();
 }
 
 class _LibraryLoansViewState extends State<LibraryLoansView> {
-  List<LibraryLoan>? _loans;
+  ReadResult<LibraryLoans>? _result;
   UiError? _error;
   bool _loading = false;
   int _loadRevision = 0;
@@ -36,23 +43,38 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
   String? _renewing;
   bool _needsRenewalReadback = false;
 
+  void _onSlotChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    widget.slot?.addListener(_onSlotChanged);
     unawaited(_load());
   }
 
   @override
   void didUpdateWidget(covariant LibraryLoansView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.slot, widget.slot)) {
+      oldWidget.slot?.removeListener(_onSlotChanged);
+      widget.slot?.addListener(_onSlotChanged);
+    }
     if (oldWidget.read != widget.read) {
       _readerRevision++;
-      _loans = null;
+      _result = null;
       _needsRenewalReadback = false;
       _error = null;
       _renewing = null;
       unawaited(_load());
     }
+  }
+
+  @override
+  void dispose() {
+    widget.slot?.removeListener(_onSlotChanged);
+    super.dispose();
   }
 
   Future<bool> _load({bool forceRefresh = false}) async {
@@ -65,10 +87,10 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     }
     try {
       final fresh = forceRefresh || _needsRenewalReadback;
-      final loans = await widget.read(forceRefresh: fresh);
+      final result = await widget.read(forceRefresh: fresh);
       if (!mounted || revision != _loadRevision) return false;
       setState(() {
-        _loans = loans;
+        _result = result;
         if (fresh) _needsRenewalReadback = false;
         _error = null;
         _loading = false;
@@ -91,6 +113,28 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
   }
 
   Future<bool> _refresh() => _load(forceRefresh: true);
+
+  bool _canRenew(ReadResult<LibraryLoans> result, LibraryLoan loan) {
+    if (widget.renew == null ||
+        _renewing != null ||
+        _needsRenewalReadback ||
+        _error != null ||
+        (loan.canRenewTimes ?? 0) <= 0) {
+      return false;
+    }
+    if (result.partialError != null) return false;
+    final ev = result.evidence;
+    if (ev != null && (ev.origin == DataOrigin.persisted || !ev.complete)) {
+      return false;
+    }
+    final slot = widget.slot;
+    if (slot != null && !slot.isDisposed) {
+      final state = slot.value;
+      if (state.stale || state.issue != null) return false;
+      if (!state.isBusy && !state.canExecuteWrites) return false;
+    }
+    return true;
+  }
 
   Future<void> _renew(LibraryLoan loan) async {
     final renew = widget.renew;
@@ -158,8 +202,8 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
 
   @override
   Widget build(BuildContext context) {
-    final loans = _loans;
-    if (loans == null) {
+    final result = _result;
+    if (result == null) {
       return PullToRefresh(
         onRefresh: _refresh,
         child: RefreshViewport(
@@ -180,6 +224,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
         ),
       );
     }
+    final loans = result.data.entries;
     final error = _error;
     final insets = UbaaTheme.pageInsets(context, top: 8);
     final hasLoans = loans.isNotEmpty;
@@ -207,12 +252,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
                   return _LoanCard(
                     loan: loan,
                     renewing: _renewing == loan.id,
-                    renewEnabled:
-                        widget.renew != null &&
-                        _renewing == null &&
-                        !_needsRenewalReadback &&
-                        _error == null &&
-                        (loan.canRenewTimes ?? 0) > 0,
+                    renewEnabled: _canRenew(result, loan),
                     onRenew: () => _renew(loan),
                   );
                 },

@@ -125,23 +125,6 @@ class AcademicCard extends StatelessWidget {
                   ],
                 ),
               ],
-              ClassroomRecord p => [
-                AcademicInfo(icon: Icons.layers_outlined, text: p.floorName),
-                const SizedBox(height: 8),
-                Text('可用节次', style: theme.textTheme.labelLarge),
-                const SizedBox(height: 4),
-                if (p.sectionTokens.isEmpty)
-                  const Text('暂无可用节次信息')
-                else
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final section in p.sectionTokens)
-                        Chip(label: Text('第$section节')),
-                    ],
-                  ),
-              ],
               _ => [
                 for (final field in detail.fields.where(
                   (f) => !uiHiddenAcademicField(f.label),

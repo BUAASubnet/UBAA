@@ -28,8 +28,8 @@ mixin CoreResourceSlots {
       _core<UserSummary>(CoreSlotId.campusProfile);
   ResourceSlot<CampusMetrics> get campusMetrics =>
       _core<CampusMetrics>(CoreSlotId.campusMetrics);
-  ResourceSlot<FeatureResult> get evaluation =>
-      _core<FeatureResult>(CoreSlotId.evaluation);
+  ResourceSlot<ReadResult<EvaluationCoursesResponse>> get evaluation =>
+      _core<ReadResult<EvaluationCoursesResponse>>(CoreSlotId.evaluation);
   ResourceSlot<FeatureResult> get ygdk => _core<FeatureResult>(CoreSlotId.ygdk);
   ResourceSlot<FeatureResult> get bykcChosen =>
       _core<FeatureResult>(CoreSlotId.bykcChosen);
@@ -45,8 +45,8 @@ mixin CoreResourceSlots {
       _core<List<SpocCourse>>(CoreSlotId.spocCourses);
   ResourceSlot<FeatureResult> get examTerms =>
       _core<FeatureResult>(CoreSlotId.examTerms);
-  ResourceSlot<PortalIdentity> get portalIdentity =>
-      _core<PortalIdentity>(CoreSlotId.portalIdentity);
+  ResourceSlot<PortalProfile> get portalIdentity =>
+      _core<PortalProfile>(CoreSlotId.portalIdentity);
   ResourceSlot<NetworkUsage> get networkUsage =>
       _core<NetworkUsage>(CoreSlotId.networkUsage);
   ResourceSlot<List<CourseHubWeek>> get importedSchedule =>

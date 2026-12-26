@@ -184,7 +184,7 @@ final class ActionResult {
   final EvaluationBatchResult? evaluationResult;
   final SpocSubmitReceipt? spocReceipt;
   final BhpanReceipt? bhpanReceipt;
-  final CacheMaintenanceFailure? cacheFailure;
+  final CacheError? cacheFailure;
   final UiError? issue;
 
   ActionResult withIssue(UiError issue) => ActionResult(

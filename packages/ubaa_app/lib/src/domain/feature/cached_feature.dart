@@ -78,11 +78,6 @@ FeatureOverview? readonlyFeatureOverview(FeatureOverview? overview) =>
         code: value.code,
         sectionTimes: List.unmodifiable(value.sectionTimes),
       ),
-      EvaluationProgressOverview value => EvaluationProgressOverview(
-        totalCourses: value.totalCourses,
-        evaluatedCourses: value.evaluatedCourses,
-        pendingCourses: value.pendingCourses,
-      ),
       BykcOverview value => value,
       BykcChosenOverview value => BykcChosenOverview(
         semesterStart: value.semesterStart,

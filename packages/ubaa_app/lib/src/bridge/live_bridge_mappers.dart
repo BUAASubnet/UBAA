@@ -99,15 +99,7 @@ BootstrapData mapBootstrapSnapshot(
           snapshot.displayProfile!,
           allowSchoolIdIdentity: true,
         );
-  final campus = snapshot.campusProfile == null
-      ? null
-      : PortalIdentity(
-          identity: snapshot.campusProfile!.identity,
-          department: snapshot.campusProfile!.department,
-          fetchedAt: DateTime.fromMillisecondsSinceEpoch(
-            snapshot.campusProfile!.fetchedAt * 1000,
-          ),
-        );
+  final campus = snapshot.campusProfile;
   return BootstrapData(
     todaySchedule: todayResult,
     weekSchedule: weekResult,

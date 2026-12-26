@@ -174,7 +174,7 @@ class CampusAccountLoader {
     late final Future<void> refresh;
     refresh =
         Future.wait([
-              load<PortalIdentity>(
+              load<PortalProfile>(
                 service.identity,
                 (o, s) => CampusAccountOverview(
                   identity: s,

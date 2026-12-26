@@ -245,9 +245,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     super.dispose();
   }
 
-  bool _showOverview(FeatureOverview overview) =>
-      overview is YgdkOverview ||
-      overview is EvaluationProgressOverview && overview.totalCourses > 0;
+  bool _showOverview(FeatureOverview overview) => overview is YgdkOverview;
 
   @override
   Widget build(BuildContext context) {
@@ -480,12 +478,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       );
 
   /// 评教总数为 0（或未提供进度）时，空状态不再重复“已评 0/0 门”。
-  bool get _noEvaluationCourses =>
-      widget.feature == FeatureId.evaluation &&
-      switch (widget.snapshot.overview) {
-        EvaluationProgressOverview p => p.totalCourses == 0,
-        _ => true,
-      };
+  bool get _noEvaluationCourses => widget.feature == FeatureId.evaluation;
 
   Widget _error(BuildContext context) => RefreshViewport(
     child: Center(

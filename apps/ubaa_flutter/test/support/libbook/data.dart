@@ -18,7 +18,7 @@ final class LibraryTrace {
 FakeBridgeAdapter createLibraryAdapter({
   String state = 'normal',
   LibraryTrace? trace,
-  FeatureResult Function(LibbookKey, FeatureResult)? transform,
+  Object Function(LibbookKey, Object)? transform,
 }) {
   final log = trace ?? LibraryTrace();
   return featureAdapter(
@@ -36,7 +36,7 @@ FakeBridgeAdapter createLibraryAdapter({
       }
       if (log.emptyNext || state == 'empty') {
         log.emptyNext = false;
-        return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+        return emptyLibraryData(query);
       }
       final result = libraryData(query, state);
       return transform?.call(query, result) ?? result;
@@ -62,44 +62,59 @@ FakeBridgeAdapter createLibraryAdapter({
   );
 }
 
-FeatureResult libraryData(LibbookKey key, String state) {
-  FeaturePagination? pagination;
+Object emptyLibraryData(LibbookKey key) => switch (key) {
+  LibbookLibrariesKey() => const ReadResult<List<LibBookLibrary>>(
+    data: <LibBookLibrary>[],
+    resolvedRoute: ConnectionMode.direct,
+  ),
+  LibbookAreasKey() => const ReadResult<List<LibBookArea>>(
+    data: <LibBookArea>[],
+    resolvedRoute: ConnectionMode.direct,
+  ),
+  LibbookAreaDetailKey(:final areaId) => ReadResult<LibBookAreaSchedule>(
+    data: LibBookAreaSchedule(id: areaId, name: '', days: const []),
+    resolvedRoute: ConnectionMode.direct,
+  ),
+  LibbookSeatsKey() => const ReadResult<List<LibBookSeat>>(
+    data: <LibBookSeat>[],
+    resolvedRoute: ConnectionMode.direct,
+  ),
+  LibbookBookingsKey(:final page, :final limit) =>
+    ReadResult<LibBookBookingsPage>(
+      data: LibBookBookingsPage(
+        complete: true,
+        bookings: const <LibBookBooking>[],
+        page: page,
+        limit: limit,
+        total: 0,
+      ),
+      resolvedRoute: ConnectionMode.direct,
+      pagination: PageInfo(page: page, size: limit, total: 0),
+    ),
+};
+
+Object libraryData(LibbookKey key, String state) {
   String label(String value) =>
       state == 'long' ? '$value——跨学科协作学习与讨论空间长名称' : value;
-  FeatureDetail item(
-    String title,
-    SpaceRecord p, {
-    List<FeatureAction> actions = const [],
-  }) => FeatureDetail(
-    title: title,
-    space: p,
-    actions: actions,
-    fields: const [
-      FeatureField(label: '馆 ID', value: 'wrong-display-library'),
-      FeatureField(label: '分区 ID', value: 'wrong-display-area'),
-    ],
-  );
-  List<FeatureDetail> details;
   switch (key) {
     case LibbookLibrariesKey():
-      details = [
-        for (final id in ['library-a', 'library-b'])
-          item(
-            '错误展示馆名',
-            LibbookLibraryRecord(
+      return ReadResult<List<LibBookLibrary>>(
+        resolvedRoute: ConnectionMode.direct,
+        data: [
+          for (final id in ['library-a', 'library-b'])
+            LibBookLibrary(
               id: id,
               name: label(id == 'library-a' ? '合成甲馆' : '合成乙馆'),
               freeNum: 3,
               totalNum: 40,
-              queryDate: key.day,
               storeys: [
-                LibbookStoreyPresentation(
+                LibBookStorey(
                   id: '$id-floor-1',
                   name: label('一层'),
                   freeNum: 1,
                   totalNum: 20,
                 ),
-                LibbookStoreyPresentation(
+                LibBookStorey(
                   id: '$id-floor-2',
                   name: label('二层'),
                   freeNum: 2,
@@ -107,16 +122,16 @@ FeatureResult libraryData(LibbookKey key, String state) {
                 ),
               ],
             ),
-          ),
-      ];
+        ],
+      );
     case LibbookAreasKey():
       final parent = key.premisesId;
       final floor = key.storeyId!;
-      details = [
-        for (final index in [1, 2])
-          item(
-            label('安静阅览区 $index'),
-            LibbookAreaRecord(
+      return ReadResult<List<LibBookArea>>(
+        resolvedRoute: ConnectionMode.direct,
+        data: [
+          for (final index in [1, 2])
+            LibBookArea(
               id: state == 'map' && index == 1 ? '8' : '$floor-area-$index',
               name: label('安静阅览区 $index'),
               areaName: '合成校区',
@@ -128,52 +143,49 @@ FeatureResult libraryData(LibbookKey key, String state) {
               storeyId: state == 'missing-parents' ? '' : floor,
               freeNum: 1,
               totalNum: 10,
-              queryDate: key.day,
             ),
-          ),
-      ];
+        ],
+      );
     case LibbookAreaDetailKey():
-      details = [
-        item(
-          label('分区时段'),
-          LibbookAreaScheduleRecord(
-            id: key.areaId,
-            name: label('分区时段'),
-            days: [
-              for (final day in ['2026-09-04', '2026-09-05'])
-                LibbookDaySchedulePresentation(
-                  bookStart: '00:00',
-                  bookEnd: '23:59',
-                  bookClose: '23:59',
-                  day: day,
-                  timeSlots: const [
-                    LibbookTimeSlotPresentation(
-                      id: 'segment-a',
-                      start: '08:00',
-                      end: '10:00',
-                      label: '上午',
-                    ),
-                    LibbookTimeSlotPresentation(
-                      id: 'segment-b',
-                      start: '14:00',
-                      end: '16:00',
-                      label: '下午',
-                    ),
-                  ],
-                ),
-            ],
-          ),
+      return ReadResult<LibBookAreaSchedule>(
+        resolvedRoute: ConnectionMode.direct,
+        data: LibBookAreaSchedule(
+          id: key.areaId,
+          name: label('分区时段'),
+          days: [
+            for (final day in ['2026-09-04', '2026-09-05'])
+              LibBookDaySchedule(
+                bookStart: '00:00',
+                bookEnd: '23:59',
+                bookClose: '23:59',
+                day: day,
+                timeSlots: const [
+                  LibBookTimeSlot(
+                    id: 'segment-a',
+                    start: '08:00',
+                    end: '10:00',
+                    label: '上午',
+                  ),
+                  LibBookTimeSlot(
+                    id: 'segment-b',
+                    start: '14:00',
+                    end: '16:00',
+                    label: '下午',
+                  ),
+                ],
+              ),
+          ],
         ),
-      ];
+      );
     case LibbookSeatsKey():
-      details = [
-        for (final i in List.generate(state == 'many' ? 42 : 8, (i) => i))
-          item(
-            '座位 ${i + 1}',
-            LibbookSeatRecord(
+      return ReadResult<List<LibBookSeat>>(
+        resolvedRoute: ConnectionMode.direct,
+        data: [
+          for (final i in List.generate(state == 'many' ? 42 : 8, (i) => i))
+            LibBookSeat(
               id: 'seat-$i',
               name: label('合成座位 ${i + 1}'),
-              number: 'A${i + 1}',
+              no: 'A${i + 1}',
               status: i % 3 == 0
                   ? 1
                   : i % 3 == 1
@@ -184,85 +196,60 @@ FeatureResult libraryData(LibbookKey key, String state) {
                   : i % 3 == 1
                   ? '使用中'
                   : '未知',
-              areaId: key.areaId,
-              queryDate: key.day,
-              segment: key.segment,
-              startTime: key.startTime,
-              endTime: key.endTime,
+              reserveEligibility: i % 3 == 0
+                  ? ActionEligibility.allowed
+                  : i % 3 == 1
+                  ? ActionEligibility.denied
+                  : ActionEligibility.unknown,
+              reserveTarget: i % 3 == 2 ? null : 'canonical-seat-$i',
             ),
-            actions: i % 3 == 2
-                ? const []
-                : [
-                    LibbookReserveAction(
-                      areaId: key.areaId,
-                      seatId: 'canonical-seat-$i',
-                      day: key.day,
-                      segment: key.segment,
-                      startTime: key.startTime,
-                      endTime: key.endTime,
-                      eligibility: i % 3 == 0
-                          ? ActionEligibility.allowed
-                          : ActionEligibility.denied,
-                    ),
-                  ],
-          ),
-      ];
+        ],
+      );
     case LibbookBookingsKey(:final page, limit: final size):
       final all = [
         for (final index in [1, 2, 3])
-          item(
-            label('合成甲馆 · 一层'),
-            LibbookBookingRecord(
-              id: 'booking-$index',
-              name: label('合成甲馆 · 一层'),
-              areaName: '安静阅览区',
-              seatNumber: 'A$index',
-              day: '2026-09-04',
-              beginTime: '08:00',
-              endTime: '10:00',
-              status: index == 3
-                  ? null
-                  : index == 2
-                  ? 6
-                  : 1,
-              statusName: index == 3
-                  ? '未知'
-                  : index == 2
-                  ? '已结束'
-                  : '有效',
-            ),
-            actions: [
-              LibbookCancelAction(
-                bookingId: 'canonical-booking-$index',
-                page: page,
-                limit: size,
-                eligibility: index == 1
-                    ? ActionEligibility.allowed
-                    : index == 2
-                    ? ActionEligibility.denied
-                    : ActionEligibility.unknown,
-              ),
-            ],
+          LibBookBooking(
+            id: 'booking-$index',
+            nameMerge: label('合成甲馆 · 一层'),
+            areaName: '安静阅览区',
+            seatNo: 'A$index',
+            day: '2026-09-04',
+            beginTime: '08:00',
+            endTime: '10:00',
+            status: index == 3
+                ? null
+                : index == 2
+                ? 6
+                : 1,
+            statusName: index == 3
+                ? '未知'
+                : index == 2
+                ? '已结束'
+                : '有效',
+            cancelEligibility: index == 1
+                ? ActionEligibility.allowed
+                : index == 2
+                ? ActionEligibility.denied
+                : ActionEligibility.unknown,
+            cancelTarget: 'canonical-booking-$index',
           ),
       ];
-      details = all.skip((page - 1) * size).take(size).toList();
-      pagination = FeaturePagination(
-        page: page,
-        size: size,
-        total: 3,
-        hasMore: page * size < 3,
+      final items = all.skip((page - 1) * size).take(size).toList();
+      return ReadResult<LibBookBookingsPage>(
+        resolvedRoute: ConnectionMode.direct,
+        data: LibBookBookingsPage(
+          complete: true,
+          bookings: items,
+          page: page,
+          limit: size,
+          total: 3,
+        ),
+        pagination: PageInfo(
+          page: page,
+          size: size,
+          total: 3,
+          hasMore: page * size < 3,
+        ),
       );
   }
-  if (details.isEmpty) {
-    return FeatureResult.empty(
-      resolvedRoute: ConnectionMode.direct,
-      pagination: pagination,
-    );
-  }
-  return FeatureResult.success(
-    summary: '显式合成图书馆数据',
-    details: details,
-    resolvedRoute: ConnectionMode.direct,
-    pagination: pagination,
-  );
 }

@@ -267,8 +267,8 @@ Widget _buildCampusSyncStatus({
       'me',
       activity,
       uiOldestUpdate([
-        o?.identity.data?.fetchedAt,
-        o?.network.data?.fetchedAt,
+        o?.identity.data?.fetchedAtTime,
+        o?.network.data?.fetchedAtTime,
         for (final metric in [
           metrics?.cardBalance,
           metrics?.networkBalance,

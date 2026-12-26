@@ -166,26 +166,8 @@ TeachingWeekRule fromTeachingWeekRule(BridgeTeachingWeekRule v) =>
       rrule: v.rrule,
       exdates: v.exdates.map((v) => fromAgendaTime(v)).toList(),
     );
-CacheMaintenanceFailure fromCacheFailure(CacheError v) => switch (v) {
-  CacheError.unavailable => CacheMaintenanceFailure.unavailable,
-  CacheError.invalidInput => CacheMaintenanceFailure.invalidInput,
-  CacheError.corrupt => CacheMaintenanceFailure.corrupt,
-  CacheError.unsupportedVersion => CacheMaintenanceFailure.unsupportedVersion,
-  CacheError.inactive => CacheMaintenanceFailure.inactive,
-  CacheError.superseded => CacheMaintenanceFailure.superseded,
-  CacheError.capacity => CacheMaintenanceFailure.capacity,
-  CacheError.busy => CacheMaintenanceFailure.busy,
-};
-CacheError toCacheFailure(CacheMaintenanceFailure v) => switch (v) {
-  CacheMaintenanceFailure.unavailable => CacheError.unavailable,
-  CacheMaintenanceFailure.invalidInput => CacheError.invalidInput,
-  CacheMaintenanceFailure.corrupt => CacheError.corrupt,
-  CacheMaintenanceFailure.unsupportedVersion => CacheError.unsupportedVersion,
-  CacheMaintenanceFailure.inactive => CacheError.inactive,
-  CacheMaintenanceFailure.superseded => CacheError.superseded,
-  CacheMaintenanceFailure.capacity => CacheError.capacity,
-  CacheMaintenanceFailure.busy => CacheError.busy,
-};
+CacheError fromCacheFailure(CacheError v) => v;
+CacheError toCacheFailure(CacheError v) => v;
 
 BridgeAgendaItem toAgendaItem(AgendaItem item) => BridgeAgendaItem(
   id: item.id,

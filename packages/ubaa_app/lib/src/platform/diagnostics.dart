@@ -416,7 +416,7 @@ final _localReasons = <String>{
   'material_transaction_unrecoverable',
   'material_transaction_reconciled',
   'agenda_file_save_failed',
-  for (final failure in CacheMaintenanceFailure.values) 'cache_${failure.name}',
+  for (final failure in CacheError.values) 'cache_${failure.name}',
   for (final failure in AgendaFailure.values) 'agenda_${failure.name}',
 };
 
@@ -426,7 +426,7 @@ String? _localReason(Object? cause) => switch (cause) {
   CredentialVaultException(:final code) => 'credential_${code.name}',
   MaterialTransactionUnrecoverable() => 'material_transaction_unrecoverable',
   AgendaFileException() => 'agenda_file_save_failed',
-  CacheMaintenanceFailure failure => 'cache_${failure.name}',
+  CacheError failure => 'cache_${failure.name}',
   AgendaException(:final failure) => 'agenda_${failure.name}',
   _ => null,
 };
@@ -434,8 +434,8 @@ String? _localReason(Object? cause) => switch (cause) {
 DiagnosticCause _classify(Object? cause) => switch (cause) {
   null => DiagnosticCause.none,
   PlatformCapabilityException() => DiagnosticCause.platformCapability,
-  CacheMaintenanceFailure.busy => DiagnosticCause.cacheBusy,
-  CacheMaintenanceFailure() => DiagnosticCause.file,
+  CacheError.busy => DiagnosticCause.cacheBusy,
+  CacheError() => DiagnosticCause.file,
   AgendaException(failure: AgendaFailure.busy) => DiagnosticCause.cacheBusy,
   AgendaException() => DiagnosticCause.agenda,
   AgendaFileException() => DiagnosticCause.file,

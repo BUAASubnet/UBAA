@@ -63,7 +63,25 @@ void main() {
       addTearDown(session.dispose);
       await session.bootstrap(triggerStartupRevalidation: false);
       session.store.evaluation.seed(
-        const FeatureResult.success(summary: '旧课程'),
+        const ReadResult<EvaluationCoursesResponse>(
+          data: EvaluationCoursesResponse(
+            failedScopes: <String>[],
+            courses: <EvaluationCourse>[
+              EvaluationCourse(
+                id: 'old',
+                kcmc: '旧课程',
+                bpmc: '教师',
+                isEvaluated: false,
+                submitEligibility: ActionEligibility.unknown,
+              ),
+            ],
+            progress: EvaluationProgress(
+              totalCourses: 1,
+              evaluatedCourses: 0,
+              pendingCourses: 1,
+            ),
+          ),
+        ),
         updatedAt: DateTime.now(),
       );
       final result = await session.current.evaluationSubmitCourses([
@@ -79,7 +97,10 @@ void main() {
         pause.release();
       } else {
         expect(session.store.evaluation.value.stale, isFalse);
-        expect(session.store.evaluation.value.data?.summary, '旧课程');
+        expect(
+          session.store.evaluation.value.data?.data.courses.single.kcmc,
+          '旧课程',
+        );
         expect(
           session.current.featureMutations,
           isNot(contains(FeatureId.evaluation)),

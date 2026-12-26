@@ -93,7 +93,7 @@ class _IdentityHeader extends StatelessWidget {
     required this.identity,
   });
   final UserSummary? user;
-  final CampusSection<PortalIdentity> identity;
+  final CampusSection<PortalProfile> identity;
 
   @override
   Widget build(BuildContext context) {
@@ -638,7 +638,7 @@ class _NetworkPanel extends StatelessWidget {
       children.add(
         usage != null && section.isNetworkFailure
             ? _InlineNotice(
-                '流量为 ${_stamp(usage.fetchedAt)} 的数据，联网后会自动更新',
+                '流量为 ${_stamp(usage.fetchedAtTime)} 的数据，联网后会自动更新',
                 stale: true,
               )
             : _InlineNotice(error),

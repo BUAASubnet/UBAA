@@ -1,11 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show
-        CacheError,
-        BridgeCacheUsage,
-        BridgeError,
-        BridgeErrorCode,
-        ErrorKind,
-        UserProfile;
+    show BridgeError, BridgeErrorCode, ErrorKind, UserProfile;
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
 part 'cache_failures.dart';
@@ -196,7 +190,7 @@ BackendException bridgeMapError(BridgeError error) {
             diagnostic?.reason == 'library_renew_rejected_with_message'
         ? bridgeNonBlank(error.message)
         : null,
-    cacheFailure: bridgeCacheMaintenanceFailure(error.cacheFailure),
+    cacheFailure: error.cacheFailure,
     accountMismatch: error.code == BridgeErrorCode.cacheIdentityMismatch,
     clientDisposed: error.code == BridgeErrorCode.clientDisposed,
     captchaRequired: error.code == BridgeErrorCode.captchaRequired,

@@ -38,7 +38,7 @@ class CoreErrorPayload {
   final AuthFailureStage? authStage;
   final AuthFailureReason? authReason;
   final ErrorDiagnostic? diagnostic;
-  final CacheMaintenanceFailure? cacheFailure;
+  final CacheError? cacheFailure;
 
   /// 从 Core 错误对象或当前 CLI schema-v10（兼容历史版本）envelope 中解析。
   factory CoreErrorPayload.fromJson(Object? value) {

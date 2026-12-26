@@ -24,7 +24,7 @@ extension FeatureActions on AuthenticatedSession {
     }
   }
 
-  Future<CacheUsageSummary> cacheUsage() {
+  Future<BridgeCacheUsage> cacheUsage() {
     checkCurrent();
     return _cacheCall(client.cacheUsage);
   }

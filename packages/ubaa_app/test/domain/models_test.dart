@@ -3,10 +3,10 @@ import 'package:ubaa_app/domain.dart';
 
 void main() {
   test('教室节次令牌保留非空顺序且不可变', () {
-    const room = ClassroomRecord(
-      roomId: 'R',
+    const room = ClassroomInfo(
+      id: 'R',
       floorId: 'F',
-      floorName: '三层',
+      name: '三层',
       availableSections: '3, 13,, x',
     );
     expect(room.sectionTokens, ['3', '13', 'x']);

@@ -254,5 +254,5 @@ final class AgendaQueryResult {
        sources = List.unmodifiable(sources);
   final List<AgendaEntry> entries;
   final List<AgendaSource> sources;
-  final CacheMaintenanceFailure? schoolCacheFailure;
+  final CacheError? schoolCacheFailure;
 }

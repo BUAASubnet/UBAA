@@ -153,7 +153,7 @@ void main() {
     final backend = await _open(
       tester,
       days: [
-        LibbookDaySchedulePresentation(
+        LibBookDaySchedule(
           bookStart: '00:00',
           bookEnd: '23:59',
           bookClose: '23:59',
@@ -225,10 +225,10 @@ void main() {
     expect(backend.trace.libraryReads, hasLength(before));
     expect(backend.trace.preparedSeats, isEmpty);
   });
-  for (final entry in <String, List<LibbookDaySchedulePresentation>>{
+  for (final entry in <String, List<LibBookDaySchedule>>{
     '当前分区暂无可用日期。': [],
     '当前日期暂无可用时段。': [
-      const LibbookDaySchedulePresentation(
+      const LibBookDaySchedule(
         bookStart: '00:00',
         bookEnd: '23:59',
         bookClose: '23:59',
@@ -237,18 +237,13 @@ void main() {
       ),
     ],
     '时段信息不完整或重复，请刷新后重试。': [
-      const LibbookDaySchedulePresentation(
+      const LibBookDaySchedule(
         bookStart: '00:00',
         bookEnd: '23:59',
         bookClose: '23:59',
         day: '2026-09-04',
         timeSlots: [
-          LibbookTimeSlotPresentation(
-            id: 'broken',
-            start: '08:00',
-            end: '',
-            label: '缺失',
-          ),
+          LibBookTimeSlot(id: 'broken', start: '08:00', end: '', label: '缺失'),
         ],
       ),
     ],
@@ -297,76 +292,65 @@ Finder _choice(String group, String text) => find.descendant(
 final class _SeatSchedule {
   _SeatSchedule(this.days);
   final trace = LibraryTrace();
-  final List<LibbookDaySchedulePresentation> days;
+  final List<LibBookDaySchedule> days;
   bool noAvailableSeats = false;
   int? refreshedFree;
-  FeatureResult transform(LibbookKey query, FeatureResult result) {
-    if (refreshedFree != null &&
-        (query is LibbookLibrariesKey || query is LibbookAreasKey)) {
-      return FeatureResult.success(
+  Object transform(LibbookKey query, Object result) {
+    if (refreshedFree != null && query is LibbookLibrariesKey) {
+      final typed = result as ReadResult<List<LibBookLibrary>>;
+      return ReadResult<List<LibBookLibrary>>(
         resolvedRoute: ConnectionMode.direct,
-        details: [
-          for (final d in result.details)
-            FeatureDetail(
-              title: d.title,
-              space: switch (d.space) {
-                LibbookLibraryRecord p => LibbookLibraryRecord(
-                  id: p.id,
-                  name: p.name,
-                  queryDate: p.queryDate,
-                  freeNum: refreshedFree!,
-                  totalNum: p.totalNum,
-                  storeys: [
-                    for (final f in p.storeys)
-                      LibbookStoreyPresentation(
-                        id: f.id,
-                        name: f.name,
-                        freeNum: refreshedFree!,
-                        totalNum: f.totalNum,
-                      ),
-                  ],
-                ),
-                LibbookAreaRecord p => LibbookAreaRecord(
-                  id: p.id,
-                  name: p.name,
-                  areaName: p.areaName,
-                  premisesId: p.premisesId,
-                  storeyId: p.storeyId,
-                  freeNum: refreshedFree!,
-                  totalNum: p.totalNum,
-                  queryDate: p.queryDate,
-                ),
-                _ => d.space,
-              },
+        data: [
+          for (final p in typed.data)
+            LibBookLibrary(
+              id: p.id,
+              name: p.name,
+              freeNum: refreshedFree!,
+              totalNum: p.totalNum,
+              storeys: [
+                for (final f in p.storeys)
+                  LibBookStorey(
+                    id: f.id,
+                    name: f.name,
+                    freeNum: refreshedFree!,
+                    totalNum: f.totalNum,
+                  ),
+              ],
+            ),
+        ],
+      );
+    }
+    if (refreshedFree != null && query is LibbookAreasKey) {
+      final typed = result as ReadResult<List<LibBookArea>>;
+      return ReadResult<List<LibBookArea>>(
+        resolvedRoute: ConnectionMode.direct,
+        data: [
+          for (final p in typed.data)
+            LibBookArea(
+              id: p.id,
+              name: p.name,
+              areaName: p.areaName,
+              premisesId: p.premisesId,
+              storeyId: p.storeyId,
+              freeNum: refreshedFree!,
+              totalNum: p.totalNum,
             ),
         ],
       );
     }
     if (noAvailableSeats && query is LibbookSeatsKey) {
-      return FeatureResult.success(
-        summary: '合成不可预约座位',
+      final typed = result as ReadResult<List<LibBookSeat>>;
+      return ReadResult<List<LibBookSeat>>(
         resolvedRoute: ConnectionMode.direct,
-        details: result.details
-            .where((d) => (d.space! as LibbookSeatRecord).status != 1)
-            .toList(),
+        data: typed.data.where((s) => s.status != 1).toList(),
       );
     }
-    if (result.details.isEmpty || query is! LibbookAreaDetailKey) {
+    if (query is! LibbookAreaDetailKey) {
       return result;
     }
-    return FeatureResult.success(
-      summary: '合成分区日程',
+    return ReadResult<LibBookAreaSchedule>(
       resolvedRoute: ConnectionMode.direct,
-      details: [
-        FeatureDetail(
-          title: '错误展示分区',
-          space: LibbookAreaScheduleRecord(
-            id: query.areaId,
-            name: '合成分区',
-            days: days,
-          ),
-        ),
-      ],
+      data: LibBookAreaSchedule(id: query.areaId, name: '合成分区', days: days),
     );
   }
 }
@@ -375,7 +359,7 @@ Future<_SeatSchedule> _open(
   WidgetTester tester, {
   double width = 900,
   String state = 'normal',
-  List<LibbookDaySchedulePresentation> days = _defaultDays,
+  List<LibBookDaySchedule> days = _defaultDays,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 1000);
@@ -406,13 +390,13 @@ Future<_SeatSchedule> _open(
 }
 
 const _defaultDays = [
-  LibbookDaySchedulePresentation(
+  LibBookDaySchedule(
     bookStart: '00:00',
     bookEnd: '23:59',
     bookClose: '23:59',
     day: '2026-09-04',
     timeSlots: [
-      LibbookTimeSlotPresentation(
+      LibBookTimeSlot(
         id: 'first-slot',
         start: '08:00',
         end: '10:00',
@@ -420,13 +404,13 @@ const _defaultDays = [
       ),
     ],
   ),
-  LibbookDaySchedulePresentation(
+  LibBookDaySchedule(
     bookStart: '00:00',
     bookEnd: '23:59',
     bookClose: '23:59',
     day: '2026-09-05',
     timeSlots: [
-      LibbookTimeSlotPresentation(
+      LibBookTimeSlot(
         id: 'second-slot',
         start: '14:00',
         end: '16:00',

@@ -1,8 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart'
+    show
+        LibbookAreaDetailKey,
+        LibbookAreasKey,
+        LibbookLibrariesKey,
+        ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+
 import '../../support/home_shell_harness.dart';
 
 void main() {
@@ -33,6 +42,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(InteractiveViewer), findsNothing);
   });
+
   testWidgets('未知分区不能从伪展示编号借用另一张地图', (tester) async {
     await _open(tester, '999');
     expect(find.text('当前分区暂无平面图'), findsNothing);
@@ -45,42 +55,50 @@ Future<void> _open(WidgetTester tester, String id) async {
   tester.view.physicalSize = const Size(402, 874);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
+  final client = FakeBridgeSessionClient()
+    ..onFetchDynamicSlot = (key, _, _) async => switch (key) {
+      LibbookLibrariesKey() => const ReadResult<List<LibBookLibrary>>(
+        data: [
+          LibBookLibrary(
+            id: 'lib1',
+            name: '合成馆',
+            freeNum: 1,
+            totalNum: 1,
+            storeys: [
+              LibBookStorey(id: 'f1', name: '一层', freeNum: 1, totalNum: 1),
+            ],
+          ),
+        ],
+        resolvedRoute: ConnectionMode.direct,
+      ),
+      LibbookAreasKey() => ReadResult<List<LibBookArea>>(
+        data: [
+          LibBookArea(
+            id: id,
+            name: '合成分区',
+            areaName: '合成馆',
+            premisesId: 'lib1',
+            storeyId: 'f1',
+            freeNum: 1,
+            totalNum: 1,
+          ),
+        ],
+        resolvedRoute: ConnectionMode.direct,
+      ),
+      LibbookAreaDetailKey() => ReadResult<LibBookAreaSchedule>(
+        data: LibBookAreaSchedule(id: id, name: '合成分区', days: const []),
+        resolvedRoute: ConnectionMode.direct,
+      ),
+      _ => null,
+    };
+  final store = ResourceStore(client: client);
+  addTearDown(store.dispose);
   await tester.pumpWidget(
     MaterialApp(
       home: ShellFixture(
         initialDestination: UiDestination.campus,
-        snapshots: {
-          for (final feature in FeatureId.values)
-            feature: FeatureSnapshot(
-              feature: feature,
-              status: FeatureLoadStatus.success,
-              readContext: feature == FeatureId.libbook
-                  ? FeatureReadContext(
-                      requestRevision: 1,
-                      query: FeatureQuery(
-                        view: FeatureQueryView.libbookAreaDetail,
-                        areaId: id,
-                      ),
-                    )
-                  : null,
-              details: feature == FeatureId.libbook
-                  ? [
-                      FeatureDetail(
-                        title: '合成分区',
-                        fields: const [
-                          FeatureField(label: '分区 ID', value: '8'),
-                        ],
-                        space: LibbookAreaDetailRecord(
-                          id: id,
-                          name: '合成分区',
-                          availableDates: const [],
-                          timeSlots: const [],
-                        ),
-                      ),
-                    ]
-                  : const [],
-            ),
-        },
+        store: store,
+        snapshots: resolvedHomeSnapshots(),
       ).build(),
     ),
   );

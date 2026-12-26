@@ -28,7 +28,25 @@ void main() {
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
     session.store.evaluation.seed(
-      const FeatureResult.success(summary: '旧课程'),
+      const ReadResult<EvaluationCoursesResponse>(
+        data: EvaluationCoursesResponse(
+          failedScopes: <String>[],
+          courses: <EvaluationCourse>[
+            EvaluationCourse(
+              id: 'old',
+              kcmc: '旧课程',
+              bpmc: '教师',
+              isEvaluated: false,
+              submitEligibility: ActionEligibility.unknown,
+            ),
+          ],
+          progress: EvaluationProgress(
+            totalCourses: 1,
+            evaluatedCourses: 0,
+            pendingCourses: 1,
+          ),
+        ),
+      ),
       updatedAt: DateTime.now(),
     );
     final result = await session.current.evaluationSubmitCourses(const [
@@ -45,7 +63,7 @@ void main() {
     expect(client.writeOperations, [WriteOperation.evaluationSubmitCourses]);
     pause.release();
     await Future<void>.delayed(Duration.zero);
-    expect(session.store.evaluation.value.data?.isEmpty, isTrue);
+    expect(session.store.evaluation.value.data?.data.courses, isEmpty);
   });
 
   test('写后失效失败先撤下旧课程操作，再只读核对一次', () async {
@@ -63,7 +81,25 @@ void main() {
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
     session.store.evaluation.seed(
-      const FeatureResult.success(summary: '旧课程'),
+      const ReadResult<EvaluationCoursesResponse>(
+        data: EvaluationCoursesResponse(
+          failedScopes: <String>[],
+          courses: <EvaluationCourse>[
+            EvaluationCourse(
+              id: 'old',
+              kcmc: '旧课程',
+              bpmc: '教师',
+              isEvaluated: false,
+              submitEligibility: ActionEligibility.unknown,
+            ),
+          ],
+          progress: EvaluationProgress(
+            totalCourses: 1,
+            evaluatedCourses: 0,
+            pendingCourses: 1,
+          ),
+        ),
+      ),
       updatedAt: DateTime.now(),
     );
     client.emitEvent(const ResourceNeedsRefreshEvent('evaluation'));
@@ -76,7 +112,7 @@ void main() {
     expect(client.writeOperations, isEmpty);
     pause.release();
     await Future<void>.delayed(Duration.zero);
-    expect(session.store.evaluation.value.data?.isEmpty, isTrue);
+    expect(session.store.evaluation.value.data?.data.courses, isEmpty);
   });
 
   test(
@@ -263,7 +299,7 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   AgendaBackend? get agendaBackend => inner.agendaBackend;
   @override
-  Future<CacheUsageSummary> cacheUsage() => inner.cacheUsage();
+  Future<BridgeCacheUsage> cacheUsage() => inner.cacheUsage();
   @override
   Future<CacheClearOutcome> clearBusinessCache() => inner.clearBusinessCache();
   @override

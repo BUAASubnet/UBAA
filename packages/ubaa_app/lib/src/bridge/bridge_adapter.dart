@@ -119,7 +119,7 @@ final class BootstrapData {
   final List<AgendaSource> homeSources;
   final UserSummary? maskedProfile;
   final UserSummary? displayProfile;
-  final PortalIdentity? campusProfile;
+  final PortalProfile? campusProfile;
   final int mutationSeq;
   final int accountEpoch;
   final DateTime? fetchedAt;
@@ -252,7 +252,7 @@ abstract interface class BridgeSessionClient {
 
   AgendaBackend? get agendaBackend;
 
-  Future<CacheUsageSummary> cacheUsage();
+  Future<BridgeCacheUsage> cacheUsage();
 
   Future<CacheClearOutcome> clearBusinessCache();
 

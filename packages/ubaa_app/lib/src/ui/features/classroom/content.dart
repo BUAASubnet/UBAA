@@ -1,21 +1,37 @@
-import 'package:clock/clock.dart' show clock;
 import 'dart:async';
-import '../../theme.dart';
 import 'dart:math' as math;
+
+import 'package:clock/clock.dart' show clock;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import '../../shared/dialogs/sheet.dart';
-import '../../shared/text.dart' show uiHiddenAcademicField;
-import '../../shared/schedule_values.dart' show uiWeekdays;
+
 import '../../shared/app_bar_slot.dart' show UiAppBarPicker, UiAppBarSlot;
+import '../../shared/dialogs/sheet.dart';
 import '../../shared/place_memory.dart' show UiPlaceKeys, UiPlaceMemory;
+import '../../shared/refresh.dart' show RefreshViewport;
+import '../../shared/schedule_values.dart' show uiWeekdays;
+import '../../theme.dart';
+
+typedef ClassroomQueryCallback =
+    Future<void> Function({required int campus, required DateTime date});
 
 /// 沿旧版楼栋分组和14节表格；只呈现已读取的原空闲令牌。
 class ClassroomContent extends StatefulWidget {
-  const ClassroomContent({required this.details, this.query, this.onQuery});
-  final List<FeatureDetail> details;
-  final FeatureQuery? query;
-  final Future<void> Function(FeatureQuery)? onQuery;
+  const ClassroomContent({
+    super.key,
+    required this.data,
+    required this.campus,
+    required this.date,
+    this.searchQuery = '',
+    this.onChangeQuery,
+  });
+
+  final BridgeClassroomQuery data;
+  final int campus;
+  final DateTime date;
+  final String searchQuery;
+  final ClassroomQueryCallback? onChangeQuery;
+
   @override
   State<ClassroomContent> createState() => _ClassroomContentState();
 }
@@ -26,27 +42,17 @@ class _ClassroomContentState extends State<ClassroomContent> {
   bool _freeNow = false;
   bool _restored = false;
 
-  /// 首次有数据时恢复上次的校区与楼栋。
-  void _restore(int campus, DateTime date, List<String> buildings) {
-    if (_restored || widget.details.isEmpty) return;
+  /// 首次有数据时恢复上次的楼栋选择。
+  void _restore(List<String> buildings) {
+    if (_restored || buildings.isEmpty) return;
     _restored = true;
-    final wantedCampus = int.tryParse(
-      UiPlaceMemory.read(context, UiPlaceKeys.classroomCampus) ?? '',
-    );
     final building = UiPlaceMemory.read(context, UiPlaceKeys.classroomBuilding);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (widget.query?.campus == null &&
-          wantedCampus != null &&
-          wantedCampus != campus &&
-          widget.onQuery != null) {
-        widget.onQuery!(FeatureQuery(campus: wantedCampus, date: date));
-        return;
-      }
-      if (building != null && buildings.contains(building)) {
+    if (building != null && buildings.contains(building)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         setState(() => _selectedBuilding = building);
-      }
-    });
+      });
+    }
   }
 
   void _selectBuilding(String? building) {
@@ -55,19 +61,24 @@ class _ClassroomContentState extends State<ClassroomContent> {
   }
 
   @override
+  void didUpdateWidget(covariant ClassroomContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.campus != widget.campus ||
+        !_sameDay(oldWidget.date, widget.date)) {
+      _selectedBuilding = null;
+    }
+  }
+
+  @override
   void dispose() {
     _horizontal.dispose();
     super.dispose();
   }
 
-  Future<void> _pickDate(
-    BuildContext context,
-    DateTime currentDate,
-    int campus,
-  ) async {
+  Future<void> _pickDate(BuildContext context) async {
     final selected = await showDatePicker(
       context: context,
-      initialDate: currentDate,
+      initialDate: widget.date,
       firstDate: DateTime(1),
       lastDate: DateTime(9999, 12, 31),
       helpText: '选择查询日期',
@@ -76,8 +87,10 @@ class _ClassroomContentState extends State<ClassroomContent> {
     );
     if (selected == null || !mounted) return;
     setState(() => _selectedBuilding = null);
-    final nextQuery = FeatureQuery(campus: campus, date: selected);
-    widget.onQuery?.call(nextQuery);
+    final callback = widget.onChangeQuery;
+    if (callback != null) {
+      unawaited(callback(campus: widget.campus, date: selected));
+    }
   }
 
   // 表格可横滚，来源与楼栋标题始终留在可视宽度内。
@@ -95,77 +108,74 @@ class _ClassroomContentState extends State<ClassroomContent> {
 
   @override
   Widget build(BuildContext context) {
-    final first =
-        widget.details.isNotEmpty &&
-            widget.details.first.space is ClassroomRecord
-        ? widget.details.first.space! as ClassroomRecord
-        : null;
-    final campus = widget.query?.campus ?? first?.campus ?? 1;
+    final campus = widget.campus;
+    final dateObj = widget.date;
     final now = clock.now();
-    final dateObj =
-        widget.query?.date ??
-        (first?.queryDate != null
-            ? DateTime.tryParse(first!.queryDate!)
-            : null) ??
-        DateTime(now.year, now.month, now.day);
-    // 与全应用一致的中文日期写法；跨年时补年份。
     final queryDate =
         '${dateObj.year == now.year ? '' : '${dateObj.year}年'}${dateObj.month}月${dateObj.day}日 ${uiWeekdays[dateObj.weekday - 1].replaceFirst('星期', '周')}';
+    final formattedDate = uiClassroomFormatDate(dateObj);
+
+    final allEntries = <(String floorName, ClassroomInfo room)>[
+      for (final floor in widget.data.floors)
+        for (final room in floor.rooms) (floor.name, room),
+    ];
 
     final availableBuildings =
-        widget.details
-            .map((d) => (d.space as ClassroomRecord).floorName)
-            .toSet()
-            .toList()
-          ..sort();
+        allEntries.map((entry) => entry.$1).toSet().toList()..sort();
 
     // 只有查询当天才有“当前节次”；课间指向下一节。
     final campusNow = homeCampusTime(clock.now());
-    final current =
-        dateObj.year == campusNow.year &&
-            dateObj.month == campusNow.month &&
-            dateObj.day == campusNow.day
+    final current = _sameDay(dateObj, campusNow)
         ? _currentSection(campusNow)
         : null;
     final freeNow = _freeNow && current != null;
 
-    // 关键字搜索由外层常驻搜索框完成，这里只按楼栋和“此刻空闲”过滤。
-    final filteredDetails = widget.details.where((d) {
-      final p = d.space! as ClassroomRecord;
-      if (_selectedBuilding != null && p.floorName != _selectedBuilding) {
-        return false;
-      }
-      return !freeNow || p.sectionTokens.contains('$current');
-    }).toList();
+    final query = widget.searchQuery.trim().toLowerCase();
+    final campusLabel = uiClassroomCampusName(campus).toLowerCase();
+    final filteredEntries = allEntries
+        .where((entry) {
+          final (floorName, room) = entry;
+          if (_selectedBuilding != null && floorName != _selectedBuilding) {
+            return false;
+          }
+          if (freeNow && !room.sectionTokens.contains('$current')) {
+            return false;
+          }
+          if (query.isEmpty) return true;
+          return room.name.toLowerCase().contains(query) ||
+              floorName.toLowerCase().contains(query) ||
+              room.availableSections.toLowerCase().contains(query) ||
+              room.id.toLowerCase().contains(query) ||
+              room.floorId.toLowerCase().contains(query) ||
+              campusLabel.contains(query);
+        })
+        .toList(growable: false);
 
     final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
     final availableColor = Theme.of(context).brightness == Brightness.dark
         ? const Color(0xFF3F7A5A)
         : const Color(0xFFBFE0C6);
-    _restore(campus, dateObj, availableBuildings);
+    _restore(availableBuildings);
     _publishCampusPicker(context, campus, dateObj);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildFilters(
-          context,
-          dateObj,
-          queryDate,
-          campus,
-          availableBuildings,
-          current,
-        ),
+        _buildFilters(context, queryDate, availableBuildings, current),
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) => _buildTable(
-              context,
-              constraints,
-              gutter,
-              availableColor,
-              current,
-              filteredDetails,
-            ),
-          ),
+          child: filteredEntries.isEmpty
+              ? const RefreshViewport(child: Center(child: Text('没有匹配的教室')))
+              : LayoutBuilder(
+                  builder: (context, constraints) => _buildTable(
+                    context,
+                    constraints,
+                    gutter,
+                    availableColor,
+                    current,
+                    campus,
+                    formattedDate,
+                    filteredEntries,
+                  ),
+                ),
         ),
       ],
     );
@@ -186,7 +196,7 @@ class _ClassroomContentState extends State<ClassroomContent> {
         options: [
           for (final c in const [1, 2, 3]) (c, uiClassroomCampusName(c)),
         ],
-        onSelected: widget.onQuery == null
+        onSelected: widget.onChangeQuery == null
             ? null
             : (newCampus) {
                 setState(() => _selectedBuilding = null);
@@ -195,8 +205,8 @@ class _ClassroomContentState extends State<ClassroomContent> {
                   UiPlaceKeys.classroomCampus,
                   '$newCampus',
                 );
-                widget.onQuery?.call(
-                  FeatureQuery(campus: newCampus, date: dateObj),
+                unawaited(
+                  widget.onChangeQuery!(campus: newCampus, date: dateObj),
                 );
               },
       ),
@@ -205,9 +215,7 @@ class _ClassroomContentState extends State<ClassroomContent> {
 
   Widget _buildFilters(
     BuildContext context,
-    DateTime dateObj,
     String queryDate,
-    int campus,
     List<String> availableBuildings,
     int? current,
   ) {
@@ -220,9 +228,9 @@ class _ClassroomContentState extends State<ClassroomContent> {
           ActionChip(
             avatar: const Icon(Icons.date_range, size: 18),
             label: Text(queryDate),
-            onPressed: widget.onQuery == null
+            onPressed: widget.onChangeQuery == null
                 ? null
-                : () => _pickDate(context, dateObj, campus),
+                : () => _pickDate(context),
           ),
           const SizedBox(width: 8),
           if (current != null)
@@ -255,18 +263,20 @@ class _ClassroomContentState extends State<ClassroomContent> {
     double gutter,
     Color availableColor,
     int? current,
-    List<FeatureDetail> filteredDetails,
+    int campus,
+    String formattedDate,
+    List<(String floorName, ClassroomInfo room)> filteredEntries,
   ) {
     final scale = MediaQuery.textScalerOf(context).scale(11) / 11;
     final visibleWidth = math.max(0.0, constraints.maxWidth - gutter * 2);
     final width = math.max(visibleWidth, 324 * scale);
     final rowHeight = 44 * scale;
-    final groups = <String, List<(int, FeatureDetail)>>{};
-    for (final (index, detail) in filteredDetails.indexed) {
-      final p = detail.space! as ClassroomRecord;
-      (groups[p.floorName] ??= []).add((index, detail));
+    final groups = <String, List<(int, String, ClassroomInfo)>>{};
+    for (final (index, entry) in filteredEntries.indexed) {
+      final (floorName, room) = entry;
+      (groups[floorName] ??= []).add((index, floorName, room));
     }
-    final entries = <({String? group, (int, FeatureDetail)? item})>[
+    final entries = <({String? group, (int, String, ClassroomInfo)? item})>[
       for (final group in groups.entries) ...[
         (group: group.key, item: null),
         for (final item in group.value) (group: null, item: item),
@@ -313,15 +323,18 @@ class _ClassroomContentState extends State<ClassroomContent> {
                     if (entry.group case final name?) {
                       return _buildGroupTitle(context, visibleWidth, name);
                     }
-                    final (rowIndex, detail) = entry.item!;
+                    final (rowIndex, floorName, room) = entry.item!;
                     return _buildRoomRow(
                       context,
                       rowIndex,
-                      detail,
+                      floorName,
+                      room,
                       rowHeight,
                       width,
                       current,
                       availableColor,
+                      campus,
+                      formattedDate,
                     );
                   },
                 ),
@@ -394,14 +407,16 @@ class _ClassroomContentState extends State<ClassroomContent> {
   Widget _buildRoomRow(
     BuildContext context,
     int rowIndex,
-    FeatureDetail detail,
+    String floorName,
+    ClassroomInfo room,
     double rowHeight,
     double width,
     int? current,
     Color availableColor,
+    int campus,
+    String formattedDate,
   ) {
-    final p = detail.space! as ClassroomRecord;
-    final free = p.sectionTokens
+    final free = room.sectionTokens
         .map(int.tryParse)
         .whereType<int>()
         .where((n) => n >= 1 && n <= 14)
@@ -418,10 +433,16 @@ class _ClassroomContentState extends State<ClassroomContent> {
             width: width * 22 / 162,
             child: _ClassroomCell(
               child: InkWell(
-                onTap: () => _showClassroomDetails(context, detail),
+                onTap: () => _showClassroomDetails(
+                  context,
+                  campus: campus,
+                  floorName: floorName,
+                  room: room,
+                  queryDate: formattedDate,
+                ),
                 child: Center(
                   child: Text(
-                    detail.title,
+                    room.name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
@@ -495,6 +516,14 @@ class _ClassroomContentState extends State<ClassroomContent> {
     );
   }
 }
+
+bool _sameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
+String uiClassroomFormatDate(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-'
+    '${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
 
 /// 1–14 节按是否空闲切成连续段。
 List<({bool free, int length})> _classroomRuns(Set<int> free) {
@@ -633,32 +662,30 @@ String uiClassroomCampusName(int campus) => switch (campus) {
   _ => '校区 $campus',
 };
 
-Future<void> _showClassroomDetails(BuildContext context, FeatureDetail detail) {
-  final p = detail.space! as ClassroomRecord;
+Future<void> _showClassroomDetails(
+  BuildContext context, {
+  required int campus,
+  required String floorName,
+  required ClassroomInfo room,
+  required String queryDate,
+}) {
   return showUiSheet<void>(
     context,
     builder: (context) => UiSheetBody(
-      title: detail.title,
+      title: room.name,
       subtitle: [
-        if (p.campus case final campus?) uiClassroomCampusName(campus),
-        if (p.floorName.trim().isNotEmpty) p.floorName,
+        uiClassroomCampusName(campus),
+        if (floorName.trim().isNotEmpty) floorName,
       ].join(' · ').ifEmptyNull,
       children: [
         UiInfoRow(
           icon: Icons.schedule_outlined,
-          text: p.availableSections.isEmpty ? '未提供' : p.availableSections,
+          text: room.availableSections.isEmpty ? '未提供' : room.availableSections,
           label: '空闲节次',
         ),
-        if (p.queryDate case final date?)
-          UiInfoRow(icon: Icons.event_outlined, text: date),
-        for (final field in detail.fields)
-          if (!uiHiddenAcademicField(field.label) &&
-              field.value.trim().isNotEmpty)
-            UiInfoRow(
-              icon: Icons.info_outline,
-              text: field.value,
-              label: field.label,
-            ),
+        UiInfoRow(icon: Icons.event_outlined, text: queryDate),
+        if (floorName.trim().isNotEmpty)
+          UiInfoRow(icon: Icons.info_outline, text: floorName, label: '楼层'),
       ],
     ),
   );

@@ -13,7 +13,7 @@ void main() {
       onClear: (_) async => const CacheClearOutcome(
         compacted: true,
         cacheReady: false,
-        maintenanceError: CacheMaintenanceFailure.capacity,
+        maintenanceError: CacheError.capacity,
       ),
     );
     await tap(tester, '清理缓存');
@@ -22,7 +22,7 @@ void main() {
     expect(find.text('缓存已清除。'), findsNothing);
   });
   testWidgets('用量尚未返回时清理失败不能显示内容已清除', (tester) async {
-    final usage = Completer<CacheUsageSummary>();
+    final usage = Completer<BridgeCacheUsage>();
     await mount(
       tester,
       onRead: (_) => usage.future,
@@ -44,7 +44,7 @@ void main() {
         calls++;
         return const CacheClearOutcome(
           compacted: false,
-          maintenanceError: CacheMaintenanceFailure.capacity,
+          maintenanceError: CacheError.capacity,
         );
       },
     );
@@ -126,7 +126,7 @@ Future<void> tap(
 Future<void> mount(
   WidgetTester tester, {
   ValueNotifier<String>? account,
-  Future<CacheUsageSummary> Function(String)? onRead,
+  Future<BridgeCacheUsage> Function(String)? onRead,
   required Future<CacheClearOutcome> Function(String) onClear,
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -146,8 +146,7 @@ Future<void> mount(
           cacheAccountId: id,
           onReadCacheUsage:
               onRead ??
-              (id) async => CacheUsageSummary(
-                accountId: id,
+              (id) async => const BridgeCacheUsage(
                 entryCount: 1,
                 contentBytes: 1024,
                 databaseBytes: 4096,

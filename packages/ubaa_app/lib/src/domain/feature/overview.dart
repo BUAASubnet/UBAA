@@ -56,17 +56,6 @@ final class BykcCourseRecord {
   final bool? selectable, alreadySelected;
 }
 
-final class EvaluationProgressOverview extends FeatureOverview {
-  const EvaluationProgressOverview({
-    required this.totalCourses,
-    required this.evaluatedCourses,
-    required this.pendingCourses,
-  });
-  final int totalCourses;
-  final int evaluatedCourses;
-  final int pendingCourses;
-}
-
 /// 阳光集合概要来自公开统计，不由当前记录页重新计数。
 final class YgdkOverview extends FeatureOverview {
   const YgdkOverview({

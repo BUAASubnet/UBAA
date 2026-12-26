@@ -1,24 +1,21 @@
 import 'package:meta/meta.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show CampusAmount, NetworkProductUsage;
+    show CampusAmount, NetworkUsage, PortalProfile;
 
 import 'error.dart' show UbaaErrorCode, UiError;
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
-    show CampusAmount, NetworkProductUsage;
+    show CampusAmount, NetworkProductUsage, NetworkUsage, PortalProfile;
 
-/// 门户的身份与学院，仅用于资料展示，不参与登录判定。
-@immutable
-class PortalIdentity {
-  const PortalIdentity({
-    required this.identity,
-    required this.department,
-    required this.fetchedAt,
-  });
+DateTime _epochSecondsUtc(int seconds) =>
+    DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true);
 
-  final String identity;
-  final String department;
-  final DateTime fetchedAt;
+extension PortalProfileTimeX on PortalProfile {
+  DateTime get fetchedAtTime => _epochSecondsUtc(fetchedAt);
+}
+
+extension NetworkUsageTimeX on NetworkUsage {
+  DateTime get fetchedAtTime => _epochSecondsUtc(fetchedAt);
 }
 
 /// 单项读取结果；有效零值与失败分开表示。
@@ -64,19 +61,6 @@ class CampusMetrics {
   final CampusMetric<int>? unreadMail;
   final CampusMetric<int>? borrowedBooks;
   final CampusMetric<CampusAmount>? cloudStorageRemaining;
-}
-
-@immutable
-class NetworkUsage {
-  const NetworkUsage({
-    required this.products,
-    required this.fetchedAt,
-    this.remainingExcludesPackages = true,
-  });
-
-  final List<NetworkProductUsage> products;
-  final bool remainingExcludesPackages;
-  final DateTime fetchedAt;
 }
 
 /// 一组校园账户读取的界面状态：未开始、读取中、成功或失败。
@@ -125,7 +109,7 @@ class CampusAccountOverview {
     this.network = const CampusSection.idle(),
   });
 
-  final CampusSection<PortalIdentity> identity;
+  final CampusSection<PortalProfile> identity;
   final CampusSection<CampusMetrics> metrics;
   final CampusSection<NetworkUsage> network;
 }
@@ -134,7 +118,7 @@ class CampusAccountOverview {
 @immutable
 class CampusAccountSnapshot {
   const CampusAccountSnapshot({this.identity, this.metrics, this.network});
-  final PortalIdentity? identity;
+  final PortalProfile? identity;
   final CampusMetrics? metrics;
   final NetworkUsage? network;
 
@@ -146,7 +130,7 @@ class CampusAccountSnapshot {
 abstract interface class CampusAccountService {
   /// 只读本机快照，不访问学校；不可用时返回空快照。
   Future<CampusAccountSnapshot> cached();
-  Future<PortalIdentity> identity();
+  Future<PortalProfile> identity();
   Future<CampusMetrics> metrics();
   Future<NetworkUsage> networkUsage();
 }

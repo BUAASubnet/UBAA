@@ -22,9 +22,8 @@ class CourseParticipationContent extends StatelessWidget {
   final Widget Function(FeatureDetail) evaluationRow;
   final SigninCallbacks signin;
   @override
-  Widget build(BuildContext context) => feature == FeatureId.evaluation
-      ? _EvaluationList(details: details, row: evaluationRow)
-      : _SigninList(details: details, signin: signin);
+  Widget build(BuildContext context) =>
+      _SigninList(details: details, signin: signin);
 }
 
 class _SigninList extends StatefulWidget {
@@ -260,62 +259,6 @@ class _SigninCourseCard extends StatelessWidget {
               ),
         ],
       ),
-    );
-  }
-}
-
-/// 待评在前；已评默认收起，减少需要滚动的内容。
-class _EvaluationList extends StatelessWidget {
-  const _EvaluationList({required this.details, required this.row});
-  final List<FeatureDetail> details;
-  final Widget Function(FeatureDetail) row;
-  bool _done(FeatureDetail d) =>
-      (d.presentation! as EvaluationCoursePresentation).isEvaluated;
-  @override
-  Widget build(BuildContext context) {
-    final pending = details.where((d) => !_done(d)).toList();
-    final done = details.where(_done).toList();
-    final insets = UbaaTheme.pageInsets(context, top: 8);
-    return CustomScrollView(
-      slivers: [
-        if (pending.isNotEmpty)
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              insets.left,
-              insets.top,
-              insets.right,
-              done.isEmpty ? insets.bottom : 0,
-            ),
-            sliver: SliverList.builder(
-              itemCount: pending.length,
-              itemBuilder: (context, index) => row(pending[index]),
-            ),
-          ),
-        if (done.isNotEmpty)
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              insets.left,
-              pending.isEmpty ? insets.top : 0,
-              insets.right,
-              insets.bottom,
-            ),
-            sliver: SliverToBoxAdapter(
-              child: Theme(
-                data: Theme.of(
-                  context,
-                ).copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  key: const PageStorageKey('evaluation-done'),
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: EdgeInsets.zero,
-                  initiallyExpanded: pending.isEmpty,
-                  title: Text('已评 ${done.length} 门'),
-                  children: [for (final detail in done) row(detail)],
-                ),
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

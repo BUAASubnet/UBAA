@@ -76,13 +76,19 @@ void main() {
         endTime: '10:00',
       ),
     );
+    final key = target as LibbookSeatsKey;
     final session = LiveBridgeSessionClient(client, configDir: 'fixture');
     final result =
-        await session.fetchDynamicSlot(target as LibbookSeatsKey)
-            as FeatureResult;
-    final detail = result.details.single;
-    final seat = detail.space! as LibbookSeatRecord;
-    final action = detail.action<LibbookReserveAction>()!;
+        await session.fetchDynamicSlot(key) as ReadResult<List<LibBookSeat>>;
+    final seat = result.data.single;
+    final action = seat.reserveAction(
+      areaId: key.areaId,
+      day: key.day,
+      segment: key.segment,
+      startTime: key.startTime,
+      endTime: key.endTime,
+      writesEnabled: true,
+    )!;
     expect(client.arguments, {
       #areaId: 'area',
       #day: '2026-12-28',
@@ -90,7 +96,7 @@ void main() {
       #endTime: '10:00',
     });
     expect(
-      (seat.areaId, seat.queryDate, seat.segment, seat.startTime, seat.endTime),
+      (key.areaId, key.day, key.segment, key.startTime, key.endTime),
       ('area', '2026-12-28', '上午', '08:00', '10:00'),
     );
     expect(

@@ -451,8 +451,13 @@ final class HostFeatureAccess {
       _auth.guard(() => _auth.bhpanWrite(mutation));
 
   Future<void> onWriteCompleted(WriteOperation operation) async {
-    // 评教由 Core 核对事件统一刷新，覆盖部分成功和结果未知。
-    if (operation == WriteOperation.evaluationSubmitCourses) return;
+    // 评教由 Core 核对事件统一刷新；图书馆预约由 `invalidateDynamicMatching('libbook')`
+    // 刷新可见类型化槽位。
+    if (operation == WriteOperation.evaluationSubmitCourses ||
+        operation == WriteOperation.libbookReserve ||
+        operation == WriteOperation.libbookCancelBooking) {
+      return;
+    }
     if (operation.feature case final feature?) {
       await _bindings.onRetryFeature(feature);
       if (!_auth.isActive) return;

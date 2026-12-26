@@ -87,7 +87,17 @@ void main() {
     addTearDown(session.dispose);
     await session.bootstrap(triggerStartupRevalidation: false);
     session.store.evaluation.seed(
-      const FeatureResult.empty(),
+      const ReadResult<EvaluationCoursesResponse>(
+        data: EvaluationCoursesResponse(
+          failedScopes: <String>[],
+          courses: <EvaluationCourse>[],
+          progress: EvaluationProgress(
+            totalCourses: 0,
+            evaluatedCourses: 0,
+            pendingCourses: 0,
+          ),
+        ),
+      ),
       updatedAt: DateTime.now(),
     );
     await session.current.evaluationSubmitCourses(const [

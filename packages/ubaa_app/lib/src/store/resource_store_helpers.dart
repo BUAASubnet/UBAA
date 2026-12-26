@@ -128,7 +128,7 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
       staleTime: stale,
       backing: backing,
     ),
-    CoreSlotId.portalIdentity => ResourceSlot<PortalIdentity>(
+    CoreSlotId.portalIdentity => ResourceSlot<PortalProfile>(
       staleTime: stale,
       backing: backing,
     ),
@@ -154,13 +154,17 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
       backing: backing,
       isDataStale: isScopeDateStale,
     ),
+    CoreSlotId.evaluation =>
+      ResourceSlot<ReadResult<EvaluationCoursesResponse>>(
+        staleTime: stale,
+        backing: backing,
+      ),
     CoreSlotId.scheduleWeek ||
     CoreSlotId.scheduleWeeks ||
     CoreSlotId.scheduleTerms ||
     CoreSlotId.examTerms ||
     CoreSlotId.spocAssignments ||
     CoreSlotId.judgeSummaries ||
-    CoreSlotId.evaluation ||
     CoreSlotId.ygdk ||
     CoreSlotId.bykcChosen ||
     CoreSlotId.cgyyOrders ||
@@ -316,7 +320,7 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
   }
   final grad = resolveCourseHubGraduate(
     scope: accountScope,
-    identity: stateOf<PortalIdentity>(CoreSlotId.portalIdentity).data,
+    identity: stateOf<PortalProfile>(CoreSlotId.portalIdentity).data,
     profile: stateOf<UserSummary>(CoreSlotId.campusProfile).data,
   );
   final term = resolveCourseHubActiveTermCode(
@@ -454,7 +458,7 @@ String? resolveCourseHubActiveTermName({
 
 bool? resolveCourseHubGraduate({
   required AccountScope scope,
-  PortalIdentity? identity,
+  PortalProfile? identity,
   UserSummary? profile,
 }) {
   switch (scope.academic) {
@@ -505,8 +509,8 @@ CourseHubSourceStatus courseHubSlotStatus(
 
 DateTime? cachedCoreSlotTimestamp(Object data) => switch (data) {
   UserSummary(:final profileEvidence) => profileEvidence?.fetchedAt,
-  PortalIdentity(:final fetchedAt) ||
-  NetworkUsage(:final fetchedAt) => fetchedAt,
+  PortalProfile(:final fetchedAtTime) ||
+  NetworkUsage(:final fetchedAtTime) => fetchedAtTime,
   CampusMetrics() => latestCampusMetricsReading(data),
   _ => slotReadEvidence(data)?.fetchedAt,
 };

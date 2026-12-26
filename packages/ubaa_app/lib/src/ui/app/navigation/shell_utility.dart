@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../../store/resource_slot.dart';
 import '../../features/bhpan/view.dart';
 import '../../features/cloud_print/access.dart';
 import '../../features/cloud_print/view.dart';
@@ -34,10 +35,15 @@ enum ShellUtility {
 }
 
 class UiLibraryLoansConfig {
-  const UiLibraryLoansConfig({required this.read, required this.renew});
+  const UiLibraryLoansConfig({
+    required this.read,
+    required this.renew,
+    this.slot,
+  });
 
   final LibraryLoansReader? read;
   final LibraryLoanRenewStarter? renew;
+  final ResourceSlot<ReadResult<LibraryLoans>>? slot;
 }
 
 /// 主壳内的工具与校园服务二级页内容分发。
@@ -113,6 +119,7 @@ class UiShellUtilityBody extends StatelessWidget {
         key: ValueKey(scopeKey),
         read: libraryLoans.read!,
         renew: libraryLoans.renew,
+        slot: libraryLoans.slot,
       ),
     ShellUtility.about => AboutView(
       loadVersion: onLoadAppVersion,

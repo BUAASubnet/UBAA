@@ -57,10 +57,10 @@ FakeBridgeAdapter createPromoAdapter() {
         displayName: storeDisplayName,
         department: '计算机学院',
       ),
-      campusProfile: PortalIdentity(
+      campusProfile: PortalProfile(
         identity: '本科生',
         department: '计算机学院',
-        fetchedAt: storeNow,
+        fetchedAt: storeNow.millisecondsSinceEpoch ~/ 1000,
       ),
       mutationSeq: 1,
       accountEpoch: 1,

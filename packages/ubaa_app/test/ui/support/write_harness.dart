@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show ResourceStore;
 import 'package:ubaa_app/ui.dart';
 
 import 'home_shell_harness.dart';
@@ -8,6 +9,7 @@ import 'home_shell_harness.dart';
 Widget coordinatedShell({
   required UserSummary? user,
   required Map<FeatureId, FeatureSnapshot> snapshots,
+  ResourceStore? store,
   required Future<void> Function() onRefresh,
   required Future<void> Function(FeatureId) onRetryFeature,
   required Future<void> Function() onLogout,
@@ -40,6 +42,7 @@ Widget coordinatedShell({
   loadSupplement: onLoadHomeSupplement,
   fixture: ShellFixture(
     user: user,
+    store: store,
     snapshots: snapshots,
     onRefresh: onRefresh,
     onRetryFeature: onRetryFeature,

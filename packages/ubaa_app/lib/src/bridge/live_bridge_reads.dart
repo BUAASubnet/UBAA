@@ -4,8 +4,6 @@ import 'package:ubaa_app/domain.dart';
 import '../store/resource_keys.dart';
 import 'features/academic/projection.dart';
 import 'features/bykc/projection.dart';
-import 'features/campus_ihome_finance.dart';
-import 'features/evaluation/projection.dart';
 import 'features/schedule/today_result.dart';
 import 'features/signin/projection.dart';
 import 'features/spoc/files.dart';
@@ -93,13 +91,13 @@ Future<Object?> readLiveLocalCoreSlot(
           : bridgeProfileSummary(r.$1, allowSchoolIdIdentity: true);
     case CoreSlotId.portalIdentity:
       final r = await client.portalProfile(mode: BridgeReadMode.cached);
-      return r == null ? null : mapBridgePortalIdentity(r.$1);
+      return r?.$1;
     case CoreSlotId.campusMetrics:
       final r = await client.campusMetrics(mode: BridgeReadMode.cached);
       return r == null ? null : mapBridgeCampusMetrics(r.$1);
     case CoreSlotId.networkUsage:
       final r = await client.networkUsage(mode: BridgeReadMode.cached);
-      return r == null ? null : mapBridgeNetworkUsage(r.$1);
+      return r?.$1;
     case CoreSlotId.spocCourses:
     case CoreSlotId.homeTodos:
     case CoreSlotId.courseHub:
@@ -107,16 +105,29 @@ Future<Object?> readLiveLocalCoreSlot(
   }
 }
 
-Future<Object?> _readLocalEvaluation(
+Future<ReadResult<EvaluationCoursesResponse>?> _readLocalEvaluation(
   BridgeClient client, {
   String accountId = '',
 }) async {
   final r = await client.evaluationCourses(mode: BridgeReadMode.cached);
   if (r == null) return null;
   final (data, meta) = r;
-  return bridgeWithEvidence(
-    bridgeMapCachedEvaluation(data, meta.route),
-    bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+  return ReadResult<EvaluationCoursesResponse>(
+    data: data,
+    resolvedRoute: meta.route,
+    evidence: bridgePersistedEvidence(
+      meta.fetchedAt ?? 0,
+      meta.complete && data.failedScopes.isEmpty,
+      accountId,
+    ),
+    partialError: data.failedScopes.isNotEmpty
+        ? UiError(
+            code: UbaaErrorCode.upstreamUnavailable,
+            title: '评教课程不完整',
+            message: '未能核实的范围：${data.failedScopes.join('、')}。请刷新后重试。',
+            retryable: true,
+          )
+        : null,
   );
 }
 
@@ -205,10 +216,35 @@ Future<Object?> fetchLiveCoreSlot(
       final (data, meta) = bridgeRequireOnlineRead(
         await client.evaluationCourses(mode: BridgeReadMode.auto),
       );
-      return bridgeOnlineRead(
-        bridgeMapEvaluationResult(data, meta.route),
-        complete: meta.complete && meta.failedSubscopes.isEmpty,
-        accountId: accountId,
+      final complete =
+          meta.complete &&
+          meta.failedSubscopes.isEmpty &&
+          data.failedScopes.isEmpty;
+      return ReadResult<EvaluationCoursesResponse>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: complete,
+          savedForOffline: true,
+        ),
+        partialError: data.failedScopes.isNotEmpty
+            ? UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '评教课程不完整',
+                message: '未能核实的范围：${data.failedScopes.join('、')}。请刷新后重试。',
+                retryable: true,
+              )
+            : !complete
+            ? const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              )
+            : null,
       );
     case CoreSlotId.ygdk:
       final (data, meta) = bridgeRequireOnlineRead(
@@ -253,7 +289,7 @@ Future<Object?> fetchLiveCoreSlot(
       final (data, _) = bridgeRequireOnlineRead(
         await client.portalProfile(mode: BridgeReadMode.auto),
       );
-      return mapBridgePortalIdentity(data);
+      return data;
     case CoreSlotId.campusMetrics:
       final (data, _) = bridgeRequireOnlineRead(
         await client.campusMetrics(mode: BridgeReadMode.auto),
@@ -263,7 +299,7 @@ Future<Object?> fetchLiveCoreSlot(
       final (data, _) = bridgeRequireOnlineRead(
         await client.networkUsage(mode: BridgeReadMode.auto),
       );
-      return mapBridgeNetworkUsage(data);
+      return data;
     case CoreSlotId.homeTodos:
     case CoreSlotId.courseHub:
       return null;

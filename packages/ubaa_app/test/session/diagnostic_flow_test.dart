@@ -215,9 +215,9 @@ class _Client extends FakeBridgeSessionClient {
   @override
   final cloudPrint = _Print();
   @override
-  Future<CacheUsageSummary> cacheUsage() async => throw const BackendException(
+  Future<BridgeCacheUsage> cacheUsage() async => throw const BackendException(
     UbaaErrorCode.timeout,
-    cacheFailure: CacheMaintenanceFailure.busy,
+    cacheFailure: CacheError.busy,
     detail: 'PRIVATE',
   );
 }

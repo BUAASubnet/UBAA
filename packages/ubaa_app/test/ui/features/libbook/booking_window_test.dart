@@ -4,7 +4,97 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/src/ui/features/libbook/reservation_flow.dart';
+import 'package:ubaa_app/src/ui/features/libbook/reservation_view.dart';
+import 'package:ubaa_app/ubaa_app.dart'
+    show
+        DynamicResourceKey,
+        LibbookAreaDetailKey,
+        LibbookAreasKey,
+        LibbookLibrariesKey,
+        LibbookSeatsKey,
+        ResourceStore;
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+
+ResourceStore _buildWindowStore(
+  List<DynamicResourceKey> queries, {
+  (String?, String?, String?) window = ('08:30', '23:00', '23:59'),
+}) {
+  final client = FakeBridgeSessionClient()
+    ..onFetchDynamicSlot = (key, _, _) async {
+      queries.add(key);
+      return switch (key) {
+        LibbookLibrariesKey() => const ReadResult<List<LibBookLibrary>>(
+          data: [
+            LibBookLibrary(
+              id: 'lib1',
+              name: '合成馆',
+              freeNum: 1,
+              totalNum: 1,
+              storeys: [
+                LibBookStorey(id: 'f1', name: '一层', freeNum: 1, totalNum: 1),
+              ],
+            ),
+          ],
+          resolvedRoute: ConnectionMode.direct,
+        ),
+        LibbookAreasKey() => const ReadResult<List<LibBookArea>>(
+          data: [
+            LibBookArea(
+              id: 'a1',
+              name: '分区',
+              areaName: '合成馆',
+              premisesId: 'lib1',
+              storeyId: 'f1',
+              freeNum: 1,
+              totalNum: 1,
+            ),
+          ],
+          resolvedRoute: ConnectionMode.direct,
+        ),
+        LibbookAreaDetailKey() => ReadResult<LibBookAreaSchedule>(
+          data: LibBookAreaSchedule(
+            id: 'a1',
+            name: '分区',
+            days: [
+              LibBookDaySchedule(
+                day: '2026-11-17',
+                bookStart: window.$1,
+                bookEnd: window.$2,
+                bookClose: window.$3,
+                timeSlots: const [
+                  LibBookTimeSlot(
+                    id: 'slot',
+                    start: '07:00',
+                    end: '23:00',
+                    label: '全天',
+                  ),
+                ],
+              ),
+            ],
+          ),
+          resolvedRoute: ConnectionMode.direct,
+        ),
+        LibbookSeatsKey() => ReadResult<List<LibBookSeat>>(
+          data: [
+            for (var i = 1; i <= 175; i++)
+              LibBookSeat(
+                id: 's$i',
+                name: '座位 $i',
+                no: i.toString().padLeft(3, '0'),
+                status: 1,
+                statusName: '空闲',
+                reserveEligibility: ActionEligibility.allowed,
+                reserveTarget: 's$i',
+              ),
+          ],
+          resolvedRoute: ConnectionMode.direct,
+        ),
+        _ => null,
+      };
+    };
+  return ResourceStore(client: client);
+}
 
 void main() {
   final fixture =
@@ -23,41 +113,72 @@ void main() {
       open as bool,
     ] = row as List;
     testWidgets('预约窗口 $start/$end/$close 在北京时间 $time 是否开放', (tester) async {
-      final queries = <FeatureQuery>[];
+      final queries = <DynamicResourceKey>[];
       final now = DateTime.parse('2026-11-17T$time:00+08:00');
+      final store = _buildWindowStore(queries, window: (start, end, close));
+      addTearDown(store.dispose);
       await tester.pumpWidget(
-        _page(queries, () => now, window: (start, end, close)),
+        MaterialApp(
+          home: Scaffold(
+            body: LibbookReservationView(
+              store: store,
+              cacheEpoch: 0,
+              now: () => now,
+            ),
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.text('不在预约时间'), open ? findsNothing : findsOneWidget);
-      expect(queries.map((query) => query.view), [
-        if (open) FeatureQueryView.libbookSeats,
-      ]);
+      expect(queries.whereType<LibbookSeatsKey>().isNotEmpty, open);
       await tester.pumpWidget(const SizedBox());
     });
   }
 
   testWidgets('非预约时段整页提示并停止座位加载，开放后重新读取日程', (tester) async {
     var now = DateTime.utc(2026, 11, 17, 0, 29);
-    final queries = <FeatureQuery>[];
-    await tester.pumpWidget(_page(queries, () => now));
+    final queries = <DynamicResourceKey>[];
+    final store = _buildWindowStore(queries);
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LibbookReservationView(
+            store: store,
+            cacheEpoch: 0,
+            now: () => now,
+          ),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('不在预约时间'), findsOneWidget);
-    expect(queries, isEmpty);
+    expect(queries.whereType<LibbookSeatsKey>(), isEmpty);
     expect(find.byType(GridView), findsNothing);
+    final before = queries.length;
     now = DateTime.utc(2026, 11, 17, 0, 30);
     await tester.pump(const Duration(seconds: 1));
-    expect(queries.single.view, FeatureQueryView.libbookAreaDetail);
+    await tester.pumpAndSettle();
+    expect(queries.skip(before), contains(isA<LibbookAreaDetailKey>()));
     await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('预约面板打开期间到达截止时间会关闭面板并显示整页提示', (tester) async {
     var now = DateTime.utc(2026, 11, 17, 14, 59);
-    final queries = <FeatureQuery>[];
-    await tester.pumpWidget(_page(queries, () => now));
-    await tester.pumpAndSettle();
+    final queries = <DynamicResourceKey>[];
+    final store = _buildWindowStore(queries);
+    addTearDown(store.dispose);
     await tester.pumpWidget(
-      _page(queries, () => now, seats: true, onReserve: (_) async {}),
+      MaterialApp(
+        home: Scaffold(
+          body: LibbookReservationView(
+            store: store,
+            cacheEpoch: 0,
+            now: () => now,
+            onReserve: (_) async {},
+          ),
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('001'));
@@ -78,22 +199,26 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     var calls = 0;
-    final queries = <FeatureQuery>[];
+    final queries = <DynamicResourceKey>[];
+    final store = _buildWindowStore(queries);
+    addTearDown(store.dispose);
     DateTime now() => DateTime.utc(2026, 11, 17, 2);
-    await tester.pumpWidget(_page(queries, now));
-    await tester.pumpAndSettle();
-    expect(queries.single.view, FeatureQueryView.libbookSeats);
     await tester.pumpWidget(
-      _page(
-        queries,
-        now,
-        seats: true,
-        onReserve: (_) async {
-          calls++;
-        },
+      MaterialApp(
+        home: Scaffold(
+          body: LibbookReservationView(
+            store: store,
+            cacheEpoch: 0,
+            now: now,
+            onReserve: (_) async {
+              calls++;
+            },
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
+    expect(queries.whereType<LibbookSeatsKey>(), hasLength(1));
     await tester.tap(find.text('001'));
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsOneWidget);
@@ -104,100 +229,4 @@ void main() {
     expect(find.byType(BottomSheet), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
-}
-
-Widget _page(
-  List<FeatureQuery> queries,
-  DateTime Function() now, {
-  bool seats = false,
-  (String?, String?, String?) window = ('08:30', '23:00', '23:59'),
-  Future<void> Function(LibbookReserveAction)? onReserve,
-}) {
-  final query = FeatureQuery(
-    view: seats
-        ? FeatureQueryView.libbookSeats
-        : FeatureQueryView.libbookAreaDetail,
-    areaId: 'a1',
-    date: DateTime(2026, 11, 17),
-    segment: seats ? 'slot' : '',
-    startTime: seats ? '07:00' : '',
-    endTime: seats ? '23:00' : '',
-  );
-  return MaterialApp(
-    home: Scaffold(
-      body: LibbookReservationFlow(
-        cacheEpoch: 0,
-        query: query,
-        now: now,
-        fallback: const SizedBox(),
-        onQuery: (q) async {
-          queries.add(q);
-        },
-        onReserve: onReserve,
-        snapshot: FeatureSnapshot(
-          feature: FeatureId.libbook,
-          status: FeatureLoadStatus.success,
-          readContext: FeatureReadContext(
-            requestRevision: seats ? 2 : 1,
-            query: query,
-          ),
-          details: seats
-              ? [
-                  for (var i = 1; i <= 175; i++)
-                    FeatureDetail(
-                      title: '座位 $i',
-                      space: LibbookSeatRecord(
-                        id: 's$i',
-                        name: '座位 $i',
-                        number: i.toString().padLeft(3, '0'),
-                        status: 1,
-                        statusName: '空闲',
-                        areaId: 'a1',
-                        queryDate: '2026-11-17',
-                        segment: 'slot',
-                        startTime: '07:00',
-                        endTime: '23:00',
-                      ),
-                      actions: [
-                        LibbookReserveAction(
-                          areaId: 'a1',
-                          seatId: 's$i',
-                          day: '2026-11-17',
-                          segment: 'slot',
-                          startTime: '07:00',
-                          endTime: '23:00',
-                          eligibility: ActionEligibility.allowed,
-                        ),
-                      ],
-                    ),
-                ]
-              : [
-                  FeatureDetail(
-                    title: '分区',
-                    space: LibbookAreaScheduleRecord(
-                      id: 'a1',
-                      name: '分区',
-                      days: [
-                        LibbookDaySchedulePresentation(
-                          day: '2026-11-17',
-                          bookStart: window.$1,
-                          bookEnd: window.$2,
-                          bookClose: window.$3,
-                          timeSlots: const [
-                            LibbookTimeSlotPresentation(
-                              id: 'slot',
-                              start: '07:00',
-                              end: '23:00',
-                              label: '全天',
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-        ),
-      ),
-    ),
-  );
 }

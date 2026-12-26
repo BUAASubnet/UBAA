@@ -424,6 +424,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
             renew: _host.libraryLoanRenew == null || !_hasWriteCommands
                 ? null
                 : _startLibraryLoanRenewWrite,
+            slot: _host.store?.dynamicSlot<ReadResult<LibraryLoans>>(
+              const LibraryLoansKey(),
+            ),
           ),
           onLoadAppVersion: _host.loadAppVersion,
           onOpenAppLink: _host.openAppLink,
@@ -716,6 +719,10 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     FeatureFeedController? controller, {
     bool currentQueryOnly = false,
   }) => _joinRefresh(feature, () async {
+    if (_typedFeatureRefreshes[feature] case final typedRefresh?) {
+      await typedRefresh();
+      return;
+    }
     if (feature == FeatureId.cgyy &&
         controller?.query?.view == FeatureQueryView.cgyyLockCode) {
       _refreshLockDisplay();

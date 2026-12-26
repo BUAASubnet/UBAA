@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import 'card.dart' show AcademicCard;
-import '../classroom/content.dart' show ClassroomContent;
 import '../grades/cards.dart' show GradeCard;
 import '../schedule/content.dart' show ScheduleContent;
 
@@ -18,7 +17,6 @@ bool uiSupportsAcademicContent(
           detail.presentation is WeekPresentation ||
           detail.presentation is ScheduleCoursePresentation,
     FeatureId.grades => detail.presentation is GradePresentation,
-    FeatureId.classroom => detail.space is ClassroomRecord,
     _ => false,
   },
 );
@@ -43,13 +41,6 @@ class AcademicResultContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      if (feature == FeatureId.classroom) {
-        return ClassroomContent(
-          details: details,
-          query: query,
-          onQuery: onQuery,
-        );
-      }
       final weekly =
           feature == FeatureId.schedule &&
           details.every(

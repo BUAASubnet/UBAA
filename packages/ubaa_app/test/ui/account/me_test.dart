@@ -22,15 +22,20 @@ class _FakeCampusService implements CampusAccountService {
   Completer<void>? gate;
   Completer<CampusAccountSnapshot>? cacheGate;
   final _at = DateTime.utc(2026, 10, 30, 8);
+  int get _atSec => _at.millisecondsSinceEpoch ~/ 1000;
 
   @override
   Future<CampusAccountSnapshot> cached() async => cacheGate?.future ?? snapshot;
 
   @override
-  Future<PortalIdentity> identity() async {
+  Future<PortalProfile> identity() async {
     calls++;
     await gate?.future;
-    return PortalIdentity(identity: '本科生', department: '合成学院', fetchedAt: _at);
+    return PortalProfile(
+      identity: '本科生',
+      department: '合成学院',
+      fetchedAt: _atSec,
+    );
   }
 
   @override
@@ -71,7 +76,7 @@ class _FakeCampusService implements CampusAccountService {
     if (usedOnly) {
       // 上游只提供已用流量。
       return NetworkUsage(
-        fetchedAt: _at,
+        fetchedAt: _atSec,
         remainingExcludesPackages: false,
         products: const [
           NetworkProductUsage(
@@ -82,7 +87,8 @@ class _FakeCampusService implements CampusAccountService {
       );
     }
     return NetworkUsage(
-      fetchedAt: _at,
+      fetchedAt: _atSec,
+      remainingExcludesPackages: true,
       products: const [
         NetworkProductUsage(
           productName: '合成网络产品',
@@ -209,7 +215,10 @@ void main() {
     await tester.pumpWidget(
       _app(
         _FakeCampusService(),
-        readLibraryLoans: ({bool forceRefresh = false}) async => loans,
+        readLibraryLoans: ({bool forceRefresh = false}) async =>
+            ReadResult<LibraryLoans>(
+              data: LibraryLoans(entries: loans, total: loans.length),
+            ),
         onLibraryLoanRenew: (request) async {
           expect(request.loanId, 'loan-1');
           renewed++;
@@ -257,14 +266,20 @@ void main() {
     await tester.pumpWidget(
       _app(
         _FakeCampusService(),
-        readLibraryLoans: ({bool forceRefresh = false}) async => const [
-          LibraryLoan(
-            id: 'loan-1',
-            title: '合成书目',
-            canRenewTimes: 1,
-            status: LibraryLoanStatus.normal,
-          ),
-        ],
+        readLibraryLoans: ({bool forceRefresh = false}) async =>
+            const ReadResult<LibraryLoans>(
+              data: LibraryLoans(
+                entries: [
+                  LibraryLoan(
+                    id: 'loan-1',
+                    title: '合成书目',
+                    canRenewTimes: 1,
+                    status: LibraryLoanStatus.normal,
+                  ),
+                ],
+                total: 1,
+              ),
+            ),
         onLibraryLoanRenew: (_) async => throw mapCoreErrorJson({
           'code': 'invalid_input',
           'diagnostic':
@@ -305,16 +320,21 @@ void main() {
         _FakeCampusService(),
         readLibraryLoans: ({bool forceRefresh = false}) async {
           readCalls++;
-          return const [
-            LibraryLoan(
-              id: 'loan-1',
-              title: '合成书目',
-              dueDate: '2026-12-01',
-              renewTimes: 1,
-              canRenewTimes: 1,
-              status: LibraryLoanStatus.normal,
+          return const ReadResult<LibraryLoans>(
+            data: LibraryLoans(
+              entries: [
+                LibraryLoan(
+                  id: 'loan-1',
+                  title: '合成书目',
+                  dueDate: '2026-12-01',
+                  renewTimes: 1,
+                  canRenewTimes: 1,
+                  status: LibraryLoanStatus.normal,
+                ),
+              ],
+              total: 1,
             ),
-          ];
+          );
         },
         onLibraryLoanRenew: (_) async => ActionResult(
           operation: WriteOperation.libraryLoanRenew,
@@ -550,10 +570,10 @@ void main() {
     final service = _FakeCampusService()
       ..gate = Completer<void>()
       ..snapshot = CampusAccountSnapshot(
-        identity: PortalIdentity(
+        identity: PortalProfile(
           identity: '缓存身份',
           department: '合成学院',
-          fetchedAt: at,
+          fetchedAt: at.millisecondsSinceEpoch ~/ 1000,
         ),
         // 快照缺少的项为 null，不能显示成失败或零。
         metrics: CampusMetrics(

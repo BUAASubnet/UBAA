@@ -372,7 +372,7 @@ final class AppSession {
     if (id == CoreSlotId.campusProfile && data is UserSummary) {
       _user.value = _mergeUserSummary(base: _user.value, override: data);
       unawaited(refreshAccountScope());
-    } else if (id == CoreSlotId.portalIdentity && data is PortalIdentity) {
+    } else if (id == CoreSlotId.portalIdentity && data is PortalProfile) {
       _user.value = _mergeUserSummary(base: _user.value, identity: data);
       unawaited(refreshAccountScope());
     } else if (!homeAccountScopeResolved(_accountScope.value) &&
@@ -389,7 +389,7 @@ final class AppSession {
     String? dataId,
     UserSummary? base,
     UserSummary? override,
-    PortalIdentity? identity,
+    PortalProfile? identity,
   }) => mergeSessionUserSummary(
     activeUsername: _activeScope?.account.username,
     dataId:

@@ -267,7 +267,7 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
   AgendaBackend? get agendaBackend => inner.agendaBackend;
 
   @override
-  Future<CacheUsageSummary> cacheUsage() => inner.cacheUsage();
+  Future<BridgeCacheUsage> cacheUsage() => inner.cacheUsage();
 
   @override
   Future<CacheClearOutcome> clearBusinessCache() => inner.clearBusinessCache();

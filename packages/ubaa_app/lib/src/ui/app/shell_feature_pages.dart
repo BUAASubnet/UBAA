@@ -1,6 +1,11 @@
 part of 'shell.dart';
 
 extension UbaaShellFeaturePages on _UbaaMainShellState {
+  bool _isTypedFeature(FeatureId feature) =>
+      feature == FeatureId.classroom ||
+      feature == FeatureId.evaluation ||
+      feature == FeatureId.libbook;
+
   FeatureFeedController? _currentFeatureController(FeatureId feature) {
     for (var i = _featureControllers.length - 1; i >= 0; i--) {
       if (_featureControllers[i].$1 == feature) {
@@ -60,20 +65,29 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           name: 'feature:${feature.name}:$routeId',
           arguments: FeatureRouteInfo(feature, fromHome: fromHome),
         ),
-        builder: (routeContext) => _FeatureRouteHost(
-          shell: this,
-          route: route,
-          observer: observer,
-          feature: feature,
-          visiblePage: visiblePage,
-          initialQuery: initialQuery,
-          forceInitialQuery: forceInitialQuery,
-          restoreDetailAsList: restoreDetailAsList,
-          isRootRoute: isRootRoute,
-          bykcChosenKey: bykcChosenKey,
-          bykcCatalog: bykcCatalog,
-          onParentSnapshotUpdated: onParentSnapshotUpdated,
-        ),
+        builder: (routeContext) => _isTypedFeature(feature)
+            ? _TypedFeatureRouteHost(
+                shell: this,
+                route: route,
+                observer: observer,
+                feature: feature,
+                initialQuery: initialQuery,
+                isRootRoute: isRootRoute,
+              )
+            : _FeatureRouteHost(
+                shell: this,
+                route: route,
+                observer: observer,
+                feature: feature,
+                visiblePage: visiblePage,
+                initialQuery: initialQuery,
+                forceInitialQuery: forceInitialQuery,
+                restoreDetailAsList: restoreDetailAsList,
+                isRootRoute: isRootRoute,
+                bykcChosenKey: bykcChosenKey,
+                bykcCatalog: bykcCatalog,
+                onParentSnapshotUpdated: onParentSnapshotUpdated,
+              ),
       );
       if (replaceTopFeature && observer.topInfo is FeatureRouteInfo) {
         final stale = observer.currentRoute;
@@ -98,17 +112,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           onSave: _host.saveScheduleImport,
           onCancelImport: _host.cancelScheduleImport,
         ),
-        FeatureId.libbook => LibbookDetailView.forPage(
-          page,
-          onReserve: _hasWriteCommands && _host.libbookReserve != null
-              ? _startLibbookReserveWrite
-              : null,
-          onCancel: _hasWriteCommands && _host.libbookCancel != null
-              ? _startLibbookCancelWrite
-              : null,
-          writeBusy: _directWriteActive != null || _bykcWriteActive != null,
-          readCacheEpoch: _contentEpoch,
-        ),
         FeatureId.ygdk => _buildYgdkDetail(page),
         FeatureId.cgyy || FeatureId.hangzhouCgyy => _buildCgyyDetail(page),
         FeatureId.exam => ExamDetailView.forPage(
@@ -123,39 +126,15 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           readCacheEpoch: _contentEpoch,
           loadAllGrades: _host.loadAllGrades,
         ),
-        FeatureId.evaluation => EvaluationDetailView.forPage(
-          page,
-          visible: page.isCurrent,
-          readCacheEpoch: _contentEpoch,
-          onSubmit: _hasWriteCommands ? _startEvaluation : null,
-          writeBusy: _writeBusy,
-        ),
         FeatureId.signin => SigninDetailView.forPage(
           page,
           signin: _host.signin,
           visible: page.isCurrent,
           readCacheEpoch: _contentEpoch,
         ),
-        FeatureId.classroom => FeatureDetailView(
-          key: page.pageKey,
-          visible: page.isCurrent,
-          writeBusy: _directWriteActive != null || _bykcWriteActive != null,
-          feature: feature,
-          snapshot: page.snapshot,
-          paginationGeneration: page.paging.generation,
-          loadingMore: page.paging.loading,
-          moreError: page.paging.error,
-          hasMore: page.paging.hasMore,
-          onLoadMore: page.paging.onLoadMore,
-          query: page.query,
-          backLabel: page.backLabel,
-          onBack: page.onBack,
-          onRetry: page.onRetry,
-          onQuery: page.onQuery,
-          onNavigate: page.onNavigate,
-          onSwitchView: page.onSwitchView,
-          readCacheEpoch: _contentEpoch,
-        ),
+        FeatureId.classroom ||
+        FeatureId.evaluation ||
+        FeatureId.libbook => const SizedBox.shrink(),
       };
 
   YgdkDetailView _buildYgdkDetail(FeatureReadPage page) =>
@@ -458,6 +437,250 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
                       ),
                     )
                   : feedBody,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 面向已迁移类型化功能页（`classroom`、`evaluation`、`libbook`）的轻量路由宿主。
+class _TypedFeatureRouteHost extends StatefulWidget {
+  const _TypedFeatureRouteHost({
+    required this.shell,
+    required this.route,
+    required this.observer,
+    required this.feature,
+    required this.initialQuery,
+    required this.isRootRoute,
+  });
+
+  final _UbaaMainShellState shell;
+  final Route<dynamic> route;
+  final TabRouteObserver observer;
+  final FeatureId feature;
+  final FeatureQuery? initialQuery;
+  final bool isRootRoute;
+
+  @override
+  State<_TypedFeatureRouteHost> createState() => _TypedFeatureRouteHostState();
+}
+
+class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
+  final ValueNotifier<ResourceSlot<dynamic>?> _syncSlot =
+      ValueNotifier<ResourceSlot<dynamic>?>(null);
+  ResourceStore? _fallbackStore;
+  Future<void> Function()? _refreshAction;
+  bool _disposed = false;
+
+  ResourceStore get _store =>
+      widget.shell._host.store ?? (_fallbackStore ??= ResourceStore());
+
+  void _handleBack() {
+    if (widget.shell._writeBusy) return;
+    Navigator.of(context).maybePop();
+  }
+
+  void _registerRefresh(Future<void> Function()? action) {
+    final previous = _refreshAction;
+    _refreshAction = action;
+    if (action == null) {
+      if (previous != null &&
+          identical(
+            widget.shell._typedFeatureRefreshes[widget.feature],
+            previous,
+          )) {
+        widget.shell._typedFeatureRefreshes.remove(widget.feature);
+      }
+    } else {
+      widget.shell._typedFeatureRefreshes[widget.feature] = action;
+    }
+  }
+
+  void _setSyncSlot(ResourceSlot<dynamic>? slot) {
+    if (_disposed || identical(_syncSlot.value, slot)) return;
+    final phase = WidgetsBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.idle ||
+        phase == SchedulerPhase.postFrameCallbacks) {
+      _syncSlot.value = slot;
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_disposed && !identical(_syncSlot.value, slot)) {
+          _syncSlot.value = slot;
+        }
+      });
+    }
+  }
+
+  Future<void> _triggerRefresh() {
+    final action = _refreshAction;
+    if (action != null) {
+      return widget.shell._joinRefresh(widget.feature, action);
+    }
+    return widget.shell._joinRefresh(
+      widget.feature,
+      () => widget.shell._host.retryFeature(widget.feature),
+    );
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    if (_refreshAction != null &&
+        identical(
+          widget.shell._typedFeatureRefreshes[widget.feature],
+          _refreshAction,
+        )) {
+      widget.shell._typedFeatureRefreshes.remove(widget.feature);
+    }
+    _syncSlot.dispose();
+    _fallbackStore?.dispose();
+    super.dispose();
+  }
+
+  Widget _buildTypedSyncStatus(
+    BuildContext context,
+    Future<void> Function()? refresh,
+  ) => ValueListenableBuilder<ResourceSlot<dynamic>?>(
+    valueListenable: _syncSlot,
+    builder: (context, slot, _) {
+      if (slot == null || slot.isDisposed) {
+        return UiSyncStatus(
+          key: ValueKey(('feature', widget.feature)),
+          activity: SyncActivity.idle,
+          updatedAt: null,
+          onRefresh: refresh,
+          refreshTooltip: '刷新当前查询',
+        );
+      }
+      return ValueListenableBuilder<SlotState<dynamic>>(
+        valueListenable: slot,
+        builder: (context, state, _) {
+          final hasContent = state.hasData || state.updatedAt != null;
+          final rawActivity = widget.shell._pulling != 0 || !hasContent
+              ? SyncActivity.idle
+              : state.activity;
+          final userRefreshing =
+              hasContent &&
+              widget.shell._pulling == 0 &&
+              widget.shell._refreshes.containsKey(widget.feature);
+          final data = state.data;
+          final updatedAt =
+              state.updatedAt ??
+              (data is ReadMetadata ? data.evidence?.fetchedAt : null);
+          return UiSyncStatus(
+            key: ValueKey(('feature', widget.feature)),
+            activity: userRefreshing
+                ? SyncActivity.userRefreshing
+                : rawActivity,
+            updatedAt: updatedAt,
+            onRefresh: refresh,
+            refreshTooltip: '刷新当前查询',
+          );
+        },
+      );
+    },
+  );
+
+  Widget _buildPageBody() {
+    final shell = widget.shell;
+    final host = shell._host;
+    final store = _store;
+    return switch (widget.feature) {
+      FeatureId.classroom => ClassroomPage(
+        store: store,
+        initialCampus: widget.initialQuery?.campus,
+        initialDate: widget.initialQuery?.date,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      ),
+      FeatureId.evaluation => EvaluationPage(
+        slot: store.evaluation,
+        onRefresh: () => store.refreshCoreSlot(
+          CoreSlotId.evaluation,
+          userInitiated: true,
+          forceRefresh: true,
+        ),
+        onEnsureLoaded: () => store.refreshCoreSlot(
+          CoreSlotId.evaluation,
+          userInitiated: false,
+          forceRefresh: false,
+        ),
+        onSubmit: shell._hasWriteCommands ? shell._startEvaluation : null,
+        writeBusy: shell._writeBusy,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      ),
+      FeatureId.libbook => LibbookPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        initialTab:
+            widget.initialQuery?.view == FeatureQueryView.libbookBookings
+            ? LibbookTab.bookings
+            : LibbookTab.reservation,
+        onReserve: shell._hasWriteCommands && host.libbookReserve != null
+            ? shell._startLibbookReserveWrite
+            : null,
+        onCancel: shell._hasWriteCommands && host.libbookCancel != null
+            ? shell._startLibbookCancelWrite
+            : null,
+        writeBusy: shell._writeBusy,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      ),
+      _ => const SizedBox.shrink(),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _ShellEnvScope.depend(context);
+    final shell = widget.shell;
+    final feature = widget.feature;
+    final memory = shell._featureMemory.of(feature);
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    final touchRefresh = uiIsTouchPlatform(context);
+    final headerSpec = UiShellHeaderSpec(
+      visiblePage: UbaaShellNavigation._emptyVisiblePage,
+      slots: shell._appBarSlot,
+      goBack: _handleBack,
+      selectTerm: () {},
+      connectionStatus: shell._host.connectionStatus,
+      onReconnect: shell._host.onReconnect,
+      onCompleteLogin: shell._host.onCompleteLogin,
+      syncStatusBuilder: (_, refresh) =>
+          _buildTypedSyncStatus(context, refresh),
+      touchRefresh: touchRefresh,
+    );
+    final body = _buildPageBody();
+    return ValueListenableBuilder<Route<dynamic>?>(
+      valueListenable: widget.observer.topRoute,
+      builder: (context, topRoute, _) {
+        final isCurrentRoute = identical(topRoute, widget.route);
+        return PopScope<void>(
+          canPop: !shell._writeBusy,
+          child: Material(
+            color: Theme.of(context).scaffoldBackgroundColor,
+            child: uiShellPane(
+              maxWidth: UbaaTheme.pageMaxWidth,
+              wide: wide,
+              header: headerSpec.build(
+                context,
+                wide: wide,
+                atRoot: false,
+                feature: feature,
+                rootTitle: '',
+                refreshAction: _triggerRefresh,
+                backTooltip: isCurrentRoute,
+              ),
+              body: PageStorage(
+                bucket: memory.storage,
+                child: PageSearchMemoryScope.map(
+                  storage: shell._typedSearchMemory,
+                  child: body,
+                ),
+              ),
             ),
           ),
         );

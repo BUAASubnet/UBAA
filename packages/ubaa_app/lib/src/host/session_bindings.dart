@@ -107,9 +107,16 @@ final class HostSessionBindings {
     campusAccountService = StoreCampusAccountService(_session, _now);
   }
 
+  static const Set<FeatureId> _typedFeatures = <FeatureId>{
+    FeatureId.classroom,
+    FeatureId.evaluation,
+    FeatureId.libbook,
+  };
+
   void _initFeatures() {
     for (final feature in FeatureId.values) {
-      final coreId = _targets.landing(feature);
+      final isTyped = _typedFeatures.contains(feature);
+      final coreId = isTyped ? null : _targets.landing(feature);
       final slot = coreId == null
           ? ResourceSlot<FeatureResult>(
               staleTime: const Duration(minutes: 4),
@@ -257,7 +264,9 @@ final class HostSessionBindings {
     if (_disposed) return;
     const key = LibraryLoansKey();
     if (visible || _store.hasDynamicSlot(key)) {
-      _store.dynamicSlot<List<LibraryLoan>>(key).setPinnedVisible(visible);
+      _store
+          .dynamicSlot<ReadResult<LibraryLoans>>(key)
+          .setPinnedVisible(visible);
     }
   }
 
@@ -379,6 +388,14 @@ final class HostSessionBindings {
 
   Future<void> onRetryFeature(FeatureId feature) async {
     if (_disposed) return;
+    if (feature == FeatureId.evaluation) {
+      await _store.refreshCoreSlot(
+        CoreSlotId.evaluation,
+        userInitiated: true,
+        forceRefresh: true,
+      );
+      return;
+    }
     final binding = _features[feature];
     if (binding == null) return;
     if (binding.activeTarget case final DynamicResourceKey key) {
@@ -503,10 +520,7 @@ final class HostSessionBindings {
       if (binding.activeTarget case final DynamicResourceKey key) {
         if (!identical(binding.activeSlot, binding.landingSlot)) {
           _refreshReboundSlot(binding, key);
-        } else if ((key is LibbookKey &&
-                key is! LibbookLibrariesKey &&
-                key is! LibbookBookingsKey) ||
-            key is CgyyDayKey) {
+        } else if (key is CgyyDayKey) {
           binding.activeTarget = binding.landingCoreId;
           binding.activeQuery = null;
           binding.requestRevision++;
@@ -519,18 +533,21 @@ final class HostSessionBindings {
     }
   }
 
-  Future<List<LibraryLoan>> readLibraryLoans({
+  Future<ReadResult<LibraryLoans>> readLibraryLoans({
     bool forceRefresh = false,
   }) async {
     const key = LibraryLoansKey();
-    await _store.refreshDynamicSlot<List<LibraryLoan>>(
+    await _store.refreshDynamicSlot<ReadResult<LibraryLoans>>(
       key,
       userInitiated: true,
       forceRefresh: forceRefresh,
     );
-    final slot = _store.dynamicSlot<List<LibraryLoan>>(key).value;
+    final slot = _store.dynamicSlot<ReadResult<LibraryLoans>>(key).value;
     if (slot.issue != null) throw slot.issue!;
-    return slot.data ?? const <LibraryLoan>[];
+    return slot.data ??
+        const ReadResult<LibraryLoans>(
+          data: LibraryLoans(entries: <LibraryLoan>[], total: 0),
+        );
   }
 
   void dispose() {
