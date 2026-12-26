@@ -350,7 +350,10 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   String? get connectionStatus => _features.connectionStatus;
   @override
-  VoidCallback? get onReconnect => null;
+  String? get needsInteractionReason => _session.needsInteraction.value;
+  @override
+  VoidCallback? get onReconnect =>
+      () => unawaited(_session.resetNetworkRouting().catchError((Object _) {}));
   @override
   final ValueChanged<BuildContext>? onCompleteLogin;
   @override

@@ -597,6 +597,9 @@ UiError? _slotDataError(Object? data) => switch (data) {
   _ => null,
 };
 
+bool slotHasError(SlotState<dynamic> state) =>
+    state.issue != null || _slotDataError(state.data) != null;
+
 bool isCompleteHomeSource(SlotState<dynamic> slot) {
   if (!slot.hasData) return false;
   final data = slot.data;

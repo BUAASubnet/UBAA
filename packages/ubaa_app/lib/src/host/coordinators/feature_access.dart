@@ -191,7 +191,7 @@ final class HostFeatureAccess {
 
   String? get connectionStatus {
     if (_auth.offline.value) return '网络已断开，当前页面会保留';
-    if (_session.needsInteraction.value != null) return '需要重新登录，当前页面会保留';
+    if (_session.needsInteraction.value case final reason?) return reason;
     return null;
   }
 

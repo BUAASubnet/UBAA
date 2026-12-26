@@ -521,14 +521,7 @@ async fn login_via_ibuaa(
     check_scope(runtime)?;
     let attempt = match session {
         Ok(attempt) => attempt,
-        Err(NativeError::Stopped(error)) => return Err(error),
-        Err(error) => {
-            let error = error.into_error();
-            if is_terminal(&error) {
-                return Err(error);
-            }
-            return Ok(None);
-        }
+        Err(error) => return login_failure(credential, error),
     };
     let rollback = runtime.begin_auth_cookie_rollback();
     match sso_bridge::bridge(rollback.runtime, auth, ibuaa, credential, shared, &attempt).await {
@@ -541,17 +534,24 @@ async fn login_via_ibuaa(
         Err(error) => {
             drop(rollback);
             check_scope(runtime)?;
-            // 原生服务不可用仍可改用密码，桥接访问的 SSO 故障则会影响两种登录方式。
-            let error = match error {
-                NativeError::Bridge(error) if error.is_transient_transport_error() => {
-                    return Err(error);
-                }
-                error => error.into_error(),
-            };
+            login_failure(credential, error)
+        }
+    }
+}
+
+// 只有已持有密码时才可在原生传输失败后改走普通 SSO。
+fn login_failure(credential: Credential<'_>, error: NativeError) -> Result<Option<AuthStatus>> {
+    match error {
+        NativeError::Stopped(error) => Err(error),
+        NativeError::Transport(error) if matches!(credential, Credential::Ticket(_)) => Err(error),
+        NativeError::Bridge(error) if error.is_transient_transport_error() => Err(error),
+        error => {
+            let error = error.into_error();
             if is_terminal(&error) {
-                return Err(error);
+                Err(error)
+            } else {
+                Ok(None)
             }
-            Ok(None)
         }
     }
 }
@@ -569,4 +569,15 @@ fn is_terminal(error: &UbaaError) -> bool {
     ) || error.is_session_conflict()
         || error.is_shared_account_conflict()
         || error.is_client_closed()
+}
+
+#[cfg(test)]
+#[test]
+fn 静默票据传输故障保留原错误且不请求密码() {
+    let error = UbaaError::network_error("合成原生传输故障");
+    let result = login_failure(
+        Credential::Ticket("fixture"),
+        NativeError::Transport(error.clone()),
+    );
+    assert_eq!(result.unwrap_err(), error);
 }

@@ -113,17 +113,28 @@ impl UbaaClient {
         self.auth_tree.supply_l0b_credential(request_id, password)
     }
 
-    /// 宿主拒绝或无法提供 L0b 凭据时调用，立即释放 L0 锁并广播 `AuthNeedsInteraction`。
+    /// 宿主明确拒绝提供 L0b 凭据时调用，立即释放 L0 锁并广播 `AuthNeedsInteraction`。
     #[must_use]
     pub fn decline_l0b_credential(&self, request_id: u64) -> bool {
         self.auth_tree.decline_l0b_credential(request_id)
     }
 
+    /// 宿主暂时无法读取安全存储，允许冷却结束后重新请求凭据。
+    #[must_use]
+    pub fn decline_l0b_credential_transient(&self, request_id: u64) -> bool {
+        self.auth_tree.decline_l0b_credential_transient(request_id)
+    }
+
+    /// 手动重试前回收旧连接并解除短期冷却，保留路线选择和认证代次。
+    pub fn prepare_manual_retry(&self) {
+        self.transport_hub.reset_connections();
+        self.auth_tree.clear_transient_cooldown();
+    }
+
     /// 换网通知：仅调用 `reset_connections()` 失效旧池并后台 500ms 探针更新 `RouteHint`，
     /// 绝不取消健康的在途请求。
     pub fn on_network_changed(&self) {
-        self.transport_hub.reset_connections();
-        self.auth_tree.clear_transient_l0_cooldown();
+        self.prepare_manual_retry();
         self.routing.probe_in_background();
     }
 
@@ -137,8 +148,7 @@ impl UbaaClient {
     /// 撤销依赖原路由的准备结果，重置路由状态并立即重新探测校园网关。
     pub async fn reset_network_routing(&self) -> NetworkState {
         self.route_generation.fetch_add(1, Ordering::AcqRel);
-        self.transport_hub.reset_connections();
-        self.auth_tree.clear_transient_l0_cooldown();
+        self.prepare_manual_retry();
         self.routing.reset().await
     }
 
@@ -197,6 +207,7 @@ impl UbaaClient {
                 self.webvpn_state.clear_memory();
                 self.auth_tree.clear_all();
             } else {
+                self.auth_tree.clear_l0_cooldown();
                 self.repository.clear_memory();
                 self.direct_state.reset_msa();
                 self.webvpn_state.reset_msa();
@@ -544,4 +555,59 @@ fn build_route_state(
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(business_sessions));
     Ok(state)
+}
+
+#[cfg(test)]
+#[test]
+fn 手动重试保留路线代次和域名回退记录() {
+    use crate::facade::testing::{PanicTransport, TestProbe};
+    use crate::routing::domains::RouteTarget;
+    let root = ubaa_test_support::test_temp_dir("manual_retry").unwrap();
+    let client = UbaaClient::with_routing(
+        PanicTransport,
+        PanicTransport,
+        FileSessionStore::new(&root).unwrap(),
+        None,
+        TestProbe::Fixed(NetworkState::Unknown),
+    )
+    .unwrap();
+    let generation = client.route_generation.load(Ordering::Acquire);
+    let target = RouteTarget::Feature(crate::domain::ReadonlyFeature::Spoc);
+    client
+        .routing
+        .record_webvpn_fallback(Some("spoc.buaa.edu.cn"));
+    client.prepare_manual_retry();
+    assert_eq!(client.route_generation.load(Ordering::Acquire), generation);
+    let route = client.routing.select_initial_route_sync(target);
+    assert_eq!(route.mode, ConnectionMode::WebVpn);
+    assert!(route.diagnostic.used_fallback);
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn 首次绑定账号时清除绑定前的自动登录冷却() {
+    use crate::facade::testing::{PanicTransport, TestProbe};
+    use futures_util::FutureExt;
+    let root = ubaa_test_support::test_temp_dir("initial_bind_cooldown").unwrap();
+    let client = UbaaClient::with_routing(
+        PanicTransport,
+        PanicTransport,
+        FileSessionStore::new(&root).unwrap(),
+        None,
+        TestProbe::Fixed(NetworkState::Unknown),
+    )
+    .unwrap();
+    client.enable_interactive_l0b();
+    client.remember_account_username("fixture-user");
+    let mut rt = client.runtime_for(ConnectionMode::Direct);
+    let mut pending = Box::pin(client.auth_tree.ensure_l1_reauth(&mut rt, 0));
+    assert!(pending.as_mut().now_or_never().is_none());
+    assert!(client.decline_l0b_credential(client.auth_tree.pending_l0b_request_ids()[0]));
+    assert!(pending.await.is_err());
+    assert_eq!(client.l0_cooldown_reason().as_deref(), Some("l0b_declined"));
+    client.bind_account_fence_with_diagnostics(
+        Some(super::AccountFence::new(1)),
+        Some("fixture-user".into()),
+    );
+    assert!(client.l0_cooldown_reason().is_none());
 }

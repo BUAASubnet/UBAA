@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/host/session_bindings.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
@@ -215,6 +216,128 @@ void main() {
     final hub = store.courseHub.value.data!;
     expect(hub.allAssignments.single.agendaCompleted, isTrue);
   });
+
+  test('CourseHub 手动聚合刷新最多调用一次 prepareManualRetry，且按学段只看参与来源', () async {
+    final clock = DateTime.utc(2026, 9, 21, 9, 0);
+    const networkError = UiError(
+      code: UbaaErrorCode.networkError,
+      title: '网络异常',
+      message: '请重试',
+      retryable: true,
+    );
+
+    final undergradClient = _RecordingCourseHubClient(
+      accountId: 'undergrad-retry',
+    );
+    final undergradSession = AppSession(
+      configDir: '/fixture',
+      bridge: FakeBridgeAdapter(
+        accountClientFactory: (_, _) => undergradClient,
+      ),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(
+          id: 'undergrad-retry',
+          username: 'undergrad-retry',
+        ),
+      ),
+      now: () => clock,
+    );
+    addTearDown(undergradSession.dispose);
+    await undergradSession.bootstrap(triggerStartupRevalidation: false);
+    final store = undergradSession.store;
+    store.setAccountScope(
+      const AccountScope(
+        campusPreference: CampusPreference.auto,
+        academic: StudentKind.undergraduate,
+      ),
+    );
+    final bindings = HostSessionBindings(
+      session: undergradSession,
+      now: () => clock,
+    );
+    addTearDown(bindings.dispose);
+
+    // 多个 CourseHub 参与来源失败时，被动加载不调用 prepareManualRetry。
+    store.spocCourses.recordFailure(networkError);
+    store.spocAssignments.recordFailure(networkError);
+    store.exams.recordFailure(networkError);
+    store.grades.seed(
+      const ReadResult<GradeData>(
+        data: GradeData(termCode: '2026-2027-1', grades: <Grade>[]),
+        partialError: networkError,
+      ),
+      updatedAt: clock,
+    );
+    await store.ensureCourseHubLoaded(forceRefresh: false);
+    expect(undergradClient.prepareManualRetryCalls, 0);
+
+    // 再次制造多源失败，通过 HostSessionBindings.refreshCourseHub() 手动刷新仅调用一次且先于拉取。
+    store.spocCourses.recordFailure(networkError);
+    store.spocAssignments.recordFailure(networkError);
+    store.scheduleTerms.recordFailure(networkError);
+    store.exams.recordFailure(networkError);
+    undergradClient.events.clear();
+    await bindings.refreshCourseHub();
+    expect(undergradClient.prepareManualRetryCalls, 1);
+    expect(undergradClient.events.first, 'prepareManualRetry');
+    expect(
+      undergradClient.events.where((e) => e == 'prepareManualRetry'),
+      hasLength(1),
+    );
+
+    // 全部参与来源恢复健康后再手动刷新不触发 prepareManualRetry。
+    await bindings.refreshCourseHub();
+    expect(undergradClient.prepareManualRetryCalls, 1);
+
+    // 研究生账号：非参与的本科槽位报错不触发；多个参与槽位报错仅触发一次。
+    final gradClient = _RecordingCourseHubClient(accountId: 'grad-retry');
+    final gradStore = ResourceStore(client: gradClient, now: () => clock);
+    addTearDown(gradStore.dispose);
+    gradStore.setAccountScope(
+      const AccountScope(
+        campusPreference: CampusPreference.auto,
+        academic: StudentKind.graduate,
+      ),
+    );
+    gradStore.exams.recordFailure(networkError);
+    gradStore.grades.recordFailure(networkError);
+    await gradStore.ensureCourseHubLoaded(forceRefresh: true);
+    expect(gradClient.prepareManualRetryCalls, 0);
+
+    gradStore.spocCourses.recordFailure(networkError);
+    gradStore.spocAssignments.recordFailure(networkError);
+    gradStore.judgeSummaries.recordFailure(networkError);
+    await gradStore.ensureCourseHubLoaded(forceRefresh: true);
+    expect(gradClient.prepareManualRetryCalls, 1);
+  });
+}
+
+final class _RecordingCourseHubClient extends FakeBridgeSessionClient {
+  _RecordingCourseHubClient({super.accountId});
+
+  final List<String> events = <String>[];
+
+  @override
+  void prepareManualRetry() {
+    events.add('prepareManualRetry');
+    super.prepareManualRetry();
+  }
+
+  @override
+  Future<Object?> fetchCoreSlot(
+    CoreSlotId id, {
+    String? scopeKey,
+    bool forceRefresh = false,
+    RequestCancellation? cancellation,
+  }) {
+    events.add('fetchCore:${id.name}');
+    return super.fetchCoreSlot(
+      id,
+      scopeKey: scopeKey,
+      forceRefresh: forceRefresh,
+      cancellation: cancellation,
+    );
+  }
 }
 
 final class _OverlayOnlyAgendaBackend implements AgendaBackend {

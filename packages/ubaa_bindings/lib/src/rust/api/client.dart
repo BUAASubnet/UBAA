@@ -27,7 +27,7 @@ import 'sensitive.dart';
 import 'write.dart';
 import 'write/signin.dart';
 
-// These functions are ignored because they are not marked as `pub`: `account_fence`, `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `invalidate_generation`, `local_cache`, `local_diagnostic`, `local`, `login_without_handle`, `with_diagnostic`
+// These functions are ignored because they are not marked as `pub`: `account_fence`, `begin_logout`, `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `invalidate_generation`, `local_cache`, `local_diagnostic`, `local`, `login_without_handle`, `parse_l0b_request_id`, `with_diagnostic`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `LogoutFence`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
@@ -277,6 +277,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeAgendaTime now,
     required BridgeAgendaSyncScope scope,
   });
+
+  /// 安全存储暂时不可用时结束本轮凭据请求，允许稍后重试。
+  ///
+  /// # Errors
+  /// 请求编号非法或客户端已销毁时返回稳定错误。
+  void declineL0BCredentialTransient({required String requestId});
 
   /// 在本地从图片解码二维码文本。
   ///
@@ -547,6 +553,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
         workDir: workDir,
         progress: progress,
       );
+
+  /// 手动重试前回收旧连接并解除短期冷却，保留已有路线。
+  ///
+  /// # Errors
+  /// 客户端已销毁时返回 `ClientDisposed`。
+  void prepareManualRetry();
 
   /// 打开扫码界面前完成授权并准备本次签名材料。
   ///

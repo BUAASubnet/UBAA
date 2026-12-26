@@ -5,7 +5,8 @@ import '../app/home.dart' show uiCacheReadFailureText;
 import '../shared/loading.dart' show LoadingPlaceholder;
 import '../shared/refresh.dart' show PullToRefresh, RefreshViewport;
 import '../theme.dart' show UbaaTheme;
-import 'error_card.dart' show FriendlyErrorCard, uiErrorDetailsAction;
+import 'error_card.dart'
+    show FriendlyErrorCard, UiDiagnosticsScope, uiErrorDetailsAction;
 import 'search_field.dart' show UiSearchField;
 import 'state_panel.dart' show UiStatePanel;
 
@@ -169,26 +170,41 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
     _handleSearchChanged('');
   }
 
-  ({UiError? error, IconData icon, String message, String actionLabel})?
-  _resolveBanner(SlotState<ReadResult<T>> state, ReadResult<T>? result) {
+  ({
+    UiError? error,
+    IconData icon,
+    String message,
+    String actionLabel,
+    VoidCallback onAction,
+  })?
+  _resolveBanner(
+    BuildContext context,
+    SlotState<ReadResult<T>> state,
+    ReadResult<T>? result,
+  ) {
     if (state.isBusy || (result == null && widget.contentWhenMissing == null)) {
       return null;
     }
+    final login = UiDiagnosticsScope.of(context)?.onLogin;
     if (state.issue case final issue?) {
+      final isLogin = issue.action == UiErrorAction.login && login != null;
       return (
         error: issue,
         icon: Icons.sync_problem,
         message: issue.message,
-        actionLabel: '重试',
+        actionLabel: isLogin ? '重新登录' : '重试',
+        onAction: isLogin ? () => login(context) : widget.onRetry,
       );
     }
     if (result == null) return null;
     if (result.partialError case final partial?) {
+      final isLogin = partial.action == UiErrorAction.login && login != null;
       return (
         error: partial,
         icon: Icons.sync_problem,
         message: partial.message,
-        actionLabel: '重试',
+        actionLabel: isLogin ? '重新登录' : '重试',
+        onAction: isLogin ? () => login(context) : widget.onRetry,
       );
     }
     if (widget.hasWriteActions &&
@@ -198,6 +214,7 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
         icon: Icons.cloud_off_outlined,
         message: '当前显示已保存数据，刷新后可执行操作。',
         actionLabel: '刷新',
+        onAction: widget.onRetry,
       );
     }
     if (result.evidence?.complete == false) {
@@ -206,6 +223,7 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
         icon: Icons.sync_problem,
         message: widget.hasWriteActions ? '部分数据未更新完整，刷新后可执行操作。' : '部分数据未更新完整。',
         actionLabel: '重试',
+        onAction: widget.onRetry,
       );
     }
     if (widget.hasWriteActions && state.stale) {
@@ -214,6 +232,7 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
         icon: Icons.sync_problem,
         message: '当前数据已过期，刷新后可执行操作。',
         actionLabel: '刷新',
+        onAction: widget.onRetry,
       );
     }
     return null;
@@ -249,7 +268,7 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
         !state.isBusy && result?.evidence?.cacheFailure != null
         ? uiCacheReadFailureText(result!.evidence!.cacheFailure!)
         : null;
-    final banner = _resolveBanner(state, result);
+    final banner = _resolveBanner(context, state, result);
 
     final body = Column(
       children: [
@@ -265,7 +284,7 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
               if (uiErrorDetailsAction(context, b.error)
                   case final showDetails?)
                 TextButton(onPressed: showDetails, child: const Text('错误详情')),
-              TextButton(onPressed: widget.onRetry, child: Text(b.actionLabel)),
+              TextButton(onPressed: b.onAction, child: Text(b.actionLabel)),
             ],
           ),
         if (result != null && widget.overviewBuilder != null)

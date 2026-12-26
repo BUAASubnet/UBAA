@@ -47,7 +47,8 @@ void main() {
         );
         final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
         expect(shell.host.user?.username, account.username);
-        expect(shell.host.connectionStatus, '需要重新登录，当前页面会保留');
+        expect(shell.host.needsInteractionReason, isNotEmpty);
+        expect(shell.host.connectionStatus, shell.host.needsInteractionReason);
         expect(find.byTooltip('完成登录'), findsOneWidget);
 
         final opened = BridgeClient.openAccount(

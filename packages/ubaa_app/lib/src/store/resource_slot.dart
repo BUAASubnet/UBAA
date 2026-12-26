@@ -150,6 +150,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     bool forceRefresh = false,
     bool supersedeInFlight = false,
     bool preferSilentWhenEmpty = false,
+    VoidCallback? beforeFetch,
   }) => load(
     fetcher: (cancellation) async => (await fetcher(cancellation)) as T?,
     userInitiated: userInitiated,
@@ -157,6 +158,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     forceRefresh: forceRefresh,
     supersedeInFlight: supersedeInFlight,
     preferSilentWhenEmpty: preferSilentWhenEmpty,
+    beforeFetch: beforeFetch,
   );
 
   Future<void> load({
@@ -166,6 +168,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     bool forceRefresh = false,
     bool supersedeInFlight = false,
     bool preferSilentWhenEmpty = false,
+    VoidCallback? beforeFetch,
   }) {
     if (_disposed) return Future<void>.value();
     final existing = _inFlight;
@@ -190,6 +193,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     final generation = ++_generation;
     _inFlightForced = forceRefresh;
     previousCancellation?.cancel();
+    beforeFetch?.call();
     final activity = !value.hasData
         ? (preferSilentWhenEmpty
               ? SyncActivity.silentRevalidating

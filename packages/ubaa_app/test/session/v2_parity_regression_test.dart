@@ -98,6 +98,13 @@ final class _ParityClient implements BridgeSessionClient {
   Stream<AppBridgeEvent> subscribeEvents() => _inner.subscribeEvents();
 
   @override
+  void declineL0bCredentialTransient(String requestId) =>
+      _inner.declineL0bCredentialTransient(requestId);
+
+  @override
+  void prepareManualRetry() => _inner.prepareManualRetry();
+
+  @override
   Future<void> dispose() => _inner.dispose();
 
   @override

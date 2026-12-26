@@ -64,6 +64,7 @@ class ShellFixture {
     this.cloudPrintService,
     this.connecting = false,
     this.connectionStatus,
+    this.needsInteractionReason,
     this.onCompleteLogin,
     this.appearance = const UiAppearanceSettings(),
     this.readCacheEpoch = 0,
@@ -167,6 +168,7 @@ class ShellFixture {
   final CloudPrintAccess? cloudPrintService;
   final bool connecting;
   final String? connectionStatus;
+  final String? needsInteractionReason;
   final ValueChanged<BuildContext>? onCompleteLogin;
   final UiAppearanceSettings appearance;
   final int readCacheEpoch;
@@ -255,6 +257,8 @@ final class _FixtureShellHost implements UbaaShellHost {
   bool get connecting => _f.connecting;
   @override
   String? get connectionStatus => _f.connectionStatus;
+  @override
+  String? get needsInteractionReason => _f.needsInteractionReason;
   @override
   VoidCallback? get onReconnect => _f.onReconnect;
   @override

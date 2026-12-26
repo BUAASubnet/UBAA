@@ -313,6 +313,13 @@ async fn subscribe_events_l0b_supply_decline_and_dispose_cleanup() {
 
     assert_eq!(
         bridge
+            .decline_l0b_credential_transient("invalid".into())
+            .unwrap_err()
+            .code,
+        BridgeErrorCode::InvalidInput
+    );
+    assert_eq!(
+        bridge
             .respond_l0b_credential("not-a-number".to_owned(), Some("secret".to_owned()))
             .unwrap_err()
             .code,
@@ -340,6 +347,17 @@ async fn subscribe_events_l0b_supply_decline_and_dispose_cleanup() {
         .unwrap();
 
     bridge.dispose().await.unwrap();
+    assert_eq!(
+        bridge.prepare_manual_retry().unwrap_err().code,
+        BridgeErrorCode::ClientDisposed
+    );
+    assert_eq!(
+        bridge
+            .decline_l0b_credential_transient("42".into())
+            .unwrap_err()
+            .code,
+        BridgeErrorCode::ClientDisposed
+    );
     assert_eq!(bridge.event_pump.active_task_count(), 0);
     assert!(
         sink_ref.upgrade().is_none(),
@@ -400,7 +418,7 @@ async fn concurrent_event_starts_leave_one_pump_and_replay_pending_l0b_once() {
     })
     .await
     .unwrap();
-    assert!(client.decline_l0b_credential(pending));
+    bridge.decline_l0b_credential_transient(id.clone()).unwrap();
     let _ = recovery.await.unwrap();
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
@@ -426,6 +444,12 @@ async fn concurrent_event_starts_leave_one_pump_and_replay_pending_l0b_once() {
             .count(),
         1
     );
+    assert_eq!(
+        client.l0_cooldown_reason().as_deref(),
+        Some("l0b_keystore_unavailable")
+    );
+    bridge.prepare_manual_retry().unwrap();
+    assert!(client.l0_cooldown_reason().is_none());
     bridge.dispose().await.unwrap();
     assert_eq!(bridge.event_pump.active_task_count(), 0);
 }

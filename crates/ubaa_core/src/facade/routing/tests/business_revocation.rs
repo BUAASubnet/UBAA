@@ -441,3 +441,155 @@ fn 仅当前会话的业务材料不写盘() {
     assert!(after == before, "只读写回不得改写旁车");
     std::fs::remove_dir_all(path).unwrap();
 }
+
+#[tokio::test]
+async fn 十二路冷启动只核验一次并共享瞬时故障() {
+    use crate::facade::testing::FnTransport;
+    use futures_util::FutureExt;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let requests = Arc::new(AtomicUsize::new(0));
+    let sent = requests.clone();
+    let transport = FnTransport(move |request: HttpRequest| {
+        assert_eq!(request.url, crate::features::schedule::AAS_LOGIN_URL);
+        sent.fetch_add(1, Ordering::Relaxed);
+        Ok(HttpResponse::new(503, request.url, Vec::new()))
+    });
+    let (_root, _store, client) = dual_client(transport, MockTransport::new([]));
+    let route = ConnectionMode::Direct;
+    let gate = client.auth_tree.l1_gate(route);
+    let workflow = gate.workflow.lock().await;
+    let verify = || client.ensure_route_owner_for(route, "fixture-user");
+    let mut group = Box::pin(futures_util::future::join_all((0..12).map(|_| verify())));
+    assert!(group.as_mut().now_or_never().is_none());
+    drop(workflow);
+    for result in group.await {
+        assert_eq!(result.unwrap_err().code, ErrorCode::UpstreamUnavailable);
+    }
+    assert_eq!(requests.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        verify().await.unwrap_err().code,
+        ErrorCode::UpstreamUnavailable
+    );
+    assert_eq!(requests.load(Ordering::Relaxed), 2);
+}
+
+#[tokio::test]
+async fn 冷启动核验成功不推进认证代次且每个等待者核对自己的账号() {
+    use crate::facade::testing::{FnTransport, sso_fixture_ticket};
+    use futures_util::FutureExt;
+    for (first, second) in [("fixture-user", "other"), ("other", "fixture-user")] {
+        let transport = FnTransport(|request: HttpRequest| {
+            Ok(sso_fixture_ticket(&request).unwrap_or_else(|| {
+                HttpResponse::new(
+                    200,
+                    request.url,
+                    br#"{"user":"fixture-user","attributes":{"employeeNumber":["24000001"]}}"#
+                        .to_vec(),
+                )
+            }))
+        });
+        let (_root, _store, client) = dual_client(transport, MockTransport::new([]));
+        client.remember_account_username("fixture-user");
+        let route = ConnectionMode::Direct;
+        let gate = client.auth_tree.l1_gate(route);
+        let generation = gate.current_gen();
+        let workflow = gate.workflow.lock().await;
+        let mut group = Box::pin(futures_util::future::join(
+            client.ensure_route_owner_for(route, first),
+            client.ensure_route_owner_for(route, second),
+        ));
+        assert!(group.as_mut().now_or_never().is_none());
+        drop(workflow);
+        let (a, b) = group.await;
+        let (owner, other) = if first == "fixture-user" {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        owner.unwrap();
+        assert!(other.unwrap_err().is_identity_mismatch());
+        assert!(
+            client
+                .ensure_route_owner_for(route, "other")
+                .await
+                .unwrap_err()
+                .is_identity_mismatch()
+        );
+        assert_eq!(gate.current_gen(), generation);
+        assert!(client.state_for(route).has_local_session());
+        assert_eq!(
+            client
+                .state_for(route)
+                .verified_owner_matches("fixture-user"),
+            Some(true)
+        );
+    }
+}
+
+#[tokio::test]
+async fn 并发核验遇到直连失败时每个读取都回退到_webvpn() {
+    use crate::facade::testing::{FnTransport, TestProbe};
+    use futures_util::FutureExt;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for intercept in [false, true] {
+        let requests = Arc::new(AtomicUsize::new(0));
+        let sent = requests.clone();
+        let direct = FnTransport(move |request: HttpRequest| {
+            assert_eq!(request.url, crate::features::schedule::AAS_LOGIN_URL);
+            sent.fetch_add(1, Ordering::Relaxed);
+            if intercept {
+                Ok(HttpResponse::new(
+                    200,
+                    request.url,
+                    "<html><body><h1>请在校园网环境下访问</h1></body></html>".into(),
+                ))
+            } else {
+                Err(UbaaError::network_error("合成连接失败").with_zero_byte_connect_failure())
+            }
+        });
+        let root = ubaa_test_support::test_temp_dir("owner_fallback").unwrap();
+        let client = UbaaClient::with_routing(
+            direct,
+            PanicTransport,
+            FileSessionStore::new(&root).unwrap(),
+            None,
+            TestProbe::Fixed(NetworkState::Unknown),
+        )
+        .unwrap();
+        for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            client
+                .runtime_for(route)
+                .refresh_authentication(&mut || {})
+                .unwrap();
+        }
+        client.remember_account_username("fixture-user");
+        client
+            .runtime_for(ConnectionMode::WebVpn)
+            .remember_account_name(Some("fixture-user"));
+        let resolution = client
+            .resolve_route_for_feature(ReadonlyFeature::Classroom)
+            .await;
+        assert_eq!(resolution.mode, ConnectionMode::Direct);
+        let workflow = client
+            .auth_tree
+            .l1_gate(ConnectionMode::Direct)
+            .workflow
+            .lock()
+            .await;
+        let read = || client.read_routed(resolution, |rt| async move { Ok(rt.mode()) });
+        let mut group = Box::pin(futures_util::future::join(read(), read()));
+        assert!(group.as_mut().now_or_never().is_none());
+        drop(workflow);
+        let (leader, follower) = group.await;
+        for result in [leader, follower] {
+            let routed = result.unwrap();
+            assert_eq!(routed.data, ConnectionMode::WebVpn);
+            assert!(routed.resolution.diagnostic.used_fallback);
+        }
+        assert_eq!(requests.load(Ordering::Relaxed), 1);
+    }
+}

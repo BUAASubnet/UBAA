@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
 import '../write_callbacks.dart' show SigninCallbacks, emptySigninCallbacks;
+import '../common/error_card.dart' show UiDiagnosticsScope;
 import '../common/section.dart';
 import '../features/coursework/assignment_filters.dart'
     show AssignmentListFilters;
@@ -391,6 +392,21 @@ class HomeViewState extends State<HomeView> {
           return s != null &&
               (s.issue != null || (!s.isBusy && s.data?.partialError != null));
         });
+    final login = UiDiagnosticsScope.of(context)?.onLogin;
+    final projection = widget.state.projectionFailure;
+    final needsLogin =
+        login != null &&
+        ((projection is UiError && projection.action == UiErrorAction.login) ||
+            features.any((feature) {
+              final s = sources[feature];
+              if (s == null) return false;
+              final issue = s.issue ?? (s.isBusy ? null : s.data?.partialError);
+              return issue?.action == UiErrorAction.login;
+            }));
+    final retryLabel = needsLogin ? '重新登录' : '重试';
+    final VoidCallback retryAction = needsLogin
+        ? () => login(context)
+        : widget.onRefresh;
     final loading =
         !widget.state.hasCachedTodos &&
         features.any((feature) => sources[feature]?.isBusy ?? false);
@@ -452,13 +468,15 @@ class HomeViewState extends State<HomeView> {
             limit: limit,
             loading: loading,
             hasFailed: hasFailed,
+            retryLabel: retryLabel,
+            onRetryAction: retryAction,
           ),
         ),
         if (hasFailed && (tasks.isNotEmpty || _hasConfirmedEmptyCache))
           Row(
             children: [
               const Expanded(child: Text('部分待办暂时无法刷新。')),
-              TextButton(onPressed: widget.onRefresh, child: const Text('重试')),
+              TextButton(onPressed: retryAction, child: Text(retryLabel)),
             ],
           ),
       ],
@@ -475,6 +493,8 @@ class HomeViewState extends State<HomeView> {
     required int limit,
     required bool loading,
     required bool hasFailed,
+    required String retryLabel,
+    required VoidCallback onRetryAction,
   }) {
     if (tasks.isNotEmpty) {
       return _buildTodoList(tasks, preview, limit, campusNow);
@@ -493,7 +513,7 @@ class HomeViewState extends State<HomeView> {
           child: Row(
             children: [
               const Expanded(child: Text('部分待办来源加载失败，暂时无法确认待办列表。')),
-              TextButton(onPressed: widget.onRefresh, child: const Text('重试')),
+              TextButton(onPressed: onRetryAction, child: Text(retryLabel)),
             ],
           ),
         ),

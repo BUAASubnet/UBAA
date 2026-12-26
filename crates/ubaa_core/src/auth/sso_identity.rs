@@ -162,6 +162,11 @@ pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile>
     if response.status != 302 {
         return Err(super::status_error(response.status, "SSO 未返回有效票据"));
     }
+    if is_webvpn_login_redirect(runtime, &response, &login) {
+        return Err(UbaaError::authentication_required(
+            "WebVPN 网关会话需要恢复",
+        ));
+    }
     let ticket = callback_ticket(&response)?;
     let mut target = Url::parse(VALIDATE).expect("固定 SSO 验票地址");
     target
@@ -171,6 +176,11 @@ pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile>
         .append_pair("format", "JSON");
     let target = runtime.url(target.as_str())?;
     let response = runtime.request(HttpRequest::get(&target)).await?;
+    if response.final_url == target && is_webvpn_login_redirect(runtime, &response, &target) {
+        return Err(UbaaError::authentication_required(
+            "WebVPN 网关会话需要恢复",
+        ));
+    }
     if response.status == 401 {
         return Err(UbaaError::authentication_required("SSO 会话需要恢复"));
     }
@@ -178,6 +188,25 @@ pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile>
         return Err(super::status_error(response.status, "SSO 验票未完成"));
     }
     parse_identity(&response.body)
+}
+
+fn is_webvpn_login_redirect(
+    runtime: &ClientRuntime,
+    response: &HttpResponse,
+    expected_url: &str,
+) -> bool {
+    runtime.mode() == crate::domain::ConnectionMode::WebVpn
+        && response.status == 302
+        && response.header_first("location").is_some_and(|location| {
+            Url::parse(expected_url)
+                .and_then(|base| base.join(location))
+                .is_ok_and(|target| {
+                    crate::connection::is_valid_webvpn_gateway(&target)
+                        && target.path() == "/login"
+                        && target.query().is_none()
+                        && target.fragment().is_none()
+                })
+        })
 }
 
 fn callback_ticket(response: &HttpResponse) -> Result<String> {
@@ -262,4 +291,48 @@ fn identifier(value: &Value) -> Result<&str> {
 fn invalid_response() -> UbaaError {
     super::upstream_changed("SSO 未返回已证明的身份信息")
         .with_auth_reason(crate::error::AuthReason::IdentityResponseInvalid)
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn 仅网关登录跳转允许主会话恢复() {
+    use crate::domain::ConnectionMode::{Direct, WebVpn};
+    use crate::facade::testing::{FileSessionStore, FnTransport};
+    for validate in [false, true] {
+        for (mode, target, recover) in [
+            (WebVpn, "/login", true),
+            (WebVpn, "/login?next=other", false),
+            (WebVpn, "/login#other", false),
+            (WebVpn, "https://d.buaa.edu.cn/login", true),
+            (Direct, "https://d.buaa.edu.cn/login", false),
+            (WebVpn, "https://d.buaa.edu.cn/login/other", false),
+            (WebVpn, "https://example.org/login", false),
+        ] {
+            let root = ubaa_test_support::test_temp_dir("sso_gateway").unwrap();
+            let transport = FnTransport(move |request: HttpRequest| {
+                if validate
+                    && let Some(ticket) = crate::facade::testing::sso_fixture_ticket(&request)
+                {
+                    return Ok(ticket);
+                }
+                let mut response = HttpResponse::new(302, request.url, Vec::new());
+                response
+                    .headers
+                    .insert("Location".into(), vec![target.into()]);
+                Ok(response)
+            });
+            let mut runtime =
+                ClientRuntime::new(mode, transport, FileSessionStore::new(&root).unwrap()).unwrap();
+            let error = identity(&mut runtime).await.unwrap_err();
+            assert_eq!(error.permits_primary_reauth(), recover);
+            assert_eq!(
+                error.code,
+                if recover {
+                    ErrorCode::AuthenticationRequired
+                } else {
+                    ErrorCode::UpstreamChanged
+                }
+            );
+        }
+    }
 }

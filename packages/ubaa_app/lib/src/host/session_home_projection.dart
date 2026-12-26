@@ -335,18 +335,25 @@ final class SessionHomeProjection {
     return SyncActivity.idle;
   }
 
-  Future<void> refresh() => Future.wait([
-    _store.refreshCoreSlot(
-      CoreSlotId.scheduleToday,
-      userInitiated: true,
-      forceRefresh: true,
-    ),
-    _store.refreshCoreSlot(
-      CoreSlotId.homeTodos,
-      userInitiated: true,
-      forceRefresh: true,
-    ),
-  ]);
+  Future<void> refresh() {
+    if (_store.hasHomeError()) {
+      _store.prepareManualRetry();
+    }
+    return Future.wait([
+      _store.refreshCoreSlot(
+        CoreSlotId.scheduleToday,
+        userInitiated: true,
+        forceRefresh: true,
+        prepareRetry: false,
+      ),
+      _store.refreshCoreSlot(
+        CoreSlotId.homeTodos,
+        userInitiated: true,
+        forceRefresh: true,
+        prepareRetry: false,
+      ),
+    ]);
+  }
 
   void onCacheCleared() {
     _cacheCleared = true;

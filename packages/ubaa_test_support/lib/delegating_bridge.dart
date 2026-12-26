@@ -57,6 +57,13 @@ class DelegatingBridgeSessionClient implements BridgeSessionClient {
       inner.declineL0bCredential(requestId);
 
   @override
+  void declineL0bCredentialTransient(String requestId) =>
+      inner.declineL0bCredentialTransient(requestId);
+
+  @override
+  void prepareManualRetry() => inner.prepareManualRetry();
+
+  @override
   Future<BridgeLoginOutcome> login(String username, String password) =>
       inner.login(username, password);
 

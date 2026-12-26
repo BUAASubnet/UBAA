@@ -196,6 +196,10 @@ abstract interface class BridgeSessionClient {
 
   void declineL0bCredential(String requestId);
 
+  void declineL0bCredentialTransient(String requestId);
+
+  void prepareManualRetry();
+
   Future<BridgeLoginOutcome> login(String username, String password);
 
   Future<BootstrapData> activateAccount({

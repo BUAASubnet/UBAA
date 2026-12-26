@@ -360,8 +360,14 @@ async fn 无恢复许可密钥或票据时所需路线恢复没有原生请求()
 }
 
 #[tokio::test]
-async fn 无密码恢复遇到票据拒绝或传输失败时返回原认证错误() {
-    for failure in [ErrorCode::BusinessRejected, ErrorCode::Timeout] {
+async fn 无密码恢复区分票据拒绝和传输超时() {
+    for (failure, expected) in [
+        (
+            ErrorCode::BusinessRejected,
+            ErrorCode::AuthenticationRequired,
+        ),
+        (ErrorCode::Timeout, ErrorCode::Timeout),
+    ] {
         let fixture = Fixture::new();
         仅保留原生票据(&fixture).await;
         let original = std::fs::read(fixture.ticket()).unwrap();
@@ -376,7 +382,7 @@ async fn 无密码恢复遇到票据拒绝或传输失败时返回原认证错�
             .await
             .unwrap_err();
 
-        assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
+        assert_eq!(error.error.code, expected);
         assert_eq!(&fixture.native.commands()[NATIVE_LOGIN.len()..], [3004]);
         assert_eq!(fixture.sso.password_posts(), 0);
         assert_eq!(std::fs::read(fixture.ticket()).unwrap(), original);
@@ -514,6 +520,12 @@ async fn 只读恢复不会重复执行已失败的票据桥接() {
 
 #[tokio::test]
 async fn 校外直连未建连时一次恢复磁盘过期网关会话() {
+    for status in [401, 302] {
+        恢复过期网关(status).await;
+    }
+}
+
+async fn 恢复过期网关(status: u16) {
     use std::sync::Mutex;
     use ubaa_core::facade::testing::{
         HttpRequest, HttpResponse, HttpTransport, from_webvpn_url, zero_byte_connect_error,
@@ -521,6 +533,7 @@ async fn 校外直连未建连时一次恢复磁盘过期网关会话() {
 
     #[derive(Clone)]
     struct ExpiredGateway<T> {
+        status: u16,
         sso: T,
         expired: Arc<AtomicBool>,
         visits: Arc<Mutex<Vec<ConnectionMode>>>,
@@ -547,7 +560,14 @@ async fn 校外直连未建连时一次恢复磁盘过期网关会话() {
                 && direct.contains("/login?service=")
                 && self.expired.swap(false, Ordering::SeqCst)
             {
-                return Ok(HttpResponse::new(401, request.url, Vec::new()));
+                let mut response = HttpResponse::new(self.status, request.url, Vec::new());
+                if self.status == 302 {
+                    response.headers.insert(
+                        "Location".into(),
+                        vec!["https://d.buaa.edu.cn/login".into()],
+                    );
+                }
+                return Ok(response);
             }
             self.sso.execute(request).await
         }
@@ -561,6 +581,7 @@ async fn 校外直连未建连时一次恢复磁盘过期网关会话() {
 
     let before = fixture.native.commands().len();
     let transport = ExpiredGateway {
+        status,
         sso: fixture.sso.clone(),
         expired: Arc::new(AtomicBool::new(true)),
         visits: Arc::default(),

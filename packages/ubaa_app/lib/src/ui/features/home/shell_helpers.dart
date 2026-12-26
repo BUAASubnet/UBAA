@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import '../../common/error_card.dart' show uiErrorDetailsAction;
+import '../../common/error_card.dart'
+    show UiDiagnosticsScope, uiErrorDetailsAction;
 import '../../shared/feedback.dart';
 import '../../shared/sync_status.dart' show uiFormatSyncTime, uiOldestUpdate;
 
 UiError? _slotError(SlotState<ReadResult<dynamic>> slot) =>
     slot.issue ?? slot.data?.partialError;
+
+bool _sameSlotIssue(UiError? slotError, UiError issue) {
+  if (slotError == null) return false;
+  if (issue.issueId != null && slotError.issueId == issue.issueId) return true;
+  return slotError == issue;
+}
 
 bool _slotFailed(SlotState<ReadResult<dynamic>> slot) =>
     (slot.issue != null && !slot.hasData) ||
@@ -85,75 +92,113 @@ void showHomeSyncDetails(
   };
   final weeksError =
       home.scheduleWeeks?.issue ?? home.scheduleWeeks?.data?.partialError;
+  final projectionIssue = switch (home.projectionFailure) {
+    final UiError issue
+        when !home.sourceSlots.values.any(
+          (s) => _sameSlotIssue(_slotError(s), issue),
+        ) =>
+      issue,
+    _ => null,
+  };
+  final login = UiDiagnosticsScope.of(context)?.onLogin;
   showDialog<void>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('首页更新状态'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final MapEntry(key: feature, value: slot) in entries.entries)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${feature.title}：${_sourceStatus(feature, slot)}'),
-                    if (_slotError(slot) case final error?) ...[
-                      Text(
-                        error.message,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      if (slot.data?.evidence != null ||
-                          (slot.updatedAt != null && slot.hasData))
-                        const Text('正在显示上次数据'),
-                      Wrap(
-                        children: [
-                          if (!home.offline && retrySource != null)
-                            TextButton(
-                              onPressed: () {
-                                Navigator.pop(context);
-                                retrySource(feature);
-                              },
-                              child: const Text('重新获取'),
-                            ),
-                          if (uiErrorDetailsAction(context, error)
-                              case final action?)
-                            TextButton(
-                              onPressed: action,
-                              child: const Text('错误详情'),
-                            ),
-                        ],
-                      ),
+    builder: (dialogContext) {
+      final projectionDetails = uiErrorDetailsAction(
+        dialogContext,
+        projectionIssue,
+      );
+      final showProjectionLogin =
+          projectionIssue != null &&
+          projectionIssue.action == UiErrorAction.login &&
+          login != null;
+      return AlertDialog(
+        title: const Text('首页更新状态'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final MapEntry(key: feature, value: slot) in entries.entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${feature.title}：${_sourceStatus(feature, slot)}'),
+                      if (_slotError(slot) case final error?) ...[
+                        Text(
+                          error.message,
+                          style: Theme.of(dialogContext).textTheme.bodySmall,
+                        ),
+                        if (slot.data?.evidence != null ||
+                            (slot.updatedAt != null && slot.hasData))
+                          const Text('正在显示上次数据'),
+                        Wrap(
+                          children: [
+                            if (error.action == UiErrorAction.login &&
+                                login != null)
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.pop(dialogContext);
+                                  if (context.mounted) login(context);
+                                },
+                                child: const Text('重新登录'),
+                              )
+                            else if (!home.offline && retrySource != null)
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.pop(dialogContext);
+                                  retrySource(feature);
+                                },
+                                child: const Text('重新获取'),
+                              ),
+                            if (uiErrorDetailsAction(dialogContext, error)
+                                case final action?)
+                              TextButton(
+                                onPressed: action,
+                                child: const Text('错误详情'),
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
+                  ),
+                ),
+              if (home.scheduleWeeks?.data != null || weeksError != null)
+                Text('当前教学周：${weeksError?.title ?? '已取得数据'}'),
+              if (projectionIssue != null &&
+                  (showProjectionLogin || projectionDetails != null)) ...[
+                Text('待办更新失败：${projectionIssue.message}'),
+                Wrap(
+                  children: [
+                    if (showProjectionLogin)
+                      TextButton(
+                        onPressed: () {
+                          Navigator.pop(dialogContext);
+                          if (context.mounted) login(context);
+                        },
+                        child: const Text('重新登录'),
+                      ),
+                    if (projectionDetails != null)
+                      TextButton(
+                        onPressed: projectionDetails,
+                        child: const Text('错误详情'),
+                      ),
                   ],
                 ),
-              ),
-            if (home.scheduleWeeks?.data != null || weeksError != null)
-              Text('当前教学周：${weeksError?.title ?? '已取得数据'}'),
-            if (home.projectionFailure case final UiError issue
-                when issue.issueId != null &&
-                    !home.sourceSlots.values.any(
-                      (s) => _slotError(s)?.issueId == issue.issueId,
-                    )) ...[
-              Text('待办更新失败：${issue.message}'),
-              TextButton(
-                onPressed: uiErrorDetailsAction(context, issue),
-                child: const Text('错误详情'),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('关闭'),
-        ),
-      ],
-    ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('关闭'),
+          ),
+        ],
+      );
+    },
   );
 }
 

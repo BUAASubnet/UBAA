@@ -519,7 +519,11 @@ pub(super) fn read_fallback_domain<'a, T>(
     {
         return None;
     }
-    failure_domain.filter(|domain| is_allowed_domain(domain) && !is_direct_only_domain(domain))
+    // SSO 核验失败可触发本次读取回退，业务域名偏好表只记录业务域名。
+    failure_domain.filter(|domain| {
+        (domain.eq_ignore_ascii_case("sso.buaa.edu.cn") || is_allowed_domain(domain))
+            && !is_direct_only_domain(domain)
+    })
 }
 
 #[track_caller]

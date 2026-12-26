@@ -169,6 +169,26 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       _client.respondL0BCredential(requestId: requestId);
 
   @override
+  void declineL0bCredentialTransient(String requestId) {
+    if (_disposed) return;
+    try {
+      _client.declineL0BCredentialTransient(requestId: requestId);
+    } on Object {
+      // 销毁或并发关闭期间幂等忽略。
+    }
+  }
+
+  @override
+  void prepareManualRetry() {
+    if (_disposed) return;
+    try {
+      _client.prepareManualRetry();
+    } on Object {
+      // 手动重试准备只是提示，客户端已关闭或并发撤销时安全忽略。
+    }
+  }
+
+  @override
   Future<BridgeLoginOutcome> login(String username, String password) async {
     try {
       final outcome = await _client.login(

@@ -979,6 +979,341 @@ void main() {
       expect(client.fetchedCoreSlots, isNot(contains(CoreSlotId.exams)));
     },
   );
+
+  test('prepareManualRetry 仅在用户主动刷新失败槽位前调用，健康刷新与后台重验不调用', () async {
+    final now = DateTime.utc(2026, 9, 21, 9, 0);
+    final client = _ManualRetryOrderClient();
+    final store = ResourceStore(client: client, now: () => now);
+    addTearDown(store.dispose);
+
+    // 健康核心槽位手动刷新不触发 prepareManualRetry
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 0);
+    expect(client.resetNetworkRoutingCalls, 0);
+
+    // 让核心槽位进入失败态（issue != null）
+    client.onFetchCoreSlot = (_, _, _) =>
+        throw const BackendException(UbaaErrorCode.networkError);
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(store.exams.value.issue, isNotNull);
+    expect(client.prepareManualRetryCalls, 0);
+
+    // 后台刷新（userInitiated: false）不触发 prepareManualRetry
+    client.onFetchCoreSlot = null;
+    client.events.clear();
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: false,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 0);
+
+    // 重新制造失败后，用户主动重试应在 fetchCoreSlot 之前调用 prepareManualRetry
+    store.exams.recordFailure(
+      const UiError(
+        code: UbaaErrorCode.networkError,
+        title: '连接失败',
+        message: '请重试',
+        retryable: true,
+      ),
+    );
+    client.events.clear();
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 1);
+    expect(client.events, ['prepareManualRetry', 'fetchCore:exams']);
+
+    // partialError 槽位用户主动重试也触发 prepareManualRetry
+    store.exams.seed(
+      const ReadResult<ExamArrangement>(
+        data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+        partialError: UiError(
+          code: UbaaErrorCode.networkError,
+          title: '部分失败',
+          message: '部分考试未读取',
+          retryable: true,
+        ),
+      ),
+      updatedAt: now,
+    );
+    client.events.clear();
+    await store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 2);
+    expect(client.events, ['prepareManualRetry', 'fetchCore:exams']);
+
+    // 动态槽位：健康刷新不触发；失败后用户主动刷新在 fetchDynamicSlot 前触发
+    const dynKey = ExamArrangementKey('2026-2027-1');
+    await store.refreshDynamicSlot<ReadResult<ExamArrangement>>(
+      dynKey,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 2);
+
+    store
+        .dynamicSlot<ReadResult<ExamArrangement>>(dynKey)
+        .recordFailure(
+          const UiError(
+            code: UbaaErrorCode.timeout,
+            title: '请求超时',
+            message: '请重试',
+            retryable: true,
+          ),
+        );
+    client.events.clear();
+    await store.refreshDynamicSlot<ReadResult<ExamArrangement>>(
+      dynKey,
+      userInitiated: false,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 2);
+
+    store
+        .dynamicSlot<ReadResult<ExamArrangement>>(dynKey)
+        .recordFailure(
+          const UiError(
+            code: UbaaErrorCode.timeout,
+            title: '请求超时',
+            message: '请重试',
+            retryable: true,
+          ),
+        );
+    client.events.clear();
+    await store.refreshDynamicSlot<ReadResult<ExamArrangement>>(
+      dynKey,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 3);
+    expect(client.events, ['prepareManualRetry', 'fetchDynamic:$dynKey']);
+    expect(client.resetNetworkRoutingCalls, 0);
+  });
+
+  test('合并到在途强刷或命中有效 SQLite 缓存时不重复或误调 prepareManualRetry', () async {
+    final now = DateTime.utc(2026, 9, 21, 9, 0);
+    final client = _ManualRetryOrderClient();
+    final store = ResourceStore(client: client, now: () => now);
+    addTearDown(store.dispose);
+
+    const networkError = UiError(
+      code: UbaaErrorCode.networkError,
+      title: '连接失败',
+      message: '请重试',
+      retryable: true,
+    );
+
+    // 核心槽位：存在 partialError 且已在途 forceRefresh 时，后续手动 forceRefresh 合并到在途 Future，不再调用 prepareManualRetry。
+    store.exams.seed(
+      const ReadResult<ExamArrangement>(
+        data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+        partialError: networkError,
+      ),
+      updatedAt: now,
+    );
+    final coreGate = Completer<Object?>();
+    client.onFetchCoreSlot = (id, _, _) =>
+        id == CoreSlotId.exams ? coreGate.future : Future<Object?>.value(null);
+    client.events.clear();
+
+    final firstCore = store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    final coalescedCore = store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 1);
+    expect(client.events, ['prepareManualRetry', 'fetchCore:exams']);
+
+    coreGate.complete(
+      const ReadResult<ExamArrangement>(
+        data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+      ),
+    );
+    await Future.wait([firstCore, coalescedCore]);
+    expect(client.prepareManualRetryCalls, 1);
+
+    // 核心槽位：后台非强刷在途时，用户手动 forceRefresh 真正替换并发起新请求，调用一次 prepareManualRetry。
+    store.exams.recordFailure(networkError);
+    final bgGate = Completer<Object?>();
+    final userGate = Completer<Object?>();
+    var coreFetchIndex = 0;
+    client.onFetchCoreSlot = (id, _, _) =>
+        coreFetchIndex++ == 0 ? bgGate.future : userGate.future;
+    client.events.clear();
+
+    final bgLoad = store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: false,
+      forceRefresh: false,
+    );
+    expect(client.prepareManualRetryCalls, 1);
+
+    final userReplace = store.refreshCoreSlot(
+      CoreSlotId.exams,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 2);
+    expect(client.events, [
+      'fetchCore:exams',
+      'prepareManualRetry',
+      'fetchCore:exams',
+    ]);
+    bgGate.complete(null);
+    userGate.complete(
+      const ReadResult<ExamArrangement>(
+        data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+      ),
+    );
+    await Future.wait([bgLoad, userReplace]);
+    client.onFetchCoreSlot = null;
+
+    // 动态槽位：已在途 forceRefresh 合并时不重复调用 prepareManualRetry。
+    const examDynKey = ExamArrangementKey('2026-2027-1');
+    store
+        .dynamicSlot<ReadResult<ExamArrangement>>(examDynKey)
+        .seed(
+          const ReadResult<ExamArrangement>(
+            data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+            partialError: networkError,
+          ),
+          updatedAt: now,
+        );
+    final dynGate = Completer<Object?>();
+    client.onFetchDynamicSlot = (key, _, _) =>
+        key == examDynKey ? dynGate.future : Future<Object?>.value(null);
+    client.events.clear();
+
+    final firstDyn = store.refreshDynamicSlot<ReadResult<ExamArrangement>>(
+      examDynKey,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    final coalescedDyn = store.refreshDynamicSlot<ReadResult<ExamArrangement>>(
+      examDynKey,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    expect(client.prepareManualRetryCalls, 3);
+    expect(client.events, ['prepareManualRetry', 'fetchDynamic:$examDynKey']);
+    dynGate.complete(
+      const ReadResult<ExamArrangement>(
+        data: ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
+      ),
+    );
+    await Future.wait([firstDyn, coalescedDyn]);
+    client.onFetchDynamicSlot = null;
+
+    // 动态 SQLite 槽位：forceRefresh=false 命中有效本地缓存短路时，不调用 prepareManualRetry 也不发网。
+    const weeksKey = ScheduleWeeksKey('2026-2027-1');
+    store
+        .dynamicSlot<ReadResult<List<Week>>>(weeksKey)
+        .recordFailure(networkError);
+    client.localDynamicData[weeksKey] = ReadResult<List<Week>>(
+      data: const <Week>[],
+      evidence: DataEvidence(
+        accountId: 'fixture',
+        origin: DataOrigin.persisted,
+        fetchedAt: now,
+        complete: true,
+        savedForOffline: true,
+      ),
+    );
+    client.events.clear();
+    await store.refreshDynamicSlot<ReadResult<List<Week>>>(
+      weeksKey,
+      userInitiated: true,
+      forceRefresh: false,
+    );
+    expect(client.prepareManualRetryCalls, 3);
+    expect(client.events, isEmpty);
+
+    // 动态 SQLite 槽位：本地缓存已过 staleTime 时实际发网，先调用一次 prepareManualRetry。
+    const staleWeeksKey = ScheduleWeeksKey('2026-2027-2');
+    store
+        .dynamicSlot<ReadResult<List<Week>>>(staleWeeksKey)
+        .recordFailure(networkError);
+    client.localDynamicData[staleWeeksKey] = ReadResult<List<Week>>(
+      data: const <Week>[],
+      evidence: DataEvidence(
+        accountId: 'fixture',
+        origin: DataOrigin.persisted,
+        fetchedAt: now.subtract(const Duration(hours: 5)),
+        complete: true,
+        savedForOffline: true,
+      ),
+    );
+    client.events.clear();
+    await store.refreshDynamicSlot<ReadResult<List<Week>>>(
+      staleWeeksKey,
+      userInitiated: true,
+      forceRefresh: false,
+    );
+    expect(client.prepareManualRetryCalls, 4);
+    expect(client.events, [
+      'prepareManualRetry',
+      'fetchDynamic:$staleWeeksKey',
+    ]);
+  });
+}
+
+final class _ManualRetryOrderClient extends FakeBridgeSessionClient {
+  final List<String> events = <String>[];
+
+  @override
+  void prepareManualRetry() {
+    events.add('prepareManualRetry');
+    super.prepareManualRetry();
+  }
+
+  @override
+  Future<Object?> fetchCoreSlot(
+    CoreSlotId id, {
+    String? scopeKey,
+    bool forceRefresh = false,
+    RequestCancellation? cancellation,
+  }) {
+    events.add('fetchCore:${id.name}');
+    return super.fetchCoreSlot(
+      id,
+      scopeKey: scopeKey,
+      forceRefresh: forceRefresh,
+      cancellation: cancellation,
+    );
+  }
+
+  @override
+  Future<Object?> fetchDynamicSlot(
+    DynamicResourceKey key, {
+    bool forceRefresh = false,
+    RequestCancellation? cancellation,
+  }) {
+    events.add('fetchDynamic:$key');
+    return super.fetchDynamicSlot(
+      key,
+      forceRefresh: forceRefresh,
+      cancellation: cancellation,
+    );
+  }
 }
 
 final class _OverlayClient extends FakeBridgeSessionClient {

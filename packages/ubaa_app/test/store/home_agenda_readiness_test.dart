@@ -52,7 +52,7 @@ Future<void> _opened(ResourceStore store, _Client client) async {
 }
 
 void main() {
-  test('退出先拒绝日程操作，平台清理完成后再释放日程、槽位与客户端', () async {
+  test('退出在撤销阶段关闭并拒绝日程操作，平台清理完成后再释放槽位与客户端', () async {
     final client = _Client();
     final session = AppSession(
       configDir: '/fixture',
@@ -67,21 +67,37 @@ void main() {
     final agenda = auth.agenda!;
     final backend = client.agendaBackend! as _Agenda;
     await agenda.openAccount(auth.account.id);
+    expect(backend.opened, isTrue);
+
     var cleaned = false;
+    AppPhase? phaseDuringClear;
+    int? logoutCallsDuringClear;
+    int? disposeCallsDuringClear;
+    bool? storeDisposedDuringClear;
+    bool? backendOpenedDuringClear;
+    Object? reopenErrorDuringClear;
     auth.clearPlatformState = () async {
-      expect(session.phase.value, AppPhase.signingOut);
-      expect(client.logoutCalls, 1);
-      expect(client.disposeCalls, 0);
-      expect(auth.store.isDisposed, isFalse);
-      expect(backend.opened, isTrue);
-      await expectLater(
-        agenda.openAccount(auth.account.id),
-        throwsA(isA<AgendaException>()),
-      );
+      phaseDuringClear = session.phase.value;
+      logoutCallsDuringClear = client.logoutCalls;
+      disposeCallsDuringClear = client.disposeCalls;
+      storeDisposedDuringClear = auth.store.isDisposed;
+      backendOpenedDuringClear = backend.opened;
+      try {
+        await agenda.openAccount(auth.account.id);
+      } on Object catch (error) {
+        reopenErrorDuringClear = error;
+      }
       cleaned = true;
     };
+
     await session.logout();
     expect(cleaned, isTrue);
+    expect(phaseDuringClear, AppPhase.signingOut);
+    expect(logoutCallsDuringClear, 1);
+    expect(disposeCallsDuringClear, 0);
+    expect(storeDisposedDuringClear, isFalse);
+    expect(backendOpenedDuringClear, isFalse);
+    expect(reopenErrorDuringClear, isA<AgendaException>());
     expect(backend.opened, isFalse);
     expect(auth.store.isDisposed, isTrue);
     expect(client.disposeCalls, 1);

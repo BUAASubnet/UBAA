@@ -80,5 +80,111 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('合成原课程'), findsNothing);
     expect(find.text('合成新课程'), findsOneWidget);
+    expect(client.prepareManualRetryCalls, 0);
+    expect(client.resetNetworkRoutingCalls, 0);
+  });
+
+  testWidgets(
+    '首页存在失败槽位时下拉刷新仅调用一次 prepareManualRetry，且不调用 resetNetworkRouting',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      var failReads = true;
+      final client = FakeBridgeSessionClient(accountId: _account)
+        ..savedSession = true;
+      client.onFetchCoreSlot = (id, _, _) async {
+        if (failReads &&
+            (id == CoreSlotId.scheduleToday ||
+                id == CoreSlotId.exams ||
+                id == CoreSlotId.spocAssignments)) {
+          throw const BackendException(UbaaErrorCode.networkError);
+        }
+        return id == CoreSlotId.scheduleToday
+            ? _course('恢复后课程')
+            : client.defaultCoreValue(id);
+      };
+
+      await tester.pumpWidget(
+        buildTestHost(
+          backend: FakeBridgeAdapter(
+            openClientFactory: () => client,
+            accountClientFactory: (_, _) => client,
+          ),
+          localAccountStore: MemoryLocalAccountStore(
+            initialAccount: const LocalAccount(id: _account, username: '合成账号'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 启动后台重验不调用 prepareManualRetry
+      expect(client.prepareManualRetryCalls, 0);
+
+      // 多个首页槽位均失败时，下拉刷新仅调用一次 prepareManualRetry
+      failReads = false;
+      await tester.drag(
+        find.byKey(const ValueKey('home-scroll')),
+        const Offset(0, 450),
+      );
+      await tester.pumpAndSettle();
+
+      expect(client.prepareManualRetryCalls, 1);
+      expect(client.resetNetworkRoutingCalls, 0);
+      expect(find.text('恢复后课程'), findsOneWidget);
+
+      // 恢复健康后再下拉刷新不再调用 prepareManualRetry
+      await tester.drag(
+        find.byKey(const ValueKey('home-scroll')),
+        const Offset(0, 450),
+      );
+      await tester.pumpAndSettle();
+
+      expect(client.prepareManualRetryCalls, 1);
+      expect(client.resetNetworkRoutingCalls, 0);
+    },
+  );
+
+  testWidgets('宿主透出 needsInteractionReason、connectionStatus 与 onReconnect', (
+    tester,
+  ) async {
+    final client = FakeBridgeSessionClient(accountId: _account)
+      ..savedSession = true;
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(id: _account, username: '合成账号'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    var shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    expect(shell.host.needsInteractionReason, isNull);
+    expect(shell.host.onReconnect, isNotNull);
+    shell.host.onReconnect!();
+    await tester.pumpAndSettle();
+    expect(client.resetNetworkRoutingCalls, 1);
+
+    client.emitEvent(
+      const AuthNeedsInteractionEvent(reason: 'l0b_keystore_unavailable'),
+    );
+    await tester.pumpAndSettle();
+
+    shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    expect(shell.host.needsInteractionReason, '无法读取已保存密码，请重新验证或稍后重试');
+    expect(shell.host.connectionStatus, '无法读取已保存密码，请重新验证或稍后重试');
+    expect(
+      find.byKey(const ValueKey<String>('shell-reauth-banner')),
+      findsOneWidget,
+    );
+    expect(find.text('无法读取已保存密码，请重新验证或稍后重试'), findsOneWidget);
+    expect(find.text('重新验证'), findsOneWidget);
   });
 }

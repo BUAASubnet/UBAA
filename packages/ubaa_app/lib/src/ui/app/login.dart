@@ -281,6 +281,7 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
                             const SizedBox(height: 16),
                             FriendlyErrorCard(
                               error: error,
+                              showLoginAction: false,
                               diagnosticsGuidance:
                                   widget.onReadDiagnostics == null
                                   ? uiDiagnosticsGuidance

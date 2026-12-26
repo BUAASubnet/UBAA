@@ -100,10 +100,13 @@ final class HostSessionBindings {
     }
   }
 
-  Future<void> refreshCourseHub() => _store.ensureCourseHubLoaded(
-    agendaService: _agendaService,
-    forceRefresh: true,
-  );
+  Future<void> refreshCourseHub() {
+    if (_disposed) return Future<void>.value();
+    return _store.ensureCourseHubLoaded(
+      agendaService: _agendaService,
+      forceRefresh: true,
+    );
+  }
 
   void onNeedCourseHub() {
     if (_disposed) return;

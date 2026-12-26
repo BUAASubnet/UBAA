@@ -242,6 +242,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   int disposeCalls = 0;
   int logoutCalls = 0;
   int resetNetworkRoutingCalls = 0;
+  int prepareManualRetryCalls = 0;
   int clearBusinessCacheCalls = 0;
   int? boundGeneration;
   bool? boundRetainSession;
@@ -254,6 +255,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   final List<({String requestId, String password})> suppliedL0bCredentials =
       <({String requestId, String password})>[];
   final List<String> declinedL0bRequestIds = <String>[];
+  final List<String> declinedTransientL0bRequestIds = <String>[];
   final List<CoreSlotId> fetchedCoreSlots = <CoreSlotId>[];
   final List<CoreSlotId> localReadCoreSlots = <CoreSlotId>[];
   final List<DynamicResourceKey> fetchedDynamicSlots = <DynamicResourceKey>[];
@@ -357,6 +359,16 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   void declineL0bCredential(String requestId) {
     declinedL0bRequestIds.add(requestId);
+  }
+
+  @override
+  void declineL0bCredentialTransient(String requestId) {
+    declinedTransientL0bRequestIds.add(requestId);
+  }
+
+  @override
+  void prepareManualRetry() {
+    prepareManualRetryCalls++;
   }
 
   @override

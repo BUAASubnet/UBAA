@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import 'error_card.dart' show uiErrorDetailsAction;
+import 'error_card.dart' show UiDiagnosticsScope, uiErrorDetailsAction;
 
 /// 全应用统一的空状态与整页提示：圆形图标、标题、说明和一个可选操作。
 ///
@@ -31,7 +31,14 @@ class UiStatePanel extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final size = compact ? 56.0 : 72.0;
-    final label = action;
+    final login = UiDiagnosticsScope.of(context)?.onLogin;
+    final useLogin =
+        error?.action == UiErrorAction.login &&
+        login != null &&
+        (action == null || action == '重试');
+    final label = useLogin ? '重新登录' : action;
+    final callback = useLogin ? () => login(context) : onAction;
+    final buttonIcon = useLogin ? null : actionIcon;
     return Center(
       child: Padding(
         padding: EdgeInsets.all(compact ? 24 : 32),
@@ -65,11 +72,11 @@ class UiStatePanel extends StatelessWidget {
             ],
             if (label != null) ...[
               SizedBox(height: compact ? 16 : 20),
-              actionIcon == null
-                  ? FilledButton.tonal(onPressed: onAction, child: Text(label))
+              buttonIcon == null
+                  ? FilledButton.tonal(onPressed: callback, child: Text(label))
                   : FilledButton.tonalIcon(
-                      onPressed: onAction,
-                      icon: Icon(actionIcon),
+                      onPressed: callback,
+                      icon: Icon(buttonIcon),
                       label: Text(label),
                     ),
             ],
@@ -99,6 +106,10 @@ class UiInlineRetry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final login = UiDiagnosticsScope.of(context)?.onLogin;
+    final useLogin = error?.action == UiErrorAction.login && login != null;
+    final actionLabel = useLogin ? '重新登录' : label;
+    final actionCallback = useLogin ? () => login(context) : onRetry;
     return Row(
       children: [
         Icon(Icons.error_outline, size: 18, color: theme.colorScheme.error),
@@ -110,7 +121,8 @@ class UiInlineRetry extends StatelessWidget {
             onPressed: details,
             icon: const Icon(Icons.info_outline, size: 18),
           ),
-        if (onRetry != null) TextButton(onPressed: onRetry, child: Text(label)),
+        if (actionCallback != null)
+          TextButton(onPressed: actionCallback, child: Text(actionLabel)),
       ],
     );
   }

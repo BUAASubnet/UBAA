@@ -391,6 +391,13 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
   Stream<AppBridgeEvent> subscribeEvents() => _controller.stream;
 
   @override
+  void declineL0bCredentialTransient(String requestId) =>
+      _inner.declineL0bCredentialTransient(requestId);
+
+  @override
+  void prepareManualRetry() => _inner.prepareManualRetry();
+
+  @override
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
       _inner.bindIbuaaTicketKey(accountId: accountId, key: key);
 

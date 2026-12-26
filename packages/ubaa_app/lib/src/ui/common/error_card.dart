@@ -47,6 +47,7 @@ class FriendlyErrorCard extends StatelessWidget {
     required this.error,
     this.onRetry,
     this.allowManualRetry = false,
+    this.showLoginAction = true,
     this.diagnosticsGuidance = uiDiagnosticsGuidance,
     super.key,
   });
@@ -54,6 +55,7 @@ class FriendlyErrorCard extends StatelessWidget {
   final UiError error;
   final VoidCallback? onRetry;
   final bool allowManualRetry;
+  final bool showLoginAction;
 
   /// 设置页不可达的现场（如登录页）可改为指向就近的诊断入口。
   final String diagnosticsGuidance;
@@ -107,13 +109,14 @@ class FriendlyErrorCard extends StatelessWidget {
                       guidance: diagnosticsGuidance,
                     ),
                   if (error.action == UiErrorAction.login &&
-                      login != null &&
-                      onRetry != null)
+                      showLoginAction &&
+                      login != null) ...<Widget>[
+                    const SizedBox(height: 12),
                     FilledButton.tonal(
                       onPressed: () => login(context),
                       child: const Text('重新登录'),
-                    )
-                  else if (error.action != UiErrorAction.verify &&
+                    ),
+                  ] else if (error.action != UiErrorAction.verify &&
                       error.action != UiErrorAction.update &&
                       error.action != UiErrorAction.login &&
                       (error.retryable || allowManualRetry) &&

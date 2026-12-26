@@ -89,6 +89,7 @@ abstract interface class UbaaShellHost {
   UserSummary? get user;
   bool get connecting;
   String? get connectionStatus;
+  String? get needsInteractionReason;
   VoidCallback? get onReconnect;
   ValueChanged<BuildContext>? get onCompleteLogin;
   Future<void> logout();
@@ -636,6 +637,42 @@ class _UbaaMainShellState extends WidgetNavigationState {
       });
     }
     final touchRefresh = uiIsTouchPlatform(context);
+    final reauthReason = _host.needsInteractionReason?.trim();
+    final completeLogin = _host.onCompleteLogin;
+    final showReauthBanner =
+        reauthReason != null &&
+        reauthReason.isNotEmpty &&
+        completeLogin != null;
+    final pagesStack = Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: wide && _wideAbout,
+          child: TickerMode(
+            enabled: !(wide && _wideAbout),
+            child: IndexedStack(
+              key: ValueKey<int>(_navEpoch),
+              index: _selectedIndex,
+              children: [
+                for (final tab in _tabs)
+                  TabNavigatorSlot(
+                    key: ValueKey<UiDestination>(tab),
+                    tab: tab,
+                    active:
+                        tab.index == _selectedIndex && !(wide && _wideAbout),
+                    visited: _visitedTabs.contains(tab),
+                    navigatorKey: _tabNavKeys[tab]!,
+                    observer: _tabObservers[tab]!,
+                    rootBuilder: (routeContext) =>
+                        _buildTabRootPane(routeContext, tab),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (wide && _wideAbout) _buildWideAboutPane(context, wide: wide),
+      ],
+    );
     final shellBody = _ShellEnvScope(
       revision: _envRevision,
       child: Row(
@@ -650,36 +687,22 @@ class _UbaaMainShellState extends WidgetNavigationState {
             ),
           Expanded(
             key: const ValueKey<String>('feature-pages'),
-            child: Stack(
-              fit: StackFit.expand,
+            child: Column(
               children: [
-                Offstage(
-                  offstage: wide && _wideAbout,
-                  child: TickerMode(
-                    enabled: !(wide && _wideAbout),
-                    child: IndexedStack(
-                      key: ValueKey<int>(_navEpoch),
-                      index: _selectedIndex,
-                      children: [
-                        for (final tab in _tabs)
-                          TabNavigatorSlot(
-                            key: ValueKey<UiDestination>(tab),
-                            tab: tab,
-                            active:
-                                tab.index == _selectedIndex &&
-                                !(wide && _wideAbout),
-                            visited: _visitedTabs.contains(tab),
-                            navigatorKey: _tabNavKeys[tab]!,
-                            observer: _tabObservers[tab]!,
-                            rootBuilder: (routeContext) =>
-                                _buildTabRootPane(routeContext, tab),
-                          ),
-                      ],
+                if (showReauthBanner)
+                  _ReauthBanner(
+                    reason: reauthReason,
+                    onReauthenticate: completeLogin,
+                  ),
+                Expanded(
+                  child: Builder(
+                    builder: (innerContext) => MediaQuery.removePadding(
+                      context: innerContext,
+                      removeTop: showReauthBanner,
+                      child: pagesStack,
                     ),
                   ),
                 ),
-                if (wide && _wideAbout)
-                  _buildWideAboutPane(context, wide: wide),
               ],
             ),
           ),
@@ -774,4 +797,72 @@ class _ShellEnvScope extends InheritedWidget {
   @override
   bool updateShouldNotify(_ShellEnvScope oldWidget) =>
       oldWidget.revision != revision;
+}
+
+/// 需要人工介入重新认证时展示在页面区顶部的 Material 3 提示横幅。
+class _ReauthBanner extends StatelessWidget {
+  const _ReauthBanner({required this.reason, required this.onReauthenticate});
+
+  final String reason;
+  final ValueChanged<BuildContext> onReauthenticate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final fg = colors.onErrorContainer;
+    return Material(
+      key: const ValueKey<String>('shell-reauth-banner'),
+      color: colors.errorContainer,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: colors.outlineVariant.withValues(alpha: 0.5),
+            ),
+          ),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: UbaaTheme.pageMaxWidth,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.lock_outline, size: 18, color: fg),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        reason,
+                        style: theme.textTheme.bodyMedium?.copyWith(color: fg),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: colors.error,
+                        foregroundColor: colors.onError,
+                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      onPressed: () => onReauthenticate(context),
+                      child: const Text('重新验证'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

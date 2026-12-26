@@ -178,6 +178,17 @@ pub struct BridgeClient {
         Arc<std::sync::Mutex<Vec<(u64, ubaa_core::facade::bhpan::BhpanTransfer)>>>,
 }
 
+fn parse_l0b_request_id(request_id: &str) -> Result<u64, BridgeError> {
+    request_id.trim().parse().map_err(|_| {
+        BridgeError::local(
+            BridgeErrorCode::InvalidInput,
+            ErrorKind::Input,
+            false,
+            "invalid l0b credential request id",
+        )
+    })
+}
+
 impl BridgeClient {
     /// 打开应用私有目录中的 Core client（适用于登录前与受限存储启动）。
     ///
@@ -338,14 +349,7 @@ impl BridgeClient {
         password: Option<String>,
     ) -> Result<(), BridgeError> {
         let secret = password.map(Zeroizing::new);
-        let id = request_id.trim().parse().map_err(|_| {
-            BridgeError::local(
-                BridgeErrorCode::InvalidInput,
-                ErrorKind::Input,
-                false,
-                "invalid l0b credential request id",
-            )
-        })?;
+        let id = parse_l0b_request_id(&request_id)?;
         let client = self.current_client()?;
         match secret {
             Some(password) if password.is_empty() => {
@@ -363,6 +367,27 @@ impl BridgeClient {
                 let _ = client.decline_l0b_credential(id);
             }
         }
+        Ok(())
+    }
+
+    /// 安全存储暂时不可用时结束本轮凭据请求，允许稍后重试。
+    ///
+    /// # Errors
+    /// 请求编号非法或客户端已销毁时返回稳定错误。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn decline_l0b_credential_transient(&self, request_id: String) -> Result<(), BridgeError> {
+        let id = parse_l0b_request_id(&request_id)?;
+        let _ = self.current_client()?.decline_l0b_credential_transient(id);
+        Ok(())
+    }
+
+    /// 手动重试前回收旧连接并解除短期冷却，保留已有路线。
+    ///
+    /// # Errors
+    /// 客户端已销毁时返回 `ClientDisposed`。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn prepare_manual_retry(&self) -> Result<(), BridgeError> {
+        self.current_client()?.prepare_manual_retry();
         Ok(())
     }
 

@@ -71,7 +71,13 @@ final class ResourceStore with CoreResourceSlots {
     accountId: () => _accountId,
     accountScope: () => _accountScope,
     session: _currentSession,
-    refreshCoreSlot: refreshCoreSlot,
+    refreshCoreSlot: (id, {required userInitiated, required forceRefresh}) =>
+        refreshCoreSlot(
+          id,
+          userInitiated: userInitiated,
+          forceRefresh: forceRefresh,
+          prepareRetry: false,
+        ),
   );
   late final _slotHydrator = LocalSlotHydrator(
     _coreSlots,
@@ -355,6 +361,22 @@ final class ResourceStore with CoreResourceSlots {
     scopeKey: scopeKey,
   );
 
+  bool _hasHomeTodoError() =>
+      slotHasError(homeTodos.value) ||
+      filterSlotsForAccountScope(
+        kHomeTodoSourceSlots,
+        _accountScope,
+      ).any((id) => slotHasError(_coreSlots[id]!.value));
+
+  bool hasHomeError() =>
+      slotHasError(scheduleToday.value) || _hasHomeTodoError();
+
+  void prepareManualRetry() {
+    final client = _client;
+    if (_disposed || client == null) return;
+    client.prepareManualRetry();
+  }
+
   Future<void> refreshCoreSlot(
     CoreSlotId id, {
     bool userInitiated = true,
@@ -362,6 +384,7 @@ final class ResourceStore with CoreResourceSlots {
     bool preferSilentWhenEmpty = false,
     bool supersedeInFlight = false,
     String? scopeKey,
+    bool prepareRetry = true,
   }) async {
     final client = _client;
     if (_disposed || client == null) return;
@@ -371,6 +394,9 @@ final class ResourceStore with CoreResourceSlots {
       return;
     }
     if (id == CoreSlotId.homeTodos) {
+      if (userInitiated && prepareRetry && _hasHomeTodoError()) {
+        client.prepareManualRetry();
+      }
       await _homeTodos.refreshHomeTodos(
         userInitiated: userInitiated,
         forceRefresh: forceRefresh,
@@ -388,6 +414,7 @@ final class ResourceStore with CoreResourceSlots {
       preferSilentWhenEmpty: preferSilentWhenEmpty,
       scopeKey: scopeKey,
       supersedeInFlight: supersedeInFlight,
+      prepareRetry: prepareRetry,
     );
     if (_disposed || epoch != _sessionGeneration) return;
     if (kHomeTodoSourceSlots.contains(id) &&
@@ -437,14 +464,17 @@ final class ResourceStore with CoreResourceSlots {
     DynamicResourceKey key, {
     bool userInitiated = false,
     bool forceRefresh = false,
+    bool prepareRetry = true,
   }) async {
-    if (_disposed || _client == null) return;
+    final client = _client;
+    if (_disposed || client == null) return;
     final slot = dynamicSlot<T>(key);
     await _loadDynamicEntry(
       key,
       slot,
       userInitiated: userInitiated,
       forceRefresh: forceRefresh,
+      prepareRetry: prepareRetry,
     );
   }
 
@@ -456,9 +486,13 @@ final class ResourceStore with CoreResourceSlots {
     bool preferSilentWhenEmpty = false,
     bool supersedeInFlight = false,
     String? scopeKey,
+    bool prepareRetry = false,
   }) async {
     final slot = _coreSlots[id]!;
     await slot.loadUntyped(
+      beforeFetch: userInitiated && prepareRetry && slotHasError(slot.value)
+          ? prepareManualRetry
+          : null,
       fetcher: (cancel) async {
         final read = await client.fetchCoreSlot(
           id,
@@ -496,17 +530,30 @@ final class ResourceStore with CoreResourceSlots {
     required bool userInitiated,
     required bool forceRefresh,
     bool supersedeInFlight = false,
+    bool prepareRetry = false,
   }) async {
     final client = _client;
     if (_disposed || client == null) return;
     final epoch = _sessionGeneration;
+    final hadErrorBeforeHydrate = slotHasError(slot.value);
     if (!forceRefresh &&
         !slot.value.hasData &&
         key.backing == ResourceBacking.sqliteBacked) {
       await _slotHydrator.hydrateDynamicIfEmpty(client, key, slot, epoch);
     }
-    if (_disposed || epoch != _sessionGeneration || slot.isDisposed) return;
+    if (_disposed ||
+        _client == null ||
+        epoch != _sessionGeneration ||
+        slot.isDisposed) {
+      return;
+    }
     await slot.loadUntyped(
+      beforeFetch:
+          userInitiated &&
+              prepareRetry &&
+              (hadErrorBeforeHydrate || slotHasError(slot.value))
+          ? prepareManualRetry
+          : null,
       fetcher: (cancel) async {
         final read = await client.fetchDynamicSlot(
           key,

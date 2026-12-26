@@ -22,6 +22,7 @@ String formatAuthInteractionReason(String? reason) {
     'l0b_captcha_required' => '校园网统一身份认证需要完成验证码校验，请重新验证',
     'l0b_invalid_credentials' => '已保存的登录凭据已失效，请重新输入密码',
     'l0b_declined' => '未启用自动续登或未保存密码，请手动重新验证',
+    'l0b_keystore_unavailable' => '无法读取已保存密码，请重新验证或稍后重试',
     'l0b_timeout' => '自动续登超时，请重新验证账号',
     'l0b_missing_username' => '缺少账号信息，请重新验证登录',
     'l0b_login_failed' => '自动续登失败，请重新验证账号',
@@ -282,7 +283,9 @@ Future<void> replyL0bCredentialRequest({
     } else {
       deliver();
     }
-  } on Object {
+  } on LocalAccountConflict {
     if (isCurrent()) client.declineL0bCredential(requestId);
+  } on Object {
+    if (isCurrent()) client.declineL0bCredentialTransient(requestId);
   }
 }

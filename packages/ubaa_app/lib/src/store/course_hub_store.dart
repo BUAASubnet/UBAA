@@ -190,6 +190,19 @@ extension CourseHubResourceStore on ResourceStore {
     if (await load(CoreSlotId.spocCourses)) rebuildCourseHubSnapshot();
   }
 
+  bool hasCourseHubError() {
+    final graduate = effectiveGraduate;
+    return <CoreSlotId>[
+      ...kCourseHubIndependentSlots,
+      if (graduate == null) CoreSlotId.portalIdentity,
+      if (graduate != true) ...[
+        CoreSlotId.scheduleTerms,
+        CoreSlotId.scheduleWeeks,
+        ...kCourseHubAcademicDataSlots,
+      ],
+    ].any((id) => slotHasError(coreSlot(id).value));
+  }
+
   Future<void> ensureCourseHubLoaded({
     AgendaService? agendaService,
     bool forceRefresh = false,
@@ -198,6 +211,9 @@ extension CourseHubResourceStore on ResourceStore {
     if (isDisposed || client == null) return;
     final epoch = sessionGeneration;
     courseHubState.courseHubEntered = true;
+    if (forceRefresh && hasCourseHubError()) {
+      prepareManualRetry();
+    }
     await _hydrateCourseHubLocal(client, epoch);
     if (isDisposed || epoch != sessionGeneration) return;
     rebuildCourseHubSnapshot();
@@ -339,6 +355,7 @@ extension CourseHubResourceStore on ResourceStore {
       id,
       userInitiated: forceRefresh,
       forceRefresh: forceRefresh,
+      prepareRetry: false,
     );
   }
 
