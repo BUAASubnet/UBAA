@@ -4,7 +4,7 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../feature_adapter.dart';
 
 final class HomeTrace {
-  final homeQueries = <(FeatureId, FeatureQuery)>[];
+  final homeQueries = <FeatureTarget>[];
   int commitCalls = 0;
 }
 
@@ -15,68 +15,43 @@ FakeBridgeAdapter createHomeAdapter({
   final log = trace ?? HomeTrace();
   return featureAdapter(
     readScheduleToday: () {
-      log.homeQueries.add((FeatureId.schedule, const FeatureQuery()));
+      log.homeQueries.add(CoreSlotId.scheduleToday);
       return _homeScheduleToday(state);
     },
     readScheduleTerms: () {
-      log.homeQueries.add((
-        FeatureId.schedule,
-        const FeatureQuery(view: FeatureQueryView.scheduleTerms),
-      ));
+      log.homeQueries.add(CoreSlotId.scheduleTerms);
       return _homeScheduleTerms();
     },
     readScheduleWeeks: (term) {
-      log.homeQueries.add((
-        FeatureId.schedule,
-        FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
-      ));
+      log.homeQueries.add(ScheduleWeeksKey(term));
       return _homeScheduleWeeks();
     },
     readScheduleWeek: (term, week) {
-      log.homeQueries.add((
-        FeatureId.schedule,
-        FeatureQuery(
-          view: FeatureQueryView.scheduleWeek,
-          term: term,
-          week: week,
-        ),
-      ));
+      log.homeQueries.add(ScheduleWeekKey(term: term, week: week));
       return _homeScheduleWeek(state);
     },
     readYgdkOverview: () {
-      log.homeQueries.add((FeatureId.ygdk, const FeatureQuery()));
+      log.homeQueries.add(CoreSlotId.ygdk);
       return _homeYgdk(state);
     },
     readSigninToday: () {
-      log.homeQueries.add((FeatureId.signin, const FeatureQuery()));
+      log.homeQueries.add(CoreSlotId.signinToday);
       return _homeSignin(state);
     },
     readCgyy: (key) {
-      log.homeQueries.add((
-        FeatureId.cgyy,
-        const FeatureQuery(view: FeatureQueryView.cgyyOrders),
-      ));
+      log.homeQueries.add(key);
       if (state == 'partial-error') {
         throw const BackendException(UbaaErrorCode.networkError);
       }
       return _homeCgyy(state);
     },
     readBykcChosen: () {
-      log.homeQueries.add((
-        FeatureId.bykc,
-        const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
-      ));
+      log.homeQueries.add(CoreSlotId.bykcChosen);
       return _homeBykcChosen(state);
     },
     readBykc: (key) {
       if (key is BykcCourseDetailKey) {
-        log.homeQueries.add((
-          FeatureId.bykc,
-          FeatureQuery(
-            view: FeatureQueryView.bykcDetail,
-            courseId: '${key.courseId}',
-          ),
-        ));
+        log.homeQueries.add(key);
         return _homeBykcDetail(state);
       }
       return const ReadResult<BykcCourseCatalogPage>(
@@ -99,36 +74,27 @@ FakeBridgeAdapter createHomeAdapter({
       );
     },
     readExams: (term) {
-      log.homeQueries.add((FeatureId.exam, FeatureQuery(term: term)));
+      log.homeQueries.add(
+        term == null ? CoreSlotId.exams : ExamArrangementKey(term),
+      );
       return _homeExams(state, term: term);
     },
     readSpocAssignments: () {
-      log.homeQueries.add((FeatureId.spoc, const FeatureQuery()));
+      log.homeQueries.add(CoreSlotId.spocAssignments);
       return _homeSpoc(state);
     },
     readSpocDetail: (id) {
-      log.homeQueries.add((
-        FeatureId.spoc,
-        FeatureQuery(view: FeatureQueryView.spocDetail, assignmentId: id),
-      ));
+      log.homeQueries.add(SpocDetailKey(id));
       return _homeSpocDetail(state, id);
     },
     readJudgeSummaries: (includeExpired) {
-      log.homeQueries.add((
-        FeatureId.judge,
-        FeatureQuery(includeExpired: includeExpired),
-      ));
+      log.homeQueries.add(JudgeSummariesKey(includeExpired: includeExpired));
       return _homeJudge(state);
     },
     readJudgeDetail: (courseId, assignmentId) {
-      log.homeQueries.add((
-        FeatureId.judge,
-        FeatureQuery(
-          view: FeatureQueryView.judgeDetail,
-          courseId: courseId,
-          assignmentId: assignmentId,
-        ),
-      ));
+      log.homeQueries.add(
+        JudgeDetailKey(courseId: courseId, assignmentId: assignmentId),
+      );
       return _homeJudgeDetail(state, courseId, assignmentId);
     },
     homeTodos: () async {
@@ -174,10 +140,7 @@ FakeBridgeAdapter createHomeAdapter({
             statusLabel: '待打卡',
             timeLabel: '合成截止',
             sortTime: request.now,
-            navigation: const FeatureReadNavigation(
-              feature: FeatureId.ygdk,
-              query: FeatureQuery(),
-            ),
+            navigation: const OpenFeatureRootTarget(feature: FeatureId.ygdk),
           ),
       ];
       const preview = [

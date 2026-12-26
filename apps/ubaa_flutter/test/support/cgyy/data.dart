@@ -4,7 +4,7 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../feature_adapter.dart';
 
 final class RoomTrace {
-  final roomReads = <FeatureQuery>[];
+  final roomReads = <CgyyKey>[];
   final preparedRooms = <CgyySubmitInput>[];
   int commitCalls = 0;
   bool emptyNext = false;
@@ -16,10 +16,8 @@ FakeBridgeAdapter createRoomAdapter({
 }) {
   final log = trace ?? RoomTrace();
   return featureAdapter(
-    read: (_, _) =>
-        const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
     readCgyy: (key) {
-      log.roomReads.add(_queryFor(key));
+      log.roomReads.add(key);
       if (log.emptyNext || state == 'empty') {
         log.emptyNext = false;
         return _emptyFor(key);
@@ -47,24 +45,6 @@ FakeBridgeAdapter createRoomAdapter({
     },
   );
 }
-
-FeatureQuery _queryFor(CgyyKey key) => switch (key) {
-  CgyySitesKey() => const FeatureQuery(view: FeatureQueryView.summary),
-  CgyyDayKey(:final siteId, :final date) => FeatureQuery(
-    view: FeatureQueryView.cgyyDayInfo,
-    siteId: siteId,
-    date: DateTime.tryParse(date),
-  ),
-  CgyyOrderDetailKey(:final orderId) => FeatureQuery(
-    view: FeatureQueryView.cgyyOrderDetail,
-    orderId: orderId,
-  ),
-  CgyyOrdersKey(:final page, :final size) => FeatureQuery(
-    view: FeatureQueryView.cgyyOrders,
-    page: page,
-    size: size,
-  ),
-};
 
 Object _emptyFor(CgyyKey key) => switch (key) {
   CgyySitesKey() => const ReadResult<List<CgyyVenueSite>>(

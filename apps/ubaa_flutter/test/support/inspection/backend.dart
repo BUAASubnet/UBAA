@@ -34,7 +34,6 @@ FakeBridgeAdapter createInspectionAdapter({
 
   return featureAdapter(
     mutationSeq: 0,
-    read: data.read,
     readScheduleToday: data.readScheduleToday,
     readScheduleTerms: data.readScheduleTerms,
     readScheduleWeeks: data.readScheduleWeeks,

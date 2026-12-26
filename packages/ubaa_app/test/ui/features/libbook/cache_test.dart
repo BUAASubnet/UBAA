@@ -378,7 +378,6 @@ void main() {
         home: ShellFixture(
           initialDestination: UiDestination.campus,
           store: store,
-          snapshots: resolvedHomeSnapshots(),
         ).build(),
       ),
     );

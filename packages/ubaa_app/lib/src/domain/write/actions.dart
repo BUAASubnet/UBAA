@@ -155,7 +155,7 @@ class SigninPerformAction extends FeatureAction {
 /// 单个图书馆座位的 Core 已核对预约目标。
 ///
 /// 六个目标字段由读取查询上下文和 Bridge 的 typed 座位目标共同组成；消费端不得
-/// 从 `FeatureDetail.fields` 的展示文案重建这些值。
+/// 从展示文案重建这些值。
 @immutable
 class LibbookReserveAction extends FeatureAction {
   const LibbookReserveAction({

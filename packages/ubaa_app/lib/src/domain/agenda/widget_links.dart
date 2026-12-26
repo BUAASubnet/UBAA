@@ -1,17 +1,47 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart' show Week;
 
 import '../feature/catalog.dart';
-import '../feature/query.dart';
-import '../feature/read_navigation.dart';
+import '../feature/navigation.dart';
 import 'presentation.dart';
 import 'school.dart';
+
+Map<String, String> _widgetFields(FeatureNavigationTarget target) =>
+    switch (target) {
+      OpenFeatureRootTarget(:final feature, :final term) => {
+        'view': switch (feature) {
+          FeatureId.exam => 'examArranged',
+          FeatureId.signin => 'signinPending',
+          _ => 'summary',
+        },
+        if (term != null) 'term': term,
+      },
+      OpenBykcCourseTarget(:final courseId) => {
+        'view': courseId == null ? 'bykcChosenCourses' : 'bykcDetail',
+        if (courseId != null) 'courseId': '$courseId',
+      },
+      OpenSpocDetailTarget(:final assignmentId) => {
+        'view': 'spocDetail',
+        'assignmentId': assignmentId,
+      },
+      OpenJudgeDetailTarget(:final courseId, :final assignmentId) => {
+        'view': 'judgeDetail',
+        'courseId': courseId,
+        'assignmentId': assignmentId,
+      },
+      OpenCgyyOrdersTarget() => {'view': 'cgyyOrders'},
+      OpenCgyyLockCodeTarget() => {'view': 'cgyyLockCode'},
+      OpenScheduleTarget(:final term) => {
+        'view': 'summary',
+        if (term != null) 'term': term,
+      },
+    };
 
 String widgetLink(
   String owner,
   String target, {
   String? date,
   ({String term, int number})? scheduleWeek,
-  FeatureReadNavigation? navigation,
+  FeatureNavigationTarget? navigation,
 }) => Uri(
   scheme: 'ubaa',
   host: 'widget',
@@ -26,10 +56,7 @@ String widgetLink(
     },
     if (navigation != null) ...{
       'feature': navigation.feature.name,
-      'view': navigation.query.view.name,
-      if (navigation.query.courseId case final id?) 'courseId': id,
-      if (navigation.query.assignmentId case final id?) 'assignmentId': id,
-      if (navigation.query.term case final term?) 'term': term,
+      ..._widgetFields(navigation),
     },
   },
 ).toString();
@@ -38,8 +65,8 @@ final class WidgetLaunch {
   const WidgetLaunch(this.target, {this.date, this.navigation});
   final String target;
   final DateTime? date;
-  final FeatureReadNavigation? navigation;
-  Future<FeatureReadNavigation?> scheduleNavigation(
+  final FeatureNavigationTarget? navigation;
+  Future<FeatureNavigationTarget?> scheduleNavigation(
     Future<Week?> Function(DateTime) weekOn,
   ) async {
     if (target != 'schedule' || date == null) return null;
@@ -47,14 +74,7 @@ final class WidgetLaunch {
       final week = await weekOn(date!);
       return week == null
           ? null
-          : FeatureReadNavigation(
-              feature: FeatureId.schedule,
-              query: FeatureQuery(
-                view: FeatureQueryView.scheduleWeek,
-                term: week.term,
-                week: week.serialNumber,
-              ),
-            );
+          : OpenScheduleTarget(term: week.term, week: week.serialNumber);
     } on Object {
       return null;
     }
@@ -69,14 +89,7 @@ WidgetLaunch? _scheduleWeekLaunch(Map<String, String> values) {
   }
   return WidgetLaunch(
     'schedule',
-    navigation: FeatureReadNavigation(
-      feature: FeatureId.schedule,
-      query: FeatureQuery(
-        view: FeatureQueryView.scheduleWeek,
-        term: term,
-        week: week,
-      ),
-    ),
+    navigation: OpenScheduleTarget(term: term, week: week),
   );
 }
 
@@ -147,17 +160,10 @@ WidgetLaunch? parseWidgetLaunch(String raw, {required String? owner}) {
         term: values['term'],
       ),
     );
-    final allowed = {
-      'target',
-      'owner',
-      'feature',
-      'view',
-      if (nav.query.courseId != null) 'courseId',
-      if (nav.query.assignmentId != null) 'assignmentId',
-      if (nav.query.term != null) 'term',
-    };
+    final expected = _widgetFields(nav);
+    final allowed = {'owner', 'target', 'feature', ...expected.keys};
     if (values.keys.any((key) => !allowed.contains(key)) ||
-        values['view'] != null && values['view'] != nav.query.view.name)
+        values['view'] != null && values['view'] != expected['view'])
       return null;
     return WidgetLaunch('feature', navigation: nav);
   } on FormatException {

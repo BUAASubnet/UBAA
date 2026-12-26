@@ -8,11 +8,11 @@ import '../../feature_adapter.dart';
 final class ScheduleTrace {
   ScheduleTrace({this.state = 'normal'});
   final String state;
-  final scheduleReads = <FeatureQuery>[];
+  final scheduleReads = <ScheduleWeekKey>[];
   bool fail = false;
-  final selections = <FeatureQuery>[];
+  final selections = <CoreSlotId>[];
   Completer<void>? weekGate;
-  FeatureQueryView? failOptions;
+  CoreSlotId? failOptions;
   String title(String value) => state == 'long'
       ? '$value 大学生校园学习与课程安排的完整较长名称 大学生校园学习与课程安排的完整较长名称'
       : value;
@@ -20,19 +20,17 @@ final class ScheduleTrace {
 
 FakeBridgeAdapter createScheduleNavigationAdapter({
   ScheduleTrace? trace,
-  Future<void> Function(FeatureQueryView)? beforeRead,
+  Future<void> Function(CoreSlotId)? beforeRead,
 }) {
   final log = trace ?? ScheduleTrace();
   final state = log.state;
   return featureAdapter(
     readScheduleTerms: () async {
-      await beforeRead?.call(FeatureQueryView.scheduleTerms);
-      if (log.failOptions == FeatureQueryView.scheduleTerms) {
+      await beforeRead?.call(CoreSlotId.scheduleTerms);
+      if (log.failOptions == CoreSlotId.scheduleTerms) {
         throw const BackendException(UbaaErrorCode.networkError);
       }
-      log.selections.add(
-        const FeatureQuery(view: FeatureQueryView.scheduleTerms),
-      );
+      log.selections.add(CoreSlotId.scheduleTerms);
       return ReadResult<List<Term>>(
         resolvedRoute: ConnectionMode.direct,
         data: <Term>[
@@ -52,13 +50,11 @@ FakeBridgeAdapter createScheduleNavigationAdapter({
       );
     },
     readScheduleWeeks: (term) async {
-      await beforeRead?.call(FeatureQueryView.scheduleWeeks);
-      if (log.failOptions == FeatureQueryView.scheduleWeeks) {
+      await beforeRead?.call(CoreSlotId.scheduleWeeks);
+      if (log.failOptions == CoreSlotId.scheduleWeeks) {
         throw const BackendException(UbaaErrorCode.networkError);
       }
-      log.selections.add(
-        FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
-      );
+      log.selections.add(CoreSlotId.scheduleWeeks);
       if (log.weekGate case final gate?) {
         await gate.future;
       }
@@ -102,17 +98,11 @@ FakeBridgeAdapter createScheduleNavigationAdapter({
       );
     },
     readScheduleWeek: (term, week) async {
-      await beforeRead?.call(FeatureQueryView.scheduleWeek);
-      if (log.failOptions == FeatureQueryView.scheduleWeek) {
+      await beforeRead?.call(CoreSlotId.scheduleWeek);
+      if (log.failOptions == CoreSlotId.scheduleWeek) {
         throw const BackendException(UbaaErrorCode.networkError);
       }
-      log.scheduleReads.add(
-        FeatureQuery(
-          view: FeatureQueryView.scheduleWeek,
-          term: term,
-          week: week,
-        ),
-      );
+      log.scheduleReads.add(ScheduleWeekKey(term: term, week: week));
       if (log.fail ||
           (state == 'first-error' && log.scheduleReads.length == 1)) {
         throw const BackendException(UbaaErrorCode.networkError);

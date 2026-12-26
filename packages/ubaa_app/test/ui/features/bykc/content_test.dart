@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/ui/features/bykc/page.dart' show BykcTab;
 import 'package:ubaa_app/src/ui/common/paged_list.dart';
 import 'package:ubaa_app/src/ui/features/bykc/catalog_view.dart';
 import 'package:ubaa_app/ubaa_app.dart'
@@ -15,7 +16,6 @@ import 'package:ubaa_app/ui.dart' show UiDestination;
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-import '../../support/home_shell_harness.dart';
 import '../../support/write_harness.dart';
 
 void main() {
@@ -30,11 +30,7 @@ void main() {
       signOutEligibility: ActionEligibility.denied,
       deselectEligibility: ActionEligibility.denied,
     );
-    await _open(
-      tester,
-      view: FeatureQueryView.bykcChosenCourses,
-      chosenCourses: [chosenCourse],
-    );
+    await _open(tester, view: BykcTab.chosen, chosenCourses: [chosenCourse]);
     expect(
       tester
           .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '退选'))
@@ -208,7 +204,7 @@ void main() {
   testWidgets('博雅有效次数为零仍显示，分类达标不由前端重算', (tester) async {
     await _open(
       tester,
-      view: FeatureQueryView.bykcStatistics,
+      view: BykcTab.statistics,
       statistics: const BykcStatistics(
         totalValidCount: 0,
         categories: <BykcStatistic>[
@@ -233,7 +229,7 @@ void main() {
 
 Future<void> _open(
   WidgetTester tester, {
-  FeatureQueryView view = FeatureQueryView.summary,
+  BykcTab view = BykcTab.catalog,
   List<BykcCourseCatalogItem> catalogItems = const [],
   List<BykcChosenCourse> chosenCourses = const [],
   BykcStatistics statistics = const BykcStatistics(
@@ -344,7 +340,6 @@ Future<void> _open(
         initialDestination: UiDestination.study,
         user: const UserSummary(username: 'synthetic'),
         store: store,
-        snapshots: resolvedHomeSnapshots(),
         onRefresh: () async {},
         onRetryFeature: (_) async {},
         onBykcCourseAction: (_, __) async => throw StateError('本用例禁止写入'),
@@ -354,14 +349,12 @@ Future<void> _open(
     ),
   );
   await tester.pumpAndSettle();
-  if (view == FeatureQueryView.summary) {
+  if (view == BykcTab.catalog) {
     await openFeature(tester, FeatureId.bykc);
   } else {
     await tester.tap(find.widgetWithText(Card, FeatureId.bykc.title));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.text(view == FeatureQueryView.bykcStatistics ? '统计' : '已选'),
-    );
+    await tester.tap(find.text(view == BykcTab.statistics ? '统计' : '已选'));
     await tester.pumpAndSettle();
   }
 }

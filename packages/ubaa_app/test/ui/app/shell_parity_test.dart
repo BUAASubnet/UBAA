@@ -9,6 +9,7 @@ import '../agenda/view/view_modes_test.dart' show at;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show ScheduleWeekKey;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/app/home.dart' show HomeView;
 import 'package:ubaa_app/src/ui/features/agenda/view.dart';
@@ -42,7 +43,7 @@ void main() {
         homeTodo: true,
       );
       final service = await opened(MemoryAgenda()..school.add(item));
-      final queries = <FeatureQuery>[];
+      final queries = <ScheduleWeekKey>[];
       await mount(
         tester,
         tab: tab,
@@ -71,13 +72,13 @@ void main() {
         await tester.tap(find.text('查看原页面'));
       }
       await tester.pumpAndSettle();
-      expect(queries.single.view, FeatureQueryView.scheduleWeek);
+      expect(queries, hasLength(1));
       expect(queries.first.term, navigation.term);
       expect(queries.first.week, navigation.week);
     });
   }
   testWidgets('周表组件直接打开指定学期和周次，不重新按日期选周', (tester) async {
-    final queries = <FeatureQuery>[];
+    final queries = <ScheduleWeekKey>[];
     await mount(tester, queries: queries);
     for (final (term, week) in [('20261', 6), ('20252', 3)]) {
       final target = parseWidgetLaunch(
@@ -124,7 +125,7 @@ void main() {
     );
   });
   testWidgets('组件查周未返回时切页，迟到的结果不改变当前页面', (tester) async {
-    final queries = <FeatureQuery>[];
+    final queries = <ScheduleWeekKey>[];
     await mount(tester, queries: queries);
     final shell = tester.state<WidgetNavigationState>(
       find.byType(UbaaMainShell),

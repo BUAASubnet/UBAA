@@ -121,13 +121,6 @@ void main() {
             visible: true,
             cacheEpoch: 0,
             homeClock: Clock(() => now),
-            snapshots: {
-              for (final feature in FeatureId.values)
-                feature: FeatureSnapshot(
-                  feature: feature,
-                  status: FeatureLoadStatus.empty,
-                ),
-            },
             onProjectTodos: (request) async => HomeTodoProjection([
               HomeTodo(
                 id: 'signin:synthetic',
@@ -286,20 +279,12 @@ Future<Scenario> mount(
   }
 
   seedSignin(isStale: stale);
-  final snapshots = {
-    for (final feature in FeatureId.values)
-      feature: FeatureSnapshot(
-        feature: feature,
-        status: FeatureLoadStatus.empty,
-      ),
-  };
   await tester.pumpWidget(
     MaterialApp(
       home: StatefulBuilder(
         builder: (_, rebuild) => coordinatedShell(
           user: const UserSummary(username: 'synthetic'),
           store: store,
-          snapshots: snapshots,
           onRefresh: () async {},
           onRetryFeature: (feature) async {
             state.refreshes++;
@@ -309,7 +294,6 @@ Future<Scenario> mount(
               }
             });
           },
-          onFeatureQuery: (_, _) async {},
           onFetchSigninQr: (target, _) async {
             state.qrTargets.add(target);
             if (fetchFailure) throw StateError('合成错误');

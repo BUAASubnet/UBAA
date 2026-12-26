@@ -76,9 +76,29 @@ void main() {
       callCount++;
       if (callCount == 1) {
         await pause.pause();
-        return const FeatureResult.success(summary: '旧请求迟到结果');
+        return ReadResult<List<LibBookSeat>>(
+          data: [
+            LibBookSeat(
+              id: '1',
+              name: '旧请求迟到结果',
+              no: '1',
+              statusName: '',
+              reserveEligibility: ActionEligibility.unknown,
+            ),
+          ],
+        );
       }
-      return const FeatureResult.success(summary: '新页面最新结果');
+      return ReadResult<List<LibBookSeat>>(
+        data: [
+          LibBookSeat(
+            id: '1',
+            name: '新页面最新结果',
+            no: '1',
+            statusName: '',
+            reserveEligibility: ActionEligibility.unknown,
+          ),
+        ],
+      );
     };
 
     const key = LibbookSeatsKey(
@@ -94,10 +114,10 @@ void main() {
     );
     addTearDown(store.dispose);
 
-    final oldSlot = store.dynamicSlot<FeatureResult>(key);
+    final oldSlot = store.dynamicSlot<ReadResult<List<LibBookSeat>>>(key);
     void noop() {}
     oldSlot.addListener(noop);
-    final oldReq = store.refreshDynamicSlot<FeatureResult>(key);
+    final oldReq = store.refreshDynamicSlot<ReadResult<List<LibBookSeat>>>(key);
     await pause.reached;
 
     // 离开页面并在宽限期满后驱逐旧槽位
@@ -107,16 +127,19 @@ void main() {
     expect(client.cancelledDynamicKeys, [key]);
 
     // 重新进入同一页面并完成第二次请求
-    final newSlot = store.dynamicSlot<FeatureResult>(key);
+    final newSlot = store.dynamicSlot<ReadResult<List<LibBookSeat>>>(key);
     newSlot.addListener(noop);
-    await store.refreshDynamicSlot<FeatureResult>(key);
-    expect(newSlot.value.data?.summary, '新页面最新结果');
+    await store.refreshDynamicSlot<ReadResult<List<LibBookSeat>>>(key);
+    expect(newSlot.value.data?.data.single.name, '新页面最新结果');
 
     // 放行旧请求：既不复活旧槽位，也不覆写新槽位
     pause.release();
     await oldReq;
-    expect(store.dynamicSlot<FeatureResult>(key), same(newSlot));
-    expect(newSlot.value.data?.summary, '新页面最新结果');
+    expect(
+      store.dynamicSlot<ReadResult<List<LibBookSeat>>>(key),
+      same(newSlot),
+    );
+    expect(newSlot.value.data?.data.single.name, '新页面最新结果');
     newSlot.removeListener(noop);
   });
 }

@@ -7,7 +7,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/src/ui/common/feature_detail.dart';
+import 'package:ubaa_app/src/ui/common/resource_page_scaffold.dart';
 import 'package:ubaa_app/src/ui/shared/loading.dart';
 
 void main() {
@@ -184,23 +184,28 @@ void main() {
   });
 
   testWidgets('同查询刷新保留列表位置，换查询空快照不冒用旧结果', (tester) async {
-    final ready = FeatureSnapshot(
-      feature: FeatureId.signin,
-      status: FeatureLoadStatus.success,
-      details: [for (var i = 0; i < 40; i++) FeatureDetail(title: '合成记录 $i')],
+    final ready = SlotState(
+      data: ReadResult(data: [for (var i = 0; i < 40; i++) '合成记录 $i']),
     );
-    Future<void> mount(FeatureSnapshot snapshot) => tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: FeatureDetailView(
-            feature: FeatureId.signin,
-            snapshot: snapshot,
-            onBack: () {},
-            onRetry: () async {},
+    Future<void> mount(SlotState<ReadResult<List<String>>> state) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ResourcePageScaffold<List<String>>(
+                state: state,
+                emptyTitle: '今天没有课程',
+                searchHint: '搜索课程',
+                isEmpty: (items) => items.isEmpty,
+                builder: (_, items, _) => ListView.builder(
+                  itemExtent: 60,
+                  itemCount: items.length,
+                  itemBuilder: (_, index) => Text(items[index]),
+                ),
+                onRetry: () {},
+              ),
+            ),
           ),
-        ),
-      ),
-    );
+        );
     // 列表上方的搜索框自带横向滚动，这里只取纵向结果列表。
     final list = find
         .byWidgetPredicate(
@@ -216,31 +221,21 @@ void main() {
     final before = tester.getTopLeft(anchor);
     final scroll = tester.state<ScrollableState>(list);
     final offset = scroll.position.pixels;
-    await mount(ready.copyWith(status: FeatureLoadStatus.loading));
+    await mount(ready.copyWith(activity: SyncActivity.userRefreshing));
     expect(anchor, findsOneWidget);
     expect(tester.getTopLeft(anchor), before);
     expect(scroll.position.pixels, offset);
     await mount(ready);
     expect(tester.getTopLeft(anchor), before);
-    await mount(
-      const FeatureSnapshot(
-        feature: FeatureId.signin,
-        status: FeatureLoadStatus.loading,
-      ),
-    );
+    await mount(const SlotState(activity: SyncActivity.initialLoading));
     expect(anchor, findsNothing);
-    await mount(
-      const FeatureSnapshot(
-        feature: FeatureId.signin,
-        status: FeatureLoadStatus.empty,
-      ),
-    );
+    const empty = SlotState(data: ReadResult(data: <String>[]));
+    await mount(empty);
     expect(find.text('今天没有课程'), findsOneWidget);
     final emptyPosition = tester.getTopLeft(find.text('今天没有课程'));
     await mount(
-      FeatureSnapshot(
-        feature: FeatureId.signin,
-        status: FeatureLoadStatus.loading,
+      empty.copyWith(
+        activity: SyncActivity.userRefreshing,
         updatedAt: DateTime(2026, 10, 20),
       ),
     );

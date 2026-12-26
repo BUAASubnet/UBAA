@@ -84,7 +84,6 @@ void main() {
           home: coordinatedShell(
             user: const UserSummary(username: 'fixture'),
             store: store,
-            snapshots: const {},
             onRefresh: () async {},
             onRetryFeature: (_) async {},
             onLogout: () async {},
@@ -143,7 +142,6 @@ void main() {
         home: coordinatedShell(
           user: const UserSummary(username: 'synthetic'),
           store: store,
-          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onLogout: () async {},

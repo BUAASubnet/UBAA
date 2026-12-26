@@ -102,16 +102,16 @@
 | 启动、登录、主页和个人/诊断页 | [app/splash.dart](../../packages/ubaa_app/lib/src/ui/app/splash.dart)、[login.dart](../../packages/ubaa_app/lib/src/ui/app/login.dart)、[home.dart](../../packages/ubaa_app/lib/src/ui/app/home.dart)、[profile.dart](../../packages/ubaa_app/lib/src/ui/app/profile.dart) |
 | 页签/详情导航与直接写接线 | [app/shell.dart](../../packages/ubaa_app/lib/src/ui/app/shell.dart)、[app/shell_write.dart](../../packages/ubaa_app/lib/src/ui/app/shell_write.dart) |
 | 刷新状态指示器与骨架/提示组件 | [shared/sync_status.dart](../../packages/ubaa_app/lib/src/ui/shared/sync_status.dart)、[shared/loading.dart](../../packages/ubaa_app/lib/src/ui/shared/loading.dart) |
-| 查询控制器创建/释放、输入校验与提交 | [common/filters/feature_filters.dart](../../packages/ubaa_app/lib/src/ui/common/filters/feature_filters.dart) |
-| loading/empty/failure/stale 和查询/详情组合 | [common/feature_detail.dart](../../packages/ubaa_app/lib/src/ui/common/feature_detail.dart) |
-| 本地筛选、详情行组合与选择集合生命周期 | [common/details/detail_list.dart](../../packages/ubaa_app/lib/src/ui/common/details/detail_list.dart)；字段展示在 [detail_fields.dart](../../packages/ubaa_app/lib/src/ui/common/detail_fields.dart) |
-| 服务端/本地翻页控件与错误卡 | [common/paged_results.dart](../../packages/ubaa_app/lib/src/ui/common/paged_results.dart)、[error_card.dart](../../packages/ubaa_app/lib/src/ui/common/error_card.dart) |
+| 功能页导航与页面选择 | [app/shell_feature_pages.dart](../../packages/ubaa_app/lib/src/ui/app/shell_feature_pages.dart) |
+| 加载、空态、失败、过期提示与搜索记忆 | [common/resource_page_scaffold.dart](../../packages/ubaa_app/lib/src/ui/common/resource_page_scaffold.dart) |
+| 槽位可见性与详情字段展示 | [common/slot_visibility_scope.dart](../../packages/ubaa_app/lib/src/ui/common/slot_visibility_scope.dart)、[common/detail_fields.dart](../../packages/ubaa_app/lib/src/ui/common/detail_fields.dart) |
+| 分页合并与错误卡 | [common/paged_list.dart](../../packages/ubaa_app/lib/src/ui/common/paged_list.dart)、[common/error_card.dart](../../packages/ubaa_app/lib/src/ui/common/error_card.dart) |
 | 课表、考试、成绩、空教室查询控件 | [features/academic/](../../packages/ubaa_app/lib/src/ui/features/academic/) |
 | SPOC/Judge 作业与每日课程查询、签到二维码 | [features/coursework/](../../packages/ubaa_app/lib/src/ui/features/coursework/) |
 | SPOC 课堂选择、节次列表与播放页 | [features/spoc_classroom/](../../packages/ubaa_app/lib/src/ui/features/spoc_classroom/) |
 | 博雅、图书馆的领域查询与 typed 写按钮 | [features/bykc/](../../packages/ubaa_app/lib/src/ui/features/bykc/)、[libbook/](../../packages/ubaa_app/lib/src/ui/features/libbook/) |
 | 研讨室、阳光打卡、评教的领域查询、typed action 与选择控件 | [features/cgyy/](../../packages/ubaa_app/lib/src/ui/features/cgyy/)、[ygdk/](../../packages/ubaa_app/lib/src/ui/features/ygdk/)、[evaluation/](../../packages/ubaa_app/lib/src/ui/features/evaluation/) |
-| 研讨室预约与阳光打卡输入表单 | [features/cgyy/detail_list.dart](../../packages/ubaa_app/lib/src/ui/features/cgyy/detail_list.dart)、[features/ygdk/detail_list.dart](../../packages/ubaa_app/lib/src/ui/features/ygdk/detail_list.dart) |
+| 研讨室预约与阳光打卡输入表单 | [write/cgyy/form.dart](../../packages/ubaa_app/lib/src/ui/write/cgyy/form.dart)、[write/ygdk/form.dart](../../packages/ubaa_app/lib/src/ui/write/ygdk/form.dart) |
 | 前端不可逆确认弹窗与写回调定义 | [shared/dialogs/confirmation.dart](../../packages/ubaa_app/lib/src/ui/shared/dialogs/confirmation.dart)、[write_callbacks.dart](../../packages/ubaa_app/lib/src/ui/write_callbacks.dart) |
 
 普通回归按领域位于 [UI tests](../../packages/ubaa_app/test/ui/)、[App session tests](../../packages/ubaa_app/test/session/)、[Host tests](../../packages/ubaa_app/test/host/) 和 [App tests](../../apps/ubaa_flutter/test/)；覆盖范围见[工程规范与测试](../development/engineering-and-testing.md#测试策略与各层职责)。

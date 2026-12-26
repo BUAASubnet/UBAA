@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show FilterChip;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/store/resource_keys.dart';
@@ -134,7 +135,12 @@ void main() {
     expect(find.text('当前已提交'), findsNothing);
     expect(find.text('当前未提交'), findsOneWidget);
     await openQueryPanel(tester);
-    await tester.tap(find.text('仅显示未提交'));
+    final unfinished = find.widgetWithText(FilterChip, '仅显示未提交');
+    expect(tester.widget<FilterChip>(unfinished).selected, isTrue);
+    expect(find.text('加载历史作业'), findsNothing);
+    await tester.tap(unfinished);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(unfinished).selected, isFalse);
     await closeQueryPanel(tester);
     expect(find.text('当前已提交'), findsOneWidget);
     expect(
@@ -145,6 +151,13 @@ void main() {
     await tester.tap(find.text('仅显示未提交'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('显示已截止'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilterChip>(find.widgetWithText(FilterChip, '显示已截止'))
+          .selected,
+      isTrue,
+    );
     await closeQueryPanel(tester);
     expect(find.text('历史未提交'), findsOneWidget);
     expect(find.text('历史已提交'), findsNothing);

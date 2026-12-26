@@ -98,7 +98,6 @@ void _registerInitialWriteTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: store,
-          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcCourseAction: (operation, courseId) async {
@@ -209,7 +208,6 @@ void _registerInitialWriteTests() {
               home: coordinatedShell(
                 user: const UserSummary(username: 'student'),
                 store: store,
-                snapshots: const {},
                 onRefresh: () async {},
                 onRetryFeature: (_) async {},
                 onFetchSigninQr: (scheduleId, offset) async {

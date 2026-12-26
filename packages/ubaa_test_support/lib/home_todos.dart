@@ -12,7 +12,7 @@ Future<HomeTodoProjection> homeTodoFixture(
       final result = spocSlot.data;
       if (result != null) {
         for (final item in result.data.assignments) {
-          if (item.readNavigation case final navigation?) {
+          if (item.navigationTarget case final navigation?) {
             todos.add(
               HomeTodo(
                 id: 'spoc:${item.title}',
@@ -36,7 +36,7 @@ Future<HomeTodoProjection> homeTodoFixture(
       final result = judgeSlot.data;
       if (result != null) {
         for (final item in result.data) {
-          if (item.readNavigation() case final navigation?) {
+          if (item.navigationTarget() case final navigation?) {
             todos.add(
               HomeTodo(
                 id: 'judge:${item.title}',
@@ -78,9 +78,8 @@ Future<HomeTodoProjection> homeTodoFixture(
               statusLabel: statuses[course.courseName] ?? '',
               timeLabel: '明天 12:00 截止',
               sortTime: request.now,
-              navigation: const FeatureReadNavigation(
+              navigation: const OpenFeatureRootTarget(
                 feature: FeatureId.signin,
-                query: FeatureQuery(view: FeatureQueryView.signinPending),
               ),
               signin: online ? course : null,
               signinAction: course.performAction(writesEnabled: online),
@@ -104,10 +103,7 @@ Future<HomeTodoProjection> homeTodoFixture(
               statusLabel: statuses[title] ?? '',
               timeLabel: '明天 12:00 截止',
               sortTime: request.now,
-              navigation: const FeatureReadNavigation(
-                feature: FeatureId.cgyy,
-                query: FeatureQuery(view: FeatureQueryView.cgyyOrders),
-              ),
+              navigation: const OpenCgyyOrdersTarget(),
             ),
           );
         }
@@ -126,13 +122,7 @@ Future<HomeTodoProjection> homeTodoFixture(
               statusLabel: statuses[course.courseName] ?? '',
               timeLabel: '明天 12:00 截止',
               sortTime: request.now,
-              navigation: FeatureReadNavigation(
-                feature: FeatureId.bykc,
-                query: FeatureQuery(
-                  view: FeatureQueryView.bykcDetail,
-                  courseId: '${course.courseId}',
-                ),
-              ),
+              navigation: OpenBykcCourseTarget(courseId: course.courseId),
             ),
           );
         }
@@ -152,12 +142,9 @@ Future<HomeTodoProjection> homeTodoFixture(
               statusLabel: statuses[exam.courseName] ?? '',
               timeLabel: '明天 12:00 截止',
               sortTime: request.now,
-              navigation: FeatureReadNavigation(
+              navigation: OpenFeatureRootTarget(
                 feature: FeatureId.exam,
-                query: FeatureQuery(
-                  view: FeatureQueryView.examArranged,
-                  term: term,
-                ),
+                term: term,
               ),
             ),
           );

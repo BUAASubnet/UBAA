@@ -52,7 +52,6 @@ void main() {
             user: const UserSummary(username: 'student'),
             store: store,
             writeEnabled: enabled,
-            snapshots: resolvedHomeSnapshots(),
             onBykcCourseAction: (_, __) async => const ActionResult(
               operation: WriteOperation.bykcSelectCourse,
               success: true,

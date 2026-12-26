@@ -26,10 +26,7 @@ final class StoreAssignment {
   bool get submitted => score != null;
   String get statusLabel => submitted ? '已提交' : '未提交';
 
-  FeatureReadNavigation get navigation => FeatureReadNavigation(
-    feature: FeatureId.spoc,
-    query: FeatureQuery(view: FeatureQueryView.spocDetail, assignmentId: id),
-  );
+  OpenSpocDetailTarget get navigation => OpenSpocDetailTarget(assignmentId: id);
 
   SpocAssignmentSummary get summary => SpocAssignmentSummary(
     assignmentId: id,
@@ -156,10 +153,8 @@ final class StoreExam {
   DateTime get date => storeDate(week, day);
   String get title => '${course.name}$titleSuffix';
 
-  FeatureReadNavigation get navigation => const FeatureReadNavigation(
-    feature: FeatureId.exam,
-    query: FeatureQuery(view: FeatureQueryView.examArranged, term: storeTerm),
-  );
+  OpenFeatureRootTarget get navigation =>
+      const OpenFeatureRootTarget(feature: FeatureId.exam, term: storeTerm);
 
   Exam get exam => Exam(
     courseName: title,

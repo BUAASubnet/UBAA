@@ -18,6 +18,7 @@ import '../../ui/write_callbacks.dart';
 import '../host_config.dart';
 import '../local_data.dart';
 import '../session_bindings.dart';
+import '../session_home_projection.dart' show homeCoreSlots;
 import '../spoc_files.dart';
 import 'agenda_access_coordinator.dart';
 import 'grades_access_coordinator.dart';
@@ -476,10 +477,11 @@ final class HostFeatureAccess {
       return;
     }
     if (operation.feature case final feature?) {
-      await _bindings.onRetryFeature(feature);
+      final id = homeCoreSlots[feature];
+      if (id == null) return;
+      await _bindings.refreshHomeSource(feature);
       if (!_auth.isActive) return;
-      if (_bindings.snapshotListenables[feature]?.value.error
-          case final error?) {
+      if (_auth.store.coreSlot(id).value.issue case final error?) {
         throw error;
       }
     }

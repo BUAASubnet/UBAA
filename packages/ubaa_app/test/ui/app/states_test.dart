@@ -11,7 +11,10 @@ import 'package:ubaa_app/ubaa_app.dart'
         CoreSlotId,
         ResourceStore;
 import 'package:ubaa_app/ui.dart';
-import 'package:ubaa_app/src/ui/common/feature_detail.dart';
+import 'package:ubaa_app/src/ui/common/resource_page_scaffold.dart';
+import 'package:ubaa_app/src/ui/features/exam/page.dart';
+import 'package:ubaa_app/src/ui/features/signin/page.dart';
+import 'package:ubaa_app/src/ui/features/evaluation/page.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../support/write_harness.dart';
 import '../support/typed_resources.dart';
@@ -60,21 +63,12 @@ Future<int> fixturePumpBykcError(WidgetTester tester, Object error) async {
     ),
   ]);
   addTearDown(store.dispose);
-  final snapshots = <FeatureId, FeatureSnapshot>{
-    for (final feature in FeatureId.values)
-      feature: FeatureSnapshot(
-        feature: feature,
-        status: FeatureLoadStatus.success,
-        summary: '已加载',
-      ),
-  };
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
       home: coordinatedShell(
         user: const UserSummary(username: 'student'),
         store: store,
-        snapshots: snapshots,
         onRefresh: () async {},
         onRetryFeature: (_) async {},
         onBykcCourseAction: (_, __) async => throw error,
@@ -113,14 +107,6 @@ void _registerBykcStateTests() {
       ),
     ]);
     addTearDown(store.dispose);
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-        ),
-    };
     var prepareCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -128,7 +114,6 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: store,
-          snapshots: snapshots,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcCourseAction: (operation, courseId) async {
@@ -176,21 +161,12 @@ void _registerBykcStateTests() {
       ),
     ]);
     addTearDown(store.dispose);
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-        ),
-    };
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: store,
-          snapshots: snapshots,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcCourseAction: (_, _) async => throw StateError('已满课程不应触发写入回调'),
@@ -246,7 +222,6 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: store,
-          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcCourseAction: (_, __) async {
@@ -324,7 +299,6 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: store,
-          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcSign: (action) async {
@@ -423,7 +397,6 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: store,
-          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcSign: (_) async {
@@ -479,7 +452,6 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: store,
-          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcSign: (_) async => throw StateError('普通博雅摘要详情不应提供上课入口'),
@@ -565,7 +537,6 @@ void _registerCgyyStateTest() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: store,
-          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onCancelCgyy: (_) async {
@@ -626,7 +597,6 @@ void _registerSharedStateTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: const {},
           store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async => fail('重试应读取当前周课表'),
@@ -648,75 +618,75 @@ void _registerSharedStateTests() {
     expect(find.text('新课程'), findsOneWidget);
   });
 
-  testWidgets('详情共享加载与空态，十二个领域保留错误、上次详情及重试', (tester) async {
-    var retryCalls = 0;
-    final features = <(FeatureLoadStatus, Iterable<FeatureId>)>[
-      (FeatureLoadStatus.loading, [FeatureId.exam]),
+  testWidgets('考试、签到与评教使用各自的空态文案', (tester) async {
+    final store = fixtureStore();
+    for (final (id, page, title) in [
+      (CoreSlotId.exams, ExamPage(store: store, cacheEpoch: 0), '暂无考试安排'),
       (
-        FeatureLoadStatus.empty,
-        [FeatureId.exam, FeatureId.signin, FeatureId.evaluation],
+        CoreSlotId.signinToday,
+        SigninPage(slot: store.signinToday, onRefresh: () async {}),
+        '今日没有课程',
       ),
-      (FeatureLoadStatus.failure, FeatureId.values),
-      (FeatureLoadStatus.stale, FeatureId.values),
-    ];
-    for (final (status, ids) in features) {
-      for (final feature in ids) {
-        final snapshot = FeatureSnapshot(
-          feature: feature,
-          status: status,
-          summary: status == FeatureLoadStatus.stale ? '上次成功摘要' : null,
-          details: status == FeatureLoadStatus.stale
-              ? const <FeatureDetail>[FeatureDetail(title: '上次成功详情')]
-              : const <FeatureDetail>[],
-          error:
-              status == FeatureLoadStatus.failure ||
-                  status == FeatureLoadStatus.stale
-              ? const UiError(
-                  code: UbaaErrorCode.networkError,
-                  title: '读取失败',
-                  message: '测试读取失败',
-                  retryable: true,
-                )
-              : null,
-        );
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: UbaaTheme.light(),
-            home: Scaffold(
-              body: FeatureDetailView(
-                key: ValueKey((feature, status)),
-                feature: feature,
-                snapshot: snapshot,
-                onBack: () {},
-                onRetry: () async => retryCalls++,
-              ),
-            ),
+      (
+        CoreSlotId.evaluation,
+        EvaluationPage(slot: store.evaluation, onRefresh: () async {}),
+        '当前没有评教任务',
+      ),
+    ]) {
+      await store.refreshCoreSlot(id);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: page)));
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsOneWidget);
+    }
+  });
+
+  testWidgets('功能页加载时提示进度，读取失败后可重试并保留已有内容', (tester) async {
+    var retryCalls = 0;
+    const failure = UiError(
+      code: UbaaErrorCode.networkError,
+      title: '读取失败',
+      message: '测试读取失败',
+      retryable: true,
+    );
+    Future<void> mount(
+      FeatureId feature,
+      SlotState<ReadResult<String>> state,
+    ) => tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: Scaffold(
+          body: ResourcePageScaffold<String>(
+            key: ValueKey(feature),
+            state: state,
+            isEmpty: (data) => data.isEmpty,
+            builder: (_, data, writesEnabled) {
+              expect(writesEnabled, isFalse);
+              return Text(data);
+            },
+            onRetry: () => retryCalls++,
+          ),
+        ),
+      ),
+    );
+    await mount(
+      FeatureId.exam,
+      const SlotState(activity: SyncActivity.initialLoading),
+    );
+    expect(find.bySemanticsLabel('正在加载'), findsWidgets);
+    for (final feature in FeatureId.values) {
+      for (final stale in [false, true]) {
+        await mount(
+          feature,
+          SlotState(
+            data: stale ? const ReadResult(data: '上次成功详情') : null,
+            issue: failure,
+            stale: stale,
           ),
         );
-        switch (status) {
-          case FeatureLoadStatus.loading:
-            expect(find.bySemanticsLabel('正在加载'), findsWidgets);
-          case FeatureLoadStatus.empty:
-            expect(
-              find.text(switch (feature) {
-                FeatureId.signin => '今天没有课程',
-                FeatureId.evaluation => '当前没有评教任务',
-                _ => '暂无${feature.title}数据',
-              }),
-              findsOneWidget,
-            );
-          case FeatureLoadStatus.failure:
-            expect(find.text('测试读取失败'), findsOneWidget);
-            await tester.tap(find.text('重试').last);
-            await tester.pump();
-          case FeatureLoadStatus.stale:
-            expect(find.text('测试读取失败'), findsOneWidget);
-            expect(find.text('上次成功详情'), findsOneWidget);
-            await tester.tap(find.text('重试').last);
-            await tester.pump();
-          case FeatureLoadStatus.idle || FeatureLoadStatus.success:
-            fail('状态矩阵不应包含 ${status.name}');
-        }
+        expect(find.text('测试读取失败'), findsOneWidget);
+        expect(find.text('上次成功详情'), stale ? findsOneWidget : findsNothing);
+        await tester.tap(find.text('重试').last);
+        await tester.pump();
       }
     }
     expect(retryCalls, FeatureId.values.length * 2);

@@ -6,13 +6,8 @@ import 'package:ubaa_app/domain.dart';
 
 /// 组合首页来源与本地待办，保留上游来源各自的加载结果。
 final class SessionHomeProjection {
-  SessionHomeProjection(
-    this._session,
-    this._now,
-    List<Listenable> features,
-    this._featureActivities,
-  ) {
-    _init(features);
+  SessionHomeProjection(this._session, this._now) {
+    _init();
   }
 
   final _dateRevision = ValueNotifier<int>(0);
@@ -23,12 +18,11 @@ final class SessionHomeProjection {
   bool _cacheCleared = false;
   final AppSession _session;
   final DateTime Function() _now;
-  final Iterable<SyncActivity> Function() _featureActivities;
   late final _store = _session.store;
   late final ComputedListenable<HomeState> homeState;
   late final ComputedListenable<SyncActivity> homeActivity;
 
-  void _init(List<Listenable> features) {
+  void _init() {
     final deps = <Listenable>[
       _dateRevision,
       _store.scheduleToday,
@@ -52,7 +46,7 @@ final class SessionHomeProjection {
       compute: _computeHomeState,
     );
     homeActivity = ComputedListenable<SyncActivity>(
-      dependencies: [...deps, ...features],
+      dependencies: deps,
       compute: _computeHomeActivity,
     );
     _store.scheduleToday.addListener(_onScheduleOrSigninChanged);
@@ -328,7 +322,6 @@ final class SessionHomeProjection {
       _store.signinToday.value.activity,
       _store.exams.value.activity,
       _store.scheduleWeeks.value.activity,
-      ..._featureActivities(),
     ];
     if (activities.contains(SyncActivity.userRefreshing)) {
       return SyncActivity.userRefreshing;

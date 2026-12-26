@@ -1,6 +1,6 @@
 import 'dart:async';
 
-/// 专用页面短期材料，不进入FeatureResult、JSON、缓存或诊断。
+/// 专用页面短期材料，不进入读取结果、JSON、缓存或诊断。
 class CgyyLockDisplay {
   CgyyLockDisplay({
     this.code,

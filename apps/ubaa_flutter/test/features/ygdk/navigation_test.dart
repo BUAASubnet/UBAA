@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show YgdkRecordsKey;
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_flutter/main.dart';
@@ -52,7 +53,7 @@ void main() {
   });
 }
 
-Future<List<FeatureQuery>> _mount(
+Future<List<YgdkRecordsKey>> _mount(
   WidgetTester tester, {
   String state = 'normal',
 }) async {
@@ -60,7 +61,7 @@ Future<List<FeatureQuery>> _mount(
   tester.view.physicalSize = const Size(402, 874);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
-  final queries = <FeatureQuery>[];
+  final queries = <YgdkRecordsKey>[];
   await tester.pumpWidget(
     UbaaFlutterApp(
       preferenceValues: acceptedPrivacyPreferences(),

@@ -29,7 +29,6 @@ void main() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: const {},
           store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async => fail('本地筛选不应发起读取'),

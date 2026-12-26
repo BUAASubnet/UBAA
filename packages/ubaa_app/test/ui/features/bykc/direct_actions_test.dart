@@ -16,7 +16,6 @@ import 'package:ubaa_app/ubaa_app.dart'
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-import '../../support/home_shell_harness.dart';
 import '../../support/write_harness.dart';
 
 Finder actionButton(String label) => find
@@ -329,7 +328,6 @@ Future<Scenario> mount(
         user: const UserSummary(username: 'synthetic'),
         store: store,
         agenda: agenda,
-        snapshots: resolvedHomeSnapshots(),
         onRefresh: () async {},
         onRetryFeature: (_) async {},
         onBykcCourseAction: (operation, id) {

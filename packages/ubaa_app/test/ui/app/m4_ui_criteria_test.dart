@@ -126,7 +126,6 @@ void main() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: const {},
           store: fixtureStore(
             FakeBridgeSessionClient()
               ..remoteDynamicData[const CgyyOrdersKey()] = fixtureOrders(

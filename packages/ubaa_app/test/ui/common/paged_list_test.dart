@@ -199,4 +199,111 @@ void main() {
       expect(list.pagingState.hasMore, isFalse);
     });
   });
+  for (final ids in [
+    <int>[],
+    [1, 2],
+  ]) {
+    test('博雅空页或没有新增课程时终止重复续载，重置刷新可重新发现课程：$ids', () {
+      final paged = PagedList<BykcCourseCatalogItem>(
+        keyOf: (item) => item.course.id,
+        firstPage: 1,
+      );
+      List<BykcCourseCatalogItem> items(List<int> values) => [
+        for (final id in values)
+          BykcCourseCatalogItem(
+            course: BykcCourse(
+              id: id,
+              courseName: '课程$id',
+              status: BykcCourseStatus.available,
+              selectEligibility: ActionEligibility.unknown,
+              deselectEligibility: ActionEligibility.unknown,
+            ),
+            audienceCampuses: const <String>[],
+            hasSignPoints: false,
+          ),
+      ];
+      paged.acceptPage(
+        items([1, 2]),
+        pagination: const PageInfo(page: 1, size: 2, total: 20),
+      );
+      expect(paged.beginNextPage(), 2);
+      paged.acceptPage(
+        items(ids),
+        pagination: const PageInfo(page: 2, size: 2, total: 20),
+      );
+      expect(paged.items.map((i) => i.course.courseName), ['课程1', '课程2']);
+      expect(paged.error, isNotNull);
+      paged.beginRecovery();
+      expect(paged.beginNextPage(), 1);
+      paged.acceptPage(
+        items([1, 2]),
+        pagination: const PageInfo(page: 1, size: 2, total: 20),
+      );
+      expect(paged.beginNextPage(), 2);
+      paged.acceptPage(
+        items([3, 4]),
+        pagination: const PageInfo(page: 2, size: 2, total: 20),
+      );
+      expect(paged.items, hasLength(4));
+      expect(paged.canLoadNext, isTrue);
+    });
+  }
+
+  test('零基请求续载去重，失败保留前页且重试原页', () {
+    final paged = PagedList<int>(keyOf: (id) => id, firstPage: 0);
+    paged.acceptPage(const [
+      1,
+      2,
+    ], pagination: const PageInfo(page: 1, size: 2, total: 6));
+    expect(paged.beginNextPage(), 1);
+    expect(paged.beginNextPage(), isNull);
+    paged.fail();
+    expect(paged.items, const [1, 2]);
+    expect(paged.beginNextPage(), 1);
+    paged.acceptPage(const [
+      2,
+      3,
+    ], pagination: const PageInfo(page: 2, size: 2, total: 6));
+    expect(paged.items, const [1, 2, 3]);
+    expect(paged.error, isNull);
+    expect(paged.pageInfo!.total, 6);
+    expect(paged.pageInfo!.page, 2);
+  });
+
+  test('续载被打断或收到重复页时保留列表并允许重试原页', () {
+    final list = PagedList<int>(keyOf: (id) => id, firstPage: 0);
+    const first = PageInfo(page: 1, size: 2, total: 6);
+    list.acceptPage([1, 2], pagination: first);
+    expect(list.beginNextPage(), 1);
+    list.abandon();
+    expect(list.isLoading, isFalse);
+    expect(list.error, isNull);
+    expect(list.items, [1, 2]);
+    expect(list.beginNextPage(), 1);
+    list.acceptPage([1, 2], pagination: first);
+    expect(list.error, isNotNull);
+    expect(list.items, [1, 2]);
+    expect(list.beginNextPage(), 1);
+    list.acceptPage([
+      3,
+      4,
+    ], pagination: const PageInfo(page: 2, size: 2, total: 6));
+    expect(list.items, [1, 2, 3, 4]);
+    list.beginRecovery();
+    expect(list.beginNextPage(), 0);
+    list.acceptPage([11, 12], pagination: first);
+    expect(list.beginNextPage(), 1);
+    list.acceptPage([11, 12], pagination: first);
+    expect(list.items, [1, 2, 3, 4]);
+    expect(list.error, isNotNull);
+    expect(list.nextRecoveryRequestPage, isNull);
+    expect(list.beginNextPage(), 0);
+    list.acceptPage([11, 12], pagination: first);
+    expect(list.beginNextPage(), 1);
+    list.acceptPage([]);
+    expect(list.items, [11, 12]);
+    expect(list.lastLoadedPage, 1);
+    expect(list.canLoadNext, isFalse);
+    expect(list.error, isNull);
+  });
 }

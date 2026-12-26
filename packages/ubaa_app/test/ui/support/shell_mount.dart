@@ -20,7 +20,7 @@ Future<void> mount(
   WidgetTester tester, {
   UiDestination tab = UiDestination.home,
   String username = 'synthetic',
-  List<FeatureQuery>? queries,
+  List<ScheduleWeekKey>? queries,
   AgendaService? service,
   Clock? homeClock,
   HomeTodoReader? project,
@@ -38,15 +38,7 @@ Future<void> mount(
     client.remoteDynamicData[catalogKey] = fixtureCatalog(bykcCourse);
   }
   client.onFetchDynamicSlot = (key, _, _) async {
-    if (key case ScheduleWeekKey(:final term, :final week)) {
-      queries?.add(
-        FeatureQuery(
-          view: FeatureQueryView.scheduleWeek,
-          term: term,
-          week: week,
-        ),
-      );
-    }
+    if (key is ScheduleWeekKey) queries?.add(key);
     return client.remoteDynamicData[key] ?? client.defaultDynamicValue(key);
   };
   await tester.pumpWidget(
@@ -62,7 +54,6 @@ Future<void> mount(
           onBykcCourseAction: onBykcCourseAction,
           onResetNetworkRouting: onResetNetworkRouting,
           store: store,
-          snapshots: resolvedHomeSnapshots(),
         ),
       ),
     ),

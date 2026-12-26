@@ -39,31 +39,18 @@ extension UbaaShellSync on _UbaaMainShellState {
   Future<void> _refreshCampusAccount() =>
       _joinRefresh(UiDestination.me, _loadCampusAccount);
 
-  Widget _buildSyncStatus(
-    Future<void> Function()? refresh, {
-    FeatureId? feature,
-    ValueListenable<(FeatureSnapshot, String)?>? visiblePage,
-  }) => shellSyncStatus(
+  Widget _buildSyncStatus(Future<void> Function()? refresh) => shellSyncStatus(
     context,
     state: (
       pulling: _pulling != 0,
-      userRefreshing: feature != null
-          ? _refreshes.containsKey(feature) ||
-                _refreshes.containsKey((feature, 'retry'))
-          : _activeUtility == null &&
-                _refreshes.containsKey(UiDestination.values[_selectedIndex]),
+      userRefreshing:
+          _activeUtility == null &&
+          _refreshes.containsKey(UiDestination.values[_selectedIndex]),
       home: _effectiveHomeState,
       homeListenable: _host.homeStateListenable,
       homeActivity: _host.homeActivity,
-      featureId: feature,
-      canSaveSemester: _host.saveScheduleImport != null,
-      visiblePage: visiblePage ?? UbaaShellNavigation._emptyVisiblePage,
-      snapshots: _host.snapshots,
-      snapshotListenables: _host.snapshotListenables,
-      showHome:
-          feature == null && _activeUtility == null && _selectedIndex == 0,
+      showHome: _activeUtility == null && _selectedIndex == 0,
       showCampus:
-          feature == null &&
           _onMeTab &&
           (_host.campusAccountService != null || _host.campusOverview != null),
       campus: _campusOverview,

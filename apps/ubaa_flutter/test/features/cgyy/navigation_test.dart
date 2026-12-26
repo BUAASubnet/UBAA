@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show CgyyDayKey, CgyyOrdersKey;
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/ui.dart' show UiDestination;
 import 'package:ubaa_flutter/main.dart';
@@ -63,7 +64,7 @@ void main() {
     final backend = await _open(tester, state: 'paged');
     final before = backend.roomReads.length;
     await tapVisible(tester, find.text('我的预约'));
-    expect(backend.roomReads.last.page, 0);
+    expect((backend.roomReads.last as CgyyOrdersKey).page, 0);
     final scroll = find
         .descendant(
           of: find.byType(ListView).last,
@@ -78,11 +79,11 @@ void main() {
     );
     final reads = backend.roomReads
         .skip(before)
-        .where((q) => q.view == FeatureQueryView.cgyyOrders)
+        .whereType<CgyyOrdersKey>()
         .toList();
     expect(reads.map((q) => q.page), [0, 1, 2]);
     await tapVisible(tester, find.byTooltip('刷新当前查询'));
-    expect(backend.roomReads.last.page, 0);
+    expect((backend.roomReads.last as CgyyOrdersKey).page, 0);
     expect(find.text('主题：连续订单101'), findsOneWidget);
     expect(backend.commitCalls, 0);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
@@ -91,11 +92,9 @@ void main() {
     await tapVisible(tester, find.byIcon(Icons.home_outlined));
     final before = backend.roomReads.length;
     await tapVisible(tester, find.byTooltip('刷新'));
-    expect(backend.roomReads.skip(before).map((query) => query.view), [
-      FeatureQueryView.cgyyOrders,
-    ]);
-    expect(backend.roomReads.last.page, 0);
-    expect(backend.roomReads.last.size, 20);
+    expect(backend.roomReads.skip(before), [isA<CgyyOrdersKey>()]);
+    expect((backend.roomReads.last as CgyyOrdersKey).page, 0);
+    expect((backend.roomReads.last as CgyyOrdersKey).size, 20);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   testWidgets('研讨室换日期清掉旧选择和表单目标且不增加返回层级', (tester) async {
     final backend = await _open(tester);
@@ -106,8 +105,8 @@ void main() {
       find.byKey(const ValueKey('cgyy-date-2026-09-05')),
     );
     expect(find.text('下一步'), findsNothing);
-    expect(backend.roomReads.last.siteId, 7);
-    expect(backend.roomReads.last.date, DateTime(2026, 9, 5));
+    expect((backend.roomReads.last as CgyyDayKey).siteId, 7);
+    expect((backend.roomReads.last as CgyyDayKey).date, '2026-09-05');
     await tapVisible(tester, find.byTooltip('返回'));
     expect(find.widgetWithText(Card, FeatureId.cgyy.title), findsOneWidget);
     expect(backend.preparedRooms, isEmpty);
@@ -130,8 +129,8 @@ void main() {
     );
     await tapVisible(tester, _slot('合成研讨室 1', '08:00–09:00'));
     await tapVisible(tester, find.byKey(const ValueKey('cgyy-campus-沙河')));
-    expect(backend.roomReads.last.siteId, 17);
-    expect(backend.roomReads.last.date, DateTime(2026, 9, 5));
+    expect((backend.roomReads.last as CgyyDayKey).siteId, 17);
+    expect((backend.roomReads.last as CgyyDayKey).date, '2026-09-05');
     expect(find.text('下一步'), findsNothing);
     expect(backend.preparedRooms, isEmpty);
     expect(backend.commitCalls, 0);

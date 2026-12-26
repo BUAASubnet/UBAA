@@ -16,10 +16,6 @@ void main() {
       var now = DateTime.parse('2026-10-24T00:00:00+08:00');
       final store = ResourceStore();
       addTearDown(store.dispose);
-      final snapshots = {
-        for (final id in FeatureId.values)
-          id: FeatureSnapshot(feature: id, status: FeatureLoadStatus.empty),
-      };
       void seedSource(String title) {
         if (feature == FeatureId.exam) {
           store.exams.seed(
@@ -39,10 +35,6 @@ void main() {
               ),
             ),
             updatedAt: now,
-          );
-          snapshots[FeatureId.exam] = const FeatureSnapshot(
-            feature: FeatureId.exam,
-            status: FeatureLoadStatus.success,
           );
         } else {
           store.spocAssignments.seed(
@@ -64,10 +56,6 @@ void main() {
             ),
             updatedAt: now,
           );
-          snapshots[feature] = FeatureSnapshot(
-            feature: feature,
-            status: FeatureLoadStatus.success,
-          );
         }
       }
 
@@ -87,7 +75,6 @@ void main() {
                   visible: true,
                   cacheEpoch: 0,
                   homeClock: Clock(() => now),
-                  snapshots: snapshots,
                   onFeatureTap: (_) {},
                   onRetryFeature: (_) async {},
                   onRefresh: () async {},
@@ -153,17 +140,6 @@ void main() {
     }
 
     seedExam();
-    final snapshots = {
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.empty,
-        ),
-      FeatureId.exam: const FeatureSnapshot(
-        feature: FeatureId.exam,
-        status: FeatureLoadStatus.success,
-      ),
-    };
     late StateSetter rebuild;
     await tester.pumpWidget(
       StatefulBuilder(
@@ -180,7 +156,6 @@ void main() {
                 homeClock: Clock.fixed(
                   DateTime.parse('2026-10-25T11:00:00+08:00'),
                 ),
-                snapshots: Map.of(snapshots),
                 onFeatureTap: (_) {},
                 onRetryFeature: (_) async {},
                 onRefresh: () async {},

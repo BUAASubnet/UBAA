@@ -22,8 +22,6 @@ FakeBridgeAdapter createLibraryAdapter({
 }) {
   final log = trace ?? LibraryTrace();
   return featureAdapter(
-    read: (_, _) =>
-        const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
     readLibrary: (query) async {
       log.libraryReads.add(query);
       final gate = log.pending;

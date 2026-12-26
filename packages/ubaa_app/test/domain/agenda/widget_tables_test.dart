@@ -296,9 +296,9 @@ void main() {
     expect(target, isNotNull);
     expect(target!.target, 'schedule');
     expect(target.navigation!.feature, FeatureId.schedule);
-    expect(target.navigation!.query.view, FeatureQueryView.scheduleWeek);
-    expect(target.navigation!.query.term, '合成学期 2026-1');
-    expect(target.navigation!.query.week, 6);
+    final schedule = target.navigation as OpenScheduleTarget;
+    expect(schedule.term, '合成学期 2026-1');
+    expect(schedule.week, 6);
     expect(parseWidgetLaunch(link, owner: '另一个账号'), isNull);
     for (final suffix in [
       'term=合成学期',
@@ -344,20 +344,31 @@ void main() {
     ])
       expect(parseWidgetLaunch('$prefix$bad', owner: owner), isNull);
     const destinations = {
-      AgendaFeature.bykc: (FeatureId.bykc, FeatureQueryView.bykcChosenCourses),
-      AgendaFeature.spoc: (FeatureId.spoc, FeatureQueryView.spocDetail),
-      AgendaFeature.judge: (FeatureId.judge, FeatureQueryView.judgeDetail),
-      AgendaFeature.cgyy: (FeatureId.cgyy, FeatureQueryView.cgyyOrders),
-      AgendaFeature.signin: (FeatureId.signin, FeatureQueryView.signinPending),
-      AgendaFeature.exam: (FeatureId.exam, FeatureQueryView.examArranged),
-      AgendaFeature.ygdk: (FeatureId.ygdk, FeatureQueryView.summary),
-      AgendaFeature.schedule: (FeatureId.schedule, FeatureQueryView.summary),
+      AgendaFeature.bykc: (FeatureId.bykc, 'bykcChosenCourses'),
+      AgendaFeature.spoc: (FeatureId.spoc, 'spocDetail'),
+      AgendaFeature.judge: (FeatureId.judge, 'judgeDetail'),
+      AgendaFeature.cgyy: (FeatureId.cgyy, 'cgyyOrders'),
+      AgendaFeature.signin: (FeatureId.signin, 'signinPending'),
+      AgendaFeature.exam: (FeatureId.exam, 'examArranged'),
+      AgendaFeature.ygdk: (FeatureId.ygdk, 'summary'),
+      AgendaFeature.schedule: (FeatureId.schedule, 'summary'),
     };
     expect(destinations.keys, unorderedEquals(AgendaFeature.values));
     for (final entry in destinations.entries) {
-      final nav = agendaNavigation(AgendaNavigation(feature: entry.key));
+      final nav = agendaNavigation(
+        AgendaNavigation(
+          feature: entry.key,
+          courseId: 'course',
+          assignmentId: 'assignment',
+        ),
+      );
       expect(
-        (nav.feature, nav.query.view),
+        (
+          nav.feature,
+          Uri.parse(
+            widgetLink(owner, 'feature', navigation: nav),
+          ).queryParameters['view'],
+        ),
         entry.value,
         reason: entry.key.name,
       );

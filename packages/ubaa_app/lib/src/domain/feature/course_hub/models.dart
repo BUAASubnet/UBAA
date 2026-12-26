@@ -113,6 +113,6 @@ final class CourseHubAssignment {
   String? get dueTime => spoc != null ? spoc!.dueTime : judge?.dueTime;
   FeatureNavigationTarget? get navigationTarget =>
       spoc != null ? spoc!.navigationTarget : judge?.navigationTarget();
-  FeatureReadNavigation? get navigation =>
-      spoc != null ? spoc!.readNavigation : judge?.readNavigation();
+  FeatureNavigationTarget? get navigation =>
+      spoc != null ? spoc!.navigationTarget : judge?.navigationTarget();
 }

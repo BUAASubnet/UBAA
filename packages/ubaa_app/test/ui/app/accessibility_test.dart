@@ -19,15 +19,6 @@ void _registerResponsiveAccessibilityTests() {
         ..resetPhysicalSize()
         ..resetDevicePixelRatio();
     });
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '${feature.title}已加载',
-          details: const <FeatureDetail>[],
-        ),
-    };
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.dark(),
@@ -38,7 +29,6 @@ void _registerResponsiveAccessibilityTests() {
           ),
           child: coordinatedShell(
             user: const UserSummary(username: 'student', displayName: '测试同学'),
-            snapshots: snapshots,
             initialDestination: UiDestination.study,
             onRefresh: () async {},
             onRetryFeature: (_) async {},
@@ -64,7 +54,7 @@ void _registerResponsiveAccessibilityTests() {
           RegExp('^${RegExp.escape(feature.title)}'),
         );
         final data = tester.getSemantics(card).getSemanticsData();
-        expect(data.label, contains(snapshots[feature]!.summary));
+        expect(data.label, contains(feature.description));
         expect(data.label, contains('点击查看详情'));
         expect(data.flagsCollection.isButton, isTrue);
       }
@@ -136,13 +126,6 @@ void _registerLayoutMatrix() {
             ),
             home: ShellFixture(
               user: const UserSummary(username: 'synthetic-layout'),
-              snapshots: {
-                for (final feature in FeatureId.values)
-                  feature: FeatureSnapshot(
-                    feature: feature,
-                    status: FeatureLoadStatus.empty,
-                  ),
-              },
               onRefresh: () async => fail('布局切换不能刷新'),
               onRetryFeature: (_) async => fail('布局切换不能重新读取'),
               appearance: UiAppearanceSettings(onThemeModeChanged: changes.add),
@@ -217,9 +200,7 @@ void _registerLayoutMatrix() {
           home: Scaffold(
             body: FeatureGridView(
               features: const [FeatureId.ygdk],
-              snapshots: const {},
               onFeatureTap: (_) {},
-              onRetryFeature: (_) async {},
               onOpenIhome: () {},
               onOpenHealthCloud: () {},
             ),

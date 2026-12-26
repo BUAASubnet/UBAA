@@ -16,7 +16,6 @@ import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart'
     show FakeBridgeSessionClient;
 
-import '../../support/home_shell_harness.dart';
 import '../../support/write_harness.dart';
 
 ResourceStore _libbookStore({
@@ -395,7 +394,6 @@ Future<void> _pumpLibbookShell(
       home: coordinatedShell(
         user: const UserSummary(username: 'student'),
         store: store,
-        snapshots: resolvedHomeSnapshots(),
         onRefresh: () async {},
         onRetryFeature: (_) async {},
         onReserveLibbook: onReserve,

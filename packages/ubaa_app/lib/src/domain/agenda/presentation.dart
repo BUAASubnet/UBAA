@@ -1,5 +1,4 @@
-import '../feature/query.dart';
-import '../feature/read_navigation.dart';
+import '../feature/navigation.dart';
 import '../feature/catalog.dart';
 import 'models.dart';
 import 'school.dart';
@@ -39,44 +38,30 @@ FeatureId agendaFeatureId(AgendaFeature feature) => switch (feature) {
   AgendaFeature.schedule => FeatureId.schedule,
 };
 
-FeatureReadNavigation agendaNavigation(AgendaNavigation n) {
-  final query = switch (n.feature) {
-    AgendaFeature.schedule => FeatureQuery(
-      view: FeatureQueryView.summary,
-      term: n.term,
-      week: n.week,
-    ),
-    AgendaFeature.bykc when n.bykcCourseId == null => const FeatureQuery(
-      view: FeatureQueryView.bykcChosenCourses,
-    ),
-    AgendaFeature.bykc => FeatureQuery(
-      view: FeatureQueryView.bykcDetail,
-      courseId: '${n.bykcCourseId}',
-    ),
-    AgendaFeature.spoc => FeatureQuery(
-      view: FeatureQueryView.spocDetail,
-      assignmentId: n.assignmentId,
-    ),
-    AgendaFeature.judge => FeatureQuery(
-      view: FeatureQueryView.judgeDetail,
-      courseId: n.courseId,
-      assignmentId: n.assignmentId,
-    ),
-    AgendaFeature.exam => FeatureQuery(
-      view: FeatureQueryView.examArranged,
-      term: n.term?.isEmpty == true ? null : n.term,
-    ),
-    AgendaFeature.signin => const FeatureQuery(
-      view: FeatureQueryView.signinPending,
-    ),
-    AgendaFeature.cgyy => const FeatureQuery(view: FeatureQueryView.cgyyOrders),
-    AgendaFeature.ygdk => const FeatureQuery(),
-  };
-  return FeatureReadNavigation(
-    feature: agendaFeatureId(n.feature),
-    query: query,
-  );
-}
+FeatureNavigationTarget agendaNavigation(AgendaNavigation n) =>
+    switch (n.feature) {
+      AgendaFeature.schedule => OpenScheduleTarget(term: n.term, week: n.week),
+      AgendaFeature.bykc => OpenBykcCourseTarget(courseId: n.bykcCourseId),
+      AgendaFeature.spoc when n.assignmentId != null => OpenSpocDetailTarget(
+        assignmentId: n.assignmentId!,
+      ),
+      AgendaFeature.judge when n.courseId != null && n.assignmentId != null =>
+        OpenJudgeDetailTarget(
+          courseId: n.courseId!,
+          assignmentId: n.assignmentId!,
+        ),
+      AgendaFeature.exam => OpenFeatureRootTarget(
+        feature: FeatureId.exam,
+        term: n.term?.isEmpty == true ? null : n.term,
+      ),
+      AgendaFeature.cgyy => const OpenCgyyOrdersTarget(),
+      AgendaFeature.spoc ||
+      AgendaFeature.judge ||
+      AgendaFeature.signin ||
+      AgendaFeature.ygdk => OpenFeatureRootTarget(
+        feature: agendaFeatureId(n.feature),
+      ),
+    };
 
 /// 最近一次成功向学校确认的时间：内容未变化时核验时间不前进，但确认已完成。
 int agendaCheckedAt(Iterable<AgendaObservation> observations) => observations

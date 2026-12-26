@@ -105,9 +105,7 @@ extension _ShellCourseHub on _UbaaMainShellState {
     Widget buildGrid(HomeState? homeState) => FeatureGridView(
       features: UiDestination.study.features,
       homeState: homeState,
-      snapshots: _host.snapshots,
       onFeatureTap: _openFeatureList,
-      onRetryFeature: _host.retryFeature,
     );
     final grid = _host.homeStateListenable != null
         ? ValueListenableBuilder<HomeState>(

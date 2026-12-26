@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show CoreSlotId;
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -14,15 +14,15 @@ final class _EntryGates {
   final terms = Completer<void>(),
       weeks = Completer<void>(),
       courses = Completer<void>();
-  final calls = <FeatureQueryView>[];
-  Future<void> wait(FeatureQueryView view) async {
+  final calls = <CoreSlotId>[];
+  Future<void> wait(CoreSlotId view) async {
     calls.add(view);
     switch (view) {
-      case FeatureQueryView.scheduleTerms:
+      case CoreSlotId.scheduleTerms:
         await terms.future;
-      case FeatureQueryView.scheduleWeeks:
+      case CoreSlotId.scheduleWeeks:
         await weeks.future;
-      case FeatureQueryView.scheduleWeek:
+      case CoreSlotId.scheduleWeek:
         await courses.future;
       default:
         break;
@@ -88,9 +88,9 @@ void main() {
     expect(
       backend.calls,
       containsAllInOrder([
-        FeatureQueryView.scheduleTerms,
-        FeatureQueryView.scheduleWeeks,
-        FeatureQueryView.scheduleWeek,
+        CoreSlotId.scheduleTerms,
+        CoreSlotId.scheduleWeeks,
+        CoreSlotId.scheduleWeek,
       ]),
     );
     expect(backend.trace.scheduleReads.map((q) => (q.term, q.week)), [
@@ -106,8 +106,7 @@ void main() {
     expect(backend.calls.length, before);
   });
   testWidgets('自动定位失败可重试，恢复后直接显示课表', (tester) async {
-    final backend = _EntryGates()
-      ..trace.failOptions = FeatureQueryView.scheduleWeeks;
+    final backend = _EntryGates()..trace.failOptions = CoreSlotId.scheduleWeeks;
     backend.terms.complete();
     backend.weeks.complete();
     backend.courses.complete();

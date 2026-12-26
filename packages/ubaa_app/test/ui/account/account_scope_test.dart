@@ -63,7 +63,6 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final fixture = ShellFixture(
-      snapshots: resolvedHomeSnapshots(),
       placePreferences: const {UiPlaceKeys.homeShortcuts: 'cgyy,grades'},
     );
 
@@ -177,7 +176,6 @@ void main() {
       ],
     );
     final fixture = ShellFixture(
-      snapshots: resolvedHomeSnapshots(),
       homeState: homeState,
       onLoadRecentFeatures: () async => [FeatureId.bykc, FeatureId.ygdk],
       healthCloudRead: (_) async => const HealthCloudPage(

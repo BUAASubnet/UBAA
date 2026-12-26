@@ -218,11 +218,8 @@ YgdkReminderSettings? observedReminderProgress(
         );
 }
 
-FeatureReadNavigation gradeNoticeTarget(GradeScoreNotice notice) =>
-    FeatureReadNavigation(
-      feature: FeatureId.grades,
-      query: FeatureQuery(term: notice.termCode),
-    );
+FeatureNavigationTarget gradeNoticeTarget(GradeScoreNotice notice) =>
+    OpenFeatureRootTarget(feature: FeatureId.grades, term: notice.termCode);
 
 /// 体育课决定默认提醒，用户手动选择优先。
 YgdkReminderSettings effectiveYgdkReminder(

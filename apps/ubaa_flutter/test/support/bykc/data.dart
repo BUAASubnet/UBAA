@@ -4,7 +4,7 @@ import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../feature_adapter.dart';
 
 final class BoyaTrace {
-  final boyaReads = <FeatureQuery>[];
+  final boyaReads = <FeatureTarget>[];
   final selections = <int, bool>{};
   final preparedBoya = <(WriteOperation, int, int?)>[];
   bool emptyNext = false;
@@ -33,12 +33,8 @@ FakeBridgeAdapter createBoyaAdapter({
   }
 
   return featureAdapter(
-    read: (_, _) =>
-        const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
     readBykcChosen: () async {
-      log.boyaReads.add(
-        const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
-      );
+      log.boyaReads.add(CoreSlotId.bykcChosen);
       return boyaChosenData(
         state,
         empty: takeEmpty(),
@@ -51,13 +47,7 @@ FakeBridgeAdapter createBoyaAdapter({
           if (log.commitCalls > 0) {
             await beforeRefresh?.call(page);
           }
-          log.boyaReads.add(
-            FeatureQuery(
-              view: FeatureQueryView.summary,
-              page: page,
-              size: size,
-            ),
-          );
+          log.boyaReads.add(key);
           return boyaCatalogData(
             page: page,
             size: size,
@@ -66,24 +56,14 @@ FakeBridgeAdapter createBoyaAdapter({
             selections: log.selections,
           );
         case BykcCourseDetailKey(:final courseId):
-          log.boyaReads.add(
-            FeatureQuery(
-              view: FeatureQueryView.bykcDetail,
-              courseId: '$courseId',
-            ),
-          );
+          log.boyaReads.add(key);
           return boyaCourseDetailData(
             courseId,
             state: state,
             selections: log.selections,
           );
         case BykcChosenDetailKey(:final courseId):
-          log.boyaReads.add(
-            FeatureQuery(
-              view: FeatureQueryView.bykcChosenCourses,
-              courseId: '$courseId',
-            ),
-          );
+          log.boyaReads.add(key);
           return boyaChosenDetailData(
             courseId,
             state: state,
@@ -91,14 +71,10 @@ FakeBridgeAdapter createBoyaAdapter({
             selections: log.selections,
           );
         case BykcStatisticsKey():
-          log.boyaReads.add(
-            const FeatureQuery(view: FeatureQueryView.bykcStatistics),
-          );
+          log.boyaReads.add(key);
           return boyaStatisticsData(state, empty: takeEmpty());
         case BykcProfileKey():
-          log.boyaReads.add(
-            const FeatureQuery(view: FeatureQueryView.bykcProfile),
-          );
+          log.boyaReads.add(key);
           return boyaProfileData(state);
       }
     },

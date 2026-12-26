@@ -1,16 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import '../../shared/feature_catalog.dart' show uiFeatureRegistration;
 import '../../shared/layout/connection_status.dart';
 import '../../theme.dart';
 
 class UiShellHeaderSpec {
   const UiShellHeaderSpec({
-    required this.visiblePage,
     required this.slots,
     required this.goBack,
-    required this.selectTerm,
+    this.selectTerm,
     required this.connectionStatus,
     required this.onReconnect,
     required this.onCompleteLogin,
@@ -18,15 +16,13 @@ class UiShellHeaderSpec {
     required this.touchRefresh,
   });
 
-  final ValueListenable<(FeatureSnapshot, String)?> visiblePage;
   final ValueListenable<Map<FeatureId, Widget>> slots;
   final VoidCallback goBack;
-  final VoidCallback selectTerm;
+  final VoidCallback? selectTerm;
   final String? connectionStatus;
   final VoidCallback? onReconnect;
   final ValueChanged<BuildContext>? onCompleteLogin;
-  final Widget Function(FeatureId? feature, Future<void> Function()? refresh)
-  syncStatusBuilder;
+  final Widget Function(Future<void> Function()? refresh) syncStatusBuilder;
   final bool touchRefresh;
 
   AppBar build(
@@ -46,7 +42,7 @@ class UiShellHeaderSpec {
     atRoot: atRoot,
     feature: feature,
     rootTitle: rootTitle,
-    syncStatus: syncStatusBuilder(feature, touchRefresh ? null : refreshAction),
+    syncStatus: syncStatusBuilder(touchRefresh ? null : refreshAction),
     trailingAction: trailingAction,
     titleOverride: titleOverride,
     backTooltip: backTooltip,
@@ -65,7 +61,6 @@ AppBar uiShellHeader(
   String? titleOverride,
   bool backTooltip = true,
 }) {
-  final visiblePage = spec.visiblePage;
   final slots = spec.slots;
   final goBack = spec.goBack;
   final selectTerm = spec.selectTerm;
@@ -79,18 +74,11 @@ AppBar uiShellHeader(
     automaticallyImplyLeading: false,
     // 根页标题与内容区左边界对齐，二级页标题紧跟返回箭头。
     titleSpacing: !atRoot ? 4 : pagePadding,
-    title: ValueListenableBuilder<(FeatureSnapshot, String)?>(
-      valueListenable: visiblePage,
-      builder: (context, page, _) => Text(
-        titleOverride ??
-            (feature == FeatureId.schedule
-                ? '课表'
-                : feature != null
-                ? (page?.$1.feature == feature ? page!.$2 : feature.title)
-                : rootTitle),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+    title: Text(
+      titleOverride ??
+          (feature == FeatureId.schedule ? '课表' : feature?.title ?? rootTitle),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     ),
     leading: !atRoot
         ? IconButton(
@@ -112,7 +100,7 @@ AppBar uiShellHeader(
           builder: (context, slots, _) {
             final slot = slots[feature];
             if (slot != null) return slot;
-            if (uiFeatureRegistration(feature).toolbar.selectTerm) {
+            if (feature == FeatureId.schedule) {
               // 文字按钮比日历图标更不易被误认为“选日期”。
               return Tooltip(
                 message: '选择学期',

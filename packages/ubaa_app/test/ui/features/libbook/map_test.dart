@@ -98,7 +98,6 @@ Future<void> _open(WidgetTester tester, String id) async {
       home: ShellFixture(
         initialDestination: UiDestination.campus,
         store: store,
-        snapshots: resolvedHomeSnapshots(),
       ).build(),
     ),
   );

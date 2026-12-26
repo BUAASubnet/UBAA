@@ -568,9 +568,7 @@ String? uiCacheReadFailureText(CacheError failure) => switch (failure) {
 Widget uiBuildCampusTab({
   required AccountScope scope,
   required HomeState? homeState,
-  required Map<FeatureId, FeatureSnapshot> snapshots,
   required ValueChanged<FeatureId> onFeatureTap,
-  required Future<void> Function(FeatureId) onRetryFeature,
   required ValueChanged<ShellUtility> onOpenUtility,
   required ({bool cloudPrint, bool dormitory, bool finance, bool healthCloud})
   services,
@@ -594,16 +592,12 @@ Widget uiBuildCampusTab({
       .where((feature) => featureAudience(feature).matches(scope))
       .toList(growable: false),
   homeState: homeState,
-  snapshots: snapshots,
   onFeatureTap: onFeatureTap,
-  onRetryFeature: onRetryFeature,
 );
 
 class FeatureGridView extends StatelessWidget {
   const FeatureGridView({
-    required this.snapshots,
     required this.onFeatureTap,
-    required this.onRetryFeature,
     required this.features,
     this.homeState,
     this.onOpenIhome,
@@ -613,9 +607,7 @@ class FeatureGridView extends StatelessWidget {
     this.onOpenFinance,
     this.onOpenCloudPrint,
   });
-  final Map<FeatureId, FeatureSnapshot> snapshots;
   final ValueChanged<FeatureId> onFeatureTap;
-  final Future<void> Function(FeatureId) onRetryFeature;
   final List<FeatureId> features;
 
   /// 首页已读到的课表与待办；有内容时入口副标题显示实时摘要，否则显示功能说明。
@@ -669,13 +661,12 @@ class FeatureGridView extends StatelessWidget {
     required IconData icon,
     required String subtitle,
     required VoidCallback onTap,
-    String? semanticsLabel,
   }) => Semantics(
     container: true,
     button: true,
     excludeSemantics: true,
     onTap: onTap,
-    label: semanticsLabel ?? '$title：$subtitle。点击查看详情',
+    label: '$title：$subtitle。点击查看详情',
     child: UiEntryCard(
       title: title,
       icon: icon,
@@ -726,8 +717,6 @@ class FeatureGridView extends StatelessWidget {
           title: feature.title,
           icon: uiFeatureIcon(feature),
           subtitle: _live(feature) ?? feature.description,
-          semanticsLabel:
-              '${feature.title}：${snapshots[feature]?.summary ?? feature.description}。点击查看详情',
           onTap: () => onFeatureTap(feature),
         ),
         if (feature == FeatureId.ygdk && onOpenHealthCloud != null)

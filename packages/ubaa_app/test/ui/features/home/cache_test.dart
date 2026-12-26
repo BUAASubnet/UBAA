@@ -226,11 +226,7 @@ Future<void> mount(
                   ),
                 )
               : null,
-          fixture: ShellFixture(
-            homeClock: clock,
-            store: store,
-            snapshots: resolvedHomeSnapshots(),
-          ),
+          fixture: ShellFixture(homeClock: clock, store: store),
         ),
       ),
     );

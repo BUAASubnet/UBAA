@@ -68,8 +68,8 @@ void main() {
     );
   });
 
-  for (final next in [FeatureLoadStatus.success, FeatureLoadStatus.stale]) {
-    testWidgets('详情刷新经过加载后保留本地搜索和滚动：${next.name}', (tester) async {
+  for (final stale in [false, true]) {
+    testWidgets('详情刷新经过加载后保留本地搜索和滚动：${stale ? '过期' : '成功'}', (tester) async {
       _viewport(tester, const Size(799, 1000));
       final state = _store();
       addTearDown(state.dispose);
@@ -88,11 +88,7 @@ void main() {
         activity: SyncActivity.userRefreshing,
       );
       await tester.pump(const Duration(milliseconds: 100));
-      state.grades.seed(
-        _grades(),
-        updatedAt: DateTime.now(),
-        stale: next == FeatureLoadStatus.stale,
-      );
+      state.grades.seed(_grades(), updatedAt: DateTime.now(), stale: stale);
       await tester.pumpAndSettle();
 
       expect(searchText(tester), '保留课程');

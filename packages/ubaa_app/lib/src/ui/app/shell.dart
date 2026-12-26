@@ -8,8 +8,6 @@ import 'package:ubaa_app/domain.dart';
 import '../../store/resource_keys.dart';
 import '../../store/resource_slot.dart';
 import '../../store/resource_store.dart';
-import '../common/feature_detail.dart' show FeatureSearchMemoryScope;
-import '../common/feature_feed_controller.dart';
 import '../common/resource_page_scaffold.dart' show PageSearchMemoryScope;
 import '../features/agenda/format.dart' show AgendaAccess, AgendaLiveState;
 import '../features/agenda/view.dart';
@@ -19,12 +17,7 @@ import '../features/bhpan/view.dart' show BhpanAccess, BhpanBackHandle;
 import '../features/bhpan/write_flow.dart';
 import '../features/bykc/agenda_conflicts.dart';
 import '../features/bykc/page.dart'
-    show
-        BykcChosenDetailPage,
-        BykcCourseDetailPage,
-        BykcPage,
-        BykcProfilePage,
-        BykcTab;
+    show BykcChosenDetailPage, BykcCourseDetailPage, BykcPage, BykcTab;
 import '../features/bykc/write_coordinator.dart';
 import '../features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
 import '../features/cgyy/page.dart' show CgyyOrderDetailPage, CgyyPage, CgyyTab;
@@ -41,12 +34,11 @@ import '../features/coursework/spoc_classroom_access.dart'
 import '../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
 import '../features/evaluation/page.dart' show EvaluationPage;
 import '../features/exam/page.dart' show ExamFilter, ExamPage;
-import '../features/grades/flow.dart' show GradeScoreFilter;
 import '../features/grades/page.dart' show GradesPage;
 import '../features/home/shell_helpers.dart';
 import '../features/home/shortcuts.dart';
 import '../features/home/ygdk_schedule.dart';
-import '../features/libbook/page.dart' show LibbookPage, LibbookTab;
+import '../features/libbook/page.dart' show LibbookPage;
 import '../features/schedule/page.dart' show SchedulePage;
 import '../features/signin/page.dart' show SigninFilter, SigninPage;
 import '../features/ygdk/page.dart' show YgdkPage;
@@ -108,7 +100,6 @@ abstract interface class UbaaShellHost {
   int get localPreferencesRevision;
   String? get cacheAccountId;
   bool get canClearBusinessCache;
-  Map<FeatureId, int> get featureMutations;
   Future<BridgeCacheUsage> Function(String)? get readCacheUsage;
   Future<CacheClearOutcome> Function(String)? get clearBusinessCache;
 
@@ -117,13 +108,8 @@ abstract interface class UbaaShellHost {
   Future<void> Function(WriteOperation)? get onWriteCompleted;
 
   ResourceStore? get store;
-  Map<FeatureId, FeatureSnapshot> get snapshots;
-  Map<FeatureId, ValueListenable<FeatureSnapshot>> get snapshotListenables;
   Future<void> refresh();
   Future<void> retryFeature(FeatureId feature);
-  Future<void> Function(FeatureId, FeatureQuery)? get queryFeature;
-  void Function(FeatureId)? get onFeatureEnter;
-  void Function(FeatureId)? get onFeatureExit;
   int get agendaEpoch;
 
   HomeState? get homeState;
@@ -435,10 +421,11 @@ class _UbaaMainShellState extends WidgetNavigationState {
   late Set<UiDestination> _visitedTabs;
   late Map<UiDestination, GlobalKey<NavigatorState>> _tabNavKeys;
   late Map<UiDestination, TabRouteObserver> _tabObservers;
-  final _featureMemory = FeatureViewMemory();
-  final _featureControllers = <(FeatureId, FeatureFeedController)>[];
-  final _typedFeatureRefreshes = <FeatureId, Future<void> Function()>{};
-  final _typedSearchMemory = <String, String>{};
+  final _pageStorage = <FeatureId, PageStorageBucket>{};
+  final _cgyyTabs = <FeatureId, CgyyTab>{};
+  ExamFilter _examFilter = ExamFilter.all;
+  final _featureRefreshes = <FeatureId, Future<void> Function()>{};
+  final _searchMemory = <String, String>{};
   final _bykcWriter = BykcWriteCoordinator();
 
   final _navRevision = ValueNotifier<int>(0);
@@ -455,7 +442,6 @@ class _UbaaMainShellState extends WidgetNavigationState {
   final _bhpanBack = BhpanBackHandle();
   final _homeKey = GlobalKey<HomeViewState>();
 
-  FeatureId? _reportedFeature;
   bool _reportedMeVisible = false;
   bool _reportedLoansVisible = false;
   bool _reportedHubVisible = false;
@@ -553,10 +539,10 @@ class _UbaaMainShellState extends WidgetNavigationState {
       _selectedIndex = widget.initialDestination.index;
       _wideAbout = false;
       _visitedTabs = {widget.initialDestination};
-      _featureMemory.clear();
-      _featureControllers.clear();
-      _typedFeatureRefreshes.clear();
-      _typedSearchMemory.clear();
+      _pageStorage.clear();
+      _examFilter = ExamFilter.all;
+      _featureRefreshes.clear();
+      _searchMemory.clear();
       _initNavContainers();
       _syncNavNotifiers();
     }
@@ -575,15 +561,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     if (contentChanged) {
       _refreshes.clear();
       _bykcWriter.cancel();
-      if (!accountChanged) {
-        for (final feature in const [
-          FeatureId.libbook,
-          FeatureId.cgyy,
-          FeatureId.hangzhouCgyy,
-        ]) {
-          _featureMemory.of(feature).activeQuery = null;
-        }
-      }
+      _cgyyTabs.clear();
     }
     if (oldWidget.host.localPreferencesRevision !=
         _host.localPreferencesRevision) {
@@ -608,35 +586,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
 
   void _openFeatureList(FeatureId feature) {
     if (_writeBusy) return;
-    if (_isTypedFeature(feature) && _host.store != null) {
-      _pushFeatureRoute(
-        feature,
-        initialQuery: _featureMemory.of(feature).activeQuery,
-        forceInitialQuery: false,
-        restoreDetailAsList: false,
-        isRootRoute: true,
-        fromHome: false,
-        recordVisit: true,
-      );
-      return;
-    }
-    final snapshot =
-        _host.snapshotListenables[feature]?.value ?? _host.snapshots[feature]!;
-    final restoreDetailAsList = uiIsDetailOnlySnapshot(
-      snapshot,
-      snapshot.readContext?.query,
-    );
-    if (restoreDetailAsList) {
-      _featureMemory.of(feature).activeQuery = null;
-    }
-    final memory = _featureMemory.of(feature);
     _pushFeatureRoute(
-      feature,
-      initialQuery: memory.activeQuery,
-      forceInitialQuery: false,
-      restoreDetailAsList: restoreDetailAsList,
-      isRootRoute: true,
-      fromHome: false,
+      OpenFeatureRootTarget(feature: feature),
       recordVisit: true,
     );
   }
@@ -647,9 +598,6 @@ class _UbaaMainShellState extends WidgetNavigationState {
     if (_reportedHubVisible) _host.onLeaveCourseHub?.call();
     if (_reportedMeVisible) _host.onCampusVisibilityChanged?.call(false);
     if (_reportedLoansVisible) _host.onLoansVisibilityChanged?.call(false);
-    if (_reportedFeature case final feature?) {
-      _host.onFeatureExit?.call(feature);
-    }
     _disposeNavObservers();
     _ygdkSchedule.dispose();
     _campusLoader.dispose();

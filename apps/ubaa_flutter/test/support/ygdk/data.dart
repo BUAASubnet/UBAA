@@ -5,20 +5,11 @@ import '../feature_adapter.dart';
 
 FakeBridgeAdapter createSportsAdapter({
   String state = 'normal',
-  List<FeatureQuery>? queries,
+  List<YgdkRecordsKey>? queries,
 }) => featureAdapter(
-  read: (_, _) =>
-      const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
   readYgdkOverview: () => _sportsOverview(state),
   readYgdkRecords: (key) {
-    queries?.add(
-      FeatureQuery(
-        view: FeatureQueryView.ygdkRecords,
-        siteId: key.classifyId,
-        page: key.page,
-        size: key.size,
-      ),
-    );
+    queries?.add(key);
     return _sportsRecords(key, state);
   },
   configure: (client) {

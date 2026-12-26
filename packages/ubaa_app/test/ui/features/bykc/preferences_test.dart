@@ -207,7 +207,6 @@ Future<void> _mount(WidgetTester tester, _Scenario state) async {
               schoolId: account,
               accountScope: account,
             ),
-            snapshots: resolvedHomeSnapshots(),
             initialDestination: UiDestination.study,
             readCacheEpoch: state.epoch,
             onLoadBykcFilters: () {

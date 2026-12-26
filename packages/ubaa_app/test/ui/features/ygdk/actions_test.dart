@@ -9,7 +9,6 @@ import '../../support/ui/ygdk_writes.dart'
         fixtureOpenYgdkDetails,
         fixturePumpYgdkShell,
         fixtureValidYgdkPhoto,
-        fixtureYgdkSnapshots,
         fixtureYgdkStore;
 import '../../support/write_harness.dart';
 
@@ -63,7 +62,6 @@ void _registerYgdkWriteResultTests() {
               key: ValueKey('confirm-missing-$missing'),
               user: const UserSummary(username: 'student'),
               store: store,
-              snapshots: fixtureYgdkSnapshots(),
               onRefresh: () async {},
               onRetryFeature: (_) async {},
               onSubmitYgdk: unavailable == 'submit'
@@ -186,7 +184,6 @@ void _registerYgdkWriteResultTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: fixtureYgdkStore(),
-          snapshots: fixtureYgdkSnapshots(),
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onSubmitYgdk: (input) async {

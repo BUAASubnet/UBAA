@@ -384,13 +384,8 @@ Future<ResourceStore> _open(
         initialDestination: UiDestination.campus,
         user: const UserSummary(username: 'synthetic'),
         store: store,
-        snapshots: {
-          for (final id in FeatureId.values)
-            id: FeatureSnapshot(feature: id, status: FeatureLoadStatus.success),
-        },
         onRefresh: () async {},
         onRetryFeature: (_) async {},
-        onFeatureQuery: (_, _) async {},
         onBykcCourseAction: (_, _) async => throw StateError('禁止写入'),
         onSubmitYgdk: (_) async => throw StateError('禁止写入'),
         onPickYgdkPhoto: () async => null,

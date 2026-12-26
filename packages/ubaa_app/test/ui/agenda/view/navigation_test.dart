@@ -114,17 +114,6 @@ void main() {
             store: store,
             agenda: AgendaAccess(service: service, term: 'synthetic'),
             homeClock: Clock.fixed(DateTime(2026, 11, 5, 9)),
-            snapshots: {
-              for (final id in FeatureId.values)
-                id: FeatureSnapshot(
-                  feature: id,
-                  status: FeatureLoadStatus.empty,
-                ),
-              FeatureId.spoc: const FeatureSnapshot(
-                feature: FeatureId.spoc,
-                status: FeatureLoadStatus.success,
-              ),
-            },
             onRefresh: () async => fail('本机导航不刷新学校'),
           ),
         ),

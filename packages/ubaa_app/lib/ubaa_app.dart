@@ -23,7 +23,6 @@ export 'src/services/ygdk_reminders.dart';
 export 'src/session/authenticated_session.dart';
 export 'src/session/app_session.dart';
 export 'src/session/feature_actions.dart';
-export 'src/store/feature_targets.dart';
 export 'src/store/computed_listenable.dart';
 export 'src/store/course_hub_store.dart' show CourseHubResourceStore;
 export 'src/store/resource_keys.dart';

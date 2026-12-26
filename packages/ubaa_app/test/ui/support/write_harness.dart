@@ -8,7 +8,6 @@ import 'home_shell_harness.dart';
 /// 直接写入场景夹具：将生产主壳接到可记录的直接 [ActionResult] 写入回调。
 Widget coordinatedShell({
   required UserSummary? user,
-  required Map<FeatureId, FeatureSnapshot> snapshots,
   ResourceStore? store,
   required Future<void> Function() onRefresh,
   required Future<void> Function(FeatureId) onRetryFeature,
@@ -18,7 +17,6 @@ Widget coordinatedShell({
   AgendaAccess agenda = const AgendaAccess(),
   Future<ReadResult<List<Week>>> Function(HomeSupplement, bool)?
   onLoadHomeSupplement,
-  Future<void> Function(FeatureId, FeatureQuery)? onFeatureQuery,
   Future<ActionResult> Function(WriteOperation, int)? onBykcCourseAction,
   BykcSignExecutor? onBykcSign,
   SigninCourseQrFetcher? onFetchSigninQr,
@@ -44,7 +42,6 @@ Widget coordinatedShell({
   fixture: ShellFixture(
     user: user,
     store: store,
-    snapshots: snapshots,
     onRefresh: onRefresh,
     onRetryFeature: onRetryFeature,
     onLogout: onLogout,
@@ -62,7 +59,6 @@ Widget coordinatedShell({
     ),
     onCgyyCancel: onCancelCgyy,
     onCgyySubmit: onSubmitCgyy,
-    onFeatureQuery: onFeatureQuery,
     onBykcCourseAction: onBykcCourseAction,
     onBykcSign: onBykcSign,
     signin: (

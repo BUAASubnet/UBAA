@@ -8,30 +8,6 @@ import 'agenda_schedule_refresh.dart';
 import 'session_bindings_campus.dart';
 import 'session_home_projection.dart';
 
-export 'session_bindings_campus.dart' show slotToFeatureSnapshot;
-
-final class _FeatureBinding {
-  _FeatureBinding(
-    this.feature,
-    this.landingSlot,
-    this.landingCoreId,
-    this.notifier,
-  ) : activeSlot = landingSlot,
-      activeTarget = landingCoreId;
-
-  final FeatureId feature;
-  final ResourceSlot<FeatureResult> landingSlot;
-  final CoreSlotId? landingCoreId;
-  final ValueNotifier<FeatureSnapshot> notifier;
-  ResourceSlot<FeatureResult> activeSlot;
-  FeatureTarget? activeTarget;
-  FeatureQuery? activeQuery;
-  int requestRevision = 0;
-  VoidCallback? listener;
-  VoidCallback? releaseVisibility;
-  bool visible = false;
-}
-
 /// 将 [AppSession] 与 [ResourceStore] 投影为各标签页/卡片独立消费的局部 [ValueListenable]。
 final class HostSessionBindings {
   HostSessionBindings({required AppSession session, DateTime Function()? now})
@@ -39,15 +15,7 @@ final class HostSessionBindings {
       _now = now ?? DateTime.now {
     _initCourseHub();
     _initCampus();
-    _initFeatures();
-    _home = SessionHomeProjection(
-      _session,
-      _now,
-      [...snapshotListenables.values],
-      () => _features.values
-          .map((binding) => binding.activeSlot.value.activity)
-          .where((activity) => activity == SyncActivity.userRefreshing),
-    );
+    _home = SessionHomeProjection(_session, _now);
     _store.onBusinessCacheCleared = _onBusinessCacheCleared;
     _store.onExternalAgendaChanged = _refreshAgendaProjection;
   }
@@ -65,18 +33,8 @@ final class HostSessionBindings {
   final ValueNotifier<int> agendaRevision = ValueNotifier<int>(0);
   int businessCacheEpoch = 0;
   AgendaService? get _agendaService => _store.agendaService;
-  final Map<FeatureId, ValueNotifier<FeatureSnapshot>> snapshotListenables = {};
-  final Map<FeatureId, _FeatureBinding> _features = {};
-
   late final _auth = _session.current;
   late final _store = _auth.store;
-  late final _targets = FeatureTargets(_store, _now);
-
-  Map<FeatureId, FeatureSnapshot> get initialSnapshots => {
-    for (final entry in snapshotListenables.entries)
-      entry.key: entry.value.value,
-  };
-
   void _initCourseHub() {
     courseHub = ComputedListenable<CourseHubSnapshot>(
       dependencies: [_store.courseHub],
@@ -97,90 +55,6 @@ final class HostSessionBindings {
       compute: () => computeCampusOverview(_store, _now),
     );
     campusAccountService = StoreCampusAccountService(_session, _now);
-  }
-
-  static const Set<FeatureId> _typedFeatures = <FeatureId>{
-    FeatureId.schedule,
-    FeatureId.classroom,
-    FeatureId.evaluation,
-    FeatureId.libbook,
-    FeatureId.ygdk,
-    FeatureId.signin,
-    FeatureId.cgyy,
-    FeatureId.hangzhouCgyy,
-    FeatureId.bykc,
-    FeatureId.exam,
-    FeatureId.grades,
-    FeatureId.spoc,
-    FeatureId.judge,
-  };
-
-  void _initFeatures() {
-    for (final feature in FeatureId.values) {
-      final isTyped = _typedFeatures.contains(feature);
-      final coreId = isTyped ? null : _targets.landing(feature);
-      final slot = coreId == null
-          ? ResourceSlot<FeatureResult>(
-              staleTime: const Duration(minutes: 4),
-              backing: ResourceBacking.memoryOnly,
-            )
-          : _store.coreSlot(coreId) as ResourceSlot<FeatureResult>;
-      final notifier = ValueNotifier<FeatureSnapshot>(
-        slotToFeatureSnapshot(feature, slot.value),
-      );
-      final binding = _FeatureBinding(feature, slot, coreId, notifier);
-      void onChanged() {
-        if (_disposed ||
-            (binding.activeTarget is DynamicResourceKey &&
-                identical(binding.activeSlot, binding.landingSlot)))
-          return;
-        binding.notifier.value = _projectBindingSnapshot(feature, binding);
-      }
-
-      binding.listener = onChanged;
-      slot.addListener(onChanged);
-      _features[feature] = binding;
-      snapshotListenables[feature] = notifier;
-    }
-  }
-
-  FeatureSnapshot _projectBindingSnapshot(
-    FeatureId feature,
-    _FeatureBinding binding,
-  ) {
-    final base = slotToFeatureSnapshot(
-      feature,
-      binding.activeSlot.value,
-      query: binding.activeQuery,
-      requestRevision: binding.requestRevision,
-    );
-    return applyFeatureViewFilter(base, binding.activeQuery);
-  }
-
-  Future<void> onFeatureQuery(FeatureId feature, FeatureQuery query) =>
-      _runFeatureQuery(feature, query, recordQuery: true);
-
-  void onEnterFeature(FeatureId feature) {
-    final binding = _features[feature];
-    if (_disposed || binding == null || binding.visible) return;
-    binding.visible = true;
-    if (binding.activeTarget case final DynamicResourceKey key
-        when identical(binding.activeSlot, binding.landingSlot)) {
-      _refreshReboundSlot(binding, key);
-    } else {
-      binding.releaseVisibility = binding.activeSlot.retainVisibility();
-    }
-  }
-
-  void _refreshReboundSlot(_FeatureBinding binding, DynamicResourceKey key) {
-    _bindFeatureSlot(
-      binding,
-      _store.dynamicSlot<FeatureResult>(key),
-      dynamicKey: key,
-    );
-    binding.requestRevision++;
-    binding.listener!();
-    unawaited(_store.refreshDynamicSlot<FeatureResult>(key));
   }
 
   void onHomeVisibilityChanged(bool visible) =>
@@ -212,128 +86,6 @@ final class HostSessionBindings {
 
   void onForegroundResumed() => _home.onForegroundResumed();
 
-  /// 离开功能页后保留查询与快照，释放可见引用。
-  void onExitFeature(FeatureId feature) {
-    final binding = _features[feature];
-    if (_disposed || binding == null) return;
-    binding.visible = false;
-    binding.releaseVisibility?.call();
-    binding.releaseVisibility = null;
-    if (binding.activeTarget is DynamicResourceKey)
-      _bindFeatureSlot(binding, binding.landingSlot);
-  }
-
-  void _bindFeatureSlot(
-    _FeatureBinding binding,
-    ResourceSlot<FeatureResult> slot, {
-    DynamicResourceKey? dynamicKey,
-  }) {
-    if (!identical(binding.activeSlot, slot)) {
-      binding.releaseVisibility?.call();
-      binding.releaseVisibility = binding.visible
-          ? slot.retainVisibility()
-          : null;
-      binding.activeSlot.removeListener(binding.listener!);
-      binding.activeSlot = slot;
-      slot.addListener(binding.listener!);
-    }
-  }
-
-  Future<void> _runFeatureQuery(
-    FeatureId feature,
-    FeatureQuery query, {
-    required bool recordQuery,
-  }) async {
-    if (_disposed) return;
-    final binding = _features[feature];
-    if (binding == null) return;
-    final target = _targets.resolve(feature, query);
-    final slot = switch (target) {
-      DynamicResourceKey() => _store.dynamicSlot<FeatureResult>(target),
-      CoreSlotId() => _store.coreSlot(target) as ResourceSlot<FeatureResult>,
-    };
-    // 对 SQLite 支撑的动态槽位（如按周课表），先在本地毫秒级回填再发布初始快照，
-    // 避免切换周次时先闪一帧空 idle/LoadingPlaceholder。
-    if (target is DynamicResourceKey &&
-        target.backing == ResourceBacking.sqliteBacked &&
-        !slot.value.hasData &&
-        !query.fullRefresh) {
-      await _store.hydrateDynamicIfEmpty<FeatureResult>(target);
-      if (_disposed) return;
-    }
-    _bindFeatureSlot(
-      binding,
-      slot,
-      dynamicKey: target is DynamicResourceKey ? target : null,
-    );
-    binding.activeTarget = target;
-    if (recordQuery) binding.activeQuery = query;
-    binding.requestRevision++;
-    binding.notifier.value = _projectBindingSnapshot(feature, binding);
-    if (target is DynamicResourceKey) {
-      await _store.refreshDynamicSlot<FeatureResult>(
-        target,
-        userInitiated: query.fullRefresh,
-        forceRefresh: query.fullRefresh,
-      );
-    } else if (target is CoreSlotId) {
-      await _store.refreshCoreSlot(
-        target,
-        userInitiated: query.fullRefresh,
-        forceRefresh: query.fullRefresh,
-      );
-    }
-  }
-
-  Future<void> onRetryFeature(FeatureId feature) async {
-    if (_disposed) return;
-    final typedCore = switch (feature) {
-      FeatureId.schedule => CoreSlotId.scheduleToday,
-      FeatureId.evaluation => CoreSlotId.evaluation,
-      FeatureId.ygdk => CoreSlotId.ygdk,
-      FeatureId.signin => CoreSlotId.signinToday,
-      FeatureId.cgyy => CoreSlotId.cgyyOrders,
-      FeatureId.bykc => CoreSlotId.bykcChosen,
-      FeatureId.exam => CoreSlotId.exams,
-      FeatureId.grades => CoreSlotId.grades,
-      FeatureId.spoc => CoreSlotId.spocAssignments,
-      FeatureId.judge => CoreSlotId.judgeSummaries,
-      _ => null,
-    };
-    if (typedCore != null) {
-      await _store.refreshCoreSlot(
-        typedCore,
-        userInitiated: true,
-        forceRefresh: true,
-      );
-      return;
-    }
-    final binding = _features[feature];
-    if (binding == null) return;
-    if (binding.activeTarget case final DynamicResourceKey key) {
-      _bindFeatureSlot(
-        binding,
-        _store.dynamicSlot<FeatureResult>(key),
-        dynamicKey: key,
-      );
-      await _store.refreshDynamicSlot<FeatureResult>(
-        key,
-        userInitiated: true,
-        forceRefresh: true,
-      );
-      return;
-    }
-    if (binding.activeTarget case final CoreSlotId coreId) {
-      await _store.refreshCoreSlot(
-        coreId,
-        userInitiated: true,
-        forceRefresh: true,
-      );
-      return;
-    }
-    await _runFeatureQuery(feature, const FeatureQuery(), recordQuery: false);
-  }
-
   Future<void> refreshHome() => _home.refresh();
 
   Future<void> refreshHomeSource(FeatureId feature) async {
@@ -345,9 +97,7 @@ final class HostSessionBindings {
         userInitiated: true,
         forceRefresh: true,
       );
-      return;
     }
-    await onRetryFeature(feature);
   }
 
   Future<void> refreshCourseHub() => _store.ensureCourseHubLoaded(
@@ -412,13 +162,6 @@ final class HostSessionBindings {
     businessCacheEpoch++;
     _home.onCacheCleared();
     agendaRevision.value++;
-    for (final binding in _features.values) {
-      if (binding.activeTarget case final DynamicResourceKey key) {
-        if (!identical(binding.activeSlot, binding.landingSlot)) {
-          _refreshReboundSlot(binding, key);
-        }
-      }
-    }
   }
 
   Future<ReadResult<LibraryLoans>> readLibraryLoans({
@@ -444,18 +187,6 @@ final class HostSessionBindings {
     _store.onBusinessCacheCleared = null;
     _store.onExternalAgendaChanged = null;
     _home.dispose();
-    for (final binding in _features.values) {
-      binding.releaseVisibility?.call();
-      if (binding.listener case final listener?) {
-        binding.activeSlot.removeListener(listener);
-      }
-      if (binding.landingCoreId == null && !binding.landingSlot.isDisposed) {
-        binding.landingSlot.dispose();
-      }
-      binding.notifier.dispose();
-    }
-    _features.clear();
-    snapshotListenables.clear();
     agendaRevision.dispose();
     courseHub.dispose();
     campusOverview.dispose();

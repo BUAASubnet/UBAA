@@ -23,7 +23,7 @@ void main() {
       try {
         final reads = await _showGroup(tester, group.key);
         await _revealCard(tester, feature);
-        final label = '${feature.title}：合成快照摘要。点击查看详情';
+        final label = '${feature.title}：${feature.description}。点击查看详情';
         final labeledCard = find.bySemanticsLabel(label);
         final node = tester.getSemantics(labeledCard);
         final data = node.getSemanticsData();
@@ -42,7 +42,7 @@ void main() {
         expect(data.hasAction(SemanticsAction.tap), isTrue);
         expect(tapActions, 1, reason: '一张卡片只暴露一个完整标签的点击动作');
         await _returnToGroup(tester, group.key, feature);
-        expect(reads, isEmpty, reason: '入口导航复用合成快照，不新增读取');
+        expect(reads, isEmpty, reason: '入口导航复用已有数据，不新增读取');
         expect(tester.takeException(), isNull);
       } finally {
         semantics.dispose();
@@ -131,18 +131,7 @@ Future<List<FeatureId>> _showGroup(
       home: ShellFixture(
         initialDestination: tab,
         store: store,
-        snapshots: {
-          for (final feature in FeatureId.values)
-            feature: FeatureSnapshot(
-              feature: feature,
-              status: FeatureLoadStatus.success,
-              summary: '合成快照摘要',
-              resolvedRoute: ConnectionMode.direct,
-              details: [FeatureDetail(title: '合成${feature.title}结果')],
-            ),
-        },
         onRetryFeature: (feature) async => reads.add(feature),
-        onFeatureQuery: (feature, _) async => reads.add(feature),
       ).build(),
     ),
   );

@@ -118,7 +118,6 @@ Widget _app(
     readLibraryLoans: readLibraryLoans,
     onFeatureOpened: onFeatureOpened,
     onLibraryLoanRenew: onLibraryLoanRenew,
-    snapshots: resolvedHomeSnapshots(),
   ).build(),
 );
 

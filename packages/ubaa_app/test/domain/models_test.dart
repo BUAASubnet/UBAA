@@ -14,9 +14,9 @@ void main() {
   });
 
   test('服务端分页元数据按 1-based 页码计算总页数', () {
-    const pagination = FeaturePagination(page: 2, size: 20, total: 41);
+    const pagination = PageInfo(page: 2, size: 20, total: 41);
     expect(pagination.effectiveTotalPages, 3);
-    const explicit = FeaturePagination(
+    const explicit = PageInfo(
       page: 1,
       size: 20,
       total: 41,
@@ -275,17 +275,20 @@ void main() {
     expect(missing.hasCanonicalTarget, isFalse);
   });
 
-  test('详情可按类型稳定查找 action，缺失时默认为空', () {
-    const action = BykcSelectAction(
-      courseId: 42,
-      eligibility: ActionEligibility.denied,
+  test('博雅课程保留选课资格，写入被禁用时不授予资格', () {
+    const course = BykcCourse(
+      id: 42,
+      courseName: '课程',
+      status: BykcCourseStatus.available,
+      selectEligibility: ActionEligibility.denied,
+      deselectEligibility: ActionEligibility.unknown,
     );
-    const detail = FeatureDetail(title: '课程', actions: <FeatureAction>[action]);
-    const detailWithoutActions = FeatureDetail(title: '无写入能力的详情');
-
-    expect(detail.action<BykcSelectAction>(), same(action));
-    expect(detail.action<FeatureAction>(), same(action));
-    expect(detailWithoutActions.actions, isEmpty);
-    expect(detailWithoutActions.action<BykcSelectAction>(), isNull);
+    final action = course.selectAction(writesEnabled: true);
+    expect(action.courseId, 42);
+    expect(action.eligibility, ActionEligibility.denied);
+    expect(
+      course.selectAction(writesEnabled: false).eligibility,
+      ActionEligibility.unknown,
+    );
   });
 }

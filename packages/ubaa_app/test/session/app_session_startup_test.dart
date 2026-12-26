@@ -69,9 +69,8 @@ void main() {
                 statusLabel: '待提交',
                 timeLabel: '明天 12:00',
                 sortTime: DateTime.utc(2026, 9, 22),
-                navigation: const FeatureReadNavigation(
+                navigation: const OpenFeatureRootTarget(
                   feature: FeatureId.spoc,
-                  query: FeatureQuery(),
                 ),
               ),
             ],

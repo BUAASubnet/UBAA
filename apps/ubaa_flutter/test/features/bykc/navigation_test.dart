@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
-import 'package:ubaa_app/ubaa_app.dart' show BykcChosenDetailKey, CoreSlotId;
+import 'package:ubaa_app/ubaa_app.dart'
+    show BykcCoursesKey, BykcCourseDetailKey, BykcChosenDetailKey, CoreSlotId;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/features/bykc/page.dart' show BykcTab;
 import 'package:ubaa_flutter/main.dart';
@@ -25,7 +26,7 @@ void main() {
     expect(backend.commitCalls, 1);
     expect(backend.selections[101], isTrue);
     expect(find.widgetWithText(AppBar, FeatureId.bykc.title), findsOneWidget);
-    expect(backend.boyaReads.last.view, FeatureQueryView.summary);
+    expect(backend.boyaReads.last, isA<BykcCoursesKey>());
     await tapVisible(tester, action('退选'));
     expect(backend.commitCalls, 1);
     await tapVisible(tester, find.text('确认退选'));
@@ -33,9 +34,7 @@ void main() {
     expect(backend.selections[101], isFalse);
     expect(find.widgetWithText(AppBar, FeatureId.bykc.title), findsOneWidget);
     expect(
-      backend.boyaReads.where(
-        (query) => query.view == FeatureQueryView.bykcDetail,
-      ),
+      backend.boyaReads.where((query) => query is BykcCourseDetailKey),
       isEmpty,
     );
     expect(action('选课'), findsOneWidget);
@@ -46,8 +45,8 @@ void main() {
     await tapVisible(tester, find.widgetWithText(Card, '合成已选课 1'));
     expect(find.widgetWithText(AppBar, '课程详情'), findsOneWidget);
     expect(backend.boyaReads, hasLength(count + 1));
-    expect(backend.boyaReads.last.view, FeatureQueryView.bykcChosenCourses);
-    expect(backend.boyaReads.last.courseId, '101');
+    expect(backend.boyaReads.last, isA<BykcChosenDetailKey>());
+    expect((backend.boyaReads.last as BykcChosenDetailKey).courseId, 101);
     expect(find.text('合成课程联系人'), findsOneWidget);
     await tapVisible(tester, find.widgetWithText(OutlinedButton, '退选'));
     expect(backend.preparedBoya, isEmpty);

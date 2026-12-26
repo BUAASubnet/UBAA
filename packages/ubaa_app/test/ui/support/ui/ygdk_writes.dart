@@ -53,16 +53,6 @@ ResourceStore fixtureYgdkStore() {
   return store;
 }
 
-Map<FeatureId, FeatureSnapshot> fixtureYgdkSnapshots() =>
-    <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-        ),
-    };
-
 Future<YgdkPhotoInput> fixtureValidYgdkPhoto() async => YgdkPhotoInput(
   bytes: base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ'
@@ -87,7 +77,6 @@ Future<void> fixturePumpYgdkShell(
       key: key,
       user: const UserSummary(username: 'student'),
       store: store ?? fixtureYgdkStore(),
-      snapshots: fixtureYgdkSnapshots(),
       onRefresh: () async {},
       onRetryFeature: (_) async {},
       onSubmitYgdk: submit,

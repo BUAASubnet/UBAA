@@ -272,7 +272,6 @@ void main() {
           store: store,
           initialDestination: UiDestination.study,
           courseHub: hub,
-          snapshots: resolvedHomeSnapshots(),
         ).build(),
       ),
     );
@@ -317,7 +316,6 @@ void main() {
         home: ShellFixture(
           initialDestination: UiDestination.agenda,
           courseHub: hub,
-          snapshots: resolvedHomeSnapshots(),
         ).build(),
       ),
     );
@@ -339,7 +337,6 @@ Future<void> _mountCourseHub(
   required CourseHubSnapshot snapshot,
   ResourceStore? store,
   VoidCallback? onNeedCourseHub,
-  Future<void> Function(FeatureId, FeatureQuery)? onFeatureQuery,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 874);
@@ -354,11 +351,6 @@ Future<void> _mountCourseHub(
         initialDestination: UiDestination.study,
         courseHub: hub,
         onNeedCourseHub: onNeedCourseHub,
-        snapshots: {
-          for (final feature in FeatureId.values)
-            feature: FeatureSnapshot(feature: feature),
-        },
-        onFeatureQuery: onFeatureQuery,
       ).build(),
     ),
   );

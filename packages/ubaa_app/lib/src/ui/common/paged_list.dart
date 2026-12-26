@@ -193,8 +193,8 @@ class PagedList<T> {
 
     final incomingPage = pagination?.page;
     final isFirstPageReset =
-        (incomingPage == null && _expectedLogicalPage == null) ||
-        (incomingPage != null && incomingPage <= 1);
+        _expectedLogicalPage == null &&
+        (incomingPage == null || incomingPage <= 1);
     if (isFirstPageReset) {
       _replaceWithFirstPage(
         pageItems,
@@ -297,7 +297,7 @@ class PagedList<T> {
       ..addAll(buffer);
     _pageInfo = _recoveryPageInfo;
     _accountId = _recoveryAccountId ?? _accountId;
-    _canContinue = _pageInfo != null;
+    _canContinue = pagination != null;
     _error = null;
     _clearRecovery();
   }

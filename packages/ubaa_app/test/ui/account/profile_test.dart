@@ -4,6 +4,9 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import '../support/home_shell_harness.dart';
+import '../support/typed_resources.dart' show fixtureStore;
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
 
 const _profile = UserSummary(
   username: 'fixture-login',
@@ -167,6 +170,12 @@ Future<void> _mount(
   tester.view.physicalSize = const Size(390, 1100);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  final client = FakeBridgeSessionClient();
+  final store = fixtureStore(client);
+  addTearDown(() {
+    expect(client.fetchedCoreSlots, isEmpty);
+    expect(client.fetchedDynamicSlots, isEmpty);
+  });
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
@@ -174,10 +183,9 @@ Future<void> _mount(
         valueListenable: profile,
         builder: (context, user, _) => ShellFixture(
           user: user,
-          snapshots: resolvedHomeSnapshots(),
+          store: store,
           onRefresh: () async => reads.add('refresh'),
           onRetryFeature: (_) async => reads.add('retry'),
-          onFeatureQuery: (_, _) async => reads.add('query'),
           onLogout: onLogout ?? () async {},
           onLogoutAndClearAccount: onClear ?? () async {},
         ).build(),

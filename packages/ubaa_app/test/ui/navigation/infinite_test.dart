@@ -326,6 +326,5 @@ class _HarnessState extends State<_Harness> {
     store: _store,
     initialDestination: UiDestination.study,
     businessCacheEpoch: contentEpoch,
-    snapshots: resolvedHomeSnapshots(),
   ).build();
 }

@@ -139,7 +139,6 @@ Future<_Harness> _showHarness(
         user: const UserSummary(username: 'fixture'),
         store: store,
         initialDestination: UiDestination.study,
-        snapshots: resolvedHomeSnapshots(),
       ).build(),
     ),
   );

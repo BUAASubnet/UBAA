@@ -2,118 +2,78 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/app/home.dart';
-import 'package:ubaa_app/src/ui/common/details/detail_list.dart';
-import 'package:ubaa_app/src/ui/common/feature_detail.dart';
-import 'package:ubaa_app/src/ui/common/feature_feed_controller.dart';
+import 'package:ubaa_app/src/ui/common/resource_page_scaffold.dart';
+import 'package:ubaa_app/src/ui/app/navigation/tab_navigator.dart';
+import 'package:ubaa_app/src/ui/features/exam/page.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart'
+    show FakeBridgeSessionClient;
+import '../support/typed_resources.dart';
 
 import '../support/home_shell_harness.dart';
 
 void main() {
-  testWidgets('FeatureDetailView 在未展示过详情时不构建 FeatureDetailList', (
-    tester,
-  ) async {
-    Future<void> mount(FeatureSnapshot snapshot) => tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: FeatureDetailView(
-            feature: FeatureId.signin,
-            snapshot: snapshot,
-            onBack: () {},
-            onRetry: () async {},
+  testWidgets('首次加载不构建列表，展示后切到空态保留离屏列表', (tester) async {
+    Future<void> mount(SlotState<ReadResult<List<String>>> state) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ResourcePageScaffold<List<String>>(
+                state: state,
+                isEmpty: (data) => data.isEmpty,
+                onRetry: () {},
+                builder: (_, data, _) =>
+                    ListView(children: data.map(Text.new).toList()),
+              ),
+            ),
           ),
-        ),
-      ),
-    );
-
-    await mount(
-      const FeatureSnapshot(
-        feature: FeatureId.signin,
-        status: FeatureLoadStatus.loading,
-      ),
-    );
-    expect(find.byType(FeatureDetailList, skipOffstage: false), findsNothing);
-
-    await mount(
-      const FeatureSnapshot(
-        feature: FeatureId.signin,
-        status: FeatureLoadStatus.success,
-        details: [FeatureDetail(title: '合成记录')],
-      ),
-    );
-    expect(find.byType(FeatureDetailList), findsOneWidget);
-
-    // 之后临时切回 empty 时保留 offstage 列表 State
-    await mount(
-      const FeatureSnapshot(
-        feature: FeatureId.signin,
-        status: FeatureLoadStatus.empty,
-      ),
-    );
-    expect(find.byType(FeatureDetailList), findsNothing);
-    expect(find.byType(FeatureDetailList, skipOffstage: false), findsOneWidget);
+        );
+    await mount(const SlotState(activity: SyncActivity.initialLoading));
+    expect(find.byType(ListView, skipOffstage: false), findsNothing);
+    await mount(const SlotState(data: ReadResult(data: ['合成记录'])));
+    expect(find.byType(ListView), findsOneWidget);
+    await mount(const SlotState(data: ReadResult(data: <String>[])));
+    expect(find.byType(ListView), findsNothing);
+    expect(find.byType(ListView, skipOffstage: false), findsOneWidget);
   });
 
-  testWidgets('FeatureFeedView 离屏时不重建页面，切回后响应失效重载', (tester) async {
-    var active = true;
-    var epoch = 0;
-    var snapshot = const FeatureSnapshot(
-      feature: FeatureId.exam,
-      status: FeatureLoadStatus.success,
-      details: [FeatureDetail(title: '考试 A')],
-    );
+  testWidgets('考试页离屏时冻结重建，激活后只重载一次', (tester) async {
+    final client = FakeBridgeSessionClient();
+    final store = fixtureStore(client);
+    store.exams.seed(fixtureExams, updatedAt: DateTime.now());
     var builds = 0;
-    var queries = 0;
-
-    Future<void> mount(StateSetter? _) => tester.pumpWidget(
+    Future<void> mount(bool active, int epoch) => tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: TickerMode(
             enabled: active,
-            child: FeatureFeedView(
-              snapshot: snapshot,
-              cacheEpoch: epoch,
-              onBack: () {},
-              onRetry: () async {},
-              onQuery: (_) async {
-                queries++;
-              },
-              pageBuilder: (page) {
+            child: UiRetainedOffscreenSlot(
+              active: active,
+              builder: (_) {
                 builds++;
-                return Text(
-                  page.snapshot.details.firstOrNull?.title ?? 'empty',
-                );
+                return ExamPage(store: store, cacheEpoch: epoch);
               },
             ),
           ),
         ),
       ),
     );
-
-    await mount(null);
-    await tester.pump();
-    final afterFirstActive = builds;
-
-    // 切到离屏：只再通知一次可见性变化（或构建一次），后续外部刷新不再触发 pageBuilder
-    active = false;
-    await mount(null);
-    await tester.pump();
+    await mount(true, 0);
+    expect(builds, greaterThan(0));
+    expect(store.exams.isVisible, isTrue);
+    await mount(false, 0);
     final buildsOnHide = builds;
-
-    for (var i = 0; i < 4; i++) {
-      epoch++;
-      await mount(null);
+    expect(store.exams.isVisible, isFalse);
+    store.exams.markStale();
+    for (var i = 1; i <= 4; i++) {
+      await mount(false, i);
     }
-    await tester.pump();
-    expect(builds, buildsOnHide, reason: '离屏期间不应重复调用 pageBuilder');
-    expect(queries, 0, reason: '离屏期间不应发起失效重载查询');
-
-    // 回到前台后立即重建一次，并触发离屏期间积累的失效重载
-    active = true;
-    await mount(null);
-    await tester.pump();
+    expect(builds, buildsOnHide);
+    expect(client.fetchedCoreSlots, isEmpty);
+    await mount(true, 4);
+    await tester.pumpAndSettle();
     expect(builds, greaterThan(buildsOnHide));
-    expect(queries, 1, reason: '回到前台应触发离屏期间失效的重载');
-    expect(afterFirstActive, greaterThan(0));
+    expect(store.exams.isVisible, isTrue);
+    expect(client.fetchedCoreSlots, hasLength(1));
   });
 
   testWidgets('UbaaMainShell 切到其他标签或二级页后，离屏首页不随快照更新重复构建', (tester) async {
@@ -129,14 +89,6 @@ void main() {
     Future<void> mount() => tester.pumpWidget(
       MaterialApp(
         home: ShellFixture(
-          snapshots: {
-            for (final f in FeatureId.values)
-              f: FeatureSnapshot(
-                feature: f,
-                status: FeatureLoadStatus.success,
-                summary: '摘要 $tick',
-              ),
-          },
           homeState: HomeState(
             now: DateTime(2026, 10, 20),
             projected: true,
@@ -207,130 +159,45 @@ void main() {
     expect(homeBuilds, 1);
   });
 
-  testWidgets('离屏 cacheEpoch 失效后回退再重建，后台旧路由更新为 stale 状态', (tester) async {
-    final navKey = GlobalKey<NavigatorState>();
-    final env = ValueNotifier<int>(0);
-    addTearDown(env.dispose);
-    var active = true;
-    var epoch = 0;
-    var revision = 0;
-    var snapshot = const FeatureSnapshot(
-      feature: FeatureId.exam,
-      status: FeatureLoadStatus.success,
-      details: [FeatureDetail(title: '列表 A')],
-    );
-    FeatureReadPage? rootPage;
-    FeatureReadPage? secondPage;
-    final rootStatuses = <String>[];
-
-    var rootIsCurrent = true;
-    Widget routeView({required bool isRoot, FeatureQuery? initialQuery}) =>
-        ValueListenableBuilder<int>(
-          valueListenable: env,
-          builder: (_, _, _) => FeatureFeedView(
-            snapshot: snapshot,
-            cacheEpoch: epoch,
-            initialQuery: initialQuery,
-            forceInitialQuery: !isRoot,
-            isRootRoute: isRoot,
-            isCurrentRoute: isRoot ? rootIsCurrent : true,
-            onBack: () => navKey.currentState?.maybePop(),
-            onRetry: () async {},
-            onQuery: (query) async {
-              snapshot = FeatureSnapshot(
-                feature: FeatureId.exam,
-                status: FeatureLoadStatus.success,
-                readContext: FeatureReadContext(
-                  query: query,
-                  requestRevision: ++revision,
-                ),
-                details: const [FeatureDetail(title: '子页')],
-              );
-              env.value++;
-            },
-            pageBuilder: (page) {
-              if (isRoot) {
-                rootPage = page;
-                rootStatuses.add(
-                  '${page.snapshot.status.name}:${page.query?.view}',
-                );
-              }
-              if (page.query?.view == FeatureQueryView.examTerms) {
-                secondPage = page;
-              }
-              return Text('${page.snapshot.status.name}:${page.query?.view}');
-            },
-          ),
-        );
-
-    Future<void> mount() => tester.pumpWidget(
+  testWidgets('两层子路由覆盖期间列表失效，回退后显示过期状态', (tester) async {
+    final store = fixtureStore();
+    store.exams.seed(fixtureExams, updatedAt: DateTime.now());
+    final nav = GlobalKey<NavigatorState>();
+    Future<void> mount(bool active) => tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: TickerMode(
-            enabled: active,
-            child: Navigator(
-              key: navKey,
-              onGenerateInitialRoutes: (_, _) => [
-                MaterialPageRoute<void>(
-                  builder: (_) => routeView(isRoot: true),
-                ),
-              ],
-            ),
+        home: TickerMode(
+          enabled: active,
+          child: Navigator(
+            key: nav,
+            onGenerateInitialRoutes: (_, _) => [
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    Scaffold(body: ExamPage(store: store, cacheEpoch: 0)),
+              ),
+            ],
           ),
         ),
       ),
     );
-
-    await mount();
-    await tester.pump();
-    expect(rootPage, isNotNull);
-
-    // 压入两层子路由，使根路由留在导航栈后台
-    rootIsCurrent = false;
-    env.value++;
-    navKey.currentState!.push(
-      MaterialPageRoute<void>(
-        builder: (_) => routeView(
-          isRoot: false,
-          initialQuery: const FeatureQuery(view: FeatureQueryView.examTerms),
-        ),
-      ),
-    );
+    await mount(true);
     await tester.pumpAndSettle();
-    expect(secondPage, isNotNull);
-    navKey.currentState!.push(
-      MaterialPageRoute<void>(
-        builder: (_) => routeView(
-          isRoot: false,
-          initialQuery: const FeatureQuery(
-            view: FeatureQueryView.examNotArranged,
-          ),
-        ),
-      ),
-    );
+    expect(find.text('保留课程 1'), findsOneWidget);
+    for (final title in ['学期', '详情']) {
+      nav.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => Scaffold(body: Text(title))),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsOneWidget);
+    }
+    await mount(false);
+    expect(store.exams.isVisible, isFalse);
+    store.exams.markStale();
+    await tester.pump();
+    await mount(true);
+    nav.currentState!.popUntil((r) => r.isFirst);
     await tester.pumpAndSettle();
-
-    // 切到离屏并触发 cacheEpoch 失效
-    active = false;
-    await mount();
-    await tester.pump();
-    epoch++;
-    env.value++;
-    await tester.pump();
-
-    // 切回前台并弹出全部子路由：根路由回到栈顶后应先以 stale 状态重建（不复用旧 success 缓存）
-    active = true;
-    await mount();
-    await tester.pump();
-    rootIsCurrent = true;
-    env.value++;
-    navKey.currentState!.popUntil((route) => route.isFirst);
-    await tester.pump();
-
-    expect(
-      rootStatuses,
-      contains('stale:null'),
-      reason: '失效后的根路由重新激活时应先展示 stale 状态而非旧 success 快照',
-    );
+    expect(store.exams.isVisible, isTrue);
+    expect(find.text('当前数据已过期，刷新后可执行操作。'), findsOneWidget);
+    expect(find.text('保留课程 1'), findsOneWidget);
   });
 }

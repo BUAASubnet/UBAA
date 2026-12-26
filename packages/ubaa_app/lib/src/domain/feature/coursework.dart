@@ -1,10 +1,7 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart' as rust;
 
 import '../write/actions.dart';
-import 'catalog.dart';
 import 'navigation.dart';
-import 'query.dart';
-import 'read_navigation.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
     show
@@ -30,16 +27,6 @@ extension SpocAssignmentSummaryX on rust.SpocAssignmentSummary {
   OpenSpocDetailTarget? get navigationTarget => assignmentId.trim().isEmpty
       ? null
       : OpenSpocDetailTarget(assignmentId: assignmentId);
-
-  FeatureReadNavigation? get readNavigation => assignmentId.trim().isEmpty
-      ? null
-      : FeatureReadNavigation(
-          feature: FeatureId.spoc,
-          query: FeatureQuery(
-            view: FeatureQueryView.spocDetail,
-            assignmentId: assignmentId,
-          ),
-        );
 
   List<String> get searchValues => <String>[
     title,
@@ -88,19 +75,6 @@ extension JudgeAssignmentSummaryX on rust.JudgeAssignmentSummary {
           courseId: courseId,
           assignmentId: assignmentId,
           includeExpired: includeExpired,
-        );
-
-  FeatureReadNavigation? readNavigation({bool includeExpired = false}) =>
-      courseId.trim().isEmpty || assignmentId.trim().isEmpty
-      ? null
-      : FeatureReadNavigation(
-          feature: FeatureId.judge,
-          query: FeatureQuery(
-            view: FeatureQueryView.judgeDetail,
-            includeExpired: includeExpired,
-            courseId: courseId,
-            assignmentId: assignmentId,
-          ),
         );
 
   List<String> get searchValues => <String>[

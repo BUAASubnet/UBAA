@@ -12,7 +12,6 @@ class HomeHarness extends StatefulWidget {
   const HomeHarness({
     Key? key,
     required this.user,
-    required this.snapshots,
     required this.onFeatureTap,
     required this.onRetryFeature,
     required this.onRefresh,
@@ -21,7 +20,6 @@ class HomeHarness extends StatefulWidget {
     this.businessCacheEpoch = 0,
     required this.onTodoTap,
     this.onLoadSupplement,
-    this.onLoadDaySchedule,
     this.onFetchSigninQr,
     this.reminderSettings,
     this.onObserveProgress,
@@ -54,7 +52,6 @@ class HomeHarness extends StatefulWidget {
   final Future<void> Function()? onCheckGradeUpdates;
   final VoidCallback? onOpenGradeNotice, onDismissGradeNotice;
   final UserSummary? user;
-  final Map<FeatureId, FeatureSnapshot> snapshots;
   final ValueChanged<FeatureId> onFeatureTap;
   final Future<void> Function(FeatureId) onRetryFeature;
   final Future<void> Function() onRefresh;
@@ -65,7 +62,6 @@ class HomeHarness extends StatefulWidget {
   final SigninCourseQrFetcher? onFetchSigninQr;
   final Future<ReadResult<List<Week>>> Function(HomeSupplement, bool)?
   onLoadSupplement;
-  final Future<FeatureResult> Function(String, bool)? onLoadDaySchedule;
   final YgdkReminderSettings? reminderSettings;
   final void Function(Week, YgdkOverview)? onObserveProgress;
 
@@ -76,7 +72,6 @@ class HomeHarness extends StatefulWidget {
 class _HomeHarnessState extends State<HomeHarness> {
   late final _controller = HomeProjectionController(
     homeClock: () => widget.homeClock,
-    snapshots: () => widget.snapshots,
     accountId: () => widget.user?.username,
     reader: () => widget.onProjectTodos,
     loadSupplement: () => widget.onLoadSupplement,

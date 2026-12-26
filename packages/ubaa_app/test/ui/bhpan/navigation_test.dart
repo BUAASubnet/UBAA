@@ -43,10 +43,6 @@ void main() {
         home: ShellFixture(
           initialDestination: UiDestination.campus,
           bhpanService: files,
-          snapshots: {
-            for (final id in FeatureId.values)
-              id: FeatureSnapshot(feature: id, status: FeatureLoadStatus.empty),
-          },
         ).build(),
       ),
     );
@@ -92,7 +88,6 @@ void main() {
               message: '已恢复',
             );
           },
-          snapshots: resolvedHomeSnapshots(),
         ).build(),
       ),
     );
@@ -123,7 +118,6 @@ void main() {
         home: ShellFixture(
           initialDestination: UiDestination.campus,
           bhpanService: Files(),
-          snapshots: resolvedHomeSnapshots(),
         ).build(),
       ),
     );

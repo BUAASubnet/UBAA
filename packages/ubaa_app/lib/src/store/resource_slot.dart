@@ -9,7 +9,7 @@ import 'resource_keys.dart';
 import 'resource_diagnostics.dart';
 
 DataEvidence? slotReadEvidence(Object? data) => switch (data) {
-  ReadMetadata(:final evidence) || FeatureResult(:final evidence) => evidence,
+  ReadMetadata(:final evidence) => evidence,
   _ => null,
 };
 

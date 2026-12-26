@@ -176,14 +176,6 @@ Future<void> _pumpCgyyCancellationShell(
       home: coordinatedShell(
         user: const UserSummary(username: 'student'),
         store: store,
-        snapshots: <FeatureId, FeatureSnapshot>{
-          for (final feature in FeatureId.values)
-            feature: FeatureSnapshot(
-              feature: feature,
-              status: FeatureLoadStatus.success,
-              summary: '已加载',
-            ),
-        },
         onRefresh: () async {},
         onRetryFeature: (_) async {},
         onCancelCgyy: onCancel,

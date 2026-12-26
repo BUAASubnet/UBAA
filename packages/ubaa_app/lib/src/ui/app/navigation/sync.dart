@@ -10,34 +10,11 @@ typedef UiShellSyncState = ({
   HomeState? home,
   ValueListenable<HomeState>? homeListenable,
   ValueListenable<SyncActivity>? homeActivity,
-  FeatureId? featureId,
-  bool canSaveSemester,
-  ValueListenable<(FeatureSnapshot, String)?> visiblePage,
-  Map<FeatureId, FeatureSnapshot> snapshots,
-  Map<FeatureId, ValueListenable<FeatureSnapshot>> snapshotListenables,
   bool showHome,
   bool showCampus,
   CampusAccountOverview? campus,
   ValueListenable<CampusAccountOverview>? campusListenable,
 });
-
-bool _snapshotHasBodyContent(FeatureSnapshot? snapshot) =>
-    (snapshot?.details.isNotEmpty ?? false) ||
-    snapshot?.overview != null ||
-    snapshot?.updatedAt != null ||
-    snapshot?.evidence != null;
-
-SyncActivity _snapshotActivity(FeatureSnapshot? snapshot, bool pulling) {
-  if (pulling || snapshot?.status != FeatureLoadStatus.loading) {
-    return SyncActivity.idle;
-  }
-  // 首次无缓存加载时正文已展示线性加载条，标题栏不再重复转圈。
-  if (!_snapshotHasBodyContent(snapshot)) return SyncActivity.idle;
-  if (snapshot?.readContext?.query?.fullRefresh == true) {
-    return SyncActivity.userRefreshing;
-  }
-  return SyncActivity.silentRevalidating;
-}
 
 bool _homeShowsBodyLoader(HomeState? home) {
   if (home == null) return false;
@@ -85,11 +62,6 @@ Widget shellSyncStatus(
     :home,
     :homeListenable,
     :homeActivity,
-    :featureId,
-    :canSaveSemester,
-    :visiblePage,
-    :snapshots,
-    :snapshotListenables,
     :showHome,
     :showCampus,
     :campus,
@@ -111,22 +83,8 @@ Widget shellSyncStatus(
     notice: notice,
     onShowDetails: onShowDetails,
     onRefresh: refresh,
-    refreshTooltip:
-        featureId == null ||
-            (featureId == FeatureId.schedule && canSaveSemester)
-        ? '刷新'
-        : '刷新当前查询',
+    refreshTooltip: '刷新',
   );
-  if (featureId case final feature?) {
-    return _buildFeatureSyncStatus(
-      feature: feature,
-      visiblePage: visiblePage,
-      snapshotListenables: snapshotListenables,
-      snapshots: snapshots,
-      pulling: pulling,
-      status: status,
-    );
-  }
   if (showHome) {
     return _buildHomeSyncStatus(
       context: context,
@@ -158,43 +116,6 @@ typedef _StatusBuilder =
       VoidCallback? onShowDetails,
       bool allowUserRefreshing,
     });
-
-Widget _buildFeatureSyncStatus({
-  required FeatureId feature,
-  required ValueListenable<(FeatureSnapshot, String)?> visiblePage,
-  required Map<FeatureId, ValueListenable<FeatureSnapshot>> snapshotListenables,
-  required Map<FeatureId, FeatureSnapshot> snapshots,
-  required bool pulling,
-  required _StatusBuilder status,
-}) {
-  Widget buildForSnapshot(
-    FeatureSnapshot? pageSnap,
-    FeatureSnapshot? fallback,
-  ) {
-    final snapshot = pageSnap?.feature == feature ? pageSnap : fallback;
-    return status(
-      ('feature', feature),
-      _snapshotActivity(snapshot, pulling),
-      snapshot?.updatedAt ?? snapshot?.evidence?.fetchedAt,
-      allowUserRefreshing: _snapshotHasBodyContent(snapshot),
-    );
-  }
-
-  final slotListenable = snapshotListenables[feature];
-  return ValueListenableBuilder<(FeatureSnapshot, String)?>(
-    valueListenable: visiblePage,
-    builder: (context, page, _) {
-      if (slotListenable != null) {
-        return ValueListenableBuilder<FeatureSnapshot>(
-          valueListenable: slotListenable,
-          builder: (context, slotSnap, _) =>
-              buildForSnapshot(page?.$1, slotSnap),
-        );
-      }
-      return buildForSnapshot(page?.$1, snapshots[feature]);
-    },
-  );
-}
 
 Widget _buildHomeSyncStatus({
   required BuildContext context,

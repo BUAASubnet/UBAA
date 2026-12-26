@@ -373,8 +373,6 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   bool get canClearBusinessCache => _auth.isActive;
   @override
-  Map<FeatureId, int> get featureMutations => _auth.featureMutations;
-  @override
   Future<BridgeCacheUsage> Function(String)? get readCacheUsage =>
       (accountId) async {
         _auth.checkCurrent();
@@ -407,22 +405,10 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   ResourceStore? get store => _auth.store;
   @override
-  Map<FeatureId, FeatureSnapshot> get snapshots => _bindings.initialSnapshots;
-  @override
-  Map<FeatureId, ValueListenable<FeatureSnapshot>> get snapshotListenables =>
-      _bindings.snapshotListenables;
-  @override
   Future<void> refresh() => _bindings.refreshHome();
   @override
   Future<void> retryFeature(FeatureId feature) =>
-      _bindings.onRetryFeature(feature);
-  @override
-  Future<void> Function(FeatureId, FeatureQuery)? get queryFeature =>
-      _bindings.onFeatureQuery;
-  @override
-  void Function(FeatureId)? get onFeatureEnter => _bindings.onEnterFeature;
-  @override
-  void Function(FeatureId)? get onFeatureExit => _bindings.onExitFeature;
+      _bindings.refreshHomeSource(feature);
   @override
   int get agendaEpoch => _features.agendaEpoch;
 

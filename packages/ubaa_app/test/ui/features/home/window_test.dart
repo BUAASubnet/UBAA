@@ -20,10 +20,9 @@ void main() {
       ])
         HomeTodo(
           id: id,
-          navigation: FeatureReadNavigation(
-            feature: feature,
-            query: FeatureQuery(assignmentId: id),
-          ),
+          navigation: feature == FeatureId.judge
+              ? OpenJudgeDetailTarget(courseId: course, assignmentId: id)
+              : OpenSpocDetailTarget(assignmentId: id),
           feature: feature,
           title: id,
           subtitle: course,
@@ -143,17 +142,6 @@ void main() {
               visible: true,
               cacheEpoch: 0,
               homeClock: Clock.fixed(DateTime(2026, 10, 24)),
-              snapshots: {
-                for (final f in FeatureId.values)
-                  f: FeatureSnapshot(
-                    feature: f,
-                    status: FeatureLoadStatus.empty,
-                  ),
-                FeatureId.spoc: const FeatureSnapshot(
-                  feature: FeatureId.spoc,
-                  status: FeatureLoadStatus.success,
-                ),
-              },
               onFeatureTap: (_) {},
               onRetryFeature: (_) async {},
               onRefresh: () async {

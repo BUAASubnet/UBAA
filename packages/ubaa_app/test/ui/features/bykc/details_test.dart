@@ -17,7 +17,6 @@ import 'package:ubaa_app/ui.dart' show UiDestination;
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
-import '../../support/home_shell_harness.dart';
 import '../../support/write_harness.dart';
 
 void main() {
@@ -680,7 +679,6 @@ Future<_Scenario> _mount(WidgetTester tester, {bool home = false}) async {
             initialDestination: home ? UiDestination.home : UiDestination.study,
             user: UserSummary(username: state.username),
             store: store,
-            snapshots: resolvedHomeSnapshots(),
             onRefresh: () async {},
             onRetryFeature: (_) async {},
             onBykcCourseAction: (operation, id) async {

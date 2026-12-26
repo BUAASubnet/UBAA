@@ -26,7 +26,7 @@ class CourseHubAssignmentsPage extends StatefulWidget {
     this.courseHub,
   });
   final CourseHubSnapshot snapshot;
-  final ValueChanged<FeatureReadNavigation> onOpenAssignment;
+  final ValueChanged<FeatureNavigationTarget> onOpenAssignment;
   final Future<void> Function()? onRefresh;
   final AgendaAccess? agendaAccess;
   final ValueListenable<CourseHubSnapshot>? courseHub;

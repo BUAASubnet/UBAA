@@ -407,7 +407,6 @@ Future<void> _mount(
           store: store,
           onRefresh: () async => fail('导航不能新增刷新'),
           onRetryFeature: (_) async => fail('导航不能新增重试'),
-          onFeatureQuery: (_, _) async => fail('导航不能新增业务查询'),
         ).build(),
       ),
     ),

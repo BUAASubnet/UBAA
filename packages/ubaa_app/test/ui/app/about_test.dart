@@ -111,17 +111,7 @@ Future<void> _mount(
 }) => tester.pumpWidget(
   MaterialApp(
     theme: UbaaTheme.light(),
-    home: ShellFixture(
-      snapshots: {
-        for (final feature in FeatureId.values)
-          feature: FeatureSnapshot(
-            feature: feature,
-            status: FeatureLoadStatus.empty,
-          ),
-      },
-      onLoadAppVersion: version,
-      onOpenAppLink: open,
-    ).build(),
+    home: ShellFixture(onLoadAppVersion: version, onOpenAppLink: open).build(),
   ),
 );
 

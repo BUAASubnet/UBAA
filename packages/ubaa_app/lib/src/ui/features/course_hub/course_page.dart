@@ -44,7 +44,7 @@ class CourseHubCoursePage extends StatelessWidget {
   });
   final CourseHubSnapshot snapshot;
   final String courseKey;
-  final ValueChanged<FeatureReadNavigation> onOpenAssignment;
+  final ValueChanged<FeatureNavigationTarget> onOpenAssignment;
   final ValueChanged<FeatureId> onOpenFeature;
   final Future<void> Function()? onRefresh;
   final SetJudgeLink? onSetJudgeLink;
@@ -257,7 +257,7 @@ class _AssignmentsTab extends StatefulWidget {
   final CourseHubSnapshot snapshot;
   final CourseHubCourse course;
   final DateTime now;
-  final ValueChanged<FeatureReadNavigation> onOpen;
+  final ValueChanged<FeatureNavigationTarget> onOpen;
   final Future<void> Function()? onRetry;
   final AgendaAccess? agendaAccess;
   final ValueListenable<CourseHubSnapshot>? courseHub;

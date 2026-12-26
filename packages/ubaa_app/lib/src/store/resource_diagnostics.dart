@@ -109,17 +109,5 @@ T diagnosePartial<T>(
         )
         as T;
   }
-  if (value is FeatureResult && value.error != null) {
-    return FeatureResult.partial(
-          error: attach(value.error!),
-          summary: value.summary,
-          overview: value.overview,
-          evidence: value.evidence,
-          details: value.details,
-          resolvedRoute: value.resolvedRoute,
-          pagination: value.pagination,
-        )
-        as T;
-  }
   return value;
 }

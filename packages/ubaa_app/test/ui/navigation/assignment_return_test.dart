@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/src/ui/common/feature_feed_controller.dart';
+import 'package:ubaa_app/src/ui/app/home.dart' show HomeView;
+import 'package:ubaa_app/src/ui/features/cgyy/page.dart' show CgyyPage, CgyyTab;
+import '../support/typed_resources.dart' show fixtureStore;
 import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
     show AssignmentCard;
 import 'package:ubaa_app/ubaa_app.dart'
@@ -20,29 +22,42 @@ import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('首页直达研讨室订单后缓存失效，返回仍直接退出到首页', (tester) async {
-    final key = GlobalKey<FeatureFeedViewState>();
-    var exits = 0;
-    Future<void> mountFeed(int epoch) => tester.pumpWidget(
-      MaterialApp(
-        home: FeatureFeedView(
-          key: key,
-          snapshot: FeatureSnapshot(feature: FeatureId.cgyy),
-          cacheEpoch: epoch,
-          initialQuery: const FeatureQuery(view: FeatureQueryView.cgyyOrders),
-          forceInitialQuery: true,
-          isRootRoute: false,
-          onBack: () => exits++,
-          onRetry: () async {},
-          onQuery: (_) async {},
-          pageBuilder: (_) => const SizedBox(),
+    final store = fixtureStore();
+    Future<void> mount(int epoch) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ShellFixture(store: store, businessCacheEpoch: epoch).build(),
         ),
-      ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await mount(0);
+    tester
+        .widget<HomeView>(find.byType(HomeView))
+        .onTodoTap(
+          HomeTodo(
+            id: 'order',
+            feature: FeatureId.cgyy,
+            title: '预约',
+            subtitle: '',
+            statusLabel: '',
+            timeLabel: '',
+            sortTime: DateTime(2026),
+            navigation: const OpenCgyyOrdersTarget(),
+          ),
+        );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CgyyPage>(find.byType(CgyyPage)).initialTab,
+      CgyyTab.orders,
     );
-    await mountFeed(0);
-    await mountFeed(1);
-    key.currentState!.widget.onBack();
-    await tester.pump();
-    expect(exits, 1);
+    await mount(1);
+    expect(find.byType(CgyyPage), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '首页'), findsOneWidget);
+    expect(find.byType(CgyyPage), findsNothing);
   });
 
   for (final feature in [FeatureId.spoc, FeatureId.judge]) {
@@ -79,16 +94,6 @@ void main() {
   }
 
   testWidgets('博雅只保留详情槽位时功能入口仍打开目录列表', (tester) async {
-    expect(
-      uiIsDetailOnlySnapshot(
-        FeatureSnapshot(
-          feature: FeatureId.cgyy,
-          status: FeatureLoadStatus.success,
-        ),
-        const FeatureQuery(view: FeatureQueryView.cgyyOrderDetail),
-      ),
-      isTrue,
-    );
     final client = FakeBridgeSessionClient()
       ..remoteDynamicData[const BykcCoursesKey(
         page: 1,
@@ -154,7 +159,6 @@ void main() {
         home: ShellFixture(
           store: store,
           initialDestination: UiDestination.study,
-          snapshots: resolvedHomeSnapshots(),
         ).build(),
       ),
     );
@@ -296,15 +300,7 @@ Future<_AssignmentReturnHarness> _mount(
       theme: UbaaTheme.light(),
       home: HomeShellHarness(
         project: homeTodoFixture,
-        fixture: ShellFixture(
-          store: store,
-          snapshots: resolvedHomeSnapshots({
-            feature: FeatureSnapshot(
-              feature: feature,
-              status: FeatureLoadStatus.success,
-            ),
-          }),
-        ),
+        fixture: ShellFixture(store: store),
       ),
     ),
   );

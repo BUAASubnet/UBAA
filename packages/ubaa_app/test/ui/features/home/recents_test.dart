@@ -27,10 +27,6 @@ Future<void> mount(
   final shell = ShellFixture(
     user: UserSummary(username: account),
     store: store,
-    snapshots: {
-      for (final f in FeatureId.values)
-        f: FeatureSnapshot(feature: f, status: FeatureLoadStatus.empty),
-    },
     onLoadRecentFeatures: load,
     onSaveRecentFeatures: save,
     onFeatureOpened: onOpened,
@@ -101,10 +97,7 @@ void main() {
         statusLabel: '',
         sortTime: DateTime(2026),
         feature: FeatureId.exam,
-        navigation: const FeatureReadNavigation(
-          feature: FeatureId.exam,
-          query: FeatureQuery(),
-        ),
+        navigation: const OpenFeatureRootTarget(feature: FeatureId.exam),
       ),
     );
     await tester.pumpAndSettle();
@@ -137,7 +130,6 @@ void main() {
           valueListenable: profile,
           builder: (_, user, _) => ShellFixture(
             user: user,
-            snapshots: resolvedHomeSnapshots(),
             onLoadRecentFeatures: () async {
               reads++;
               return [FeatureId.grades, FeatureId.exam];

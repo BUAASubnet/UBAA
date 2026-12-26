@@ -144,7 +144,6 @@ Future<void> _mount(
       home: coordinatedShell(
         user: const UserSummary(username: 'synthetic'),
         store: store,
-        snapshots: const {},
         onRefresh: () async {},
         onRetryFeature: (_) async {},
         onFetchSigninQr: fetch,

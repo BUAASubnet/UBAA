@@ -63,20 +63,13 @@ void main() {
         ),
       )),
     );
-    final store = ResourceStore();
-    addTearDown(store.dispose);
-    final target = FeatureTargets(store, DateTime.now).resolve(
-      FeatureId.libbook,
-      FeatureQuery(
-        view: FeatureQueryView.libbookSeats,
-        areaId: 'area',
-        date: DateTime(2026, 12, 28),
-        segment: '上午',
-        startTime: '08:00',
-        endTime: '10:00',
-      ),
+    const key = LibbookSeatsKey(
+      areaId: 'area',
+      day: '2026-12-28',
+      segment: '上午',
+      startTime: '08:00',
+      endTime: '10:00',
     );
-    final key = target as LibbookSeatsKey;
     final session = LiveBridgeSessionClient(client, configDir: 'fixture');
     final result =
         await session.fetchDynamicSlot(key) as ReadResult<List<LibBookSeat>>;

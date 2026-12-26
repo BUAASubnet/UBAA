@@ -42,7 +42,24 @@ void main() {
     await Future.wait([
       for (final key in core.keys) store.refreshCoreSlot(key),
       for (final key in dynamicKeys.keys)
-        store.refreshDynamicSlot<FeatureResult>(key, forceRefresh: true),
+        switch (key) {
+          ClassroomsKey() =>
+            store.refreshDynamicSlot<ReadResult<BridgeClassroomQuery>>(
+              key,
+              forceRefresh: true,
+            ),
+          LibbookLibrariesKey() =>
+            store.refreshDynamicSlot<ReadResult<List<LibBookLibrary>>>(
+              key,
+              forceRefresh: true,
+            ),
+          CgyyOrdersKey() =>
+            store.refreshDynamicSlot<ReadResult<CgyyOrdersPage>>(
+              key,
+              forceRefresh: true,
+            ),
+          _ => throw StateError('缺少槽位测试类型'),
+        },
     ]);
     for (final feature in FeatureId.values) {
       final record = store.diagnostics.records.singleWhere(

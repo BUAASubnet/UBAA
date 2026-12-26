@@ -15,13 +15,15 @@ import 'package:ubaa_test_support/ubaa_test_support.dart'
 import '../support/home_shell_harness.dart';
 import '../support/typed_resources.dart';
 
+enum _Response { success, empty, failure }
+
 void main() {
   testWidgets('缓存功能页的 Cmd+R 在请求期间显示顶栏刷新', (tester) async {
     final gate = Completer<void>();
     await mount(
       tester,
       FeatureId.exam,
-      FeatureLoadStatus.success,
+      _Response.success,
       () => gate.future,
       platform: TargetPlatform.macOS,
     );
@@ -71,12 +73,6 @@ void main() {
         theme: ThemeData(platform: TargetPlatform.macOS),
         home: ShellFixture(
           initialDestination: UiDestination.home,
-          snapshots: const {
-            FeatureId.schedule: FeatureSnapshot(
-              feature: FeatureId.schedule,
-              status: FeatureLoadStatus.success,
-            ),
-          },
           onRefreshHome: () {
             calls++;
             return gate.future;
@@ -131,7 +127,7 @@ void main() {
       await mount(
         tester,
         FeatureId.exam,
-        FeatureLoadStatus.success,
+        _Response.success,
         () async => calls++,
         platform: platform,
       );
@@ -146,11 +142,11 @@ void main() {
     });
   }
   for (final (feature, status) in [
-    (FeatureId.exam, FeatureLoadStatus.success),
-    (FeatureId.exam, FeatureLoadStatus.empty),
-    (FeatureId.exam, FeatureLoadStatus.failure),
-    (FeatureId.schedule, FeatureLoadStatus.success),
-    (FeatureId.ygdk, FeatureLoadStatus.success),
+    (FeatureId.exam, _Response.success),
+    (FeatureId.exam, _Response.empty),
+    (FeatureId.exam, _Response.failure),
+    (FeatureId.schedule, _Response.success),
+    (FeatureId.ygdk, _Response.success),
   ]) {
     testWidgets('${feature.title} ${status.name} 移动端下拉沿原刷新入口', (tester) async {
       var calls = 0;
@@ -166,7 +162,7 @@ void main() {
     await mount(
       tester,
       FeatureId.exam,
-      FeatureLoadStatus.empty,
+      _Response.empty,
       () async => calls++,
       platform: TargetPlatform.iOS,
     );
@@ -275,7 +271,7 @@ void main() {
   testWidgets('下拉进行中再次下拉只发一次读取', (tester) async {
     var calls = 0;
     final gate = Completer<void>();
-    await mount(tester, FeatureId.exam, FeatureLoadStatus.success, () {
+    await mount(tester, FeatureId.exam, _Response.success, () {
       calls++;
       return gate.future;
     });
@@ -293,7 +289,7 @@ void main() {
 Future<void> mount(
   WidgetTester tester,
   FeatureId feature,
-  FeatureLoadStatus status,
+  _Response status,
   Future<void> Function() refresh, {
   TargetPlatform platform = TargetPlatform.android,
 }) async {
@@ -313,10 +309,10 @@ Future<void> mount(
       expect(id, target);
       await refresh();
     }
-    if (id == CoreSlotId.exams && status == FeatureLoadStatus.failure) {
+    if (id == CoreSlotId.exams && status == _Response.failure) {
       throw const BackendException(UbaaErrorCode.networkError);
     }
-    if (id == CoreSlotId.exams && status == FeatureLoadStatus.success) {
+    if (id == CoreSlotId.exams && status == _Response.success) {
       return fixtureExams;
     }
     return client.defaultCoreValue(id);

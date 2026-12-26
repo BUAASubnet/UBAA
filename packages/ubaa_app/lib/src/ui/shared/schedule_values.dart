@@ -15,10 +15,4 @@ String uiSavedScheduleTime(DateTime value) {
 
 bool uiScheduled(CourseClass course) => course.isScheduled;
 
-bool uiIsWeeklyScheduleQuery(FeatureQuery? query) =>
-    query?.view == FeatureQueryView.scheduleWeek ||
-    (query?.view == FeatureQueryView.summary &&
-        query?.term != null &&
-        query?.week != null);
-
 const uiWeekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];

@@ -363,7 +363,6 @@ void main() {
         home: ShellFixture(
           initialDestination: UiDestination.campus,
           store: store,
-          snapshots: resolvedHomeSnapshots(),
         ).build(),
       ),
     );
@@ -557,7 +556,6 @@ Future<void> _open(
           readCacheEpoch: value,
           businessCacheEpoch: clearContent ? value : 0,
           initialDestination: UiDestination.campus,
-          snapshots: resolvedHomeSnapshots(),
           onCgyyLoadPurposes: loadPurposes,
           onCgyySubmit: submit ?? (_) async => throw StateError('本用例禁止直接提交'),
           onWriteCompleted: onWriteCompleted,

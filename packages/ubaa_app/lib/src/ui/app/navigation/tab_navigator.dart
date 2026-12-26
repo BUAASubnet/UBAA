@@ -29,9 +29,8 @@ final class TabRootRouteInfo extends TabRouteInfo {
 }
 
 final class FeatureRouteInfo extends TabRouteInfo {
-  const FeatureRouteInfo(this.feature, {this.fromHome = false});
+  const FeatureRouteInfo(this.feature);
   final FeatureId feature;
-  final bool fromHome;
 }
 
 final class UtilityRouteInfo extends TabRouteInfo {
@@ -201,29 +200,6 @@ class _TabNavigatorSlotState extends State<TabNavigatorSlot> {
         onGenerateRoute: (_) => null,
       ),
     );
-  }
-}
-
-/// 每个功能页的轻量本地记忆，替代常驻离屏子树保存搜索词、筛选条件与滚动位置。
-final class FeatureViewState {
-  String searchText = '';
-  FeatureQuery? activeQuery;
-  Object? lastCacheEpoch;
-  final PageStorageBucket storage = PageStorageBucket();
-}
-
-final class FeatureViewMemory {
-  final Map<FeatureId, FeatureViewState> _states = {};
-
-  FeatureViewState of(FeatureId feature) =>
-      _states.putIfAbsent(feature, FeatureViewState.new);
-
-  void clear() => _states.clear();
-
-  void clearQueries() {
-    for (final state in _states.values) {
-      state.activeQuery = null;
-    }
   }
 }
 

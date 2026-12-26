@@ -286,7 +286,6 @@ Future<void> showTypedFeature(
         user: const UserSummary(username: 'fixture'),
         store: store,
         initialDestination: UiDestination.forFeature(feature),
-        snapshots: resolvedHomeSnapshots(),
       ).build(),
     ),
   );

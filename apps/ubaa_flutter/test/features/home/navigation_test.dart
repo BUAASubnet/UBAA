@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show SpocDetailKey;
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -57,8 +58,7 @@ void main() {
     expect(find.text('合成SPOC待办').hitTestable(), findsOneWidget);
     await tester.tap(find.text('合成SPOC待办'));
     await tester.pumpAndSettle();
-    expect(backend.homeQueries.last.$2.view, FeatureQueryView.spocDetail);
-    expect(backend.homeQueries.last.$2.assignmentId, 'spoc-a');
+    expect(backend.homeQueries.last, const SpocDetailKey('spoc-a'));
     final requestsBeforeBack = backend.homeQueries.length;
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();

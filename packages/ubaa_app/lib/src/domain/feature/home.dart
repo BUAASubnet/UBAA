@@ -19,7 +19,7 @@ import '../agenda/school.dart';
 import '../agenda/models.dart';
 import 'schedule/home.dart';
 
-import 'read_navigation.dart';
+import 'navigation.dart';
 
 /// 首页额外读取只允许旧版已有的三类来源。
 enum HomeSupplement { bykcChosen, cgyyOrders, currentWeek }
@@ -84,7 +84,7 @@ final class HomeTodo {
   );
   final bool soon;
 
-  final FeatureReadNavigation? navigation;
+  final FeatureNavigationTarget? navigation;
   final SigninPerformAction? signinAction;
   final SigninClass? signin;
 }
@@ -187,7 +187,7 @@ typedef HomeTodoReader =
 HomeTodo formatHomeTodo(
   AgendaEntry entry, {
   required DateTime now,
-  FeatureReadNavigation? navigation,
+  FeatureNavigationTarget? navigation,
   SigninPerformAction? signinAction,
   SigninClass? signin,
 }) {

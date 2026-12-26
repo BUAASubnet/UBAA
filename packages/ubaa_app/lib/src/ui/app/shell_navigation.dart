@@ -72,13 +72,6 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   }
 
   void _syncActiveRouteEffects() {
-    final currentFeature = _activeFeature;
-    if (_reportedFeature != currentFeature) {
-      final previous = _reportedFeature;
-      _reportedFeature = currentFeature;
-      if (previous != null) _host.onFeatureExit?.call(previous);
-      if (currentFeature != null) _host.onFeatureEnter?.call(currentFeature);
-    }
     final currentMe = _onMeTab;
     if (_reportedMeVisible != currentMe) {
       _reportedMeVisible = currentMe;
@@ -196,16 +189,12 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   }
 
   void _openHomeNavigation(
-    FeatureReadNavigation target, {
+    FeatureNavigationTarget target, {
     bool replaceTopFeature = false,
   }) {
     if (_writeBusy) return;
     _pushFeatureRoute(
-      target.feature,
-      initialQuery: target.query,
-      forceInitialQuery: true,
-      restoreDetailAsList: false,
-      isRootRoute: false,
+      target,
       fromHome: true,
       recordVisit: true,
       replaceTopFeature: replaceTopFeature,
@@ -223,7 +212,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
 
   Future<void> Function()? _currentRefreshAction() {
     if (_activeFeature case final feature?) {
-      return () => _refreshFeature(feature, _currentFeatureController(feature));
+      return () => _refreshFeature(feature);
     }
     if (_activeUtility == null && _selectedIndex == 0) return _refreshHome;
     if (_onMeTab && _host.campusAccountService != null) {
@@ -328,24 +317,15 @@ extension UbaaShellNavigation on _UbaaMainShellState {
 
   UiShellHeaderSpec _buildHeaderSpec({
     required bool touchRefresh,
-    ValueListenable<(FeatureSnapshot, String)?>? visiblePage,
     VoidCallback? goBack,
-    VoidCallback? selectTerm,
   }) => UiShellHeaderSpec(
-    visiblePage: visiblePage ?? _emptyVisiblePage,
     slots: _appBarSlot,
     goBack: goBack ?? _goBack,
-    selectTerm: selectTerm ?? () {},
     connectionStatus: _host.connectionStatus,
     onReconnect: _host.onReconnect,
     onCompleteLogin: _host.onCompleteLogin,
-    syncStatusBuilder: (feature, refresh) =>
-        _buildSyncStatus(refresh, feature: feature, visiblePage: visiblePage),
+    syncStatusBuilder: _buildSyncStatus,
     touchRefresh: touchRefresh,
-  );
-
-  static final _emptyVisiblePage = ValueNotifier<(FeatureSnapshot, String)?>(
-    null,
   );
 
   Widget _buildUtilityRoute(BuildContext context, ShellUtility page) {
@@ -601,9 +581,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     Widget buildGrid(HomeState? homeState) => uiBuildCampusTab(
       scope: scope,
       homeState: homeState,
-      snapshots: _host.snapshots,
       onFeatureTap: _openFeatureList,
-      onRetryFeature: _host.retryFeature,
       onOpenUtility: _openUtility,
       services: (
         cloudPrint: _host.cloudPrintService != null,
@@ -711,29 +689,8 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     (save) => _joinRefresh('agenda-semester', save),
   );
 
-  Future<void> _refreshFeature(
-    FeatureId feature,
-    FeatureFeedController? controller, {
-    bool currentQueryOnly = false,
-  }) => _joinRefresh(feature, () async {
-    if (_typedFeatureRefreshes[feature] case final typedRefresh?) {
-      await typedRefresh();
-      return;
-    }
-    if (feature == FeatureId.schedule &&
-        !currentQueryOnly &&
-        _host.saveScheduleImport != null &&
-        (controller?.query?.term?.trim().isNotEmpty ?? false) &&
-        _host.scheduleImports[controller!.query!.term!]?.status ==
-            ScheduleImportStatus.saved) {
-      await _host.saveScheduleImport!(controller.query!.term!);
-    } else {
-      await controller?.refreshCurrent(
-        onRetry: () => _host.retryFeature(feature),
-        onQuery: _host.queryFeature == null
-            ? null
-            : (query) => _host.queryFeature!(feature, query),
-      );
-    }
-  });
+  Future<void> _refreshFeature(FeatureId feature) => _joinRefresh(
+    feature,
+    _featureRefreshes[feature] ?? () => _host.retryFeature(feature),
+  );
 }

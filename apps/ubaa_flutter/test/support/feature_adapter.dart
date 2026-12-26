@@ -4,7 +4,6 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 FakeBridgeAdapter featureAdapter({
-  FutureOr<FeatureResult> Function(FeatureId, FeatureQuery)? read,
   FutureOr<ReadResult<BridgeTodaySchedule>> Function()? readScheduleToday,
   FutureOr<ReadResult<List<Term>>> Function()? readScheduleTerms,
   FutureOr<ReadResult<List<Week>>> Function(String term)? readScheduleWeeks,

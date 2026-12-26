@@ -104,9 +104,11 @@ void main() {
     );
     await showTypedFeature(tester, FeatureId.judge, store);
     await openQueryPanel(tester);
+    expect(find.text('加载历史作业'), findsNothing);
     await tester.tap(find.text('显示已截止'));
     await tester.pumpAndSettle();
     expect(historyFetches, 0);
+    expect(find.text('加载历史作业'), findsOneWidget);
     await tester.ensureVisible(find.text('加载历史作业'));
     await tester.tap(find.text('加载历史作业'));
     await tester.pumpAndSettle();

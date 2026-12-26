@@ -11,22 +11,12 @@ import 'package:ubaa_test_support/home_todos.dart';
 Future<void> _ignore() async {}
 Future<void> _ignoreFeature(FeatureId _) async {}
 
-Map<FeatureId, FeatureSnapshot> resolvedHomeSnapshots([
-  Map<FeatureId, FeatureSnapshot> overrides = const {},
-]) => {
-  for (final feature in FeatureId.values)
-    feature: FeatureSnapshot(feature: feature, status: FeatureLoadStatus.empty),
-  ...overrides,
-};
-
 /// 保存场景传入的替身，让独立、首页和写入测试共用一次主壳构造。
 class ShellFixture {
   const ShellFixture({
     this.user = const UserSummary(username: 'synthetic'),
     this.homeClock,
     this.store,
-    this.snapshots = const {},
-    this.snapshotListenables = const {},
     this.onLoadYgdkReminder,
     this.onSaveYgdkReminder,
     this.onPublishYgdkReminder,
@@ -98,7 +88,6 @@ class ShellFixture {
     this.onLoadAllGrades,
     this.gradeScoreNotice,
     this.onConsumeGradeScoreNotice,
-    this.onFeatureQuery,
     this.onBykcCourseAction,
     this.onBykcSign,
     this.signin = (fetchQr: null, checkStatus: null, scan: null, saveQr: null),
@@ -127,8 +116,6 @@ class ShellFixture {
   final UserSummary? user;
   final Clock? homeClock;
   final ResourceStore? store;
-  final Map<FeatureId, FeatureSnapshot> snapshots;
-  final Map<FeatureId, ValueListenable<FeatureSnapshot>> snapshotListenables;
   final Future<YgdkReminderSettings> Function()? onLoadYgdkReminder;
   final Future<void> Function(YgdkReminderSettings)? onSaveYgdkReminder;
   final ValueChanged<YgdkReminderSettings?>? onPublishYgdkReminder;
@@ -206,8 +193,6 @@ class ShellFixture {
   final GradesAggregateLoader? onLoadAllGrades;
   final GradeScoreNotice? gradeScoreNotice;
   final VoidCallback? onConsumeGradeScoreNotice;
-  final Future<void> Function(FeatureId feature, FeatureQuery query)?
-  onFeatureQuery;
   final Future<ActionResult> Function(WriteOperation operation, int courseId)?
   onBykcCourseAction;
   final BykcSignExecutor? onBykcSign;
@@ -292,8 +277,6 @@ final class _FixtureShellHost implements UbaaShellHost {
   @override
   bool get canClearBusinessCache => _f.canClearBusinessCache;
   @override
-  Map<FeatureId, int> get featureMutations => const {};
-  @override
   Future<BridgeCacheUsage> Function(String)? get readCacheUsage =>
       _f.onReadCacheUsage;
   @override
@@ -312,21 +295,9 @@ final class _FixtureShellHost implements UbaaShellHost {
   @override
   ResourceStore? get store => _f.store;
   @override
-  Map<FeatureId, FeatureSnapshot> get snapshots => _f.snapshots;
-  @override
-  Map<FeatureId, ValueListenable<FeatureSnapshot>> get snapshotListenables =>
-      _f.snapshotListenables;
-  @override
   Future<void> refresh() => _f.onRefresh();
   @override
   Future<void> retryFeature(FeatureId feature) => _f.onRetryFeature(feature);
-  @override
-  Future<void> Function(FeatureId, FeatureQuery)? get queryFeature =>
-      _f.onFeatureQuery;
-  @override
-  void Function(FeatureId)? get onFeatureEnter => null;
-  @override
-  void Function(FeatureId)? get onFeatureExit => null;
   @override
   int get agendaEpoch => _f.agendaEpoch;
 
@@ -515,7 +486,6 @@ final class _FixtureShellHost implements UbaaShellHost {
 class HomeProjectionController {
   HomeProjectionController({
     required this.homeClock,
-    required this.snapshots,
     required this.accountId,
     required this.reader,
     required this.loadSupplement,
@@ -531,7 +501,6 @@ class HomeProjectionController {
   });
 
   final Clock? Function() homeClock;
-  final Map<FeatureId, FeatureSnapshot> Function() snapshots;
   final String? Function() accountId;
   final HomeTodoReader? Function() reader;
   final Future<ReadResult<List<Week>>> Function(HomeSupplement, bool)?
@@ -570,10 +539,7 @@ class HomeProjectionController {
         '${c.day.toString().padLeft(2, '0')}';
   }
 
-  DateTime? _latestUpdatedAt(
-    Iterable<FeatureSnapshot> items,
-    ResourceStore? currentStore,
-  ) {
+  DateTime? _latestUpdatedAt(ResourceStore? currentStore) {
     DateTime? latest;
     void consider(DateTime? t) {
       if (t != null && (latest == null || t.isAfter(latest!))) {
@@ -581,9 +547,6 @@ class HomeProjectionController {
       }
     }
 
-    for (final s in items) {
-      consider(s.updatedAt);
-    }
     if (currentStore != null) {
       for (final slot in <SlotState<dynamic>>[
         currentStore.scheduleToday.value,
@@ -603,41 +566,19 @@ class HomeProjectionController {
   }
 
   SlotState<ReadResult<BridgeTodaySchedule>> _resolveScheduleSlot(
-    Map<FeatureId, FeatureSnapshot> currentSnapshots,
     ResourceStore? currentStore,
     String date,
   ) {
     final storeSlot = currentStore?.scheduleToday.value;
-    final SlotState<ReadResult<BridgeTodaySchedule>> raw;
-    if (storeSlot != null &&
-        (storeSlot.hasData || storeSlot.isBusy || storeSlot.issue != null)) {
-      raw = storeSlot;
-    } else {
-      final snap = currentSnapshots[FeatureId.schedule];
-      if (snap == null || snap.status == FeatureLoadStatus.loading) {
-        raw = const SlotState<ReadResult<BridgeTodaySchedule>>(
-          activity: SyncActivity.initialLoading,
-        );
-      } else if (snap.status == FeatureLoadStatus.idle) {
-        raw = const SlotState<ReadResult<BridgeTodaySchedule>>();
-      } else if (snap.status == FeatureLoadStatus.failure) {
-        raw = SlotState<ReadResult<BridgeTodaySchedule>>(
-          issue: snap.error,
-          updatedAt: snap.updatedAt,
-        );
-      } else {
-        raw = SlotState<ReadResult<BridgeTodaySchedule>>(
-          data: ReadResult<BridgeTodaySchedule>(
-            data: BridgeTodaySchedule(classes: const [], date: date),
-            evidence: snap.evidence,
-            resolvedRoute: snap.resolvedRoute,
-          ),
-          updatedAt: snap.updatedAt,
-          stale: snap.status == FeatureLoadStatus.stale,
-          issue: snap.error,
-        );
-      }
-    }
+    final raw =
+        storeSlot != null &&
+            (storeSlot.hasData || storeSlot.isBusy || storeSlot.issue != null)
+        ? storeSlot
+        : SlotState(
+            data: ReadResult(
+              data: BridgeTodaySchedule(classes: const [], date: date),
+            ),
+          );
     final scopeDate = raw.data?.evidence?.scopeDate;
     if (checkScheduleScopeDate && scopeDate != null && scopeDate != date) {
       return const SlotState<ReadResult<BridgeTodaySchedule>>(stale: true);
@@ -648,7 +589,6 @@ class HomeProjectionController {
   HomeState _buildHomeState({
     required DateTime now,
     required String date,
-    required Map<FeatureId, FeatureSnapshot> currentSnapshots,
     required SlotState<ReadResult<BridgeTodaySchedule>> scheduleSlot,
     required SlotState<ReadResult<List<Week>>>? scheduleWeeksSlot,
     required ResourceStore? currentStore,
@@ -678,33 +618,23 @@ class HomeProjectionController {
       projected: projected,
       projectionFailure: projectionFailure,
       busy: busy,
-      updatedAt: _latestUpdatedAt(currentSnapshots.values, currentStore),
+      updatedAt: _latestUpdatedAt(currentStore),
     );
   }
 
   void recompute() {
     if (shouldSkip?.call() ?? false) return;
-    final currentSnapshots = snapshots();
     final currentStore = store?.call();
     final now = (homeClock() ?? clock).now();
     final date = _formatDate(now);
-    final scheduleSlot = _resolveScheduleSlot(
-      currentSnapshots,
-      currentStore,
-      date,
-    );
-    final busy =
-        currentSnapshots.values.any(
-          (s) => s.status == FeatureLoadStatus.loading,
-        ) ||
-        scheduleSlot.isBusy;
+    final scheduleSlot = _resolveScheduleSlot(currentStore, date);
+    final busy = scheduleSlot.isBusy;
     final activeReader = reader();
     final activeSupplement = deferSupplements ? null : loadSupplement();
     final previousProjected = _generation > 0 && (state?.projected ?? false);
     final next = _buildHomeState(
       now: now,
       date: date,
-      currentSnapshots: currentSnapshots,
       scheduleSlot: scheduleSlot,
       scheduleWeeksSlot: _generation > 0 ? state?.scheduleWeeks : null,
       currentStore: currentStore,
@@ -721,7 +651,6 @@ class HomeProjectionController {
           token,
           now,
           date,
-          currentSnapshots,
           scheduleSlot,
           busy,
           activeReader,
@@ -735,7 +664,6 @@ class HomeProjectionController {
     int token,
     DateTime now,
     String date,
-    Map<FeatureId, FeatureSnapshot> currentSnapshots,
     SlotState<ReadResult<BridgeTodaySchedule>> scheduleSlot,
     bool busy,
     HomeTodoReader? activeReader,
@@ -803,7 +731,6 @@ class HomeProjectionController {
             token,
             now,
             date,
-            currentSnapshots,
             scheduleSlot,
             busy,
             activeReader,
@@ -817,7 +744,6 @@ class HomeProjectionController {
       final next = _buildHomeState(
         now: now,
         date: date,
-        currentSnapshots: currentSnapshots,
         scheduleSlot: scheduleSlot,
         scheduleWeeksSlot: weeksSlot,
         currentStore: currentStore,
@@ -853,7 +779,6 @@ class HomeShellHarness extends StatefulWidget {
 class _HomeShellHarnessState extends State<HomeShellHarness> {
   late final _controller = HomeProjectionController(
     homeClock: () => widget.fixture.homeClock,
-    snapshots: () => widget.fixture.snapshots,
     accountId: () =>
         widget.fixture.cacheAccountId ?? widget.fixture.user?.username,
     reader: () => widget.project ?? homeTodoFixture,

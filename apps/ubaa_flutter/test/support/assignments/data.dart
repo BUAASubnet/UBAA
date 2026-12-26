@@ -5,8 +5,6 @@ import '../feature_adapter.dart';
 
 FakeBridgeAdapter createCourseworkAdapter({String state = 'normal'}) =>
     featureAdapter(
-      read: (feature, query) =>
-          const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
       readSpocAssignments: () => _courseworkSpoc(state),
       readSpocDetail: (id) => _courseworkSpocDetail(state, id),
       readJudgeSummaries: (includeExpired) =>

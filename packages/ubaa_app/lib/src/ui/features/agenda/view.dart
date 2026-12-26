@@ -70,7 +70,7 @@ class AgendaView extends StatefulWidget {
   final Object? syncScopeKey;
   final ConnectionMode route;
   final String term;
-  final ValueChanged<FeatureReadNavigation> onOpenSchool;
+  final ValueChanged<FeatureNavigationTarget> onOpenSchool;
   final AgendaSaveFile? onSaveFile;
   final VoidCallback? onChanged;
   final YgdkReminderSettings? reminder;
@@ -633,12 +633,7 @@ class AgendaViewState extends State<AgendaView> with WidgetsBindingObserver {
     if (widget.onImportSchedule case final action?) {
       action();
     } else {
-      widget.onOpenSchool(
-        FeatureReadNavigation(
-          feature: FeatureId.schedule,
-          query: FeatureQuery(term: widget.term),
-        ),
-      );
+      widget.onOpenSchool(OpenScheduleTarget(term: widget.term));
     }
   }
 

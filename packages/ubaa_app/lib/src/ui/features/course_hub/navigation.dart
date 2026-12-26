@@ -25,7 +25,7 @@ final class CourseHubCallbacks {
     this.courseHub,
   });
 
-  final ValueChanged<FeatureReadNavigation> onOpenAssignment;
+  final ValueChanged<FeatureNavigationTarget> onOpenAssignment;
   final ValueChanged<FeatureId> onOpenFeature;
   final Future<void> Function()? onRefresh;
   final SetJudgeLink? onSetJudgeLink;

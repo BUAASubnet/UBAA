@@ -257,6 +257,16 @@ class _SchedulePageState extends State<SchedulePage> {
 
   Future<void> _bootstrap() async {
     final serial = ++_resolveSerial;
+    // 只有普通入口恢复手动选择，日程和小组件指定的学期、周次优先。
+    if (_term == null && _week == null) {
+      final saved = PageStorage.maybeOf(
+        context,
+      )?.readState(context, identifier: FeatureId.schedule);
+      if (saved is OpenScheduleTarget) {
+        _term = saved.term;
+        _week = saved.week;
+      }
+    }
     if (_term != null && _week != null) {
       setState(() => _resolving = false);
       final term = _term!;
@@ -531,7 +541,16 @@ class _SchedulePageState extends State<SchedulePage> {
     );
   }
 
+  void _rememberSelection(String term, [int? week]) {
+    PageStorage.maybeOf(context)?.writeState(
+      context,
+      OpenScheduleTarget(term: term, week: week),
+      identifier: FeatureId.schedule,
+    );
+  }
+
   Future<void> _onUserSelectTerm(String term) async {
+    _rememberSelection(term);
     _termCheck++;
     _lastSchedule = null;
     final serial = ++_resolveSerial;
@@ -539,6 +558,7 @@ class _SchedulePageState extends State<SchedulePage> {
   }
 
   Future<void> _onUserSelectWeek(String term, int week) async {
+    _rememberSelection(term, week);
     _termCheck++;
     final previous = _weekSlot?.value.data;
     if (previous != null) _lastSchedule = previous;

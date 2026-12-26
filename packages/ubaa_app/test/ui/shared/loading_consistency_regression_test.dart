@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/ui/app/navigation/content.dart';
-import 'package:ubaa_app/src/ui/app/navigation/sync.dart';
+import 'package:ubaa_app/ui.dart' show UiDestination;
+import 'package:ubaa_test_support/navigation.dart';
+import '../support/home_shell_harness.dart';
+import '../support/typed_resources.dart';
 import 'package:ubaa_app/src/ui/common/state_panel.dart';
 import 'package:ubaa_app/src/ui/features/cloud_print/access.dart';
 import 'package:ubaa_app/src/ui/features/cloud_print/view.dart';
@@ -65,58 +68,25 @@ void main() {
     expect(find.byType(HealthCloudSwitch), findsNothing);
   });
 
-  for (final (name, userRefreshing, readContext) in [
-    ('首次加载时', false, null),
-    (
-      'userRefreshing 或 fullRefresh 为真时',
-      true,
-      FeatureReadContext(
-        query: const FeatureQuery(fullRefresh: true),
-        requestRevision: 1,
-      ),
-    ),
+  for (final activity in [
+    SyncActivity.initialLoading,
+    SyncActivity.userRefreshing,
   ]) {
-    testWidgets('功能页无缓存$name顶栏 UiSyncStatus 不再与正文进度条重复转圈', (tester) async {
-      final snapshot = FeatureSnapshot(
-        feature: FeatureId.exam,
-        status: FeatureLoadStatus.loading,
-        readContext: readContext,
-      );
-      final listenable = ValueNotifier<FeatureSnapshot>(snapshot);
-      final visiblePage = ValueNotifier<(FeatureSnapshot, String)?>(null);
-      addTearDown(listenable.dispose);
-      addTearDown(visiblePage.dispose);
-
+    testWidgets('功能页无缓存 $activity 时顶栏不与正文进度条重复转圈', (tester) async {
+      final store = fixtureStore();
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => shellSyncStatus(
-                context,
-                state: (
-                  pulling: false,
-                  userRefreshing: userRefreshing,
-                  home: null,
-                  homeListenable: null,
-                  homeActivity: null,
-                  featureId: FeatureId.exam,
-                  canSaveSemester: false,
-                  visiblePage: visiblePage,
-                  snapshots: {FeatureId.exam: snapshot},
-                  snapshotListenables: {FeatureId.exam: listenable},
-                  showHome: false,
-                  showCampus: false,
-                  campus: null,
-                  campusListenable: null,
-                ),
-                refresh: null,
-              ),
-            ),
-          ),
+          home: ShellFixture(
+            store: store,
+            initialDestination: UiDestination.study,
+          ).build(),
         ),
       );
+      await tester.pumpAndSettle();
+      await openFeature(tester, FeatureId.exam);
+      store.exams.value = SlotState(activity: activity);
       await tester.pump(const Duration(milliseconds: 500));
-
+      expect(find.byType(LoadingPlaceholder), findsOneWidget);
       final syncWidget = tester.widget<UiSyncStatus>(find.byType(UiSyncStatus));
       expect(syncWidget.activity, SyncActivity.idle);
       expect(find.text('更新中'), findsNothing);

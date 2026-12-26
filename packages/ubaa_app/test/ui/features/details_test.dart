@@ -7,7 +7,6 @@ import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart'
     show FakeBridgeSessionClient;
 
-import '../support/home_shell_harness.dart' show resolvedHomeSnapshots;
 import '../support/typed_resources.dart';
 import '../support/ui/cgyy_writes.dart' show fixtureFillCgyyForm;
 import '../support/ui/ygdk_writes.dart'
@@ -24,7 +23,6 @@ void _registerFeatureRenderingTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: resolvedHomeSnapshots(),
           store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
@@ -145,7 +143,6 @@ void _registerFeatureInputTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: resolvedHomeSnapshots(),
           store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
@@ -216,7 +213,6 @@ void _registerFeatureInputTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: store,
-          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onSubmitYgdk: (input) async {
@@ -328,7 +324,6 @@ void _registerFeatureInputTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: store,
-          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onSubmitYgdk: (_) async {
@@ -436,7 +431,6 @@ void _registerFeatureInputTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: resolvedHomeSnapshots(),
           store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
@@ -488,7 +482,6 @@ void _registerFeatureCollectionTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: resolvedHomeSnapshots(),
           store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
@@ -534,7 +527,6 @@ void _registerFeatureCollectionTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: resolvedHomeSnapshots(),
           store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
@@ -575,7 +567,6 @@ void _registerFeatureCollectionTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: resolvedHomeSnapshots(),
           store: store,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
@@ -619,7 +610,6 @@ void _registerFeatureCollectionTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           store: store,
-          snapshots: resolvedHomeSnapshots(),
           onRefresh: () async {},
           onRetryFeature: (_) async => retryCalls++,
           onLogout: () async {},

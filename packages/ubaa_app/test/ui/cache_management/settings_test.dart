@@ -142,7 +142,6 @@ Future<void> mount(
         valueListenable: owner,
         builder: (_, id, _) => ShellFixture(
           user: UserSummary(username: id),
-          snapshots: resolvedHomeSnapshots(),
           cacheAccountId: id,
           onReadCacheUsage:
               onRead ??

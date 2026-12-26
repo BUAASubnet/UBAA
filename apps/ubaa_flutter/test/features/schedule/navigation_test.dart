@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show CoreSlotId;
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/ui.dart' show UbaaMainShell, UiDestination;
 import 'package:ubaa_flutter/main.dart';
@@ -70,7 +71,7 @@ void main() {
     await tester.dragFrom(const Offset(190, 300), const Offset(0, 330));
     await tester.pumpAndSettle();
     expect(backend.scheduleReads.length, before + 1);
-    expect(backend.scheduleReads.last.hasSameParameters(selected), isTrue);
+    expect(backend.scheduleReads.last, selected);
   });
 
   testWidgets('顶栏直接选择学期，取消不查询，确认后读取新学期当前周', (tester) async {
@@ -109,7 +110,7 @@ void main() {
   testWidgets('周选项失败后重新获取恢复列表且不发课程查询', (tester) async {
     final backend = ScheduleTrace();
     await mount(tester, backend);
-    backend.failOptions = FeatureQueryView.scheduleWeeks;
+    backend.failOptions = CoreSlotId.scheduleWeeks;
     await tap(tester, find.text('合成教学第4周'));
     backend.failOptions = null;
     await tap(tester, find.byTooltip('重新获取'));
@@ -147,7 +148,7 @@ void main() {
     final backend = ScheduleTrace()..weekGate = gate;
     await mount(tester, backend);
     expect(
-      backend.selections.any((q) => q.view == FeatureQueryView.scheduleWeeks),
+      backend.selections.any((q) => q == CoreSlotId.scheduleWeeks),
       isTrue,
     );
     expect(backend.scheduleReads, isEmpty);
@@ -157,10 +158,7 @@ void main() {
     await tester.pumpAndSettle();
     // 页面退出后不推进查询；登录更新仍可填充共享周课表。
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(
-      shell.host.snapshots[FeatureId.schedule]?.readContext?.query?.view,
-      isNot(FeatureQueryView.scheduleWeek),
-    );
+    expect(shell.host.store!.scheduleWeek.isVisible, isFalse);
     expect(backend.scheduleReads.map((q) => (q.term, q.week)), [
       ('2026-2027-1', 4),
     ]);
@@ -178,6 +176,10 @@ void main() {
     await tap(tester, find.text('合成教学第4周'));
     await tap(tester, find.text('合成教学第5周'));
     expect(backend.scheduleReads.last.week, 5);
+    expect(find.text('14日'), findsOneWidget);
+    await tap(tester, find.byTooltip('返回'));
+    await tap(tester, find.byKey(const ValueKey('course-hub-quick-schedule')));
+    expect(find.text('合成教学第5周'), findsOneWidget);
     expect(find.text('14日'), findsOneWidget);
   });
 
@@ -208,7 +210,7 @@ void main() {
     await mount(tester, backend);
     expect(backend.scheduleReads, isEmpty);
     expect(
-      backend.selections.where((q) => q.view == FeatureQueryView.scheduleWeeks),
+      backend.selections.where((q) => q == CoreSlotId.scheduleWeeks),
       isEmpty,
     );
     expect(find.text('合成本学期'), findsNothing);

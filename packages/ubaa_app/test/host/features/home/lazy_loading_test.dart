@@ -6,7 +6,6 @@ import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_app/ui.dart';
 
 import '../../support/host_harness.dart';
 
@@ -41,12 +40,9 @@ void main() {
           statusLabel: '考试',
           timeLabel: '10:00',
           sortTime: DateTime.utc(2099, 10, 25, 10),
-          navigation: const FeatureReadNavigation(
+          navigation: const OpenFeatureRootTarget(
             feature: FeatureId.exam,
-            query: FeatureQuery(
-              view: FeatureQueryView.examArranged,
-              term: '2026-2027-1',
-            ),
+            term: '2026-2027-1',
           ),
         ),
       ],
@@ -110,9 +106,22 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      UbaaMainShell shell() =>
-          tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell().host.snapshots[feature]!.status, FeatureLoadStatus.idle);
+      expect(
+        client.fetchedDynamicSlots.where(
+          (key) => switch (feature) {
+            FeatureId.bykc => key is BykcCoursesKey,
+            FeatureId.classroom => key is ClassroomsKey,
+            FeatureId.libbook => key is LibbookLibrariesKey,
+            FeatureId.cgyy => key is CgyySitesKey,
+            FeatureId.grades =>
+              key is GradesTermKey || key is GradesOverviewKey,
+            _ => false,
+          },
+        ),
+        isEmpty,
+      );
+      if (feature == FeatureId.grades)
+        expect(client.fetchedCoreSlots, isNot(contains(CoreSlotId.grades)));
       client.fetchedCoreSlots.clear();
       client.fetchedDynamicSlots.clear();
 
