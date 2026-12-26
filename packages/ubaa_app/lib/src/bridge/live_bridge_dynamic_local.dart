@@ -1,12 +1,9 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
-import 'assignments/projection.dart';
 import 'bridge_exceptions.dart';
 import 'features/academic/projection.dart';
-import 'features/spoc/judge_scan_projection.dart';
-import 'features/spoc/projection.dart';
 import 'support/mapping.dart';
 
 Future<Object?> readLiveLocalDynamicSlot(
@@ -111,9 +108,22 @@ Future<Object?> readLiveLocalDynamicSlot(
       );
       if (r == null) return null;
       final (data, meta) = r;
-      return bridgeWithEvidence(
-        bridgeMapSpocHomeDetail(data, meta.route),
-        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+      return ReadResult<SpocAssignmentDetail>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete,
+          accountId,
+        ),
+        partialError: meta.complete
+            ? null
+            : const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              ),
       );
     case JudgeSummariesKey():
       final r = await client.judgeAssignments(
@@ -123,7 +133,25 @@ Future<Object?> readLiveLocalDynamicSlot(
       );
       if (r == null) return null;
       final (data, meta) = r;
-      return projectCachedJudge(data, meta, accountId: accountId);
+      final complete = meta.complete && meta.failedSubscopes.isEmpty;
+      return ReadResult<List<JudgeAssignmentSummary>>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          complete,
+          accountId,
+        ),
+        partialError: complete
+            ? null
+            : UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '希冀作业扫描未完成',
+                message: meta.failedSubscopes.isEmpty
+                    ? '请刷新后重试'
+                    : '有 ${meta.failedSubscopes.length} 个希冀课程未能加载',
+              ),
+      );
     case JudgeDetailKey():
       final r = await client.judgeAssignment(
         key: JudgeAssignmentKey(
@@ -134,9 +162,14 @@ Future<Object?> readLiveLocalDynamicSlot(
       );
       if (r == null) return null;
       final (data, meta) = r;
-      return bridgeWithEvidence(
-        bridgeJudgeDetailResult(data, meta.route),
-        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+      return ReadResult<JudgeAssignmentDetail>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete,
+          accountId,
+        ),
       );
     case CgyyKey():
       return _readCachedCgyy(client, key, accountId);

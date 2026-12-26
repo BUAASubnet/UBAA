@@ -2,10 +2,12 @@ import '../../support/home_shell_harness.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show ResourceStore, SpocDetailKey;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/features/agenda/view.dart';
 import 'package:clock/clock.dart';
 import 'package:ubaa_test_support/home_todos.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../flow_test.dart' show opened;
 import '../support.dart';
 
@@ -57,60 +59,73 @@ void main() {
       ),
       now,
     );
-    final queries = <FeatureQuery>[];
-    FeatureSnapshot? detail;
+    final detailRequests = <String>[];
+    final client = FakeBridgeSessionClient(accountId: 'synthetic')
+      ..onFetchDynamicSlot = (key, _, _) async {
+        if (key is SpocDetailKey) {
+          detailRequests.add(key.assignmentId);
+          return ReadResult<SpocAssignmentDetail>(
+            resolvedRoute: ConnectionMode.direct,
+            data: SpocAssignmentDetail(
+              assignmentId: key.assignmentId,
+              courseId: 'c',
+              courseName: '合成课程',
+              title: '合成作业详情',
+              submissionStatus: SpocSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+              submitModes: const <String>[],
+              allowedExtensions: const <String>[],
+              isGroupAssignment: false,
+            ),
+          );
+        }
+        return null;
+      };
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    store.spocAssignments.seed(
+      ReadResult<SpocAssignments>(
+        resolvedRoute: ConnectionMode.direct,
+        data: SpocAssignments(
+          termCode: 'synthetic',
+          assignments: [
+            for (var i = 0; i < 5; i++)
+              SpocAssignmentSummary(
+                courseId: 'c',
+                courseName: '合成课程',
+                assignmentId: 'a$i',
+                title: '任务$i',
+                dueTime: '2026-11-05 20:00:00',
+                submissionStatus: SpocSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+          ],
+        ),
+      ),
+      updatedAt: DateTime(2026, 11, 5, 9),
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
-        home: StatefulBuilder(
-          builder: (context, redraw) => HomeShellHarness(
-            project: homeTodoFixture,
-            fixture: ShellFixture(
-              cacheAccountId: 'synthetic',
-              agenda: AgendaAccess(service: service, term: 'synthetic'),
-              homeClock: Clock.fixed(DateTime(2026, 11, 5, 9)),
-              snapshots: {
-                for (final id in FeatureId.values)
-                  id: FeatureSnapshot(
-                    feature: id,
-                    status: FeatureLoadStatus.empty,
-                  ),
-                FeatureId.spoc: FeatureSnapshot(
-                  feature: FeatureId.spoc,
-                  status: FeatureLoadStatus.success,
-                  details: [
-                    for (var i = 0; i < 5; i++)
-                      FeatureDetail(
-                        title: '任务$i',
-                        presentation: SpocAssignmentPresentation(
-                          courseId: 'c',
-                          courseName: '合成课程',
-                          assignmentId: 'a$i',
-                          dueTime: '2026-11-05 20:00:00',
-                          status: AssignmentSubmissionStatus.unsubmitted,
-                          statusText: '未提交',
-                        ),
-                      ),
-                  ],
+        home: HomeShellHarness(
+          project: homeTodoFixture,
+          fixture: ShellFixture(
+            cacheAccountId: 'synthetic',
+            store: store,
+            agenda: AgendaAccess(service: service, term: 'synthetic'),
+            homeClock: Clock.fixed(DateTime(2026, 11, 5, 9)),
+            snapshots: {
+              for (final id in FeatureId.values)
+                id: FeatureSnapshot(
+                  feature: id,
+                  status: FeatureLoadStatus.empty,
                 ),
-                if (detail != null) FeatureId.spoc: detail!,
-              },
-              onFeatureQuery: (_, query) async {
-                queries.add(query);
-                redraw(
-                  () => detail = FeatureSnapshot(
-                    feature: FeatureId.spoc,
-                    status: FeatureLoadStatus.success,
-                    readContext: FeatureReadContext(
-                      query: query,
-                      requestRevision: queries.length + 1,
-                    ),
-                    details: const [FeatureDetail(title: '合成作业详情')],
-                  ),
-                );
-              },
-              onRefresh: () async => fail('本机导航不刷新学校'),
-            ),
+              FeatureId.spoc: const FeatureSnapshot(
+                feature: FeatureId.spoc,
+                status: FeatureLoadStatus.success,
+              ),
+            },
+            onRefresh: () async => fail('本机导航不刷新学校'),
           ),
         ),
       ),
@@ -163,7 +178,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('查看原页面'));
     await tester.pumpAndSettle();
-    expect(queries.last.assignmentId, 'a4');
+    expect(detailRequests.last, 'a4');
     expect(find.byTooltip('返回'), findsOneWidget);
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();

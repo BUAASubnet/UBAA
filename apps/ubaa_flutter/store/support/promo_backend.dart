@@ -12,7 +12,7 @@ FakeBridgeAdapter createPromoAdapter() {
       CoreSlotId.scheduleToday: _scheduleDay(storeTerm, storeNow),
       CoreSlotId.scheduleWeeks: _result(_weeks),
       CoreSlotId.scheduleTerms: _result(_terms),
-      CoreSlotId.spocAssignments: _spoc(const FeatureQuery()),
+      CoreSlotId.spocAssignments: _spocAssignments(),
       CoreSlotId.grades: _grades(storeTerm),
       CoreSlotId.exams: _exams(storeTerm),
       CoreSlotId.examTerms: _examTerms(),
@@ -30,12 +30,7 @@ FakeBridgeAdapter createPromoAdapter() {
           ),
           GradesTermKey(:final term) => _grades(term),
           ExamArrangementKey(:final term) => _exams(term),
-          SpocDetailKey(:final assignmentId) => _spoc(
-            FeatureQuery(
-              view: FeatureQueryView.spocDetail,
-              assignmentId: assignmentId,
-            ),
-          ),
+          SpocDetailKey(:final assignmentId) => _spocDetail(assignmentId),
           _ => _result([]),
         };
     return client;
@@ -227,12 +222,41 @@ ReadResult<ExamArrangement> _exams(String term) => ReadResult<ExamArrangement>(
         ),
 );
 
-FeatureResult _spoc(FeatureQuery query) => _result([
-  for (final assignment in storeAssignments)
-    if (query.view != FeatureQueryView.spocDetail ||
-        query.assignmentId == assignment.id)
-      assignment.detail(expanded: query.view == FeatureQueryView.spocDetail),
-], overview: const SpocTermOverview(termCode: storeTerm, termName: '秋季学期'));
+ReadResult<SpocAssignments> _spocAssignments() => ReadResult<SpocAssignments>(
+  resolvedRoute: ConnectionMode.direct,
+  evidence: DataEvidence(
+    accountId: storeUsername,
+    origin: DataOrigin.online,
+    fetchedAt: storeNow,
+    complete: true,
+    savedForOffline: false,
+  ),
+  data: SpocAssignments(
+    termCode: storeTerm,
+    termName: '秋季学期',
+    assignments: [
+      for (final assignment in storeAssignments) assignment.summary,
+    ],
+  ),
+);
+
+ReadResult<SpocAssignmentDetail> _spocDetail(String assignmentId) {
+  final assignment = storeAssignments.firstWhere(
+    (item) => item.id == assignmentId,
+    orElse: () => storeAssignments.first,
+  );
+  return ReadResult<SpocAssignmentDetail>(
+    resolvedRoute: ConnectionMode.direct,
+    evidence: DataEvidence(
+      accountId: storeUsername,
+      origin: DataOrigin.online,
+      fetchedAt: storeNow,
+      complete: true,
+      savedForOffline: false,
+    ),
+    data: assignment.detail,
+  );
+}
 
 FeatureResult _result(
   List<FeatureDetail> details, {

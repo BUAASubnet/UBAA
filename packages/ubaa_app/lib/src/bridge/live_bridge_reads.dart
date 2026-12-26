@@ -1,4 +1,4 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
@@ -6,7 +6,6 @@ import 'features/academic/projection.dart';
 import 'features/schedule/today_result.dart';
 import 'features/spoc/files.dart';
 import 'features/spoc/home_read.dart';
-import 'features/spoc/projection.dart';
 import 'live_bridge_dynamic_local.dart';
 import 'live_bridge_dynamic_reads.dart';
 import 'live_bridge_mappers.dart';
@@ -72,9 +71,22 @@ Future<Object?> readLiveLocalCoreSlot(
       final r = await client.spocAssignments(mode: BridgeReadMode.cached);
       if (r == null) return null;
       final (data, meta) = r;
-      return bridgeWithEvidence(
-        bridgeMapSpocHome(data, meta.route),
-        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+      return ReadResult<SpocAssignments>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: bridgePersistedEvidence(
+          meta.fetchedAt ?? 0,
+          meta.complete,
+          accountId,
+        ),
+        partialError: meta.complete
+            ? null
+            : const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              ),
       );
     case CoreSlotId.judgeSummaries:
       return read(const JudgeSummariesKey(includeExpired: false));

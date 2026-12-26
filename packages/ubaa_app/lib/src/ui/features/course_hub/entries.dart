@@ -51,26 +51,55 @@ class CourseHubEntries extends InheritedWidget {
     return course == null ? null : () => open(course.key);
   }
 
-  VoidCallback? group(List<FeatureDetail> details) {
+  VoidCallback? spocCourse(String courseId) {
+    final matched = snapshot.courses
+        .where(
+          (course) =>
+              course.spocCourses.any((entry) => entry.courseId == courseId),
+        )
+        .singleOrNull;
+    return matched == null ? null : () => open(matched.key);
+  }
+
+  VoidCallback? judgeCourse(String courseId) {
+    final matched = snapshot.courses
+        .where(
+          (course) => course.judgeLinks.any(
+            (entry) => entry.linked && entry.judgeCourseId == courseId,
+          ),
+        )
+        .singleOrNull;
+    return matched == null ? null : () => open(matched.key);
+  }
+
+  VoidCallback? spocGroup(List<SpocAssignmentSummary> items) {
     String? key;
-    for (final detail in details) {
-      final item = detail.presentation;
-      final course = snapshot.courses
+    for (final item in items) {
+      final matched = snapshot.courses
           .where(
-            (course) => switch (item) {
-              SpocAssignmentPresentation p => course.spocCourses.any(
-                (entry) => entry.courseId == p.courseId,
-              ),
-              JudgeAssignmentPresentation p => course.judgeLinks.any(
-                (entry) => entry.linked && entry.judgeCourseId == p.courseId,
-              ),
-              // structure: open-set 课程主页分组仅匹配作业类表现对象
-              _ => false,
-            },
+            (course) => course.spocCourses.any(
+              (entry) => entry.courseId == item.courseId,
+            ),
           )
           .singleOrNull;
-      if (course == null || (key != null && key != course.key)) return null;
-      key = course.key;
+      if (matched == null || (key != null && key != matched.key)) return null;
+      key = matched.key;
+    }
+    return key == null ? null : () => open(key!);
+  }
+
+  VoidCallback? judgeGroup(List<JudgeAssignmentSummary> items) {
+    String? key;
+    for (final item in items) {
+      final matched = snapshot.courses
+          .where(
+            (course) => course.judgeLinks.any(
+              (entry) => entry.linked && entry.judgeCourseId == item.courseId,
+            ),
+          )
+          .singleOrNull;
+      if (matched == null || (key != null && key != matched.key)) return null;
+      key = matched.key;
     }
     return key == null ? null : () => open(key!);
   }

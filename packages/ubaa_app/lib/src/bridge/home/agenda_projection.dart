@@ -1,6 +1,6 @@
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PanicException;
-import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 import 'package:ubaa_app/domain.dart';
 
 import '../agenda/school.dart';
@@ -50,11 +50,46 @@ AgendaFailure bridgeAgendaFailure(CacheError f) => switch (f) {
 
 BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
   final collector = _AgendaCollector(homeDateKey(homeCampusTime(request.now)));
-  for (final snapshot in request.snapshots.values) {
-    if (!homeAgendaSource(snapshot)) continue;
-    final query = snapshot.readContext?.query;
-    for (final detail in snapshot.details) {
-      collector.collectDetail(snapshot, detail, query);
+  if (request.spocAssignments case final spocSlot?) {
+    final result = spocSlot.data;
+    if (result != null &&
+        (!spocSlot.isBusy ||
+            spocSlot.updatedAt != null ||
+            result.evidence != null)) {
+      for (final item in result.data.assignments) {
+        collector.spoc.add(
+          BridgeHomeSpoc(
+            assignmentId: item.assignmentId,
+            title: item.title,
+            courseName: item.courseName,
+            start: item.startTime,
+            due: item.dueTime,
+            status: _spocSubmission(item.submissionStatus),
+            statusText: item.submissionStatusText,
+          ),
+        );
+      }
+    }
+  }
+  if (request.judgeSummaries case final judgeSlot?) {
+    final result = judgeSlot.data;
+    if (result != null &&
+        (!judgeSlot.isBusy ||
+            judgeSlot.updatedAt != null ||
+            result.evidence != null)) {
+      for (final item in result.data) {
+        collector.judge.add(
+          BridgeHomeJudge(
+            courseId: item.courseId,
+            assignmentId: item.assignmentId,
+            title: item.title,
+            courseName: item.courseName,
+            due: item.dueTime,
+            status: _judgeSubmission(item.submissionStatus),
+            statusText: item.submissionStatusText,
+          ),
+        );
+      }
     }
   }
   if (request.ygdk case final ygdkSlot?) {
@@ -166,57 +201,6 @@ final class _AgendaCollector {
     exam: exam,
     ygdk: ygdk,
   );
-
-  void collectDetail(
-    FeatureSnapshot snapshot,
-    FeatureDetail detail,
-    FeatureQuery? query,
-  ) {
-    final p = detail.presentation;
-    switch ((snapshot.feature, p)) {
-      case (FeatureId.spoc, SpocAssignmentPresentation p) when !p.isDetail:
-        spoc.add(
-          BridgeHomeSpoc(
-            assignmentId: p.assignmentId,
-            title: detail.title,
-            courseName: p.courseName,
-            start: p.startTime,
-            due: p.dueTime,
-            status: _submission(p.status),
-            statusText: p.statusText,
-          ),
-        );
-      case (FeatureId.judge, JudgeAssignmentPresentation p) when !p.isDetail:
-        judge.add(
-          BridgeHomeJudge(
-            courseId: p.courseId,
-            assignmentId: p.assignmentId,
-            title: detail.title,
-            courseName: p.courseName,
-            due: p.dueTime,
-            status: _submission(p.status),
-            statusText: p.statusText,
-          ),
-        );
-      case (
-        FeatureId.schedule ||
-            FeatureId.exam ||
-            FeatureId.grades ||
-            FeatureId.bykc ||
-            FeatureId.classroom ||
-            FeatureId.spoc ||
-            FeatureId.judge ||
-            FeatureId.libbook ||
-            FeatureId.signin ||
-            FeatureId.cgyy ||
-            FeatureId.hangzhouCgyy ||
-            FeatureId.ygdk ||
-            FeatureId.evaluation,
-        _,
-      ):
-        break;
-    }
-  }
 }
 
 BridgeHomeBykc _homeBykc(BykcChosenCourse p) => BridgeHomeBykc(
@@ -256,37 +240,17 @@ BridgeHomeExam _homeExam(Exam p, String term) => BridgeHomeExam(
   status: p.examStatus,
 );
 
-bool homeAgendaSource(FeatureSnapshot snapshot) {
-  if (snapshot.status != FeatureLoadStatus.success &&
-      snapshot.status != FeatureLoadStatus.stale &&
-      snapshot.status != FeatureLoadStatus.empty &&
-      !(snapshot.status == FeatureLoadStatus.loading &&
-          snapshot.updatedAt != null)) {
-    return false;
-  }
-  final query = snapshot.readContext?.query;
-  return switch (snapshot.feature) {
-    FeatureId.spoc ||
-    FeatureId.judge => query == null || query.view == FeatureQueryView.summary,
-    FeatureId.schedule ||
-    FeatureId.exam ||
-    FeatureId.grades ||
-    FeatureId.bykc ||
-    FeatureId.classroom ||
-    FeatureId.libbook ||
-    FeatureId.signin ||
-    FeatureId.ygdk ||
-    FeatureId.cgyy ||
-    FeatureId.hangzhouCgyy ||
-    FeatureId.evaluation => false,
-  };
-}
+BridgeAgendaSubmission _spocSubmission(SpocSubmissionStatus s) => switch (s) {
+  SpocSubmissionStatus.submitted => BridgeAgendaSubmission.submitted,
+  SpocSubmissionStatus.unsubmitted => BridgeAgendaSubmission.unsubmitted,
+  SpocSubmissionStatus.unknown => BridgeAgendaSubmission.unknown,
+};
 
-BridgeAgendaSubmission _submission(AssignmentSubmissionStatus s) => switch (s) {
-  AssignmentSubmissionStatus.submitted => BridgeAgendaSubmission.submitted,
-  AssignmentSubmissionStatus.partial => BridgeAgendaSubmission.partial,
-  AssignmentSubmissionStatus.unsubmitted => BridgeAgendaSubmission.unsubmitted,
-  AssignmentSubmissionStatus.unknown => BridgeAgendaSubmission.unknown,
+BridgeAgendaSubmission _judgeSubmission(JudgeSubmissionStatus s) => switch (s) {
+  JudgeSubmissionStatus.submitted => BridgeAgendaSubmission.submitted,
+  JudgeSubmissionStatus.partial => BridgeAgendaSubmission.partial,
+  JudgeSubmissionStatus.unsubmitted => BridgeAgendaSubmission.unsubmitted,
+  JudgeSubmissionStatus.unknown => BridgeAgendaSubmission.unknown,
 };
 
 BridgeHomeAgendaContext bridgeHomeAgendaContext(HomeTodoRequest r) {

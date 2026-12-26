@@ -12,6 +12,7 @@ export 'feature/bykc_write.dart';
 export 'feature/cgyy_write.dart';
 export 'feature/evaluation_write.dart';
 export 'feature/ygdk_write.dart';
+export 'feature/coursework.dart';
 export 'feature/presentation.dart';
 export 'feature/read_navigation.dart';
 export 'store/read_result.dart';

@@ -34,7 +34,8 @@ import '../features/course_hub/entries.dart';
 import '../features/course_hub/navigation.dart';
 import '../features/course_hub/pages.dart' show SetJudgeLink;
 import '../features/course_hub/study_root.dart';
-import '../features/coursework/assignment_view.dart' show AssignmentDetailView;
+import '../features/coursework/page.dart'
+    show JudgeDetailPage, JudgePage, SpocDetailPage, SpocPage;
 import '../features/coursework/spoc_classroom_access.dart'
     show SpocClassroomAccess;
 import '../features/coursework/spoc_files_access.dart' show SpocFilesAccess;

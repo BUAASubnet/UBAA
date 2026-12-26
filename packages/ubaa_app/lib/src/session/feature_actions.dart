@@ -70,21 +70,6 @@ extension FeatureActions on AuthenticatedSession {
     }
   }
 
-  Future<FeatureResult> readAssignments(String? id) => guard(() async {
-    final data = id == null
-        ? await client.fetchCoreSlot(
-            CoreSlotId.spocAssignments,
-            forceRefresh: true,
-          )
-        : await client.fetchDynamicSlot(SpocDetailKey(id), forceRefresh: true);
-    if (data is FeatureResult) return data;
-    throw const UiError(
-      code: UbaaErrorCode.upstreamUnavailable,
-      title: '读取作业失败',
-      message: '未取得最新作业，请联网核对。',
-    );
-  }, operation: DiagnosticOperation.spocFiles);
-
   Future<ActionResult> commitScan(SigninScanHandle handle, String qr) async {
     const write = WriteOperation.signinCommitScan;
     final ActionResult result;

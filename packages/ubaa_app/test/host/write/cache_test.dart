@@ -24,15 +24,15 @@ void main() {
         if (id == CoreSlotId.ygdk ||
             id == CoreSlotId.signinToday ||
             id == CoreSlotId.cgyyOrders ||
-            id == CoreSlotId.exams) {
+            id == CoreSlotId.exams ||
+            id == CoreSlotId.spocAssignments ||
+            id == CoreSlotId.judgeSummaries) {
           return client.defaultCoreValue(id);
         }
         if (id != CoreSlotId.bykcChosen) {
           return const {
                 CoreSlotId.scheduleToday,
                 CoreSlotId.scheduleWeeks,
-                CoreSlotId.spocAssignments,
-                CoreSlotId.judgeSummaries,
               }.contains(id)
               ? const FeatureResult.empty()
               : null;

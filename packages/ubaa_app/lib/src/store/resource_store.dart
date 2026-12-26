@@ -468,7 +468,7 @@ final class ResourceStore with CoreResourceSlots {
         );
         if (id == CoreSlotId.spocAssignments &&
             shouldRetainCompleteSpoc(slot.value.data, read)) {
-          throw (read as FeatureResult).error!;
+          throw (read as ReadResult<SpocAssignments>).partialError!;
         }
         if (kHomeTodoSourceSlots.contains(id)) {
           keepCompleteOnUnobservedRead(slot.value.data, read);
@@ -542,6 +542,34 @@ final class ResourceStore with CoreResourceSlots {
   }
 
   Future<void> recomputeHomeTodosLocal() => _homeTodos.recomputeLocal();
+
+  /// 写操作完成后刷新当前可见且匹配 [resource] 的动态槽位，返回首个失败错误（若有）。
+  Future<UiError?> refreshVisibleDynamicResource(
+    String resource, {
+    bool userInitiated = true,
+    bool forceRefresh = true,
+  }) async {
+    if (_disposed || _client == null) return null;
+    final targets = [
+      for (final entry in _dynamicRegistry.entries.toList())
+        if (entry.value.isVisible &&
+            matchesDynamicResource(entry.key, resource))
+          entry,
+    ];
+    await Future.wait<void>([
+      for (final entry in targets)
+        _loadDynamicEntry(
+          entry.key,
+          entry.value,
+          userInitiated: userInitiated,
+          forceRefresh: forceRefresh,
+        ),
+    ]);
+    for (final entry in targets) {
+      if (entry.value.value.issue case final issue?) return issue;
+    }
+    return null;
+  }
 
   /// 写操作完成后按资源域就地重刷活跃的动态槽位，并将保活中或由页面流控接管的槽位标脏。
   void invalidateDynamicMatching(String resource) {

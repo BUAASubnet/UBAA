@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart' show YgdkOverview;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show SpocAssignments, YgdkOverview;
 import '../store/read_result.dart';
 import '../store/slot_state.dart';
 import 'catalog.dart';
@@ -15,6 +16,7 @@ final class HomeState {
     required Map<FeatureId, FeatureSnapshot> sources,
     required this.schedule,
     this.week,
+    this.spocAssignments,
     this.ygdk,
     this.todos = const [],
     this.projected = false,
@@ -29,6 +31,7 @@ final class HomeState {
   final Map<FeatureId, FeatureSnapshot> sources;
   final HomeScheduleState schedule;
   final FeatureResult? week;
+  final SlotState<ReadResult<SpocAssignments>>? spocAssignments;
   final SlotState<ReadResult<YgdkOverview>>? ygdk;
   final List<HomeTodo> todos;
 

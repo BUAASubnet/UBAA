@@ -61,25 +61,28 @@ void main() {
       ),
     ];
     client.remoteCoreData[CoreSlotId.spocAssignments] =
-        const FeatureResult.empty();
-    client.remoteCoreData[CoreSlotId.judgeSummaries] = FeatureResult.success(
-      summary: '1项希冀作业',
-      details: [
-        FeatureDetail(
-          title: '词法分析',
-          presentation: JudgeAssignmentPresentation(
-            assignmentId: 'j-1',
-            courseId: 'judge-c1',
-            courseName: '编译原理',
-            dueTime: '2026-09-25 23:59:00',
-            totalProblems: 1,
-            submittedCount: 0,
-            status: AssignmentSubmissionStatus.unsubmitted,
-            statusText: '未提交',
+        const ReadResult<SpocAssignments>(
+          data: SpocAssignments(
+            termCode: '2026-2027-1',
+            assignments: <SpocAssignmentSummary>[],
           ),
-        ),
-      ],
-    );
+        );
+    client.remoteCoreData[CoreSlotId.judgeSummaries] =
+        const ReadResult<List<JudgeAssignmentSummary>>(
+          data: <JudgeAssignmentSummary>[
+            JudgeAssignmentSummary(
+              assignmentId: 'j-1',
+              courseId: 'judge-c1',
+              courseName: '编译原理',
+              title: '词法分析',
+              dueTime: '2026-09-25 23:59:00',
+              totalProblems: 1,
+              submittedCount: 0,
+              submissionStatus: JudgeSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+            ),
+          ],
+        );
 
     final store = ResourceStore(client: client, now: () => clock);
     addTearDown(store.dispose);
@@ -155,22 +158,23 @@ void main() {
   test('CourseHub 刷新本地日程覆盖状态时同步作业完成标记', () async {
     final clock = DateTime.utc(2026, 9, 21, 9, 0);
     final client = FakeBridgeSessionClient(accountId: 'undergrad-overlay');
-    client.localCoreData[CoreSlotId.spocAssignments] = FeatureResult.success(
-      summary: '1项 SPOC 作业',
-      details: const [
-        FeatureDetail(
-          title: '词法分析作业',
-          presentation: SpocAssignmentPresentation(
-            courseId: 'spoc-c1',
-            courseName: '编译原理',
-            assignmentId: 's-1',
-            dueTime: '2026-09-25 23:59:00',
-            status: AssignmentSubmissionStatus.unsubmitted,
-            statusText: '未提交',
+    client.localCoreData[CoreSlotId.spocAssignments] =
+        const ReadResult<SpocAssignments>(
+          data: SpocAssignments(
+            termCode: '2026-2027-1',
+            assignments: <SpocAssignmentSummary>[
+              SpocAssignmentSummary(
+                courseId: 'spoc-c1',
+                courseName: '编译原理',
+                assignmentId: 's-1',
+                title: '词法分析作业',
+                dueTime: '2026-09-25 23:59:00',
+                submissionStatus: SpocSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+            ],
           ),
-        ),
-      ],
-    );
+        );
     client.remoteCoreData[CoreSlotId.spocCourses] = const <SpocCourse>[
       SpocCourse(courseId: 'spoc-c1', name: '编译原理', courseCode: 'B3I001'),
     ];

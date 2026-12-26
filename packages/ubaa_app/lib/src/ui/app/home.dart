@@ -658,11 +658,11 @@ class FeatureGridView extends StatelessWidget {
   /// SPOC 使用默认列表数量，其他入口使用首页课程或待办数量。
   String? _live(FeatureId feature) {
     if (feature == FeatureId.spoc) {
-      final snapshot = snapshots[feature];
-      if (snapshot == null) return null;
+      final assignments = homeState?.spocAssignments?.data?.data.assignments;
+      if (assignments == null) return null;
       final count = const AssignmentListFilters(
         isSpoc: true,
-      ).apply(snapshot.details, '').length;
+      ).applySpoc(assignments, '').length;
       return count == 0 ? null : '$count 项作业待交';
     }
     final state = homeState;

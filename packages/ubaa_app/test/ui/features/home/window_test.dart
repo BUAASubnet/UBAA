@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
 import 'package:ubaa_app/src/ui/app/home.dart';
 
 void main() {
@@ -110,10 +111,33 @@ void main() {
       HomeTodo? opened;
       var refreshes = 0;
       var viewedAll = false;
+      final store = ResourceStore();
+      addTearDown(store.dispose);
+      store.spocAssignments.seed(
+        ReadResult<SpocAssignments>(
+          data: SpocAssignments(
+            termCode: '2026-2027-1',
+            assignments: [
+              for (var i = 0; i < 12; i++)
+                SpocAssignmentSummary(
+                  courseId: 'c',
+                  courseName: '合成课程',
+                  assignmentId: 'a$i',
+                  title: '任务$i',
+                  dueTime: '2026-10-25 12:${i.toString().padLeft(2, '0')}:00',
+                  submissionStatus: SpocSubmissionStatus.unsubmitted,
+                  submissionStatusText: '未提交',
+                ),
+            ],
+          ),
+        ),
+        updatedAt: DateTime(2026, 10, 24),
+      );
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: HomeHarness(
+              store: store,
               onProjectTodos: homeTodoFixture,
               user: null,
               visible: true,
@@ -125,24 +149,9 @@ void main() {
                     feature: f,
                     status: FeatureLoadStatus.empty,
                   ),
-                FeatureId.spoc: FeatureSnapshot(
+                FeatureId.spoc: const FeatureSnapshot(
                   feature: FeatureId.spoc,
                   status: FeatureLoadStatus.success,
-                  details: [
-                    for (var i = 0; i < 12; i++)
-                      FeatureDetail(
-                        title: '任务$i',
-                        presentation: SpocAssignmentPresentation(
-                          courseId: 'c',
-                          courseName: '合成课程',
-                          assignmentId: 'a$i',
-                          dueTime:
-                              '2026-10-25 12:${i.toString().padLeft(2, '0')}:00',
-                          status: AssignmentSubmissionStatus.unsubmitted,
-                          statusText: '未提交',
-                        ),
-                      ),
-                  ],
                 ),
               },
               onFeatureTap: (_) {},

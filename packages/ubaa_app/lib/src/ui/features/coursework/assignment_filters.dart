@@ -1,6 +1,7 @@
 import 'package:clock/clock.dart' show clock;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+
 import '../../common/filters/filter_section.dart';
 
 /// 展示条件独立于网络查询，父列表保留条件直到页面销毁。
@@ -12,7 +13,14 @@ class AssignmentListFilters {
     this.showExpired = false,
     this.onlyUnfinished = true,
   });
+
   final bool isSpoc, byStart, ascending, showExpired, onlyUnfinished;
+
+  int get activeCount =>
+      (byStart ? 1 : 0) +
+      (ascending ? 0 : 1) +
+      (showExpired ? 1 : 0) +
+      (onlyUnfinished ? 0 : 1);
 
   AssignmentListFilters copyWith({
     bool? byStart,
@@ -31,36 +39,69 @@ class AssignmentListFilters {
     );
   }
 
-  List<FeatureDetail> apply(
-    List<FeatureDetail> source,
+  List<SpocAssignmentSummary> applySpoc(
+    List<SpocAssignmentSummary> source,
     String search, {
     DateTime? now,
+  }) => _apply<SpocAssignmentSummary>(
+    source,
+    search,
+    now: now,
+    titleOf: (item) => item.title,
+    courseOf: (item) => item.courseName,
+    startOf: (item) => item.startTime,
+    dueOf: (item) => item.dueTime,
+    isUnfinished: (item) =>
+        item.submissionStatus == SpocSubmissionStatus.unsubmitted,
+  );
+
+  List<JudgeAssignmentSummary> applyJudge(
+    List<JudgeAssignmentSummary> source,
+    String search, {
+    DateTime? now,
+  }) => _apply<JudgeAssignmentSummary>(
+    source,
+    search,
+    now: now,
+    titleOf: (item) => item.title,
+    courseOf: (item) => item.courseName,
+    startOf: (item) => item.startTime,
+    dueOf: (item) => item.dueTime,
+    isUnfinished: (item) =>
+        item.submissionStatus == JudgeSubmissionStatus.unsubmitted ||
+        item.submissionStatus == JudgeSubmissionStatus.partial,
+  );
+
+  List<T> _apply<T>(
+    List<T> source,
+    String search, {
+    DateTime? now,
+    required String Function(T) titleOf,
+    required String Function(T) courseOf,
+    required String? Function(T) startOf,
+    required String? Function(T) dueOf,
+    required bool Function(T) isUnfinished,
   }) {
     final query = search.trim().toLowerCase();
     final time = now ?? clock.now();
-    final result = <({FeatureDetail detail, String course, DateTime? date})>[];
-    for (final detail in source) {
-      final p = _values(detail.presentation);
-      // 渐进加载中尚无摘要的条目不冒充已确认的未完成作业。
-      if (p == null) continue;
-      if (!p.isDetail) {
-        if (query.isNotEmpty &&
-            !detail.title.toLowerCase().contains(query) &&
-            !p.course.toLowerCase().contains(query))
-          continue;
-        if (onlyUnfinished &&
-            p.status != AssignmentSubmissionStatus.unsubmitted &&
-            (isSpoc || p.status != AssignmentSubmissionStatus.partial))
-          continue;
-      }
-      final due = _date(p.due);
-      if (!p.isDetail && !showExpired && due != null && due.isBefore(time))
+    final result = <({T item, String title, String course, DateTime? date})>[];
+    for (final item in source) {
+      final title = titleOf(item);
+      final course = courseOf(item);
+      if (query.isNotEmpty &&
+          !title.toLowerCase().contains(query) &&
+          !course.toLowerCase().contains(query)) {
         continue;
+      }
+      if (onlyUnfinished && !isUnfinished(item)) continue;
+      final due = _date(dueOf(item));
+      if (!showExpired && due != null && due.isBefore(time)) continue;
       // 日期只解析一次，排序比较复用结果。
       result.add((
-        detail: detail,
-        course: p.course,
-        date: byStart ? _date(p.start) : due,
+        item: item,
+        title: title,
+        course: course,
+        date: byStart ? _date(startOf(item)) : due,
       ));
     }
     result.sort((left, right) {
@@ -70,36 +111,11 @@ class AssignmentListFilters {
           ? (bt == null ? 0 : 1)
           : (bt == null ? -1 : at.compareTo(bt));
       if (order == 0) order = left.course.compareTo(right.course);
-      if (order == 0) order = left.detail.title.compareTo(right.detail.title);
+      if (order == 0) order = left.title.compareTo(right.title);
       return ascending ? order : -order;
     });
-    return result.map((entry) => entry.detail).toList();
+    return [for (final entry in result) entry.item];
   }
-
-  ({
-    String course,
-    String? start,
-    String? due,
-    AssignmentSubmissionStatus status,
-    bool isDetail,
-  })?
-  _values(FeaturePresentation? p) => switch (p) {
-    SpocAssignmentPresentation p when isSpoc => (
-      course: p.courseName,
-      start: p.startTime,
-      due: p.dueTime,
-      status: p.status,
-      isDetail: p.isDetail,
-    ),
-    JudgeAssignmentPresentation p when !isSpoc => (
-      course: p.courseName,
-      start: p.startTime,
-      due: p.dueTime,
-      status: p.status,
-      isDetail: p.isDetail,
-    ),
-    _ => null,
-  };
 
   static final _datePattern = RegExp(
     r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$',
@@ -111,18 +127,22 @@ class AssignmentListFilters {
     final date = DateTime.tryParse(normalized);
     // DateTime 会归一化不存在的日期；旧版将此类值视为未知。
     if (date == null ||
-        date.toIso8601String().substring(0, 16) != normalized.substring(0, 16))
+        date.toIso8601String().substring(0, 16) !=
+            normalized.substring(0, 16)) {
       return null;
+    }
     return date;
   }
 }
 
 class AssignmentFilterControls extends StatelessWidget {
   const AssignmentFilterControls({
+    super.key,
     required this.filters,
     required this.onChanged,
     this.onLoadHistory,
   });
+
   final AssignmentListFilters filters;
   final ValueChanged<AssignmentListFilters> onChanged;
   final VoidCallback? onLoadHistory;

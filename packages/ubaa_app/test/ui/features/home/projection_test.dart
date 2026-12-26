@@ -45,22 +45,28 @@ void main() {
             status: FeatureLoadStatus.success,
           );
         } else {
+          store.spocAssignments.seed(
+            ReadResult<SpocAssignments>(
+              data: SpocAssignments(
+                termCode: '2026-2027-1',
+                assignments: [
+                  SpocAssignmentSummary(
+                    courseId: 'c',
+                    courseName: '合成课程',
+                    assignmentId: 'a',
+                    title: title,
+                    dueTime: '2026-10-25 12:00:00',
+                    submissionStatus: SpocSubmissionStatus.unsubmitted,
+                    submissionStatusText: '未提交',
+                  ),
+                ],
+              ),
+            ),
+            updatedAt: now,
+          );
           snapshots[feature] = FeatureSnapshot(
             feature: feature,
             status: FeatureLoadStatus.success,
-            details: [
-              FeatureDetail(
-                title: title,
-                presentation: const SpocAssignmentPresentation(
-                  courseId: 'c',
-                  courseName: '合成课程',
-                  assignmentId: 'a',
-                  dueTime: '2026-10-25 12:00:00',
-                  status: AssignmentSubmissionStatus.unsubmitted,
-                  statusText: '未提交',
-                ),
-              ),
-            ],
           );
         }
       }

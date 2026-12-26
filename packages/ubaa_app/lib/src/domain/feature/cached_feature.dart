@@ -77,10 +77,5 @@ FeatureOverview? readonlyFeatureOverview(FeatureOverview? overview) =>
         code: value.code,
         sectionTimes: List.unmodifiable(value.sectionTimes),
       ),
-      SpocTermOverview value => SpocTermOverview(
-        assignments: List.unmodifiable(value.assignments),
-        termCode: value.termCode,
-        termName: value.termName,
-      ),
       _ => null,
     };

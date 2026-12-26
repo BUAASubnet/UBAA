@@ -93,6 +93,8 @@ extension CourseHubResourceStore on ResourceStore {
         !state.isBusy &&
         state.issue == null &&
         !slot.isStale(currentTimestamp()) &&
+        !(data is ReadMetadata &&
+            (data.partialError != null || data.evidence?.complete == false)) &&
         !(data is FeatureResult &&
             (data.error != null || data.evidence?.complete == false));
   }
@@ -129,9 +131,11 @@ extension CourseHubResourceStore on ResourceStore {
   String? get courseCatalogTerm {
     if (!_ready(CoreSlotId.spocCourses)) return null;
     if (effectiveGraduate == true) {
-      final overview = spocAssignments.value.data?.overview;
-      return _ready(CoreSlotId.spocAssignments) && overview is SpocTermOverview
-          ? overview.termCode.trim()
+      final termCode = spocAssignments.value.data?.data.termCode.trim();
+      return _ready(CoreSlotId.spocAssignments) &&
+              termCode != null &&
+              termCode.isNotEmpty
+          ? termCode
           : null;
     }
     final term = _selectedTerm;

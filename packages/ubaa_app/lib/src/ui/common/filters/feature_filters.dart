@@ -29,11 +29,7 @@ int uiActiveFilterCount({
         ? 0
         : 1,
   FeatureFilterKind.assignments => switch (assignmentFilters) {
-    final f? =>
-      (f.byStart ? 1 : 0) +
-          (f.ascending ? 0 : 1) +
-          (f.showExpired ? 1 : 0) +
-          (f.onlyUnfinished ? 0 : 1),
+    final f? => f.activeCount,
     null => 0,
   },
 };

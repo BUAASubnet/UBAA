@@ -1,37 +1,52 @@
-import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
-    show AssignmentCard;
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
+import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
+    show AssignmentCard;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('希冀首批在继续加载时可见可打开，返回后继续未完成列表', (tester) async {
-    final state = await showHarness(tester);
-    state.progressive();
+    final harness = await _showHarness(tester);
+    final gate = Completer<Object?>();
+    harness.client.onFetchCoreSlot = (id, _, _) =>
+        id == CoreSlotId.judgeSummaries ? gate.future : Future.value(null);
+    unawaited(
+      harness.store.refreshCoreSlot(
+        CoreSlotId.judgeSummaries,
+        userInitiated: false,
+        forceRefresh: true,
+      ),
+    );
     await tester.pump();
     expect(find.text('A 作业'), findsOneWidget);
     final target = find.byType(AssignmentCard).first;
     await tester.ensureVisible(target);
     await tester.tap(target);
     await tester.pumpAndSettle();
-    expect(state.queries.single.view, FeatureQueryView.judgeDetail);
-    expect(state.queries.single.courseId, 'A');
+    expect(harness.openedDetails, [
+      const JudgeDetailKey(courseId: 'A', assignmentId: 'a'),
+    ]);
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
-    expect(state.queries, hasLength(2));
-    expect(state.queries.last.view, FeatureQueryView.summary);
+    expect(find.text('A 作业'), findsOneWidget);
+    gate.complete(harness.initialList);
+    await tester.pumpAndSettle();
   });
+
   testWidgets('手机单项返回后更换搜索仍能打开另一课程作业', (tester) async {
-    final state = await showHarness(tester, size: const Size(402, 874));
+    final harness = await _showHarness(tester, size: const Size(402, 874));
     Future<void> search(String value) async {
-      await openQueryPanel(tester);
       final field = searchField;
       await tester.ensureVisible(field);
       await tester.enterText(field, value);
-      await closeQueryPanel(tester);
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
     }
@@ -50,11 +65,20 @@ void main() {
     await tester.ensureVisible(choice);
     await tester.tap(choice);
     await tester.pumpAndSettle();
-    expect(state.queries.last.courseId, 'B');
+    expect(harness.openedDetails.last.courseId, 'B');
   });
 }
 
-Future<_HarnessState> showHarness(
+final class _Harness {
+  _Harness(this.client, this.store, this.initialList);
+
+  final FakeBridgeSessionClient client;
+  final ResourceStore store;
+  final ReadResult<List<JudgeAssignmentSummary>> initialList;
+  final openedDetails = <JudgeDetailKey>[];
+}
+
+Future<_Harness> _showHarness(
   WidgetTester tester, {
   Size size = const Size(800, 1200),
 }) async {
@@ -62,7 +86,63 @@ Future<_HarnessState> showHarness(
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(const MaterialApp(home: _Harness()));
+  final initialList = ReadResult<List<JudgeAssignmentSummary>>(
+    resolvedRoute: ConnectionMode.direct,
+    data: [
+      for (final course in ['A', 'B'])
+        JudgeAssignmentSummary(
+          courseId: course,
+          courseName: '$course 课程',
+          assignmentId: 'a',
+          title: '$course 作业',
+          totalProblems: 1,
+          submittedCount: 0,
+          submissionStatus: JudgeSubmissionStatus.unsubmitted,
+          submissionStatusText: '未提交',
+        ),
+    ],
+  );
+  final client = FakeBridgeSessionClient();
+  final store = ResourceStore(client: client);
+  addTearDown(store.dispose);
+  final harness = _Harness(client, store, initialList);
+  client.onFetchDynamicSlot = (key, _, _) async {
+    if (key is JudgeDetailKey) {
+      harness.openedDetails.add(key);
+      return ReadResult<JudgeAssignmentDetail>(
+        resolvedRoute: ConnectionMode.direct,
+        data: JudgeAssignmentDetail(
+          courseId: key.courseId,
+          courseName: '${key.courseId} 课程',
+          assignmentId: key.assignmentId,
+          title: '${key.courseId} 子作业',
+          totalProblems: 1,
+          submittedCount: 0,
+          submissionStatus: JudgeSubmissionStatus.unsubmitted,
+          submissionStatusText: '未提交',
+          problems: <JudgeProblem>[
+            JudgeProblem(
+              name: '${key.courseId} 的题目',
+              status: JudgeSubmissionStatus.unsubmitted,
+              statusText: '未提交',
+            ),
+          ],
+        ),
+      );
+    }
+    return null;
+  };
+  store.judgeSummaries.seed(initialList, updatedAt: DateTime.now());
+  await tester.pumpWidget(
+    MaterialApp(
+      home: ShellFixture(
+        user: const UserSummary(username: 'fixture'),
+        store: store,
+        initialDestination: UiDestination.study,
+        snapshots: resolvedHomeSnapshots(),
+      ).build(),
+    ),
+  );
   await tester.pumpAndSettle();
   final card = find.descendant(
     of: find.byType(CustomScrollView),
@@ -71,100 +151,5 @@ Future<_HarnessState> showHarness(
   await tester.ensureVisible(card);
   await tester.tap(card);
   await tester.pumpAndSettle();
-  return tester.state<_HarnessState>(find.byType(_Harness));
-}
-
-class _Harness extends StatefulWidget {
-  const _Harness();
-  @override
-  State<_Harness> createState() => _HarnessState();
-}
-
-class _HarnessState extends State<_Harness> {
-  int epoch = 0;
-  int revision = 1;
-  final queries = <FeatureQuery>[];
-  FeatureSnapshot snapshot = FeatureSnapshot(
-    feature: FeatureId.judge,
-    status: FeatureLoadStatus.success,
-    readContext: FeatureReadContext(
-      query: const FeatureQuery(includeExpired: true),
-      requestRevision: 1,
-    ),
-    details: [
-      for (final course in ['A', 'B']) assignment(course),
-    ],
-  );
-  static FeatureDetail assignment(String course, {bool child = false}) =>
-      FeatureDetail(
-        title: '$course ${child ? '子作业' : '作业'}',
-        presentation: JudgeAssignmentPresentation(
-          courseId: course,
-          courseName: '$course 课程',
-          assignmentId: 'a',
-          totalProblems: 1,
-          submittedCount: 0,
-          status: AssignmentSubmissionStatus.unsubmitted,
-          statusText: '未提交',
-          isDetail: child,
-          problems: child
-              ? [
-                  JudgeProblemPresentation(
-                    name: '$course 的题目',
-                    status: AssignmentSubmissionStatus.unsubmitted,
-                    statusText: '未提交',
-                  ),
-                ]
-              : [],
-        ),
-        readNavigation: child
-            ? null
-            : FeatureReadNavigation(
-                feature: FeatureId.judge,
-                query: FeatureQuery(
-                  view: FeatureQueryView.judgeDetail,
-                  courseId: course,
-                  assignmentId: 'a',
-                  includeExpired: true,
-                ),
-              ),
-      );
-  void progressive() => setState(() {
-    snapshot = snapshot.copyWith(
-      status: FeatureLoadStatus.loading,
-      updatedAt: DateTime.utc(2026, 9, 22),
-    );
-  });
-  void invalidate() => setState(() {
-    epoch++;
-  });
-  Future<void> query(FeatureId feature, FeatureQuery query) async {
-    queries.add(query);
-    setState(() {
-      snapshot = FeatureSnapshot(
-        feature: feature,
-        status: FeatureLoadStatus.success,
-        readContext: FeatureReadContext(
-          query: query,
-          requestRevision: ++revision,
-        ),
-        details: [
-          for (final key in query.judgeKeys)
-            assignment(key.courseId, child: true),
-        ],
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => ShellFixture(
-    user: const UserSummary(username: 'fixture'),
-    initialDestination: UiDestination.study,
-    snapshots: {
-      for (final id in FeatureId.values)
-        id: id == FeatureId.judge ? snapshot : FeatureSnapshot(feature: id),
-    },
-    readCacheEpoch: epoch,
-    onFeatureQuery: query,
-  ).build();
+  return harness;
 }

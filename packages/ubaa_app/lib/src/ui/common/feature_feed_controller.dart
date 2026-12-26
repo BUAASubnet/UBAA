@@ -52,20 +52,11 @@ bool uiIsAssignmentDetailSnapshot(
   FeatureQuery? query,
 ) {
   if (!uiIsAssignmentFeature(snapshot.feature)) return false;
-  if (const {
+  return const {
     FeatureQueryView.spocDetail,
     FeatureQueryView.judgeDetail,
     FeatureQueryView.judgeBatchDetails,
-  }.contains(query?.view)) {
-    return true;
-  }
-  return snapshot.details.any(
-    (detail) => switch (detail.presentation) {
-      SpocAssignmentPresentation p => p.isDetail,
-      JudgeAssignmentPresentation p => p.isDetail,
-      _ => false,
-    },
-  );
+  }.contains(query?.view);
 }
 
 /// 判断当前快照是否只包含详情页内容（重新从功能入口打开时应恢复列表/目录页）。

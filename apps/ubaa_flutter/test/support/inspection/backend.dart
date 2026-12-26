@@ -38,6 +38,10 @@ FakeBridgeAdapter createInspectionAdapter({
     readExams: data.readExams,
     readExamTerms: data.readExamTerms,
     readGrades: data.readGrades,
+    readSpocAssignments: data.readSpocAssignments,
+    readSpocDetail: data.readSpocDetail,
+    readJudgeSummaries: data.readJudgeSummaries,
+    readJudgeDetail: data.readJudgeDetail,
     configure: (client) {
       client.onWrite = record;
       client.onPrepareSigninScan = () async => FakeSigninScanHandle(

@@ -18,10 +18,12 @@ mixin CoreResourceSlots {
       _core<FeatureResult>(CoreSlotId.scheduleTerms);
   ResourceSlot<List<HomeTodo>> get homeTodos =>
       _core<List<HomeTodo>>(CoreSlotId.homeTodos);
-  ResourceSlot<FeatureResult> get spocAssignments =>
-      _core<FeatureResult>(CoreSlotId.spocAssignments);
-  ResourceSlot<FeatureResult> get judgeSummaries =>
-      _core<FeatureResult>(CoreSlotId.judgeSummaries);
+  ResourceSlot<ReadResult<SpocAssignments>> get spocAssignments =>
+      _core<ReadResult<SpocAssignments>>(CoreSlotId.spocAssignments);
+  ResourceSlot<ReadResult<List<JudgeAssignmentSummary>>> get judgeSummaries =>
+      _core<ReadResult<List<JudgeAssignmentSummary>>>(
+        CoreSlotId.judgeSummaries,
+      );
   ResourceSlot<CourseHubSnapshot> get courseHub =>
       _core<CourseHubSnapshot>(CoreSlotId.courseHub);
   ResourceSlot<UserSummary> get campusProfile =>

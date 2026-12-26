@@ -659,6 +659,8 @@ class HomeProjectionController {
         projection = await activeReader(
           HomeTodoRequest(
             snapshots: currentSnapshots,
+            spocAssignments: currentStore?.spocAssignments.value,
+            judgeSummaries: currentStore?.judgeSummaries.value,
             ygdk: currentStore?.ygdk.value,
             signinToday: currentStore?.signinToday.value,
             cgyyOrders: currentStore?.cgyyOrders.value,
@@ -708,6 +710,7 @@ class HomeProjectionController {
         sources: currentSnapshots,
         schedule: HomeScheduleState(date: date, snapshot: scheduleSnapshot),
         week: week,
+        spocAssignments: store?.call()?.spocAssignments.value,
         ygdk: store?.call()?.ygdk.value,
         todos: projection?.todos ?? state?.todos ?? const [],
         projected: activeReader == null || projection != null,

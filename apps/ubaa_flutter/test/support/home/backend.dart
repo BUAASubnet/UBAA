@@ -80,30 +80,43 @@ FakeBridgeAdapter createHomeAdapter({
       log.homeQueries.add((FeatureId.exam, FeatureQuery(term: term)));
       return _homeExams(state, term: term);
     },
+    readSpocAssignments: () {
+      log.homeQueries.add((FeatureId.spoc, const FeatureQuery()));
+      return _homeSpoc(state);
+    },
+    readSpocDetail: (id) {
+      log.homeQueries.add((
+        FeatureId.spoc,
+        FeatureQuery(view: FeatureQueryView.spocDetail, assignmentId: id),
+      ));
+      return _homeSpocDetail(state, id);
+    },
+    readJudgeSummaries: (includeExpired) {
+      log.homeQueries.add((
+        FeatureId.judge,
+        FeatureQuery(includeExpired: includeExpired),
+      ));
+      return _homeJudge(state);
+    },
+    readJudgeDetail: (courseId, assignmentId) {
+      log.homeQueries.add((
+        FeatureId.judge,
+        FeatureQuery(
+          view: FeatureQueryView.judgeDetail,
+          courseId: courseId,
+          assignmentId: assignmentId,
+        ),
+      ));
+      return _homeJudgeDetail(state, courseId, assignmentId);
+    },
     homeTodos: () async {
-      FeatureSnapshot snap(
-        FeatureId feature, [
-        FeatureQuery query = const FeatureQuery(),
-      ]) {
-        final res = _homeData(state, feature, query);
-        return FeatureSnapshot(
-          feature: feature,
-          status: res.isEmpty
-              ? FeatureLoadStatus.empty
-              : FeatureLoadStatus.success,
-          summary: res.summary,
-          overview: res.overview,
-          details: res.details,
-          resolvedRoute: res.resolvedRoute,
-        );
-      }
-
       final request = HomeTodoRequest(
-        snapshots: {
-          FeatureId.schedule: snap(FeatureId.schedule),
-          FeatureId.spoc: snap(FeatureId.spoc),
-          FeatureId.judge: snap(FeatureId.judge),
-        },
+        spocAssignments: SlotState<ReadResult<SpocAssignments>>(
+          data: _homeSpoc(state),
+        ),
+        judgeSummaries: SlotState<ReadResult<List<JudgeAssignmentSummary>>>(
+          data: _homeJudge(state),
+        ),
         ygdk: SlotState<ReadResult<YgdkOverview>>(data: _homeYgdk(state)),
         signinToday: SlotState<ReadResult<List<SigninClass>>>(
           data: _homeSignin(state),
@@ -167,14 +180,6 @@ FakeBridgeAdapter createHomeAdapter({
 }
 
 FeatureResult _homeData(String state, FeatureId feature, FeatureQuery query) {
-  String title(String value) =>
-      state == 'long' ? '$value 校园课程和近期学习任务的较长说明 校园课程和近期学习任务的较长说明' : value;
-  // 产品按校园时间解读这些字段，不能用运行机器的本地时间。
-  String time(int minutes) =>
-      homeCampusTime(DateTime.now())
-          .add(Duration(minutes: minutes))
-          .toIso8601String()
-          .substring(0, 19);
   if (state == 'empty' &&
       query.view != FeatureQueryView.scheduleTerms &&
       query.view != FeatureQueryView.scheduleWeeks) {
@@ -256,69 +261,143 @@ FeatureResult _homeData(String state, FeatureId feature, FeatureQuery query) {
         ),
       ]);
     }
-  } else if (feature == FeatureId.spoc) {
-    details.add(
-      FeatureDetail(
-        title: title('合成SPOC待办'),
-        presentation: SpocAssignmentPresentation(
-          courseId: 'spoc-c',
-          courseName: '合成SPOC课',
-          assignmentId: 'spoc-a',
-          dueTime: time(180),
-          status: AssignmentSubmissionStatus.unsubmitted,
-          statusText: '未提交',
-          isDetail: query.view == FeatureQueryView.spocDetail,
-        ),
-        readNavigation: const FeatureReadNavigation(
-          feature: FeatureId.spoc,
-          query: FeatureQuery(
-            view: FeatureQueryView.spocDetail,
-            assignmentId: 'spoc-a',
-          ),
-        ),
-      ),
-    );
-  } else if (feature == FeatureId.judge) {
-    details.add(
-      FeatureDetail(
-        title: title('合成希冀待办'),
-        presentation: JudgeAssignmentPresentation(
-          courseId: 'judge-c',
-          courseName: '合成希冀课',
-          assignmentId: 'judge-a',
-          dueTime: time(120),
-          totalProblems: 2,
-          submittedCount: 1,
-          status: AssignmentSubmissionStatus.partial,
-          statusText: '部分完成',
-          isDetail: query.view == FeatureQueryView.judgeDetail,
-        ),
-      ),
-    );
-  }
-  if (state == 'many' &&
-      feature == FeatureId.spoc &&
-      query.view == FeatureQueryView.summary) {
-    details.clear();
-    for (var i = 1; i <= 42; i++) {
-      details.add(
-        FeatureDetail(
-          title: '合成待办 $i',
-          presentation: SpocAssignmentPresentation(
-            courseId: 'many-c',
-            courseName: '合成课程',
-            assignmentId: 'many-$i',
-            dueTime: time(180 + i),
-            status: AssignmentSubmissionStatus.unsubmitted,
-            statusText: '未提交',
-          ),
-        ),
-      );
-    }
   }
   return FeatureResult.success(
     details: details,
     resolvedRoute: ConnectionMode.direct,
+  );
+}
+
+ReadResult<SpocAssignments> _homeSpoc(String state) {
+  if (state == 'empty') {
+    return const ReadResult<SpocAssignments>(
+      resolvedRoute: ConnectionMode.direct,
+      data: SpocAssignments(
+        termCode: 'synthetic-term',
+        assignments: <SpocAssignmentSummary>[],
+      ),
+    );
+  }
+  String title(String value) =>
+      state == 'long' ? '$value 校园课程和近期学习任务的较长说明 校园课程和近期学习任务的较长说明' : value;
+  String time(int minutes) =>
+      homeCampusTime(DateTime.now())
+          .add(Duration(minutes: minutes))
+          .toIso8601String()
+          .substring(0, 19);
+  final assignments = state == 'many'
+      ? [
+          for (var i = 1; i <= 42; i++)
+            SpocAssignmentSummary(
+              assignmentId: 'many-$i',
+              courseId: 'many-c',
+              courseName: '合成课程',
+              title: '合成待办 $i',
+              dueTime: time(180 + i),
+              submissionStatus: SpocSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+            ),
+        ]
+      : [
+          SpocAssignmentSummary(
+            assignmentId: 'spoc-a',
+            courseId: 'spoc-c',
+            courseName: '合成SPOC课',
+            title: title('合成SPOC待办'),
+            dueTime: time(180),
+            submissionStatus: SpocSubmissionStatus.unsubmitted,
+            submissionStatusText: '未提交',
+          ),
+        ];
+  return ReadResult<SpocAssignments>(
+    resolvedRoute: ConnectionMode.direct,
+    data: SpocAssignments(termCode: 'synthetic-term', assignments: assignments),
+  );
+}
+
+ReadResult<SpocAssignmentDetail> _homeSpocDetail(String state, String id) {
+  String title(String value) =>
+      state == 'long' ? '$value 校园课程和近期学习任务的较长说明 校园课程和近期学习任务的较长说明' : value;
+  String time(int minutes) =>
+      homeCampusTime(DateTime.now())
+          .add(Duration(minutes: minutes))
+          .toIso8601String()
+          .substring(0, 19);
+  return ReadResult<SpocAssignmentDetail>(
+    resolvedRoute: ConnectionMode.direct,
+    data: SpocAssignmentDetail(
+      assignmentId: id,
+      courseId: 'spoc-c',
+      courseName: '合成SPOC课',
+      title: title('合成SPOC待办'),
+      dueTime: time(180),
+      submissionStatus: SpocSubmissionStatus.unsubmitted,
+      submissionStatusText: '未提交',
+      submitModes: const <String>[],
+      allowedExtensions: const <String>[],
+      isGroupAssignment: false,
+    ),
+  );
+}
+
+ReadResult<List<JudgeAssignmentSummary>> _homeJudge(String state) {
+  if (state == 'empty') {
+    return const ReadResult<List<JudgeAssignmentSummary>>(
+      resolvedRoute: ConnectionMode.direct,
+      data: <JudgeAssignmentSummary>[],
+    );
+  }
+  String title(String value) =>
+      state == 'long' ? '$value 校园课程和近期学习任务的较长说明 校园课程和近期学习任务的较长说明' : value;
+  String time(int minutes) =>
+      homeCampusTime(DateTime.now())
+          .add(Duration(minutes: minutes))
+          .toIso8601String()
+          .substring(0, 19);
+  return ReadResult<List<JudgeAssignmentSummary>>(
+    resolvedRoute: ConnectionMode.direct,
+    data: [
+      JudgeAssignmentSummary(
+        courseId: 'judge-c',
+        courseName: '合成希冀课',
+        assignmentId: 'judge-a',
+        title: title('合成希冀待办'),
+        dueTime: time(120),
+        totalProblems: 2,
+        submittedCount: 1,
+        submissionStatus: JudgeSubmissionStatus.partial,
+        submissionStatusText: '部分完成',
+      ),
+    ],
+  );
+}
+
+ReadResult<JudgeAssignmentDetail> _homeJudgeDetail(
+  String state,
+  String courseId,
+  String assignmentId,
+) {
+  String title(String value) =>
+      state == 'long' ? '$value 校园课程和近期学习任务的较长说明 校园课程和近期学习任务的较长说明' : value;
+  String time(int minutes) =>
+      homeCampusTime(DateTime.now())
+          .add(Duration(minutes: minutes))
+          .toIso8601String()
+          .substring(0, 19);
+  return ReadResult<JudgeAssignmentDetail>(
+    resolvedRoute: ConnectionMode.direct,
+    data: JudgeAssignmentDetail(
+      courseId: courseId,
+      courseName: '合成希冀课',
+      assignmentId: assignmentId,
+      title: title('合成希冀待办'),
+      dueTime: time(120),
+      totalProblems: 2,
+      submittedCount: 1,
+      submissionStatus: JudgeSubmissionStatus.partial,
+      submissionStatusText: '部分完成',
+      problems: const <JudgeProblem>[],
+    ),
   );
 }
 

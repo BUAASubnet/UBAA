@@ -11,7 +11,9 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
       feature == FeatureId.hangzhouCgyy ||
       feature == FeatureId.bykc ||
       feature == FeatureId.exam ||
-      feature == FeatureId.grades;
+      feature == FeatureId.grades ||
+      feature == FeatureId.spoc ||
+      feature == FeatureId.judge;
 
   FeatureFeedController? _currentFeatureController(FeatureId feature) {
     for (var i = _featureControllers.length - 1; i >= 0; i--) {
@@ -105,7 +107,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
 
   Widget _buildFeaturePageBody(FeatureId feature, FeatureReadPage page) =>
       switch (feature) {
-        FeatureId.spoc || FeatureId.judge => _buildAssignmentDetail(page),
         FeatureId.schedule => ScheduleDetailView.forPage(
           page,
           visible: page.isCurrent,
@@ -116,6 +117,8 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           onSave: _host.saveScheduleImport,
           onCancelImport: _host.cancelScheduleImport,
         ),
+        FeatureId.spoc ||
+        FeatureId.judge ||
         FeatureId.bykc ||
         FeatureId.classroom ||
         FeatureId.evaluation ||
@@ -127,20 +130,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
         FeatureId.exam ||
         FeatureId.grades => const SizedBox.shrink(),
       };
-
-  AssignmentDetailView _buildAssignmentDetail(FeatureReadPage page) {
-    final spoc = page.snapshot.feature == FeatureId.spoc;
-    return AssignmentDetailView.forPage(
-      page,
-      writeBusy: _directWriteActive != null || _bykcWriteActive != null,
-      readCacheEpoch: _contentEpoch,
-      files: spoc ? _host.spocFiles : null,
-      pickFile: spoc ? _host.pickSpocFile : null,
-      onSubmit: spoc && _hasWriteCommands && _host.spocSubmit != null
-          ? _startSpocSubmitWrite
-          : null,
-    );
-  }
 }
 
 class _FeatureRouteHost extends StatefulWidget {
@@ -417,11 +406,23 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
       widget.feature == FeatureId.bykc &&
       widget.initialQuery?.view == FeatureQueryView.bykcProfile;
 
+  bool get _isSpocDetail =>
+      widget.feature == FeatureId.spoc &&
+      widget.initialQuery?.view == FeatureQueryView.spocDetail &&
+      widget.initialQuery?.assignmentId != null;
+
+  bool get _isJudgeDetail =>
+      widget.feature == FeatureId.judge &&
+      widget.initialQuery?.view == FeatureQueryView.judgeDetail &&
+      widget.initialQuery?.courseId != null &&
+      widget.initialQuery?.assignmentId != null;
+
   String? get _titleOverride {
     if (_isCgyyLockCode) return '查看密码';
     if (_isCgyyOrderDetail) return '预约详情';
     if (_isBykcCourseDetail || _isBykcChosenDetail) return '课程详情';
     if (_isBykcProfile) return '博雅资料';
+    if (_isSpocDetail || _isJudgeDetail) return '作业详情';
     return null;
   }
 
@@ -575,6 +576,31 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
         store: store,
         cacheEpoch: shell._contentEpoch,
         writeBusy: shell._writeBusy,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      );
+    }
+    if (_isSpocDetail) {
+      return SpocDetailPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        assignmentId: widget.initialQuery!.assignmentId!,
+        files: host.spocFiles,
+        pickFile: host.pickSpocFile,
+        onSubmit: shell._hasWriteCommands && host.spocSubmit != null
+            ? shell._startSpocSubmitWrite
+            : null,
+        writeBusy: shell._writeBusy,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      );
+    }
+    if (_isJudgeDetail) {
+      return JudgeDetailPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        courseId: widget.initialQuery!.courseId!,
+        assignmentId: widget.initialQuery!.assignmentId!,
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,
       );
@@ -801,6 +827,46 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,
       ),
+      FeatureId.spoc => SpocPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        onOpenDetail: (assignmentId) => shell._pushFeatureRoute(
+          FeatureId.spoc,
+          initialQuery: FeatureQuery(
+            view: FeatureQueryView.spocDetail,
+            assignmentId: assignmentId,
+          ),
+          forceInitialQuery: true,
+          restoreDetailAsList: false,
+          isRootRoute: false,
+          fromHome: false,
+          recordVisit: false,
+        ),
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      ),
+      FeatureId.judge => JudgePage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        initialIncludeExpired: widget.initialQuery?.includeExpired ?? false,
+        onOpenDetail: (courseId, assignmentId, includeExpired) =>
+            shell._pushFeatureRoute(
+              FeatureId.judge,
+              initialQuery: FeatureQuery(
+                view: FeatureQueryView.judgeDetail,
+                courseId: courseId,
+                assignmentId: assignmentId,
+                includeExpired: includeExpired,
+              ),
+              forceInitialQuery: true,
+              restoreDetailAsList: false,
+              isRootRoute: false,
+              fromHome: false,
+              recordVisit: false,
+            ),
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      ),
       _ => const SizedBox.shrink(),
     };
   }
@@ -851,7 +917,7 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
                 bucket: memory.storage,
                 child: PageSearchMemoryScope.map(
                   storage: shell._typedSearchMemory,
-                  child: body,
+                  child: shell._courseEntries(widget.initialQuery?.term, body),
                 ),
               ),
             ),

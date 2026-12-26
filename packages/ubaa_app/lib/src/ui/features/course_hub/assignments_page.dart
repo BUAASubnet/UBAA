@@ -73,8 +73,7 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
     final courseNames = {for (final c in hub.courses) c.key: c.name};
     // 课程名优先用课程中心里的名字，对不上的沿用作业/待办自带的课程名。
     String courseOf(CourseHubAssignment a) =>
-        a.courseName ??
-        (uiNonBlank(courseHubAssignmentCourse(a.detail)) ?? '其他');
+        a.courseName ?? (uiNonBlank(courseHubAssignmentCourse(a)) ?? '其他');
     String localCourseOf(AgendaEntry e) {
       final key = e.local?.content.courseKey?.trim();
       if (key != null && courseNames[key] != null) return courseNames[key]!;
@@ -128,7 +127,6 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
           doneLocal.add(e);
       }
     }
-    final wide = MediaQuery.sizeOf(context).width >= 740;
     final rows = _buildRows(
       courses: courses,
       labels: (assignment: courseOf, local: localCourseOf),
@@ -139,7 +137,6 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
         overdue: overdueLocal,
         done: doneLocal,
       ),
-      wide: wide,
     );
     return PullToRefresh(
       onRefresh: widget.onRefresh ?? () async {},
@@ -172,14 +169,13 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
       List<AgendaEntry> done,
     })
     localTodos,
-    required bool wide,
   }) {
     final notices = courseHubAssignmentNotices(widget.snapshot, const [
       (CourseHubSource.spocAssignments, 'SPOC 作业'),
       (CourseHubSource.judgeAssignments, '希冀作业'),
     ]);
     Widget item(CourseHubAssignment a) =>
-        _buildAssignmentRow(a, labels.assignment, wide);
+        _buildAssignmentRow(a, labels.assignment);
     Widget localItem(AgendaEntry e) => _buildLocalTodoRow(e, labels.local, now);
     final pending = assignments.pending;
     final rows = <WidgetBuilder>[
@@ -283,9 +279,9 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
   Widget _buildAssignmentRow(
     CourseHubAssignment a,
     String Function(CourseHubAssignment) courseOf,
-    bool wide,
   ) {
     final theme = Theme.of(context);
+    final nav = a.navigation;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -302,11 +298,9 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
               ),
             ),
           ),
-          AssignmentCard(
-            detail: a.detail,
-            wide: wide,
-            agendaCompleted: a.agendaCompleted,
-            onNavigate: (target) async => widget.onOpenAssignment(target),
+          AssignmentCard.hub(
+            a,
+            onTap: nav == null ? null : () => widget.onOpenAssignment(nav),
           ),
         ],
       ),

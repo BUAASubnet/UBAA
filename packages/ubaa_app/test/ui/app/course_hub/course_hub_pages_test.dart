@@ -17,39 +17,37 @@ CourseHubAssignment assignment(
   String? courseName,
   String? due,
   bool done = false,
-  bool detail = false,
-}) {
-  final status = done
-      ? AssignmentSubmissionStatus.submitted
-      : AssignmentSubmissionStatus.unsubmitted;
-  return CourseHubAssignment(
-    feature: judge ? FeatureId.judge : FeatureId.spoc,
-    courseName: courseName,
-    detail: FeatureDetail(
-      title: title,
-      presentation: judge
-          ? JudgeAssignmentPresentation(
-              courseId: 'judge',
-              courseName: name,
-              assignmentId: title,
-              totalProblems: 1,
-              submittedCount: 0,
-              dueTime: due,
-              status: status,
-              statusText: '状态',
-            )
-          : SpocAssignmentPresentation(
-              courseId: 'spoc',
-              courseName: name,
-              assignmentId: title,
-              dueTime: due,
-              status: status,
-              statusText: '状态',
-              isDetail: detail,
-            ),
-    ),
-  );
-}
+}) => judge
+    ? CourseHubAssignment.judge(
+        JudgeAssignmentSummary(
+          courseId: 'judge',
+          courseName: name,
+          assignmentId: title,
+          title: title,
+          totalProblems: 1,
+          submittedCount: 0,
+          dueTime: due,
+          submissionStatus: done
+              ? JudgeSubmissionStatus.submitted
+              : JudgeSubmissionStatus.unsubmitted,
+          submissionStatusText: '状态',
+        ),
+        courseName: courseName,
+      )
+    : CourseHubAssignment.spoc(
+        SpocAssignmentSummary(
+          courseId: 'spoc',
+          courseName: name,
+          assignmentId: title,
+          title: title,
+          dueTime: due,
+          submissionStatus: done
+              ? SpocSubmissionStatus.submitted
+              : SpocSubmissionStatus.unsubmitted,
+          submissionStatusText: '状态',
+        ),
+        courseName: courseName,
+      );
 
 CourseHubCourse course(
   String name, {
@@ -337,34 +335,63 @@ void main() {
 
   testWidgets('作业列表分组标题与详情课程链接打开同一门课', (tester) async {
     final opened = <String>[];
-    for (final detail in [false, true]) {
-      await show(
-        tester,
-        CourseHubEntries(
-          snapshot: snapshot([course('课程键')]),
-          open: opened.add,
-          term: 'term',
-          child: AssignmentContent(
-            details: [assignment('练习', detail: detail).detail],
-          ),
+    await show(
+      tester,
+      CourseHubEntries(
+        snapshot: snapshot([course('课程键')]),
+        open: opened.add,
+        term: 'term',
+        child: SpocAssignmentList(assignments: [assignment('练习').spoc!]),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('assignment-course-来源课程')));
+
+    await show(
+      tester,
+      CourseHubEntries(
+        snapshot: snapshot([course('课程键')]),
+        open: opened.add,
+        term: 'term',
+        child: ListView(
+          children: const [
+            SpocAssignmentDetailContent(
+              detail: SpocAssignmentDetail(
+                assignmentId: '练习',
+                courseId: 'spoc',
+                courseName: '来源课程',
+                title: '练习',
+                submissionStatus: SpocSubmissionStatus.unsubmitted,
+                submissionStatusText: '状态',
+                submitModes: <String>[],
+                allowedExtensions: <String>[],
+                isGroupAssignment: false,
+              ),
+            ),
+          ],
         ),
-      );
-      await tester.tap(
-        find.byKey(
-          ValueKey(
-            detail ? 'assignment-detail-course' : 'assignment-course-来源课程',
-          ),
-        ),
-      );
-    }
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('assignment-detail-course')));
     expect(opened, ['课程键', '课程键']);
   });
 
   testWidgets('SPOC 原详情保留文件提交确认，取消与完成后都释放暂存文件句柄', (tester) async {
-    const action = SpocSubmitAction(
+    const capability = SpocSubmitCapability(
       courseId: 'spoc',
       assignmentId: 'task',
       allowedExtensions: ['pdf'],
+    );
+    const detail = SpocAssignmentDetail(
+      assignmentId: 'task',
+      courseId: 'spoc',
+      courseName: '来源课程',
+      title: '文件练习',
+      submissionStatus: SpocSubmissionStatus.unsubmitted,
+      submissionStatusText: '状态',
+      submitModes: <String>[],
+      allowedExtensions: ['pdf'],
+      isGroupAssignment: false,
+      submitAction: capability,
     );
     var released = 0;
     final file = SpocSubmitFile(
@@ -375,16 +402,14 @@ void main() {
     final submitted = <SpocSubmitInput>[];
     await show(
       tester,
-      AssignmentContent(
-        details: [
-          FeatureDetail(
-            title: '文件练习',
-            presentation: assignment('task', detail: true).detail.presentation,
-            actions: const [action],
+      ListView(
+        children: [
+          SpocAssignmentDetailContent(
+            detail: detail,
+            pickSpocSubmitFile: () async => file,
+            onSpocSubmitWrite: (input) async => submitted.add(input),
           ),
         ],
-        pickSpocSubmitFile: () async => file,
-        onSpocSubmitWrite: (input) async => submitted.add(input),
       ),
     );
     for (final confirm in [false, true]) {
@@ -397,30 +422,30 @@ void main() {
       await tester.tap(find.text(confirm ? '确认提交' : '取消'));
       await tester.pumpAndSettle();
     }
-    expect(submitted.single.action, same(action));
+    expect(submitted.single.action.courseId, 'spoc');
+    expect(submitted.single.action.assignmentId, 'task');
+    expect(submitted.single.action.allowedExtensions, ['pdf']);
     expect(submitted.single.file, same(file));
     expect(released, 2);
 
     var throwingSubmit = false;
     await show(
       tester,
-      AssignmentContent(
-        details: [
-          FeatureDetail(
-            title: '文件练习',
-            presentation: assignment('task', detail: true).detail.presentation,
-            actions: const [action],
+      ListView(
+        children: [
+          SpocAssignmentDetailContent(
+            detail: detail,
+            pickSpocSubmitFile: () async => file,
+            onSpocSubmitWrite: (_) async {
+              throwingSubmit = true;
+              throw const UiError(
+                code: UbaaErrorCode.networkError,
+                title: '网络异常',
+                message: '提交失败',
+              );
+            },
           ),
         ],
-        pickSpocSubmitFile: () async => file,
-        onSpocSubmitWrite: (_) async {
-          throwingSubmit = true;
-          throw const UiError(
-            code: UbaaErrorCode.networkError,
-            title: '网络异常',
-            message: '提交失败',
-          );
-        },
       ),
     );
     final button = find.widgetWithText(FilledButton, '提交作业');
@@ -744,40 +769,34 @@ void main() {
     });
 
     testWidgets('日程标记完成的作业在学习页、课程主页与全部作业中不再计为待交且显示已完成', (tester) async {
-      final doneSpoc = CourseHubAssignment(
-        feature: FeatureId.spoc,
+      const doneSpoc = CourseHubAssignment.spoc(
+        SpocAssignmentSummary(
+          courseId: 'spoc',
+          courseName: '课程甲',
+          assignmentId: 's-done',
+          title: '已完成SPOC作业',
+          dueTime: '2099-01-03 23:59:00',
+          submissionStatus: SpocSubmissionStatus.unsubmitted,
+          submissionStatusText: '未提交',
+        ),
         courseKey: '课程甲',
         courseName: '课程甲',
         agendaCompleted: true,
-        detail: const FeatureDetail(
-          title: '已完成SPOC作业',
-          presentation: SpocAssignmentPresentation(
-            courseId: 'spoc',
-            courseName: '课程甲',
-            assignmentId: 's-done',
-            dueTime: '2099-01-03 23:59:00',
-            status: AssignmentSubmissionStatus.unsubmitted,
-            statusText: '未提交',
-          ),
-        ),
       );
-      final pendingJudge = CourseHubAssignment(
-        feature: FeatureId.judge,
+      const pendingJudge = CourseHubAssignment.judge(
+        JudgeAssignmentSummary(
+          courseId: 'j-1',
+          courseName: '课程甲',
+          assignmentId: 'j-open',
+          title: '未完成希冀作业',
+          dueTime: '2099-01-04 23:59:00',
+          totalProblems: 1,
+          submittedCount: 0,
+          submissionStatus: JudgeSubmissionStatus.unsubmitted,
+          submissionStatusText: '未提交',
+        ),
         courseKey: '课程甲',
         courseName: '课程甲',
-        detail: FeatureDetail(
-          title: '未完成希冀作业',
-          presentation: JudgeAssignmentPresentation(
-            courseId: 'j-1',
-            courseName: '课程甲',
-            assignmentId: 'j-open',
-            dueTime: '2099-01-04 23:59:00',
-            totalProblems: 1,
-            submittedCount: 0,
-            status: AssignmentSubmissionStatus.unsubmitted,
-            statusText: '未提交',
-          ),
-        ),
       );
       final hub = CourseHubSnapshot(
         courses: [

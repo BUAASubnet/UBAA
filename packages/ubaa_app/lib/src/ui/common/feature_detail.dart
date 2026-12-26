@@ -12,8 +12,6 @@ import 'landing_menu.dart' show FeatureTabsBar;
 import 'filters/feature_filters.dart'
     show FeatureFilterControls, uiFeatureFilterKind;
 import '../theme.dart' show UbaaTheme;
-import '../features/coursework/coursework_overview.dart'
-    show CourseworkOverview;
 import '../shared/feature_catalog.dart'
     show
         UiFeatureListActions,
@@ -245,8 +243,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     super.dispose();
   }
 
-  bool _showOverview(FeatureOverview overview) => false;
-
   @override
   Widget build(BuildContext context) {
     if (widget.visible && _filterSheetOpen) {
@@ -289,16 +285,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
                 child: const Text('重试'),
               ),
             ],
-          ),
-        if (widget.snapshot.overview case final overview?
-            when _showOverview(overview) &&
-                (widget.snapshot.status == FeatureLoadStatus.success ||
-                    widget.snapshot.status == FeatureLoadStatus.empty ||
-                    widget.snapshot.status == FeatureLoadStatus.stale ||
-                    widget.snapshot.status == FeatureLoadStatus.loading))
-          CourseworkOverview(
-            overview: overview,
-            complete: widget.snapshot.evidence?.complete ?? true,
           ),
         Expanded(
           key: const ValueKey<String>('stable-detail-list'),

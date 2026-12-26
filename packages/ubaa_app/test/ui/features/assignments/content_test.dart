@@ -1,18 +1,17 @@
-import 'package:ubaa_app/src/ui/features/coursework/assignment_view.dart';
-import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
-    show AssignmentCard;
-import 'package:ubaa_app/src/ui/features/signin/page.dart';
-import 'package:ubaa_app/src/store/resource_keys.dart';
-import 'package:ubaa_app/src/store/resource_slot.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/store/resource_keys.dart';
+import 'package:ubaa_app/src/store/resource_slot.dart';
+import 'package:ubaa_app/src/store/resource_store.dart';
+import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
+    show AssignmentCard;
+import 'package:ubaa_app/src/ui/features/coursework/page.dart';
+import 'package:ubaa_app/src/ui/features/signin/page.dart';
 import 'package:ubaa_app/ui.dart';
-import 'package:ubaa_app/src/ui/common/feature_detail.dart';
-import 'package:ubaa_app/src/ui/shared/refresh.dart' show PullToRefresh;
-import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../../support/home_shell_harness.dart';
 
 void main() {
@@ -55,51 +54,101 @@ void main() {
           expect(tester.widget<FilledButton>(button).onPressed, isNull);
         }),
   );
-  testWidgets('SPOC 详情使用 typed 导航而非展示编号', (tester) async {
-    final queries = <FeatureQuery>[];
-    await showFeature(tester, FeatureId.spoc, [
-      const FeatureDetail(
-        title: '合成作业',
-        fields: [FeatureField(label: '作业编号', value: '错误展示编号')],
-        presentation: SpocAssignmentPresentation(
-          courseId: 'c',
-          courseName: '合成课程',
-          assignmentId: 'a',
-          status: AssignmentSubmissionStatus.unsubmitted,
-          statusText: '未提交',
+
+  testWidgets('SPOC 详情使用 typed assignmentId 打开对应动态槽位', (tester) async {
+    final fetched = <String>[];
+    final client = FakeBridgeSessionClient()
+      ..onFetchDynamicSlot = (key, _, _) async {
+        if (key is SpocDetailKey) {
+          fetched.add(key.assignmentId);
+          return ReadResult<SpocAssignmentDetail>(
+            resolvedRoute: ConnectionMode.direct,
+            data: SpocAssignmentDetail(
+              assignmentId: key.assignmentId,
+              courseId: 'c',
+              courseName: '合成课程',
+              title: '合成作业',
+              submissionStatus: SpocSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+              submitModes: const <String>[],
+              allowedExtensions: const <String>[],
+              isGroupAssignment: false,
+            ),
+          );
+        }
+        return null;
+      };
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    store.spocAssignments.seed(
+      const ReadResult<SpocAssignments>(
+        resolvedRoute: ConnectionMode.direct,
+        data: SpocAssignments(
+          termCode: '2026-2027-1',
+          assignments: <SpocAssignmentSummary>[
+            SpocAssignmentSummary(
+              courseId: 'c',
+              courseName: '合成课程',
+              assignmentId: 'a',
+              title: '合成作业',
+              submissionStatus: SpocSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+            ),
+          ],
         ),
-        readNavigation: FeatureReadNavigation(
-          feature: FeatureId.spoc,
-          query: FeatureQuery(
-            view: FeatureQueryView.spocDetail,
-            assignmentId: 'a',
+      ),
+      updatedAt: DateTime.now(),
+    );
+    await showTypedFeature(tester, FeatureId.spoc, store);
+    await tester.tap(find.byType(AssignmentCard));
+    await tester.pumpAndSettle();
+    expect(fetched, ['a']);
+  });
+
+  testWidgets('希冀详情展示题目明细且支持按课程与作业编号加载', (tester) async {
+    const key = JudgeDetailKey(courseId: 'B', assignmentId: 'same');
+    final store = ResourceStore(client: FakeBridgeSessionClient());
+    addTearDown(store.dispose);
+    store
+        .dynamicSlot<ReadResult<JudgeAssignmentDetail>>(key)
+        .seed(
+          const ReadResult<JudgeAssignmentDetail>(
+            resolvedRoute: ConnectionMode.direct,
+            data: JudgeAssignmentDetail(
+              courseId: 'B',
+              courseName: 'B 课程',
+              assignmentId: 'same',
+              title: 'B 作业',
+              totalProblems: 1,
+              submittedCount: 0,
+              submissionStatus: JudgeSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+              problems: <JudgeProblem>[
+                JudgeProblem(
+                  name: 'B 的题目',
+                  status: JudgeSubmissionStatus.unsubmitted,
+                  statusText: '未提交',
+                ),
+              ],
+            ),
+          ),
+          updatedAt: DateTime.now(),
+        );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: JudgeDetailPage(
+            store: store,
+            cacheEpoch: 0,
+            courseId: 'B',
+            assignmentId: 'same',
           ),
         ),
       ),
-    ], queries);
-    await tester.tap(find.byType(AssignmentCard));
-    await tester.pump();
-    expect(queries.single.assignmentId, 'a');
-  });
-
-  testWidgets('批量题目归属正确且可按题名筛选', (tester) async {
-    await showFeature(
-      tester,
-      FeatureId.judge,
-      [judge('A', detail: true), judge('B', detail: true)],
-      [],
-      query: const FeatureQuery(view: FeatureQueryView.judgeBatchDetails),
     );
-    await tester.enterText(searchField, 'B 的题目');
     await tester.pumpAndSettle();
-    expect(
-      find.byWidgetPredicate(
-        (widget) => widget is Text && widget.data == 'B 的题目',
-      ),
-      findsOneWidget,
-    );
     expect(find.text('B 作业'), findsOneWidget);
-    expect(find.text('A 作业'), findsNothing);
+    expect(find.text('B 的题目'), findsOneWidget);
   });
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
@@ -112,45 +161,41 @@ void main() {
         80,
         (i) => '第 ${i + 1} 段作业说明：请按实验指导书完成全部测试并附运行截图与分析总结。',
       ).join('\n\n');
-      const query = FeatureQuery(
-        view: FeatureQueryView.spocDetail,
-        assignmentId: 'long-1',
+      const key = SpocDetailKey('long-1');
+      final detail = ReadResult<SpocAssignmentDetail>(
+        resolvedRoute: ConnectionMode.direct,
+        data: SpocAssignmentDetail(
+          courseId: 'c1',
+          courseName: '计算机网络',
+          assignmentId: 'long-1',
+          title: '超长作业标题',
+          submissionStatus: SpocSubmissionStatus.unsubmitted,
+          submissionStatusText: '未提交',
+          contentPlainText: longBody,
+          submitModes: const <String>[],
+          allowedExtensions: const <String>[],
+          isGroupAssignment: false,
+        ),
       );
       var refreshes = 0;
+      final client = FakeBridgeSessionClient()
+        ..onFetchDynamicSlot = (requested, force, _) async {
+          if (requested == key && force) refreshes++;
+          return detail;
+        };
+      final store = ResourceStore(client: client);
+      addTearDown(store.dispose);
+      store
+          .dynamicSlot<ReadResult<SpocAssignmentDetail>>(key)
+          .seed(detail, updatedAt: DateTime.now());
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData(platform: platform),
           home: Scaffold(
-            body: PullToRefresh(
-              onRefresh: () async => refreshes++,
-              child: AssignmentDetailView(
-                feature: FeatureId.spoc,
-                snapshot: FeatureSnapshot(
-                  feature: FeatureId.spoc,
-                  status: FeatureLoadStatus.success,
-                  readContext: FeatureReadContext(
-                    query: query,
-                    requestRevision: 1,
-                  ),
-                  details: [
-                    FeatureDetail(
-                      title: '超长作业标题',
-                      presentation: SpocAssignmentPresentation(
-                        courseId: 'c1',
-                        courseName: '计算机网络',
-                        assignmentId: 'long-1',
-                        status: AssignmentSubmissionStatus.unsubmitted,
-                        statusText: '未提交',
-                        isDetail: true,
-                        contentPlainText: longBody,
-                      ),
-                    ),
-                  ],
-                ),
-                query: query,
-                onBack: () {},
-                onRetry: () async {},
-              ),
+            body: SpocDetailPage(
+              store: store,
+              cacheEpoch: 0,
+              assignmentId: 'long-1',
             ),
           ),
         ),
@@ -218,38 +263,10 @@ void main() {
   }
 }
 
-FeatureDetail judge(String course, {bool detail = false}) => FeatureDetail(
-  title: '$course 作业',
-  presentation: JudgeAssignmentPresentation(
-    courseId: course,
-    courseName: '$course 课程',
-    assignmentId: 'same',
-    totalProblems: 1,
-    submittedCount: 0,
-    status: AssignmentSubmissionStatus.unsubmitted,
-    statusText: '未提交',
-    isDetail: detail,
-    problems: detail
-        ? [
-            JudgeProblemPresentation(
-              name: '$course 的题目',
-              status: AssignmentSubmissionStatus.unsubmitted,
-              statusText: '未提交',
-            ),
-          ]
-        : [],
-  ),
-);
-Future<void> showFeature(
+Future<void> showTypedFeature(
   WidgetTester tester,
   FeatureId feature,
-  List<FeatureDetail> details,
-  List<FeatureQuery> queries, {
-  FeatureQuery query = const FeatureQuery(),
-  FeatureOverview? overview,
-  FeatureLoadStatus? status,
-  DataEvidence? evidence,
-  GradesAggregateLoader? onLoadAllGrades,
+  ResourceStore store, {
   Size size = const Size(800, 1200),
   double textScale = 1,
 }) async {
@@ -257,49 +274,6 @@ Future<void> showFeature(
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  if ((feature == FeatureId.spoc || feature == FeatureId.judge) &&
-      query.view != FeatureQueryView.summary) {
-    final key = GlobalKey<FeatureDetailViewState>();
-    await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
-        ),
-        home: Scaffold(
-          appBar: AppBar(
-            actions: [
-              IconButton(
-                tooltip: '搜索与筛选',
-                onPressed: () => key.currentState?.togglePanel(),
-                icon: const Icon(Icons.search),
-              ),
-            ],
-          ),
-          body: AssignmentDetailView(
-            key: key,
-            feature: feature,
-            snapshot: FeatureSnapshot(
-              feature: feature,
-              status: FeatureLoadStatus.success,
-              details: details,
-              readContext: FeatureReadContext(query: query, requestRevision: 1),
-            ),
-            query: query,
-            onBack: () {},
-            onRetry: () async {},
-            onQuery: (query) async {
-              queries.add(query);
-            },
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    return;
-  }
   await tester.pumpWidget(
     MaterialApp(
       builder: (context, child) => MediaQuery(
@@ -310,31 +284,9 @@ Future<void> showFeature(
       ),
       home: ShellFixture(
         user: const UserSummary(username: 'fixture'),
+        store: store,
         initialDestination: UiDestination.forFeature(feature),
-        snapshots: {
-          for (final id in FeatureId.values)
-            id: id == feature
-                ? FeatureSnapshot(
-                    feature: id,
-                    status:
-                        status ??
-                        (details.isEmpty
-                            ? FeatureLoadStatus.empty
-                            : FeatureLoadStatus.success),
-                    evidence: evidence,
-                    details: details,
-                    overview: overview,
-                    readContext: FeatureReadContext(
-                      query: query,
-                      requestRevision: 1,
-                    ),
-                  )
-                : FeatureSnapshot(feature: id),
-        },
-        onLoadAllGrades: onLoadAllGrades,
-        onFeatureQuery: (_, query) async {
-          queries.add(query);
-        },
+        snapshots: resolvedHomeSnapshots(),
       ).build(),
     ),
   );
@@ -346,10 +298,5 @@ Future<void> showFeature(
   await tester.ensureVisible(card);
   await tester.pumpAndSettle();
   await tester.tap(card);
-  if (onLoadAllGrades != null) {
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-  } else {
-    await tester.pumpAndSettle();
-  }
+  await tester.pumpAndSettle();
 }

@@ -31,28 +31,41 @@ final class StoreAssignment {
     query: FeatureQuery(view: FeatureQueryView.spocDetail, assignmentId: id),
   );
 
-  FeatureDetail detail({required bool expanded}) => FeatureDetail(
+  SpocAssignmentSummary get summary => SpocAssignmentSummary(
+    assignmentId: id,
+    courseId: courseCode,
+    courseName: course.name,
+    teacherName: course.teacher,
     title: title,
-    subtitle: course.name,
-    presentation: SpocAssignmentPresentation(
-      courseId: courseCode,
-      courseName: course.name,
-      assignmentId: id,
-      teacherName: course.teacher,
-      startTime: '${storeDateKey(storeDate(week - 1, day))} 08:00',
-      dueTime: '${storeDateKey(date)} $dueTime',
-      score: score,
-      status: submitted
-          ? AssignmentSubmissionStatus.submitted
-          : AssignmentSubmissionStatus.unsubmitted,
-      statusText: statusLabel,
-      contentPlainText: expanded ? instructions : null,
-      submittedAt: submitted
-          ? '${storeDateKey(date.subtract(const Duration(days: 2)))} 08:20'
-          : null,
-      isDetail: expanded,
-    ),
-    readNavigation: expanded ? null : navigation,
+    startTime: '${storeDateKey(storeDate(week - 1, day))} 08:00',
+    dueTime: '${storeDateKey(date)} $dueTime',
+    score: score,
+    submissionStatus: submitted
+        ? SpocSubmissionStatus.submitted
+        : SpocSubmissionStatus.unsubmitted,
+    submissionStatusText: statusLabel,
+  );
+
+  SpocAssignmentDetail get detail => SpocAssignmentDetail(
+    assignmentId: id,
+    courseId: courseCode,
+    courseName: course.name,
+    teacherName: course.teacher,
+    title: title,
+    startTime: '${storeDateKey(storeDate(week - 1, day))} 08:00',
+    dueTime: '${storeDateKey(date)} $dueTime',
+    score: score,
+    submissionStatus: submitted
+        ? SpocSubmissionStatus.submitted
+        : SpocSubmissionStatus.unsubmitted,
+    submissionStatusText: statusLabel,
+    contentPlainText: instructions,
+    submittedAt: submitted
+        ? '${storeDateKey(date.subtract(const Duration(days: 2)))} 08:20'
+        : null,
+    submitModes: const <String>[],
+    allowedExtensions: const <String>[],
+    isGroupAssignment: false,
   );
 }
 

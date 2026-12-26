@@ -5,7 +5,14 @@ import '../feature_adapter.dart';
 
 FakeBridgeAdapter createCourseworkAdapter({String state = 'normal'}) =>
     featureAdapter(
-      read: (feature, query) => _courseworkData(state, feature, query),
+      read: (feature, query) =>
+          const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
+      readSpocAssignments: () => _courseworkSpoc(state),
+      readSpocDetail: (id) => _courseworkSpocDetail(state, id),
+      readJudgeSummaries: (includeExpired) =>
+          _courseworkJudge(state, includeExpired: includeExpired),
+      readJudgeDetail: (courseId, assignmentId) =>
+          _courseworkJudgeDetail(state, courseId, assignmentId),
       readSigninToday: () => _courseworkSignin(state),
       configure: (client) {
         client.onWrite = (_) async => throw StateError('本测试不允许提交写入');
@@ -15,200 +22,173 @@ FakeBridgeAdapter createCourseworkAdapter({String state = 'normal'}) =>
       },
     );
 
-FeatureResult _courseworkData(
-  String state,
-  FeatureId feature,
-  FeatureQuery query,
-) {
+String _title(String state, String base) =>
+    state == 'long' ? '$base——合成跨学院课程长标题与状态布局检查' : base;
+
+String _body(String state, String marker) => state == 'long'
+    ? '${List.generate(24, (i) => '$marker 第${i + 1}段：这是明确合成的课程正文，用于检验长段落的换行、连续阅读与尾部可达。不得由时间字符串推断作业资格。').join('\n\n')}\n$marker 正文尾部'
+    : '$marker 合成正文\n$marker 正文尾部';
+
+String _spocSuffix(int i) => i == 0
+    ? 'a'
+    : i == 1
+    ? 'b'
+    : '$i';
+
+ReadResult<SpocAssignments> _courseworkSpoc(String state) {
   final empty = state == 'empty';
   final count = state == 'many' ? 42 : 2;
-  String title(String base) =>
-      state == 'long' ? '$base——合成跨学院课程长标题与状态布局检查' : base;
-  String body(String marker) => state == 'long'
-      ? '${List.generate(24, (i) => '$marker 第${i + 1}段：这是明确合成的课程正文，用于检验长段落的换行、连续阅读与尾部可达。不得由时间字符串推断作业资格。').join('\n\n')}\n$marker 正文尾部'
-      : '$marker 合成正文\n$marker 正文尾部';
-  FeatureResult result(
-    List<FeatureDetail> details, {
-    FeatureOverview? overview,
-  }) =>
-      details.isEmpty &&
-          (feature == FeatureId.spoc || feature == FeatureId.judge) &&
-          query.view == FeatureQueryView.summary
-      ? FeatureResult.empty(
-          overview: overview,
-          resolvedRoute: ConnectionMode.direct,
-        )
-      : FeatureResult.success(
-          summary: '合成课程数据',
-          details: details,
-          overview: overview,
-          resolvedRoute: ConnectionMode.direct,
-        );
-  FeatureDetail spoc(int i, {bool detail = false}) {
-    final suffix = i == 0
-        ? 'a'
-        : i == 1
-        ? 'b'
-        : '$i';
-    final id = 'spoc-$suffix';
-    return FeatureDetail(
-      title: title('同名合成作业'),
-      subtitle: 'SPOC课程$suffix',
-      fields: const [FeatureField(label: '作业编号', value: '误导展示编号')],
-      presentation: SpocAssignmentPresentation(
-        courseId: 'spoc-course-$suffix',
-        courseName: 'SPOC课程$suffix',
-        assignmentId: id,
-        teacherName: '合成教师$suffix',
-        startTime: '时间待确认',
-        dueTime: '2099-09-20 23:59',
-        score: i == 0 ? null : '优秀',
-        status: i == 0
-            ? AssignmentSubmissionStatus.unsubmitted
-            : AssignmentSubmissionStatus.submitted,
-        statusText: i == 0 ? '未提交' : '已提交',
-        contentPlainText: detail ? body('SPOC$suffix') : null,
-        submittedAt: i == 0 ? null : '2026-09-08',
-        isDetail: detail,
-      ),
-      readNavigation: detail
-          ? null
-          : FeatureReadNavigation(
-              feature: FeatureId.spoc,
-              query: FeatureQuery(
-                view: FeatureQueryView.spocDetail,
-                assignmentId: id,
-              ),
-            ),
+  return ReadResult<SpocAssignments>(
+    resolvedRoute: ConnectionMode.direct,
+    data: SpocAssignments(
+      termCode: '2026-2027-1',
+      termName: '合成秋季学期',
+      assignments: empty
+          ? const <SpocAssignmentSummary>[]
+          : List.generate(count, (i) {
+              final suffix = _spocSuffix(i);
+              return SpocAssignmentSummary(
+                assignmentId: 'spoc-$suffix',
+                courseId: 'spoc-course-$suffix',
+                courseName: 'SPOC课程$suffix',
+                teacherName: '合成教师$suffix',
+                title: _title(state, '同名合成作业'),
+                startTime: '时间待确认',
+                dueTime: '2099-09-20 23:59',
+                score: i == 0 ? null : '优秀',
+                submissionStatus: i == 0
+                    ? SpocSubmissionStatus.unsubmitted
+                    : SpocSubmissionStatus.submitted,
+                submissionStatusText: i == 0 ? '未提交' : '已提交',
+              );
+            }),
+    ),
+  );
+}
+
+ReadResult<SpocAssignmentDetail> _courseworkSpocDetail(
+  String state,
+  String id,
+) {
+  final index = id == 'spoc-a'
+      ? 0
+      : id == 'spoc-b'
+      ? 1
+      : int.tryParse(id.replaceFirst('spoc-', ''));
+  if (index == null) {
+    throw const BackendException(UbaaErrorCode.invalidInput);
+  }
+  final suffix = _spocSuffix(index);
+  return ReadResult<SpocAssignmentDetail>(
+    resolvedRoute: ConnectionMode.direct,
+    data: SpocAssignmentDetail(
+      assignmentId: id,
+      courseId: 'spoc-course-$suffix',
+      courseName: 'SPOC课程$suffix',
+      teacherName: '合成教师$suffix',
+      title: _title(state, '同名合成作业'),
+      startTime: '时间待确认',
+      dueTime: '2099-09-20 23:59',
+      score: index == 0 ? null : '优秀',
+      submissionStatus: index == 0
+          ? SpocSubmissionStatus.unsubmitted
+          : SpocSubmissionStatus.submitted,
+      submissionStatusText: index == 0 ? '未提交' : '已提交',
+      contentPlainText: _body(state, 'SPOC$suffix'),
+      submittedAt: index == 0 ? null : '2026-09-08',
+      submitModes: const <String>[],
+      allowedExtensions: const <String>[],
+      isGroupAssignment: false,
+    ),
+  );
+}
+
+ReadResult<List<JudgeAssignmentSummary>> _courseworkJudge(
+  String state, {
+  required bool includeExpired,
+}) {
+  if (state == 'empty') {
+    return const ReadResult<List<JudgeAssignmentSummary>>(
+      resolvedRoute: ConnectionMode.direct,
+      data: <JudgeAssignmentSummary>[],
     );
   }
-
-  FeatureDetail judge(String course, String id, {bool detail = false}) {
+  final count = state == 'many' ? 42 : 2;
+  JudgeAssignmentSummary item(String course, String id) {
     final b = course == 'judge-b';
-    return FeatureDetail(
-      title: title('同名合成实验'),
-      subtitle: '希冀课程$course',
-      fields: const [
-        FeatureField(label: '课程编号', value: '误导课程'),
-        FeatureField(label: '作业编号', value: '误导作业'),
-      ],
-      presentation: JudgeAssignmentPresentation(
-        courseId: course,
-        courseName: '希冀课程$course',
-        assignmentId: id,
-        startTime: '时间待确认',
-        dueTime: '原始截止字符串',
-        maxScore: '100',
-        myScore: b ? '22' : null,
-        totalProblems: 2,
-        submittedCount: 1,
-        status: AssignmentSubmissionStatus.partial,
-        statusText: '部分提交',
-        contentPlainText: detail ? body(course) : null,
-        isDetail: detail,
-        problems: detail
-            ? [
-                JudgeProblemPresentation(
-                  name: '同名题目',
-                  status: AssignmentSubmissionStatus.submitted,
-                  statusText: '$course 题目已通过',
-                  score: b ? '22' : '11',
-                  maxScore: '50',
-                ),
-                JudgeProblemPresentation(
-                  name: '$course 嵌套检索标记',
-                  status: AssignmentSubmissionStatus.unknown,
-                  statusText: '状态待确认',
-                  score: null,
-                  maxScore: '50',
-                ),
-              ]
-            : [],
-      ),
-      readNavigation: detail
-          ? null
-          : FeatureReadNavigation(
-              feature: FeatureId.judge,
-              query: FeatureQuery(
-                view: FeatureQueryView.judgeDetail,
-                includeExpired: query.includeExpired,
-                courseId: course,
-                assignmentId: id,
-              ),
-            ),
+    return JudgeAssignmentSummary(
+      courseId: course,
+      courseName: '希冀课程$course',
+      assignmentId: id,
+      title: _title(state, '同名合成实验'),
+      startTime: '时间待确认',
+      dueTime: '原始截止字符串',
+      maxScore: '100',
+      myScore: b ? '22' : null,
+      totalProblems: 2,
+      submittedCount: 1,
+      submissionStatus: JudgeSubmissionStatus.partial,
+      submissionStatusText: '部分提交',
     );
   }
 
-  switch (feature) {
-    case FeatureId.spoc:
-      if (query.view == FeatureQueryView.spocDetail) {
-        final id = query.assignmentId;
-        if (id == null) {
-          throw const BackendException(UbaaErrorCode.invalidInput);
-        }
-        final index = id == 'spoc-a'
-            ? 0
-            : id == 'spoc-b'
-            ? 1
-            : int.tryParse(id.replaceFirst('spoc-', ''));
-        if (index == null) {
-          throw const BackendException(UbaaErrorCode.invalidInput);
-        }
-        return result(empty ? [] : [spoc(index, detail: true)]);
-      }
-      return result(
-        empty ? [] : List.generate(count, spoc),
-        overview: const SpocTermOverview(
-          termCode: '2026-2027-1',
-          termName: '合成秋季学期',
+  return ReadResult<List<JudgeAssignmentSummary>>(
+    resolvedRoute: ConnectionMode.direct,
+    data: [
+      for (var i = 0; i < count; i++)
+        item(
+          i == 0
+              ? 'judge-a'
+              : i == 1
+              ? 'judge-b'
+              : 'judge-$i',
+          'shared',
         ),
-      );
-    case FeatureId.judge:
-      if (query.view == FeatureQueryView.judgeBatchDetails) {
-        if (query.judgeKeys.isEmpty) {
-          throw const BackendException(UbaaErrorCode.invalidInput);
-        }
-        return result(
-          empty
-              ? []
-              : [
-                  for (final key in query.judgeKeys)
-                    judge(key.courseId, key.assignmentId, detail: true),
-                ],
-        );
-      }
-      if (query.view == FeatureQueryView.judgeDetail) {
-        if (query.courseId == null || query.assignmentId == null) {
-          throw const BackendException(UbaaErrorCode.invalidInput);
-        }
-        return result(
-          empty
-              ? []
-              : [judge(query.courseId!, query.assignmentId!, detail: true)],
-        );
-      }
-      return result(
-        empty
-            ? []
-            : [
-                for (var i = 0; i < count; i++)
-                  judge(
-                    i == 0
-                        ? 'judge-a'
-                        : i == 1
-                        ? 'judge-b'
-                        : 'judge-$i',
-                    'shared',
-                  ),
-                if (query.includeExpired) judge('judge-expired', 'expired'),
-              ],
-      );
-    case FeatureId.signin:
-    case FeatureId.evaluation:
-      return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
-    default:
-      return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
-  }
+      if (includeExpired) item('judge-expired', 'expired'),
+    ],
+  );
+}
+
+ReadResult<JudgeAssignmentDetail> _courseworkJudgeDetail(
+  String state,
+  String course,
+  String id,
+) {
+  final b = course == 'judge-b';
+  return ReadResult<JudgeAssignmentDetail>(
+    resolvedRoute: ConnectionMode.direct,
+    data: JudgeAssignmentDetail(
+      courseId: course,
+      courseName: '希冀课程$course',
+      assignmentId: id,
+      title: _title(state, '同名合成实验'),
+      startTime: '时间待确认',
+      dueTime: '原始截止字符串',
+      maxScore: '100',
+      myScore: b ? '22' : null,
+      totalProblems: 2,
+      submittedCount: 1,
+      submissionStatus: JudgeSubmissionStatus.partial,
+      submissionStatusText: '部分提交',
+      contentPlainText: _body(state, course),
+      problems: [
+        JudgeProblem(
+          name: '同名题目',
+          status: JudgeSubmissionStatus.submitted,
+          statusText: '$course 题目已通过',
+          score: b ? '22' : '11',
+          maxScore: '50',
+        ),
+        JudgeProblem(
+          name: '$course 嵌套检索标记',
+          status: JudgeSubmissionStatus.unknown,
+          statusText: '状态待确认',
+          score: null,
+          maxScore: '50',
+        ),
+      ],
+    ),
+  );
 }
 
 ReadResult<List<SigninClass>> _courseworkSignin(String state) {
@@ -218,8 +198,6 @@ ReadResult<List<SigninClass>> _courseworkSignin(String state) {
       resolvedRoute: ConnectionMode.direct,
     );
   }
-  String title(String base) =>
-      state == 'long' ? '$base——合成跨学院课程长标题与状态布局检查' : base;
   final rows = <SigninClass>[];
   for (var i = 0; i < (state == 'many' ? 42 : 6); i++) {
     final status = <int?>[0, 1, 0, 1, null, 2][i % 6];
@@ -231,7 +209,7 @@ ReadResult<List<SigninClass>> _courseworkSignin(String state) {
     rows.add(
       SigninClass(
         courseId: 'schedule-$i',
-        courseName: title('合成上课课程$i'),
+        courseName: _title(state, '合成上课课程$i'),
         classBeginTime: '08:00',
         classEndTime: '09:35',
         signStatus: status,

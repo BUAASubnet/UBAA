@@ -110,6 +110,8 @@ final class HostSessionBindings {
     FeatureId.bykc,
     FeatureId.exam,
     FeatureId.grades,
+    FeatureId.spoc,
+    FeatureId.judge,
   };
 
   void _initFeatures() {
@@ -292,6 +294,8 @@ final class HostSessionBindings {
       FeatureId.bykc => CoreSlotId.bykcChosen,
       FeatureId.exam => CoreSlotId.exams,
       FeatureId.grades => CoreSlotId.grades,
+      FeatureId.spoc => CoreSlotId.spocAssignments,
+      FeatureId.judge => CoreSlotId.judgeSummaries,
       _ => null,
     };
     if (typedCore != null) {

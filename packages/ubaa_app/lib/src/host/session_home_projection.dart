@@ -87,14 +87,17 @@ final class SessionHomeProjection {
     final allowBykc = featureAudience(FeatureId.bykc).matches(scope);
     final allowCgyy = featureAudience(FeatureId.cgyy).matches(scope);
     final rawSources = <FeatureId, FeatureSnapshot>{
-      FeatureId.spoc: slotToFeatureSnapshot(
+      FeatureId.spoc: readResultSlotToStatusSnapshot<SpocAssignments>(
         FeatureId.spoc,
         _store.spocAssignments.value,
+        isEmpty: (data) => data.assignments.isEmpty,
       ),
-      FeatureId.judge: slotToFeatureSnapshot(
-        FeatureId.judge,
-        _store.judgeSummaries.value,
-      ),
+      FeatureId.judge:
+          readResultSlotToStatusSnapshot<List<JudgeAssignmentSummary>>(
+            FeatureId.judge,
+            _store.judgeSummaries.value,
+            isEmpty: (items) => items.isEmpty,
+          ),
       if (allowYgdk)
         FeatureId.ygdk: readResultSlotToStatusSnapshot<YgdkOverview>(
           FeatureId.ygdk,
@@ -151,6 +154,7 @@ final class SessionHomeProjection {
       sources: rawSources,
       schedule: scheduleState,
       week: _store.scheduleWeeks.value.data,
+      spocAssignments: _store.spocAssignments.value,
       ygdk: allowYgdk ? _store.ygdk.value : null,
       todos: todosSlot.data ?? const <HomeTodo>[],
       projected: projected,

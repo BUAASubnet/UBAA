@@ -1,33 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show ResourceStore, SpocDetailKey;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/features/agenda/view.dart';
 import 'package:ubaa_app/src/ui/features/course_hub/entries.dart';
 import 'package:ubaa_app/src/ui/features/course_hub/study_landing.dart';
 import 'package:ubaa_app/src/ui/features/schedule/detail.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../../support/home_shell_harness.dart';
 
 void main() {
-  const query = FeatureQuery(
-    view: FeatureQueryView.spocDetail,
-    assignmentId: 'task',
-  );
-  const task = CourseHubAssignment(
-    feature: FeatureId.spoc,
-    detail: FeatureDetail(
+  const task = CourseHubAssignment.spoc(
+    SpocAssignmentSummary(
+      courseId: 'k',
+      courseName: '合成课程',
+      assignmentId: 'task',
       title: '合成练习',
-      presentation: SpocAssignmentPresentation(
-        courseId: 'k',
-        courseName: '合成课程',
-        assignmentId: 'task',
-        status: AssignmentSubmissionStatus.unsubmitted,
-        statusText: '未提交',
-      ),
-      readNavigation: FeatureReadNavigation(
-        feature: FeatureId.spoc,
-        query: query,
-      ),
+      submissionStatus: SpocSubmissionStatus.unsubmitted,
+      submissionStatusText: '未提交',
     ),
   );
   const snapshot = CourseHubSnapshot(
@@ -152,16 +143,37 @@ void main() {
   });
   for (final width in [402.0, 1100.0]) {
     testWidgets('课程、全部作业和来源导航 $width', (tester) async {
-      final queries = <FeatureQuery>[];
+      final fetchedDetails = <String>[];
+      final client = FakeBridgeSessionClient()
+        ..onFetchDynamicSlot = (key, _, _) async {
+          if (key is SpocDetailKey) {
+            fetchedDetails.add(key.assignmentId);
+            return ReadResult<SpocAssignmentDetail>(
+              resolvedRoute: ConnectionMode.direct,
+              data: SpocAssignmentDetail(
+                assignmentId: key.assignmentId,
+                courseId: 'k',
+                courseName: '合成课程',
+                title: '合成练习',
+                submissionStatus: SpocSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+                submitModes: const <String>[],
+                allowedExtensions: const <String>[],
+                isGroupAssignment: false,
+              ),
+            );
+          }
+          return null;
+        };
+      final store = ResourceStore(client: client);
+      addTearDown(store.dispose);
       var needs = 0;
       await _mountCourseHub(
         tester,
         width: width,
         snapshot: snapshot,
+        store: store,
         onNeedCourseHub: () => needs++,
-        onFeatureQuery: (_, value) async {
-          queries.add(value);
-        },
       );
       Future<void> tap(String label) async {
         final item = find.text(label).hitTestable().last;
@@ -184,7 +196,7 @@ void main() {
       for (final label in ['合成课程', '作业']) {
         await tap(label);
         await tap('合成练习');
-        expect(queries.last, query);
+        expect(fetchedDetails.last, 'task');
         if (width > 600 && label == '合成课程') {
           await tester.tap(find.byTooltip('返回').hitTestable().first);
           await tester.pumpAndSettle();
@@ -208,24 +220,14 @@ void main() {
     tester.view.physicalSize = const Size(402, 874);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    const secondTask = CourseHubAssignment(
-      feature: FeatureId.spoc,
-      detail: FeatureDetail(
+    const secondTask = CourseHubAssignment.spoc(
+      SpocAssignmentSummary(
+        courseId: 'k2',
+        courseName: '第二课程',
+        assignmentId: 'task-2',
         title: '第二门作业',
-        presentation: SpocAssignmentPresentation(
-          courseId: 'k2',
-          courseName: '第二课程',
-          assignmentId: 'task-2',
-          status: AssignmentSubmissionStatus.unsubmitted,
-          statusText: '未提交',
-        ),
-        readNavigation: FeatureReadNavigation(
-          feature: FeatureId.spoc,
-          query: FeatureQuery(
-            view: FeatureQueryView.spocDetail,
-            assignmentId: 'task-2',
-          ),
-        ),
+        submissionStatus: SpocSubmissionStatus.unsubmitted,
+        submissionStatusText: '未提交',
       ),
     );
     const multiSnapshot = CourseHubSnapshot(
@@ -264,50 +266,17 @@ void main() {
     );
     final hub = ValueNotifier(multiSnapshot);
     addTearDown(hub.dispose);
-    var revision = 1;
-    var signinSnap = const FeatureSnapshot(
-      feature: FeatureId.signin,
-      status: FeatureLoadStatus.success,
-    );
-    var spocSnap = const FeatureSnapshot(
-      feature: FeatureId.spoc,
-      status: FeatureLoadStatus.success,
-    );
+    final store = ResourceStore(client: FakeBridgeSessionClient());
+    addTearDown(store.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light().copyWith(platform: TargetPlatform.iOS),
-        home: StatefulBuilder(
-          builder: (context, setState) => ShellFixture(
-            initialDestination: UiDestination.study,
-            courseHub: hub,
-            snapshots: {
-              for (final feature in FeatureId.values)
-                feature: switch (feature) {
-                  FeatureId.signin => signinSnap,
-                  FeatureId.spoc => spocSnap,
-                  _ => FeatureSnapshot(feature: feature),
-                },
-            },
-            onFeatureQuery: (feature, q) async {
-              setState(() {
-                revision++;
-                final next = FeatureSnapshot(
-                  feature: feature,
-                  status: FeatureLoadStatus.success,
-                  readContext: FeatureReadContext(
-                    query: q,
-                    requestRevision: revision,
-                  ),
-                );
-                if (feature == FeatureId.signin) {
-                  signinSnap = next;
-                } else if (feature == FeatureId.spoc) {
-                  spocSnap = next;
-                }
-              });
-            },
-          ).build(),
-        ),
+        home: ShellFixture(
+          store: store,
+          initialDestination: UiDestination.study,
+          courseHub: hub,
+          snapshots: resolvedHomeSnapshots(),
+        ).build(),
       ),
     );
     await tester.pumpAndSettle();
@@ -371,6 +340,7 @@ Future<void> _mountCourseHub(
   WidgetTester tester, {
   required double width,
   required CourseHubSnapshot snapshot,
+  ResourceStore? store,
   VoidCallback? onNeedCourseHub,
   Future<void> Function(FeatureId, FeatureQuery)? onFeatureQuery,
 }) async {
@@ -383,6 +353,7 @@ Future<void> _mountCourseHub(
   await tester.pumpWidget(
     MaterialApp(
       home: ShellFixture(
+        store: store,
         initialDestination: UiDestination.study,
         courseHub: hub,
         onNeedCourseHub: onNeedCourseHub,

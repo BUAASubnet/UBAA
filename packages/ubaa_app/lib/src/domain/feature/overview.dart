@@ -5,18 +5,6 @@ sealed class FeatureOverview {
   const FeatureOverview();
 }
 
-final class SpocTermOverview extends FeatureOverview {
-  const SpocTermOverview({
-    required this.termCode,
-    this.termName,
-    this.assignments = const [],
-  });
-  final List<({String assignmentId, String courseId, String title})>
-  assignments;
-  final String termCode;
-  final String? termName;
-}
-
 /// 完整周课表的节次元数据，空周和本地筛选仍保留完整时间轴。
 final class ScheduleWeekOverview extends FeatureOverview {
   const ScheduleWeekOverview({required this.code, required this.sectionTimes});

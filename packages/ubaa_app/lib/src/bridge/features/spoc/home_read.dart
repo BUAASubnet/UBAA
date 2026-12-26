@@ -1,10 +1,9 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 import 'package:ubaa_app/domain.dart';
 
 import '../../support/mapping.dart';
-import 'projection.dart';
 
-Future<FeatureResult> bridgeFetchHomeSpoc(
+Future<ReadResult<SpocAssignments>> bridgeFetchHomeSpoc(
   BridgeClient client,
   String accountId,
 ) async {
@@ -16,12 +15,9 @@ Future<FeatureResult> bridgeFetchHomeSpoc(
     if (cached != null) {
       final (cachedData, cachedMeta) = cached;
       if (cachedMeta.complete && cachedData.termCode == data.termCode) {
-        final result = bridgeMapSpocHome(cachedData, cachedMeta.route);
-        return FeatureResult.partial(
-          error: _partialScan,
-          summary: result.summary,
-          details: result.details,
-          overview: result.overview,
+        return ReadResult<SpocAssignments>(
+          data: cachedData,
+          partialError: _partialScan,
           resolvedRoute: cachedMeta.route,
           evidence: DataEvidence(
             origin: DataOrigin.persisted,
@@ -34,10 +30,17 @@ Future<FeatureResult> bridgeFetchHomeSpoc(
       }
     }
   }
-  return bridgeOnlineRead(
-    bridgeMapSpocHome(data, meta.route),
-    complete: meta.complete,
-    accountId: accountId,
+  return ReadResult<SpocAssignments>(
+    data: data,
+    resolvedRoute: meta.route,
+    evidence: DataEvidence(
+      accountId: accountId,
+      origin: DataOrigin.online,
+      fetchedAt: DateTime.now(),
+      complete: meta.complete,
+      savedForOffline: false,
+    ),
+    partialError: meta.complete ? null : _partialScan,
   );
 }
 

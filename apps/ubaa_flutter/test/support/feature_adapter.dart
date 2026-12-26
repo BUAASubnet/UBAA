@@ -20,6 +20,18 @@ FakeBridgeAdapter featureAdapter({
   FutureOr<ReadResult<List<Term>>> Function()? readExamTerms,
   FutureOr<ReadResult<GradeData>> Function(String? term)? readGrades,
   FutureOr<ReadResult<GradeOverview>> Function()? readGradesOverview,
+  FutureOr<ReadResult<SpocAssignments>> Function()? readSpocAssignments,
+  FutureOr<ReadResult<SpocAssignmentDetail>> Function(String assignmentId)?
+  readSpocDetail,
+  FutureOr<ReadResult<List<JudgeAssignmentSummary>>> Function(
+    bool includeExpired,
+  )?
+  readJudgeSummaries,
+  FutureOr<ReadResult<JudgeAssignmentDetail>> Function(
+    String courseId,
+    String assignmentId,
+  )?
+  readJudgeDetail,
   Future<List<HomeTodo>> Function()? homeTodos,
   void Function(FakeBridgeSessionClient)? configure,
   int mutationSeq = 1,
@@ -87,8 +99,10 @@ FakeBridgeAdapter featureAdapter({
         readBykcChosen?.call() ?? client.defaultCoreValue(id),
       CoreSlotId.cgyyOrders =>
         readCgyy?.call(const CgyyOrdersKey()) ?? client.defaultCoreValue(id),
-      CoreSlotId.spocAssignments => read(FeatureId.spoc, const FeatureQuery()),
-      CoreSlotId.judgeSummaries => read(FeatureId.judge, const FeatureQuery()),
+      CoreSlotId.spocAssignments =>
+        readSpocAssignments?.call() ?? client.defaultCoreValue(id),
+      CoreSlotId.judgeSummaries =>
+        readJudgeSummaries?.call(false) ?? client.defaultCoreValue(id),
       CoreSlotId.ygdk =>
         readYgdkOverview?.call() ?? client.defaultCoreValue(id),
       CoreSlotId.evaluation =>
@@ -119,30 +133,19 @@ FakeBridgeAdapter featureAdapter({
       BykcKey() => readBykc?.call(key) ?? client.defaultDynamicValue(key),
       ClassroomsKey() =>
         readClassrooms?.call(key) ?? client.defaultDynamicValue(key),
-      SpocDetailKey(:final assignmentId) => read(
-        FeatureId.spoc,
-        FeatureQuery(
-          view: FeatureQueryView.spocDetail,
-          assignmentId: assignmentId,
-        ),
-      ),
-      JudgeDetailKey(:final courseId, :final assignmentId) => read(
-        FeatureId.judge,
-        FeatureQuery(
-          view: FeatureQueryView.judgeDetail,
-          courseId: courseId,
-          assignmentId: assignmentId,
-        ),
-      ),
+      SpocDetailKey(:final assignmentId) =>
+        readSpocDetail?.call(assignmentId) ?? client.defaultDynamicValue(key),
+      JudgeDetailKey(:final courseId, :final assignmentId) =>
+        readJudgeDetail?.call(courseId, assignmentId) ??
+            client.defaultDynamicValue(key),
       YgdkRecordsKey() =>
         readYgdkRecords?.call(key) ?? client.defaultDynamicValue(key),
       CgyyKey() => readCgyy?.call(key) ?? client.defaultDynamicValue(key),
       LibbookKey() => readLibrary?.call(key) ?? client.defaultDynamicValue(key),
       LibraryLoansKey() => client.defaultDynamicValue(key),
-      JudgeSummariesKey(:final includeExpired) => read(
-        FeatureId.judge,
-        FeatureQuery(includeExpired: includeExpired),
-      ),
+      JudgeSummariesKey(:final includeExpired) =>
+        readJudgeSummaries?.call(includeExpired) ??
+            client.defaultDynamicValue(key),
       GradesOverviewKey() =>
         readGradesOverview?.call() ?? client.defaultDynamicValue(key),
     };

@@ -94,16 +94,35 @@ final class CourseHubCourse {
 }
 
 final class CourseHubAssignment {
-  const CourseHubAssignment({
-    required this.feature,
-    required this.detail,
+  const CourseHubAssignment.spoc(
+    SpocAssignmentSummary assignment, {
     this.courseKey,
     this.courseName,
     this.agendaCompleted,
-  });
+  }) : feature = FeatureId.spoc,
+       spoc = assignment,
+       judge = null;
+
+  const CourseHubAssignment.judge(
+    JudgeAssignmentSummary assignment, {
+    this.courseKey,
+    this.courseName,
+    this.agendaCompleted,
+  }) : feature = FeatureId.judge,
+       spoc = null,
+       judge = assignment;
+
   final FeatureId feature;
-  final FeatureDetail detail;
+  final SpocAssignmentSummary? spoc;
+  final JudgeAssignmentSummary? judge;
   final String? courseKey, courseName;
   final bool? agendaCompleted;
-  FeatureReadNavigation? get navigation => detail.readNavigation;
+
+  String get title => spoc?.title ?? judge!.title;
+  String get assignmentCourseName => spoc?.courseName ?? judge!.courseName;
+  String? get dueTime => spoc != null ? spoc!.dueTime : judge?.dueTime;
+  FeatureNavigationTarget? get navigationTarget =>
+      spoc != null ? spoc!.navigationTarget : judge?.navigationTarget();
+  FeatureReadNavigation? get navigation =>
+      spoc != null ? spoc!.readNavigation : judge?.readNavigation();
 }

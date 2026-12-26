@@ -1,11 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show
-        Grade,
-        GradeData,
-        GradeOverview,
-        GradeStatistics,
-        GradeTermStatistics,
-        UndergraduateGradeStatistics;
+    show Grade, GradeData, GradeStatistics, UndergraduateGradeStatistics;
 
 import '../common/error.dart';
 import '../common/route.dart';

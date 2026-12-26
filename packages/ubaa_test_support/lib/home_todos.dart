@@ -8,28 +8,48 @@ Future<HomeTodoProjection> homeTodoFixture(
 }) async {
   final todos = <HomeTodo>[];
   if (visible) {
-    for (final source in request.snapshots.values) {
-      for (final detail in source.details) {
-        if (_navigation(source.feature, detail.presentation)
-            case final navigation?) {
-          todos.add(
-            HomeTodo(
-              id: '${source.feature.name}:${detail.title}',
-              feature: source.feature,
-              title: detail.title,
-              subtitle: switch (detail.presentation) {
-                SpocAssignmentPresentation p => [
-                  p.courseName,
-                  p.teacherName,
+    if (request.spocAssignments case final spocSlot?) {
+      final result = spocSlot.data;
+      if (result != null) {
+        for (final item in result.data.assignments) {
+          if (item.readNavigation case final navigation?) {
+            todos.add(
+              HomeTodo(
+                id: 'spoc:${item.title}',
+                feature: FeatureId.spoc,
+                title: item.title,
+                subtitle: [
+                  item.courseName,
+                  item.teacherName,
                 ].whereType<String>().join(' · '),
-                _ => detail.subtitle ?? '合成来源',
-              },
-              statusLabel: statuses[detail.title] ?? '',
-              timeLabel: '明天 12:00 截止',
-              sortTime: request.now,
-              navigation: navigation,
-            ),
-          );
+                statusLabel: statuses[item.title] ?? '',
+                timeLabel: '明天 12:00 截止',
+                sortTime: request.now,
+                navigation: navigation,
+              ),
+            );
+          }
+        }
+      }
+    }
+    if (request.judgeSummaries case final judgeSlot?) {
+      final result = judgeSlot.data;
+      if (result != null) {
+        for (final item in result.data) {
+          if (item.readNavigation() case final navigation?) {
+            todos.add(
+              HomeTodo(
+                id: 'judge:${item.title}',
+                feature: FeatureId.judge,
+                title: item.title,
+                subtitle: item.courseName,
+                statusLabel: statuses[item.title] ?? '',
+                timeLabel: '明天 12:00 截止',
+                sortTime: request.now,
+                navigation: navigation,
+              ),
+            );
+          }
         }
       }
     }
@@ -147,22 +167,4 @@ Future<HomeTodoProjection> homeTodoFixture(
     }
   }
   return HomeTodoProjection(todos);
-}
-
-FeatureReadNavigation? _navigation(FeatureId feature, Object? p) {
-  final query = switch (p) {
-    SpocAssignmentPresentation p => FeatureQuery(
-      view: FeatureQueryView.spocDetail,
-      assignmentId: p.assignmentId,
-    ),
-    JudgeAssignmentPresentation p => FeatureQuery(
-      view: FeatureQueryView.judgeDetail,
-      courseId: p.courseId,
-      assignmentId: p.assignmentId,
-    ),
-    _ => null,
-  };
-  return query == null
-      ? null
-      : FeatureReadNavigation(feature: feature, query: query);
 }

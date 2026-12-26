@@ -13,58 +13,46 @@ final _teacherSplit = RegExp(r'\s*[,，、]\s*');
 /// 其余（已提交、状态未知）→ 其他。
 enum CourseHubBucket { pending, overdue, other }
 
-CourseHubBucket courseHubBucket(
-  FeatureDetail detail,
-  DateTime now, {
-  bool? agendaCompleted,
-}) {
+CourseHubBucket courseHubAssignmentBucket(
+  CourseHubAssignment item,
+  DateTime now,
+) {
+  final agendaCompleted = item.agendaCompleted;
   if (agendaCompleted == true) return CourseHubBucket.other;
-  final (status, due, spoc) = switch (detail.presentation) {
-    SpocAssignmentPresentation p => (p.status, p.dueTime, true),
-    JudgeAssignmentPresentation p => (p.status, p.dueTime, false),
-    // structure: open-set 课程主页仅消费 SPOC 与希冀作业表现类型
-    _ => (AssignmentSubmissionStatus.unknown, null, true),
-  };
   final unfinished =
       agendaCompleted == false ||
-      status == AssignmentSubmissionStatus.unsubmitted ||
-      (!spoc && status == AssignmentSubmissionStatus.partial);
+      switch (item) {
+        CourseHubAssignment(spoc: final spoc?) =>
+          spoc.submissionStatus == SpocSubmissionStatus.unsubmitted,
+        CourseHubAssignment(judge: final judge?) =>
+          judge.submissionStatus == JudgeSubmissionStatus.unsubmitted ||
+              judge.submissionStatus == JudgeSubmissionStatus.partial,
+        _ => false,
+      };
   if (!unfinished) return CourseHubBucket.other;
-  final deadline = uiParseCampusTime(due);
+  final deadline = uiParseCampusTime(item.dueTime);
   if (deadline != null && !deadline.isAfter(now)) {
     return CourseHubBucket.overdue;
   }
   return CourseHubBucket.pending;
 }
 
-CourseHubBucket courseHubAssignmentBucket(
-  CourseHubAssignment item,
-  DateTime now,
-) => courseHubBucket(item.detail, now, agendaCompleted: item.agendaCompleted);
-
-DateTime? courseHubDue(FeatureDetail detail) =>
-    uiParseCampusTime(switch (detail.presentation) {
-      SpocAssignmentPresentation p => p.dueTime,
-      JudgeAssignmentPresentation p => p.dueTime,
-      // structure: open-set 课程主页仅解析 SPOC 与希冀作业截止时间
-      _ => null,
-    });
+DateTime? courseHubDue(CourseHubAssignment item) =>
+    uiParseCampusTime(item.dueTime);
 
 /// 按截止时间升序排列；提前只解析一次截止时间，避免比较器内重复正则解析。
 List<CourseHubAssignment> sortCourseHubByDue(
   Iterable<CourseHubAssignment> items,
 ) {
   final keyed = [
-    for (final item in items) (item: item, due: courseHubDue(item.detail)),
+    for (final item in items) (item: item, due: courseHubDue(item)),
   ];
   keyed.sort((a, b) {
     final x = a.due, y = b.due;
     final order = x == null
         ? (y == null ? 0 : 1)
         : (y == null ? -1 : x.compareTo(y));
-    return order != 0
-        ? order
-        : a.item.detail.title.compareTo(b.item.detail.title);
+    return order != 0 ? order : a.item.title.compareTo(b.item.title);
   });
   return [for (final entry in keyed) entry.item];
 }
@@ -105,13 +93,8 @@ List<AgendaEntry> sortCourseHubLocalTodos(Iterable<AgendaEntry> items) {
   return [for (final item in keyed) item.entry];
 }
 
-String courseHubAssignmentCourse(FeatureDetail detail) =>
-    switch (detail.presentation) {
-      SpocAssignmentPresentation p => p.courseName,
-      JudgeAssignmentPresentation p => p.courseName,
-      // structure: open-set 课程主页仅从 SPOC 与希冀作业读取课程名称
-      _ => '',
-    };
+String courseHubAssignmentCourse(CourseHubAssignment item) =>
+    item.assignmentCourseName;
 
 /// 课程中心给出的是时刻（UTC），显示前换成校园时区的钟面时间。
 DateTime courseHubCampus(DateTime instant) => homeCampusTime(instant);

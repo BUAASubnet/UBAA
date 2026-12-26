@@ -328,7 +328,6 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
       (CourseHubSource.spocAssignments, 'SPOC 作业'),
       (CourseHubSource.judgeAssignments, '希冀作业'),
     ]);
-    final wide = MediaQuery.sizeOf(context).width >= 740;
     final rows = _buildRows(
       assignments: (pending: pending, overdue: overdue, other: other),
       localTodos: (
@@ -337,7 +336,6 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
         done: doneLocal,
       ),
       notices: notices,
-      wide: wide,
     );
     return ListView.builder(
       key: const ValueKey('course-hub-assignments'),
@@ -361,17 +359,18 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
     })
     localTodos,
     required ({List<String> loading, List<String> incomplete}) notices,
-    required bool wide,
   }) {
-    Widget card(CourseHubAssignment a) => Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: AssignmentCard(
-        detail: a.detail,
-        wide: wide,
-        agendaCompleted: a.agendaCompleted,
-        onNavigate: (target) async => widget.onOpen(target),
-      ),
-    );
+    Widget card(CourseHubAssignment a) {
+      final nav = a.navigation;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: AssignmentCard.hub(
+          a,
+          onTap: nav == null ? null : () => widget.onOpen(nav),
+        ),
+      );
+    }
+
     Widget localCard(AgendaEntry entry) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: CourseHubLocalTodoCard(
@@ -434,13 +433,11 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
     List<CourseHubAssignment> other,
     List<AgendaEntry> doneLocal,
   ) {
-    final allOtherSubmitted = other.every((a) {
-      final p = a.detail.presentation;
-      return (p is SpocAssignmentPresentation &&
-              p.status == AssignmentSubmissionStatus.submitted) ||
-          (p is JudgeAssignmentPresentation &&
-              p.status == AssignmentSubmissionStatus.submitted);
-    });
+    final allOtherSubmitted = other.every(
+      (a) =>
+          a.spoc?.submissionStatus == SpocSubmissionStatus.submitted ||
+          a.judge?.submissionStatus == JudgeSubmissionStatus.submitted,
+    );
     if (doneLocal.isEmpty) return allOtherSubmitted ? '已提交' : '已提交与其他';
     if (other.isEmpty) return '已完成';
     return allOtherSubmitted ? '已完成与已提交' : '已提交与其他';

@@ -1,4 +1,3 @@
-import 'package:ubaa_app/src/ui/features/coursework/assignment_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
@@ -660,30 +659,7 @@ void _registerSharedStateTests() {
           status: status,
           summary: status == FeatureLoadStatus.stale ? '上次成功摘要' : null,
           details: status == FeatureLoadStatus.stale
-              ? <FeatureDetail>[
-                  FeatureDetail(
-                    title: '上次成功详情',
-                    presentation: feature == FeatureId.judge
-                        ? JudgeAssignmentPresentation(
-                            courseId: 'c',
-                            courseName: '合成课程',
-                            assignmentId: 'a',
-                            status: AssignmentSubmissionStatus.unsubmitted,
-                            statusText: '未提交',
-                            totalProblems: 1,
-                            submittedCount: 0,
-                          )
-                        : feature == FeatureId.spoc
-                        ? const SpocAssignmentPresentation(
-                            courseId: 'c',
-                            courseName: '合成课程',
-                            assignmentId: 'a',
-                            status: AssignmentSubmissionStatus.unsubmitted,
-                            statusText: '未提交',
-                          )
-                        : null,
-                  ),
-                ]
+              ? const <FeatureDetail>[FeatureDetail(title: '上次成功详情')]
               : const <FeatureDetail>[],
           error:
               status == FeatureLoadStatus.failure ||
@@ -700,21 +676,13 @@ void _registerSharedStateTests() {
           MaterialApp(
             theme: UbaaTheme.light(),
             home: Scaffold(
-              body: feature == FeatureId.spoc || feature == FeatureId.judge
-                  ? AssignmentDetailView(
-                      key: ValueKey((feature, status)),
-                      feature: feature,
-                      snapshot: snapshot,
-                      onBack: () {},
-                      onRetry: () async => retryCalls++,
-                    )
-                  : FeatureDetailView(
-                      key: ValueKey((feature, status)),
-                      feature: feature,
-                      snapshot: snapshot,
-                      onBack: () {},
-                      onRetry: () async => retryCalls++,
-                    ),
+              body: FeatureDetailView(
+                key: ValueKey((feature, status)),
+                feature: feature,
+                snapshot: snapshot,
+                onBack: () {},
+                onRetry: () async => retryCalls++,
+              ),
             ),
           ),
         );

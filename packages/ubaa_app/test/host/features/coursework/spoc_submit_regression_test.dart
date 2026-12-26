@@ -28,48 +28,59 @@ final class _Picker implements BhpanFilePicker {
   );
 }
 
-FeatureResult _result({required bool submitted, required bool detail}) {
+ReadResult<SpocAssignments> _listResult({required bool submitted}) {
   final due = agendaDay(
     campusDate(DateTime.now()),
   ).add(const Duration(days: 1));
-  return FeatureResult.success(
-    summary: detail ? 'SPOC 作业详情' : '1 项 SPOC 作业',
+  return ReadResult<SpocAssignments>(
     resolvedRoute: ConnectionMode.direct,
-    details: [
-      FeatureDetail(
-        title: _title,
-        subtitle: _course.name,
-        presentation: SpocAssignmentPresentation(
+    data: SpocAssignments(
+      termCode: '2026-2027-1',
+      assignments: [
+        SpocAssignmentSummary(
           courseId: _course.courseId,
           courseName: _course.name,
           assignmentId: _detail.assignmentId,
+          title: _title,
           dueTime: '${agendaDate(due)} 18:00:00',
-          status: submitted
-              ? AssignmentSubmissionStatus.submitted
-              : AssignmentSubmissionStatus.unsubmitted,
-          statusText: submitted ? '已提交' : '未提交',
-          isDetail: detail,
+          submissionStatus: submitted
+              ? SpocSubmissionStatus.submitted
+              : SpocSubmissionStatus.unsubmitted,
+          submissionStatusText: submitted ? '已提交' : '未提交',
         ),
-        readNavigation: detail
-            ? null
-            : FeatureReadNavigation(
-                feature: FeatureId.spoc,
-                query: FeatureQuery(
-                  view: FeatureQueryView.spocDetail,
-                  assignmentId: _detail.assignmentId,
-                ),
-              ),
-        actions: [
-          if (detail && !submitted)
-            SpocSubmitAction(
+      ],
+    ),
+  );
+}
+
+ReadResult<SpocAssignmentDetail> _detailResult({required bool submitted}) {
+  final due = agendaDay(
+    campusDate(DateTime.now()),
+  ).add(const Duration(days: 1));
+  return ReadResult<SpocAssignmentDetail>(
+    resolvedRoute: ConnectionMode.direct,
+    data: SpocAssignmentDetail(
+      assignmentId: _detail.assignmentId,
+      courseId: _course.courseId,
+      courseName: _course.name,
+      title: _title,
+      dueTime: '${agendaDate(due)} 18:00:00',
+      submissionStatus: submitted
+          ? SpocSubmissionStatus.submitted
+          : SpocSubmissionStatus.unsubmitted,
+      submissionStatusText: submitted ? '已提交' : '未提交',
+      submitModes: const <String>[],
+      allowedExtensions: const ['txt'],
+      isGroupAssignment: false,
+      submitAction: submitted
+          ? null
+          : SpocSubmitCapability(
               assignmentId: _detail.assignmentId,
               courseId: _course.courseId,
               allowedExtensions: const ['txt'],
               maxSubmissions: 1,
             ),
-        ],
-      ),
-    ],
+    ),
   );
 }
 
@@ -105,21 +116,16 @@ void main() {
       final client = _SubmitClient()
         ..savedSession = true
         ..remoteSpocCourses = [_course]
-        ..remoteCoreData[CoreSlotId.spocAssignments] = _result(
+        ..remoteCoreData[CoreSlotId.spocAssignments] = _listResult(
           submitted: false,
-          detail: false,
         )
-        ..remoteDynamicData[_detail] = _result(submitted: false, detail: true);
+        ..remoteDynamicData[_detail] = _detailResult(submitted: false);
       client.onWrite = (op) async {
         await finish.future;
-        client.remoteCoreData[CoreSlotId.spocAssignments] = _result(
+        client.remoteCoreData[CoreSlotId.spocAssignments] = _listResult(
           submitted: true,
-          detail: false,
         );
-        client.remoteDynamicData[_detail] = _result(
-          submitted: true,
-          detail: true,
-        );
+        client.remoteDynamicData[_detail] = _detailResult(submitted: true);
         if (unknown) {
           client.emitEvent(
             const ResourceNeedsRefreshEvent('spoc', mutationSeq: 1),
@@ -193,11 +199,16 @@ void main() {
       expect(find.text('提交作业'), findsNothing);
       if (!lostConnection) expect(find.text('已提交'), findsWidgets);
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      final list =
-          shell.host.homeStateListenable!.value.sources[FeatureId.spoc]!;
-      final assignment =
-          list.details.single.presentation as SpocAssignmentPresentation;
-      expect(assignment.status, AssignmentSubmissionStatus.submitted);
+      final assignment = shell
+          .host
+          .homeStateListenable!
+          .value
+          .spocAssignments!
+          .data!
+          .data
+          .assignments
+          .single;
+      expect(assignment.submissionStatus, SpocSubmissionStatus.submitted);
       await tap(find.byTooltip('返回'));
       expect(find.text('未提交'), findsNothing);
     });

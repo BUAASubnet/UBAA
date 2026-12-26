@@ -9,6 +9,166 @@ final class _InspectionData {
   final Future<void> Function()? beforeRead;
   final Map<String, int> _inspectionLoads = <String, int>{};
 
+  Future<void> _guardTypedRead(FeatureId feature, String view) async {
+    final key = '${feature.name}/$view';
+    final count = _inspectionLoads.update(
+      key,
+      (value) => value + 1,
+      ifAbsent: () => 1,
+    );
+    if (beforeRead != null) {
+      await beforeRead!();
+    } else if (_state == 'loading') {
+      await Future<void>.delayed(const Duration(seconds: 8));
+    }
+    if ((_state == 'first-error' && count == 1) ||
+        (failingReads?.contains(feature) ?? (_state == 'stale' && count > 1))) {
+      throw const BackendException(UbaaErrorCode.networkError);
+    }
+  }
+
+  Future<ReadResult<SpocAssignments>> readSpocAssignments() async {
+    await _guardTypedRead(FeatureId.spoc, 'summary');
+    if (_state == 'empty') {
+      return const ReadResult<SpocAssignments>(
+        resolvedRoute: ConnectionMode.direct,
+        data: SpocAssignments(
+          termCode: '2026-2027-1',
+          assignments: <SpocAssignmentSummary>[],
+        ),
+      );
+    }
+    final count = _state == 'many' ? 40 : 1;
+    final titleBase = _state == 'long'
+        ? '第三章：算法复杂度练习——跨学科探索与实践中的长标题展示和换行检查'
+        : '第三章：算法复杂度练习';
+    return ReadResult<SpocAssignments>(
+      resolvedRoute: ConnectionMode.direct,
+      data: SpocAssignments(
+        termCode: '2026-2027-1',
+        assignments: [
+          for (var i = 0; i < count; i++)
+            SpocAssignmentSummary(
+              assignmentId: i == 0 ? 'assignment-demo' : 'assignment-demo-$i',
+              courseId: 'course-demo',
+              courseName: '数据结构与算法（合成课程）',
+              teacherName: '示例教师甲',
+              title: _state == 'many' ? '$titleBase（合成条目 ${i + 1}）' : titleBase,
+              startTime: '2026-09-07 08:00',
+              dueTime: '2099-09-14 23:59',
+              score: '100',
+              submissionStatus: SpocSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<ReadResult<SpocAssignmentDetail>> readSpocDetail(
+    String assignmentId,
+  ) async {
+    await _guardTypedRead(FeatureId.spoc, 'spocDetail');
+    return ReadResult<SpocAssignmentDetail>(
+      resolvedRoute: ConnectionMode.direct,
+      data: SpocAssignmentDetail(
+        assignmentId: assignmentId,
+        courseId: 'course-demo',
+        courseName: '数据结构与算法（合成课程）',
+        teacherName: '示例教师甲',
+        title: _state == 'long'
+            ? '第三章：算法复杂度练习——跨学科探索与实践中的长标题展示和换行检查'
+            : '第三章：算法复杂度练习',
+        startTime: '2026-09-07 08:00',
+        dueTime: '2099-09-14 23:59',
+        score: '100',
+        submissionStatus: SpocSubmissionStatus.unsubmitted,
+        submissionStatusText: '未提交',
+        contentPlainText: '这是一份合成作业，用于核对正文与换行。',
+        submitModes: const <String>[],
+        allowedExtensions: const <String>[],
+        isGroupAssignment: false,
+      ),
+    );
+  }
+
+  Future<ReadResult<List<JudgeAssignmentSummary>>> readJudgeSummaries(
+    bool includeExpired,
+  ) async {
+    await _guardTypedRead(FeatureId.judge, 'summary');
+    if (_state == 'empty') {
+      return const ReadResult<List<JudgeAssignmentSummary>>(
+        resolvedRoute: ConnectionMode.direct,
+        data: <JudgeAssignmentSummary>[],
+      );
+    }
+    final count = _state == 'many' ? 40 : 1;
+    final titleBase = _state == 'long'
+        ? '实验二：树与递归——跨学科探索与实践中的长标题展示和换行检查'
+        : '实验二：树与递归';
+    return ReadResult<List<JudgeAssignmentSummary>>(
+      resolvedRoute: ConnectionMode.direct,
+      data: [
+        for (var i = 0; i < count; i++)
+          JudgeAssignmentSummary(
+            courseId: 'course-demo',
+            courseName: '数据结构与算法（合成课程）',
+            assignmentId: i == 0 ? 'assignment-demo' : 'assignment-demo-$i',
+            title: _state == 'many' ? '$titleBase（合成条目 ${i + 1}）' : titleBase,
+            startTime: '2026-09-07 08:00',
+            dueTime: '2099-09-14 23:59',
+            maxScore: '100',
+            myScore: '40',
+            totalProblems: 5,
+            submittedCount: 2,
+            submissionStatus: JudgeSubmissionStatus.partial,
+            submissionStatusText: '部分提交',
+          ),
+      ],
+    );
+  }
+
+  Future<ReadResult<JudgeAssignmentDetail>> readJudgeDetail(
+    String courseId,
+    String assignmentId,
+  ) async {
+    await _guardTypedRead(FeatureId.judge, 'judgeDetail');
+    return ReadResult<JudgeAssignmentDetail>(
+      resolvedRoute: ConnectionMode.direct,
+      data: JudgeAssignmentDetail(
+        courseId: courseId,
+        courseName: '数据结构与算法（合成课程）',
+        assignmentId: assignmentId,
+        title: _state == 'long' ? '实验二：树与递归——跨学科探索与实践中的长标题展示和换行检查' : '实验二：树与递归',
+        startTime: '2026-09-07 08:00',
+        dueTime: '2099-09-14 23:59',
+        maxScore: '100',
+        myScore: '40',
+        totalProblems: 5,
+        submittedCount: 2,
+        submissionStatus: JudgeSubmissionStatus.partial,
+        submissionStatusText: '部分提交',
+        contentPlainText: '这是一份合成作业，用于核对正文与换行。',
+        problems: const <JudgeProblem>[
+          JudgeProblem(
+            name: '题目一：二叉树遍历',
+            score: '20',
+            maxScore: '20',
+            status: JudgeSubmissionStatus.submitted,
+            statusText: '已通过',
+          ),
+          JudgeProblem(
+            name: '题目二：递归边界',
+            score: '0',
+            maxScore: '20',
+            status: JudgeSubmissionStatus.unsubmitted,
+            statusText: '未通过',
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<FeatureResult> read(FeatureId feature, FeatureQuery query) async {
     final key = '${feature.name}/${query.view.name}';
     final count = _inspectionLoads.update(
@@ -126,84 +286,7 @@ final class _InspectionData {
         return _academicDetails(feature, q);
       case FeatureId.spoc:
       case FeatureId.judge:
-        final judge = feature == FeatureId.judge;
-        if (v == FeatureQueryView.judgeBatchDetails) {
-          return [
-            for (final key in q.judgeKeys)
-              ..._details(
-                FeatureId.judge,
-                FeatureQuery(
-                  view: FeatureQueryView.judgeDetail,
-                  courseId: key.courseId,
-                  assignmentId: key.assignmentId,
-                ),
-              ),
-          ];
-        }
-        final detail =
-            v == FeatureQueryView.spocDetail ||
-            v == FeatureQueryView.judgeDetail ||
-            v == FeatureQueryView.judgeBatchDetails;
-        return [
-          _item(
-            judge ? '实验二：树与递归' : '第三章：算法复杂度练习',
-            {
-              '课程编号': q.courseId ?? 'course-demo',
-              '作业编号': q.assignmentId ?? 'assignment-demo',
-              if (!judge) '教师': '示例教师甲',
-              '开始': '2026-09-07 08:00',
-              '截止': '2099-09-14 23:59',
-              '状态': '未提交',
-              if (judge) ...{'进度': '2/5', '我的得分': '40'} else '得分': '尚未评分',
-              if (detail)
-                '作业内容': '这是一份合成作业。请阅读题目，完成推导与程序设计，并说明边界条件。长段落用于检查内容密度与换行。',
-            },
-            subtitle: '数据结构与算法（合成课程）',
-            presentation: judge
-                ? JudgeAssignmentPresentation(
-                    courseId: q.courseId ?? 'course-demo',
-                    courseName: '数据结构与算法（合成课程）',
-                    assignmentId: q.assignmentId ?? 'assignment-demo',
-                    dueTime: '2099-09-14 23:59',
-                    status: AssignmentSubmissionStatus.partial,
-                    statusText: '部分提交',
-                    totalProblems: 5,
-                    submittedCount: 2,
-                    myScore: '40',
-                    maxScore: '100',
-                    isDetail: detail,
-                    contentPlainText: detail ? '这是一份合成作业，用于核对正文与换行。' : null,
-                  )
-                : SpocAssignmentPresentation(
-                    courseId: q.courseId ?? 'course-demo',
-                    courseName: '数据结构与算法（合成课程）',
-                    assignmentId: q.assignmentId ?? 'assignment-demo',
-                    teacherName: '示例教师甲',
-                    dueTime: '2099-09-14 23:59',
-                    status: AssignmentSubmissionStatus.unsubmitted,
-                    statusText: '未提交',
-                    score: '100',
-                    isDetail: detail,
-                    contentPlainText: detail ? '这是一份合成作业，用于核对正文与换行。' : null,
-                  ),
-            readNavigation: detail
-                ? null
-                : FeatureReadNavigation(
-                    feature: feature,
-                    query: FeatureQuery(
-                      view: judge
-                          ? FeatureQueryView.judgeDetail
-                          : FeatureQueryView.spocDetail,
-                      courseId: q.courseId ?? 'course-demo',
-                      assignmentId: q.assignmentId ?? 'assignment-demo',
-                    ),
-                  ),
-          ),
-          if (judge && detail)
-            _item('题目一：二叉树遍历', {'状态': '已通过', '得分': '20', '满分': '20'}),
-          if (judge && detail)
-            _item('题目二：递归边界', {'状态': '未通过', '得分': '0', '满分': '20'}),
-        ];
+        return const <FeatureDetail>[];
       case FeatureId.signin:
         final completed =
             committedOperations.contains(WriteOperation.signinPerform) ||

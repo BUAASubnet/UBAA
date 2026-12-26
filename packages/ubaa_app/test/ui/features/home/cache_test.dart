@@ -147,6 +147,47 @@ Future<void> mount(
     updatedAt: DateTime.utc(2026, 9, 20, 15),
     stale: true,
   );
+  store.judgeSummaries.seed(
+    partial || cacheFailure
+        ? ReadResult<List<JudgeAssignmentSummary>>(
+            resolvedRoute: ConnectionMode.direct,
+            data: cacheFailure
+                ? const <JudgeAssignmentSummary>[
+                    JudgeAssignmentSummary(
+                      courseId: 'c',
+                      courseName: '合成课程',
+                      assignmentId: 'a',
+                      title: '合成在线作业',
+                      submissionStatus: JudgeSubmissionStatus.unsubmitted,
+                      submissionStatusText: '未提交',
+                      totalProblems: 1,
+                      submittedCount: 0,
+                    ),
+                  ]
+                : const <JudgeAssignmentSummary>[],
+            evidence: DataEvidence(
+              accountId: 'synthetic',
+              origin: DataOrigin.online,
+              fetchedAt: DateTime.utc(2026, 9, 20, 15),
+              complete: cacheFailure,
+              savedForOffline: !cacheFailure,
+              cacheFailure: cacheFailureKind,
+            ),
+          )
+        : ReadResult<List<JudgeAssignmentSummary>>(
+            resolvedRoute: ConnectionMode.direct,
+            data: const <JudgeAssignmentSummary>[],
+            evidence: DataEvidence(
+              accountId: 'synthetic',
+              origin: DataOrigin.persisted,
+              fetchedAt: DateTime.utc(2026, 9, 20, 15),
+              complete: true,
+              savedForOffline: true,
+            ),
+          ),
+    updatedAt: DateTime.utc(2026, 9, 20, 15),
+    stale: !cacheFailure,
+  );
   await withClock(Clock.fixed(DateTime.utc(2026, 9, 20, 16, 5)), () async {
     await tester.pumpWidget(
       MaterialApp(
@@ -173,23 +214,6 @@ Future<void> mount(
                       status: cacheFailure
                           ? FeatureLoadStatus.success
                           : FeatureLoadStatus.stale,
-                      details: cacheFailure
-                          ? [
-                              FeatureDetail(
-                                title: '合成在线作业',
-                                presentation: JudgeAssignmentPresentation(
-                                  courseId: 'c',
-                                  courseName: '合成课程',
-                                  assignmentId: 'a',
-                                  status:
-                                      AssignmentSubmissionStatus.unsubmitted,
-                                  statusText: '未提交',
-                                  totalProblems: 1,
-                                  submittedCount: 0,
-                                ),
-                              ),
-                            ]
-                          : const [],
                       evidence: DataEvidence(
                         accountId: 'synthetic',
                         origin: DataOrigin.online,

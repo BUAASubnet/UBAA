@@ -728,6 +728,39 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       ),
       resolvedRoute: ConnectionMode.direct,
     ),
+    SpocDetailKey(:final assignmentId) => ReadResult<SpocAssignmentDetail>(
+      data: SpocAssignmentDetail(
+        assignmentId: assignmentId,
+        courseId: '',
+        courseName: '',
+        title: '',
+        submissionStatus: SpocSubmissionStatus.unknown,
+        submissionStatusText: '',
+        submitModes: const <String>[],
+        allowedExtensions: const <String>[],
+        isGroupAssignment: false,
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    JudgeSummariesKey() => const ReadResult<List<JudgeAssignmentSummary>>(
+      data: <JudgeAssignmentSummary>[],
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    JudgeDetailKey(:final courseId, :final assignmentId) =>
+      ReadResult<JudgeAssignmentDetail>(
+        data: JudgeAssignmentDetail(
+          courseId: courseId,
+          courseName: '',
+          assignmentId: assignmentId,
+          title: '',
+          totalProblems: 0,
+          submittedCount: 0,
+          submissionStatus: JudgeSubmissionStatus.unknown,
+          submissionStatusText: '',
+          problems: const <JudgeProblem>[],
+        ),
+        resolvedRoute: ConnectionMode.direct,
+      ),
     _ => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
   };
 
@@ -815,6 +848,17 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     ),
     CoreSlotId.grades => const ReadResult<GradeData>(
       data: GradeData(termCode: '', grades: <Grade>[]),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    CoreSlotId.spocAssignments => const ReadResult<SpocAssignments>(
+      data: SpocAssignments(
+        termCode: '',
+        assignments: <SpocAssignmentSummary>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    CoreSlotId.judgeSummaries => const ReadResult<List<JudgeAssignmentSummary>>(
+      data: <JudgeAssignmentSummary>[],
       resolvedRoute: ConnectionMode.direct,
     ),
     CoreSlotId.scheduleToday => FeatureResult.empty(

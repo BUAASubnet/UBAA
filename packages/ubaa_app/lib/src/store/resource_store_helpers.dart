@@ -187,11 +187,18 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
       staleTime: stale,
       backing: backing,
     ),
+    CoreSlotId.spocAssignments => ResourceSlot<ReadResult<SpocAssignments>>(
+      staleTime: stale,
+      backing: backing,
+    ),
+    CoreSlotId.judgeSummaries =>
+      ResourceSlot<ReadResult<List<JudgeAssignmentSummary>>>(
+        staleTime: stale,
+        backing: backing,
+      ),
     CoreSlotId.scheduleWeek ||
     CoreSlotId.scheduleWeeks ||
-    CoreSlotId.scheduleTerms ||
-    CoreSlotId.spocAssignments ||
-    CoreSlotId.judgeSummaries => ResourceSlot<FeatureResult>(
+    CoreSlotId.scheduleTerms => ResourceSlot<FeatureResult>(
       staleTime: stale,
       backing: backing,
     ),
@@ -260,30 +267,16 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
     kHomeTodoSourceSlots,
     accountScope,
   );
-  final snapshots = <FeatureId, FeatureSnapshot>{};
-  void put(FeatureId f, CoreSlotId id) {
-    if (!applicable.contains(id)) return;
-    final state = stateOf(id);
-    final res = state.data;
-    if (res == null) return;
-    snapshots[f] = FeatureSnapshot(
-      feature: f,
-      status: state.stale
-          ? FeatureLoadStatus.stale
-          : (res.isEmpty ? FeatureLoadStatus.empty : FeatureLoadStatus.success),
-      summary: res.summary,
-      overview: res.overview,
-      details: res.details,
-      resolvedRoute: res.resolvedRoute,
-      updatedAt: state.updatedAt ?? res.evidence?.fetchedAt,
-      evidence: res.evidence,
-      readContext: FeatureReadContext(requestRevision: 0),
-    );
-  }
-
-  put(FeatureId.spoc, CoreSlotId.spocAssignments);
-  put(FeatureId.judge, CoreSlotId.judgeSummaries);
-
+  final spocState = applicable.contains(CoreSlotId.spocAssignments)
+      ? (slots[CoreSlotId.spocAssignments]!
+                as ResourceSlot<ReadResult<SpocAssignments>>)
+            .value
+      : null;
+  final judgeState = applicable.contains(CoreSlotId.judgeSummaries)
+      ? (slots[CoreSlotId.judgeSummaries]!
+                as ResourceSlot<ReadResult<List<JudgeAssignmentSummary>>>)
+            .value
+      : null;
   final ygdkState = applicable.contains(CoreSlotId.ygdk)
       ? (slots[CoreSlotId.ygdk]! as ResourceSlot<ReadResult<YgdkOverview>>)
             .value
@@ -320,7 +313,8 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
     }
   }
   return HomeTodoRequest(
-    snapshots: snapshots,
+    spocAssignments: spocState,
+    judgeSummaries: judgeState,
     ygdk: ygdkState,
     signinToday: signinState,
     cgyyOrders: cgyyOrdersState,
@@ -348,8 +342,12 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
     CoreSlotId.importedSchedule,
   );
   final spocCourses = stateOf<List<SpocCourse>>(CoreSlotId.spocCourses);
-  final spocAssignments = stateOf<FeatureResult>(CoreSlotId.spocAssignments);
-  final judgeSummaries = stateOf<FeatureResult>(CoreSlotId.judgeSummaries);
+  final spocAssignments = stateOf<ReadResult<SpocAssignments>>(
+    CoreSlotId.spocAssignments,
+  );
+  final judgeSummaries = stateOf<ReadResult<List<JudgeAssignmentSummary>>>(
+    CoreSlotId.judgeSummaries,
+  );
   final exams = stateOf<ReadResult<ExamArrangement>>(CoreSlotId.exams);
   final examTerms = stateOf<ReadResult<List<Term>>>(CoreSlotId.examTerms);
   final grades = stateOf<ReadResult<GradeData>>(CoreSlotId.grades);
@@ -397,8 +395,11 @@ CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
     ),
     data: CourseHubSourceData(
       spocCourses: spocCourses.data ?? const <SpocCourse>[],
-      spocAssignments: spocAssignments.data?.details ?? const <FeatureDetail>[],
-      judgeAssignments: judgeSummaries.data?.details ?? const <FeatureDetail>[],
+      spocAssignments:
+          spocAssignments.data?.data.assignments ??
+          const <SpocAssignmentSummary>[],
+      judgeAssignments:
+          judgeSummaries.data?.data ?? const <JudgeAssignmentSummary>[],
       exams: exams.data?.data.all ?? const <Exam>[],
       examTerm:
           exams.data?.evidence?.scopeTerm ??
@@ -443,7 +444,7 @@ String? _selectedExamTermCode(List<Term>? terms) {
 String? resolveCourseHubActiveTermCode({
   FeatureResult? weeksData,
   FeatureResult? termsData,
-  FeatureResult? spocData,
+  ReadResult<SpocAssignments>? spocData,
   ReadResult<GradeData>? gradesData,
   ReadResult<ExamArrangement>? examsData,
 }) {
@@ -472,9 +473,8 @@ String? resolveCourseHubActiveTermCode({
       }
     }
   }
-  if (spocData?.overview case final SpocTermOverview o
-      when o.termCode.trim().isNotEmpty) {
-    return o.termCode.trim();
+  if (spocData?.data.termCode case final code? when code.trim().isNotEmpty) {
+    return code.trim();
   }
   if (gradesData?.data.termCode case final code? when code.trim().isNotEmpty) {
     return code.trim();
@@ -489,7 +489,7 @@ String? resolveCourseHubActiveTermCode({
 String? resolveCourseHubActiveTermName({
   required String? code,
   FeatureResult? termsData,
-  FeatureResult? spocData,
+  ReadResult<SpocAssignments>? spocData,
 }) {
   final terms = termsData?.details;
   if (terms != null) {
@@ -502,9 +502,8 @@ String? resolveCourseHubActiveTermName({
       }
     }
   }
-  if (spocData?.overview case final SpocTermOverview o
-      when o.termName?.trim().isNotEmpty == true) {
-    return o.termName!.trim();
+  if (spocData?.data.termName case final name? when name.trim().isNotEmpty) {
+    return name.trim();
   }
   return null;
 }
@@ -718,16 +717,13 @@ DateTime? homeObservationTime(
 }
 
 bool shouldRetainCompleteSpoc(Object? previous, Object? next) =>
-    previous is FeatureResult &&
-    next is FeatureResult &&
+    previous is ReadResult<SpocAssignments> &&
+    next is ReadResult<SpocAssignments> &&
     previous.evidence?.complete == true &&
-    next.error != null &&
+    next.partialError != null &&
     (next.evidence?.complete == true ||
         (next.evidence?.complete == false &&
-            previous.overview is SpocTermOverview &&
-            next.overview is SpocTermOverview &&
-            (previous.overview! as SpocTermOverview).termCode !=
-                (next.overview! as SpocTermOverview).termCode));
+            previous.data.termCode != next.data.termCode));
 
 void keepCompleteOnUnobservedRead(Object? previous, Object? read) {
   final prevErr = _slotDataError(previous);

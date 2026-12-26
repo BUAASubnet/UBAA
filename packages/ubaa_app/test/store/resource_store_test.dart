@@ -71,13 +71,24 @@ void main() {
       ..onProjectHomeTodos = (_) async => const [];
     final store = ResourceStore(client: client, now: () => now);
     addTearDown(store.dispose);
-    for (final id in [
-      CoreSlotId.spocAssignments,
-      CoreSlotId.judgeSummaries,
-      CoreSlotId.scheduleWeeks,
-    ]) {
-      store.coreSlot(id).seed(cached, updatedAt: at);
-    }
+    store.scheduleWeeks.seed(cached, updatedAt: at);
+    store.spocAssignments.seed(
+      ReadResult<SpocAssignments>(
+        data: const SpocAssignments(
+          termCode: '',
+          assignments: <SpocAssignmentSummary>[],
+        ),
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
+    store.judgeSummaries.seed(
+      ReadResult<List<JudgeAssignmentSummary>>(
+        data: const <JudgeAssignmentSummary>[],
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
     final cachedExams = ReadResult<ExamArrangement>(
       data: const ExamArrangement(arranged: <Exam>[], notArranged: <Exam>[]),
       evidence: cachedEvidence,
@@ -182,18 +193,23 @@ void main() {
       return const [];
     };
     client.localCoreData[CoreSlotId.spocAssignments] =
-        const FeatureResult.empty();
+        const ReadResult<SpocAssignments>(
+          data: SpocAssignments(
+            termCode: '',
+            assignments: <SpocAssignmentSummary>[],
+          ),
+        );
     client.localCoreData[CoreSlotId.judgeSummaries] =
-        const FeatureResult.empty();
+        const ReadResult<List<JudgeAssignmentSummary>>(
+          data: <JudgeAssignmentSummary>[],
+        );
     await Future.wait([
       store.onResourceUpdated('spoc', mutationSeq: 1, batchFinal: false),
       store.onResourceUpdated('judge', mutationSeq: 2, batchFinal: false),
     ]);
     expect(requests, hasLength(1));
-    expect(
-      requests.single.snapshots.keys,
-      containsAll([FeatureId.spoc, FeatureId.judge]),
-    );
+    expect(requests.single.spocAssignments?.hasData, isTrue);
+    expect(requests.single.judgeSummaries?.hasData, isTrue);
   });
 
   test('SPOC 新学期部分扫描保留旧学期完整结果和原时间', () async {
@@ -208,22 +224,45 @@ void main() {
       complete: complete,
       savedForOffline: complete,
     );
-    final old = FeatureResult.success(
+    final old = ReadResult<SpocAssignments>(
       evidence: evidence(true),
-      overview: const SpocTermOverview(termCode: 'previous'),
-      details: const [FeatureDetail(title: '上学期作业')],
-    );
-    store.spocAssignments.seed(old, updatedAt: at);
-    client.remoteCoreData[CoreSlotId.spocAssignments] = FeatureResult.partial(
-      evidence: evidence(false),
-      overview: const SpocTermOverview(termCode: 'current'),
-      details: const [FeatureDetail(title: '本学期部分作业')],
-      error: const UiError(
-        code: UbaaErrorCode.upstreamUnavailable,
-        title: '读取不完整',
-        message: '合成部分结果',
+      data: const SpocAssignments(
+        termCode: 'previous',
+        assignments: <SpocAssignmentSummary>[
+          SpocAssignmentSummary(
+            assignmentId: 'old-1',
+            courseId: 'c-old',
+            courseName: '旧课',
+            title: '上学期作业',
+            submissionStatus: SpocSubmissionStatus.unsubmitted,
+            submissionStatusText: '未提交',
+          ),
+        ],
       ),
     );
+    store.spocAssignments.seed(old, updatedAt: at);
+    client.remoteCoreData[CoreSlotId.spocAssignments] =
+        ReadResult<SpocAssignments>(
+          evidence: evidence(false),
+          data: const SpocAssignments(
+            termCode: 'current',
+            assignments: <SpocAssignmentSummary>[
+              SpocAssignmentSummary(
+                assignmentId: 'cur-1',
+                courseId: 'c-cur',
+                courseName: '新课',
+                title: '本学期部分作业',
+                submissionStatus: SpocSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+            ],
+          ),
+          partialError: const UiError(
+            code: UbaaErrorCode.upstreamUnavailable,
+            title: '读取不完整',
+            message: '合成部分结果',
+          ),
+        );
     await store.refreshCoreSlot(CoreSlotId.spocAssignments);
     final state = store.spocAssignments.value;
     expect(state.data, same(old));
@@ -445,20 +484,20 @@ void main() {
     final clock = DateTime.utc(2026, 9, 21, 10, 0);
     final client = FakeBridgeSessionClient();
     client.localCoreData[CoreSlotId.spocAssignments] =
-        const FeatureResult.success(
-          summary: '1项待办',
-          details: <FeatureDetail>[
-            FeatureDetail(
-              title: '实验二',
-              presentation: SpocAssignmentPresentation(
+        const ReadResult<SpocAssignments>(
+          data: SpocAssignments(
+            termCode: '2026-2027-1',
+            assignments: <SpocAssignmentSummary>[
+              SpocAssignmentSummary(
                 assignmentId: 'a-2',
                 courseId: 'c-1',
                 courseName: '计算机网络',
-                status: AssignmentSubmissionStatus.unsubmitted,
-                statusText: '未提交',
+                title: '实验二',
+                submissionStatus: SpocSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
               ),
-            ),
-          ],
+            ],
+          ),
         );
 
     final store = ResourceStore(client: client, now: () => clock);
@@ -467,7 +506,10 @@ void main() {
 
     await store.onResourceUpdated('spoc', mutationSeq: 2, batchFinal: true);
     expect(store.lastSeenMutationSeq, 2);
-    expect(store.spocAssignments.value.data?.details.single.title, '实验二');
+    expect(
+      store.spocAssignments.value.data?.data.assignments.single.title,
+      '实验二',
+    );
     expect(store.courseHub.value.hasData, isTrue);
     expect(store.courseHub.value.data!.allAssignments, isNotEmpty);
   });
@@ -548,7 +590,7 @@ void main() {
       final client = FakeBridgeSessionClient(accountId: 'todo-user');
       client.onProjectHomeTodos = (req) async {
         final hasSpoc =
-            req.snapshots[FeatureId.spoc]?.details.isNotEmpty == true;
+            req.spocAssignments?.data?.data.assignments.isNotEmpty == true;
         if (!hasSpoc) return const <HomeTodo>[];
         return <HomeTodo>[
           HomeTodo(
@@ -594,9 +636,20 @@ void main() {
 
       // 当 SPOC 更新并刷新 homeTodos 时，recompute 生成最新待办并保留 importedSchedule 于清理后
       client.remoteCoreData[CoreSlotId.spocAssignments] =
-          const FeatureResult.success(
-            summary: '1项',
-            details: <FeatureDetail>[FeatureDetail(title: '新作业')],
+          const ReadResult<SpocAssignments>(
+            data: SpocAssignments(
+              termCode: '2026-2027-1',
+              assignments: <SpocAssignmentSummary>[
+                SpocAssignmentSummary(
+                  assignmentId: 'a-new',
+                  courseId: 'c-1',
+                  courseName: '编译原理',
+                  title: '新作业',
+                  submissionStatus: SpocSubmissionStatus.unsubmitted,
+                  submissionStatusText: '未提交',
+                ),
+              ],
+            ),
           );
       await store.refreshCoreSlot(CoreSlotId.homeTodos, forceRefresh: true);
       expect(store.homeTodos.value.data?.single.id, 'spoc:recomputed');
@@ -620,26 +673,60 @@ void main() {
       final clock = DateTime.utc(2026, 9, 21, 9, 0);
       final client = FakeBridgeSessionClient(accountId: 'judge-loop-user');
       const key = JudgeSummariesKey(includeExpired: true);
-      client.remoteDynamicData[key] = const FeatureResult.success(
-        summary: '2项',
-        details: <FeatureDetail>[FeatureDetail(title: '希冀作业 1')],
-      );
-      client.localDynamicData[key] = const FeatureResult.success(
-        summary: '2项',
-        details: <FeatureDetail>[
-          FeatureDetail(title: '希冀作业 1'),
-          FeatureDetail(title: '希冀作业 2'),
-        ],
-      );
+      client.remoteDynamicData[key] =
+          const ReadResult<List<JudgeAssignmentSummary>>(
+            data: <JudgeAssignmentSummary>[
+              JudgeAssignmentSummary(
+                courseId: 'jc-1',
+                courseName: '希冀课',
+                assignmentId: 'ja-1',
+                title: '希冀作业 1',
+                totalProblems: 1,
+                submittedCount: 0,
+                submissionStatus: JudgeSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+            ],
+          );
+      client.localDynamicData[key] =
+          const ReadResult<List<JudgeAssignmentSummary>>(
+            data: <JudgeAssignmentSummary>[
+              JudgeAssignmentSummary(
+                courseId: 'jc-1',
+                courseName: '希冀课',
+                assignmentId: 'ja-1',
+                title: '希冀作业 1',
+                totalProblems: 1,
+                submittedCount: 0,
+                submissionStatus: JudgeSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+              JudgeAssignmentSummary(
+                courseId: 'jc-1',
+                courseName: '希冀课',
+                assignmentId: 'ja-2',
+                title: '希冀作业 2',
+                totalProblems: 1,
+                submittedCount: 0,
+                submissionStatus: JudgeSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+            ],
+          );
       final store = ResourceStore(client: client, now: () => clock);
       addTearDown(store.dispose);
 
       void noop() {}
-      final slot = store.dynamicSlot<FeatureResult>(key);
+      final slot = store.dynamicSlot<ReadResult<List<JudgeAssignmentSummary>>>(
+        key,
+      );
       slot.addListener(noop);
       addTearDown(() => slot.removeListener(noop));
 
-      await store.refreshDynamicSlot<FeatureResult>(key, forceRefresh: true);
+      await store.refreshDynamicSlot<ReadResult<List<JudgeAssignmentSummary>>>(
+        key,
+        forceRefresh: true,
+      );
       expect(client.fetchedDynamicSlots, [key]);
       client.fetchedDynamicSlots.clear();
 
@@ -649,7 +736,7 @@ void main() {
         isEmpty,
         reason: '扫描器终态事件不得再次触发在线 scanJudge 死循环',
       );
-      expect(slot.value.data?.details, hasLength(2));
+      expect(slot.value.data?.data, hasLength(2));
     },
   );
 
@@ -672,26 +759,56 @@ void main() {
     expect(store.spocAssignments.hasInFlight, isTrue);
 
     client.localCoreData[CoreSlotId.spocAssignments] =
-        const FeatureResult.success(
-          summary: '1项(部分)',
-          details: <FeatureDetail>[FeatureDetail(title: '首批作业')],
+        const ReadResult<SpocAssignments>(
+          data: SpocAssignments(
+            termCode: '2026-2027-1',
+            assignments: <SpocAssignmentSummary>[
+              SpocAssignmentSummary(
+                assignmentId: 's-1',
+                courseId: 'c-1',
+                courseName: '课',
+                title: '首批作业',
+                submissionStatus: SpocSubmissionStatus.unsubmitted,
+                submissionStatusText: '未提交',
+              ),
+            ],
+          ),
         );
     await store.onResourceUpdated('spoc', mutationSeq: 2, batchFinal: false);
-    expect(store.spocAssignments.value.data?.details.single.title, '首批作业');
+    expect(
+      store.spocAssignments.value.data?.data.assignments.single.title,
+      '首批作业',
+    );
     expect(store.spocAssignments.hasInFlight, isTrue);
     expect(store.spocAssignments.value.isBusy, isTrue);
 
     gate.complete(
-      const FeatureResult.success(
-        summary: '2项',
-        details: <FeatureDetail>[
-          FeatureDetail(title: '首批作业'),
-          FeatureDetail(title: '第二批作业'),
-        ],
+      const ReadResult<SpocAssignments>(
+        data: SpocAssignments(
+          termCode: '2026-2027-1',
+          assignments: <SpocAssignmentSummary>[
+            SpocAssignmentSummary(
+              assignmentId: 's-1',
+              courseId: 'c-1',
+              courseName: '课',
+              title: '首批作业',
+              submissionStatus: SpocSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+            ),
+            SpocAssignmentSummary(
+              assignmentId: 's-2',
+              courseId: 'c-1',
+              courseName: '课',
+              title: '第二批作业',
+              submissionStatus: SpocSubmissionStatus.unsubmitted,
+              submissionStatusText: '未提交',
+            ),
+          ],
+        ),
       ),
     );
     await pending;
-    expect(store.spocAssignments.value.data?.details, hasLength(2));
+    expect(store.spocAssignments.value.data?.data.assignments, hasLength(2));
     expect(store.spocAssignments.value.activity, SyncActivity.idle);
   });
 

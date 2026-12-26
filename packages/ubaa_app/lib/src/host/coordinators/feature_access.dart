@@ -459,6 +459,22 @@ final class HostFeatureAccess {
         operation == WriteOperation.libbookCancelBooking) {
       return;
     }
+    if (operation == WriteOperation.spocSubmitAssignment) {
+      final detailIssue = await _auth.store.refreshVisibleDynamicResource(
+        'spoc',
+        userInitiated: true,
+        forceRefresh: true,
+      );
+      await _auth.store.refreshCoreSlot(
+        CoreSlotId.spocAssignments,
+        userInitiated: false,
+        forceRefresh: true,
+      );
+      if (!_auth.isActive) return;
+      final issue = detailIssue ?? _auth.store.spocAssignments.value.issue;
+      if (issue != null) throw issue;
+      return;
+    }
     if (operation.feature case final feature?) {
       await _bindings.onRetryFeature(feature);
       if (!_auth.isActive) return;

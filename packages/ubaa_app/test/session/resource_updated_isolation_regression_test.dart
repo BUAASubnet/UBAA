@@ -121,9 +121,20 @@ void main() {
       final localReadPause = AsyncPause();
       final innerA = FakeBridgeSessionClient(accountId: 'user-a')
         ..localCoreData[CoreSlotId.spocAssignments] =
-            const FeatureResult.success(
-              summary: '账号A作业',
-              details: <FeatureDetail>[FeatureDetail(title: '账号A私密SPOC作业')],
+            const ReadResult<SpocAssignments>(
+              data: SpocAssignments(
+                termCode: '2026-2027-1',
+                assignments: <SpocAssignmentSummary>[
+                  SpocAssignmentSummary(
+                    assignmentId: 'a-secret',
+                    courseId: 'c-secret',
+                    courseName: '账号A私密课程',
+                    title: '账号A私密SPOC作业',
+                    submissionStatus: SpocSubmissionStatus.unsubmitted,
+                    submissionStatusText: '未提交',
+                  ),
+                ],
+              ),
             );
       final clientA = _PausedLocalClient(
         innerA,

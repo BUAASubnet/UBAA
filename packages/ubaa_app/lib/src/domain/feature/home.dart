@@ -3,7 +3,9 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
         BykcChosenCourse,
         CgyyOrdersPage,
         ExamArrangement,
+        JudgeAssignmentSummary,
         SigninClass,
+        SpocAssignments,
         YgdkOverview;
 
 import '../store/read_result.dart';
@@ -146,6 +148,8 @@ final class YgdkReminderSettings {
 final class HomeTodoRequest {
   HomeTodoRequest({
     Map<FeatureId, FeatureSnapshot> snapshots = const {},
+    this.spocAssignments,
+    this.judgeSummaries,
     this.ygdk,
     this.signinToday,
     this.cgyyOrders,
@@ -158,6 +162,8 @@ final class HomeTodoRequest {
     this.reminder = const YgdkReminderSettings(),
   }) : snapshots = Map.unmodifiable(snapshots);
   final Map<FeatureId, FeatureSnapshot> snapshots;
+  final SlotState<ReadResult<SpocAssignments>>? spocAssignments;
+  final SlotState<ReadResult<List<JudgeAssignmentSummary>>>? judgeSummaries;
   final SlotState<ReadResult<YgdkOverview>>? ygdk;
   final SlotState<ReadResult<List<SigninClass>>>? signinToday;
   final SlotState<ReadResult<CgyyOrdersPage>>? cgyyOrders;

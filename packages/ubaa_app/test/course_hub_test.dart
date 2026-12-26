@@ -22,30 +22,27 @@ void main() {
       place: '一教',
     ),
   );
-  FeatureDetail spoc(String id) => FeatureDetail(
+  SpocAssignmentSummary spoc(String id) => SpocAssignmentSummary(
+    courseId: id,
+    courseName: name,
+    assignmentId: 's$id',
     title: '练习',
-    presentation: SpocAssignmentPresentation(
-      courseId: id,
-      courseName: name,
-      assignmentId: 's$id',
-      status: AssignmentSubmissionStatus.unknown,
-      statusText: '未知',
-    ),
+    submissionStatus: SpocSubmissionStatus.unknown,
+    submissionStatusText: '未知',
   );
-  FeatureDetail judge(String id, String start, String due) => FeatureDetail(
-    title: '练习',
-    presentation: JudgeAssignmentPresentation(
-      courseId: id,
-      courseName: ' 数 学 (上) ',
-      assignmentId: 'j$id',
-      startTime: start,
-      dueTime: due,
-      totalProblems: 1,
-      submittedCount: 0,
-      status: AssignmentSubmissionStatus.unknown,
-      statusText: '未知',
-    ),
-  );
+  JudgeAssignmentSummary judge(String id, String start, String due) =>
+      JudgeAssignmentSummary(
+        courseId: id,
+        courseName: ' 数 学 (上) ',
+        assignmentId: 'j$id',
+        title: '练习',
+        startTime: start,
+        dueTime: due,
+        totalProblems: 1,
+        submittedCount: 0,
+        submissionStatus: JudgeSubmissionStatus.unknown,
+        submissionStatusText: '未知',
+      );
   CourseHubSnapshot build({
     bool? graduate = false,
     String? semester = term,
@@ -407,9 +404,9 @@ void main() {
   });
 
   test('assignmentCompletionOverrides 透传至 CourseHubAssignment 且参与内容变更比较', () {
-    final spocKey = courseHubAssignmentAgendaKey(FeatureId.spoc, spoc('k1'))!;
+    final spocKey = courseHubSpocAgendaKey(spoc('k1'))!;
     final judgeItem = judge('c1', '', '2026-09-20 23:59:59');
-    final judgeKey = courseHubAssignmentAgendaKey(FeatureId.judge, judgeItem)!;
+    final judgeKey = courseHubJudgeAgendaKey(judgeItem)!;
     final hubBase = buildCourseHub(
       termCode: term,
       graduate: false,

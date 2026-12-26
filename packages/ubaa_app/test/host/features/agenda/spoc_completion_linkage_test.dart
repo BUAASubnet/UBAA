@@ -28,22 +28,24 @@ void main() {
       ..fakeAgendaBackend = agenda
       ..onProjectHomeTodos = agenda.projectHomeTodos
       ..remoteSpocCourses = [_course]
-      ..remoteCoreData[CoreSlotId.spocAssignments] = FeatureResult.success(
-        summary: '1 项作业',
-        details: [
-          FeatureDetail(
-            title: _title,
-            presentation: SpocAssignmentPresentation(
-              courseId: _course.courseId,
-              courseName: _course.name,
-              assignmentId: _assignmentId,
-              dueTime: '${agendaDate(due)} 18:00:00',
-              status: AssignmentSubmissionStatus.unsubmitted,
-              statusText: '未提交',
+      ..remoteCoreData[CoreSlotId.spocAssignments] =
+          ReadResult<SpocAssignments>(
+            resolvedRoute: ConnectionMode.direct,
+            data: SpocAssignments(
+              termCode: '2026-2027-1',
+              assignments: [
+                SpocAssignmentSummary(
+                  courseId: _course.courseId,
+                  courseName: _course.name,
+                  assignmentId: _assignmentId,
+                  title: _title,
+                  dueTime: '${agendaDate(due)} 18:00:00',
+                  submissionStatus: SpocSubmissionStatus.unsubmitted,
+                  submissionStatusText: '未提交',
+                ),
+              ],
             ),
-          ),
-        ],
-      );
+          );
     await tester.pumpWidget(
       buildTestHost(
         backend: FakeBridgeAdapter(
@@ -101,11 +103,8 @@ void main() {
         done,
       );
       final home = shell.host.homeStateListenable!.value;
-      final source = home.sources[FeatureId.spoc]!.details.single.presentation;
-      expect(
-        (source as SpocAssignmentPresentation).status,
-        AssignmentSubmissionStatus.unsubmitted,
-      );
+      final source = home.spocAssignments!.data!.data.assignments.single;
+      expect(source.submissionStatus, SpocSubmissionStatus.unsubmitted);
       expect(
         home.todos.map((todo) => todo.id),
         done ? isEmpty : ['spoc:$_assignmentId'],
@@ -199,13 +198,13 @@ final class _SpocAgenda implements AgendaBackend {
       AgendaQueryResult(entries: [await _entry()], sources: const []);
 
   Future<List<HomeTodo>> projectHomeTodos(HomeTodoRequest request) async {
-    final details = request.snapshots[FeatureId.spoc]?.details ?? const [];
+    final items =
+        request.spocAssignments?.data?.data.assignments ??
+        const <SpocAssignmentSummary>[];
     final entry = await _entry();
     return [
-      for (final detail in details)
-        if (detail.presentation case SpocAssignmentPresentation(
-          assignmentId: _assignmentId,
-        ) when !entry.completed)
+      for (final item in items)
+        if (item.assignmentId == _assignmentId && !entry.completed)
           formatHomeTodo(entry, now: homeCampusTime(request.now)),
     ];
   }

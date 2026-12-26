@@ -1,5 +1,4 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show Exam, ExamArrangement, Term;
+import 'package:ubaa_bindings/ubaa_bindings.dart' show Exam, ExamArrangement;
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
     show Exam, ExamArrangement, Term;
