@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 import 'package:ubaa_app/domain.dart';
+
 import 'credentials.dart';
 import 'media.dart'
     show
@@ -533,9 +534,49 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
     message: '请连接校园网或在可用网络环境下重试',
     actionLabel: '重试',
   ),
-  (UbaaErrorCode.permissionDenied, 'http_forbidden') => (
+  (UbaaErrorCode.permissionDenied, 'http_forbidden' || 'http_unauthorized') => (
     title: '学校服务拒绝访问',
     message: '若仍无法访问，请通过错误详情反馈本次问题',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.upstreamChanged, 'both_meters_ambiguous') => (
+    title: '电表匹配不唯一',
+    message: '空调和照明电表均不唯一，请人工核对，可通过完整诊断反馈本次问题',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.upstreamChanged, 'air_conditioning_ambiguous') => (
+    title: '空调电表不唯一',
+    message: '空调电表匹配不唯一，请人工核对，可通过完整诊断反馈本次问题',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.upstreamChanged, 'lighting_ambiguous') => (
+    title: '照明电表不唯一',
+    message: '照明电表匹配不唯一，请人工核对，可通过完整诊断反馈本次问题',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.upstreamChanged, 'both_meters_not_found') => (
+    title: '未找到房间电表',
+    message: '当前宿舍可能尚未纳入已适配的电表目录；如确认属于已覆盖楼栋，可通过完整诊断反馈本次问题',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.upstreamChanged, 'air_conditioning_not_found') => (
+    title: '未找到空调电表',
+    message: '未能从电表目录匹配到空调电表（部分楼栋仅收录照明表）；如确认应有空调表，可通过完整诊断反馈本次问题',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.upstreamChanged, 'lighting_not_found') => (
+    title: '未找到照明电表',
+    message: '未能从电表目录匹配到照明电表；如确认属于已覆盖楼栋，可通过完整诊断反馈本次问题',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.upstreamChanged, 'meter_match_mixed') => (
+    title: '电表匹配不完整',
+    message: '部分电表未找到或匹配不唯一，请人工核对，可通过完整诊断反馈本次问题',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.upstreamChanged, 'location_unmatchable') => (
+    title: '宿舍位置缺少可匹配字段',
+    message: '宿舍位置缺少可用于匹配电表的楼栋、楼层或房间字段，或所在宿舍区暂未适配，可通过完整诊断反馈本次问题',
     actionLabel: null,
   ),
   _ => null,

@@ -25,6 +25,7 @@ export 'src/rust/api/cache.dart';
 export 'src/rust/api/campus.dart';
 export 'src/rust/api/client.dart';
 export 'src/rust/api/cloud_print.dart';
+export 'src/rust/api/dormitory.dart';
 export 'src/rust/api/finance.dart';
 export 'src/rust/api/initialization.dart';
 export 'src/rust/api/interactive_auth.dart';

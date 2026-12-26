@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide HealthCloudPage, SpocSubmitAction;
+    hide DormitorySnapshot, HealthCloudPage, SpocSubmitAction;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {

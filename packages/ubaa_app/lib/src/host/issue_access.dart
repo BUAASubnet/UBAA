@@ -40,17 +40,26 @@ UiIssueAccess issueAccess(
 
 UiRecentIssue _project(DiagnosticIssue issue) {
   final row = issue.event;
+  final route = ConnectionMode.values
+      .where((r) => r.name == row['route'])
+      .firstOrNull;
   final error = const UiErrorMapper().fromCore(
     CoreErrorPayload(
       code: issue.code,
+      kind: switch (row['kind']) {
+        final String kind => UbaaErrorKind.tryParse(kind),
+        _ => null,
+      },
+      retryable: switch (row['retryable']) {
+        final bool retryable => retryable,
+        _ => null,
+      },
+      resolvedRoute: route,
       issueId: issue.issueId,
       authReason: AuthFailureReason.parse(row['reason'] as String?),
       diagnostic: ErrorDiagnostic.parse(jsonEncode(row['diagnostic'])),
     ),
   );
-  final route = ConnectionMode.values
-      .where((r) => r.name == row['route'])
-      .firstOrNull;
   return (
     error: error,
     time: issue.time,

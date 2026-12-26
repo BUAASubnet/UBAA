@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/bridge/home/agenda_projection.dart';
 import 'package:ubaa_app/src/bridge/live_bridge_mappers.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    as rust
+    show DormitorySnapshot;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide DormitorySnapshot;
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ubaa_app.dart' show LiveBridgeSessionClient;
 
@@ -23,7 +26,61 @@ final class _FinanceClient extends Fake implements BridgeClient {
   );
 }
 
+final class _DormitoryClient extends Fake implements BridgeClient {
+  @override
+  Future<(rust.DormitorySnapshot, BridgeDormitoryMeta)>
+  dormitorySnapshot() async => (
+    const rust.DormitorySnapshot(
+      dormitory: DormitoryInfo(
+        campus: '沙河校区',
+        area: '西区',
+        building: '测试03公寓',
+        floor: '2层',
+        room: '250Z',
+        bed: '3号床',
+        bedCode: 'fixture-bed-code',
+      ),
+      meters: [],
+      meterNotice: '空调电表不唯一，请人工核对；照明电表不唯一，请人工核对',
+    ),
+    const BridgeDormitoryMeta(
+      read: BridgeReadMeta(
+        origin: BridgeReadOrigin.online,
+        route: ConnectionMode.direct,
+        complete: false,
+        failedSubscopes: [],
+      ),
+      meterError: BridgeError(
+        code: BridgeErrorCode.upstreamChanged,
+        kind: BridgeErrorKind.upstream,
+        retryable: false,
+        message: '宿舍电表未能唯一匹配',
+        resolvedRoute: ConnectionMode.direct,
+        diagnosticJson:
+            '{"source":"crates/ubaa_core/src/features/dormitory/parser.rs:326","stage":"meter_match","reason":"both_meters_ambiguous"}',
+      ),
+    ),
+  );
+}
+
 void main() {
+  test('宿舍快照适配器保留电表匹配诊断错误与实际路线', () async {
+    final client = LiveBridgeSessionClient(
+      _DormitoryClient(),
+      configDir: 'fixture',
+    );
+    final snapshot = await client.fetchDormitorySnapshot();
+    expect(snapshot.route, ConnectionMode.direct);
+    expect(snapshot.meterNotice, '空调电表不唯一，请人工核对；照明电表不唯一，请人工核对');
+    final error = snapshot.meterError;
+    expect(error, isNotNull);
+    expect(error!.code, UbaaErrorCode.upstreamChanged);
+    expect(error.title, '电表匹配不唯一');
+    expect(error.resolvedRoute, ConnectionMode.direct);
+    expect(error.diagnostic?.stage, 'meter_match');
+    expect(error.diagnostic?.reason, 'both_meters_ambiguous');
+  });
+
   test('报销在线结果完整但写入超限时不标记已保存', () async {
     final client = LiveBridgeSessionClient(
       _FinanceClient(),

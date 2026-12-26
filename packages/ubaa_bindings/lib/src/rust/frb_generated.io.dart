@@ -24,6 +24,7 @@ import 'api/cache.dart';
 import 'api/campus.dart';
 import 'api/client.dart';
 import 'api/cloud_print.dart';
+import 'api/dormitory.dart';
 import 'api/finance.dart';
 import 'api/initialization.dart';
 import 'api/interactive_auth.dart';
@@ -1442,6 +1443,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeDataScope dco_decode_bridge_data_scope(dynamic raw);
+
+  @protected
+  BridgeDormitoryMeta dco_decode_bridge_dormitory_meta(dynamic raw);
 
   @protected
   BridgeError dco_decode_bridge_error(dynamic raw);
@@ -3054,8 +3058,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_record_class_summary_bridge_read_meta(dynamic raw);
 
   @protected
-  (DormitorySnapshot, BridgeReadMeta)
-  dco_decode_record_dormitory_snapshot_bridge_read_meta(dynamic raw);
+  (DormitorySnapshot, BridgeDormitoryMeta)
+  dco_decode_record_dormitory_snapshot_bridge_dormitory_meta(dynamic raw);
 
   @protected
   (EvaluationCoursesResponse, BridgeReadMeta)
@@ -5122,6 +5126,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeDataScope sse_decode_bridge_data_scope(SseDeserializer deserializer);
 
   @protected
+  BridgeDormitoryMeta sse_decode_bridge_dormitory_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeError sse_decode_bridge_error(SseDeserializer deserializer);
 
   @protected
@@ -7134,8 +7143,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  (DormitorySnapshot, BridgeReadMeta)
-  sse_decode_record_dormitory_snapshot_bridge_read_meta(
+  (DormitorySnapshot, BridgeDormitoryMeta)
+  sse_decode_record_dormitory_snapshot_bridge_dormitory_meta(
     SseDeserializer deserializer,
   );
 
@@ -9663,6 +9672,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_dormitory_meta(
+    BridgeDormitoryMeta self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_error(BridgeError self, SseSerializer serializer);
 
   @protected
@@ -12137,8 +12152,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_record_dormitory_snapshot_bridge_read_meta(
-    (DormitorySnapshot, BridgeReadMeta) self,
+  void sse_encode_record_dormitory_snapshot_bridge_dormitory_meta(
+    (DormitorySnapshot, BridgeDormitoryMeta) self,
     SseSerializer serializer,
   );
 

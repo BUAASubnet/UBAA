@@ -77,6 +77,19 @@ final class SessionServices {
             ]
             as T;
       }
+      if (op == DiagnosticOperation.dormitoryRead &&
+          current() &&
+          result is DormitorySnapshot &&
+          result.meterError != null) {
+        final recorded = log.record(
+          operation: op,
+          error: result.meterError!,
+          cause: result.meterError!,
+          stackTrace: StackTrace.current,
+          latency: timer.elapsed,
+        );
+        return result.withMeterError(recorded) as T;
+      }
       return result;
     } on Object catch (error, stack) {
       if (!current()) rethrow;
