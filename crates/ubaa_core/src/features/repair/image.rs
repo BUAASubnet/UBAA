@@ -109,7 +109,7 @@ fn scaled_dimension(value: u32, longest: u32) -> u32 {
     u32::try_from(rounded.clamp(1, u64::from(MAX_SIDE))).unwrap_or(MAX_SIDE)
 }
 
-pub(crate) fn decode_download_image(bytes: &[u8]) -> Result<RepairImage> {
+pub(crate) fn decode_download_image(bytes: Vec<u8>) -> Result<RepairImage> {
     if bytes.is_empty() || bytes.len() > MAX_DOWNLOAD_BYTES {
         return Err(invalid_response());
     }
@@ -125,7 +125,7 @@ pub(crate) fn decode_download_image(bytes: &[u8]) -> Result<RepairImage> {
         return Err(invalid_response());
     };
     Ok(RepairImage {
-        bytes: bytes.to_vec(),
+        bytes,
         content_type: Some(content_type.into()),
     })
 }

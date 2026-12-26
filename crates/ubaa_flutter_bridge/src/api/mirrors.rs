@@ -1526,7 +1526,9 @@ pub struct _RepairRecord {
     pub bill_no: String,
     pub status: String,
     pub fields: Vec<RepairField>,
+    pub photos: Vec<RepairPhoto>,
     pub review_target: Option<RepairReviewTarget>,
+    pub review_label: Option<String>,
 }
 
 #[frb(mirror(RepairPage))]

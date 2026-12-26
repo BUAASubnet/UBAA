@@ -7,6 +7,11 @@ extension _RepairDetailCards on _RepairViewState {
     final detail = _details[key];
     final loading = _detailLoading.contains(key);
     final error = _detailErrors[key];
+    final photos = <String, RepairPhoto>{
+      for (final photo in record.photos) photo.fileId: photo,
+      if (expanded && detail != null)
+        for (final photo in detail.photos) photo.fileId: photo,
+    };
     return Card(
       key: ValueKey(key),
       margin: const EdgeInsets.only(bottom: 8),
@@ -40,6 +45,22 @@ extension _RepairDetailCards on _RepairViewState {
                 if (record.fields.isNotEmpty) const SizedBox(height: 8),
                 for (final field in record.fields)
                   DetailField(label: field.label, value: field.value),
+                if (photos.isNotEmpty)
+                  UiChipStrip(
+                    spacing: 8,
+                    children: [
+                      for (final (index, photo) in photos.values.indexed)
+                        ActionChip(
+                          avatar: const Icon(Icons.photo_outlined, size: 18),
+                          label: Text(
+                            photos.length == 1 ? '查看照片' : '照片 ${index + 1}',
+                          ),
+                          onPressed: widget.connecting
+                              ? null
+                              : () => _openPhoto(record, photo),
+                        ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -64,7 +85,11 @@ extension _RepairDetailCards on _RepairViewState {
                         ? null
                         : () => _openReview(record),
                     icon: const Icon(Icons.rate_review_outlined, size: 18),
-                    label: const Text('评价'),
+                    label: Text(
+                      record.reviewLabel?.isNotEmpty == true
+                          ? record.reviewLabel!
+                          : '评价',
+                    ),
                   ),
               ],
             ),
@@ -79,39 +104,17 @@ extension _RepairDetailCards on _RepairViewState {
                 onRetry: () => _readDetail(record),
               ),
             ),
-          if (expanded && detail != null) _detailBody(context, detail),
+          if (expanded && detail != null) _detailBody(context, record, detail),
         ],
       ),
     );
   }
 
-  bool _sameFields(List<RepairField> a, List<RepairField> b) {
-    if (a.length != b.length) return false;
-    for (var index = 0; index < a.length; index++) {
-      if (a[index].label != b[index].label ||
-          a[index].value != b[index].value) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  Widget _detailBody(BuildContext context, RepairDetail detail) {
-    final showFields = !_sameFields(
-      _records
-              .where(
-                (record) =>
-                    record.kind == detail.kind &&
-                    record.billId == detail.billId &&
-                    record.billNo == detail.billNo,
-              )
-              .firstOrNull
-              ?.fields ??
-          const [],
-      detail.fields,
-    );
-    final empty =
-        !showFields && detail.photos.isEmpty && detail.progress.isEmpty;
+  Widget _detailBody(
+    BuildContext context,
+    RepairRecord record,
+    RepairDetail detail,
+  ) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       child: Column(
@@ -119,33 +122,9 @@ extension _RepairDetailCards on _RepairViewState {
         children: [
           const Divider(height: 1),
           const SizedBox(height: 12),
-          if (showFields)
-            for (final field in detail.fields)
+          for (final field in detail.fields)
+            if (!record.fields.contains(field))
               DetailField(label: field.label, value: field.value),
-          if (detail.photos.isNotEmpty) ...[
-            if (showFields) const SizedBox(height: 10),
-            Text(
-              '照片',
-              style: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final photo in detail.photos)
-                  ActionChip(
-                    avatar: const Icon(Icons.photo_outlined, size: 18),
-                    label: Text(
-                      photo.fileName.trim().isEmpty ? '查看照片' : photo.fileName,
-                    ),
-                    onPressed: () => _openPhoto(detail, photo),
-                  ),
-              ],
-            ),
-          ],
           if (detail.progress.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(
@@ -162,9 +141,9 @@ extension _RepairDetailCards on _RepairViewState {
                 last: index == detail.progress.length - 1,
               ),
           ],
-          if (empty)
+          if (detail.progress.isEmpty)
             Text(
-              '暂无更多详情',
+              '暂无服务处理进度',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -236,7 +215,7 @@ extension _RepairDetailCards on _RepairViewState {
     );
   }
 
-  Future<void> _openPhoto(RepairDetail detail, RepairPhoto photo) async {
+  Future<void> _openPhoto(RepairRecord record, RepairPhoto photo) async {
     final access = widget.access;
     final query = _query;
     if (access == null || query == null) return;
@@ -247,8 +226,8 @@ extension _RepairDetailCards on _RepairViewState {
         child: _RepairPhotoView(
           service: access.service,
           query: query,
-          billId: detail.billId,
-          billNo: detail.billNo,
+          billId: record.billId,
+          billNo: record.billNo,
           photo: photo,
         ),
       ),

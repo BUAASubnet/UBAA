@@ -559,42 +559,32 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
         title: isRepair ? '新建报修' : '咨询与诉求',
         onClose: _submitting ? null : _close,
         canClose: !_submitting,
-        error: _error?.message,
-        hint: _unknown ? '提交结果未确认，请返回列表刷新核对，勿重复提交' : null,
-        secondary: TextButton(
-          onPressed: _submitting ? null : _close,
-          child: Text(_unknown ? '返回并刷新' : '取消'),
-        ),
-        primary: FilledButton(
-          onPressed:
-              _unknown || _submitting || _picking || _directoryLoading || !ready
-              ? null
-              : _submit,
-          child: _submitting
-              ? const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [LoadingGlyph(), SizedBox(width: 8), Text('提交中…')],
-                )
-              : Text(_unknown ? '结果待核对' : '提交'),
-        ),
-        children: [
-          if (_unknown)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    color: Theme.of(context).colorScheme.error,
-                  ),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text('提交结果未确认，请勿重复提交。请返回列表刷新核对后再决定是否重试。'),
-                  ),
-                ],
+        error: _unknown ? '学校可能已收到申请，请先核对记录，不要重复提交。' : _error?.message,
+        secondary: _unknown
+            ? null
+            : TextButton(
+                onPressed: _submitting ? null : _close,
+                child: const Text('取消'),
               ),
-            ),
+        primary: _unknown
+            ? FilledButton(onPressed: _close, child: const Text('返回列表核对'))
+            : FilledButton(
+                onPressed:
+                    _submitting || _picking || _directoryLoading || !ready
+                    ? null
+                    : _submit,
+                child: _submitting
+                    ? const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          LoadingGlyph(),
+                          SizedBox(width: 8),
+                          Text('提交中…'),
+                        ],
+                      )
+                    : const Text('提交'),
+              ),
+        children: [
           if (_loadingInit)
             const LoadingPlaceholder(compact: true)
           else if (_initError case final error?)

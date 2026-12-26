@@ -4379,7 +4379,9 @@ class RepairRecord {
   final String billNo;
   final String status;
   final List<RepairField> fields;
+  final List<RepairPhoto> photos;
   final RepairReviewTarget? reviewTarget;
+  final String? reviewLabel;
 
   const RepairRecord({
     required this.kind,
@@ -4387,7 +4389,9 @@ class RepairRecord {
     required this.billNo,
     required this.status,
     required this.fields,
+    required this.photos,
     this.reviewTarget,
+    this.reviewLabel,
   });
 
   @override
@@ -4397,7 +4401,9 @@ class RepairRecord {
       billNo.hashCode ^
       status.hashCode ^
       fields.hashCode ^
-      reviewTarget.hashCode;
+      photos.hashCode ^
+      reviewTarget.hashCode ^
+      reviewLabel.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4409,7 +4415,9 @@ class RepairRecord {
           billNo == other.billNo &&
           status == other.status &&
           fields == other.fields &&
-          reviewTarget == other.reviewTarget;
+          photos == other.photos &&
+          reviewTarget == other.reviewTarget &&
+          reviewLabel == other.reviewLabel;
 }
 
 class RepairRequestForm {

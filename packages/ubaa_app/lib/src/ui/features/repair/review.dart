@@ -143,12 +143,6 @@ class _RepairReviewPageState extends State<RepairReviewPage> {
     Navigator.pop(context, _unknown ? RepairReviewOutcome.needsRefresh : null);
   }
 
-  String _stars(int? score) {
-    if (score == null) return '未评分';
-    final count = score < 1 ? 1 : (score > 5 ? 5 : score);
-    return '${List.filled(count, '★').join()}${List.filled(5 - count, '☆').join()}';
-  }
-
   Widget _scoreRow({
     required String label,
     required int? value,
@@ -168,24 +162,36 @@ class _RepairReviewPageState extends State<RepairReviewPage> {
               ).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
             ),
           ),
-          Expanded(
-            child: Wrap(
-              children: [
-                for (var score = 1; score <= 5; score++)
-                  IconButton(
-                    tooltip: '$label $score 星',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: onChanged == null
-                        ? null
-                        : () => onChanged(score),
-                    icon: Icon(
+          if (onChanged == null)
+            Semantics(
+              label: value == null ? '未评分' : '$value 星',
+              child: Row(
+                children: [
+                  for (var score = 1; score <= 5; score++)
+                    Icon(
                       (value ?? 0) >= score ? Icons.star : Icons.star_border,
-                      color: (value ?? 0) >= score ? colors.primary : null,
+                      color: colors.primary,
                     ),
-                  ),
-              ],
+                ],
+              ),
+            )
+          else
+            Expanded(
+              child: Wrap(
+                children: [
+                  for (var score = 1; score <= 5; score++)
+                    IconButton(
+                      tooltip: '$label $score 星',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => onChanged(score),
+                      icon: Icon(
+                        (value ?? 0) >= score ? Icons.star : Icons.star_border,
+                        color: (value ?? 0) >= score ? colors.primary : null,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -195,12 +201,19 @@ class _RepairReviewPageState extends State<RepairReviewPage> {
     final content = view.content.trim();
     return UiFormSection(
       title: '评价详情',
+      description: view.state == RepairReviewState.readOnly
+          ? '学校仅提供查看，不能修改评分或再次评价。'
+          : '当前仅可查看，暂不能提交评价。',
       children: [
         if (view.target.billNo.trim().isNotEmpty)
           DetailField(label: '单号', value: view.target.billNo),
-        DetailField(label: '服务态度', value: _stars(view.scores?.attitude)),
-        DetailField(label: '处理效率', value: _stars(view.scores?.efficiency)),
-        DetailField(label: '服务质量', value: _stars(view.scores?.quality)),
+        _scoreRow(label: '服务态度', value: view.scores?.attitude, onChanged: null),
+        _scoreRow(
+          label: '处理效率',
+          value: view.scores?.efficiency,
+          onChanged: null,
+        ),
+        _scoreRow(label: '服务质量', value: view.scores?.quality, onChanged: null),
         DetailField(label: '评价内容', value: content.isEmpty ? '未填写' : content),
       ],
     );
@@ -310,7 +323,7 @@ class _RepairReviewPageState extends State<RepairReviewPage> {
         if (!didPop && _unknown) _close();
       },
       child: UiFormScaffold(
-        title: '评价',
+        title: view?.state == RepairReviewState.readOnly ? '查看评价' : '评价',
         onClose: _submitting ? null : _close,
         canClose: !_submitting,
         error: _error?.message,

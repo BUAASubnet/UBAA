@@ -186,14 +186,20 @@ class _RepairViewState extends State<RepairView> {
     try {
       final result = await access.service.list(query);
       if (!mounted || revision != _revision) return false;
-      final keys = result.data.items.map(_recordKey).toSet();
+      final statuses = {
+        for (final record in result.data.items)
+          _recordKey(record): record.status,
+      };
       setState(() {
+        for (final record in _records) {
+          final key = _recordKey(record);
+          if (record.status != statuses[key]) _details.remove(key);
+        }
         _records = result.data.items;
         _query = query;
-        _details.removeWhere((key, _) => !keys.contains(key));
-        _expanded.removeWhere((key) => !keys.contains(key));
-        _detailLoading.removeWhere((key) => !keys.contains(key));
-        _detailErrors.removeWhere((key, _) => !keys.contains(key));
+        _expanded.removeWhere((key) => !statuses.containsKey(key));
+        _detailLoading.removeWhere((key) => !statuses.containsKey(key));
+        _detailErrors.removeWhere((key, _) => !statuses.containsKey(key));
       });
       for (final record in _records) {
         final key = _recordKey(record);
@@ -325,9 +331,7 @@ class _RepairViewState extends State<RepairView> {
     if (!mounted || generation != _scope.value) return;
     UbaaFeedback.showWarning(
       context,
-      refreshed
-          ? '提交结果未确认，已刷新列表，请核对后再决定是否重试'
-          : '提交结果未确认，刷新列表失败，请手动刷新核对后再决定是否重试',
+      refreshed ? '已刷新，请核对最新记录，避免重复提交' : '暂时无法刷新，学校可能已收到申请，请先到随手拍网页核对',
       null,
     );
   }

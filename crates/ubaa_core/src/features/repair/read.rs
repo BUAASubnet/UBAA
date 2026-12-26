@@ -11,7 +11,7 @@ use crate::runtime::ClientRuntime;
 use super::http::{
     AJAX_PATH, COMMENT_PATH, DETAIL_PATH, DOWNLOAD_PATH, REPAIR_FORM_PATH, REQUEST_FORM_PATH,
     build_business_url, check_read_status, ensure_business_url_parts, get_business, invalid_input,
-    invalid_target, list_path, post_ajax, post_form_business, validate_final_url,
+    invalid_response, invalid_target, list_path, post_ajax, post_form_business, validate_final_url,
 };
 use super::image::decode_download_image;
 use super::parser::{self, FormPage};
@@ -128,12 +128,23 @@ pub(super) async fn fetch_detail_with_pn(
         ],
         pn,
     )?;
-    let target = parser::parse_detail_target(&response.body, pn)?;
-    let request_url = runtime.url(&target)?;
-    let response = runtime.request(HttpRequest::get(request_url)).await?;
-    check_read_status(&response)?;
+    if !parser::has_progress(&response.body)? {
+        return Ok(RepairDetail {
+            kind: record.kind,
+            bill_id: record.bill_id.clone(),
+            bill_no: record.bill_no.clone(),
+            fields: record.fields.clone(),
+            photos: record.photos.clone(),
+            progress: Vec::new(),
+        });
+    }
+    let params = [
+        ("BillId", record.bill_id.as_str()),
+        ("BillNo", record.bill_no.as_str()),
+    ];
+    let response = get_business(runtime, DETAIL_PATH, &params, pn).await?;
     let final_direct = validate_final_url(&response, runtime.mode(), DETAIL_PATH, true)?;
-    ensure_business_url_parts(&final_direct, DETAIL_PATH, &[], pn)?;
+    ensure_business_url_parts(&final_direct, DETAIL_PATH, &params, pn)?;
     let body = String::from_utf8_lossy(&response.body);
     parser::parse_detail(
         &body,
@@ -160,12 +171,27 @@ pub(crate) async fn photo(
     let pn = super::http::fresh_entry(runtime).await?;
     let page = fetch_list_with_pn(runtime, &query, &pn).await?;
     let record = find_record(&page, &bill_id, &bill_no)?;
-    let detail = fetch_detail_with_pn(runtime, record, &pn).await?;
-    if !detail.photos.iter().any(|photo| photo.file_id == file_id) {
-        return Err(invalid_target());
+    if !record.photos.iter().any(|photo| photo.file_id == file_id) {
+        let detail = fetch_detail_with_pn(runtime, record, &pn).await?;
+        if !detail.photos.iter().any(|photo| photo.file_id == file_id) {
+            return Err(invalid_target());
+        }
     }
-    let response = get_business(runtime, DOWNLOAD_PATH, &[("fId", &file_id)], &pn).await?;
-    decode_download_image(&response.body)
+    let params = [("fId", file_id.as_str())];
+    let page = get_business(runtime, DOWNLOAD_PATH, &params, &pn).await?;
+    let direct = validate_final_url(&page, runtime.mode(), DOWNLOAD_PATH, true)?;
+    ensure_business_url_parts(&direct, DOWNLOAD_PATH, &params, &pn)?;
+    let target = parser::photo_url(&String::from_utf8_lossy(&page.body), &direct)?;
+    let url = runtime.url(target.as_str())?;
+    let response = runtime.request(HttpRequest::get(url)).await?;
+    if response.status != 200 {
+        check_read_status(&response)?;
+    }
+    let actual = validate_final_url(&response, runtime.mode(), target.path(), false)?;
+    if actual != target {
+        return Err(invalid_response());
+    }
+    decode_download_image(response.body)
 }
 
 pub(crate) async fn campuses(runtime: &mut ClientRuntime) -> Result<Vec<RepairOption>> {

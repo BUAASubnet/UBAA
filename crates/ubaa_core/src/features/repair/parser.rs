@@ -24,8 +24,9 @@ static HIDDEN_INPUT: LazyLock<Selector> = LazyLock::new(|| Selector::parse("inpu
 static FORM: LazyLock<Selector> = LazyLock::new(|| Selector::parse("form").unwrap());
 static LABEL: LazyLock<Selector> = LazyLock::new(|| Selector::parse("li.label").unwrap());
 static LIST_TABLE: LazyLock<Selector> = LazyLock::new(|| Selector::parse(".list_table").unwrap());
-static FINISHED_STATUS: LazyLock<Selector> =
-    LazyLock::new(|| Selector::parse(".setFinishedColor").unwrap());
+static RECORD_STATUS: LazyLock<Selector> = LazyLock::new(|| {
+    Selector::parse("li.subject > div, .setFinishedColor, .setWaitingColor").unwrap()
+});
 static ONCLICK: LazyLock<Selector> =
     LazyLock::new(|| Selector::parse("[onclick], [href]").unwrap());
 static DETAIL_ROW: LazyLock<Selector> =
@@ -485,7 +486,7 @@ fn find_comment_area<'a>(
 fn parse_review_target(
     comment: ElementRef<'_>,
     kind: RepairKind,
-) -> Result<Option<RepairReviewTarget>> {
+) -> Result<Option<(RepairReviewTarget, String)>> {
     for element in std::iter::once(comment).chain(comment.select(&ONCLICK)) {
         let Some(args) = find_call_in_element(element, "GoComment") else {
             continue;
@@ -493,11 +494,14 @@ fn parse_review_target(
         if args.len() != 2 || args.iter().any(|arg| arg.trim().is_empty()) {
             return Err(invalid_response_with("review_target"));
         }
-        return Ok(Some(RepairReviewTarget {
-            kind,
-            bill_no: args[0].trim().to_owned(),
-            client_code: args[1].trim().to_owned(),
-        }));
+        return Ok(Some((
+            RepairReviewTarget {
+                kind,
+                bill_no: args[0].trim().to_owned(),
+                client_code: args[1].trim().to_owned(),
+            },
+            element_text(element),
+        )));
     }
     Ok(None)
 }
@@ -544,9 +548,14 @@ pub(super) fn parse_list(html: &str, kind: RepairKind) -> Result<RepairPage> {
         let next_table = tables.get(index + 1).copied();
         let comment = find_comment_area(*table, next_table);
         let status = table
-            .select(&FINISHED_STATUS)
+            .select(&RECORD_STATUS)
             .next()
-            .map(element_text)
+            .map(|element| {
+                element_text(element)
+                    .trim_end_matches('>')
+                    .trim()
+                    .to_owned()
+            })
             .filter(|text| !text.is_empty())
             .ok_or_else(invalid_response)?;
         let mut fields = parse_record_fields(*table);
@@ -565,10 +574,11 @@ pub(super) fn parse_list(html: &str, kind: RepairKind) -> Result<RepairPage> {
                 }
             })
             .transpose()?;
-        let review_target = match comment {
-            Some(comment) => parse_review_target(comment, kind)?,
-            None => None,
-        };
+        let (review_target, review_label) = comment
+            .map(|area| parse_review_target(area, kind))
+            .transpose()?
+            .flatten()
+            .unzip();
         let (bill_id, bill_no) = match (detail, &review_target) {
             (Some((bill_id, bill_no)), _) => (bill_id, bill_no),
             // 诉求列表没有报修式 GoViewProcess 目标，展示标识只在存在同项 GoComment 时使用。
@@ -583,7 +593,13 @@ pub(super) fn parse_list(html: &str, kind: RepairKind) -> Result<RepairPage> {
             bill_no,
             status,
             fields,
+            photos: if kind == RepairKind::Repair {
+                parse_photos(*table)?
+            } else {
+                Vec::new()
+            },
             review_target,
+            review_label,
         });
     }
     Ok(RepairPage { kind, items })
@@ -682,7 +698,7 @@ fn parse_progress(document: &Html) -> Vec<RepairProgress> {
     progress
 }
 
-fn parse_photos(document: &Html) -> Result<Vec<RepairPhoto>> {
+fn parse_photos(document: ElementRef<'_>) -> Result<Vec<RepairPhoto>> {
     let mut photos = Vec::new();
     let mut seen = BTreeSet::new();
     for element in document.select(&FILE_ONCLICK) {
@@ -744,7 +760,7 @@ pub(super) fn parse_detail(
         return Err(invalid_response());
     }
     let progress = parse_progress(&document);
-    let photos = parse_photos(&document)?;
+    let photos = parse_photos(document.root_element())?;
     Ok(RepairDetail {
         kind,
         bill_id,
@@ -1175,72 +1191,45 @@ fn ensure_ajax_status(object: &serde_json::Map<String, Value>) -> Result<()> {
     }
 }
 
-fn collect_process_targets(value: &Value, out: &mut Vec<String>) {
-    match value {
-        Value::String(text) => {
-            if text.contains("ProcessInfo.aspx") {
-                out.push(text.clone());
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                collect_process_targets(item, out);
-            }
-        }
-        Value::Object(object) => {
-            for item in object.values() {
-                collect_process_targets(item, out);
-            }
-        }
-        _ => {}
-    }
-}
-
-pub(super) fn parse_detail_target(body: &[u8], pn: &str) -> Result<String> {
+pub(super) fn has_progress(body: &[u8]) -> Result<bool> {
     let value: Value = serde_json::from_slice(body).map_err(|_| invalid_response())?;
     let object = value.as_object().ok_or_else(invalid_response)?;
+    if object.get("Status").and_then(Value::as_bool) == Some(false)
+        && object.get("Message").and_then(Value::as_str) == Some("暂无服务处理进度")
+    {
+        return Ok(false);
+    }
     ensure_ajax_status(object)?;
-    let mut strings = Vec::new();
-    collect_process_targets(&value, &mut strings);
-    let base = Url::parse("https://repair.buaa.edu.cn/Buaa/ProcessInfo.aspx")
-        .map_err(|_| invalid_response())?;
-    let mut targets = Vec::new();
-    for raw in strings {
-        let candidate = if let Ok(decoded) = crate::connection::from_webvpn_url(raw.trim()) {
-            Url::parse(&decoded).map_err(|_| invalid_response())?
-        } else {
-            base.join(raw.trim()).map_err(|_| invalid_response())?
-        };
-        if candidate.scheme() != "https"
-            || candidate
-                .host_str()
-                .is_none_or(|host| !host.eq_ignore_ascii_case(HOST))
-            || candidate.port().is_some()
-            || !candidate.username().is_empty()
-            || candidate.password().is_some()
-            || candidate.path() != "/Buaa/ProcessInfo.aspx"
-            || candidate.fragment().is_some()
-        {
-            return Err(invalid_response_with("detail_target"));
-        }
-        let mut refreshed = Url::parse(&format!("https://{HOST}/Buaa/ProcessInfo.aspx"))
-            .map_err(|_| invalid_response())?;
-        {
-            let mut query = refreshed.query_pairs_mut();
-            for (key, value) in candidate.query_pairs() {
-                if key != "source" && key != "pn" {
-                    query.append_pair(&key, &value);
-                }
-            }
-            query.append_pair("source", "autologin");
-            query.append_pair("pn", pn);
-        }
-        targets.push(refreshed.to_string());
+    Ok(true)
+}
+
+pub(super) fn photo_url(html: &str, page: &Url) -> Result<Url> {
+    let document = Html::parse_document(html);
+    let selector = Selector::parse("img#content_Image1[src]").unwrap();
+    let mut images = document.select(&selector);
+    let src = images
+        .next()
+        .and_then(|image| image.attr("src"))
+        .ok_or_else(invalid_response)?;
+    let candidate = page.join(src).map_err(|_| invalid_response())?;
+    let direct = crate::connection::from_webvpn_url(candidate.as_str())?;
+    let target = Url::parse(&direct).map_err(|_| invalid_response())?;
+    let name = target
+        .path()
+        .strip_prefix("/Buaa/DownloadPhoto/")
+        .ok_or_else(invalid_response)?;
+    if images.next().is_some()
+        || target.origin() != page.origin()
+        || !target.username().is_empty()
+        || target.password().is_some()
+        || target.query().is_some()
+        || target.fragment().is_some()
+        || name.is_empty()
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
+    {
+        return Err(invalid_response_with("photo_target"));
     }
-    targets.sort();
-    targets.dedup();
-    if targets.len() != 1 {
-        return Err(invalid_response_with("detail_target"));
-    }
-    targets.pop().ok_or_else(invalid_response)
+    Ok(target)
 }

@@ -20172,15 +20172,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RepairRecord dco_decode_repair_record(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return RepairRecord(
       kind: dco_decode_repair_kind(arr[0]),
       billId: dco_decode_String(arr[1]),
       billNo: dco_decode_String(arr[2]),
       status: dco_decode_String(arr[3]),
       fields: dco_decode_list_repair_field(arr[4]),
-      reviewTarget: dco_decode_opt_box_autoadd_repair_review_target(arr[5]),
+      photos: dco_decode_list_repair_photo(arr[5]),
+      reviewTarget: dco_decode_opt_box_autoadd_repair_review_target(arr[6]),
+      reviewLabel: dco_decode_opt_String(arr[7]),
     );
   }
 
@@ -32071,16 +32073,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_billNo = sse_decode_String(deserializer);
     var var_status = sse_decode_String(deserializer);
     var var_fields = sse_decode_list_repair_field(deserializer);
+    var var_photos = sse_decode_list_repair_photo(deserializer);
     var var_reviewTarget = sse_decode_opt_box_autoadd_repair_review_target(
       deserializer,
     );
+    var var_reviewLabel = sse_decode_opt_String(deserializer);
     return RepairRecord(
       kind: var_kind,
       billId: var_billId,
       billNo: var_billNo,
       status: var_status,
       fields: var_fields,
+      photos: var_photos,
       reviewTarget: var_reviewTarget,
+      reviewLabel: var_reviewLabel,
     );
   }
 
@@ -42610,10 +42616,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.billNo, serializer);
     sse_encode_String(self.status, serializer);
     sse_encode_list_repair_field(self.fields, serializer);
+    sse_encode_list_repair_photo(self.photos, serializer);
     sse_encode_opt_box_autoadd_repair_review_target(
       self.reviewTarget,
       serializer,
     );
+    sse_encode_opt_String(self.reviewLabel, serializer);
   }
 
   @protected

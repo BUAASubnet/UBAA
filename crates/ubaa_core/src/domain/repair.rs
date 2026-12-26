@@ -94,7 +94,7 @@ impl fmt::Debug for RepairField {
     }
 }
 
-/// 详情中的照片引用。
+/// 列表或详情中的照片引用。
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,7 +144,9 @@ pub struct RepairRecord {
     pub bill_no: String,
     pub status: String,
     pub fields: Vec<RepairField>,
+    pub photos: Vec<RepairPhoto>,
     pub review_target: Option<RepairReviewTarget>,
+    pub review_label: Option<String>,
 }
 
 impl fmt::Debug for RepairRecord {
@@ -156,7 +158,9 @@ impl fmt::Debug for RepairRecord {
             .field("bill_no", &"[REDACTED]")
             .field("status", &self.status)
             .field("fields", &self.fields)
+            .field("photos", &self.photos)
             .field("review_target", &self.review_target)
+            .field("review_label", &"[REDACTED]")
             .finish()
     }
 }

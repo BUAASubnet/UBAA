@@ -57,6 +57,17 @@ const REPAIR_QUERY: &str = "<form><input type='hidden' name='__VIEWSTATE' value=
 const EMPTY_REPAIR: &str = "<div id='content_pnl_errorArea'>
     <span id='content_lblError'>没有您的服务申请记录</span></div>
     <div id='content_divList'><input type='submit' value='下载'></div>";
+const WAITING: &str = r#"<div class='list_table'>
+    <li class='subject'><div class='setWaitingColor'> 待受理&gt;</div></li>
+    <li class='label'>服务内容</li><li>合成报修</li>
+    <a onclick="GoViewProcess('fixture-id','fixture-bill')">详情</a>
+    <div class='files'><a onclick="DownloadImage('fixture-photo')"><span class='file-name'>照片</span></a></div>
+    </div>"#;
+const FINISHED: &str = r#"<div class='list_table'>
+    <li class='subject'><div class='setFinishedColor'>已完成&gt;</div></li>
+    <li class='label'>服务内容</li><li>旧记录</li>
+    <a onclick="GoViewProcess('old-id','old-bill')">详情</a></div>
+    <ul class='comment-areat'><li><a onclick="GoComment('old-bill','client')">查看评价</a></li></ul>"#;
 
 #[tokio::test]
 async fn 报修查询带日期和查询按钮且空提示在列表外() {
@@ -142,9 +153,7 @@ async fn 当月无报修记录时只创建一次并回读新增工单() {
                 *writes += 1;
                 ""
             }
-            ("/Buaa/FwList.aspx", HttpMethod::Post) => r#"<div id='content_divList'><div class='list_table'>
-                <span class='setFinishedColor'>已提交</span><li class='label'>内容</li><li>合成报修</li>
-                <a onclick="GoViewProcess('fixture-id','fixture-bill')">详情</a></div></div>"#,
+            ("/Buaa/FwList.aspx", HttpMethod::Post) => &format!("<div id='content_divList'>{WAITING}</div>"),
             _ => panic!("意外请求"),
         };
         Ok(crate::ports::HttpResponse::new(
@@ -171,7 +180,104 @@ async fn 当月无报修记录时只创建一次并回读新增工单() {
     };
     let created = super::write::create(&mut runtime, input).await.unwrap();
     assert_eq!(created.record.bill_no, "fixture-bill");
+    assert_eq!(created.record.status, "待受理");
     assert_eq!(*writes.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn 新旧报修混排时各自读取进度和评价且待受理照片不依赖进度() {
+    let transport = crate::facade::testing::FnTransport(|request: HttpRequest| {
+        let url = url::Url::parse(&request.url).unwrap();
+        let pairs = url
+            .query_pairs()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let body = match (url.path(), request.method) {
+            ("/Buaa/BuaaIndex.aspx", HttpMethod::Get) => {
+                return Ok(response(&request, url.path(), vec![]));
+            }
+            ("/Buaa/FwList.aspx", HttpMethod::Get) => html(REPAIR_QUERY),
+            ("/Buaa/FwList.aspx", HttpMethod::Post) => html(&format!(
+                "<div id='content_divList'>{WAITING}{FINISHED}</div>"
+            )),
+            ("/Ajax/UserRequestService.ashx", HttpMethod::Get)
+                if pairs["BillId"] == "fixture-id" =>
+            {
+                html(r#"{"Status":false,"Message":"暂无服务处理进度"}"#)
+            }
+            ("/Ajax/UserRequestService.ashx", HttpMethod::Get) => {
+                html(r#"{"Status":true,"obj":null}"#)
+            }
+            ("/Buaa/ProcessInfo.aspx", HttpMethod::Get) => {
+                assert_eq!(pairs["BillId"], "old-id");
+                assert_eq!(pairs["BillNo"], "old-bill");
+                html("<div class='list_table'><li class='label'>内容</li><li>旧记录</li></div>
+                      <ul class='process-list'><li><div class='row-title'>已完成<br>合成时间</div></li></ul>")
+            }
+            ("/Buaa/ImageDownload.aspx", HttpMethod::Get) => {
+                assert_eq!(pairs["fId"], "fixture-photo");
+                html("<img id='content_Image1' src='DownloadPhoto/fixture.jpg'>")
+            }
+            ("/Buaa/DownloadPhoto/fixture.jpg", HttpMethod::Get) => {
+                assert!(url.query().is_none());
+                let mut bytes = Vec::new();
+                image::codecs::png::PngEncoder::new(&mut bytes)
+                    .write_image(&[12, 34, 56], 1, 1, image::ExtendedColorType::Rgb8)
+                    .unwrap();
+                bytes
+            }
+            _ => panic!("意外请求"),
+        };
+        Ok(crate::ports::HttpResponse::new(200, request.url, body))
+    });
+    let (_dir, mut runtime) = client_runtime(transport);
+    let query = crate::domain::RepairListQuery {
+        kind: RepairKind::Repair,
+        start: "2026-01".into(),
+        end: "2026-12".into(),
+    };
+    let page = super::read::list(&mut runtime, query.clone())
+        .await
+        .unwrap();
+    let [pending, finished] = page.items.as_slice() else {
+        panic!("两条记录都应保留")
+    };
+    assert_eq!(pending.review_target, None);
+    assert_eq!(finished.review_label.as_deref(), Some("查看评价"));
+    let detail = super::read::fetch_detail_with_pn(&mut runtime, pending, "fixture-pn")
+        .await
+        .unwrap();
+    assert_eq!(detail.progress, []);
+    assert_eq!(detail.photos[0].file_id, "fixture-photo");
+    let detail = super::read::fetch_detail_with_pn(&mut runtime, finished, "fixture-pn")
+        .await
+        .unwrap();
+    assert_eq!(detail.progress[0].stage, "已完成");
+    let photo = super::read::photo(
+        &mut runtime,
+        query,
+        pending.bill_id.clone(),
+        pending.bill_no.clone(),
+        pending.photos[0].file_id.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(photo.content_type.as_deref(), Some("image/png"));
+}
+
+#[test]
+fn 图片中转仅接受同源照片目录且未知错误不是空进度() {
+    let page = url::Url::parse("https://repair.buaa.edu.cn/Buaa/ImageDownload.aspx").unwrap();
+    for src in [
+        "https://example.org/Buaa/DownloadPhoto/a.jpg",
+        "DownloadPhoto/../a.jpg",
+        "DownloadPhoto/nested/a.jpg",
+        "DownloadPhoto/a.jpg?extra=1",
+    ] {
+        assert!(
+            parser::photo_url(&format!("<img id='content_Image1' src='{src}'>"), &page).is_err()
+        );
+    }
+    assert!(parser::has_progress(br#"{"Status":false,"Message":"unknown"}"#).is_err());
 }
 
 #[tokio::test]

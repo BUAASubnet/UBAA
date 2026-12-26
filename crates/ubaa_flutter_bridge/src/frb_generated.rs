@@ -15071,7 +15071,9 @@ const _: fn() = || {
         let _: String = RepairRecord.bill_no;
         let _: String = RepairRecord.status;
         let _: Vec<crate::api::mirrors::RepairField> = RepairRecord.fields;
+        let _: Vec<crate::api::mirrors::RepairPhoto> = RepairRecord.photos;
         let _: Option<crate::api::mirrors::RepairReviewTarget> = RepairRecord.review_target;
+        let _: Option<String> = RepairRecord.review_label;
     }
     {
         let RepairRequestForm = None::<crate::api::mirrors::RepairRequestForm>.unwrap();
@@ -26341,15 +26343,19 @@ impl SseDecode for crate::api::mirrors::RepairRecord {
         let mut var_billNo = <String>::sse_decode(deserializer);
         let mut var_status = <String>::sse_decode(deserializer);
         let mut var_fields = <Vec<crate::api::mirrors::RepairField>>::sse_decode(deserializer);
+        let mut var_photos = <Vec<crate::api::mirrors::RepairPhoto>>::sse_decode(deserializer);
         let mut var_reviewTarget =
             <Option<crate::api::mirrors::RepairReviewTarget>>::sse_decode(deserializer);
+        let mut var_reviewLabel = <Option<String>>::sse_decode(deserializer);
         return crate::api::mirrors::RepairRecord {
             kind: var_kind,
             bill_id: var_billId,
             bill_no: var_billNo,
             status: var_status,
             fields: var_fields,
+            photos: var_photos,
             review_target: var_reviewTarget,
+            review_label: var_reviewLabel,
         };
     }
 }
@@ -36016,7 +36022,9 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirrors::RepairRec
             self.0.bill_no.into_into_dart().into_dart(),
             self.0.status.into_into_dart().into_dart(),
             self.0.fields.into_into_dart().into_dart(),
+            self.0.photos.into_into_dart().into_dart(),
             self.0.review_target.into_into_dart().into_dart(),
+            self.0.review_label.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -45837,10 +45845,12 @@ impl SseEncode for crate::api::mirrors::RepairRecord {
         <String>::sse_encode(self.bill_no, serializer);
         <String>::sse_encode(self.status, serializer);
         <Vec<crate::api::mirrors::RepairField>>::sse_encode(self.fields, serializer);
+        <Vec<crate::api::mirrors::RepairPhoto>>::sse_encode(self.photos, serializer);
         <Option<crate::api::mirrors::RepairReviewTarget>>::sse_encode(
             self.review_target,
             serializer,
         );
+        <Option<String>>::sse_encode(self.review_label, serializer);
     }
 }
 

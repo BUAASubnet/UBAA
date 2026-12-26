@@ -12,6 +12,7 @@ RepairRecord _record(String id) => RepairRecord(
   billNo: 'BILL-$id',
   status: '处理中',
   fields: const [RepairField(label: '地址', value: '合成地址')],
+  photos: const [],
 );
 
 RepairResult<RepairPage> _page(List<RepairRecord> records) => RepairResult(
@@ -29,6 +30,7 @@ RepairDetail _detail(String id) => RepairDetail(
 );
 
 class _Service implements RepairService {
+  RepairReviewState reviewState = RepairReviewState.readOnly;
   Future<RepairResult<RepairPage>> Function()? onList;
   Future<RepairResult<RepairDetail>> Function(String id)? onDetail;
   final detailCalls = <String>[];
@@ -52,7 +54,17 @@ class _Service implements RepairService {
   Future<RepairResult<RepairReviewView>> review(
     RepairListQuery query,
     RepairReviewTarget target,
-  ) => throw UnimplementedError();
+  ) async => RepairResult(
+    RepairReviewView(
+      target: target,
+      state: reviewState,
+      scores: reviewState == RepairReviewState.readOnly
+          ? const RepairScores(attitude: 5, efficiency: 4, quality: 5)
+          : null,
+      content: '',
+    ),
+    ConnectionMode.direct,
+  );
 
   @override
   Future<RepairResult<RepairReviewView>> reviewSubmit(
@@ -129,6 +141,58 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets('照片无需展开详情，查看评价不可写，开放评价才允许选星', (tester) async {
+    const target = RepairReviewTarget(
+      kind: RepairKind.repair,
+      billNo: 'BILL-1',
+      clientCode: 'client',
+    );
+    const record = RepairRecord(
+      kind: RepairKind.repair,
+      billId: '1',
+      billNo: 'BILL-1',
+      status: '已完成',
+      fields: [],
+      photos: [RepairPhoto(fileId: 'photo', fileName: 'fixture.jpg')],
+      reviewTarget: target,
+      reviewLabel: '查看评价',
+    );
+    final service = _Service()..onList = () async => _page([record]);
+    await _pump(tester, service, platform: TargetPlatform.android);
+    expect(find.text('查看照片'), findsOneWidget);
+    expect(service.detailCalls, isEmpty);
+    await tester.tap(find.text('查看评价'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('学校仅提供查看'), findsOneWidget);
+    expect(find.text('提交评价'), findsNothing);
+    expect(find.byIcon(Icons.star), findsNWidgets(14));
+    service.reviewState = RepairReviewState.editable;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RepairReviewPage(
+          access: RepairAccess(service: service),
+          query: const RepairListQuery(
+            kind: RepairKind.repair,
+            start: '2026-12',
+            end: '2026-12',
+          ),
+          target: target,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final label in ['服务态度', '处理效率', '服务质量']) {
+      await tester.tap(find.byTooltip('$label 4 星'));
+      await tester.pump();
+    }
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '提交评价'))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
   testWidgets('报修地址按需展开，弹出键盘后保留选项和输入', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
