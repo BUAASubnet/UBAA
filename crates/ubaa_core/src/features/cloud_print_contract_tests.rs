@@ -227,8 +227,7 @@ mod cas {
                 }
                 1 => ("/api/client/Auth/Check", json!({"code":4}), None, None),
                 2 => {
-                    let page = if webvpn { wrap(PAGE) } else { PAGE.into() };
-                    assert_eq!(url.query_pairs().next().unwrap().1, page);
+                    assert_eq!(url.query_pairs().next().unwrap().1, PAGE);
                     ("/api/client/Auth/SSoPage", bootstrap_json(), None, None)
                 }
                 3 => {
@@ -314,6 +313,65 @@ mod cas {
         for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
             check_cas(mode, SSO).await;
         }
+    }
+
+    #[tokio::test]
+    async fn cloud_print_webvpn_upload_sends_direct_back_url_and_accepts_wrapped_redirect() {
+        use std::sync::{Arc, Mutex};
+        struct UploadTransport(Arc<Mutex<Option<String>>>);
+        #[async_trait::async_trait]
+        impl HttpTransport for UploadTransport {
+            async fn execute(&self, request: HttpRequest) -> crate::error::Result<HttpResponse> {
+                assert!(request.url.starts_with("https://d.buaa.edu.cn/https/"));
+                assert_eq!(
+                    request.headers.get("Origin").map(String::as_str),
+                    Some("https://d.buaa.edu.cn")
+                );
+                let body = String::from_utf8_lossy(&request.body).into_owned();
+                *self.0.lock().unwrap() = Some(body);
+                let mut reply = HttpResponse::new(302, &request.url, Vec::new());
+                reply.headers.insert(
+                    "Location".into(),
+                    vec![
+                        crate::connection::to_webvpn_url(&format!(
+                            "{}?t=1&code=0",
+                            super::QUEUE_PAGE
+                        ))
+                        .unwrap(),
+                    ],
+                );
+                Ok(reply)
+            }
+        }
+        let captured = Arc::new(Mutex::new(None));
+        let root = ubaa_test_support::test_temp_dir("cloud-print-upload").unwrap();
+        let pdf_path = root.path().join("sample.pdf");
+        std::fs::write(&pdf_path, b"%PDF-1.4\n%%EOF\n").unwrap();
+        let store = crate::session::FileSessionStore::new(&root).unwrap();
+        let mut runtime = ClientRuntime::new(
+            ConnectionMode::WebVpn,
+            UploadTransport(Arc::clone(&captured)),
+            store,
+        )
+        .unwrap();
+        super::super::cloud_print::send_upload(
+            &mut runtime,
+            &pdf_path,
+            "sample.pdf",
+            crate::facade::cloud_print::PrintOptions {
+                color: false,
+                paper: 9,
+                duplex: 1,
+                copies: 1,
+                pages: None,
+            },
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+        let body = captured.lock().unwrap().clone().unwrap();
+        assert!(body.contains(&format!("name=\"BackURL\"\r\n\r\n{}?t=", super::QUEUE_PAGE)));
+        assert!(!body.contains("name=\"BackURL\"\r\n\r\nhttps://d.buaa.edu.cn/"));
     }
 
     async fn check_cas(mode: ConnectionMode, sso_url: &str) {

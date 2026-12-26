@@ -53,8 +53,7 @@ pub(crate) async fn login(
         Err(error) => return Err(error),
     }
     let mut url = endpoint("Auth/SSoPage");
-    url.query_pairs_mut()
-        .append_pair("backurl", &runtime.url(PAGE)?);
+    url.query_pairs_mut().append_pair("backurl", PAGE);
     let response = request(runtime, HttpRequest::get(url.as_str())).await?;
     let envelope = envelope(&response)?;
     let mode = runtime.mode();

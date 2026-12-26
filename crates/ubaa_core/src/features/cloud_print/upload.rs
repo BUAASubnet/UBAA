@@ -84,7 +84,7 @@ pub(crate) async fn send_upload(
         ("dwFrom", from.to_string()),
         ("dwTo", to.to_string()),
         ("dwCopies", options.copies.to_string()),
-        ("BackURL", runtime.url(&format!("{QUEUE_PAGE}?t={tick}"))?),
+        ("BackURL", format!("{QUEUE_PAGE}?t={tick}")),
     ] {
         body.extend_from_slice(
             format!(
