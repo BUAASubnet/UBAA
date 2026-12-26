@@ -211,6 +211,14 @@ final class _PausedLocalClient implements BridgeSessionClient {
   void onNetworkChanged({required bool online}) =>
       inner.onNetworkChanged(online: online);
   @override
+  void onForegroundResumed({
+    required Duration backgroundDuration,
+    required bool networkChanged,
+  }) => inner.onForegroundResumed(
+    backgroundDuration: backgroundDuration,
+    networkChanged: networkChanged,
+  );
+  @override
   Future<void> resetNetworkRouting() => inner.resetNetworkRouting();
   @override
   void bindAccountGeneration({

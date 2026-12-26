@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/app_service_host.dart';
@@ -147,6 +148,7 @@ class UbaaAppHost extends StatefulWidget {
     this.backend,
     this.backendFactory,
     this.networkChanges,
+    this.networkMonitor,
     this.credentialVault,
     this.localAccountStore,
     this.media = const UbaaHostMedia(),
@@ -179,6 +181,7 @@ class UbaaAppHost extends StatefulWidget {
 
   final BridgeAdapter? backend;
   final Stream<bool>? networkChanges;
+  final LocalNetworkMonitor? networkMonitor;
   final FutureOr<BridgeAdapter> Function()? backendFactory;
   final CredentialVault? credentialVault;
   final LocalAccountStore? localAccountStore;

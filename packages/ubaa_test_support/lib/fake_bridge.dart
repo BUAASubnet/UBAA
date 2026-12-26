@@ -256,6 +256,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   int revokeGenerationCalls = 0;
 
   final List<bool> networkChangedCalls = <bool>[];
+  final List<({Duration backgroundDuration, bool networkChanged})>
+  foregroundResumes = <({Duration backgroundDuration, bool networkChanged})>[];
   final List<({String requestId, String password})> suppliedL0bCredentials =
       <({String requestId, String password})>[];
   final List<String> declinedL0bRequestIds = <String>[];
@@ -410,6 +412,17 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   void onNetworkChanged({required bool online}) {
     networkChangedCalls.add(online);
+  }
+
+  @override
+  void onForegroundResumed({
+    required Duration backgroundDuration,
+    required bool networkChanged,
+  }) {
+    foregroundResumes.add((
+      backgroundDuration: backgroundDuration,
+      networkChanged: networkChanged,
+    ));
   }
 
   @override

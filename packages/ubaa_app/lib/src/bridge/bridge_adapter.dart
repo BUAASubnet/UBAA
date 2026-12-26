@@ -211,6 +211,11 @@ abstract interface class BridgeSessionClient {
 
   void onNetworkChanged({required bool online});
 
+  void onForegroundResumed({
+    required Duration backgroundDuration,
+    required bool networkChanged,
+  });
+
   Future<void> resetNetworkRouting();
 
   void bindAccountGeneration({

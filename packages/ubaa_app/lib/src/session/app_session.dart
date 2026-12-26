@@ -659,6 +659,12 @@ final class AppSession {
     );
   }
 
+  /// 同步离线标记而不触发 Core 重置或额外重验（用于延迟冷启动前对齐网络基线）。
+  void syncOfflineState({required bool online}) {
+    if (_disposed) return;
+    _offline.value = !online;
+  }
+
   /// 断网 0ms 立即收敛至离线提示；恢复联网仅通知 Core 重置连接池并按 SWR 重验可见过期槽位。
   void onNetworkChanged(bool online) {
     if (_disposed) return;
@@ -670,13 +676,35 @@ final class AppSession {
     unawaited(store.revalidateStaleVisible());
   }
 
-  /// 前台恢复：按 SWR `staleTime` 重验可见超期槽位。
-  Future<void> onForegroundResumed() async {
+  /// 前台恢复：先通知 Core 重建连接池/路由并同步开启可见超期槽位重验，再切换在线态，
+  /// 避免 `_offline` 同步通知早于 Core 恢复与槽位进入 busy 态。
+  Future<void> onForegroundResumed({
+    Duration backgroundDuration = Duration.zero,
+    bool? online,
+    bool networkChanged = false,
+  }) async {
+    if (_disposed) return;
+    if (online == false) {
+      _offline.value = true;
+      return;
+    }
     final scope = _activeScope;
-    if (_disposed || scope == null || !scope.isActive) return;
-    if (_phase.value != AppPhase.home) return;
-    if (_offline.value) return;
-    await store.revalidateStaleVisible();
+    if (scope == null || !scope.isActive || _phase.value != AppPhase.home) {
+      if (online == true) {
+        _offline.value = false;
+      }
+      return;
+    }
+    if (online == null && _offline.value) return;
+    scope.client.onForegroundResumed(
+      backgroundDuration: backgroundDuration,
+      networkChanged: networkChanged,
+    );
+    final revalidation = store.revalidateStaleVisible();
+    if (online == true) {
+      _offline.value = false;
+    }
+    await revalidation;
   }
 
   /// 诊断排障：显式重置网络连接池与路由状态并重验当前可见槽位。

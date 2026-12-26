@@ -140,9 +140,15 @@ Future<Object?> _readLocalSignin(
   final r = await client.signinToday(mode: BridgeReadMode.cached);
   if (r == null) return null;
   final (data, meta) = r;
+  final fetchedAtSeconds = meta.fetchedAt ?? 0;
   return bridgeWithEvidence(
     bridgeMapCachedSignin(data, meta.route),
-    bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
+    bridgePersistedEvidence(
+      fetchedAtSeconds,
+      meta.complete,
+      accountId,
+      scopeDate: homeDateKey(homeCampusTime(bridgeCacheTime(fetchedAtSeconds))),
+    ),
   );
 }
 
@@ -225,7 +231,19 @@ Future<Object?> fetchLiveCoreSlot(
       final (data, meta) = bridgeRequireOnlineRead(
         await client.signinToday(mode: BridgeReadMode.auto),
       );
-      return bridgeMapSigninHome(data, meta.route);
+      final fetchedAt = DateTime.now();
+      return bridgeMapSigninHome(
+        data,
+        meta.route,
+        evidence: DataEvidence(
+          origin: DataOrigin.online,
+          fetchedAt: fetchedAt,
+          complete: meta.complete,
+          savedForOffline: true,
+          accountId: accountId,
+          scopeDate: homeDateKey(homeCampusTime(fetchedAt)),
+        ),
+      );
     case CoreSlotId.campusProfile:
       final (data, _) = bridgeRequireOnlineRead(
         await client.userProfile(mode: BridgeReadMode.auto),

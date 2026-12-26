@@ -261,6 +261,8 @@ final class HostSessionBindings {
     }
   }
 
+  void onBackgrounded() => _home.onBackgrounded();
+
   void onForegroundResumed() => _home.onForegroundResumed();
 
   /// 离开功能页后保留查询与快照，释放可见引用。

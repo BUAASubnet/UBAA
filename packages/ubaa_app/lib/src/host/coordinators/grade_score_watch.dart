@@ -74,7 +74,12 @@ final class HostGradeScoreWatch {
     if (previous != _scope) onForegroundResumed();
   }
 
-  void onForegroundResumed() {
+  void onForegroundResumed([HomeState? home]) {
+    _homeReadyChecked = false;
+    if (home != null) {
+      if (_autoCheckAllowed?.call() != false) onHomeReady(home);
+      return;
+    }
     if (_autoCheckAllowed?.call() == true) unawaited(check());
   }
 

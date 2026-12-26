@@ -240,6 +240,24 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   }
 
   @override
+  void onForegroundResumed({
+    required Duration backgroundDuration,
+    required bool networkChanged,
+  }) {
+    try {
+      final clampedMs = backgroundDuration.inMilliseconds
+          .clamp(0, 0xFFFFFFFF)
+          .toInt();
+      _client.onForegroundResumed(
+        backgroundMs: clampedMs,
+        networkChanged: networkChanged,
+      );
+    } on Object {
+      // 前台恢复只是提示，连接结果仍由实际请求判断。
+    }
+  }
+
+  @override
   Future<void> resetNetworkRouting() async {
     try {
       await _client.resetNetworkRouting();

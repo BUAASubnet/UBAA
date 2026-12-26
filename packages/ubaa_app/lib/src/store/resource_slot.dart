@@ -14,12 +14,14 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     required this.staleTime,
     required this.backing,
     this.onListenerCountChanged,
+    this.isDataStale,
   }) : super(SlotState<T>.initial());
 
   SlotFailure? onFailure;
   final Duration staleTime;
   final ResourceBacking backing;
   final void Function(int count)? onListenerCountChanged;
+  final bool Function(T data, DateTime now)? isDataStale;
 
   final Map<VoidCallback, int> _listenerRefs = <VoidCallback, int>{};
   int _listenerCount = 0;
@@ -58,6 +60,10 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
   bool isStale(DateTime now) {
     final current = value;
     if (current.stale || current.updatedAt == null) return true;
+    if (current.data case final data?
+        when isDataStale?.call(data, now) == true) {
+      return true;
+    }
     return now.difference(current.updatedAt!) > staleTime;
   }
 

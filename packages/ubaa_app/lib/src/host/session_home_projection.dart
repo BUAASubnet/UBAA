@@ -21,6 +21,7 @@ final class SessionHomeProjection {
   Timer? _boundaryTimer;
   String? _visibleDate;
   bool _visible = false;
+  bool _backgrounded = false;
   bool _cacheCleared = false;
   final AppSession _session;
   final DateTime Function() _now;
@@ -57,11 +58,14 @@ final class SessionHomeProjection {
       compute: _computeHomeActivity,
     );
     _store.scheduleToday.addListener(_onScheduleOrSigninChanged);
+    _store.scheduleWeek.addListener(_onScheduleOrSigninChanged);
+    _store.scheduleWeeks.addListener(_onScheduleOrSigninChanged);
+    _store.importedSchedule.addListener(_onScheduleOrSigninChanged);
     _store.signinToday.addListener(_onScheduleOrSigninChanged);
   }
 
   void _onScheduleOrSigninChanged() {
-    if (_visible) _scheduleNextBoundary();
+    if (_visible && !_backgrounded) _scheduleNextBoundary();
   }
 
   HomeState _computeHomeState() {
@@ -152,8 +156,16 @@ final class SessionHomeProjection {
     );
   }
 
+  List<WeekPresentation> _scheduleWeeks() =>
+      _store.scheduleWeeks.value.data?.details
+          .map((d) => d.presentation)
+          .whereType<WeekPresentation>()
+          .toList(growable: false) ??
+      const <WeekPresentation>[];
+
   HomeScheduleState _resolveScheduleState(DateTime campusNow, String today) {
-    final todaySnap = _todaySnapshot(today);
+    final weeks = _scheduleWeeks();
+    final todaySnap = _todaySnapshot(today, campusNow, weeks);
     final todayCourses = todaySnap.details
         .where((d) => d.presentation is TodayCoursePresentation)
         .toList(growable: false);
@@ -177,18 +189,12 @@ final class SessionHomeProjection {
       campusNow.day + 1,
     );
     final tomorrowKey = homeDateKey(tomorrowDate);
-    final weeks =
-        _store.scheduleWeeks.value.data?.details
-            .map((d) => d.presentation)
-            .whereType<WeekPresentation>()
-            .toList(growable: false) ??
-        const <WeekPresentation>[];
     final tomorrowWeek = homeWeekOn(weeks, tomorrowDate);
-    final projected = _projectTomorrowSchedule(
+    final projected = _projectDaySchedule(
       campusNow: campusNow,
-      tomorrowDate: tomorrowDate,
+      targetDate: tomorrowDate,
       weeks: weeks,
-      tomorrowWeek: tomorrowWeek,
+      targetWeek: tomorrowWeek,
     );
     if (projected == null || projected.error != null) {
       return HomeScheduleState(date: today, snapshot: todaySnap);
@@ -211,19 +217,15 @@ final class SessionHomeProjection {
     );
   }
 
-  FeatureResult? _projectTomorrowSchedule({
+  FeatureResult? _projectDaySchedule({
     required DateTime campusNow,
-    required DateTime tomorrowDate,
+    required DateTime targetDate,
     required List<WeekPresentation> weeks,
-    required WeekPresentation? tomorrowWeek,
+    required WeekPresentation? targetWeek,
   }) {
     final imported = _store.importedSchedule.value;
     if (imported.data case final hubWeeks? when hubWeeks.isNotEmpty) {
-      final day = DateTime(
-        tomorrowDate.year,
-        tomorrowDate.month,
-        tomorrowDate.day,
-      );
+      final day = DateTime(targetDate.year, targetDate.month, targetDate.day);
       for (final (index, week) in hubWeeks.indexed) {
         final start = homeParseDate(week.startDate);
         final end = homeParseDate(week.endDate);
@@ -232,7 +234,7 @@ final class SessionHomeProjection {
             !day.isBefore(start) &&
             !day.isAfter(end)) {
           final weekMeta =
-              tomorrowWeek ??
+              targetWeek ??
               WeekPresentation(
                 number: index + 1,
                 startDate: week.startDate,
@@ -251,33 +253,67 @@ final class SessionHomeProjection {
               savedForOffline: true,
             ),
           );
-          return homeProjectScheduleDay(weekly, weekMeta, tomorrowDate);
+          return homeProjectScheduleDay(weekly, weekMeta, targetDate);
         }
       }
     }
-    final currentWeek = homeWeekOn(weeks, campusNow);
     final weeklySlot = _store.scheduleWeek.value;
-    if (tomorrowWeek != null &&
-        currentWeek != null &&
-        currentWeek.number == tomorrowWeek.number &&
+    final weeklyFetchedAt =
+        weeklySlot.data?.evidence?.fetchedAt ?? weeklySlot.updatedAt;
+    final cachedWeek = homeWeekOn(
+      weeks,
+      weeklyFetchedAt != null ? homeCampusTime(weeklyFetchedAt) : campusNow,
+    );
+    if (targetWeek != null &&
+        cachedWeek != null &&
+        cachedWeek.number == targetWeek.number &&
         weeklySlot.data != null) {
-      return homeProjectScheduleDay(
-        weeklySlot.data!,
-        tomorrowWeek,
-        tomorrowDate,
-      );
+      return homeProjectScheduleDay(weeklySlot.data!, targetWeek, targetDate);
     }
     return null;
   }
 
-  FeatureSnapshot _todaySnapshot(String today) {
+  FeatureSnapshot _todaySnapshot(
+    String today,
+    DateTime campusNow,
+    List<WeekPresentation> weeks,
+  ) {
     final slot = _store.scheduleToday.value;
     final scopeDate = slot.data?.evidence?.scopeDate;
-    if (slot.hasData && scopeDate != null && scopeDate != today) {
-      return slotToFeatureSnapshot(
-        FeatureId.schedule,
-        SlotState<FeatureResult>(activity: slot.activity, issue: slot.issue),
+    final isCrossDay = slot.hasData && scopeDate != null && scopeDate != today;
+    if (!slot.hasData || isCrossDay) {
+      final todayDate = DateTime(
+        campusNow.year,
+        campusNow.month,
+        campusNow.day,
       );
+      final projected = _projectDaySchedule(
+        campusNow: campusNow,
+        targetDate: todayDate,
+        weeks: weeks,
+        targetWeek: homeWeekOn(weeks, todayDate),
+      );
+      if (projected != null && projected.error == null) {
+        return slotToFeatureSnapshot(
+          FeatureId.schedule,
+          SlotState<FeatureResult>(
+            data: projected,
+            activity: slot.activity,
+            updatedAt:
+                projected.evidence?.fetchedAt ??
+                _store.importedSchedule.value.updatedAt ??
+                _store.scheduleWeek.value.updatedAt,
+            stale: true,
+            issue: slot.issue,
+          ),
+        );
+      }
+      if (isCrossDay) {
+        return slotToFeatureSnapshot(
+          FeatureId.schedule,
+          SlotState<FeatureResult>(activity: slot.activity, issue: slot.issue),
+        );
+      }
     }
     return slotToFeatureSnapshot(FeatureId.schedule, slot);
   }
@@ -346,22 +382,54 @@ final class SessionHomeProjection {
     onVisibilityChanged(_visible);
   }
 
+  void onBackgrounded() {
+    _backgrounded = true;
+    _boundaryTimer?.cancel();
+    _boundaryTimer = null;
+  }
+
   void onVisibilityChanged(bool visible) {
+    final wasVisible = _visible;
     _visible = visible;
     _store.setHomeVisible(visible);
     _boundaryTimer?.cancel();
+    _boundaryTimer = null;
     if (!visible) return;
     if (_cacheCleared) {
       _cacheCleared = false;
       unawaited(refresh());
       _scheduleNextBoundary();
     } else {
-      onForegroundResumed();
+      _refreshVisibleHome();
+      if (!wasVisible &&
+          !_session.offline.value &&
+          _store.scheduleToday.isStale(_now())) {
+        unawaited(
+          _store.refreshCoreSlot(
+            CoreSlotId.scheduleToday,
+            userInitiated: false,
+            forceRefresh: false,
+          ),
+        );
+      }
     }
   }
 
   void onForegroundResumed() {
+    _backgrounded = false;
     if (!_visible) return;
+    _refreshVisibleHome();
+  }
+
+  void _refreshVisibleHome() {
+    _visibleDate = homeDateKey(homeCampusTime(_now()));
+    _dateRevision.value++;
+    unawaited(_store.recomputeHomeTodosLocal());
+    _scheduleNextBoundary();
+  }
+
+  void _onBoundaryReached() {
+    if (!_visible || _backgrounded) return;
     final today = homeDateKey(homeCampusTime(_now()));
     final state = _store.scheduleToday.value;
     final dayChanged = _visibleDate != null && _visibleDate != today;
@@ -376,8 +444,7 @@ final class SessionHomeProjection {
         _store.refreshCoreSlot(
           CoreSlotId.scheduleToday,
           userInitiated: false,
-          forceRefresh: true,
-          supersedeInFlight: true,
+          forceRefresh: false,
         ),
       );
     }
@@ -386,7 +453,11 @@ final class SessionHomeProjection {
 
   void _scheduleNextBoundary() {
     _boundaryTimer?.cancel();
+    _boundaryTimer = null;
+    if (!_visible || _backgrounded) return;
     final campusNow = homeCampusTime(_now());
+    final today = homeDateKey(campusNow);
+    final todaySnap = _todaySnapshot(today, campusNow, _scheduleWeeks());
     DateTime asFixedWallUtc(DateTime wall) => DateTime.utc(
       wall.year,
       wall.month,
@@ -411,9 +482,7 @@ final class SessionHomeProjection {
       }
     }
 
-    for (final detail
-        in _store.scheduleToday.value.data?.details ??
-            const <FeatureDetail>[]) {
+    for (final detail in todaySnap.details) {
       final p = detail.presentation;
       if (p is TodayCoursePresentation) {
         final period = homeCoursePeriod(p.time, campusNow);
@@ -441,7 +510,7 @@ final class SessionHomeProjection {
     final delay = nextUtc.difference(campusNowUtc);
     _boundaryTimer = Timer(
       delay < const Duration(seconds: 1) ? const Duration(seconds: 1) : delay,
-      onForegroundResumed,
+      _onBoundaryReached,
     );
   }
 
@@ -453,6 +522,9 @@ final class SessionHomeProjection {
 
   void dispose() {
     _store.scheduleToday.removeListener(_onScheduleOrSigninChanged);
+    _store.scheduleWeek.removeListener(_onScheduleOrSigninChanged);
+    _store.scheduleWeeks.removeListener(_onScheduleOrSigninChanged);
+    _store.importedSchedule.removeListener(_onScheduleOrSigninChanged);
     _store.signinToday.removeListener(_onScheduleOrSigninChanged);
     resetVisibility();
     homeState.dispose();

@@ -13,6 +13,7 @@ import 'package:ubaa_app/ui.dart';
 UbaaAppHost buildTestHost({
   BridgeAdapter? backend,
   Stream<bool>? networkChanges,
+  LocalNetworkMonitor? networkMonitor,
   FutureOr<BridgeAdapter> Function()? backendFactory,
   CredentialVault? credentialVault,
   LocalAccountStore? localAccountStore,
@@ -47,6 +48,7 @@ UbaaAppHost buildTestHost({
 }) => UbaaAppHost(
   backend: backend,
   networkChanges: networkChanges,
+  networkMonitor: networkMonitor,
   backendFactory: backendFactory,
   credentialVault: credentialVault,
   localAccountStore: localAccountStore,

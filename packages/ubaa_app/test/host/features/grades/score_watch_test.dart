@@ -90,6 +90,93 @@ void main() {
     watch.consumeNotice();
     expect(watch.notice, isNull);
   });
+
+  test('前台恢复时若首页仍在重验则延迟成绩检查，首页空闲则立即检查', () async {
+    final client = _GraduateClient();
+    var now = DateTime.utc(2026, 12, 8);
+    final session = AppSession(
+      configDir: '/tmp/ubaa-grade-watch-resume-defer',
+      now: () => now,
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    const key = GradesOverviewKey();
+    const stats = GraduateGradeStatistics(gpaCredits: 1, averageCredits: 1);
+    client.remoteDynamicData[key] = FeatureResult.success(
+      evidence: DataEvidence(
+        accountId: 'id',
+        origin: DataOrigin.online,
+        fetchedAt: now,
+        complete: true,
+        savedForOffline: true,
+      ),
+      resolvedRoute: ConnectionMode.direct,
+      overview: const GraduateGradesOverview(
+        grades: [
+          GradeRecord(
+            termCode: 'term',
+            courseName: '合成课程',
+            courseCode: 'course',
+            score: '90',
+          ),
+        ],
+        terms: [
+          GraduateGradeTerm(code: 'term', name: '合成学期', statistics: stats),
+        ],
+        statistics: stats,
+      ),
+    );
+    final watch = HostGradeScoreWatch(
+      session: session,
+      store: MemoryGradeScoreStore(),
+      autoCheckAllowed: () => true,
+      onChanged: () {},
+    );
+    addTearDown(watch.dispose);
+
+    HomeState buildHome({required bool busy, required bool projected}) =>
+        HomeState(
+          now: now,
+          sources: const {},
+          schedule: const HomeScheduleState(
+            date: '2026-12-08',
+            snapshot: FeatureSnapshot(
+              feature: FeatureId.schedule,
+              status: FeatureLoadStatus.empty,
+            ),
+          ),
+          todos: const [],
+          projected: projected,
+          busy: busy,
+          offline: false,
+        );
+
+    // 1. 首次首页空闲时触发检查。
+    watch.onHomeReady(buildHome(busy: false, projected: true));
+    await Future<void>.delayed(Duration.zero);
+    expect(client.fetchedDynamicSlots, [key]);
+
+    // 超过成绩槽 staleTime 后，前台恢复时首页正忙（重验中）-> 延迟检查。
+    now = now.add(const Duration(minutes: 31));
+    watch.onForegroundResumed(buildHome(busy: true, projected: true));
+    await Future<void>.delayed(Duration.zero);
+    expect(client.fetchedDynamicSlots, [key]);
+
+    // 首页重验完成且 projected=true -> 自动触发检查。
+    watch.onHomeReady(buildHome(busy: false, projected: true));
+    await Future<void>.delayed(Duration.zero);
+    expect(client.fetchedDynamicSlots, [key, key]);
+
+    // 2. 再次超过 staleTime，前台恢复时首页已空闲 -> 立即触发检查。
+    now = now.add(const Duration(minutes: 31));
+    watch.onForegroundResumed(buildHome(busy: false, projected: true));
+    await Future<void>.delayed(Duration.zero);
+    expect(client.fetchedDynamicSlots, [key, key, key]);
+  });
 }
 
 class _GraduateClient extends FakeBridgeSessionClient {

@@ -254,18 +254,23 @@ void main() {
       await Future<void>.microtask(() {});
       expect(events.hasListener, isFalse);
       client.fetchedCoreSlots.clear();
+      client.foregroundResumes.clear();
       await tester.pump(const Duration(hours: 1));
 
       tester.showApp(resume: false);
       await accounts.settle(tester);
       await tester.pump();
       expect(events.hasListener, isTrue);
+      expect(client.foregroundResumes, [
+        (backgroundDuration: const Duration(hours: 1), networkChanged: false),
+      ]);
       expect(client.fetchedCoreSlots, isNotEmpty);
       final readsAfterShow = client.fetchedCoreSlots.length;
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await accounts.settle(tester);
       await tester.pump();
+      expect(client.foregroundResumes.length, 1);
       expect(client.fetchedCoreSlots.length, readsAfterShow);
       await tester.pumpWidget(const SizedBox());
       expect(events.hasListener, isFalse);

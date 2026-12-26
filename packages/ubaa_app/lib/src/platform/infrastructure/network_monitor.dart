@@ -67,9 +67,40 @@ final class LocalNetworkMonitor {
   Set<String>? _pending;
   int _epoch = 0;
   int _revision = 0;
+  int _resumeInFlight = 0;
   bool _disposed = false;
 
   Stream<bool> get changes => _controller.stream;
+
+  /// 后台挂起或取消在途恢复读取，避免迟到结果污染已提交基线。
+  void pause() => _stop();
+
+  /// 前台恢复时同步读取当前网络状态并立即提交基线，避免重订阅后 800ms 延迟重复通知。
+  Future<({bool online, bool changed})> resume() async {
+    if (_disposed) {
+      return (online: _committed?.isNotEmpty ?? true, changed: false);
+    }
+    _cancelDebounce();
+    final epoch = _epoch;
+    final revision = ++_revision;
+    _resumeInFlight++;
+    try {
+      final state = _normalize(await _readState());
+      if (_disposed || epoch != _epoch || revision != _revision) {
+        return (online: _committed?.isNotEmpty ?? true, changed: false);
+      }
+      _cancelDebounce();
+      final previous = _committed;
+      final changed = previous != null && !setEquals(previous, state);
+      _committed = Set<String>.unmodifiable(state);
+      _revision++;
+      return (online: state.isNotEmpty, changed: changed);
+    } on Object {
+      return (online: _committed?.isNotEmpty ?? true, changed: false);
+    } finally {
+      _resumeInFlight--;
+    }
+  }
 
   void _start() {
     if (_disposed || _controller.isClosed) return;
@@ -79,13 +110,20 @@ final class LocalNetworkMonitor {
       _revision++;
       _accept(state, epoch);
     }, onError: (Object _) {});
-    unawaited(_read(epoch, revision));
+    if (_resumeInFlight == 0) {
+      unawaited(_read(epoch, revision));
+    }
   }
 
   Future<void> _read(int epoch, int revision) async {
     try {
       final state = await _readState();
-      if (_disposed || epoch != _epoch || revision != _revision) return;
+      if (_disposed ||
+          epoch != _epoch ||
+          revision != _revision ||
+          _resumeInFlight > 0) {
+        return;
+      }
       _accept(state, epoch);
     } on Object {
       /* 临时失败交给既有退避及手动重试。 */

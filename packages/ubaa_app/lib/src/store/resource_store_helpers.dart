@@ -102,6 +102,16 @@ final class CourseHubState {
   };
 }
 
+bool _isScopeDateStale(FeatureResult data, DateTime now) {
+  final evidence = data.evidence;
+  final scopeDate =
+      evidence?.scopeDate ??
+      (evidence == null
+          ? null
+          : homeDateKey(homeCampusTime(evidence.fetchedAt)));
+  return scopeDate != null && scopeDate != homeDateKey(homeCampusTime(now));
+}
+
 ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
   final stale = id.staleTime;
   final backing = id.backing;
@@ -139,6 +149,11 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
       backing: backing,
     ),
     CoreSlotId.scheduleToday ||
+    CoreSlotId.signinToday => ResourceSlot<FeatureResult>(
+      staleTime: stale,
+      backing: backing,
+      isDataStale: _isScopeDateStale,
+    ),
     CoreSlotId.scheduleWeek ||
     CoreSlotId.scheduleWeeks ||
     CoreSlotId.scheduleTerms ||
@@ -149,7 +164,6 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
     CoreSlotId.ygdk ||
     CoreSlotId.bykcChosen ||
     CoreSlotId.cgyyOrders ||
-    CoreSlotId.signinToday ||
     CoreSlotId.exams ||
     CoreSlotId.grades => ResourceSlot<FeatureResult>(
       staleTime: stale,

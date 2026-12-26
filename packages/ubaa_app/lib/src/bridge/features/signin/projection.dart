@@ -4,11 +4,13 @@ import '../../support/mapping.dart' show bridgeCountResult;
 
 FeatureResult bridgeMapSigninHome(
   List<SigninClass> items,
-  ConnectionMode route,
-) => bridgeCountResult(
+  ConnectionMode route, {
+  DataEvidence? evidence,
+}) => bridgeCountResult(
   items.length,
   '门今日课程',
   resolvedRoute: route,
+  evidence: evidence,
   details: [
     for (final item in items)
       _signinDetail(
@@ -27,11 +29,13 @@ FeatureResult bridgeMapSigninHome(
 
 FeatureResult bridgeMapCachedSignin(
   List<SigninClass> items,
-  ConnectionMode route,
-) => bridgeCountResult(
+  ConnectionMode route, {
+  DataEvidence? evidence,
+}) => bridgeCountResult(
   items.length,
   '门今日课程',
   resolvedRoute: route,
+  evidence: evidence,
   details: [
     for (final item in items)
       _signinDetail(

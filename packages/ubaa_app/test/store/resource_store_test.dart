@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/bridge/features/signin/projection.dart';
 import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart' show SigninClass;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -643,6 +645,104 @@ void main() {
     addTearDown(next.dispose);
     expect(next.accountScopeSnapshot, initialAccountScope);
   });
+
+  test(
+    'scheduleToday 与 signinToday 跨校园日历日立即视为过期并随 revalidateStaleVisible 重验一次',
+    () async {
+      var now = DateTime.utc(2026, 12, 7, 15, 59); // 23:59 CST
+      final client = FakeBridgeSessionClient();
+      final store = ResourceStore(client: client, now: () => now);
+      addTearDown(store.dispose);
+
+      FeatureResult datedSchedule(String title) => FeatureResult.success(
+        details: [FeatureDetail(title: title)],
+        evidence: DataEvidence(
+          accountId: 'fixture',
+          origin: DataOrigin.online,
+          fetchedAt: now,
+          complete: true,
+          savedForOffline: true,
+          scopeDate: '2026-12-07',
+        ),
+      );
+      final signinItems = <SigninClass>[
+        const SigninClass(
+          courseId: 'c-101',
+          courseName: '计算机网络',
+          classBeginTime: '08:00',
+          classEndTime: '09:35',
+          signStatus: 0,
+          signinTarget: 'sched-1',
+          signinEligibility: ActionEligibility.allowed,
+        ),
+      ];
+      final mappedSignin = bridgeMapSigninHome(
+        signinItems,
+        ConnectionMode.direct,
+        evidence: DataEvidence(
+          accountId: 'fixture',
+          origin: DataOrigin.online,
+          fetchedAt: now,
+          complete: true,
+          savedForOffline: true,
+          scopeDate: homeDateKey(homeCampusTime(now)),
+        ),
+      );
+
+      store.scheduleToday.seed(
+        datedSchedule('昨日课程'),
+        updatedAt: now,
+        stale: false,
+      );
+      store.signinToday.seed(mappedSignin, updatedAt: now, stale: false);
+      store.exams.seed(
+        const FeatureResult.success(details: [FeatureDetail(title: '期末考试')]),
+        updatedAt: now,
+        stale: false,
+      );
+      store.setHomeVisible(true);
+
+      expect(store.scheduleToday.isStale(now), isFalse);
+      expect(store.signinToday.isStale(now), isFalse);
+      expect(store.exams.isStale(now), isFalse);
+
+      // 仅过 2 分钟（远小于 staleTime），但已跨过校园午夜 00:00 CST。
+      now = DateTime.utc(2026, 12, 7, 16, 1);
+      expect(store.scheduleToday.isStale(now), isTrue);
+      expect(store.signinToday.isStale(now), isTrue);
+      expect(store.exams.isStale(now), isFalse);
+
+      // 无显式 scopeDate 时也按 evidence.fetchedAt 的校园日期跨日失效。
+      final signinWithoutScopeDate = bridgeMapCachedSignin(
+        signinItems,
+        ConnectionMode.direct,
+        evidence: DataEvidence(
+          accountId: 'fixture',
+          origin: DataOrigin.persisted,
+          fetchedAt: DateTime.utc(2026, 12, 7, 15, 59),
+          complete: true,
+          savedForOffline: true,
+        ),
+      );
+      store.signinToday.seed(
+        signinWithoutScopeDate,
+        updatedAt: DateTime.utc(2026, 12, 7, 15, 59),
+        stale: false,
+      );
+      expect(store.signinToday.isStale(now), isTrue);
+
+      await store.revalidateStaleVisible();
+      expect(
+        client.fetchedCoreSlots.where((id) => id == CoreSlotId.scheduleToday),
+        hasLength(1),
+      );
+      expect(
+        client.fetchedCoreSlots.where((id) => id == CoreSlotId.signinToday),
+        hasLength(1),
+      );
+      expect(client.fetchedCoreSlots, isNot(contains(CoreSlotId.exams)));
+    },
+  );
 }
 
 final class _OverlayClient extends FakeBridgeSessionClient {

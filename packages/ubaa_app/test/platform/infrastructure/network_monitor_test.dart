@@ -351,6 +351,168 @@ void main() {
       time.flushMicrotasks();
     });
   });
+
+  test(
+    'resume(): 后台离线->联网、联网->离线、WiFi->5G 均立即返回且无 800ms 重复事件，前台后续切换仍保持 800ms 防抖',
+    () {
+      fakeAsync((time) {
+        final events = StreamController<Set<String>>.broadcast();
+        var current = const <String>{};
+        final monitor = LocalNetworkMonitor(
+          readState: () async => current,
+          events: events.stream,
+        );
+        final hints = <bool>[];
+
+        // 初始离线。
+        var sub = monitor.changes.listen(hints.add);
+        time.flushMicrotasks();
+        expect(hints, [false]);
+        hints.clear();
+
+        // 切入后台（取消订阅），期间网络从离线变为 WiFi。
+        unawaited(sub.cancel());
+        time.flushMicrotasks();
+        current = const {'wifi'};
+
+        ({bool online, bool changed})? resumed;
+        unawaited(monitor.resume().then((value) => resumed = value));
+        time.flushMicrotasks();
+        expect(resumed, (online: true, changed: true));
+
+        // 重新订阅后 800ms 内外均不重复触发。
+        sub = monitor.changes.listen(hints.add);
+        time.elapse(const Duration(seconds: 2));
+        expect(hints, isEmpty);
+
+        // 切入后台，期间网络从 WiFi 变为离线；即使先重订阅再调 resume() 也不竞争或重复发事件。
+        unawaited(sub.cancel());
+        time.flushMicrotasks();
+        current = const <String>{};
+
+        sub = monitor.changes.listen(hints.add);
+        resumed = null;
+        unawaited(monitor.resume().then((value) => resumed = value));
+        time.flushMicrotasks();
+        expect(resumed, (online: false, changed: true));
+        time.elapse(const Duration(seconds: 2));
+        expect(hints, isEmpty);
+
+        // 回到在线 WiFi 基线后，后台切换为 5G（mobile）。
+        unawaited(sub.cancel());
+        time.flushMicrotasks();
+        current = const {'wifi'};
+        unawaited(monitor.resume().then((value) => resumed = value));
+        time.flushMicrotasks();
+        expect(resumed, (online: true, changed: true));
+
+        current = const {'mobile'};
+        resumed = null;
+        unawaited(monitor.resume().then((value) => resumed = value));
+        time.flushMicrotasks();
+        expect(resumed, (online: true, changed: true));
+
+        sub = monitor.changes.listen(hints.add);
+        time.elapse(const Duration(seconds: 2));
+        expect(hints, isEmpty);
+
+        // 恢复到前台后，再次切换网络仍严格遵守 800ms 防抖。
+        events.add(const {'wifi'});
+        time.elapse(const Duration(milliseconds: 799));
+        expect(hints, isEmpty);
+        time.elapse(const Duration(milliseconds: 1));
+        expect(hints, [true]);
+
+        unawaited(sub.cancel());
+        monitor.dispose();
+        unawaited(events.close());
+        time.flushMicrotasks();
+      });
+    },
+  );
+
+  test('resume(): 读取异常时安全回退到已提交在线状态且不破坏基线', () {
+    fakeAsync((time) {
+      final events = StreamController<Set<String>>.broadcast();
+      var fail = false;
+      var current = const {'wifi'};
+      final monitor = LocalNetworkMonitor(
+        readState: () async {
+          if (fail) throw StateError('os network read error');
+          return current;
+        },
+        events: events.stream,
+      );
+
+      final sub = monitor.changes.listen((_) {});
+      time.flushMicrotasks();
+
+      fail = true;
+      ({bool online, bool changed})? result;
+      unawaited(monitor.resume().then((value) => result = value));
+      time.flushMicrotasks();
+      expect(result, (online: true, changed: false));
+
+      // 离线基线下读取失败返回 online: false, changed: false。
+      fail = false;
+      current = const <String>{};
+      unawaited(monitor.resume().then((value) => result = value));
+      time.flushMicrotasks();
+      expect(result, (online: false, changed: true));
+
+      fail = true;
+      unawaited(monitor.resume().then((value) => result = value));
+      time.flushMicrotasks();
+      expect(result, (online: false, changed: false));
+
+      unawaited(sub.cancel());
+      monitor.dispose();
+      unawaited(events.close());
+      time.flushMicrotasks();
+    });
+  });
+
+  test('resume(): 在途被 pause() 取消时不得覆盖已提交基线', () {
+    fakeAsync((time) {
+      final events = StreamController<Set<String>>.broadcast();
+      final pending = Completer<Set<String>>();
+      var calls = 0;
+      final monitor = LocalNetworkMonitor(
+        readState: () {
+          calls++;
+          if (calls == 1) return Future.value(const {'wifi'});
+          if (calls == 2) return pending.future;
+          return Future.value(const {'mobile'});
+        },
+        events: events.stream,
+      );
+
+      final sub = monitor.changes.listen((_) {});
+      time.flushMicrotasks();
+      unawaited(sub.cancel());
+      time.flushMicrotasks();
+
+      ({bool online, bool changed})? first;
+      unawaited(monitor.resume().then((value) => first = value));
+      time.flushMicrotasks();
+
+      // 恢复尚未完成时再次进入后台（pause）。
+      monitor.pause();
+      pending.complete(const {'mobile'});
+      time.flushMicrotasks();
+      expect(first, (online: true, changed: false));
+
+      // 后续再次恢复仍能识别 WiFi -> mobile 变化。
+      ({bool online, bool changed})? second;
+      unawaited(monitor.resume().then((value) => second = value));
+      time.flushMicrotasks();
+      expect(second, (online: true, changed: true));
+
+      monitor.dispose();
+      unawaited(events.close());
+      time.flushMicrotasks();
+    });
+  });
 }
 
 final class _FakeConnectivityPlatform extends ConnectivityPlatform {
