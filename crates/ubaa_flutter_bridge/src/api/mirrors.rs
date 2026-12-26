@@ -1,52 +1,363 @@
 use flutter_rust_bridge::frb;
 pub use ubaa_ai::{
+    ConversationSummary, HistoryCardKind, HistoryCoverage, PersonalMemory, RecordingPoint,
+    agent::{
+        runtime::{
+            AgentHistory, ConfirmationAgenda, DataScope, FileWriteKind, HistoryExchange,
+            ToolStepState,
+        },
+        tools::{Academic, Campus},
+    },
     probe::Support,
-    provider::{Dialect, ProtocolFamily, ProviderIssue},
+    provider::{Dialect, DiscoveredModels, ProtocolFamily, ProviderIssue},
 };
 pub use ubaa_core::facade::app_service::{
-    CounterEvent, CounterResult, ErrorEvent, Feature, Platform, Route, Surface, TimingBucket,
-    TimingMetric,
+    AppAnnouncementLevel, AppUpdateStatus, CounterEvent, CounterResult, EraseAttempt, ErrorEvent,
+    Feature, Platform, Route, Surface, TimingBucket, TimingMetric, UpdateActiveSource,
+    UpdateDownloadSource,
 };
 pub use ubaa_core::facade::{
-    AccountScope, ActionEligibility, BhpanCapabilities, BhpanCapability, BhpanDownloadPreparation,
-    BhpanDownloadReceipt, BhpanItem, BhpanItemKind, BhpanListRange, BhpanPage, BhpanPermission,
-    BhpanRootKind, BhpanScope, BhpanShare, BhpanShareDelivery, BhpanSize, BhpanTransferPhase,
-    BhpanTransferProgress, BhpanWriteReceipt, BykcChosenCourse, BykcCourse,
-    BykcCourseAttendanceDisplay, BykcCourseCatalogItem, BykcCourseCatalogPage, BykcCourseCategory,
-    BykcCourseFullDetail, BykcCourseStatus, BykcCourseSubCategory, BykcSignConfig, BykcSignPoint,
-    BykcSignRequest, BykcStatistic, BykcStatistics, BykcUserProfile, CachedGradeScoreBaseline,
-    CachedGradeScoreEntry, CampusAmount, CampusArea, CampusPreference, CgyyCancelOrderRequest,
-    CgyyCancelOrderTarget, CgyyDayInfo, CgyyOrder, CgyyOrderState, CgyyOrdersPage,
-    CgyyPurposeSource, CgyyPurposeType, CgyyPurposeTypes, CgyyReservationPreflight,
-    CgyyReservationReceipt, CgyyReservationSelection, CgyyReservationTarget, CgyySlotStatus,
-    CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite, ClassChapter, ClassQuestion, ClassSlide,
-    ClassSummary, ClassroomInfo, ClassroomNotesExportOptions, ClassroomNotesFormat,
-    ClassroomNotesMetadata, ClassroomSlideExportItem, ClassroomSlideExportPhase,
-    ClassroomSlideExportPlan, ClassroomSlideExportProgress, ClassroomSlidePdfReceipt,
-    ConnectionMode, CourseClass, DormitoryInfo, DormitorySnapshot, ElectricityMeter,
-    EvaluationCourse, EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse,
-    EvaluationProgress, EvaluationSubmitCoursesRequest, EvaluationSubmitTarget, Exam,
-    ExamArrangement, FinanceIncome, FinanceIncomes, FinancePrivateReimbursement,
-    FinancePrivateReimbursements, FinanceReimbursementStatus, FormattedClassroomNotes, Grade,
-    GradeBaselineDegree, GradeData, GradeOverview, GradeStatistics, GradeTermStatistics,
-    HangzhouCgyyCancelRequest, HangzhouCgyyReservationReceipt, HealthCloudEvent, HealthCloudPage,
-    HealthCloudReport, HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry,
-    IhomeEvaluation, IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction,
-    IhomeReply, IhomeScope, JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary,
-    JudgeProblem, JudgeSubmissionStatus, LibBookArea, LibBookAreaSchedule, LibBookBooking,
-    LibBookBookingsPage, LibBookCancelRequest, LibBookDaySchedule, LibBookLibrary,
-    LibBookReserveRequest, LibBookSeat, LibBookStorey, LibBookTimeSlot, LibraryLoan,
-    LibraryLoanRenewRequest, LibraryLoanStatus, LibraryLoans, LoginReadiness, MeterKind,
-    NetworkProductUsage, NetworkState, NetworkUsage, PlaybackKind, PlaybackSource, PortalProfile,
-    PrintDocument, PrintRecord, PrintRecords, PrintStation, RouteLoginState, ScannedSigninQr,
-    SectionTime, SigninActionResult, SigninClass, SigninQr, SlideTimeline, SpocAssignmentDetail,
-    SpocAssignmentSummary, SpocAssignments, SpocAttachment, SpocCourse, SpocCourseFile,
-    SpocDownloadReceipt, SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt,
-    SpocSubmittedFile, StudentKind, Term, TodayClass, Transcript, TranscriptSegment,
+    AccountScope, ActionEligibility, AgendaEditScope, AgendaKind, AgendaSyncAction,
+    AgendaSyncPhase, AgendaSyncStatus, BhpanCapabilities, BhpanCapability,
+    BhpanDownloadPreparation, BhpanDownloadReceipt, BhpanItem, BhpanItemKind, BhpanListRange,
+    BhpanPage, BhpanPermission, BhpanRootKind, BhpanScope, BhpanShare, BhpanShareDelivery,
+    BhpanSize, BhpanTransferPhase, BhpanTransferProgress, BhpanWriteReceipt, BykcChosenCourse,
+    BykcCourse, BykcCourseAttendanceDisplay, BykcCourseCatalogItem, BykcCourseCatalogPage,
+    BykcCourseCategory, BykcCourseFullDetail, BykcCourseStatus, BykcCourseSubCategory,
+    BykcSignConfig, BykcSignPoint, BykcSignRequest, BykcStatistic, BykcStatistics, BykcUserProfile,
+    CacheCompleteness, CacheError, CachedGradeScoreBaseline, CachedGradeScoreEntry,
+    CachedTodaySchedule, CachedWeekSchedule, CampusAmount, CampusArea, CampusPreference,
+    CaptchaFrame, CgyyCancelOrderRequest, CgyyCancelOrderTarget, CgyyDayInfo, CgyyOrder,
+    CgyyOrderState, CgyyOrdersPage, CgyyPurposeSource, CgyyPurposeType, CgyyPurposeTypes,
+    CgyyReservationPreflight, CgyyReservationReceipt, CgyyReservationSelection,
+    CgyyReservationTarget, CgyySlotStatus, CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite,
+    ClassChapter, ClassQuestion, ClassSlide, ClassSummary, ClassroomInfo,
+    ClassroomNotesExportOptions, ClassroomNotesFormat, ClassroomNotesMetadata,
+    ClassroomSlideExportItem, ClassroomSlideExportPhase, ClassroomSlideExportPlan,
+    ClassroomSlideExportProgress, ClassroomSlidePdfReceipt, ConnectionMode, CourseClass,
+    DormitoryInfo, DormitorySnapshot, ElectricityMeter, ErrorKind, EvaluationCourse,
+    EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse, EvaluationProgress,
+    EvaluationSubmitCoursesRequest, EvaluationSubmitTarget, Exam, ExamArrangement, FinanceIncome,
+    FinanceIncomes, FinancePrivateReimbursement, FinancePrivateReimbursements,
+    FinanceReimbursementStatus, FormattedClassroomNotes, Grade, GradeBaselineDegree, GradeData,
+    GradeOverview, GradeStatistics, GradeTermStatistics, HangzhouCgyyCancelRequest,
+    HangzhouCgyyReservationReceipt, HealthCloudEvent, HealthCloudPage, HealthCloudReport,
+    HealthCloudYear, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation,
+    IhomeFilter, IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply,
+    IhomeScope, InitializationFailure, InteractiveRouteState, JudgeAssignmentDetail,
+    JudgeAssignmentKey, JudgeAssignmentSummary, JudgeProblem, JudgeSubmissionStatus, LibBookArea,
+    LibBookAreaSchedule, LibBookBooking, LibBookBookingsPage, LibBookCancelRequest,
+    LibBookDaySchedule, LibBookLibrary, LibBookReserveRequest, LibBookSeat, LibBookStorey,
+    LibBookTimeSlot, LibraryLoan, LibraryLoanRenewRequest, LibraryLoanStatus, LibraryLoans,
+    LoginReadiness, MeterKind, NetworkProductUsage, NetworkState, NetworkUsage, PlaybackKind,
+    PlaybackSource, PortalProfile, PrintDocument, PrintRecord, PrintRecords, PrintStation,
+    RouteLoginState, ScannedSigninQr, SchoolAgendaKey, SectionTime, SigninActionResult,
+    SigninClass, SigninQr, SlideTimeline, SpocAssignmentDetail, SpocAssignmentSummary,
+    SpocAssignments, SpocAttachment, SpocCourse, SpocCourseFile, SpocDownloadReceipt,
+    SpocSubmissionStatus, SpocSubmitAction, SpocSubmitReceipt, SpocSubmittedFile, StudentKind,
+    TeachingWeekPattern, Term, TodayClass, Transcript, TranscriptSegment,
     UndergraduateGradeStatistics, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
     YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage, YgdkSubmitTarget,
     YgdkTermSummary,
 };
+pub use ubaa_tools::backend::Space;
+
+#[frb(mirror(CacheError))]
+pub enum _CacheError {
+    Unavailable,
+    Busy,
+    InvalidInput,
+    Corrupt,
+    UnsupportedVersion,
+    Inactive,
+    Superseded,
+    Capacity,
+}
+
+#[frb(mirror(CacheCompleteness))]
+pub enum _CacheCompleteness {
+    Complete,
+    Partial,
+}
+
+#[frb(mirror(ErrorKind))]
+pub enum _ErrorKind {
+    Input,
+    Authentication,
+    Network,
+    Upstream,
+    Parse,
+    Internal,
+}
+
+#[frb(mirror(InitializationFailure))]
+pub enum _InitializationFailure {
+    Configuration,
+    Session,
+    ResourceBusy,
+    ComponentUnavailable,
+}
+
+#[frb(mirror(CachedTodaySchedule))]
+pub struct _CachedTodaySchedule {
+    pub classes: Vec<TodayClass>,
+    pub date: String,
+    pub fetched_at: i64,
+    pub complete: bool,
+}
+
+#[frb(mirror(CachedWeekSchedule))]
+pub struct _CachedWeekSchedule {
+    pub schedule: WeeklySchedule,
+    pub fetched_at: i64,
+    pub complete: bool,
+}
+
+#[frb(mirror(AgendaKind))]
+pub enum _AgendaKind {
+    Event,
+    Task,
+}
+
+#[frb(mirror(AgendaEditScope))]
+pub enum _AgendaEditScope {
+    This,
+    ThisAndFuture,
+    All,
+}
+
+#[frb(mirror(SchoolAgendaKey))]
+pub struct _SchoolAgendaKey {
+    pub source: String,
+    pub upstream_id: String,
+}
+
+#[frb(mirror(TeachingWeekPattern))]
+pub enum _TeachingWeekPattern {
+    Every,
+    Odd,
+    Even,
+}
+
+#[frb(mirror(AgendaSyncAction))]
+pub enum _AgendaSyncAction {
+    Pull,
+    Push,
+    CreateConfirmed,
+}
+
+#[frb(mirror(AgendaSyncPhase))]
+pub enum _AgendaSyncPhase {
+    Idle,
+    Connecting,
+    Locating,
+    CreatingDirectory,
+    Downloading,
+    Uploading,
+    Verifying,
+}
+
+#[frb(mirror(AgendaSyncStatus))]
+pub enum _AgendaSyncStatus {
+    UpToDate,
+    Pending,
+    NeedsCreation,
+    LocationUnknown,
+    Unverified,
+    Failed,
+    Conflict,
+    OutcomeUnknown,
+}
+
+#[frb(mirror(CaptchaFrame))]
+pub struct _CaptchaFrame {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[frb(mirror(InteractiveRouteState))]
+pub enum _InteractiveRouteState {
+    Prepared,
+    CaptchaRequired,
+    Ready,
+    Failed,
+}
+
+#[frb(mirror(AppUpdateStatus))]
+pub enum _AppUpdateStatus {
+    UpToDate,
+    UpdateAvailable,
+    UpdateRequired,
+    Unknown,
+}
+
+#[frb(mirror(AppAnnouncementLevel))]
+pub enum _AppAnnouncementLevel {
+    Popup,
+    Banner,
+}
+
+#[frb(mirror(UpdateDownloadSource))]
+pub enum _UpdateDownloadSource {
+    BhpanOnly,
+    BhpanWithMirrorFallback,
+    MirrorOnly,
+}
+
+#[frb(mirror(UpdateActiveSource))]
+pub enum _UpdateActiveSource {
+    Bhpan,
+    Mirror,
+}
+
+#[frb(mirror(EraseAttempt))]
+pub enum _EraseAttempt {
+    NotAttempted,
+    Completed,
+    Pending,
+}
+
+#[frb(mirror(PersonalMemory))]
+pub struct _PersonalMemory {
+    pub id: String,
+    pub content: String,
+    pub updated_at_ms: i64,
+}
+
+#[frb(mirror(ConversationSummary))]
+pub struct _ConversationSummary {
+    pub id: String,
+    pub title: String,
+    pub updated_at_ms: i64,
+    pub service: String,
+}
+
+#[frb(mirror(HistoryCoverage))]
+pub enum _HistoryCoverage {
+    Complete,
+    Partial,
+    Stale,
+    Failed,
+    Unsupported,
+}
+
+#[frb(mirror(HistoryCardKind))]
+pub enum _HistoryCardKind {
+    Exams,
+    Schedule,
+    Busy,
+    Free,
+    Loans,
+    Venues,
+    Renewed,
+    Reserved,
+    Todo,
+    Event,
+    Operation,
+    Academic,
+    Grades,
+    Boya,
+    Evaluations,
+    Recording,
+    Assignments,
+    Classrooms,
+    Seats,
+    Bookings,
+}
+
+#[frb(mirror(RecordingPoint))]
+pub struct _RecordingPoint {
+    pub kcid: String,
+    pub course_id: String,
+    pub sub_id: String,
+    pub seconds: u32,
+}
+
+#[frb(mirror(DiscoveredModels))]
+pub struct _DiscoveredModels {
+    pub protocol: ProtocolFamily,
+    pub models: Vec<String>,
+}
+
+#[frb(mirror(Academic))]
+pub enum _Academic {
+    Unknown,
+    Undergraduate,
+    Graduate,
+}
+
+#[frb(mirror(Campus))]
+pub enum _Campus {
+    Beijing,
+    Hangzhou,
+    Unknown,
+}
+
+#[frb(mirror(DataScope))]
+pub enum _DataScope {
+    Agenda,
+    Memory,
+    SchoolCache,
+}
+
+#[frb(mirror(ToolStepState))]
+pub enum _ToolStepState {
+    Running,
+    Done,
+    Failed,
+}
+
+#[frb(mirror(FileWriteKind))]
+pub enum _FileWriteKind {
+    UploadBhpan,
+    SubmitSpoc,
+    CloudPrint,
+}
+
+#[frb(mirror(ConfirmationAgenda))]
+pub struct _ConfirmationAgenda {
+    pub action: String,
+    pub is_task: bool,
+    pub title: String,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub all_day: bool,
+    pub course_name: Option<String>,
+    pub note: Option<String>,
+}
+
+#[frb(mirror(HistoryExchange))]
+pub struct _HistoryExchange {
+    pub prompt: String,
+    pub answer: String,
+}
+
+#[frb(mirror(AgentHistory))]
+pub struct _AgentHistory {
+    pub account_id: String,
+    pub recipient_id: String,
+    pub session_id: String,
+    pub exchanges: Vec<HistoryExchange>,
+}
+
+#[frb(mirror(Space))]
+pub struct _Space {
+    pub provider: String,
+    pub id: String,
+    pub title: String,
+    pub campus: String,
+    pub building: String,
+    pub start: String,
+    pub end: String,
+    pub route: String,
+    pub eligible: bool,
+    pub status: String,
+    pub site: Option<String>,
+    pub area: Option<String>,
+    pub segment: Option<String>,
+    pub page: Option<u32>,
+}
 
 #[frb(mirror(UndergraduateGradeStatistics))]
 pub struct _UndergraduateGradeStatistics {

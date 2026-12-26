@@ -1,25 +1,13 @@
 use super::models::{
-    BridgeAgendaCompletion, BridgeAgendaContent, BridgeAgendaEditScope, BridgeAgendaError,
-    BridgeAgendaFailure, BridgeAgendaItem, BridgeAgendaKind, BridgeAgendaOccurrence,
-    BridgeAgendaOverlay, BridgeAgendaOverlayDraft, BridgeAgendaOverride, BridgeAgendaTime,
-    BridgeSchoolAgendaKey,
+    BridgeAgendaCompletion, BridgeAgendaContent, BridgeAgendaError, BridgeAgendaItem,
+    BridgeAgendaOccurrence, BridgeAgendaOverlay, BridgeAgendaOverlayDraft, BridgeAgendaOverride,
+    BridgeAgendaTime,
 };
 use chrono::{DateTime, NaiveDate, Timelike};
 use ubaa_core::facade as core;
 use uuid::Uuid;
-pub(crate) fn error(e: core::CacheError) -> BridgeAgendaError {
-    BridgeAgendaError {
-        failure: match e {
-            core::CacheError::Unavailable => BridgeAgendaFailure::Unavailable,
-            core::CacheError::InvalidInput => BridgeAgendaFailure::InvalidInput,
-            core::CacheError::Corrupt => BridgeAgendaFailure::Corrupt,
-            core::CacheError::UnsupportedVersion => BridgeAgendaFailure::UnsupportedVersion,
-            core::CacheError::Inactive => BridgeAgendaFailure::Inactive,
-            core::CacheError::Superseded => BridgeAgendaFailure::Superseded,
-            core::CacheError::Capacity => BridgeAgendaFailure::Capacity,
-            core::CacheError::Busy => BridgeAgendaFailure::Busy,
-        },
-    }
+pub(super) fn error(failure: core::CacheError) -> BridgeAgendaError {
+    BridgeAgendaError { failure }
 }
 pub(super) fn invalid() -> BridgeAgendaError {
     error(core::CacheError::InvalidInput)
@@ -69,10 +57,7 @@ impl TryFrom<BridgeAgendaContent> for core::AgendaContent {
     type Error = BridgeAgendaError;
     fn try_from(v: BridgeAgendaContent) -> Result<Self, Self::Error> {
         Ok(Self {
-            kind: match v.kind {
-                BridgeAgendaKind::Event => core::AgendaKind::Event,
-                BridgeAgendaKind::Task => core::AgendaKind::Task,
-            },
+            kind: v.kind,
             title: v.title,
             location: v.location,
             notes: v.notes,
@@ -89,10 +74,7 @@ impl TryFrom<BridgeAgendaContent> for core::AgendaContent {
 impl From<core::AgendaContent> for BridgeAgendaContent {
     fn from(v: core::AgendaContent) -> Self {
         Self {
-            kind: match v.kind {
-                core::AgendaKind::Event => BridgeAgendaKind::Event,
-                core::AgendaKind::Task => BridgeAgendaKind::Task,
-            },
+            kind: v.kind,
             title: v.title,
             location: v.location,
             notes: v.notes,
@@ -103,31 +85,6 @@ impl From<core::AgendaContent> for BridgeAgendaContent {
             all_day: v.all_day,
             course_key: v.course_key,
             course_name: v.course_name,
-        }
-    }
-}
-impl From<BridgeAgendaEditScope> for core::AgendaEditScope {
-    fn from(v: BridgeAgendaEditScope) -> Self {
-        match v {
-            BridgeAgendaEditScope::This => Self::This,
-            BridgeAgendaEditScope::ThisAndFuture => Self::ThisAndFuture,
-            BridgeAgendaEditScope::All => Self::All,
-        }
-    }
-}
-impl From<BridgeSchoolAgendaKey> for core::SchoolAgendaKey {
-    fn from(v: BridgeSchoolAgendaKey) -> Self {
-        Self {
-            source: v.source,
-            upstream_id: v.upstream_id,
-        }
-    }
-}
-impl From<core::SchoolAgendaKey> for BridgeSchoolAgendaKey {
-    fn from(v: core::SchoolAgendaKey) -> Self {
-        Self {
-            source: v.source,
-            upstream_id: v.upstream_id,
         }
     }
 }
@@ -176,7 +133,7 @@ impl From<core::AgendaOccurrence> for BridgeAgendaOccurrence {
 impl From<core::SchoolAgendaOverlay> for BridgeAgendaOverlay {
     fn from(v: core::SchoolAgendaOverlay) -> Self {
         Self {
-            key: v.key.into(),
+            key: v.key,
             value: BridgeAgendaOverlayDraft {
                 completed_at: v.completed_at.map(Into::into),
                 completion_override: v.completion_override,

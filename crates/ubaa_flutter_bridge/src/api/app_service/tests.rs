@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::mirrors::UpdateActiveSource;
 
 pub(in crate::api) struct TestDirectory(ubaa_test_support::TestTempDir);
 
@@ -176,7 +177,7 @@ async fn 崩溃和功能打开实际入队且关闭遥测后拒绝新增() {
             App,
             Route::None,
             "StateError".into(),
-            BridgeErrorKind::Internal,
+            ErrorKind::Internal,
             false,
             Some("package:ubaa_host/src/lifecycle.dart:42".into()),
             None,
@@ -221,7 +222,7 @@ async fn 手动更新请求遵守宿主权限且失败信息不携带下载地�
 #[test]
 fn 下载速率超出范围时饱和且字节进度准确() {
     let event = core::UpdateDownloadEvent::Downloading {
-        source: core::UpdateActiveSource::Bhpan,
+        source: UpdateActiveSource::Bhpan,
         downloaded_bytes: 3,
         total_bytes: 6,
         speed_bytes_per_sec: u64::MAX,
@@ -229,7 +230,7 @@ fn 下载速率超出范围时饱和且字节进度准确() {
     assert_eq!(
         BridgeUpdateDownloadEvent::from(event),
         BridgeUpdateDownloadEvent::Downloading {
-            source: BridgeUpdateActiveSource::Bhpan,
+            source: UpdateActiveSource::Bhpan,
             downloaded_bytes: 3,
             total_bytes: 6,
             speed_bytes_per_sec: u32::MAX

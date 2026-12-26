@@ -43,7 +43,7 @@ Future<InteractiveLoginAttempt> submitLiveInteractiveCaptcha(
   final payload = <BridgeCaptchaAnswer>[];
   for (final route in raw.routes) {
     final challenge = route.challenge;
-    if (route.state != BridgeInteractiveRouteState.captchaRequired ||
+    if (route.state != InteractiveRouteState.captchaRequired ||
         challenge == null) {
       continue;
     }
@@ -97,7 +97,7 @@ Future<BridgeLoginOutcome> completeLiveInteractiveLogin(
   final readyRoute =
       raw.requiredRoute ??
       raw.routes
-          .where((item) => item.state == BridgeInteractiveRouteState.ready)
+          .where((item) => item.state == InteractiveRouteState.ready)
           .map((item) => item.route)
           .firstOrNull ??
       ConnectionMode.direct;
@@ -133,14 +133,12 @@ InteractiveLoginAttempt _mapInteractiveAttempt(
       LoginRouteVerification(
         route: item.route,
         status: switch (item.state) {
-          BridgeInteractiveRouteState.prepared =>
+          InteractiveRouteState.prepared =>
             LoginRouteVerificationStatus.prepared,
-          BridgeInteractiveRouteState.captchaRequired =>
+          InteractiveRouteState.captchaRequired =>
             LoginRouteVerificationStatus.captchaRequired,
-          BridgeInteractiveRouteState.ready =>
-            LoginRouteVerificationStatus.ready,
-          BridgeInteractiveRouteState.failed =>
-            LoginRouteVerificationStatus.failed,
+          InteractiveRouteState.ready => LoginRouteVerificationStatus.ready,
+          InteractiveRouteState.failed => LoginRouteVerificationStatus.failed,
         },
         revision: item.revision.toInt(),
         frame: item.frame == null

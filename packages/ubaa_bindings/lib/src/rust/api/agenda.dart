@@ -8,7 +8,6 @@ import 'agenda/export.dart';
 import 'agenda/home.dart';
 import 'agenda/models.dart';
 import 'agenda/school.dart';
-import 'cache.dart';
 import 'client.dart';
 import 'mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -71,7 +70,7 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
   /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
   Future<void> delete({
     required String itemId,
-    required BridgeAgendaEditScope scope,
+    required AgendaEditScope scope,
     BridgeAgendaTime? at,
     required BridgeAgendaTime now,
   });
@@ -82,7 +81,7 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
   /// 输入、账号或存储无效时保留原事项。
   Future<String?> editDraft({
     required String itemId,
-    required BridgeAgendaEditScope scope,
+    required AgendaEditScope scope,
     BridgeAgendaTime? at,
     required BridgeAgendaDraft draft,
     required BridgeAgendaTime now,
@@ -118,7 +117,7 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
-  Future<BridgeAgendaOverlay?> overlay({required BridgeSchoolAgendaKey key});
+  Future<BridgeAgendaOverlay?> overlay({required SchoolAgendaKey key});
 
   /// 用同账号日程覆盖合并已取得读结果，不重新读取学校缓存。
   ///
@@ -144,7 +143,7 @@ abstract class BridgeAgendaStore implements RustOpaqueInterface {
   /// # Errors
   /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
   Future<void> setOverlay({
-    required BridgeSchoolAgendaKey key,
+    required SchoolAgendaKey key,
     BridgeAgendaOverlayDraft? draft,
     required BridgeAgendaTime now,
   });

@@ -37,15 +37,15 @@ Future<HomeTodoProjection> projectLiveHomeTodos(
   }
 }
 
-AgendaFailure bridgeAgendaFailure(BridgeAgendaFailure f) => switch (f) {
-  BridgeAgendaFailure.unavailable => AgendaFailure.unavailable,
-  BridgeAgendaFailure.invalidInput => AgendaFailure.invalidInput,
-  BridgeAgendaFailure.corrupt => AgendaFailure.corrupt,
-  BridgeAgendaFailure.unsupportedVersion => AgendaFailure.unsupportedVersion,
-  BridgeAgendaFailure.inactive => AgendaFailure.inactive,
-  BridgeAgendaFailure.superseded => AgendaFailure.superseded,
-  BridgeAgendaFailure.capacity => AgendaFailure.capacity,
-  BridgeAgendaFailure.busy => AgendaFailure.busy,
+AgendaFailure bridgeAgendaFailure(CacheError f) => switch (f) {
+  CacheError.unavailable => AgendaFailure.unavailable,
+  CacheError.invalidInput => AgendaFailure.invalidInput,
+  CacheError.corrupt => AgendaFailure.corrupt,
+  CacheError.unsupportedVersion => AgendaFailure.unsupportedVersion,
+  CacheError.inactive => AgendaFailure.inactive,
+  CacheError.superseded => AgendaFailure.superseded,
+  CacheError.capacity => AgendaFailure.capacity,
+  CacheError.busy => AgendaFailure.busy,
 };
 
 BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {

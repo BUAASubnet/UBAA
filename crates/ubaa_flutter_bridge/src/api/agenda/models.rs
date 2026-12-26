@@ -1,18 +1,9 @@
 //! 独立日程通道的显式值类型；字符串只承载有格式约定的标识和时间。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeAgendaFailure {
-    Unavailable,
-    InvalidInput,
-    Corrupt,
-    UnsupportedVersion,
-    Inactive,
-    Superseded,
-    Capacity,
-    Busy,
-}
+use crate::api::mirrors::{AgendaKind, CacheError, SchoolAgendaKey, TeachingWeekPattern};
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaError {
-    pub failure: BridgeAgendaFailure,
+    pub failure: CacheError,
 }
 impl std::fmt::Display for BridgeAgendaError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -25,14 +16,9 @@ pub struct BridgeAgendaTime {
     pub rfc3339: String,
     pub timezone: String,
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeAgendaKind {
-    Event,
-    Task,
-}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaContent {
-    pub kind: BridgeAgendaKind,
+    pub kind: AgendaKind,
     pub title: String,
     pub location: Option<String>,
     pub notes: Option<String>,
@@ -82,17 +68,6 @@ pub struct BridgeAgendaOccurrence {
     pub completed_at: Option<BridgeAgendaTime>,
     pub overridden: bool,
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeAgendaEditScope {
-    This,
-    ThisAndFuture,
-    All,
-}
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BridgeSchoolAgendaKey {
-    pub source: String,
-    pub upstream_id: String,
-}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaOverlayDraft {
     pub completed_at: Option<BridgeAgendaTime>,
@@ -102,24 +77,18 @@ pub struct BridgeAgendaOverlayDraft {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaOverlay {
-    pub key: BridgeSchoolAgendaKey,
+    pub key: SchoolAgendaKey,
     pub value: BridgeAgendaOverlayDraft,
     pub updated_at: BridgeAgendaTime,
     pub deleted_at: Option<BridgeAgendaTime>,
     pub locally_modified: bool,
-}
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeTeachingWeekPattern {
-    Every,
-    Odd,
-    Even,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeTeachingWeekInput {
     pub monday: String,
     pub first: u32,
     pub last: u32,
-    pub pattern: BridgeTeachingWeekPattern,
+    pub pattern: TeachingWeekPattern,
     /// 1 为星期一，7 为星期日。
     pub weekday: u32,
     pub hour: u32,

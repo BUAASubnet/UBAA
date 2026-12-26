@@ -60,7 +60,7 @@ class _Handle extends Fake implements bridge.BridgeUpdateDownloadEvent {
   @override
   String get filePath => fail ? throw StateError('读取失败') : '/updates/app.apk';
   @override
-  bridge.BridgeUpdateActiveSource? get source => null;
+  bridge.UpdateActiveSource? get source => null;
   @override
   int? get downloadedBytes => null;
   @override

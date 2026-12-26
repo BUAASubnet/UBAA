@@ -4,10 +4,11 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `download_message`, `failed`, `from_core`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `try_from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeUpdateDownloadEvent>>
 abstract class BridgeUpdateDownloadEvent implements RustOpaqueInterface {
@@ -23,7 +24,7 @@ abstract class BridgeUpdateDownloadEvent implements RustOpaqueInterface {
 
   String? get message;
 
-  BridgeUpdateActiveSource? get source;
+  UpdateActiveSource? get source;
 
   int? get speedBytesPerSec;
 
@@ -32,7 +33,7 @@ abstract class BridgeUpdateDownloadEvent implements RustOpaqueInterface {
 
 class BridgeAppAnnouncement {
   final String id;
-  final BridgeAppAnnouncementLevel level;
+  final AppAnnouncementLevel level;
   final String title;
   final String body;
   final String? linkUrl;
@@ -81,11 +82,7 @@ class BridgeAppAnnouncement {
           endsAt == other.endsAt;
 }
 
-enum BridgeAppAnnouncementLevel { popup, banner }
-
 enum BridgeAppServiceConsent { unasked, agreed, reconsentRequired }
-
-enum BridgeAppServiceEraseOutcome { succeeded, pending, unavailable }
 
 class BridgeAppServiceState {
   final bool available;
@@ -143,7 +140,7 @@ class BridgeAppServiceState {
 }
 
 class BridgeAppServiceUpload {
-  final BridgeAppServiceEraseOutcome erase;
+  final EraseAttempt erase;
   final int batchesSent;
 
   const BridgeAppServiceUpload({
@@ -164,7 +161,7 @@ class BridgeAppServiceUpload {
 }
 
 class BridgeAppUpdate {
-  final BridgeAppUpdateStatus status;
+  final AppUpdateStatus status;
   final String? latestVersion;
   final String? minSupportedVersion;
   final String? url;
@@ -209,16 +206,6 @@ class BridgeAppUpdate {
           availableDismissed == other.availableDismissed &&
           firstSeenAgeHours == other.firstSeenAgeHours;
 }
-
-/// 启动配置的更新判断，未知服务端状态归为 Unknown。
-enum BridgeAppUpdateStatus {
-  upToDate,
-  updateAvailable,
-  updateRequired,
-  unknown,
-}
-
-enum BridgeUpdateActiveSource { bhpan, mirror }
 
 class BridgeUpdateAsset {
   final String version;
@@ -271,5 +258,3 @@ enum BridgeUpdateDownloadEventKind {
   cancelled,
   failed,
 }
-
-enum BridgeUpdateSource { bhpanOnly, bhpanWithMirrorFallback, mirrorOnly }

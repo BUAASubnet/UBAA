@@ -1,17 +1,21 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    as rust
+    show AgendaEditScope, AgendaKind, SchoolAgendaKey, TeachingWeekPattern;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide AgendaEditScope, AgendaKind, SchoolAgendaKey, TeachingWeekPattern;
 import 'package:ubaa_app/domain.dart';
 
 AgendaTime fromAgendaTime(BridgeAgendaTime v) =>
     AgendaTime(rfc3339: v.rfc3339, timezone: v.timezone);
 BridgeAgendaTime toAgendaTime(AgendaTime v) =>
     BridgeAgendaTime(rfc3339: v.rfc3339, timezone: v.timezone);
-AgendaKind fromAgendaKind(BridgeAgendaKind v) => switch (v) {
-  BridgeAgendaKind.event => AgendaKind.event,
-  BridgeAgendaKind.task => AgendaKind.task,
+AgendaKind fromAgendaKind(rust.AgendaKind v) => switch (v) {
+  rust.AgendaKind.event => AgendaKind.event,
+  rust.AgendaKind.task => AgendaKind.task,
 };
-BridgeAgendaKind toAgendaKind(AgendaKind v) => switch (v) {
-  AgendaKind.event => BridgeAgendaKind.event,
-  AgendaKind.task => BridgeAgendaKind.task,
+rust.AgendaKind toAgendaKind(AgendaKind v) => switch (v) {
+  AgendaKind.event => rust.AgendaKind.event,
+  AgendaKind.task => rust.AgendaKind.task,
 };
 AgendaContent fromAgendaContent(BridgeAgendaContent v) => AgendaContent(
   kind: fromAgendaKind(v.kind),
@@ -83,20 +87,20 @@ AgendaOccurrence fromAgendaOccurrence(BridgeAgendaOccurrence v) =>
           : fromAgendaTime(v.completedAt!),
       overridden: v.overridden,
     );
-AgendaEditScope fromAgendaEditScope(BridgeAgendaEditScope v) => switch (v) {
-  BridgeAgendaEditScope.this_ => AgendaEditScope.thisOccurrence,
-  BridgeAgendaEditScope.thisAndFuture => AgendaEditScope.thisAndFuture,
-  BridgeAgendaEditScope.all => AgendaEditScope.all,
+AgendaEditScope fromAgendaEditScope(rust.AgendaEditScope v) => switch (v) {
+  rust.AgendaEditScope.this_ => AgendaEditScope.thisOccurrence,
+  rust.AgendaEditScope.thisAndFuture => AgendaEditScope.thisAndFuture,
+  rust.AgendaEditScope.all => AgendaEditScope.all,
 };
-BridgeAgendaEditScope toAgendaEditScope(AgendaEditScope v) => switch (v) {
-  AgendaEditScope.thisOccurrence => BridgeAgendaEditScope.this_,
-  AgendaEditScope.thisAndFuture => BridgeAgendaEditScope.thisAndFuture,
-  AgendaEditScope.all => BridgeAgendaEditScope.all,
+rust.AgendaEditScope toAgendaEditScope(AgendaEditScope v) => switch (v) {
+  AgendaEditScope.thisOccurrence => rust.AgendaEditScope.this_,
+  AgendaEditScope.thisAndFuture => rust.AgendaEditScope.thisAndFuture,
+  AgendaEditScope.all => rust.AgendaEditScope.all,
 };
-SchoolAgendaKey fromSchoolAgendaKey(BridgeSchoolAgendaKey v) =>
+SchoolAgendaKey fromSchoolAgendaKey(rust.SchoolAgendaKey v) =>
     SchoolAgendaKey(source: v.source, upstreamId: v.upstreamId);
-BridgeSchoolAgendaKey toSchoolAgendaKey(SchoolAgendaKey v) =>
-    BridgeSchoolAgendaKey(source: v.source, upstreamId: v.upstreamId);
+rust.SchoolAgendaKey toSchoolAgendaKey(SchoolAgendaKey v) =>
+    rust.SchoolAgendaKey(source: v.source, upstreamId: v.upstreamId);
 AgendaOverlayDraft fromAgendaOverlayDraft(
   SchoolAgendaKey key,
   BridgeAgendaOverlayDraft v,
@@ -120,17 +124,17 @@ AgendaOverlay fromAgendaOverlay(BridgeAgendaOverlay v) => AgendaOverlay(
   deletedAt: v.deletedAt == null ? null : fromAgendaTime(v.deletedAt!),
   locallyModified: v.locallyModified,
 );
-TeachingWeekPattern fromTeachingWeekPattern(BridgeTeachingWeekPattern v) =>
+TeachingWeekPattern fromTeachingWeekPattern(rust.TeachingWeekPattern v) =>
     switch (v) {
-      BridgeTeachingWeekPattern.every => TeachingWeekPattern.every,
-      BridgeTeachingWeekPattern.odd => TeachingWeekPattern.odd,
-      BridgeTeachingWeekPattern.even => TeachingWeekPattern.even,
+      rust.TeachingWeekPattern.every => TeachingWeekPattern.every,
+      rust.TeachingWeekPattern.odd => TeachingWeekPattern.odd,
+      rust.TeachingWeekPattern.even => TeachingWeekPattern.even,
     };
-BridgeTeachingWeekPattern toTeachingWeekPattern(TeachingWeekPattern v) =>
+rust.TeachingWeekPattern toTeachingWeekPattern(TeachingWeekPattern v) =>
     switch (v) {
-      TeachingWeekPattern.every => BridgeTeachingWeekPattern.every,
-      TeachingWeekPattern.odd => BridgeTeachingWeekPattern.odd,
-      TeachingWeekPattern.even => BridgeTeachingWeekPattern.even,
+      TeachingWeekPattern.every => rust.TeachingWeekPattern.every,
+      TeachingWeekPattern.odd => rust.TeachingWeekPattern.odd,
+      TeachingWeekPattern.even => rust.TeachingWeekPattern.even,
     };
 TeachingWeekInput fromTeachingWeekInput(BridgeTeachingWeekInput v) =>
     TeachingWeekInput(
@@ -162,27 +166,25 @@ TeachingWeekRule fromTeachingWeekRule(BridgeTeachingWeekRule v) =>
       rrule: v.rrule,
       exdates: v.exdates.map((v) => fromAgendaTime(v)).toList(),
     );
-CacheMaintenanceFailure fromCacheFailure(BridgeCacheFailure v) => switch (v) {
-  BridgeCacheFailure.unavailable => CacheMaintenanceFailure.unavailable,
-  BridgeCacheFailure.invalidInput => CacheMaintenanceFailure.invalidInput,
-  BridgeCacheFailure.corrupt => CacheMaintenanceFailure.corrupt,
-  BridgeCacheFailure.unsupportedVersion =>
-    CacheMaintenanceFailure.unsupportedVersion,
-  BridgeCacheFailure.inactive => CacheMaintenanceFailure.inactive,
-  BridgeCacheFailure.superseded => CacheMaintenanceFailure.superseded,
-  BridgeCacheFailure.capacity => CacheMaintenanceFailure.capacity,
-  BridgeCacheFailure.busy => CacheMaintenanceFailure.busy,
+CacheMaintenanceFailure fromCacheFailure(CacheError v) => switch (v) {
+  CacheError.unavailable => CacheMaintenanceFailure.unavailable,
+  CacheError.invalidInput => CacheMaintenanceFailure.invalidInput,
+  CacheError.corrupt => CacheMaintenanceFailure.corrupt,
+  CacheError.unsupportedVersion => CacheMaintenanceFailure.unsupportedVersion,
+  CacheError.inactive => CacheMaintenanceFailure.inactive,
+  CacheError.superseded => CacheMaintenanceFailure.superseded,
+  CacheError.capacity => CacheMaintenanceFailure.capacity,
+  CacheError.busy => CacheMaintenanceFailure.busy,
 };
-BridgeCacheFailure toCacheFailure(CacheMaintenanceFailure v) => switch (v) {
-  CacheMaintenanceFailure.unavailable => BridgeCacheFailure.unavailable,
-  CacheMaintenanceFailure.invalidInput => BridgeCacheFailure.invalidInput,
-  CacheMaintenanceFailure.corrupt => BridgeCacheFailure.corrupt,
-  CacheMaintenanceFailure.unsupportedVersion =>
-    BridgeCacheFailure.unsupportedVersion,
-  CacheMaintenanceFailure.inactive => BridgeCacheFailure.inactive,
-  CacheMaintenanceFailure.superseded => BridgeCacheFailure.superseded,
-  CacheMaintenanceFailure.capacity => BridgeCacheFailure.capacity,
-  CacheMaintenanceFailure.busy => BridgeCacheFailure.busy,
+CacheError toCacheFailure(CacheMaintenanceFailure v) => switch (v) {
+  CacheMaintenanceFailure.unavailable => CacheError.unavailable,
+  CacheMaintenanceFailure.invalidInput => CacheError.invalidInput,
+  CacheMaintenanceFailure.corrupt => CacheError.corrupt,
+  CacheMaintenanceFailure.unsupportedVersion => CacheError.unsupportedVersion,
+  CacheMaintenanceFailure.inactive => CacheError.inactive,
+  CacheMaintenanceFailure.superseded => CacheError.superseded,
+  CacheMaintenanceFailure.capacity => CacheError.capacity,
+  CacheMaintenanceFailure.busy => CacheError.busy,
 };
 
 BridgeAgendaItem toAgendaItem(AgendaItem item) => BridgeAgendaItem(

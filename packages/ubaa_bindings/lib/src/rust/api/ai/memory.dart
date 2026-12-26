@@ -10,7 +10,6 @@ import 'history.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `access`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAiMemories>>
 abstract class BridgeAiMemories implements RustOpaqueInterface {
@@ -31,7 +30,7 @@ abstract class BridgeAiMemories implements RustOpaqueInterface {
   /// 管理页可查看全部记录，与对话检索分开。
   /// # Errors
   /// 账号失效或读取失败。
-  Future<List<BridgeAiMemory>> list();
+  Future<List<PersonalMemory>> list();
 
   /// 打开个人记忆，绑定当前账号代次。
   /// # Errors
@@ -45,28 +44,4 @@ abstract class BridgeAiMemories implements RustOpaqueInterface {
   /// # Errors
   /// 账号失效、输入为空、记录已删除或写入失败。
   Future<void> save({String? id, required String content});
-}
-
-class BridgeAiMemory {
-  final String id;
-  final String content;
-  final PlatformInt64 updatedAtMs;
-
-  const BridgeAiMemory({
-    required this.id,
-    required this.content,
-    required this.updatedAtMs,
-  });
-
-  @override
-  int get hashCode => id.hashCode ^ content.hashCode ^ updatedAtMs.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAiMemory &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          content == other.content &&
-          updatedAtMs == other.updatedAtMs;
 }

@@ -1,6 +1,6 @@
 //! 能力检测不创建聊天、不注册个人工具，也不把服务返回的原文交给宿主。
 use super::BridgeAiTurn;
-use crate::api::mirrors::{Dialect, ProtocolFamily, ProviderIssue, Support};
+use crate::api::mirrors::{Dialect, DiscoveredModels, ProtocolFamily, ProviderIssue, Support};
 use ubaa_ai::{
     Assistant,
     provider::{Effort, ProviderOptions, Reasoning, StreamMode},
@@ -73,12 +73,6 @@ impl std::fmt::Display for BridgeAiProviderError {
 impl std::error::Error for BridgeAiProviderError {}
 
 #[derive(Debug)]
-pub struct BridgeAiDiscoveredModels {
-    pub protocol: ProtocolFamily,
-    pub models: Vec<String>,
-}
-
-#[derive(Debug)]
 pub struct BridgeAiCapabilities {
     pub protocol: ProtocolFamily,
     pub streaming: Support,
@@ -111,13 +105,10 @@ impl BridgeAiTurn {
         api_key: String,
         explicit_protocol: Option<ProtocolFamily>,
         dialect: Dialect,
-    ) -> Result<BridgeAiDiscoveredModels, BridgeAiProviderError> {
-        let found =
-            Assistant::discover_models(&base_url, api_key, explicit_protocol, dialect).await?;
-        Ok(BridgeAiDiscoveredModels {
-            protocol: found.protocol,
-            models: found.models,
-        })
+    ) -> Result<DiscoveredModels, BridgeAiProviderError> {
+        Assistant::discover_models(&base_url, api_key, explicit_protocol, dialect)
+            .await
+            .map_err(Into::into)
     }
 
     /// # Errors

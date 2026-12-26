@@ -44,13 +44,13 @@ class FakeAssistantTurn implements BridgeAiTurn, BridgeAgentSession {
   }
 
   @override
-  Future<BridgeDataScope?> supersedeTurn() async {
+  Future<DataScope?> supersedeTurn() async {
     cancel();
     return null;
   }
 
   @override
-  Future<BridgeDataScope?> cancelTurn({required int turnId}) async {
+  Future<DataScope?> cancelTurn({required int turnId}) async {
     cancel();
     return null;
   }

@@ -47,7 +47,7 @@ void main() {
     expect(result.success, isFalse);
     const unknown = BridgeError(
       code: BridgeErrorCode.outcomeUnknown,
-      kind: BridgeErrorKind.upstream,
+      kind: ErrorKind.upstream,
       retryable: true,
       message: 'PRIVATE',
       resolvedRoute: ConnectionMode.direct,

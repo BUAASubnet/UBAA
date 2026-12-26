@@ -8,7 +8,7 @@ sealed class DecodedAgentEvent {
 
 final class AgentDataChangedEvent extends DecodedAgentEvent {
   const AgentDataChangedEvent(super.turnId, this.scopes);
-  final List<BridgeDataScope> scopes;
+  final List<DataScope> scopes;
 }
 
 final class AgentProgressEvent extends DecodedAgentEvent {
@@ -118,7 +118,7 @@ final class InteractiveExercise extends DecodedInteractiveRequest {
 
 final class InteractiveHangzhouCancel extends DecodedInteractiveRequest {
   const InteractiveHangzhouCancel(this.space);
-  final BridgeAgentSpace space;
+  final Space space;
 }
 
 final class InteractiveVenue extends DecodedInteractiveRequest {
@@ -131,7 +131,7 @@ final class InteractiveVenue extends DecodedInteractiveRequest {
     required this.venueSpaceGroupId,
     required this.conflicts,
   });
-  final BridgeAgentSpace space;
+  final Space space;
   final int siteId;
   final int spaceId;
   final int timeId;

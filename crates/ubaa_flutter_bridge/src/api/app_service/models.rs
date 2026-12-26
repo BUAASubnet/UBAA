@@ -1,43 +1,15 @@
 //! 应用服务在 FRB 边界上的白名单维度与状态。
 
-use super::super::client::BridgeErrorKind;
-use ubaa_core::facade::{ErrorKind, app_service as core};
-
-impl From<BridgeErrorKind> for ErrorKind {
-    fn from(value: BridgeErrorKind) -> Self {
-        match value {
-            BridgeErrorKind::Input => Self::Input,
-            BridgeErrorKind::Authentication => Self::Authentication,
-            BridgeErrorKind::Network => Self::Network,
-            BridgeErrorKind::Upstream => Self::Upstream,
-            BridgeErrorKind::Parse => Self::Parse,
-            BridgeErrorKind::Internal => Self::Internal,
-        }
-    }
-}
+use crate::api::mirrors::{
+    AppAnnouncementLevel, AppUpdateStatus, EraseAttempt, UpdateActiveSource,
+};
+use ubaa_core::facade::app_service as core;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeAppServiceConsent {
     Unasked,
     Agreed,
     ReconsentRequired,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeAppServiceEraseOutcome {
-    Succeeded,
-    Pending,
-    Unavailable,
-}
-
-impl From<core::EraseAttempt> for BridgeAppServiceEraseOutcome {
-    fn from(value: core::EraseAttempt) -> Self {
-        match value {
-            core::EraseAttempt::Completed => Self::Succeeded,
-            core::EraseAttempt::Pending => Self::Pending,
-            core::EraseAttempt::NotAttempted => Self::Unavailable,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -91,22 +63,13 @@ impl BridgeAppServiceState {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BridgeAppServiceUpload {
-    pub erase: BridgeAppServiceEraseOutcome,
+    pub erase: EraseAttempt,
     pub batches_sent: u8,
-}
-
-/// 启动配置的更新判断，未知服务端状态归为 Unknown。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeAppUpdateStatus {
-    UpToDate,
-    UpdateAvailable,
-    UpdateRequired,
-    Unknown,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAppUpdate {
-    pub status: BridgeAppUpdateStatus,
+    pub status: AppUpdateStatus,
     pub latest_version: Option<String>,
     pub min_supported_version: Option<String>,
     pub url: Option<String>,
@@ -120,12 +83,7 @@ impl From<core::AppUpdateView> for BridgeAppUpdate {
     fn from(value: core::AppUpdateView) -> Self {
         Self {
             first_seen_age_hours: value.first_seen_age_hours(chrono::Utc::now().timestamp_millis()),
-            status: match value.status {
-                core::AppUpdateStatus::UpToDate => BridgeAppUpdateStatus::UpToDate,
-                core::AppUpdateStatus::UpdateAvailable => BridgeAppUpdateStatus::UpdateAvailable,
-                core::AppUpdateStatus::UpdateRequired => BridgeAppUpdateStatus::UpdateRequired,
-                core::AppUpdateStatus::Unknown => BridgeAppUpdateStatus::Unknown,
-            },
+            status: value.status,
             latest_version: value.latest_version,
             min_supported_version: value.min_supported_version,
             url: value.url,
@@ -136,16 +94,10 @@ impl From<core::AppUpdateView> for BridgeAppUpdate {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeAppAnnouncementLevel {
-    Popup,
-    Banner,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAppAnnouncement {
     pub id: String,
-    pub level: BridgeAppAnnouncementLevel,
+    pub level: AppAnnouncementLevel,
     pub title: String,
     pub body: String,
     pub link_url: Option<String>,
@@ -159,10 +111,7 @@ impl From<core::AppAnnouncement> for BridgeAppAnnouncement {
     fn from(value: core::AppAnnouncement) -> Self {
         Self {
             id: value.id,
-            level: match value.level {
-                core::AppAnnouncementLevel::Popup => BridgeAppAnnouncementLevel::Popup,
-                core::AppAnnouncementLevel::Banner => BridgeAppAnnouncementLevel::Banner,
-            },
+            level: value.level,
             title: value.title,
             body: value.body,
             link_url: value.link_url,
@@ -202,38 +151,6 @@ impl TryFrom<core::UpdateAsset> for BridgeUpdateAsset {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeUpdateSource {
-    BhpanOnly,
-    BhpanWithMirrorFallback,
-    MirrorOnly,
-}
-
-impl From<BridgeUpdateSource> for core::UpdateDownloadSource {
-    fn from(source: BridgeUpdateSource) -> Self {
-        match source {
-            BridgeUpdateSource::BhpanOnly => Self::BhpanOnly,
-            BridgeUpdateSource::BhpanWithMirrorFallback => Self::BhpanWithMirrorFallback,
-            BridgeUpdateSource::MirrorOnly => Self::MirrorOnly,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeUpdateActiveSource {
-    Bhpan,
-    Mirror,
-}
-
-impl From<core::UpdateActiveSource> for BridgeUpdateActiveSource {
-    fn from(source: core::UpdateActiveSource) -> Self {
-        match source {
-            core::UpdateActiveSource::Bhpan => Self::Bhpan,
-            core::UpdateActiveSource::Mirror => Self::Mirror,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeUpdateDownloadEventKind {
     Resolving,
     Downloading,
@@ -248,10 +165,10 @@ pub enum BridgeUpdateDownloadEventKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BridgeUpdateDownloadEvent {
     Resolving {
-        source: BridgeUpdateActiveSource,
+        source: UpdateActiveSource,
     },
     Downloading {
-        source: BridgeUpdateActiveSource,
+        source: UpdateActiveSource,
         downloaded_bytes: u32,
         total_bytes: u32,
         speed_bytes_per_sec: u32,
@@ -272,16 +189,14 @@ impl From<core::UpdateDownloadEvent> for BridgeUpdateDownloadEvent {
     fn from(event: core::UpdateDownloadEvent) -> Self {
         use core::UpdateDownloadEvent as Event;
         match event {
-            Event::Resolving { source } => Self::Resolving {
-                source: source.into(),
-            },
+            Event::Resolving { source } => Self::Resolving { source },
             Event::Downloading {
                 source,
                 downloaded_bytes,
                 total_bytes,
                 speed_bytes_per_sec,
             } => Self::Downloading {
-                source: source.into(),
+                source,
                 downloaded_bytes: u32::try_from(downloaded_bytes).unwrap_or(u32::MAX),
                 total_bytes: u32::try_from(total_bytes).unwrap_or(u32::MAX),
                 speed_bytes_per_sec: u32::try_from(speed_bytes_per_sec).unwrap_or(u32::MAX),
@@ -330,7 +245,7 @@ impl BridgeUpdateDownloadEvent {
 
     #[must_use]
     #[flutter_rust_bridge::frb(sync, getter)]
-    pub fn source(&self) -> Option<BridgeUpdateActiveSource> {
+    pub fn source(&self) -> Option<UpdateActiveSource> {
         match self {
             Self::Resolving { source } | Self::Downloading { source, .. } => Some(*source),
             _ => None,

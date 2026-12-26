@@ -1,5 +1,5 @@
 use super::*;
-use crate::api::client::{BridgeError, BridgeErrorCode, BridgeErrorKind};
+use crate::api::client::{BridgeError, BridgeErrorCode};
 use crate::api::mirrors::{CgyyReservationSelection, LibraryLoanRenewRequest};
 use ubaa_core::facade::testing::HttpRequest;
 
@@ -66,7 +66,7 @@ async fn 直接写入边界保留超时与不可用及结果未知错误分类()
         resolution: None,
     });
     assert_eq!(unknown.code, BridgeErrorCode::OutcomeUnknown);
-    assert_eq!(unknown.kind, BridgeErrorKind::Upstream);
+    assert_eq!(unknown.kind, ErrorKind::Upstream);
     assert!(!unknown.retryable);
     assert_eq!(unknown.message, "fixture write upstream unavailable");
 

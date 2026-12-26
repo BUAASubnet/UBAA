@@ -6,6 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+enum Academic { unknown, undergraduate, graduate }
+
 class AccountScope {
   final StudentKind? academic;
   final CampusArea? detectedCampus;
@@ -32,6 +34,68 @@ class AccountScope {
 }
 
 enum ActionEligibility { allowed, denied, unknown }
+
+enum AgendaEditScope { this_, thisAndFuture, all }
+
+enum AgendaKind { event, task }
+
+enum AgendaSyncAction { pull, push, createConfirmed }
+
+enum AgendaSyncPhase {
+  idle,
+  connecting,
+  locating,
+  creatingDirectory,
+  downloading,
+  uploading,
+  verifying,
+}
+
+enum AgendaSyncStatus {
+  upToDate,
+  pending,
+  needsCreation,
+  locationUnknown,
+  unverified,
+  failed,
+  conflict,
+  outcomeUnknown,
+}
+
+class AgentHistory {
+  final String accountId;
+  final String recipientId;
+  final String sessionId;
+  final List<HistoryExchange> exchanges;
+
+  const AgentHistory({
+    required this.accountId,
+    required this.recipientId,
+    required this.sessionId,
+    required this.exchanges,
+  });
+
+  @override
+  int get hashCode =>
+      accountId.hashCode ^
+      recipientId.hashCode ^
+      sessionId.hashCode ^
+      exchanges.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AgentHistory &&
+          runtimeType == other.runtimeType &&
+          accountId == other.accountId &&
+          recipientId == other.recipientId &&
+          sessionId == other.sessionId &&
+          exchanges == other.exchanges;
+}
+
+enum AppAnnouncementLevel { popup, banner }
+
+enum AppUpdateStatus { upToDate, updateAvailable, updateRequired, unknown }
 
 class BhpanCapabilities {
   final BhpanCapability directMetadata;
@@ -887,6 +951,19 @@ class BykcUserProfile {
           collegeName == other.collegeName;
 }
 
+enum CacheCompleteness { complete, partial }
+
+enum CacheError {
+  unavailable,
+  busy,
+  invalidInput,
+  corrupt,
+  unsupportedVersion,
+  inactive,
+  superseded,
+  capacity,
+}
+
 class CachedGradeScoreBaseline {
   final String termCode;
   final String termName;
@@ -939,6 +1016,61 @@ class CachedGradeScoreEntry {
           score == other.score;
 }
 
+class CachedTodaySchedule {
+  final List<TodayClass> classes;
+  final String date;
+  final PlatformInt64 fetchedAt;
+  final bool complete;
+
+  const CachedTodaySchedule({
+    required this.classes,
+    required this.date,
+    required this.fetchedAt,
+    required this.complete,
+  });
+
+  @override
+  int get hashCode =>
+      classes.hashCode ^ date.hashCode ^ fetchedAt.hashCode ^ complete.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CachedTodaySchedule &&
+          runtimeType == other.runtimeType &&
+          classes == other.classes &&
+          date == other.date &&
+          fetchedAt == other.fetchedAt &&
+          complete == other.complete;
+}
+
+class CachedWeekSchedule {
+  final WeeklySchedule schedule;
+  final PlatformInt64 fetchedAt;
+  final bool complete;
+
+  const CachedWeekSchedule({
+    required this.schedule,
+    required this.fetchedAt,
+    required this.complete,
+  });
+
+  @override
+  int get hashCode =>
+      schedule.hashCode ^ fetchedAt.hashCode ^ complete.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CachedWeekSchedule &&
+          runtimeType == other.runtimeType &&
+          schedule == other.schedule &&
+          fetchedAt == other.fetchedAt &&
+          complete == other.complete;
+}
+
+enum Campus { beijing, hangzhou, unknown }
+
 class CampusAmount {
   final String value;
   final String unit;
@@ -960,6 +1092,30 @@ class CampusAmount {
 enum CampusArea { beijing, hangzhou }
 
 enum CampusPreference { auto, beijing, hangzhou }
+
+class CaptchaFrame {
+  final int width;
+  final int height;
+  final Uint8List rgba;
+
+  const CaptchaFrame({
+    required this.width,
+    required this.height,
+    required this.rgba,
+  });
+
+  @override
+  int get hashCode => width.hashCode ^ height.hashCode ^ rgba.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CaptchaFrame &&
+          runtimeType == other.runtimeType &&
+          width == other.width &&
+          height == other.height &&
+          rgba == other.rgba;
+}
 
 class CgyyCancelOrderRequest {
   final int orderId;
@@ -1873,7 +2029,82 @@ class ClassroomSlidePdfReceipt {
           byteLen == other.byteLen;
 }
 
+class ConfirmationAgenda {
+  final String action;
+  final bool isTask;
+  final String title;
+  final String? start;
+  final String? end;
+  final bool allDay;
+  final String? courseName;
+  final String? note;
+
+  const ConfirmationAgenda({
+    required this.action,
+    required this.isTask,
+    required this.title,
+    this.start,
+    this.end,
+    required this.allDay,
+    this.courseName,
+    this.note,
+  });
+
+  @override
+  int get hashCode =>
+      action.hashCode ^
+      isTask.hashCode ^
+      title.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
+      allDay.hashCode ^
+      courseName.hashCode ^
+      note.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ConfirmationAgenda &&
+          runtimeType == other.runtimeType &&
+          action == other.action &&
+          isTask == other.isTask &&
+          title == other.title &&
+          start == other.start &&
+          end == other.end &&
+          allDay == other.allDay &&
+          courseName == other.courseName &&
+          note == other.note;
+}
+
 enum ConnectionMode { direct, webVpn }
+
+class ConversationSummary {
+  final String id;
+  final String title;
+  final PlatformInt64 updatedAtMs;
+  final String service;
+
+  const ConversationSummary({
+    required this.id,
+    required this.title,
+    required this.updatedAtMs,
+    required this.service,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ title.hashCode ^ updatedAtMs.hashCode ^ service.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ConversationSummary &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          title == other.title &&
+          updatedAtMs == other.updatedAtMs &&
+          service == other.service;
+}
 
 enum CounterEvent {
   appStarted,
@@ -1955,7 +2186,27 @@ class CourseClass {
           dayOfWeek == other.dayOfWeek;
 }
 
+enum DataScope { agenda, memory, schoolCache }
+
 enum Dialect { auto, openAi, deepSeek, moonshot, openRouter, ollama }
+
+class DiscoveredModels {
+  final ProtocolFamily protocol;
+  final List<String> models;
+
+  const DiscoveredModels({required this.protocol, required this.models});
+
+  @override
+  int get hashCode => protocol.hashCode ^ models.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DiscoveredModels &&
+          runtimeType == other.runtimeType &&
+          protocol == other.protocol &&
+          models == other.models;
+}
 
 class DormitoryInfo {
   final String campus;
@@ -2072,7 +2323,11 @@ class ElectricityMeter {
           readingTime == other.readingTime;
 }
 
+enum EraseAttempt { notAttempted, completed, pending }
+
 enum ErrorEvent { authFailed, featureFailed, writeFailed, uiErrorShown, crash }
+
+enum ErrorKind { input, authentication, network, upstream, parse, internal }
 
 class EvaluationCourse {
   final String id;
@@ -2349,6 +2604,8 @@ enum Feature {
   libraryLoans,
   dormitory,
 }
+
+enum FileWriteKind { uploadBhpan, submitSpoc, cloudPrint }
 
 class FinanceIncome {
   final String id;
@@ -2880,6 +3137,49 @@ class HealthCloudYear {
           key == other.key;
 }
 
+enum HistoryCardKind {
+  exams,
+  schedule,
+  busy,
+  free,
+  loans,
+  venues,
+  renewed,
+  reserved,
+  todo,
+  event,
+  operation,
+  academic,
+  grades,
+  boya,
+  evaluations,
+  recording,
+  assignments,
+  classrooms,
+  seats,
+  bookings,
+}
+
+enum HistoryCoverage { complete, partial, stale, failed, unsupported }
+
+class HistoryExchange {
+  final String prompt;
+  final String answer;
+
+  const HistoryExchange({required this.prompt, required this.answer});
+
+  @override
+  int get hashCode => prompt.hashCode ^ answer.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryExchange &&
+          runtimeType == other.runtimeType &&
+          prompt == other.prompt &&
+          answer == other.answer;
+}
+
 class IhomeAppeal {
   final PlatformInt64 id;
   final String content;
@@ -3198,6 +3498,15 @@ class IhomeReply {
 }
 
 enum IhomeScope { public, mine, followed, appraised }
+
+enum InitializationFailure {
+  configuration,
+  session,
+  resourceBusy,
+  componentUnavailable,
+}
+
+enum InteractiveRouteState { prepared, captchaRequired, ready, failed }
 
 class JudgeAssignmentDetail {
   final String courseId;
@@ -3950,6 +4259,30 @@ class NetworkUsage {
           fetchedAt == other.fetchedAt;
 }
 
+class PersonalMemory {
+  final String id;
+  final String content;
+  final PlatformInt64 updatedAtMs;
+
+  const PersonalMemory({
+    required this.id,
+    required this.content,
+    required this.updatedAtMs,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ content.hashCode ^ updatedAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PersonalMemory &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          content == other.content &&
+          updatedAtMs == other.updatedAtMs;
+}
+
 enum Platform { android, ios, ohos, macos, windows, linux }
 
 enum PlaybackKind { teacher, slides, student }
@@ -4172,6 +4505,34 @@ enum ProviderIssue {
   cancelled,
 }
 
+class RecordingPoint {
+  final String kcid;
+  final String courseId;
+  final String subId;
+  final int seconds;
+
+  const RecordingPoint({
+    required this.kcid,
+    required this.courseId,
+    required this.subId,
+    required this.seconds,
+  });
+
+  @override
+  int get hashCode =>
+      kcid.hashCode ^ courseId.hashCode ^ subId.hashCode ^ seconds.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RecordingPoint &&
+          runtimeType == other.runtimeType &&
+          kcid == other.kcid &&
+          courseId == other.courseId &&
+          subId == other.subId &&
+          seconds == other.seconds;
+}
+
 enum Route { direct, webvpn, none }
 
 enum RouteLoginState { ready, failed }
@@ -4192,6 +4553,24 @@ class ScannedSigninQr {
           runtimeType == other.runtimeType &&
           courseId == other.courseId &&
           timestamp == other.timestamp;
+}
+
+class SchoolAgendaKey {
+  final String source;
+  final String upstreamId;
+
+  const SchoolAgendaKey({required this.source, required this.upstreamId});
+
+  @override
+  int get hashCode => source.hashCode ^ upstreamId.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SchoolAgendaKey &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          upstreamId == other.upstreamId;
 }
 
 class SectionTime {
@@ -4313,6 +4692,77 @@ class SlideTimeline {
       other is SlideTimeline &&
           runtimeType == other.runtimeType &&
           slides == other.slides;
+}
+
+class Space {
+  final String provider;
+  final String id;
+  final String title;
+  final String campus;
+  final String building;
+  final String start;
+  final String end;
+  final String route;
+  final bool eligible;
+  final String status;
+  final String? site;
+  final String? area;
+  final String? segment;
+  final int? page;
+
+  const Space({
+    required this.provider,
+    required this.id,
+    required this.title,
+    required this.campus,
+    required this.building,
+    required this.start,
+    required this.end,
+    required this.route,
+    required this.eligible,
+    required this.status,
+    this.site,
+    this.area,
+    this.segment,
+    this.page,
+  });
+
+  @override
+  int get hashCode =>
+      provider.hashCode ^
+      id.hashCode ^
+      title.hashCode ^
+      campus.hashCode ^
+      building.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
+      route.hashCode ^
+      eligible.hashCode ^
+      status.hashCode ^
+      site.hashCode ^
+      area.hashCode ^
+      segment.hashCode ^
+      page.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Space &&
+          runtimeType == other.runtimeType &&
+          provider == other.provider &&
+          id == other.id &&
+          title == other.title &&
+          campus == other.campus &&
+          building == other.building &&
+          start == other.start &&
+          end == other.end &&
+          route == other.route &&
+          eligible == other.eligible &&
+          status == other.status &&
+          site == other.site &&
+          area == other.area &&
+          segment == other.segment &&
+          page == other.page;
 }
 
 class SpocAssignmentDetail {
@@ -4711,6 +5161,8 @@ enum Support { supported, unsupported, unknown }
 
 enum Surface { gui, command }
 
+enum TeachingWeekPattern { every, odd, even }
+
 class Term {
   final String itemCode;
   final String itemName;
@@ -4773,6 +5225,8 @@ class TodayClass {
           time == other.time &&
           shortName == other.shortName;
 }
+
+enum ToolStepState { running, done, failed }
 
 class Transcript {
   final List<TranscriptSegment> segments;
@@ -4868,6 +5322,10 @@ class UndergraduateGradeStatistics {
           arithmeticScoreSum == other.arithmeticScoreSum &&
           scoredCourseCount == other.scoredCourseCount;
 }
+
+enum UpdateActiveSource { bhpan, mirror }
+
+enum UpdateDownloadSource { bhpanOnly, bhpanWithMirrorFallback, mirrorOnly }
 
 class UserProfile {
   final String? idCardType;

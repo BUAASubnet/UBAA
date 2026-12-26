@@ -17,18 +17,18 @@ import 'assistant_memories.dart';
 
 part 'assistant_interaction.dart';
 
-BridgeAgentAcademic agentAcademic(ResourceStore? store) =>
+Academic agentAcademic(ResourceStore? store) =>
     switch (store?.accountScopeSnapshot.academic) {
-      null => BridgeAgentAcademic.unknown,
-      StudentKind.undergraduate => BridgeAgentAcademic.undergraduate,
-      StudentKind.graduate => BridgeAgentAcademic.graduate,
+      null => Academic.unknown,
+      StudentKind.undergraduate => Academic.undergraduate,
+      StudentKind.graduate => Academic.graduate,
     };
 
-BridgeAgentCampus agentCampus(ResourceStore? store) =>
+Campus agentCampus(ResourceStore? store) =>
     switch (store?.accountScopeSnapshot.effectiveCampus) {
-      null => BridgeAgentCampus.unknown,
-      CampusArea.beijing => BridgeAgentCampus.beijing,
-      CampusArea.hangzhou => BridgeAgentCampus.hangzhou,
+      null => Campus.unknown,
+      CampusArea.beijing => Campus.beijing,
+      CampusArea.hangzhou => Campus.hangzhou,
     };
 
 typedef AgentHandles = ({
@@ -473,19 +473,19 @@ final class _AssistantChat {
     session = owner._agent!;
   }
 
-  void _changed(List<BridgeDataScope> scopes) {
+  void _changed(List<DataScope> scopes) {
     final store = owner.service.resources;
     for (final scope in scopes) {
       switch (scope) {
-        case BridgeDataScope.memory:
+        case DataScope.memory:
           if (owner.service.memories case final AccountMemories memories)
             memories.notifyChanged();
-        case BridgeDataScope.agenda:
+        case DataScope.agenda:
           store?.agendaService?.externalWrite(
             agendaTime(campusDate(DateTime.now())),
           );
           store?.notifyAgendaChanged();
-        case BridgeDataScope.schoolCache:
+        case DataScope.schoolCache:
           unawaited(store?.reloadAllLocalAndMarkDynamicStale());
       }
     }

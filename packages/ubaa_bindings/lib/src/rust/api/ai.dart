@@ -17,7 +17,7 @@ abstract class BridgeAiTurn implements RustOpaqueInterface {
   /// 自动按地址线索或标准鉴权顺序发现模型列表与推荐协议。
   /// # Errors
   /// 连接和模型列表不可用。
-  static Future<BridgeAiDiscoveredModels> discoverModels({
+  static Future<DiscoveredModels> discoverModels({
     required String baseUrl,
     required String apiKey,
     ProtocolFamily? explicitProtocol,

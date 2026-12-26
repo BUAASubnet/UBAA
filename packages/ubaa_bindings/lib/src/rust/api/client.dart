@@ -28,7 +28,7 @@ import 'write/signin.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account_fence`, `current_client`, `end_local_session`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `invalidate_generation`, `local_cache`, `local_diagnostic`, `local`, `login_without_handle`, `with_diagnostic`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `LogoutFence`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>>
 abstract class BridgeClient implements RustOpaqueInterface {
@@ -744,7 +744,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 分别保留本机日程故障与云盘错误，关闭后不交付旧结果。
   Future<BridgeAgendaSyncReport> syncAgenda({
     required BridgeAgendaSyncService service,
-    required BridgeAgendaSyncAction action,
+    required AgendaSyncAction action,
     required BridgeAgendaTime now,
   });
 
@@ -780,12 +780,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
 /// 启动同步加载的离线基线快照（零网络调用）。
 class BridgeBootstrapSnapshot {
-  final BridgeBootstrapTodaySchedule? todaySchedule;
-  final BridgeBootstrapWeekSchedule? weekSchedule;
+  final CachedTodaySchedule? todaySchedule;
+  final CachedWeekSchedule? weekSchedule;
   final Week? currentWeek;
   final List<BridgeAgendaEntry> homeTodos;
   final List<BridgeAgendaSource> homeSources;
-  final BridgeAgendaFailure? overlayFailure;
+  final CacheError? overlayFailure;
   final BridgeAgendaTime? projectedAt;
   final UserProfile? maskedProfile;
   final UserProfile? displayProfile;
@@ -842,61 +842,6 @@ class BridgeBootstrapSnapshot {
           accountEpoch == other.accountEpoch;
 }
 
-/// 请求日期对应的课表缓存记录。
-class BridgeBootstrapTodaySchedule {
-  final List<TodayClass> classes;
-  final String date;
-  final PlatformInt64 fetchedAt;
-  final bool complete;
-
-  const BridgeBootstrapTodaySchedule({
-    required this.classes,
-    required this.date,
-    required this.fetchedAt,
-    required this.complete,
-  });
-
-  @override
-  int get hashCode =>
-      classes.hashCode ^ date.hashCode ^ fetchedAt.hashCode ^ complete.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBootstrapTodaySchedule &&
-          runtimeType == other.runtimeType &&
-          classes == other.classes &&
-          date == other.date &&
-          fetchedAt == other.fetchedAt &&
-          complete == other.complete;
-}
-
-/// 本周课表及缓存观察。
-class BridgeBootstrapWeekSchedule {
-  final WeeklySchedule schedule;
-  final PlatformInt64 fetchedAt;
-  final bool complete;
-
-  const BridgeBootstrapWeekSchedule({
-    required this.schedule,
-    required this.fetchedAt,
-    required this.complete,
-  });
-
-  @override
-  int get hashCode =>
-      schedule.hashCode ^ fetchedAt.hashCode ^ complete.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBootstrapWeekSchedule &&
-          runtimeType == other.runtimeType &&
-          schedule == other.schedule &&
-          fetchedAt == other.fetchedAt &&
-          complete == other.complete;
-}
-
 /// Dart 可捕获的 typed 安全错误。
 class BridgeError implements FrbException {
   /// 固定枚举名称，不接收上游正文。
@@ -906,13 +851,13 @@ class BridgeError implements FrbException {
   /// Core 已筛选的诊断 JSON，不包含原始异常正文。
   final String? diagnosticJson;
   final BridgeErrorCode code;
-  final BridgeErrorKind kind;
+  final ErrorKind kind;
   final bool retryable;
   final String message;
   final ConnectionMode? resolvedRoute;
 
   /// 与学校错误分列，不从message推断本地故障。
-  final BridgeCacheFailure? cacheFailure;
+  final CacheError? cacheFailure;
 
   const BridgeError({
     this.authStage,
@@ -976,16 +921,6 @@ enum BridgeErrorCode {
   unsupported,
   updateRequired,
   outcomeUnknown,
-}
-
-/// bridge 对外的安全错误类别。
-enum BridgeErrorKind {
-  input,
-  authentication,
-  network,
-  upstream,
-  parse,
-  internal,
 }
 
 /// Core/Bridge 单向推送事件载荷。
@@ -1146,7 +1081,7 @@ class BridgeSafeError {
   /// Core 已筛选的诊断 JSON，不包含原始异常正文。
   final String? diagnosticJson;
   final BridgeErrorCode code;
-  final BridgeErrorKind kind;
+  final ErrorKind kind;
   final bool retryable;
   final String message;
 

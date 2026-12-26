@@ -1,6 +1,5 @@
 use super::school::{
-    BridgeAgendaCacheKind, BridgeAgendaCacheScope, BridgeAgendaCompleteness,
-    BridgeAgendaObservation, BridgeAgendaSource,
+    BridgeAgendaCacheKind, BridgeAgendaCacheScope, BridgeAgendaObservation, BridgeAgendaSource,
 };
 use ubaa_core::facade as core;
 impl From<core::CacheScope> for BridgeAgendaCacheScope {
@@ -84,10 +83,7 @@ impl From<core::AgendaSourceAvailability> for BridgeAgendaSource {
                     last_verified_at: v.last_verified_at,
                     last_attempt_at: v.last_attempt_at,
                     last_attempt_succeeded: v.last_attempt_succeeded,
-                    completeness: match v.completeness {
-                        core::CacheCompleteness::Complete => BridgeAgendaCompleteness::Complete,
-                        core::CacheCompleteness::Partial => BridgeAgendaCompleteness::Partial,
-                    },
+                    completeness: v.completeness,
                 })
                 .collect(),
             missing_scopes: v.missing_scopes.into_iter().map(Into::into).collect(),

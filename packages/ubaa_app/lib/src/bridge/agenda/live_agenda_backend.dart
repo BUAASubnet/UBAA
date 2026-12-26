@@ -2,7 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PanicException;
-import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    as rust
+    show AgendaSyncAction, AgendaSyncPhase, AgendaSyncStatus;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide
+        AgendaEditScope,
+        AgendaSyncAction,
+        AgendaSyncPhase,
+        AgendaSyncStatus,
+        SchoolAgendaKey;
 import 'package:ubaa_app/domain.dart';
 
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
@@ -148,7 +157,7 @@ final class LiveAgendaBackend
             if (!polling || !identical(store, _handle)) return;
             try {
               final current = handle.phase();
-              if (current != BridgeAgendaSyncPhase.idle) {
+              if (current != rust.AgendaSyncPhase.idle) {
                 onPhase(_mapSyncPhase(current));
               }
             } on Object {
@@ -165,10 +174,10 @@ final class LiveAgendaBackend
             : await _client().syncAgenda(
                 service: handle,
                 action: switch (action) {
-                  AgendaSyncAction.pull => BridgeAgendaSyncAction.pull,
-                  AgendaSyncAction.push => BridgeAgendaSyncAction.push,
+                  AgendaSyncAction.pull => rust.AgendaSyncAction.pull,
+                  AgendaSyncAction.push => rust.AgendaSyncAction.push,
                   AgendaSyncAction.createConfirmed =>
-                    BridgeAgendaSyncAction.createConfirmed,
+                    rust.AgendaSyncAction.createConfirmed,
                 },
                 now: toAgendaTime(now),
               );
@@ -371,34 +380,34 @@ Never _throwSyncError(BridgeAgendaSyncError error) {
   throw const AgendaException(AgendaFailure.unavailable);
 }
 
-AgendaFailure _mapAgendaFailure(BridgeAgendaFailure f) => switch (f) {
-  BridgeAgendaFailure.unavailable => AgendaFailure.unavailable,
-  BridgeAgendaFailure.invalidInput => AgendaFailure.invalidInput,
-  BridgeAgendaFailure.corrupt => AgendaFailure.corrupt,
-  BridgeAgendaFailure.unsupportedVersion => AgendaFailure.unsupportedVersion,
-  BridgeAgendaFailure.inactive => AgendaFailure.inactive,
-  BridgeAgendaFailure.superseded => AgendaFailure.superseded,
-  BridgeAgendaFailure.capacity => AgendaFailure.capacity,
-  BridgeAgendaFailure.busy => AgendaFailure.busy,
+AgendaFailure _mapAgendaFailure(CacheError f) => switch (f) {
+  CacheError.unavailable => AgendaFailure.unavailable,
+  CacheError.invalidInput => AgendaFailure.invalidInput,
+  CacheError.corrupt => AgendaFailure.corrupt,
+  CacheError.unsupportedVersion => AgendaFailure.unsupportedVersion,
+  CacheError.inactive => AgendaFailure.inactive,
+  CacheError.superseded => AgendaFailure.superseded,
+  CacheError.capacity => AgendaFailure.capacity,
+  CacheError.busy => AgendaFailure.busy,
 };
 
-AgendaSyncPhase _mapSyncPhase(BridgeAgendaSyncPhase p) => switch (p) {
-  BridgeAgendaSyncPhase.idle => AgendaSyncPhase.idle,
-  BridgeAgendaSyncPhase.connecting => AgendaSyncPhase.connecting,
-  BridgeAgendaSyncPhase.locating => AgendaSyncPhase.locating,
-  BridgeAgendaSyncPhase.creatingDirectory => AgendaSyncPhase.creatingDirectory,
-  BridgeAgendaSyncPhase.downloading => AgendaSyncPhase.downloading,
-  BridgeAgendaSyncPhase.uploading => AgendaSyncPhase.uploading,
-  BridgeAgendaSyncPhase.verifying => AgendaSyncPhase.verifying,
+AgendaSyncPhase _mapSyncPhase(rust.AgendaSyncPhase p) => switch (p) {
+  rust.AgendaSyncPhase.idle => AgendaSyncPhase.idle,
+  rust.AgendaSyncPhase.connecting => AgendaSyncPhase.connecting,
+  rust.AgendaSyncPhase.locating => AgendaSyncPhase.locating,
+  rust.AgendaSyncPhase.creatingDirectory => AgendaSyncPhase.creatingDirectory,
+  rust.AgendaSyncPhase.downloading => AgendaSyncPhase.downloading,
+  rust.AgendaSyncPhase.uploading => AgendaSyncPhase.uploading,
+  rust.AgendaSyncPhase.verifying => AgendaSyncPhase.verifying,
 };
 
-AgendaSyncStatus _mapSyncStatus(BridgeAgendaSyncStatus s) => switch (s) {
-  BridgeAgendaSyncStatus.upToDate => AgendaSyncStatus.upToDate,
-  BridgeAgendaSyncStatus.pending => AgendaSyncStatus.pending,
-  BridgeAgendaSyncStatus.needsCreation => AgendaSyncStatus.needsCreation,
-  BridgeAgendaSyncStatus.locationUnknown => AgendaSyncStatus.locationUnknown,
-  BridgeAgendaSyncStatus.unverified => AgendaSyncStatus.unverified,
-  BridgeAgendaSyncStatus.outcomeUnknown => AgendaSyncStatus.outcomeUnknown,
-  BridgeAgendaSyncStatus.failed => AgendaSyncStatus.failed,
-  BridgeAgendaSyncStatus.conflict => AgendaSyncStatus.conflict,
+AgendaSyncStatus _mapSyncStatus(rust.AgendaSyncStatus s) => switch (s) {
+  rust.AgendaSyncStatus.upToDate => AgendaSyncStatus.upToDate,
+  rust.AgendaSyncStatus.pending => AgendaSyncStatus.pending,
+  rust.AgendaSyncStatus.needsCreation => AgendaSyncStatus.needsCreation,
+  rust.AgendaSyncStatus.locationUnknown => AgendaSyncStatus.locationUnknown,
+  rust.AgendaSyncStatus.unverified => AgendaSyncStatus.unverified,
+  rust.AgendaSyncStatus.outcomeUnknown => AgendaSyncStatus.outcomeUnknown,
+  rust.AgendaSyncStatus.failed => AgendaSyncStatus.failed,
+  rust.AgendaSyncStatus.conflict => AgendaSyncStatus.conflict,
 };

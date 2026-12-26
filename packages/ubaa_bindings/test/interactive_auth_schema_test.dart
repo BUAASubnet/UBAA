@@ -15,7 +15,7 @@ void main() {
       challenge: challenge,
       answer: 'synthetic-schema-answer',
     );
-    final frame = BridgeCaptchaFrame(
+    final frame = CaptchaFrame(
       width: 1,
       height: 1,
       rgba: Uint8List.fromList(<int>[17, 83, 149, 255]),
@@ -26,7 +26,7 @@ void main() {
       routes: <BridgeInteractiveRouteResult>[
         BridgeInteractiveRouteResult(
           route: ConnectionMode.direct,
-          state: BridgeInteractiveRouteState.captchaRequired,
+          state: InteractiveRouteState.captchaRequired,
           challenge: challenge,
           revision: 1,
           validForMillis: 120000,

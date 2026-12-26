@@ -1,10 +1,10 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     show
-        BridgeCacheFailure,
+        CacheError,
         BridgeCacheUsage,
         BridgeError,
         BridgeErrorCode,
-        BridgeErrorKind,
+        ErrorKind,
         UserProfile;
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
@@ -231,11 +231,11 @@ UbaaErrorCode bridgeTypedErrorCode(BridgeErrorCode code) => switch (code) {
   BridgeErrorCode.updateRequired => UbaaErrorCode.updateRequired,
 };
 
-UbaaErrorKind _typedErrorKind(BridgeErrorKind kind) => switch (kind) {
-  BridgeErrorKind.input => UbaaErrorKind.input,
-  BridgeErrorKind.authentication => UbaaErrorKind.authentication,
-  BridgeErrorKind.network => UbaaErrorKind.network,
-  BridgeErrorKind.upstream => UbaaErrorKind.upstream,
-  BridgeErrorKind.parse => UbaaErrorKind.parse,
-  BridgeErrorKind.internal => UbaaErrorKind.internal,
+UbaaErrorKind _typedErrorKind(ErrorKind kind) => switch (kind) {
+  ErrorKind.input => UbaaErrorKind.input,
+  ErrorKind.authentication => UbaaErrorKind.authentication,
+  ErrorKind.network => UbaaErrorKind.network,
+  ErrorKind.upstream => UbaaErrorKind.upstream,
+  ErrorKind.parse => UbaaErrorKind.parse,
+  ErrorKind.internal => UbaaErrorKind.internal,
 };

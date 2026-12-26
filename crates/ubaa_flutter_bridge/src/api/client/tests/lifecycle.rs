@@ -535,7 +535,7 @@ async fn 账号代次变化立即阻断已激活缓存并通知宿主() {
     bridge.revoke_account_generation();
     assert_eq!(
         bridge.cache_usage().await.unwrap_err().cache_failure,
-        Some(crate::api::cache::BridgeCacheFailure::Superseded)
+        Some(crate::api::mirrors::CacheError::Superseded)
     );
     assert_eq!(
         core.cache_usage().unwrap_err(),
@@ -554,7 +554,7 @@ async fn 账号代次变化立即阻断已激活缓存并通知宿主() {
     ] {
         assert_eq!(
             error.cache_failure,
-            Some(crate::api::cache::BridgeCacheFailure::Superseded)
+            Some(crate::api::mirrors::CacheError::Superseded)
         );
     }
     assert_eq!(

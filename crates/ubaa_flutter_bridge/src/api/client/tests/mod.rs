@@ -1,4 +1,5 @@
-use super::{BridgeClient, BridgeError, BridgeErrorCode, BridgeErrorKind};
+use super::{BridgeClient, BridgeError, BridgeErrorCode};
+use crate::api::mirrors::ErrorKind;
 
 mod account;
 mod lifecycle;
@@ -15,12 +16,12 @@ fn 同步和异步异常都只交付固定的异常字节() {
 
 #[test]
 fn 透传课表保存的容量错误() {
-    use crate::api::cache::BridgeCacheFailure;
-    use ubaa_core::facade::{CacheError, testing};
+    use crate::api::mirrors::CacheError;
+    use ubaa_core::facade::testing;
     let error = testing::import_error(CacheError::Capacity);
     assert_eq!(
         BridgeError::from_core(error, None).cache_failure,
-        Some(BridgeCacheFailure::Capacity)
+        Some(CacheError::Capacity)
     );
 }
 
@@ -28,13 +29,13 @@ fn 透传课表保存的容量错误() {
 fn 本地错误保留实际拒绝位置且不带异常正文() {
     let error = BridgeError::local(
         BridgeErrorCode::OperationConflict,
-        BridgeErrorKind::Input,
+        ErrorKind::Input,
         true,
         "PRIVATE",
     );
     let other = BridgeError::local(
         BridgeErrorCode::OperationConflict,
-        BridgeErrorKind::Input,
+        ErrorKind::Input,
         true,
         "PRIVATE",
     );

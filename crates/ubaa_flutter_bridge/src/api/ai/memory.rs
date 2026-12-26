@@ -3,24 +3,9 @@ use super::{
     BridgeAiError,
     history::{BridgeAiHistory, task},
 };
-use ubaa_ai::{AiError, PersonalMemories, PersonalMemory};
+use crate::api::mirrors::PersonalMemory;
+use ubaa_ai::{AiError, PersonalMemories};
 use ubaa_core::facade::AccountFence;
-
-pub struct BridgeAiMemory {
-    pub id: String,
-    pub content: String,
-    pub updated_at_ms: i64,
-}
-
-impl From<PersonalMemory> for BridgeAiMemory {
-    fn from(item: PersonalMemory) -> Self {
-        Self {
-            id: item.id,
-            content: item.content,
-            updated_at_ms: item.updated_at_ms,
-        }
-    }
-}
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiMemories {
@@ -61,9 +46,8 @@ impl BridgeAiMemories {
     /// 管理页可查看全部记录，与对话检索分开。
     /// # Errors
     /// 账号失效或读取失败。
-    pub async fn list(&self) -> Result<Vec<BridgeAiMemory>, BridgeAiError> {
-        self.access(|store| Ok(store.list_memories()?.into_iter().map(Into::into).collect()))
-            .await
+    pub async fn list(&self) -> Result<Vec<PersonalMemory>, BridgeAiError> {
+        self.access(PersonalMemories::list_memories).await
     }
 
     /// 仅供用户在管理页主动保存，未指定 ID 时新增。

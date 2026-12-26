@@ -1,9 +1,7 @@
 //! GUI 与 App 命令使用相同的 Core 日程同步服务。
-use super::{
-    BridgeAgendaStore, convert,
-    models::{BridgeAgendaFailure, BridgeAgendaTime},
-};
+use super::{BridgeAgendaStore, models::BridgeAgendaTime};
 use crate::api::client::{BridgeClient, BridgeError, disposed_error};
+use crate::api::mirrors::{AgendaSyncAction, AgendaSyncPhase, AgendaSyncStatus, CacheError};
 use std::{
     path::PathBuf,
     sync::{
@@ -15,55 +13,15 @@ use ubaa_core::facade as core;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeAgendaSyncAction {
-    Pull,
-    Push,
-    CreateConfirmed,
-}
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeAgendaSyncPhase {
-    Idle,
-    Connecting,
-    Locating,
-    CreatingDirectory,
-    Downloading,
-    Uploading,
-    Verifying,
-}
-impl From<core::AgendaSyncPhase> for BridgeAgendaSyncPhase {
-    fn from(value: core::AgendaSyncPhase) -> Self {
-        match value {
-            core::AgendaSyncPhase::Idle => Self::Idle,
-            core::AgendaSyncPhase::Connecting => Self::Connecting,
-            core::AgendaSyncPhase::Locating => Self::Locating,
-            core::AgendaSyncPhase::CreatingDirectory => Self::CreatingDirectory,
-            core::AgendaSyncPhase::Downloading => Self::Downloading,
-            core::AgendaSyncPhase::Uploading => Self::Uploading,
-            core::AgendaSyncPhase::Verifying => Self::Verifying,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeAgendaSyncStatus {
-    UpToDate,
-    Pending,
-    NeedsCreation,
-    LocationUnknown,
-    Unverified,
-    OutcomeUnknown,
-    Failed,
-    Conflict,
-}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaSyncReport {
-    pub status: BridgeAgendaSyncStatus,
+    pub status: AgendaSyncStatus,
     pub pending_count: u32,
     pub changed_count: u32,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaSyncError {
-    pub local: Option<BridgeAgendaFailure>,
+    pub local: Option<CacheError>,
     pub remote: Option<BridgeError>,
 }
 impl std::fmt::Display for BridgeAgendaSyncError {
@@ -76,7 +34,7 @@ impl From<core::AgendaSyncError> for BridgeAgendaSyncError {
     fn from(value: core::AgendaSyncError) -> Self {
         match value {
             core::AgendaSyncError::Local(error) => Self {
-                local: Some(convert::error(error).failure),
+                local: Some(error),
                 remote: None,
             },
             core::AgendaSyncError::Remote(error) => Self::from(BridgeError::from_core(error, None)),
@@ -91,34 +49,15 @@ impl From<BridgeError> for BridgeAgendaSyncError {
         }
     }
 }
-impl From<BridgeAgendaSyncAction> for core::AgendaSyncAction {
-    fn from(value: BridgeAgendaSyncAction) -> Self {
-        match value {
-            BridgeAgendaSyncAction::Pull => Self::Pull,
-            BridgeAgendaSyncAction::Push => Self::Push,
-            BridgeAgendaSyncAction::CreateConfirmed => Self::CreateConfirmed,
-        }
-    }
-}
 impl TryFrom<core::AgendaSyncReport> for BridgeAgendaSyncReport {
     type Error = BridgeAgendaSyncError;
     fn try_from(value: core::AgendaSyncReport) -> Result<Self, Self::Error> {
-        use core::AgendaSyncStatus as S;
         Ok(Self {
-            status: match value.status {
-                S::UpToDate => BridgeAgendaSyncStatus::UpToDate,
-                S::Pending => BridgeAgendaSyncStatus::Pending,
-                S::NeedsCreation => BridgeAgendaSyncStatus::NeedsCreation,
-                S::LocationUnknown => BridgeAgendaSyncStatus::LocationUnknown,
-                S::Unverified => BridgeAgendaSyncStatus::Unverified,
-                S::OutcomeUnknown => BridgeAgendaSyncStatus::OutcomeUnknown,
-                S::Failed => BridgeAgendaSyncStatus::Failed,
-                S::Conflict => BridgeAgendaSyncStatus::Conflict,
-            },
+            status: value.status,
             pending_count: u32::try_from(value.pending_count)
-                .map_err(|_| core::AgendaSyncError::Local(core::CacheError::Capacity))?,
+                .map_err(|_| core::AgendaSyncError::Local(CacheError::Capacity))?,
             changed_count: u32::try_from(value.changed_count)
-                .map_err(|_| core::AgendaSyncError::Local(core::CacheError::Capacity))?,
+                .map_err(|_| core::AgendaSyncError::Local(CacheError::Capacity))?,
         })
     }
 }
@@ -141,15 +80,14 @@ impl BridgeAgendaSyncService {
     }
     #[flutter_rust_bridge::frb(sync)]
     #[must_use]
-    pub fn phase(&self) -> BridgeAgendaSyncPhase {
-        core::AgendaSyncPhase::from_u8(self.phase.load(Ordering::Relaxed)).into()
+    pub fn phase(&self) -> AgendaSyncPhase {
+        AgendaSyncPhase::from_u8(self.phase.load(Ordering::Relaxed))
     }
 }
 struct PhaseReset(Arc<AtomicU8>);
 impl Drop for PhaseReset {
     fn drop(&mut self) {
-        self.0
-            .store(core::AgendaSyncPhase::Idle as u8, Ordering::Relaxed);
+        self.0.store(AgendaSyncPhase::Idle as u8, Ordering::Relaxed);
     }
 }
 /// 确认发起时持有的 Core 同步作用域，不能由宿主构造或改写。
@@ -178,7 +116,7 @@ impl BridgeClient {
     pub async fn sync_agenda(
         &self,
         service: &BridgeAgendaSyncService,
-        action: BridgeAgendaSyncAction,
+        action: AgendaSyncAction,
         now: BridgeAgendaTime,
     ) -> Result<BridgeAgendaSyncReport, BridgeAgendaSyncError> {
         self.sync_agenda_scoped(service, action, now, None).await
@@ -193,19 +131,14 @@ impl BridgeClient {
         now: BridgeAgendaTime,
         scope: &BridgeAgendaSyncScope,
     ) -> Result<BridgeAgendaSyncReport, BridgeAgendaSyncError> {
-        self.sync_agenda_scoped(
-            service,
-            BridgeAgendaSyncAction::CreateConfirmed,
-            now,
-            Some(scope),
-        )
-        .await
+        self.sync_agenda_scoped(service, AgendaSyncAction::CreateConfirmed, now, Some(scope))
+            .await
     }
 
     async fn sync_agenda_scoped(
         &self,
         service: &BridgeAgendaSyncService,
-        action: BridgeAgendaSyncAction,
+        action: AgendaSyncAction,
         now: BridgeAgendaTime,
         scope: Option<&BridgeAgendaSyncScope>,
     ) -> Result<BridgeAgendaSyncReport, BridgeAgendaSyncError> {
@@ -219,16 +152,16 @@ impl BridgeClient {
                 )?;
         service
             .phase
-            .store(core::AgendaSyncPhase::Connecting as u8, Ordering::Relaxed);
+            .store(AgendaSyncPhase::Connecting as u8, Ordering::Relaxed);
         let _phase_reset = PhaseReset(Arc::clone(&service.phase));
         let client = self.current_client()?;
-        if action == BridgeAgendaSyncAction::CreateConfirmed && scope.is_none() {
-            return Err(core::AgendaSyncError::Local(core::CacheError::Superseded).into());
+        if action == AgendaSyncAction::CreateConfirmed && scope.is_none() {
+            return Err(core::AgendaSyncError::Local(CacheError::Superseded).into());
         }
         let mut service = service.inner.lock().await;
         let result = match scope {
             Some(scope) => service.run_confirmed(&client, &scope.inner, now).await,
-            None => service.run(&client, action.into(), now).await,
+            None => service.run(&client, action, now).await,
         };
         drop(service);
         if self.is_disposed.load(Ordering::SeqCst) {

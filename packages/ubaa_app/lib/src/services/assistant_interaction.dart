@@ -36,12 +36,10 @@ extension _Interaction on _AssistantChat {
                   ? null
                   : AiFileWriteProposal(
                       kind: switch (item.fileWrite!.kind) {
-                        BridgeConfirmationFileWriteKind.uploadBhpan =>
+                        FileWriteKind.uploadBhpan =>
                           AiFileWriteKind.uploadBhpan,
-                        BridgeConfirmationFileWriteKind.submitSpoc =>
-                          AiFileWriteKind.submitSpoc,
-                        BridgeConfirmationFileWriteKind.cloudPrint =>
-                          AiFileWriteKind.cloudPrint,
+                        FileWriteKind.submitSpoc => AiFileWriteKind.submitSpoc,
+                        FileWriteKind.cloudPrint => AiFileWriteKind.cloudPrint,
                       },
                       needsLocalFile: item.fileWrite!.needsLocalFile,
                       destinationLabel: item.fileWrite!.destinationLabel,

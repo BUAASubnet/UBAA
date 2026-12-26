@@ -6,7 +6,7 @@ class _Session implements BridgeAgentSession {
   final replies = <BridgeAgentReply>[];
   int? cancelled;
   @override
-  Future<BridgeDataScope?> cancelTurn({required int turnId}) async {
+  Future<DataScope?> cancelTurn({required int turnId}) async {
     cancelled = turnId;
     return null;
   }

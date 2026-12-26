@@ -85,7 +85,7 @@ void main() {
     final native = _Client()
       ..failure = const BridgeError(
         code: BridgeErrorCode.invalidInput,
-        kind: BridgeErrorKind.input,
+        kind: ErrorKind.input,
         retryable: false,
         message: '原路线已变化',
         resolvedRoute: ConnectionMode.direct,

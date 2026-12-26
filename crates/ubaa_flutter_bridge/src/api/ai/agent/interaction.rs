@@ -8,7 +8,7 @@ use ubaa_ai::agent::runtime::{
 };
 use ubaa_tools::backend::{BookingInput, ExerciseInput, ScanInput};
 
-pub(super) fn request(input: InteractiveRequest) -> Option<BridgeInteractiveRequest> {
+pub(super) fn request(input: InteractiveRequest) -> BridgeInteractiveRequest {
     use BridgeInteractiveKind as Kind;
     let (kind, space, conflicts) = match input {
         InteractiveRequest::Question {
@@ -16,29 +16,30 @@ pub(super) fn request(input: InteractiveRequest) -> Option<BridgeInteractiveRequ
             options,
             allow_custom,
         } => {
-            return Some(BridgeInteractiveRequest {
+            return BridgeInteractiveRequest {
                 kind: Kind::Question,
                 question: Some(question),
                 options,
                 allow_custom,
                 space: None,
                 conflicts: vec![],
-            });
+            };
         }
-        InteractiveRequest::Venue { space, conflicts } => (Kind::Venue, Some(space), conflicts),
-        InteractiveRequest::HangzhouCancel(space) => (Kind::HangzhouCancel, Some(space), vec![]),
+        InteractiveRequest::Venue { space, conflicts } => (Kind::Venue, Some(*space), conflicts),
+        InteractiveRequest::HangzhouCancel(space) => (Kind::HangzhouCancel, Some(*space), vec![]),
         InteractiveRequest::Scan => (Kind::Scan, None, vec![]),
         InteractiveRequest::Exercise => (Kind::Exercise, None, vec![]),
     };
-    Some(BridgeInteractiveRequest {
+    BridgeInteractiveRequest {
         kind,
         question: None,
         options: vec![],
         allow_custom: false,
-        space: serde_json::from_value(serde_json::to_value(space).ok()?).ok()?,
+        space,
         conflicts,
-    })
+    }
 }
+
 pub(super) fn reply(
     data: BridgeAgentReply,
     challenges: &crate::hangzhou_challenge::ChallengeStore,

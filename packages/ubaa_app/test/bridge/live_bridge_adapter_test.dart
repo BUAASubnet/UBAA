@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/src/bridge/home/agenda_projection.dart';
 import 'package:ubaa_app/src/bridge/live_bridge_mappers.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/domain.dart' hide SchoolAgendaKey;
 import 'package:ubaa_app/ubaa_app.dart' show LiveBridgeSessionClient;
 
 final class _FinanceClient extends Fake implements BridgeClient {
@@ -18,7 +18,7 @@ final class _FinanceClient extends Fake implements BridgeClient {
         failedSubscopes: [],
       ),
       savedForOffline: false,
-      saveError: BridgeCacheFailure.capacity,
+      saveError: CacheError.capacity,
     ),
   );
 }
@@ -48,7 +48,7 @@ void main() {
   test('命中当日完整空课表与部分空课表保留各自的观测', () {
     for (final complete in [false, true]) {
       final snapshot = BridgeBootstrapSnapshot(
-        todaySchedule: BridgeBootstrapTodaySchedule(
+        todaySchedule: CachedTodaySchedule(
           classes: const [],
           date: '2026-09-21',
           fetchedAt: 1790000000,
@@ -86,7 +86,7 @@ void main() {
     final snapshot = BridgeBootstrapSnapshot(
       homeSources: const [],
       homeTodos: [schoolTodo(BridgeAgendaFeature.spoc, '未核对的学校待办', 'todo')],
-      overlayFailure: BridgeAgendaFailure.unavailable,
+      overlayFailure: CacheError.unavailable,
       mutationSeq: 0,
       accountEpoch: 1,
     );
@@ -109,7 +109,7 @@ BridgeAgendaEntry schoolTodo(
     completed: false,
     hidden: false,
     school: BridgeSchoolAgendaItem(
-      key: BridgeSchoolAgendaKey(source: feature.name, upstreamId: id),
+      key: SchoolAgendaKey(source: feature.name, upstreamId: id),
       timing: timing,
       title: title,
       subtitle: '',

@@ -1,4 +1,7 @@
 use super::super::{BridgeAiFailure, probe::BridgeAiProviderOptions};
+use crate::api::mirrors::{
+    Academic, Campus, ConfirmationAgenda, DataScope, FileWriteKind, Space, ToolStepState,
+};
 
 pub enum BridgeAgentTurnKind {
     UserMessage,
@@ -14,22 +17,7 @@ pub struct BridgeAgentTurnInput {
     pub text: Option<String>,
     pub web_search: Option<bool>,
 }
-pub enum BridgeDataScope {
-    Agenda,
-    Memory,
-    SchoolCache,
-}
 
-pub enum BridgeAgentAcademic {
-    Unknown,
-    Undergraduate,
-    Graduate,
-}
-pub enum BridgeAgentCampus {
-    Beijing,
-    Hangzhou,
-    Unknown,
-}
 pub struct BridgeAgentAccess {
     pub account_id: String,
     pub auth_generation: i64,
@@ -40,8 +28,8 @@ pub struct BridgeAgentConfig {
     pub route: Option<crate::api::mirrors::ConnectionMode>,
     pub offline: Option<bool>,
     pub app_actions: Option<bool>,
-    pub campus: BridgeAgentCampus,
-    pub academic: Option<BridgeAgentAcademic>,
+    pub campus: Campus,
+    pub academic: Option<Academic>,
     pub account_id: String,
     pub auth_generation: i64,
     pub session_id: String,
@@ -49,16 +37,6 @@ pub struct BridgeAgentConfig {
     pub model: String,
     pub api_key: String,
     pub options: Option<BridgeAiProviderOptions>,
-}
-pub struct BridgeAgentHistoryExchange {
-    pub prompt: String,
-    pub answer: String,
-}
-pub struct BridgeAgentHistory {
-    pub account_id: String,
-    pub session_id: String,
-    pub recipient_id: String,
-    pub exchanges: Vec<BridgeAgentHistoryExchange>,
 }
 pub struct BridgeAgentUsage {
     pub rounds: u32,
@@ -68,16 +46,11 @@ pub struct BridgeAgentUsage {
     pub output_tokens: Option<i64>,
 }
 
-pub enum BridgeAgentToolStepState {
-    Running,
-    Done,
-    Failed,
-}
 pub struct BridgeAgentToolStep {
     pub step_id: i64,
     pub title: String,
     pub summary: Option<String>,
-    pub state: BridgeAgentToolStepState,
+    pub state: ToolStepState,
     pub detail: Option<String>,
 }
 pub enum BridgeAgentEventKind {
@@ -92,7 +65,7 @@ pub enum BridgeAgentEventKind {
     Finished,
 }
 pub struct BridgeAgentEvent {
-    pub scopes: Option<Vec<BridgeDataScope>>,
+    pub scopes: Option<Vec<DataScope>>,
     pub turn_id: i64,
     pub kind: BridgeAgentEventKind,
     pub text: Option<String>,
@@ -156,23 +129,8 @@ pub struct BridgeAgentTicket {
     pub ticket_id: i64,
     pub auth_generation: i64,
 }
-pub struct BridgeAgentConfirmationAgenda {
-    pub action: String,
-    pub is_task: bool,
-    pub title: String,
-    pub start: Option<String>,
-    pub end: Option<String>,
-    pub all_day: bool,
-    pub course_name: Option<String>,
-    pub note: Option<String>,
-}
-pub enum BridgeConfirmationFileWriteKind {
-    UploadBhpan,
-    SubmitSpoc,
-    CloudPrint,
-}
 pub struct BridgeAgentConfirmationFileWrite {
-    pub kind: BridgeConfirmationFileWriteKind,
+    pub kind: FileWriteKind,
     pub needs_local_file: bool,
     pub source_name: Option<String>,
     pub source_size: Option<i64>,
@@ -192,7 +150,7 @@ pub struct BridgeAgentConfirmation {
     pub consequence: String,
     pub tool: String,
     pub is_local: bool,
-    pub agenda: Option<BridgeAgentConfirmationAgenda>,
+    pub agenda: Option<ConfirmationAgenda>,
 }
 pub struct BridgeAgentConfirmationEdit {
     pub local_file_path: Option<String>,
@@ -230,25 +188,8 @@ pub struct BridgeInteractiveRequest {
     pub options: Vec<String>,
     pub allow_custom: bool,
     pub kind: BridgeInteractiveKind,
-    pub space: Option<BridgeAgentSpace>,
+    pub space: Option<Space>,
     pub conflicts: Vec<String>,
-}
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct BridgeAgentSpace {
-    pub provider: String,
-    pub id: String,
-    pub title: String,
-    pub campus: String,
-    pub building: String,
-    pub start: String,
-    pub end: String,
-    pub route: String,
-    pub eligible: bool,
-    pub status: String,
-    pub site: Option<String>,
-    pub area: Option<String>,
-    pub segment: Option<String>,
-    pub page: Option<u32>,
 }
 
 pub enum BridgeAgentReplyKind {

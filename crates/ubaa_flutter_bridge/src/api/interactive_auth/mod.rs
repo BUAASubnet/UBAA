@@ -1,13 +1,15 @@
 //! Bridge v38 专用验证码通路；不向普通 DTO 或诊断投影敏感材料。
 
-use crate::api::mirrors::{ConnectionMode, LoginReadiness, UserProfile};
+use crate::api::mirrors::{
+    CaptchaFrame, ConnectionMode, ErrorKind, InteractiveRouteState, LoginReadiness, UserProfile,
+};
 use crate::frb_generated::RustAutoOpaque;
 use std::fmt;
 use std::sync::atomic::Ordering;
 
 use ubaa_core::facade::{
     CaptchaAnswer, CaptchaChallenge, DualLoginInput, InteractiveLoginHandle,
-    InteractiveLoginOutcome, InteractiveRouteState, SecretValue,
+    InteractiveLoginOutcome, SecretValue,
 };
 
 use super::client::{
@@ -29,19 +31,6 @@ pub struct BridgeCaptchaChallenge {
     pub(crate) inner: CaptchaChallenge,
 }
 
-/// 只在当前页面内存中存在的受限 RGBA 帧。
-pub struct BridgeCaptchaFrame {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
-
-impl fmt::Debug for BridgeCaptchaFrame {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("BridgeCaptchaFrame([REDACTED])")
-    }
-}
-
 /// 带句柄的一次答案；不实现 serde，也没有 JSON 或普通登录入口。
 #[flutter_rust_bridge::frb(non_opaque)]
 pub struct BridgeCaptchaAnswer {
@@ -55,22 +44,14 @@ impl fmt::Debug for BridgeCaptchaAnswer {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeInteractiveRouteState {
-    Prepared,
-    CaptchaRequired,
-    Ready,
-    Failed,
-}
-
 /// 每路线状态；revision 是本地帧替换标识，与上游 id 无关。
 pub struct BridgeInteractiveRouteResult {
     pub route: ConnectionMode,
-    pub state: BridgeInteractiveRouteState,
+    pub state: InteractiveRouteState,
     pub challenge: Option<BridgeCaptchaChallenge>,
     pub revision: i64,
     pub valid_for_millis: u32,
-    pub frame: Option<BridgeCaptchaFrame>,
+    pub frame: Option<CaptchaFrame>,
     pub error: Option<BridgeSafeError>,
 }
 
@@ -138,10 +119,10 @@ impl BridgeClient {
                         route: route.route,
                         state: match route.state {
                             crate::api::mirrors::RouteLoginState::Ready => {
-                                BridgeInteractiveRouteState::Ready
+                                InteractiveRouteState::Ready
                             }
                             crate::api::mirrors::RouteLoginState::Failed => {
-                                BridgeInteractiveRouteState::Failed
+                                InteractiveRouteState::Failed
                             }
                         },
                         error: route.error,
@@ -308,14 +289,7 @@ fn map_interactive_outcome(outcome: InteractiveLoginOutcome) -> BridgeInteractiv
             .into_iter()
             .map(|route| BridgeInteractiveRouteResult {
                 route: route.route,
-                state: match route.state {
-                    InteractiveRouteState::Prepared => BridgeInteractiveRouteState::Prepared,
-                    InteractiveRouteState::CaptchaRequired => {
-                        BridgeInteractiveRouteState::CaptchaRequired
-                    }
-                    InteractiveRouteState::Ready => BridgeInteractiveRouteState::Ready,
-                    InteractiveRouteState::Failed => BridgeInteractiveRouteState::Failed,
-                },
+                state: route.state,
                 revision: route.challenge.as_ref().map_or(0, |challenge| {
                     i64::try_from(challenge.revision()).unwrap_or(i64::MAX)
                 }),
@@ -323,11 +297,7 @@ fn map_interactive_outcome(outcome: InteractiveLoginOutcome) -> BridgeInteractiv
                     .challenge
                     .map(|inner| BridgeCaptchaChallenge { inner }),
                 valid_for_millis: route.valid_for_millis,
-                frame: route.frame.map(|frame| BridgeCaptchaFrame {
-                    width: frame.width,
-                    height: frame.height,
-                    rgba: frame.rgba,
-                }),
+                frame: route.frame,
                 error: route.error.map(map_safe_error),
             })
             .collect(),
@@ -341,7 +311,7 @@ fn map_interactive_outcome(outcome: InteractiveLoginOutcome) -> BridgeInteractiv
 fn cancelled_login_error() -> BridgeError {
     BridgeError::local(
         super::client::BridgeErrorCode::InvalidInput,
-        super::client::BridgeErrorKind::Input,
+        ErrorKind::Input,
         false,
         "当前验证已失效，请重新准备",
     )

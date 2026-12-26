@@ -50,7 +50,7 @@ impl BridgeClient {
                 name: name.ok_or_else(|| {
                     BridgeError::local(
                         crate::api::client::BridgeErrorCode::InvalidInput,
-                        crate::api::client::BridgeErrorKind::Input,
+                        crate::api::mirrors::ErrorKind::Input,
                         false,
                         "课程文件缺少文件名",
                     )

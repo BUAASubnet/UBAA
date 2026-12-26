@@ -1,7 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/bridge/agenda/live_agenda_backend.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide AgendaKind, SchoolAgendaKey;
 
 /// 在真实 FFI 上验证独立日程句柄和离线缓存，全部数据为合成值。
 Future<void> probeAgenda(String directory) async {

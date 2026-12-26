@@ -1,4 +1,5 @@
 use super::{session::BridgeAgentSession, types::*};
+use crate::api::mirrors::{Campus, ToolStepState};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -112,7 +113,7 @@ fn open_model(base_url: String) -> Arc<BridgeAgentSession> {
                 route: None,
                 offline: Some(true),
                 academic: None,
-                campus: BridgeAgentCampus::Beijing,
+                campus: Campus::Beijing,
                 account_id: "甲".into(),
                 session_id: "对话".into(),
                 auth_generation: 1,
@@ -153,8 +154,7 @@ fn question_round_trip_uses_an_answer_not_approval() {
         question: "校区？".into(),
         options: vec!["沙河".into()],
         allow_custom: true,
-    })
-    .unwrap();
+    });
     assert!(matches!(input.kind, BridgeInteractiveKind::Question));
     assert_eq!(input.question.as_deref(), Some("校区？"));
     assert_eq!(input.options, ["沙河"]);
@@ -195,14 +195,14 @@ async fn typed_stream() {
                     assert_ne!(step.title, "");
                     if step.title == "查询作业" {
                         assert_eq!(step.summary.as_deref(), Some("2026-12-14 至 2026-12-17"));
-                        if matches!(step.state, BridgeAgentToolStepState::Done) {
+                        if matches!(step.state, ToolStepState::Done) {
                             assert_eq!(step.detail.as_deref(), Some("返回 1 条"));
                         }
                     }
                     match step.state {
-                        BridgeAgentToolStepState::Running => send.send("开始").unwrap(),
-                        BridgeAgentToolStepState::Done => send.send("完成").unwrap(),
-                        BridgeAgentToolStepState::Failed => panic!("工具执行失败"),
+                        ToolStepState::Running => send.send("开始").unwrap(),
+                        ToolStepState::Done => send.send("完成").unwrap(),
+                        ToolStepState::Failed => panic!("工具执行失败"),
                     }
                 }
                 if let Some(need) = event.need {

@@ -13,8 +13,26 @@ mod spoc_classroom_tests;
 pub mod spoc_files;
 pub mod verification;
 use super::client::{BridgeError, BridgeRouteDecision, map_route};
-use crate::api::mirrors::{CgyyOrderState, ClassroomInfo, ConnectionMode, TodayClass};
+use crate::api::mirrors::{
+    CgyyOrderState, ClassroomInfo, ConnectionMode, GradeStatistics, TodayClass,
+    UndergraduateGradeStatistics,
+};
+use flutter_rust_bridge::frb;
 use ubaa_core::facade as core;
+
+#[frb(sync)]
+#[must_use]
+pub fn combine_undergraduate_grade_statistics(
+    terms: Vec<UndergraduateGradeStatistics>,
+) -> UndergraduateGradeStatistics {
+    core::combine_undergraduate_statistics(&terms)
+}
+
+#[frb(sync)]
+#[must_use]
+pub fn combine_graduate_grade_statistics(terms: Vec<GradeStatistics>) -> GradeStatistics {
+    core::combine_graduate_statistics(&terms)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeReadMode {

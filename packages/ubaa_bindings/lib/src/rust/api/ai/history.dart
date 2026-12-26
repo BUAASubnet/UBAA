@@ -58,7 +58,7 @@ abstract class BridgeAiHistory implements RustOpaqueInterface {
 
   /// # Errors
   /// 读取历史标题失败。
-  Future<List<BridgeAiSummary>> list();
+  Future<List<ConversationSummary>> list();
 
   /// # Errors
   /// 对话不存在或无法读取。
@@ -115,10 +115,10 @@ class BridgeAgentOutcome {
 }
 
 class BridgeAiHistoryCard {
-  final BridgeAiHistoryCardKind kind;
+  final HistoryCardKind kind;
   final PlatformInt64 fetchedAtMs;
   final List<BridgeHistoryRow> rows;
-  final BridgeHistoryCoverage? coverage;
+  final HistoryCoverage? coverage;
   final bool linked;
 
   const BridgeAiHistoryCard({
@@ -173,29 +173,6 @@ class BridgeAiHistoryCardKey {
           card == other.card;
 }
 
-enum BridgeAiHistoryCardKind {
-  exams,
-  schedule,
-  busy,
-  free,
-  loans,
-  venues,
-  renewed,
-  reserved,
-  todo,
-  event,
-  operation,
-  academic,
-  grades,
-  boya,
-  evaluations,
-  recording,
-  assignments,
-  classrooms,
-  seats,
-  bookings,
-}
-
 class BridgeAiMessage {
   final String text;
   final bool fromUser;
@@ -238,40 +215,10 @@ class BridgeAiPreview {
           messages == other.messages;
 }
 
-class BridgeAiSummary {
-  final String id;
-  final String title;
-  final PlatformInt64 updatedAtMs;
-  final String service;
-
-  const BridgeAiSummary({
-    required this.id,
-    required this.title,
-    required this.updatedAtMs,
-    required this.service,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^ title.hashCode ^ updatedAtMs.hashCode ^ service.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeAiSummary &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          title == other.title &&
-          updatedAtMs == other.updatedAtMs &&
-          service == other.service;
-}
-
-enum BridgeHistoryCoverage { complete, partial, stale, failed, unsupported }
-
 class BridgeHistoryRow {
   final String? subtitle;
   final String? badge;
-  final BridgeRecordingPoint? recording;
+  final RecordingPoint? recording;
   final String title;
   final String? date;
   final BridgeAgendaTime? start;
@@ -321,32 +268,4 @@ class BridgeHistoryRow {
           notArranged == other.notArranged &&
           remaining == other.remaining &&
           available == other.available;
-}
-
-class BridgeRecordingPoint {
-  final String kcid;
-  final String courseId;
-  final String subId;
-  final int seconds;
-
-  const BridgeRecordingPoint({
-    required this.kcid,
-    required this.courseId,
-    required this.subId,
-    required this.seconds,
-  });
-
-  @override
-  int get hashCode =>
-      kcid.hashCode ^ courseId.hashCode ^ subId.hashCode ^ seconds.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeRecordingPoint &&
-          runtimeType == other.runtimeType &&
-          kcid == other.kcid &&
-          courseId == other.courseId &&
-          subId == other.subId &&
-          seconds == other.seconds;
 }

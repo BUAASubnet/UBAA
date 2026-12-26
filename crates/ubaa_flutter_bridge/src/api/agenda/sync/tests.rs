@@ -1,7 +1,8 @@
 use super::*;
 use crate::api::{
-    agenda::models::{BridgeAgendaContent, BridgeAgendaDraft, BridgeAgendaKind},
+    agenda::models::{BridgeAgendaContent, BridgeAgendaDraft},
     client::BridgeErrorCode,
+    mirrors::AgendaKind,
 };
 
 use std::path::Path;
@@ -48,7 +49,7 @@ async fn gui未登录时保留日程并返回认证错误() {
         .create(
             BridgeAgendaDraft {
                 content: BridgeAgendaContent {
-                    kind: BridgeAgendaKind::Task,
+                    kind: AgendaKind::Task,
                     title: "合成待同步事项".into(),
                     location: None,
                     notes: None,
@@ -69,7 +70,7 @@ async fn gui未登录时保留日程并返回认证错误() {
         .unwrap();
     let service = BridgeAgendaSyncService::open(&agenda, directory.to_string_lossy().into());
     let report = bridge
-        .sync_agenda(&service, BridgeAgendaSyncAction::Pull, now())
+        .sync_agenda(&service, AgendaSyncAction::Pull, now())
         .await
         .unwrap_err();
     assert_eq!(
@@ -80,13 +81,13 @@ async fn gui未登录时保留日程并返回认证错误() {
     assert!(!agenda.sync_enabled().await.unwrap());
     bridge.dispose().await.unwrap();
     let closed = bridge
-        .sync_agenda(&service, BridgeAgendaSyncAction::Push, now())
+        .sync_agenda(&service, AgendaSyncAction::Push, now())
         .await
         .unwrap_err();
     assert_eq!(closed.remote.unwrap().code, BridgeErrorCode::ClientDisposed);
     assert_eq!(
         agenda.unsynced_count().await.unwrap_err().failure,
-        BridgeAgendaFailure::Superseded
+        CacheError::Superseded
     );
     assert_eq!(local.unsynced_count().await.unwrap(), 1);
     drop((service, agenda, local, bridge));
@@ -121,12 +122,12 @@ async fn 旧创建作用域在客户端锁后拒绝换路线和同路线重开()
             .create_agenda_sync_confirmed(&service, now(), &scope)
             .await
             .unwrap_err();
-        assert_eq!(rejected.local, Some(BridgeAgendaFailure::Superseded));
+        assert_eq!(rejected.local, Some(CacheError::Superseded));
         let missing = bridge
-            .sync_agenda(&service, BridgeAgendaSyncAction::CreateConfirmed, now())
+            .sync_agenda(&service, AgendaSyncAction::CreateConfirmed, now())
             .await
             .unwrap_err();
-        assert_eq!(missing.local, Some(BridgeAgendaFailure::Superseded));
+        assert_eq!(missing.local, Some(CacheError::Superseded));
         if policy == core::RoutePolicy::Direct {
             let fresh = bridge.capture_agenda_sync_scope().unwrap();
             let result = bridge
@@ -142,7 +143,7 @@ async fn 旧创建作用域在客户端锁后拒绝换路线和同路线重开()
             assert!(matches!(
                 bridge.capture_agenda_sync_scope(),
                 Err(BridgeAgendaSyncError {
-                    local: Some(BridgeAgendaFailure::Superseded),
+                    local: Some(CacheError::Superseded),
                     ..
                 })
             ));

@@ -1,6 +1,5 @@
 //! 通过独立句柄访问 Core 的安装状态，不等待学校客户端或持有业务锁。
 
-use crate::api::mirrors::UserProfile;
 pub mod models;
 mod panic_telemetry;
 
@@ -17,10 +16,10 @@ use std::{
 use tokio::sync::watch;
 use ubaa_core::facade::app_service as core;
 
-use super::client::{BridgeError, BridgeErrorCode, BridgeErrorKind};
+use super::client::{BridgeError, BridgeErrorCode};
 use super::mirrors::{
-    CounterEvent, CounterResult, ErrorEvent, Feature, Platform, Route, Surface, TimingBucket,
-    TimingMetric,
+    CounterEvent, CounterResult, EraseAttempt, ErrorEvent, ErrorKind, Feature, Platform, Route,
+    Surface, TimingBucket, TimingMetric, UpdateDownloadSource, UserProfile,
 };
 
 pub struct BridgeAppService {
@@ -196,7 +195,7 @@ impl BridgeAppService {
         &self,
         target_dir: String,
         abis: Vec<String>,
-        source: BridgeUpdateSource,
+        source: UpdateDownloadSource,
         sink: crate::frb_generated::StreamSink<BridgeUpdateDownloadEvent>,
     ) -> Result<(), BridgeError> {
         use core::UpdateDownloadError as Error;
@@ -219,7 +218,7 @@ impl BridgeAppService {
             };
             u32::try_from(asset.size_bytes).map_err(|_| Error::SizeExceeded)?;
             self.inner.core.download_update_asset(
-                &asset, Path::new(&target_dir), source.into(), cancel,
+                &asset, Path::new(&target_dir), source, cancel,
                 |event| {
                     if !matches!(event, core::UpdateDownloadEvent::Cancelled)
                         && sink.add(event.into()).is_err()
@@ -325,7 +324,7 @@ impl BridgeAppService {
         {
             return Err(BridgeError::local(
                 BridgeErrorCode::CacheIdentityMismatch,
-                BridgeErrorKind::Authentication,
+                ErrorKind::Authentication,
                 false,
                 "当前账号与客户端绑定不一致",
             ));
@@ -367,7 +366,7 @@ impl BridgeAppService {
         feature: Feature,
         route: Route,
         error_code: String,
-        error_kind: BridgeErrorKind,
+        error_kind: ErrorKind,
         retryable: bool,
         source: Option<String>,
         diagnostic_json: Option<String>,
@@ -381,7 +380,7 @@ impl BridgeAppService {
             feature,
             route,
             error_code,
-            error_kind: error_kind.into(),
+            error_kind,
             retryable,
             source,
         }))
@@ -432,7 +431,7 @@ impl BridgeAppService {
             panic_telemetry::suppress_async(self.inner.core.upload_scheduled(force, budget))
                 .await?;
         Ok(BridgeAppServiceUpload {
-            erase: attempt.erase.into(),
+            erase: attempt.erase,
             batches_sent: attempt.batches_sent,
         })
     }
@@ -441,20 +440,20 @@ impl BridgeAppService {
     ///
     /// # Errors
     /// 命令模式或无法读取共享删除标记时返回安全错误。
-    pub async fn erase(&self) -> Result<BridgeAppServiceEraseOutcome, BridgeError> {
+    pub async fn erase(&self) -> Result<EraseAttempt, BridgeError> {
         let attempt = panic_telemetry::suppress_async(self.inner.core.erase_once()).await;
         match attempt {
-            Ok(result @ (core::EraseAttempt::Completed | core::EraseAttempt::Pending)) => {
-                return Ok(result.into());
+            Ok(result @ (EraseAttempt::Completed | EraseAttempt::Pending)) => {
+                return Ok(result);
             }
             Err(error @ core::AppServiceError::GuiRequired) => return Err(error.into()),
             _ => {}
         }
         let state = self.state().await?;
         if state.erase_pending {
-            return Ok(BridgeAppServiceEraseOutcome::Pending);
+            return Ok(EraseAttempt::Pending);
         }
-        Ok(attempt?.into())
+        attempt.map_err(Into::into)
     }
 }
 
@@ -471,7 +470,7 @@ async fn local_task<T: Send + 'static>(
 impl From<core::AppUpdateCheckError> for BridgeError {
     fn from(error: core::AppUpdateCheckError) -> Self {
         use BridgeErrorCode as Code;
-        use BridgeErrorKind as Kind;
+        use ErrorKind as Kind;
         use core::AppUpdateCheckError as Error;
         match error {
             Error::Unavailable => core::UpdateDownloadError::Unavailable.into(),
@@ -496,7 +495,7 @@ impl From<core::AppUpdateCheckError> for BridgeError {
 impl From<core::UpdateDownloadError> for BridgeError {
     fn from(error: core::UpdateDownloadError) -> Self {
         use BridgeErrorCode as Code;
-        use BridgeErrorKind as Kind;
+        use ErrorKind as Kind;
         use core::UpdateDownloadError as Error;
         let (reason, message) = models::download_message(&error);
         let (code, kind, retryable) = match error {
@@ -516,9 +515,9 @@ impl From<core::AppServiceError> for BridgeError {
     fn from(error: core::AppServiceError) -> Self {
         let (code, kind) = match error {
             core::AppServiceError::InvalidPolicy | core::AppServiceError::GuiRequired => {
-                (BridgeErrorCode::InvalidInput, BridgeErrorKind::Input)
+                (BridgeErrorCode::InvalidInput, ErrorKind::Input)
             }
-            _ => (BridgeErrorCode::InternalError, BridgeErrorKind::Internal),
+            _ => (BridgeErrorCode::InternalError, ErrorKind::Internal),
         };
         Self::local(code, kind, false, error.to_string()).with_diagnostic(
             "app_service",

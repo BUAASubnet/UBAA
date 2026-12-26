@@ -11,7 +11,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 - **同型读取记录（`BridgeReadMode`）。** 读取接口按 `BridgeReadMode`（`Auto` / `Cached`）复用同一套 mirrored DTO，返回 `(T, BridgeReadMeta)`（支持离线回退时为 `Option<(T, BridgeReadMeta)>`），不再为缓存态另建重复 DTO 结构体。
 - **账号边界与单一 Dart 核心包。** 官方五平台与 OHOS 均复用单一 `packages/ubaa_app`（内含 `domain`、`platform`、`bridge`、`session`、`store`、`services`、`host`、`ui` 等目录），使用标准嵌套 `Navigator`、`IndexedStack` 和 `ShellUtility`。六平台统一通过 `LocalAccountStateStore`、`flutter_secure_storage` 与进程内 `AccountFence`（`bind_account_generation` / `revoke_account_generation`）管理本机账号。`ihomeSetReaction` 必须传入读取诉求时的 `expectedRoute`；发送前路线变化拒绝提交，回执不符记为未知并只读核对。缓存格式（SQLite v9）与 CLI 输出版本各自独立。
 - **隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付。诊断范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
-- **单槽客户端与启动快照。** `BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前通过 `open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步 `open_account` / `open_account_with_app_service`（或 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }` 供首页 0 帧预填。
+- **单槽客户端与启动快照。** 登录前通过 `BridgeClient.open` 异步打开无库客户端。已登录账号通过 `BridgeClient.openAccount` 同步获取 `(BridgeClient, BridgeBootstrapSnapshot)`，已有客户端通过 `activateAccount` 异步获取快照。两种方式都接收 32 字节的 `cacheKey`，Rust 读取后立即清零传入的字节缓冲区，并为账号绑定 SQLite v9 与 `AgendaStore`。首页首帧使用快照中的 `CachedTodaySchedule` 和 `CachedWeekSchedule` 预填课表，两项均可为空。日程覆盖读取失败时，`overlayFailure` 返回 `CacheError`。
 - **单向事件流与正向 L0b FFI。** `BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential`（立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential`。
 - **账号代次围栏与读取恢复。** 显式登录经 `beginLoginCandidate` 在内存认证，异号切换先确认清除原账号数据；`bindAccountGeneration` 提交候选会话，`revokeAccountGeneration` 撤销旧代次。可重复读取遇已知路线主会话过期或同号更新时，仅在仍有恢复许可时补跑一次；异身份、业务子系统认证失败、指定路线、下载和写入不进入补跑。
 - **独立桌面命令。** `ubaa-cli` 拥有自己的数据目录和系统安全存储命名空间，直接调用 Core，不经 Bridge。
@@ -34,7 +34,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 - **发后不重试与写后失效。** 非幂等 POST 经 `retry::never()` 发送通道至多发送一次；发送前遇 401 或零字节/69 字节校园网拦截由 `CommandExecutor` 在命令入口级重认或切 WebVPN，进入 POST 后严禁跨路线或重发。写入成功后由 Core 立即调用 `repo.invalidate` 推进 `control.mutation_seq` 与 `scope_watermarks` 并触发 `ResourceUpdated`。
 - **SPOC 文件作业核对。** 最终提交可能已发出且无明确拒绝时，Core [原路只读核对一次](../protocol/parity/write-actions.md#2026-12-12-spoc-文件作业提交核对)。无法确认时返回 `OutcomeUnknown`，失效列表与目标详情并发送 `ResourceNeedsRefresh`。
 - **评教核对事件。** 有已提交项、结果未知项或已发送后批次出错时，Core 发送一次 `ResourceNeedsRefresh`，宿主撤下旧写权限并只读刷新。
-- **财务与遥测。** `FinanceIncome` 提供可空 `department`、`projectCode`、`projectName`；报销款查询通过独立 `financePrivateReimbursements` 读取 `FinancePrivateReimbursements`，只投影凭证日期、凭证编号、分录编号、摘要、报销金额、对方单位、对方银行与交易状态，不提供对方账号、回单图片或认证材料。两类查询均返回 `BridgeFinanceMeta`。在线读取时，只有本次快照写入成功，`savedForOffline` 才为真。写入失败时保留在线结果，`saveError` 返回 `BridgeCacheFailure`。未绑定仓储时没有保存回执。Dart 崩溃只上报净化异常类型和可选仓库内栈帧；功能标识与 `app_service.schema.json` 同步（`library_loans`、`dormitory` 等）。
+- **财务与遥测。** `FinanceIncome` 提供可空 `department`、`projectCode`、`projectName`；报销款查询通过独立 `financePrivateReimbursements` 读取 `FinancePrivateReimbursements`，只投影凭证日期、凭证编号、分录编号、摘要、报销金额、对方单位、对方银行与交易状态，不提供对方账号、回单图片或认证材料。两类查询均返回 `BridgeFinanceMeta`。在线读取时，只有本次快照写入成功，`savedForOffline` 才为真。写入失败时保留在线结果，`saveError` 返回 `CacheError`。未绑定仓储时没有保存回执。Dart 崩溃只上报净化异常类型和可选仓库内栈帧；功能标识与 `app_service.schema.json` 同步（`library_loans`、`dormitory` 等）。
 - **宿舍与电表。** `dormitory_snapshot` 经 `#[frb(mirror(...))]` 投影 `DormitorySnapshot` 与 `BridgeReadMeta`，由 `BridgeReadMode::Auto.read` 和 `RecoveryTarget::Dormitory` 负责账号代次检查和读取恢复。单表失败时，`meters` 保留成功的读数，`meterNotice` 标明失败的电表。电价以万分之一元投影，参考金额以分投影。宿主无法取得 SSO Cookie、公寓 token、学号或个人详情中的其他字段。
 
 ## 校园助手
@@ -54,7 +54,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 | `dataChanged` | 按 `scopes` 刷新日程、个人记忆或学校缓存变更序号 |
 | `finished` | 读取可选 `usage` 与 `failure` |
 
-- `BridgeAgentToolStep` 包含 `stepId: int`（Rust `i64`）、`title: String`、`summary: String?`、`state: BridgeAgentToolStepState` 和 `detail: String?`。确认、回执、草稿和重认证提示不随工具面板折叠。
+- `BridgeAgentToolStep` 包含 `stepId: int`（Rust `i64`）、`title: String`、`summary: String?`、`state: ToolStepState` 和 `detail: String?`。确认、回执、草稿和重认证提示不随工具面板折叠。
 - 票据包含 `turnId`、`ticketId` 和 `authGeneration`；`replyInteraction(ticket, reply)` 拒绝迟到回复。`BridgeAgentNeed.kind` 支持 `confirm`、`interactiveInput`、`appAction`、`reauth`。
 - `cancelTurn(turnId)` 与 `supersedeTurn()` 均使旧票据失效并调用 `drainWrites()` 等待在途写入；退出或切号前先取消交互再等待写入。
 
@@ -63,7 +63,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 - 普通聊天与临时聊天均由 `AgentTurnRunner` 驱动 `BridgeAgentSession`；`BridgeAiTurn` 仅用于独立的模型探测、日程提取和课堂问答。
 - 按账号保存服务即统一授权按需读取校园资料，删除即撤销；新建或更换地址须确认。所有外部写入均须确认，批量操作可一次确认清单。
 - `AgentTurnRunner` 在启动、资料读取与交付、确认与提交三个边界核对账号和接收方配置。`BridgeAgentReceiptView` 与 `WriteLog` 一一对应（`declined` / `succeeded` / `failed` / `uncertain`），提交前先记为 `uncertain`。
-- `read_recording` 实时与历史录播行通过 `BridgeRecordingPoint` 定位，历史行不恢复工具权限。
+- `read_recording` 实时与历史录播行通过 `RecordingPoint` 定位，历史行不恢复工具权限。
 
 ### 对话、模型服务与个人记忆
 

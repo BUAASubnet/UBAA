@@ -1,21 +1,15 @@
 //! 本机历史按账号保存，续聊句柄绑定接收方。
 use super::{BridgeAiError, agent::types::BridgeAgentWriteState};
+use crate::api::mirrors::{ConversationSummary, HistoryCardKind, HistoryCoverage, RecordingPoint};
 use std::path::Path;
 use ubaa_ai::{
-    AiError, History, HistoryCard, HistoryCardKey, HistoryCardKind, HistoryCardView,
-    HistoryCoverage, HistoryRow, HistorySession, HistoryTurn,
+    AiError, History, HistoryCard, HistoryCardKey, HistoryCardView, HistoryRow, HistorySession,
+    HistoryTurn,
 };
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct BridgeAiHistory {
     pub(super) inner: History,
-}
-
-pub struct BridgeAiSummary {
-    pub id: String,
-    pub title: String,
-    pub updated_at_ms: i64,
-    pub service: String,
 }
 
 pub struct BridgeAiPreview {
@@ -64,21 +58,9 @@ impl BridgeAiHistory {
 
     /// # Errors
     /// 读取历史标题失败。
-    pub async fn list(&self) -> Result<Vec<BridgeAiSummary>, BridgeAiError> {
+    pub async fn list(&self) -> Result<Vec<ConversationSummary>, BridgeAiError> {
         let db = self.inner.clone();
-        task(move || {
-            Ok(db
-                .list()?
-                .into_iter()
-                .map(|row| BridgeAiSummary {
-                    id: row.id,
-                    service: row.service,
-                    title: row.title,
-                    updated_at_ms: row.updated_at_ms,
-                })
-                .collect())
-        })
-        .await
+        task(move || db.list()).await
     }
 
     /// 搜索本账号的普通对话正文，不跨桥传递问答。
@@ -239,17 +221,10 @@ pub(super) fn time(value: NaiveDateTime) -> BridgeAgendaTime {
         timezone: "Asia/Shanghai".into(),
     }
 }
-pub enum BridgeHistoryCoverage {
-    Complete,
-    Partial,
-    Stale,
-    Failed,
-    Unsupported,
-}
 pub struct BridgeHistoryRow {
     pub subtitle: Option<String>,
     pub badge: Option<String>,
-    pub recording: Option<BridgeRecordingPoint>,
+    pub recording: Option<RecordingPoint>,
     pub title: String,
     pub date: Option<String>,
     pub start: Option<BridgeAgendaTime>,
@@ -257,12 +232,6 @@ pub struct BridgeHistoryRow {
     pub not_arranged: bool,
     pub remaining: Option<u32>,
     pub available: Option<bool>,
-}
-pub struct BridgeRecordingPoint {
-    pub kcid: String,
-    pub course_id: String,
-    pub sub_id: String,
-    pub seconds: u32,
 }
 pub struct BridgeAgentOutcome {
     pub action_label: String,
@@ -284,33 +253,11 @@ impl From<BridgeAiHistoryCardKey> for HistoryCardKey {
         }
     }
 }
-pub enum BridgeAiHistoryCardKind {
-    Exams,
-    Schedule,
-    Busy,
-    Free,
-    Loans,
-    Venues,
-    Renewed,
-    Reserved,
-    Todo,
-    Event,
-    Operation,
-    Academic,
-    Grades,
-    Boya,
-    Evaluations,
-    Recording,
-    Assignments,
-    Classrooms,
-    Seats,
-    Bookings,
-}
 pub struct BridgeAiHistoryCard {
-    pub kind: BridgeAiHistoryCardKind,
+    pub kind: HistoryCardKind,
     pub fetched_at_ms: i64,
     pub rows: Vec<BridgeHistoryRow>,
-    pub coverage: Option<BridgeHistoryCoverage>,
+    pub coverage: Option<HistoryCoverage>,
     pub linked: bool,
 }
 fn local_time(time: &BridgeAgendaTime) -> Option<NaiveDateTime> {
@@ -319,50 +266,17 @@ fn local_time(time: &BridgeAgendaTime) -> Option<NaiveDateTime> {
         .map(|value| value.naive_local())
 }
 fn stored_read(card: BridgeAiHistoryCard) -> HistoryCard {
-    use BridgeAiHistoryCardKind as Kind;
     HistoryCard::read(HistoryCardView {
-        kind: match card.kind {
-            Kind::Exams => HistoryCardKind::Exams,
-            Kind::Schedule => HistoryCardKind::Schedule,
-            Kind::Busy => HistoryCardKind::Busy,
-            Kind::Free => HistoryCardKind::Free,
-            Kind::Loans => HistoryCardKind::Loans,
-            Kind::Venues => HistoryCardKind::Venues,
-            Kind::Renewed => HistoryCardKind::Renewed,
-            Kind::Reserved => HistoryCardKind::Reserved,
-            Kind::Todo => HistoryCardKind::Todo,
-            Kind::Event => HistoryCardKind::Event,
-            Kind::Operation => HistoryCardKind::Operation,
-            Kind::Academic => HistoryCardKind::Academic,
-            Kind::Grades => HistoryCardKind::Grades,
-            Kind::Boya => HistoryCardKind::Boya,
-            Kind::Evaluations => HistoryCardKind::Evaluations,
-            Kind::Recording => HistoryCardKind::Recording,
-            Kind::Assignments => HistoryCardKind::Assignments,
-            Kind::Classrooms => HistoryCardKind::Classrooms,
-            Kind::Seats => HistoryCardKind::Seats,
-            Kind::Bookings => HistoryCardKind::Bookings,
-        },
+        kind: card.kind,
         fetched_at_ms: card.fetched_at_ms,
         linked: false,
-        coverage: card.coverage.map(|status| match status {
-            BridgeHistoryCoverage::Complete => HistoryCoverage::Complete,
-            BridgeHistoryCoverage::Partial => HistoryCoverage::Partial,
-            BridgeHistoryCoverage::Stale => HistoryCoverage::Stale,
-            BridgeHistoryCoverage::Failed => HistoryCoverage::Failed,
-            BridgeHistoryCoverage::Unsupported => HistoryCoverage::Unsupported,
-        }),
+        coverage: card.coverage,
         rows: card
             .rows
             .into_iter()
             .map(|row| HistoryRow {
                 title: row.title,
-                recording: row.recording.map(|point| ubaa_ai::RecordingPoint {
-                    kcid: point.kcid,
-                    course_id: point.course_id,
-                    sub_id: point.sub_id,
-                    seconds: point.seconds,
-                }),
+                recording: row.recording,
                 subtitle: row.subtitle,
                 badge: row.badge,
                 date: row.date.and_then(|value| value.parse().ok()),
@@ -377,41 +291,14 @@ fn stored_read(card: BridgeAiHistoryCard) -> HistoryCard {
 }
 impl From<HistoryCardView> for BridgeAiHistoryCard {
     fn from(view: HistoryCardView) -> Self {
-        use BridgeAiHistoryCardKind as Kind;
         Self {
-            kind: match view.kind {
-                HistoryCardKind::Exams => Kind::Exams,
-                HistoryCardKind::Schedule => Kind::Schedule,
-                HistoryCardKind::Busy => Kind::Busy,
-                HistoryCardKind::Free => Kind::Free,
-                HistoryCardKind::Loans => Kind::Loans,
-                HistoryCardKind::Venues => Kind::Venues,
-                HistoryCardKind::Renewed => Kind::Renewed,
-                HistoryCardKind::Reserved => Kind::Reserved,
-                HistoryCardKind::Todo => Kind::Todo,
-                HistoryCardKind::Event => Kind::Event,
-                HistoryCardKind::Academic => Kind::Academic,
-                HistoryCardKind::Grades => Kind::Grades,
-                HistoryCardKind::Boya => Kind::Boya,
-                HistoryCardKind::Evaluations => Kind::Evaluations,
-                HistoryCardKind::Recording => Kind::Recording,
-                HistoryCardKind::Assignments => Kind::Assignments,
-                HistoryCardKind::Classrooms => Kind::Classrooms,
-                HistoryCardKind::Seats => Kind::Seats,
-                HistoryCardKind::Bookings => Kind::Bookings,
-                HistoryCardKind::Operation => Kind::Operation,
-            },
+            kind: view.kind,
             fetched_at_ms: view.fetched_at_ms,
             rows: view
                 .rows
                 .into_iter()
                 .map(|row| BridgeHistoryRow {
-                    recording: row.recording.map(|point| BridgeRecordingPoint {
-                        kcid: point.kcid,
-                        course_id: point.course_id,
-                        sub_id: point.sub_id,
-                        seconds: point.seconds,
-                    }),
+                    recording: row.recording,
                     title: row.title,
                     subtitle: row.subtitle,
                     badge: row.badge,
@@ -423,13 +310,7 @@ impl From<HistoryCardView> for BridgeAiHistoryCard {
                     not_arranged: row.not_arranged,
                 })
                 .collect(),
-            coverage: view.coverage.map(|v| match v {
-                HistoryCoverage::Complete => BridgeHistoryCoverage::Complete,
-                HistoryCoverage::Partial => BridgeHistoryCoverage::Partial,
-                HistoryCoverage::Stale => BridgeHistoryCoverage::Stale,
-                HistoryCoverage::Failed => BridgeHistoryCoverage::Failed,
-                HistoryCoverage::Unsupported => BridgeHistoryCoverage::Unsupported,
-            }),
+            coverage: view.coverage,
             linked: view.linked,
         }
     }

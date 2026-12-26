@@ -87,7 +87,7 @@ void main() {
           feature: Feature.cloudPrint,
           route: Route.webvpn,
           errorCode: 'business_rejected',
-          errorKind: BridgeErrorKind.upstream,
+          errorKind: ErrorKind.upstream,
           retryable: false,
           diagnosticJson:
               '{"source":"crates/ubaa_core/src/features/cloud_print/mod.rs:25",'
@@ -102,14 +102,14 @@ void main() {
       if (guiState.update == null) {
         guiState = await gui.refreshBootstrap(force: true);
       }
-      expect(guiState.update?.status, BridgeAppUpdateStatus.updateRequired);
+      expect(guiState.update?.status, AppUpdateStatus.updateRequired);
       expect(guiState.update?.latestVersion, '2.2.0+17');
       expect(guiState.update?.gateActive, isTrue);
       final notice = guiState.announcements.single;
-      expect(notice.level, BridgeAppAnnouncementLevel.popup);
+      expect(notice.level, AppAnnouncementLevel.popup);
       expect(notice.body, '合成公告正文');
       final commandState = await command.refreshBootstrap(force: true);
-      expect(commandState.update?.status, BridgeAppUpdateStatus.updateRequired);
+      expect(commandState.update?.status, AppUpdateStatus.updateRequired);
       expect(commandState.update?.gateActive, isTrue);
       expect(commandState.announcements.single.id, notice.id);
       final afterRead = await gui.markAnnouncementRead(id: notice.id);
@@ -120,7 +120,7 @@ void main() {
         feature: Feature.app,
         route: Route.none,
         errorCode: 'StateError',
-        errorKind: BridgeErrorKind.internal,
+        errorKind: ErrorKind.internal,
         retryable: false,
         diagnosticJson: '{"error":"合成错误消息"}',
       );
@@ -143,7 +143,7 @@ void main() {
       expect((await gui.setTelemetry(enabled: true)).telemetryEnabled, isTrue);
       await gui.upload(force: true);
       await gui.setTelemetry(enabled: false);
-      expect(await gui.erase(), BridgeAppServiceEraseOutcome.pending);
+      expect(await gui.erase(), EraseAttempt.pending);
       expect((await gui.state()).erasePending, isTrue);
     } finally {
       gui.dispose();

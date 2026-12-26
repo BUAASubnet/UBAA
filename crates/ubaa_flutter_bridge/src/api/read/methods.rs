@@ -47,7 +47,7 @@ pub(super) fn ensure_caller_pinned_route(
     }
     let mut error = BridgeError::local(
         crate::api::client::BridgeErrorCode::OperationConflict,
-        crate::api::client::BridgeErrorKind::Input,
+        crate::api::mirrors::ErrorKind::Input,
         false,
         "调用方固定路线与 Core 返回路线不一致",
     )
@@ -565,7 +565,7 @@ impl BridgeClient {
             }
             return Err(BridgeError::local(
                 crate::api::client::BridgeErrorCode::OperationConflict,
-                crate::api::client::BridgeErrorKind::Input,
+                crate::api::mirrors::ErrorKind::Input,
                 false,
                 "阳光打卡分类或学期与当前概览不符",
             ));

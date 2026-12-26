@@ -1,9 +1,8 @@
 use super::export::BridgeAgendaExportOptions;
 use super::models::BridgeAgendaContent;
-use super::models::{BridgeAgendaFailure, BridgeAgendaKind};
 use super::school::{BridgeAgendaFeature, BridgeAgendaTiming, BridgeAgendaTimingKind};
 use super::*;
-use crate::api::mirrors::ConnectionMode;
+use crate::api::mirrors::{AgendaKind, ConnectionMode, TeachingWeekPattern};
 const ACCOUNT: &str = "00000000000000000000000000000001";
 fn t(v: &str) -> BridgeAgendaTime {
     BridgeAgendaTime {
@@ -17,7 +16,7 @@ fn now() -> BridgeAgendaTime {
 fn draft() -> BridgeAgendaDraft {
     BridgeAgendaDraft {
         content: BridgeAgendaContent {
-            kind: BridgeAgendaKind::Event,
+            kind: AgendaKind::Event,
             title: "合成系列".into(),
             location: Some("合成教室".into()),
             notes: None,
@@ -65,7 +64,7 @@ async fn typed_roundtrip_moved_occurrence_overlay_and_logout() {
     moved.end = Some(t("2026-03-28T09:00:00+08:00"));
     h.edit_draft(
         item.id.clone(),
-        BridgeAgendaEditScope::This,
+        AgendaEditScope::This,
         Some(t("2026-03-25T08:00:00+08:00")),
         BridgeAgendaDraft {
             content: moved,
@@ -96,7 +95,7 @@ async fn typed_roundtrip_moved_occurrence_overlay_and_logout() {
         occurrence.content.start.as_ref().unwrap().rfc3339,
         "2026-03-28T08:00:00+08:00"
     );
-    let key = BridgeSchoolAgendaKey {
+    let key = SchoolAgendaKey {
         source: "judge".into(),
         upstream_id: "synthetic".into(),
     };
@@ -122,7 +121,7 @@ async fn typed_roundtrip_moved_occurrence_overlay_and_logout() {
     h.deactivate().await.unwrap();
     assert_eq!(
         h.get(item.id.clone()).await.unwrap_err().failure,
-        BridgeAgendaFailure::Inactive
+        CacheError::Inactive
     );
     h.activate().await.unwrap();
     assert!(h.get(item.id).await.unwrap().is_some());
@@ -135,25 +134,25 @@ async fn invalid_uuid_time_date_rrule_are_stable_and_do_not_write() {
     let (root, h) = open().await;
     assert_eq!(
         h.get("invalid".into()).await.unwrap_err().failure,
-        BridgeAgendaFailure::InvalidInput
+        CacheError::InvalidInput
     );
     for bad in ["2026-03-24T12:00:00Z", "2026-03-24T12:00:00.1+08:00", "bad"] {
         assert_eq!(
             h.create(draft(), t(bad)).await.unwrap_err().failure,
-            BridgeAgendaFailure::InvalidInput
+            CacheError::InvalidInput
         );
     }
     let mut query = q();
     query.from = "2026-02-30".into();
     assert_eq!(
         h.query(query, None, None).await.unwrap_err().failure,
-        BridgeAgendaFailure::InvalidInput
+        CacheError::InvalidInput
     );
     let mut value = draft();
     value.rrule = Some("FREQ=INVALID".into());
     assert_eq!(
         h.create(value, now()).await.unwrap_err().failure,
-        BridgeAgendaFailure::InvalidInput
+        CacheError::InvalidInput
     );
     assert_eq!(h.unsynced_count().await.unwrap(), 0);
     drop(h);
@@ -253,10 +252,7 @@ async fn merged_query_keeps_raw_status_overlay_route_and_cache_failure_separate(
     );
     cache.local_cache().unwrap().unwrap().deactivate().unwrap();
     let fallback = h.query(q(), Some(bound.clone()), direct).await.unwrap();
-    assert_eq!(
-        fallback.school_cache_failure,
-        Some(crate::api::cache::BridgeCacheFailure::Inactive)
-    );
+    assert_eq!(fallback.school_cache_failure, Some(CacheError::Inactive));
     assert_eq!(fallback.entries.len(), 3);
     cache.dispose().await.unwrap();
     drop(h);
@@ -285,7 +281,7 @@ async fn 跨账号查询即使学期为空也必须拒绝() {
         .await
         .unwrap_err()
         .failure,
-        BridgeAgendaFailure::InvalidInput
+        CacheError::InvalidInput
     );
     other.dispose().await.unwrap();
     drop(h);
@@ -299,7 +295,7 @@ async fn edits_and_deletes_three_scopes_and_teaching_weeks() {
     content.title = "整个系列".into();
     h.edit_draft(
         item.id.clone(),
-        BridgeAgendaEditScope::All,
+        AgendaEditScope::All,
         None,
         BridgeAgendaDraft {
             content: content.clone(),
@@ -313,7 +309,7 @@ async fn edits_and_deletes_three_scopes_and_teaching_weeks() {
     let next = h
         .edit_draft(
             item.id.clone(),
-            BridgeAgendaEditScope::ThisAndFuture,
+            AgendaEditScope::ThisAndFuture,
             Some(t("2026-03-25T08:00:00+08:00")),
             BridgeAgendaDraft {
                 content,
@@ -328,7 +324,7 @@ async fn edits_and_deletes_three_scopes_and_teaching_weeks() {
     assert_ne!(next, item.id);
     h.delete(
         next.clone(),
-        BridgeAgendaEditScope::This,
+        AgendaEditScope::This,
         Some(t("2026-03-24T08:00:00+08:00")),
         now(),
     )
@@ -336,13 +332,13 @@ async fn edits_and_deletes_three_scopes_and_teaching_weeks() {
     .unwrap();
     h.delete(
         next,
-        BridgeAgendaEditScope::ThisAndFuture,
+        AgendaEditScope::ThisAndFuture,
         Some(t("2026-03-25T08:00:00+08:00")),
         now(),
     )
     .await
     .unwrap();
-    h.delete(item.id.clone(), BridgeAgendaEditScope::All, None, now())
+    h.delete(item.id.clone(), AgendaEditScope::All, None, now())
         .await
         .unwrap();
     assert!(h.get(item.id).await.unwrap().unwrap().deleted_at.is_some());
@@ -350,7 +346,7 @@ async fn edits_and_deletes_three_scopes_and_teaching_weeks() {
         monday: "2026-02-23".into(),
         first: 1,
         last: 3,
-        pattern: BridgeTeachingWeekPattern::Odd,
+        pattern: TeachingWeekPattern::Odd,
         weekday: 1,
         hour: 8,
         minute: 0,
@@ -500,7 +496,7 @@ async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
         .await
         .unwrap_err()
         .failure,
-        BridgeAgendaFailure::Inactive
+        CacheError::Inactive
     );
     cache.dispose().await.unwrap();
     h.deactivate().await.unwrap();
@@ -516,7 +512,7 @@ async fn export_snapshot_preserves_occurrences_and_rejects_logout() {
         .await
         .unwrap_err()
         .failure,
-        BridgeAgendaFailure::Inactive
+        CacheError::Inactive
     );
     drop(h);
     std::fs::remove_dir_all(root).unwrap();

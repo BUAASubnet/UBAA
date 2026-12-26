@@ -5,14 +5,15 @@
 
 import '../frb_generated.dart';
 import 'client.dart';
+import 'mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `map_cache_init_error`, `open`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`, `fmt`
 
 class BridgeInitializationError implements FrbException {
   final BridgeErrorCode code;
-  final BridgeInitializationFailure failure;
+  final InitializationFailure failure;
 
   const BridgeInitializationError({required this.code, required this.failure});
 
@@ -26,11 +27,4 @@ class BridgeInitializationError implements FrbException {
           runtimeType == other.runtimeType &&
           code == other.code &&
           failure == other.failure;
-}
-
-enum BridgeInitializationFailure {
-  configuration,
-  session,
-  resourceBusy,
-  componentUnavailable,
 }

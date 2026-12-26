@@ -158,7 +158,7 @@ void main() {
         format: ({required metadata, summary, transcript, required options}) =>
             throw const rust.BridgeError(
               code: rust.BridgeErrorCode.invalidInput,
-              kind: rust.BridgeErrorKind.input,
+              kind: rust.ErrorKind.input,
               retryable: false,
               message: '所选内容在本节暂无可用数据',
             ),

@@ -124,11 +124,10 @@ AgendaCacheScope fromAgendaCacheScope(BridgeAgendaCacheScope v) =>
       termId: v.termId,
       weekStart: v.weekStart,
     );
-AgendaCompleteness fromAgendaCompleteness(BridgeAgendaCompleteness v) =>
-    switch (v) {
-      BridgeAgendaCompleteness.complete => AgendaCompleteness.complete,
-      BridgeAgendaCompleteness.partial => AgendaCompleteness.partial,
-    };
+AgendaCompleteness fromAgendaCompleteness(CacheCompleteness v) => switch (v) {
+  CacheCompleteness.complete => AgendaCompleteness.complete,
+  CacheCompleteness.partial => AgendaCompleteness.partial,
+};
 AgendaObservation fromAgendaObservation(BridgeAgendaObservation v) =>
     AgendaObservation(
       scope: fromAgendaCacheScope(v.scope),

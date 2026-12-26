@@ -76,11 +76,11 @@ class FakeAiHistory implements BridgeAiHistory {
   }
 
   @override
-  Future<List<BridgeAiSummary>> list() async {
+  Future<List<ConversationSummary>> list() async {
     if (!reading.isCompleted) reading.complete();
     await delayRead?.future;
     return [
-      BridgeAiSummary(
+      ConversationSummary(
         id: '对话',
         title: '示例标题',
         updatedAtMs: 1000,
@@ -126,12 +126,12 @@ class FakeAiMemories implements BridgeAiMemories {
   final reading = Completer<void>();
   Completer<void>? pending;
   @override
-  Future<List<BridgeAiMemory>> list() async {
+  Future<List<PersonalMemory>> list() async {
     if (!reading.isCompleted) reading.complete();
     await pending?.future;
     return [
       for (final entry in _items.entries)
-        BridgeAiMemory(id: entry.key, content: entry.value, updatedAtMs: 1000),
+        PersonalMemory(id: entry.key, content: entry.value, updatedAtMs: 1000),
     ];
   }
 

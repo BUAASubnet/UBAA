@@ -111,9 +111,9 @@ fn 交付卡保留云盘打包能力与大文件字节数() {
 
 #[test]
 fn 提交作业确认保留限制并接收本地选取结果() {
+    use crate::api::mirrors::FileWriteKind;
     use ubaa_ai::agent::runtime::{
-        AgentNeed, AgentReply, Confirmation, ConfirmationFileWrite, FileWriteKind,
-        InteractionTicket,
+        AgentNeed, AgentReply, Confirmation, ConfirmationFileWrite, InteractionTicket,
     };
     let confirm = Confirmation {
         action_label: "提交".into(),
@@ -148,10 +148,7 @@ fn 提交作业确认保留限制并接收本地选取结果() {
         .need
         .unwrap();
     let file = need.confirmations[0].file_write.as_ref().unwrap();
-    assert!(matches!(
-        file.kind,
-        BridgeConfirmationFileWriteKind::SubmitSpoc
-    ));
+    assert!(matches!(file.kind, FileWriteKind::SubmitSpoc));
     assert!(file.needs_local_file);
     assert_eq!(file.destination_label, "物理 · 实验");
     assert_eq!(file.allowed_extensions, ["pdf"]);

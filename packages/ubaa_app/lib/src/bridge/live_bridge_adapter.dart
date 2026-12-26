@@ -176,10 +176,10 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
             BridgeRouteLoginResult(
               route: route.route,
               state: switch (route.state) {
-                BridgeInteractiveRouteState.ready => RouteLoginState.ready,
-                BridgeInteractiveRouteState.prepared ||
-                BridgeInteractiveRouteState.captchaRequired ||
-                BridgeInteractiveRouteState.failed => RouteLoginState.failed,
+                InteractiveRouteState.ready => RouteLoginState.ready,
+                InteractiveRouteState.prepared ||
+                InteractiveRouteState.captchaRequired ||
+                InteractiveRouteState.failed => RouteLoginState.failed,
               },
               error: route.error,
             ),

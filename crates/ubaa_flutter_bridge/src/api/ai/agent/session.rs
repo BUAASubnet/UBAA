@@ -1,25 +1,13 @@
 use super::{
     super::BridgeAiError,
+    backend::Handles,
     convert, interaction,
     types::{
-        BridgeAgentAcademic, BridgeAgentConfig, BridgeAgentEvent, BridgeAgentHistory,
-        BridgeAgentReply, BridgeAgentTicket, BridgeFileDownloadReceipt,
+        BridgeAgentAccess, BridgeAgentConfig, BridgeAgentEvent, BridgeAgentReply,
+        BridgeAgentTicket, BridgeFileDownloadReceipt,
     },
 };
-use super::{
-    backend::Handles,
-    types::{BridgeAgentAccess, BridgeDataScope},
-};
-use ubaa_ai::agent::runtime::DataScope;
-impl From<DataScope> for BridgeDataScope {
-    fn from(scope: DataScope) -> Self {
-        match scope {
-            DataScope::Agenda => Self::Agenda,
-            DataScope::Memory => Self::Memory,
-            DataScope::SchoolCache => Self::SchoolCache,
-        }
-    }
-}
+use crate::api::mirrors::{Academic, AgentHistory, Campus, DataScope, HistoryExchange};
 use crate::api::{agenda::BridgeAgendaStore, ai::memory::BridgeAiMemories, client::BridgeClient};
 use crate::frb_generated::RustAutoOpaque;
 use crate::frb_generated::StreamSink;
@@ -28,10 +16,8 @@ use std::sync::{Arc, OnceLock};
 use ubaa_ai::{
     AiError, Assistant,
     agent::{
-        runtime::{
-            AgentBinding, AgentEvent, AgentHistory, AgentSession, HistoryExchange, ToolRegistry,
-        },
-        tools::{Academic, AppCapabilities, Campus, register_scoped},
+        runtime::{AgentBinding, AgentEvent, AgentSession, ToolRegistry},
+        tools::{AppCapabilities, register_scoped},
     },
 };
 
@@ -109,7 +95,7 @@ impl BridgeAgentSession {
         agenda: Option<RustAutoOpaque<BridgeAgendaStore>>,
         memories: Option<RustAutoOpaque<BridgeAiMemories>>,
         config: BridgeAgentConfig,
-        history: Option<BridgeAgentHistory>,
+        history: Option<AgentHistory>,
     ) -> Result<Self, BridgeAiError> {
         Self::build(
             client.account_fence(),
@@ -162,7 +148,7 @@ impl BridgeAgentSession {
         challenges: crate::hangzhou_challenge::ChallengeStore,
         attach: impl FnOnce(&mut AgentBinding, Campus) -> Result<(), AiError>,
         config: BridgeAgentConfig,
-        history: Option<BridgeAgentHistory>,
+        history: Option<AgentHistory>,
         saved: Option<&super::super::history::BridgeAgentHistoryTurn>,
     ) -> Result<Self, BridgeAiError> {
         let options = config.options.unwrap_or_default();
@@ -181,16 +167,8 @@ impl BridgeAgentSession {
         ])
         .to_string();
         let session_id = config.session_id;
-        let campus = match config.campus {
-            super::types::BridgeAgentCampus::Beijing => Campus::Beijing,
-            super::types::BridgeAgentCampus::Hangzhou => Campus::Hangzhou,
-            super::types::BridgeAgentCampus::Unknown => Campus::Unknown,
-        };
-        let academic = match config.academic.unwrap_or(BridgeAgentAcademic::Unknown) {
-            BridgeAgentAcademic::Unknown => Academic::Unknown,
-            BridgeAgentAcademic::Undergraduate => Academic::Undergraduate,
-            BridgeAgentAcademic::Graduate => Academic::Graduate,
-        };
+        let campus = config.campus;
+        let academic = config.academic.unwrap_or_default();
         let mut binding = AgentBinding {
             campus,
             academic,
@@ -206,28 +184,12 @@ impl BridgeAgentSession {
             guard: Some(fence),
         };
         attach(&mut binding, campus)?;
-        let history = history.map_or_else(
-            || AgentHistory {
-                account_id: binding.account_id.clone(),
-                recipient_id: recipient.clone(),
-                session_id: session_id.clone(),
-                exchanges: vec![],
-            },
-            |data| AgentHistory {
-                account_id: data.account_id,
-                recipient_id: data.recipient_id,
-                session_id: data.session_id,
-                exchanges: data
-                    .exchanges
-                    .into_iter()
-                    .map(|item| HistoryExchange {
-                        prompt: item.prompt,
-                        answer: item.answer,
-                    })
-                    .collect(),
-            },
-        );
-        let mut history = history;
+        let mut history = history.unwrap_or_else(|| AgentHistory {
+            account_id: binding.account_id.clone(),
+            recipient_id: recipient.clone(),
+            session_id: session_id.clone(),
+            exchanges: vec![],
+        });
         if let Some(saved) = saved {
             let guard = saved.0.lock().map_err(|_| AiError::History)?;
             let turn = guard.as_ref().ok_or(AiError::History)?;
@@ -283,16 +245,13 @@ impl BridgeAgentSession {
         };
         interaction::reply(reply, &challenges).is_some_and(|value| self.inner.reply(ticket, value))
     }
-    pub async fn cancel_turn(&self, turn_id: i64) -> Option<BridgeDataScope> {
+    pub async fn cancel_turn(&self, turn_id: i64) -> Option<DataScope> {
         self.inner.cancel(turn_id.try_into().ok()?);
-        self.drain_writes().await
+        self.inner.drain_writes().await
     }
-    pub async fn supersede_turn(&self) -> Option<BridgeDataScope> {
+    pub async fn supersede_turn(&self) -> Option<DataScope> {
         self.inner.supersede();
-        self.drain_writes().await
-    }
-    async fn drain_writes(&self) -> Option<BridgeDataScope> {
-        self.inner.drain_writes().await.map(Into::into)
+        self.inner.drain_writes().await
     }
     #[must_use]
     pub fn handoff_reauth(

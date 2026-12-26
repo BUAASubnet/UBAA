@@ -3,19 +3,15 @@ use super::{
     interaction,
     types::{
         BridgeAgentCard, BridgeAgentCardKind, BridgeAgentConfirmation,
-        BridgeAgentConfirmationAgenda, BridgeAgentConfirmationFileWrite, BridgeAgentEvent,
-        BridgeAgentEventKind, BridgeAgentNeed, BridgeAgentNeedKind, BridgeAgentReceiptView,
-        BridgeAgentTicket, BridgeAgentToolStep, BridgeAgentToolStepState, BridgeAgentUsage,
-        BridgeAgentWriteState, BridgeConfirmationFileWriteKind, BridgeFileDeliveryCard,
-        BridgeFileDeliveryItem, BridgeFileDownloadReceipt,
+        BridgeAgentConfirmationFileWrite, BridgeAgentEvent, BridgeAgentEventKind, BridgeAgentNeed,
+        BridgeAgentNeedKind, BridgeAgentReceiptView, BridgeAgentTicket, BridgeAgentToolStep,
+        BridgeAgentUsage, BridgeAgentWriteState, BridgeFileDeliveryCard, BridgeFileDeliveryItem,
+        BridgeFileDownloadReceipt,
     },
 };
 use ubaa_ai::agent::{
     protocol::UiCard,
-    runtime::{
-        AgentEvent, AgentNeed, FileWriteKind, InteractionTicket, LocalFileInput, ReceiptView,
-        ToolStepState, WriteState,
-    },
+    runtime::{AgentEvent, AgentNeed, InteractionTicket, LocalFileInput, ReceiptView, WriteState},
 };
 
 impl From<ubaa_ai::agent::runtime::DownloadedFileReceipt> for BridgeFileDownloadReceipt {
@@ -85,17 +81,7 @@ fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed
                     file_write: item
                         .file_write
                         .map(|file| BridgeAgentConfirmationFileWrite {
-                            kind: match file.kind {
-                                FileWriteKind::UploadBhpan => {
-                                    BridgeConfirmationFileWriteKind::UploadBhpan
-                                }
-                                FileWriteKind::SubmitSpoc => {
-                                    BridgeConfirmationFileWriteKind::SubmitSpoc
-                                }
-                                FileWriteKind::CloudPrint => {
-                                    BridgeConfirmationFileWriteKind::CloudPrint
-                                }
-                            },
+                            kind: file.kind,
                             needs_local_file: file.needs_local_file,
                             source_name: file.source_name,
                             source_size: file
@@ -115,22 +101,13 @@ fn need(ticket: InteractionTicket, request: AgentNeed) -> Option<BridgeAgentNeed
                     consequence: item.consequence,
                     tool: item.tool,
                     is_local: item.is_local,
-                    agenda: item.agenda.map(|a| BridgeAgentConfirmationAgenda {
-                        action: a.action,
-                        is_task: a.is_task,
-                        title: a.title,
-                        start: a.start,
-                        end: a.end,
-                        all_day: a.all_day,
-                        course_name: a.course_name,
-                        note: a.note,
-                    }),
+                    agenda: item.agenda,
                 })
                 .collect();
             Kind::Confirm
         }
         AgentNeed::InteractiveInput(input) => {
-            data.input = Some(interaction::request(input)?);
+            data.input = Some(interaction::request(input));
             Kind::InteractiveInput
         }
         AgentNeed::AppAction(action) => {
@@ -222,7 +199,7 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
     };
     data.kind = match event {
         AgentEvent::DataChanged(scopes) => {
-            data.scopes = Some(scopes.into_iter().map(Into::into).collect());
+            data.scopes = Some(scopes);
             Kind::DataChanged
         }
         AgentEvent::ToolStep(step) => {
@@ -230,11 +207,7 @@ pub(super) fn event(turn_id: u64, event: AgentEvent) -> Option<BridgeAgentEvent>
                 step_id: step.step_id.try_into().ok()?,
                 title: step.title,
                 summary: step.summary,
-                state: match step.state {
-                    ToolStepState::Running => BridgeAgentToolStepState::Running,
-                    ToolStepState::Done => BridgeAgentToolStepState::Done,
-                    ToolStepState::Failed => BridgeAgentToolStepState::Failed,
-                },
+                state: step.state,
                 detail: step.detail,
             });
             Kind::ToolStep

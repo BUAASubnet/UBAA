@@ -5,15 +5,13 @@
 
 import '../../frb_generated.dart';
 import '../agenda.dart';
-import '../cache.dart';
 import '../client.dart';
 import '../mirrors.dart';
-import 'models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `sync_agenda_scoped`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PhaseReset`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `try_from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `drop`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `from`, `from`, `try_from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgendaSyncScope>>
 abstract class BridgeAgendaSyncScope implements RustOpaqueInterface {}
@@ -28,13 +26,11 @@ abstract class BridgeAgendaSyncService implements RustOpaqueInterface {
     configDir: configDir,
   );
 
-  BridgeAgendaSyncPhase phase();
+  AgendaSyncPhase phase();
 }
 
-enum BridgeAgendaSyncAction { pull, push, createConfirmed }
-
 class BridgeAgendaSyncError implements FrbException {
-  final BridgeAgendaFailure? local;
+  final CacheError? local;
   final BridgeError? remote;
 
   const BridgeAgendaSyncError({this.local, this.remote});
@@ -51,18 +47,8 @@ class BridgeAgendaSyncError implements FrbException {
           remote == other.remote;
 }
 
-enum BridgeAgendaSyncPhase {
-  idle,
-  connecting,
-  locating,
-  creatingDirectory,
-  downloading,
-  uploading,
-  verifying,
-}
-
 class BridgeAgendaSyncReport {
-  final BridgeAgendaSyncStatus status;
+  final AgendaSyncStatus status;
   final int pendingCount;
   final int changedCount;
 
@@ -84,15 +70,4 @@ class BridgeAgendaSyncReport {
           status == other.status &&
           pendingCount == other.pendingCount &&
           changedCount == other.changedCount;
-}
-
-enum BridgeAgendaSyncStatus {
-  upToDate,
-  pending,
-  needsCreation,
-  locationUnknown,
-  unverified,
-  outcomeUnknown,
-  failed,
-  conflict,
 }

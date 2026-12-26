@@ -1,41 +1,15 @@
 //! 统一 `BridgeClient` 下的 SQLite v9 缓存管理与 `user_state` 接口（零独立 `BridgeOfflineCache` 句柄）。
 
 use super::client::{
-    BridgeBootstrapSnapshot, BridgeClient, BridgeError, BridgeErrorCode, BridgeErrorKind,
+    BridgeBootstrapSnapshot, BridgeClient, BridgeError, BridgeErrorCode,
     mappers::map_bootstrap_snapshot,
 };
-use crate::api::mirrors::{CachedGradeScoreBaseline, GradeBaselineDegree};
+use crate::api::mirrors::{
+    CachedGradeScoreBaseline, ErrorKind, GradeBaselineDegree, InitializationFailure,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 use ubaa_core::facade as core;
-
-/// 本地缓存故障不表示学校读取失败。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeCacheFailure {
-    Unavailable,
-    InvalidInput,
-    Corrupt,
-    UnsupportedVersion,
-    Inactive,
-    Superseded,
-    Capacity,
-    Busy,
-}
-
-impl From<core::CacheError> for BridgeCacheFailure {
-    fn from(error: core::CacheError) -> Self {
-        match error {
-            core::CacheError::Unavailable => Self::Unavailable,
-            core::CacheError::InvalidInput => Self::InvalidInput,
-            core::CacheError::Corrupt => Self::Corrupt,
-            core::CacheError::UnsupportedVersion => Self::UnsupportedVersion,
-            core::CacheError::Inactive => Self::Inactive,
-            core::CacheError::Superseded => Self::Superseded,
-            core::CacheError::Capacity => Self::Capacity,
-            core::CacheError::Busy => Self::Busy,
-        }
-    }
-}
 
 /// 当前账号 SQLite v9 用量（仅数值，不含业务正文或文件路径）。
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -71,7 +45,7 @@ pub(crate) async fn local_task<T: Send + 'static>(
 #[track_caller]
 pub(crate) fn cache_error(error: core::CacheError) -> BridgeError {
     use BridgeErrorCode as Code;
-    use BridgeErrorKind as Kind;
+    use ErrorKind as Kind;
     let (code, kind, reason) = match error {
         core::CacheError::Busy => {
             return BridgeError::from_core(core::UbaaError::cache_busy(), None);
@@ -100,7 +74,7 @@ pub(crate) fn cache_error(error: core::CacheError) -> BridgeError {
     };
     let mut mapped =
         BridgeError::local(code, kind, false, error.to_string()).with_diagnostic("cache", reason);
-    mapped.cache_failure = Some(error.into());
+    mapped.cache_failure = Some(error);
     mapped
 }
 
@@ -151,7 +125,7 @@ impl BridgeClient {
             let _ = cache.close();
             return Err(super::initialization::BridgeInitializationError {
                 code: BridgeErrorCode::CacheIdentityMismatch,
-                failure: super::initialization::BridgeInitializationFailure::Session,
+                failure: InitializationFailure::Session,
             });
         }
         let snapshot = map_bootstrap_snapshot(snapshot);
@@ -213,7 +187,7 @@ impl BridgeClient {
                 let _ = cache.close();
                 return Err(BridgeError::local(
                     BridgeErrorCode::CacheIdentityMismatch,
-                    BridgeErrorKind::Authentication,
+                    ErrorKind::Authentication,
                     false,
                     "当前账号与本机内容不一致，请重新登录",
                 ));
@@ -346,7 +320,7 @@ pub(crate) fn verify_profile_identity(
     }
     Err(BridgeError::local(
         BridgeErrorCode::CacheIdentityMismatch,
-        BridgeErrorKind::Authentication,
+        ErrorKind::Authentication,
         false,
         "当前账号与本机内容不一致，请重新登录",
     ))

@@ -1,19 +1,20 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
+    as rust
+    show AppAnnouncementLevel, AppUpdateStatus;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
     show
         BridgeAppAnnouncement,
-        BridgeAppAnnouncementLevel,
         BridgeAppService,
         BridgeAppServiceConsent,
-        BridgeAppServiceEraseOutcome,
+        EraseAttempt,
         BridgeAppServiceState,
         BridgeAppUpdate,
-        BridgeAppUpdateStatus,
         BridgeUpdateAsset,
-        BridgeUpdateActiveSource,
+        UpdateActiveSource,
         BridgeUpdateDownloadEvent,
         BridgeUpdateDownloadEventKind,
-        BridgeUpdateSource,
-        BridgeErrorKind,
+        UpdateDownloadSource,
+        ErrorKind,
         CounterEvent,
         CounterResult,
         ErrorEvent,
@@ -47,10 +48,10 @@ AppServiceView bridgeAppServiceView(BridgeAppServiceState state) =>
 
 AppUpdateView _updateView(BridgeAppUpdate update) => AppUpdateView(
   status: switch (update.status) {
-    BridgeAppUpdateStatus.upToDate => AppUpdateStatus.upToDate,
-    BridgeAppUpdateStatus.updateAvailable => AppUpdateStatus.updateAvailable,
-    BridgeAppUpdateStatus.updateRequired => AppUpdateStatus.updateRequired,
-    BridgeAppUpdateStatus.unknown => AppUpdateStatus.unknown,
+    rust.AppUpdateStatus.upToDate => AppUpdateStatus.upToDate,
+    rust.AppUpdateStatus.updateAvailable => AppUpdateStatus.updateAvailable,
+    rust.AppUpdateStatus.updateRequired => AppUpdateStatus.updateRequired,
+    rust.AppUpdateStatus.unknown => AppUpdateStatus.unknown,
   },
   latestVersion: update.latestVersion,
   firstSeenAgeHours: update.firstSeenAgeHours,
@@ -64,8 +65,8 @@ AppUpdateView _updateView(BridgeAppUpdate update) => AppUpdateView(
 AppAnnouncement _announcement(BridgeAppAnnouncement item) => AppAnnouncement(
   id: item.id,
   level: switch (item.level) {
-    BridgeAppAnnouncementLevel.popup => AppAnnouncementLevel.popup,
-    BridgeAppAnnouncementLevel.banner => AppAnnouncementLevel.banner,
+    rust.AppAnnouncementLevel.popup => AppAnnouncementLevel.popup,
+    rust.AppAnnouncementLevel.banner => AppAnnouncementLevel.banner,
   },
   title: item.title,
   body: item.body,
@@ -84,14 +85,12 @@ Uri? _httpsUrl(String? value) {
       : null;
 }
 
-AppServiceEraseOutcome bridgeAppServiceErase(
-  BridgeAppServiceEraseOutcome outcome,
-) => switch (outcome) {
-  BridgeAppServiceEraseOutcome.succeeded => AppServiceEraseOutcome.succeeded,
-  BridgeAppServiceEraseOutcome.pending => AppServiceEraseOutcome.pending,
-  BridgeAppServiceEraseOutcome.unavailable =>
-    AppServiceEraseOutcome.unavailable,
-};
+AppServiceEraseOutcome bridgeAppServiceErase(EraseAttempt outcome) =>
+    switch (outcome) {
+      EraseAttempt.completed => AppServiceEraseOutcome.succeeded,
+      EraseAttempt.pending => AppServiceEraseOutcome.pending,
+      EraseAttempt.notAttempted => AppServiceEraseOutcome.unavailable,
+    };
 
 Feature telemetryFeatureFromId(FeatureId id) => switch (id) {
   FeatureId.schedule => Feature.schedule,
@@ -167,13 +166,13 @@ CounterResult? _counterResult(Object? value) => switch (value) {
   _ => null,
 };
 
-BridgeErrorKind? _errorKind(Object? value) => switch (value) {
-  'input' => BridgeErrorKind.input,
-  'authentication' => BridgeErrorKind.authentication,
-  'network' => BridgeErrorKind.network,
-  'upstream' => BridgeErrorKind.upstream,
-  'parse' => BridgeErrorKind.parse,
-  'internal' => BridgeErrorKind.internal,
+ErrorKind? _errorKind(Object? value) => switch (value) {
+  'input' => ErrorKind.input,
+  'authentication' => ErrorKind.authentication,
+  'network' => ErrorKind.network,
+  'upstream' => ErrorKind.upstream,
+  'parse' => ErrorKind.parse,
+  'internal' => ErrorKind.internal,
   _ => null,
 };
 
@@ -242,12 +241,12 @@ AppUpdateAsset bridgeUpdateAsset(BridgeUpdateAsset asset) => AppUpdateAsset(
   hasMirror: asset.hasMirror,
 );
 
-BridgeUpdateSource bridgeUpdateSource(AppUpdateDownloadSource source) =>
+UpdateDownloadSource bridgeUpdateSource(AppUpdateDownloadSource source) =>
     switch (source) {
-      AppUpdateDownloadSource.bhpanOnly => BridgeUpdateSource.bhpanOnly,
+      AppUpdateDownloadSource.bhpanOnly => UpdateDownloadSource.bhpanOnly,
       AppUpdateDownloadSource.bhpanWithMirrorFallback =>
-        BridgeUpdateSource.bhpanWithMirrorFallback,
-      AppUpdateDownloadSource.mirrorOnly => BridgeUpdateSource.mirrorOnly,
+        UpdateDownloadSource.bhpanWithMirrorFallback,
+      AppUpdateDownloadSource.mirrorOnly => UpdateDownloadSource.mirrorOnly,
     };
 
 /// 在同步读取结束时释放句柄，流中只传递 Dart 值。
@@ -268,8 +267,8 @@ AppUpdateDownloadEvent consumeUpdateEvent(BridgeUpdateDownloadEvent event) {
           AppUpdateDownloadEventKind.failed,
       },
       source: switch (event.source) {
-        BridgeUpdateActiveSource.bhpan => AppUpdateActiveSource.bhpan,
-        BridgeUpdateActiveSource.mirror => AppUpdateActiveSource.mirror,
+        UpdateActiveSource.bhpan => AppUpdateActiveSource.bhpan,
+        UpdateActiveSource.mirror => AppUpdateActiveSource.mirror,
         null => null,
       },
       downloadedBytes: event.downloadedBytes,

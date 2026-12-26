@@ -6,7 +6,9 @@ import 'package:integration_test/integration_test.dart';
 import 'package:ubaa_app/shared_accounts.dart';
 import 'package:ubaa_app/src/bridge/agenda/live_agenda_backend.dart';
 import 'package:ubaa_app/ubaa_app.dart' hide SecureMaterialStore;
-import 'package:ubaa_bindings/ubaa_bindings.dart' hide HealthCloudPage;
+import 'package:ubaa_bindings/ubaa_bindings.dart' as rust show AgendaKind;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    hide AgendaKind, HealthCloudPage;
 import 'package:ubaa_test_support/delegating_bridge.dart';
 import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 
@@ -125,7 +127,7 @@ void main() {
         isA<BridgeAgendaError>().having(
           (error) => error.failure,
           'failure',
-          BridgeAgendaFailure.superseded,
+          CacheError.superseded,
         ),
       ),
     );
@@ -239,7 +241,7 @@ void main() {
       final item = await handle.create(
         draft: BridgeAgendaDraft(
           content: const BridgeAgendaContent(
-            kind: BridgeAgendaKind.task,
+            kind: rust.AgendaKind.task,
             title: '合成已提交事项',
             allDay: false,
           ),

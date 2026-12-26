@@ -1,14 +1,13 @@
-use crate::api::mirrors::ConnectionMode;
+use crate::api::mirrors::{ConnectionMode, ErrorKind};
 use std::fmt;
 use ubaa_core::facade::{
-    BootstrapSnapshot, ErrorCode, ErrorKind, LoginOutcome, RouteLoginResult, RouteResolution,
-    SafeError, UserProfile,
+    BootstrapSnapshot, ErrorCode, LoginOutcome, RouteLoginResult, RouteResolution, SafeError,
+    UserProfile,
 };
 
 use super::{
-    BridgeBootstrapSnapshot, BridgeError, BridgeErrorCode, BridgeErrorKind, BridgeEvent,
-    BridgeEventKind, BridgeLoginOutcome, BridgeRouteDecision, BridgeRouteLoginResult,
-    BridgeSafeError,
+    BridgeBootstrapSnapshot, BridgeError, BridgeErrorCode, BridgeEvent, BridgeEventKind,
+    BridgeLoginOutcome, BridgeRouteDecision, BridgeRouteLoginResult, BridgeSafeError,
 };
 
 impl fmt::Debug for BridgeError {
@@ -61,19 +60,6 @@ impl From<ErrorCode> for BridgeErrorCode {
             ErrorCode::UpstreamChanged => Self::UpstreamChanged,
             ErrorCode::ParseError => Self::ParseError,
             ErrorCode::InternalError => Self::InternalError,
-        }
-    }
-}
-
-impl From<ErrorKind> for BridgeErrorKind {
-    fn from(kind: ErrorKind) -> Self {
-        match kind {
-            ErrorKind::Input => Self::Input,
-            ErrorKind::Authentication => Self::Authentication,
-            ErrorKind::Network => Self::Network,
-            ErrorKind::Upstream => Self::Upstream,
-            ErrorKind::Parse => Self::Parse,
-            ErrorKind::Internal => Self::Internal,
         }
     }
 }
@@ -164,7 +150,7 @@ impl BridgeEvent {
 pub(crate) fn panic_error() -> BridgeError {
     BridgeError::local(
         BridgeErrorCode::InternalError,
-        BridgeErrorKind::Internal,
+        ErrorKind::Internal,
         false,
         "bridge operation failed internally",
     )
@@ -174,7 +160,7 @@ pub(crate) fn panic_error() -> BridgeError {
 pub(crate) fn disposed_error() -> BridgeError {
     BridgeError::local(
         BridgeErrorCode::ClientDisposed,
-        BridgeErrorKind::Internal,
+        ErrorKind::Internal,
         false,
         "bridge client is disposed",
     )
@@ -208,7 +194,7 @@ pub(crate) fn map_safe_error(error: SafeError) -> BridgeSafeError {
             .and_then(|value| value.reason)
             .map(|value| value.wire_name().into()),
         code: error.code.into(),
-        kind: error.kind.into(),
+        kind: error.kind,
         retryable: error.retryable,
         message: error.message,
     }
@@ -220,21 +206,8 @@ pub(crate) fn map_bootstrap_snapshot(snapshot: BootstrapSnapshot) -> BridgeBoots
         .display_profile
         .map(ubaa_core::facade::CachedDisplayProfile::into_profile);
     BridgeBootstrapSnapshot {
-        today_schedule: snapshot
-            .today_schedule
-            .map(|today| super::BridgeBootstrapTodaySchedule {
-                classes: today.classes,
-                date: today.date,
-                fetched_at: today.fetched_at,
-                complete: today.complete,
-            }),
-        week_schedule: snapshot
-            .week_schedule
-            .map(|week| super::BridgeBootstrapWeekSchedule {
-                schedule: week.schedule,
-                fetched_at: week.fetched_at,
-                complete: week.complete,
-            }),
+        today_schedule: snapshot.today_schedule,
+        week_schedule: snapshot.week_schedule,
         current_week: snapshot.current_week,
         home_todos: snapshot.projected_at.map_or_else(Vec::new, |now| {
             snapshot
@@ -244,9 +217,7 @@ pub(crate) fn map_bootstrap_snapshot(snapshot: BootstrapSnapshot) -> BridgeBoots
                 .collect()
         }),
         home_sources: snapshot.home_sources.into_iter().map(Into::into).collect(),
-        overlay_failure: snapshot
-            .overlay_failure
-            .map(|e| super::super::agenda::convert::error(e).failure),
+        overlay_failure: snapshot.overlay_failure,
         projected_at: snapshot.projected_at.map(Into::into),
         masked_profile,
         display_profile,

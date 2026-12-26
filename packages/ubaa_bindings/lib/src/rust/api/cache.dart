@@ -7,19 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `activate_account_impl`, `cache_error`, `local_task`, `map_cache_usage`, `open_account_impl`, `profile_matches_identity`, `verify_profile_identity`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `from`
-
-/// 本地缓存故障不表示学校读取失败。
-enum BridgeCacheFailure {
-  unavailable,
-  invalidInput,
-  corrupt,
-  unsupportedVersion,
-  inactive,
-  superseded,
-  capacity,
-  busy,
-}
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// 当前账号 SQLite v9 用量（仅数值，不含业务正文或文件路径）。
 class BridgeCacheUsage {

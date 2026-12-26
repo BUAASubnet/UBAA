@@ -18,12 +18,12 @@ import 'app.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `build`, `drain_writes`, `drive_with_options`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `drop`, `from`
+// These functions are ignored because they are not marked as `pub`: `build`, `drive_with_options`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `drop`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeAgentSession>>
 abstract class BridgeAgentSession implements RustOpaqueInterface {
-  Future<BridgeDataScope?> cancelTurn({required PlatformInt64 turnId});
+  Future<DataScope?> cancelTurn({required PlatformInt64 turnId});
 
   Future<void> close();
 
@@ -61,7 +61,7 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
     BridgeAgendaStore? agenda,
     BridgeAiMemories? memories,
     required BridgeAgentConfig config,
-    BridgeAgentHistory? history,
+    AgentHistory? history,
   }) => RustLib.instance.api.crateApiAiAgentSessionBridgeAgentSessionOpen(
     client: client,
     agenda: agenda,
@@ -93,5 +93,5 @@ abstract class BridgeAgentSession implements RustOpaqueInterface {
 
   Stream<BridgeAgentEvent> startTurn({required BridgeAgentTurnInput input});
 
-  Future<BridgeDataScope?> supersedeTurn();
+  Future<DataScope?> supersedeTurn();
 }

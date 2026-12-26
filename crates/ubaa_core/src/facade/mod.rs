@@ -26,7 +26,8 @@ pub use crate::domain::bhpan::{
     BhpanVersionDownloadReceipt, BhpanVersionUploadOutcome, BhpanWriteIntent, BhpanWriteReceipt,
 };
 pub use crate::domain::{
-    UndergraduateGradeStatistics, buaa_numeric_gpa, summarize_undergraduate_grades,
+    UndergraduateGradeStatistics, buaa_numeric_gpa, combine_graduate_statistics,
+    combine_undergraduate_statistics, summarize_undergraduate_grades,
 };
 pub use crate::routing::with_read_route;
 pub use operation_control::{with_command_route_owner, with_operation_control};

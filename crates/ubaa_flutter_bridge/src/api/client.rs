@@ -1,6 +1,6 @@
 use crate::api::mirrors::{
-    ConnectionMode, LoginReadiness, NetworkState, PortalProfile, RouteLoginState, TodayClass,
-    UserProfile, Week, WeeklySchedule,
+    CacheError, CachedTodaySchedule, CachedWeekSchedule, ConnectionMode, ErrorKind, LoginReadiness,
+    NetworkState, PortalProfile, RouteLoginState, UserProfile, Week,
 };
 use std::path::PathBuf;
 use std::sync::{
@@ -49,17 +49,6 @@ pub enum BridgeErrorCode {
     OutcomeUnknown,
 }
 
-/// bridge 对外的安全错误类别。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeErrorKind {
-    Input,
-    Authentication,
-    Network,
-    Upstream,
-    Parse,
-    Internal,
-}
-
 /// Dart 可捕获的 typed 安全错误。
 #[derive(Clone, Eq, PartialEq)]
 pub struct BridgeError {
@@ -69,12 +58,12 @@ pub struct BridgeError {
     /// Core 已筛选的诊断 JSON，不包含原始异常正文。
     pub diagnostic_json: Option<String>,
     pub code: BridgeErrorCode,
-    pub kind: BridgeErrorKind,
+    pub kind: ErrorKind,
     pub retryable: bool,
     pub message: String,
     pub resolved_route: Option<ConnectionMode>,
     /// 与学校错误分列，不从message推断本地故障。
-    pub cache_failure: Option<super::cache::BridgeCacheFailure>,
+    pub cache_failure: Option<CacheError>,
 }
 
 /// 一次 Core 路线决策的安全投影。
@@ -95,7 +84,7 @@ pub struct BridgeSafeError {
     /// Core 已筛选的诊断 JSON，不包含原始异常正文。
     pub diagnostic_json: Option<String>,
     pub code: BridgeErrorCode,
-    pub kind: BridgeErrorKind,
+    pub kind: ErrorKind,
     pub retryable: bool,
     pub message: String,
 }
@@ -116,32 +105,15 @@ pub struct BridgeLoginOutcome {
     pub profile: Option<UserProfile>,
 }
 
-/// 请求日期对应的课表缓存记录。
-#[derive(Clone, Debug)]
-pub struct BridgeBootstrapTodaySchedule {
-    pub classes: Vec<TodayClass>,
-    pub date: String,
-    pub fetched_at: i64,
-    pub complete: bool,
-}
-
-/// 本周课表及缓存观察。
-#[derive(Clone, Debug)]
-pub struct BridgeBootstrapWeekSchedule {
-    pub schedule: WeeklySchedule,
-    pub fetched_at: i64,
-    pub complete: bool,
-}
-
 /// 启动同步加载的离线基线快照（零网络调用）。
 #[derive(Clone, Debug)]
 pub struct BridgeBootstrapSnapshot {
-    pub today_schedule: Option<BridgeBootstrapTodaySchedule>,
-    pub week_schedule: Option<BridgeBootstrapWeekSchedule>,
+    pub today_schedule: Option<CachedTodaySchedule>,
+    pub week_schedule: Option<CachedWeekSchedule>,
     pub current_week: Option<Week>,
     pub home_todos: Vec<super::agenda::school::BridgeAgendaEntry>,
     pub home_sources: Vec<super::agenda::school::BridgeAgendaSource>,
-    pub overlay_failure: Option<super::agenda::models::BridgeAgendaFailure>,
+    pub overlay_failure: Option<CacheError>,
     pub projected_at: Option<super::agenda::models::BridgeAgendaTime>,
     pub masked_profile: Option<UserProfile>,
     pub display_profile: Option<UserProfile>,
@@ -366,7 +338,7 @@ impl BridgeClient {
         let id = request_id.trim().parse().map_err(|_| {
             BridgeError::local(
                 BridgeErrorCode::InvalidInput,
-                BridgeErrorKind::Input,
+                ErrorKind::Input,
                 false,
                 "invalid l0b credential request id",
             )
@@ -376,7 +348,7 @@ impl BridgeClient {
             Some(password) if password.is_empty() => {
                 return Err(BridgeError::local(
                     BridgeErrorCode::InvalidInput,
-                    BridgeErrorKind::Input,
+                    ErrorKind::Input,
                     false,
                     "password must not be empty",
                 ));
@@ -522,7 +494,7 @@ impl BridgeClient {
             self.cancel_bhpan_transfers();
             return Err(BridgeError::local(
                 BridgeErrorCode::InvalidInput,
-                BridgeErrorKind::Input,
+                ErrorKind::Input,
                 false,
                 "username and password are required",
             ));
@@ -633,7 +605,7 @@ impl BridgeError {
     #[track_caller]
     pub(crate) fn local(
         code: BridgeErrorCode,
-        kind: BridgeErrorKind,
+        kind: ErrorKind,
         retryable: bool,
         message: impl Into<String>,
     ) -> Self {
@@ -692,7 +664,7 @@ impl BridgeError {
             } else {
                 error.code.into()
             },
-            kind: error.kind.into(),
+            kind: error.kind,
             retryable: error.retryable,
             auth_stage: error
                 .auth_diagnostic()
@@ -702,7 +674,7 @@ impl BridgeError {
                 .and_then(|value| value.reason)
                 .map(|value| value.wire_name().into()),
             diagnostic_json: error.diagnostic().to_json(),
-            cache_failure: error.cache_error().map(Into::into),
+            cache_failure: error.cache_error(),
             message: error.message,
             resolved_route,
         }
@@ -869,7 +841,7 @@ impl BridgeClient {
         if username.trim().is_empty() || password.expose_secret().is_empty() {
             return Err(BridgeError::local(
                 BridgeErrorCode::InvalidInput,
-                BridgeErrorKind::Input,
+                ErrorKind::Input,
                 false,
                 "用户名和密码不能为空",
             ));

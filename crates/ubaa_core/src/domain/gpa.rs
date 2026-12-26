@@ -1,3 +1,5 @@
+use super::GradeStatistics;
+
 #[must_use]
 pub fn buaa_numeric_gpa(score: f64) -> Option<f64> {
     if !score.is_finite() || !(0.0..=100.0).contains(&score) {
@@ -40,16 +42,18 @@ fn convert(score: &str) -> Option<(f64, f64)> {
     })
 }
 
+fn round_ties_even_2(value: f64) -> f64 {
+    let scaled = value * 100.0;
+    if scaled.is_finite() {
+        scaled.round_ties_even() / 100.0
+    } else {
+        value
+    }
+}
+
 fn average(sum: f64, divisor: f64) -> Option<f64> {
     let value = sum / divisor;
-    let scaled = value * 100.0;
-    (divisor.is_finite() && value.is_finite()).then(|| {
-        if scaled.is_finite() {
-            scaled.round_ties_even() / 100.0
-        } else {
-            value
-        }
-    })
+    (divisor.is_finite() && value.is_finite()).then(|| round_ties_even_2(value))
 }
 
 pub fn summarize_undergraduate_grades<'row>(
@@ -86,6 +90,55 @@ pub fn summarize_undergraduate_grades<'row>(
     }
 }
 
+/// 先合并各学期未舍入的累计量，再计算两位小数的展示值。
+#[must_use]
+pub fn combine_undergraduate_statistics(
+    terms: &[UndergraduateGradeStatistics],
+) -> UndergraduateGradeStatistics {
+    let mut result = UndergraduateGradeStatistics::default();
+    for term in terms {
+        result.course_count += term.course_count;
+        if let Some(credits) = term.total_credits {
+            *result.total_credits.get_or_insert(0.0) += credits;
+        }
+        result.participating_credits += term.participating_credits;
+        result.gpa_points_sum += term.gpa_points_sum;
+        result.weighted_score_sum += term.weighted_score_sum;
+        result.arithmetic_score_sum += term.arithmetic_score_sum;
+        result.scored_course_count += term.scored_course_count;
+    }
+    result.total_credits = result.total_credits.map(round_ties_even_2);
+    if result.participating_credits > 0.0 {
+        result.gpa = average(result.gpa_points_sum, result.participating_credits);
+        result.weighted_average = average(result.weighted_score_sum, result.participating_credits);
+    }
+    result.arithmetic_average = average(
+        result.arithmetic_score_sum,
+        f64::from(result.scored_course_count),
+    );
+    result
+}
+
+/// 研究生 GPA 和均分分别按各自的参与学分加权，保留原始精度。
+#[must_use]
+pub fn combine_graduate_statistics(terms: &[GradeStatistics]) -> GradeStatistics {
+    let mut result = GradeStatistics::default();
+    let (mut points, mut scores) = (0.0, 0.0);
+    for term in terms {
+        if let Some(gpa) = term.gpa {
+            points += gpa * term.gpa_credits;
+            result.gpa_credits += term.gpa_credits;
+        }
+        if let Some(score) = term.average_score {
+            scores += score * term.average_credits;
+            result.average_credits += term.average_credits;
+        }
+    }
+    result.gpa = (result.gpa_credits > 0.0).then(|| points / result.gpa_credits);
+    result.average_score = (result.average_credits > 0.0).then(|| scores / result.average_credits);
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +148,67 @@ mod tests {
             rows.iter()
                 .map(|&(score, credit)| (Some(credit), Some(score))),
         )
+    }
+
+    #[test]
+    fn undergraduate_combines_unrounded_totals_before_rounding() {
+        let a = summary(&[("75", 1.0), ("通过", 0.125)]);
+        let b = summary(&[("75.25", 3.0)]);
+        let combined = combine_undergraduate_statistics(&[a, b]);
+        let mut expected = summary(&[("75", 1.0), ("通过", 0.125), ("75.25", 3.0)]);
+        expected.total_credits = Some(4.12);
+        assert_eq!(combined, expected);
+        assert_eq!(combined.gpa, Some(2.85));
+        assert_eq!(combined.arithmetic_average, Some(75.12));
+        assert_eq!(combined.weighted_average, Some(75.19));
+    }
+
+    #[test]
+    fn undergraduate_distinguishes_missing_credits_from_zero() {
+        let missing = UndergraduateGradeStatistics::default();
+        assert_eq!(combine_undergraduate_statistics(&[]), missing);
+        assert_eq!(combine_undergraduate_statistics(&[missing]), missing);
+        let zero = summary(&[]);
+        assert_eq!(combine_undergraduate_statistics(&[missing, zero]), zero);
+        let unscored = summary(&[("通过", 2.0)]);
+        assert_eq!(
+            combine_undergraduate_statistics(&[missing, unscored]),
+            unscored
+        );
+    }
+
+    #[test]
+    fn graduate_weights_each_metric_independently_without_rounding() {
+        assert_eq!(combine_graduate_statistics(&[]), GradeStatistics::default());
+        let terms = [
+            GradeStatistics {
+                gpa: Some(4.0),
+                average_score: Some(90.0),
+                gpa_credits: 2.0,
+                average_credits: 1.0,
+            },
+            GradeStatistics {
+                gpa: Some(3.0),
+                average_score: None,
+                gpa_credits: 1.0,
+                average_credits: 8.0,
+            },
+            GradeStatistics {
+                gpa: None,
+                average_score: Some(80.0),
+                gpa_credits: 8.0,
+                average_credits: 5.0,
+            },
+        ];
+        assert_eq!(
+            combine_graduate_statistics(&terms),
+            GradeStatistics {
+                gpa: Some(11.0 / 3.0),
+                average_score: Some(490.0 / 6.0),
+                gpa_credits: 3.0,
+                average_credits: 6.0,
+            }
+        );
     }
 
     #[test]

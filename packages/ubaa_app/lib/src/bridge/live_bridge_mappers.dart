@@ -1,6 +1,9 @@
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PanicException;
-import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    as rust
+    show InitializationFailure;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide InitializationFailure;
 import 'package:ubaa_app/domain.dart';
 
 import '../controller/error_mapper.dart' show UbaaErrorMapper;
@@ -121,7 +124,7 @@ BootstrapData mapBootstrapSnapshot(
 }
 
 FeatureResult _mapWeeklySchedule(
-  BridgeBootstrapWeekSchedule observation, {
+  CachedWeekSchedule observation, {
   String accountId = '',
 }) {
   final week = observation.schedule;
@@ -169,14 +172,14 @@ ActionResult mapBridgeActionResult(
   spocReceipt: spocReceipt,
 );
 
-InitializationFailure mapBridgeInitFailure(BridgeInitializationFailure f) =>
+InitializationFailure mapBridgeInitFailure(rust.InitializationFailure f) =>
     switch (f) {
-      BridgeInitializationFailure.configuration =>
+      rust.InitializationFailure.configuration =>
         InitializationFailure.configuration,
-      BridgeInitializationFailure.session => InitializationFailure.session,
-      BridgeInitializationFailure.resourceBusy =>
+      rust.InitializationFailure.session => InitializationFailure.session,
+      rust.InitializationFailure.resourceBusy =>
         InitializationFailure.resourceBusy,
-      BridgeInitializationFailure.componentUnavailable =>
+      rust.InitializationFailure.componentUnavailable =>
         InitializationFailure.componentUnavailable,
     };
 

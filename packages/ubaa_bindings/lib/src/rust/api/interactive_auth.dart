@@ -9,7 +9,7 @@ import 'mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `cancelled_login_error`, `map_interactive_outcome`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeCaptchaChallenge>>
 abstract class BridgeCaptchaChallenge implements RustOpaqueInterface {}
@@ -34,31 +34,6 @@ class BridgeCaptchaAnswer {
           runtimeType == other.runtimeType &&
           challenge == other.challenge &&
           answer == other.answer;
-}
-
-/// 只在当前页面内存中存在的受限 RGBA 帧。
-class BridgeCaptchaFrame {
-  final int width;
-  final int height;
-  final Uint8List rgba;
-
-  const BridgeCaptchaFrame({
-    required this.width,
-    required this.height,
-    required this.rgba,
-  });
-
-  @override
-  int get hashCode => width.hashCode ^ height.hashCode ^ rgba.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCaptchaFrame &&
-          runtimeType == other.runtimeType &&
-          width == other.width &&
-          height == other.height &&
-          rgba == other.rgba;
 }
 
 /// 继续成功时在同一 Core 锁内取得的身份结果。
@@ -116,11 +91,11 @@ class BridgeInteractiveLoginOutcome {
 /// 每路线状态；revision 是本地帧替换标识，与上游 id 无关。
 class BridgeInteractiveRouteResult {
   final ConnectionMode route;
-  final BridgeInteractiveRouteState state;
+  final InteractiveRouteState state;
   final BridgeCaptchaChallenge? challenge;
   final PlatformInt64 revision;
   final int validForMillis;
-  final BridgeCaptchaFrame? frame;
+  final CaptchaFrame? frame;
   final BridgeSafeError? error;
 
   const BridgeInteractiveRouteResult({
@@ -156,5 +131,3 @@ class BridgeInteractiveRouteResult {
           frame == other.frame &&
           error == other.error;
 }
-
-enum BridgeInteractiveRouteState { prepared, captchaRequired, ready, failed }

@@ -5,7 +5,6 @@
 
 import '../frb_generated.dart';
 import 'app_service/models.dart';
-import 'cache.dart';
 import 'client.dart';
 import 'mirrors.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -62,7 +61,7 @@ abstract class BridgeAppService implements RustOpaqueInterface {
     required Feature feature,
     required Route route,
     required String errorCode,
-    required BridgeErrorKind errorKind,
+    required ErrorKind errorKind,
     required bool retryable,
     String? source,
     String? diagnosticJson,
@@ -83,7 +82,7 @@ abstract class BridgeAppService implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 命令模式或无法读取共享删除标记时返回安全错误。
-  Future<BridgeAppServiceEraseOutcome> erase();
+  Future<EraseAttempt> erase();
 
   /// 查询适用于当前渠道和设备的安装包。
   ///
@@ -145,7 +144,7 @@ abstract class BridgeAppService implements RustOpaqueInterface {
   Stream<BridgeUpdateDownloadEvent> startUpdateDownload({
     required String targetDir,
     required List<String> abis,
-    required BridgeUpdateSource source,
+    required UpdateDownloadSource source,
   });
 
   /// 读取共享持久化状态；不返回安装 ID 或账号。

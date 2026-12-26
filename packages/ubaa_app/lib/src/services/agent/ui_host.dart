@@ -37,7 +37,7 @@ final class UiHost {
     }
   }
 
-  String _label(BridgeAgentSpace row) =>
+  String _label(Space row) =>
       '${row.campus} · ${row.building} · ${row.title}\n${row.start} 至 ${row.end}';
 
   Future<BridgeAgentReply> _venue(InteractiveVenue request) async {
