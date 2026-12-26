@@ -134,7 +134,7 @@ async fn 业务认证诊断遮蔽已证端点的凭据和身份字段() {
         assert_eq!(response_json(&records[1])["data"]["success"], true);
         assert_eq!(response_json(&records[2])["data"]["keep"], "财务登录");
         assert_eq!(response_json(&records[3])["code"], 200);
-        assert_eq!(response_json(&records[3])["data"]["uid"], 7);
+        assert_eq!(response_json(&records[3])["data"]["uid"], "[已隐藏]");
         assert_eq!(response_json(&records[5])["STATUS"], "0");
         assert_eq!(
             response_json(&records[7])["data"]["idCardTypeName"],

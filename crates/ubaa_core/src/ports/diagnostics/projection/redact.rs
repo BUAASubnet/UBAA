@@ -9,6 +9,7 @@ pub(super) fn normalized(key: &str) -> String {
 
 pub(super) fn sensitive(key: &str) -> bool {
     personal_key(key)
+        || key.contains("csrf")
         || matches!(
             key,
             "password"
@@ -52,8 +53,7 @@ pub(super) fn sensitive(key: &str) -> bool {
                 | "otp"
                 | "lt"
                 | "execution"
-                | "csrf"
-                | "csrftoken"
+                | "avatartoken"
                 | "playurl"
                 | "videourl"
                 | "audiourl"
@@ -86,14 +86,25 @@ fn personal_key(key: &str) -> bool {
             | "xm"
             | "username"
             | "loginname"
+            | "nickname"
             | "account"
             | "user"
+            | "uid"
             | "userid"
+            | "useruuid"
+            | "orderuserid"
+            | "orderuid"
+            | "ordername"
+            | "orderuuid"
+            | "tradeno"
+            | "activitycontent"
             | "stuid"
             | "schoolid"
             | "studentid"
             | "studentno"
             | "xh"
+            | "xgh"
+            | "yhdm"
             | "employeeid"
             | "employeenumber"
             | "phone"
@@ -122,6 +133,14 @@ fn personal_key(key: &str) -> bool {
             | "personsn"
             | "dormitoryinfo"
             | "bedcode"
+            | "avatar"
+            | "avatarurl"
+            | "picurl"
+            | "userimg"
+            | "mac"
+            | "usermac"
+            | "macaddress"
+            | "examseatno"
     )
 }
 
@@ -159,11 +178,31 @@ static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 static DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]{11,}[Xx]?").unwrap());
+static MAC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[0-9A-Fa-f]+(?:[:-][0-9A-Fa-f]+){5,}").unwrap());
 
 pub(super) fn personal_number(value: &str) -> bool {
     let digits = value.trim_end_matches(['X', 'x']);
     (digits.len() == 11 && digits.starts_with('1') && matches!(digits.as_bytes()[1], b'3'..=b'9'))
         || (value.len() == 18 && NaiveDate::parse_from_str(&value[6..14], "%Y%m%d").is_ok())
+}
+
+fn mac_address(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 17 {
+        return false;
+    }
+    let sep = bytes[2];
+    if !matches!(sep, b'-' | b':') {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(index, byte)| {
+        if index % 3 == 2 {
+            *byte == sep
+        } else {
+            byte.is_ascii_hexdigit()
+        }
+    })
 }
 
 pub(super) fn text(value: &str, pii: &[String]) -> String {
@@ -182,8 +221,15 @@ pub(super) fn text(value: &str, pii: &[String]) -> String {
             parts[0].to_owned()
         }
     });
+    let mac_redacted = MAC.replace_all(&assigned, |parts: &Captures<'_>| {
+        if mac_address(&parts[0]) {
+            HIDDEN.to_owned()
+        } else {
+            parts[0].to_owned()
+        }
+    });
     let mut result = DIGITS
-        .replace_all(&assigned, |parts: &Captures<'_>| {
+        .replace_all(&mac_redacted, |parts: &Captures<'_>| {
             if personal_number(&parts[0]) {
                 HIDDEN.to_owned()
             } else {

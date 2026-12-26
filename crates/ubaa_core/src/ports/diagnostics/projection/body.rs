@@ -47,12 +47,24 @@ pub(super) fn project(response: &HttpResponse, path: &str, pii: &[String]) -> St
     projected
 }
 
+fn cgyy_order_path(path: &str) -> bool {
+    path.starts_with("/venue-zhjs-server/api/orders")
+        || path.starts_with("/api/orders")
+        || path.starts_with("/venue-zhjs-server/api/reservation/order/")
+        || path.starts_with("/api/reservation/order/")
+}
+
 pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[String]) {
     match value {
         Value::Object(fields) => {
             for (key, field) in fields {
                 let key = redact::normalized(key);
                 if redact::sensitive(&key)
+                    || (cgyy_order_path(path)
+                        && matches!(
+                            key.as_str(),
+                            "theme" | "remark" | "orderfile" | "processsessid"
+                        ))
                     || (path == "/app/course/stu_scan_sign.action"
                         && key == "code"
                         && field
@@ -75,7 +87,9 @@ pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[Stri
                             )
                     )
                 {
-                    *field = Value::String(HIDDEN.into());
+                    if !field.is_null() && !field.as_str().is_some_and(str::is_empty) {
+                        *field = Value::String(HIDDEN.into());
+                    }
                 } else {
                     sanitize_json(field, path, pii);
                 }

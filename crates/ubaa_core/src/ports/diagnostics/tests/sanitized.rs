@@ -283,8 +283,12 @@ async fn 补全资料后早先的正文地址和响应头也按完整身份遮�
 fn 网页保留错误内容并遮蔽表单和嵌入的签名() {
     let html = r#"<title>流量查询失败</title><p>请重新登录</p>
         <input value='private-pwd' TYPE=password><input name="execution" value=private-execution>
+        <input type="hidden" name="_csrf-8800" value="private-csrf-8800">
         <meta content="private-meta" name="csrf-token"><input name="campus" value="沙河">
-        <a href="/login?ticket=private-ticket&amp;sig=private-sig">登录</a>"#;
+        <td>02-11-22-33-44-55</td><td>aa:bb:cc:dd:ee:ff</td>
+        <a href="https://zfw.buaa.edu.cn/home/delete?id=1001&amp;user_mac=02-11-22-33-44-55">下线</a>
+        <a href="/login?ticket=private-ticket&amp;sig=private-sig">登录</a>
+        <span>00000000-0000-4000-8000-000000000001 00-11-22-33-44-55-66 02:11-22:33-44:55 19:00:00</span>"#;
     let response = HttpResponse::new(
         502,
         "https://zfw.buaa.edu.cn/home",
@@ -292,15 +296,191 @@ fn 网页保留错误内容并遮蔽表单和嵌入的签名() {
     );
     let projected = projection::response(&response, "complete", AddressProjection::Route, &[]);
     let text = projected["body"].as_str().unwrap();
-    assert!(!text.contains("private-"));
+    for secret in ["private-", "02-11-22-33-44-55", "aa:bb:cc:dd:ee:ff"] {
+        assert!(!text.contains(secret), "网页诊断包含未遮蔽内容 {secret}");
+    }
     for expected in [
         "<title>流量查询失败</title>",
         "请重新登录",
         "沙河",
+        "user_mac=[已隐藏]",
         "登录</a>",
+        "00000000-0000-4000-8000-000000000001",
+        "00-11-22-33-44-55-66",
+        "02:11-22:33-44:55",
+        "19:00:00",
     ] {
-        assert!(text.contains(expected));
+        assert!(
+            text.contains(expected),
+            "网页诊断缺少预期保留内容 {expected}"
+        );
     }
+}
+
+fn json_exchange(url: &str, payload: &Value) -> (HttpRequest, HttpResponse) {
+    (
+        HttpRequest::get(url),
+        HttpResponse::new(200, url, payload.to_string().into_bytes()),
+    )
+}
+
+#[tokio::test]
+async fn 诊断遮蔽个人标识头像和考试座位号并保留空值() {
+    let exchanges = vec![
+        json_exchange(
+            "https://it.buaa.edu.cn/personal/frontend/data/info",
+            &json!({
+                "e": 0,
+                "d": {
+                    "info": {
+                        "avatar": "https://it.buaa.edu.cn/staticdata/open/image/fixture-private-avatar.png",
+                        "avatar_url": "",
+                        "depart": "示例学院",
+                        "uid": "fixture-private-uid",
+                        "xgh": "fixture-private-xgh",
+                    }
+                }
+            }),
+        ),
+        json_exchange(
+            "https://iclass.buaa.edu.cn:8347/app/user/login.action",
+            &json!({
+                "STATUS": "0",
+                "result": {
+                    "academyName": "示例学院",
+                    "nickName": "fixture-private-nick",
+                    "picUrl": "https://iclass.buaa.edu.cn:8181/images/fixture-private.png",
+                    "userUUID": "fixture-private-uuid",
+                }
+            }),
+        ),
+        json_exchange(
+            "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/api/home/student/exams.do?termCode=2026-2027-1",
+            &json!({
+                "code": "0",
+                "datas": [
+                    {"courseName": "自动控制原理", "examPlace": "主楼201", "examSeatNo": "fixture-private-seat"},
+                    {"courseName": "工程光学", "examPlace": "三号楼204", "examSeatNo": null},
+                ]
+            }),
+        ),
+    ];
+
+    let export = record_exchanges(ConnectionMode::Direct, exchanges).await;
+    assert!(
+        !export.contains("fixture-private-"),
+        "导出包含未遮蔽敏感字段"
+    );
+
+    let report: Value = serde_json::from_str(&export).unwrap();
+    let records = report["records"].as_array().unwrap();
+
+    let portal = &body(&records[0])["d"]["info"];
+    assert_eq!(portal["avatar"], "[已隐藏]");
+    assert_eq!(portal["avatar_url"], "");
+    assert_eq!(portal["depart"], "示例学院");
+    assert_eq!(portal["uid"], "[已隐藏]");
+    assert_eq!(portal["xgh"], "[已隐藏]");
+
+    let iclass = &body(&records[1])["result"];
+    assert_eq!(iclass["academyName"], "示例学院");
+    assert_eq!(iclass["nickName"], "[已隐藏]");
+    assert_eq!(iclass["picUrl"], "[已隐藏]");
+    assert_eq!(iclass["userUUID"], "[已隐藏]");
+
+    let exams = &body(&records[2])["datas"];
+    assert_eq!(exams[0]["courseName"], "自动控制原理");
+    assert_eq!(exams[0]["examSeatNo"], "[已隐藏]");
+    assert_eq!(exams[1]["examSeatNo"], Value::Null);
+}
+
+#[tokio::test]
+async fn 诊断遮蔽研讨室预约自由文本和订单标识并保留其他路径() {
+    let exchanges = vec![
+        json_exchange(
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/orders/mine?page=0&size=20",
+            &json!({
+                "code": 200,
+                "data": {
+                    "content": [
+                        {
+                            "venueName": "老主楼研讨室",
+                            "venueSpaceName": "主116",
+                            "reservationDate": "2026-12-16",
+                            "activityContent": "fixture-private-activity",
+                            "theme": "fixture-private-theme",
+                            "remark": "fixture-private-remark",
+                            "tradeNo": "fixture-private-trade",
+                            "orderUserId": 90001,
+                            "orderUid": "fixture-private-order-uid",
+                            "orderName": "fixture-private-order-name",
+                            "orderUuid": "fixture-private-order-uuid",
+                            "orderFile": "fixture-private-order-file",
+                            "processSessId": "fixture-private-process",
+                        },
+                        {"venueName": "三号楼研讨室", "remark": null},
+                    ]
+                }
+            }),
+        ),
+        json_exchange(
+            "https://cgyy.buaa.edu.cn/api/orders/mine?page=0&size=20",
+            &json!({
+                "code": 200,
+                "data": {
+                    "content": [{
+                        "venueName": "杭州研讨室",
+                        "theme": "fixture-private-hz-theme",
+                        "remark": "fixture-private-hz-remark",
+                        "tradeNo": "fixture-private-hz-trade",
+                    }]
+                }
+            }),
+        ),
+        json_exchange(
+            "https://example.test/api/settings",
+            &json!({"theme": "dark", "remark": "普通配置说明"}),
+        ),
+    ];
+
+    let export = record_exchanges(ConnectionMode::Direct, exchanges).await;
+    assert!(
+        !export.contains("fixture-private-"),
+        "导出包含未遮蔽敏感字段"
+    );
+    assert!(!export.contains("90001"), "导出包含未遮蔽 orderUserId");
+
+    let report: Value = serde_json::from_str(&export).unwrap();
+    let records = report["records"].as_array().unwrap();
+
+    let bj_orders = &body(&records[0])["data"]["content"];
+    assert_eq!(bj_orders[0]["venueName"], "老主楼研讨室");
+    assert_eq!(bj_orders[0]["venueSpaceName"], "主116");
+    for key in [
+        "activityContent",
+        "theme",
+        "remark",
+        "tradeNo",
+        "orderUserId",
+        "orderUid",
+        "orderName",
+        "orderUuid",
+        "orderFile",
+        "processSessId",
+    ] {
+        assert_eq!(bj_orders[0][key], "[已隐藏]", "未遮蔽字段 {key}");
+    }
+    assert_eq!(bj_orders[1]["remark"], Value::Null);
+
+    let hz_orders = &body(&records[1])["data"]["content"];
+    assert_eq!(hz_orders[0]["venueName"], "杭州研讨室");
+    assert_eq!(hz_orders[0]["theme"], "[已隐藏]");
+    assert_eq!(hz_orders[0]["remark"], "[已隐藏]");
+    assert_eq!(hz_orders[0]["tradeNo"], "[已隐藏]");
+
+    let settings = body(&records[2]);
+    assert_eq!(settings["theme"], "dark");
+    assert_eq!(settings["remark"], "普通配置说明");
 }
 
 #[test]
