@@ -19,6 +19,13 @@ final class DiagnosticIssue {
       .firstOrNull;
   FeatureId? get feature =>
       FeatureId.values.where((v) => v.wireName == event['feature']).firstOrNull;
+  String get title =>
+      writeOperation?.title ??
+      (operation == DiagnosticOperation.read ? feature?.title : null) ??
+      operation.title;
+  ConnectionMode? get route =>
+      ConnectionMode.values.where((r) => r.name == event['route']).firstOrNull;
+
   UbaaErrorCode get code =>
       UbaaErrorCode.values.firstWhere((v) => v.wireName == event['code']);
 }
@@ -71,7 +78,6 @@ extension DiagnosticHistory on LocalDiagnostics {
       timestamp: row.timestamp,
       source: row.source,
       latency: row.latency,
-      requestedPolicy: row.requestedPolicy,
       background: row.background,
       relatedIssueId: source?.issueId,
     );
@@ -184,11 +190,17 @@ extension DiagnosticHistory on LocalDiagnostics {
             'latency_ms': item['latency_ms'],
           if (ConnectionMode.values.any((v) => v.name == item['route']))
             'route': item['route'],
-          if (RoutePolicy.values.any((v) => v.name == item['requested_policy']))
-            'requested_policy': item['requested_policy'],
-          if (item['recovery_attempts'] is int &&
-              (item['recovery_attempts'] as int) >= 0)
-            'recovery_attempts': item['recovery_attempts'],
+          if (item['exception_type'] is String &&
+              _exceptionType.hasMatch(item['exception_type']))
+            'exception_type': item['exception_type'],
+          if (DiagnosticStage.values.any((s) => s.name == item['stage']))
+            'stage': item['stage'],
+          if (_assistantReasons.contains(item['reason']))
+            'reason': item['reason'],
+          if (item['status'] is int &&
+              item['status'] >= 100 &&
+              item['status'] <= 599)
+            'status': item['status'],
           if (FeatureId.values.any((v) => v.wireName == item['feature']) ||
               DiagnosticOperation.serviceFeatures.contains(item['feature']))
             'feature': item['feature'],

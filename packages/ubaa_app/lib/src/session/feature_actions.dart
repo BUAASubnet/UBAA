@@ -78,6 +78,7 @@ extension FeatureActions on AuthenticatedSession {
         diagnostics.observeWrite(
           write,
           () => handle.commit(qr),
+          telemetry: store.telemetry,
           isCurrent: () => isActive,
         ),
       );

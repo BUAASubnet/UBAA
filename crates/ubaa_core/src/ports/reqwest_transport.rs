@@ -637,16 +637,17 @@ async fn collect_attempt_body(
     limit: usize,
     pool: Option<AttemptPool<'_>>,
 ) -> Result<Vec<u8>> {
-    if response
+    let status = response.status().as_u16();
+    if let Some(length) = response
         .content_length()
-        .is_some_and(|length| length > limit as u64)
+        .filter(|&length| length > limit as u64)
     {
         diagnostic::record_known_failure(
             diagnostic::TransportStage::Receive,
             diagnostic::FailureReason::ResponseTooLarge,
             started.elapsed(),
         );
-        return Err(response_too_large());
+        return Err(response_too_large(status, length));
     }
 
     let mut body = Vec::new();
@@ -662,7 +663,7 @@ async fn collect_attempt_body(
         let Some(chunk) = chunk else {
             break;
         };
-        if let Err(error) = append_bounded(&mut body, &chunk, limit) {
+        if let Err(error) = append_bounded(&mut body, &chunk, limit, status) {
             diagnostic::record_known_failure(
                 diagnostic::TransportStage::Receive,
                 diagnostic::FailureReason::ResponseTooLarge,
@@ -674,26 +675,29 @@ async fn collect_attempt_body(
     Ok(body)
 }
 
-fn append_bounded(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
-    let new_len = body
-        .len()
-        .checked_add(chunk.len())
-        .ok_or_else(|| response_too_large())?;
-    if new_len > limit {
-        return Err(response_too_large());
+fn append_bounded(body: &mut Vec<u8>, chunk: &[u8], limit: usize, status: u16) -> Result<()> {
+    let new_len = body.len() as u64 + chunk.len() as u64;
+    if new_len > limit as u64 {
+        return Err(response_too_large(status, new_len));
     }
     body.extend_from_slice(chunk);
     Ok(())
 }
 
 #[track_caller]
-fn response_too_large() -> UbaaError {
+fn response_too_large(status: u16, bytes: u64) -> UbaaError {
     UbaaError::new(
         ErrorCode::UpstreamChanged,
         ErrorKind::Upstream,
         false,
         "上游响应体超过允许大小",
     )
+    .with_diagnostic(
+        "receive",
+        diagnostic::FailureReason::ResponseTooLarge.as_str(),
+    )
+    .with_http_status(status)
+    .with_response_bytes(bytes)
 }
 
 #[track_caller]

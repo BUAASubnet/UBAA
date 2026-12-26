@@ -494,6 +494,7 @@ fn status_error(status: u16, message: impl Into<String>) -> UbaaError {
     } else {
         upstream_changed(message)
     }
+    .with_http_status(status)
 }
 
 #[cfg(test)]

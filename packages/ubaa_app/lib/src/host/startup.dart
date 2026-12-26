@@ -12,25 +12,49 @@ extension _BackendStartup on _UbaaAppHostState {
       } else {
         adapter = const LiveBridgeAdapter();
       }
+      Future<AppServiceOpenResult> openService() =>
+          openConfiguredAppServiceDetailed(
+            configDirectory: defaultConfigDirectory(),
+            surface: Surface.gui,
+            release: kReleaseMode,
+            pendingHostPrivacy: true,
+            readVersion:
+                (widget.appInformation ?? SystemAppInformation()).version,
+          );
       final appServiceResult = _usesSyntheticBackend
           ? null
-          : await openConfiguredAppServiceDetailed(
-              configDirectory: defaultConfigDirectory(),
-              surface: Surface.gui,
-              release: kReleaseMode,
-              pendingHostPrivacy: true,
-              readVersion:
-                  (widget.appInformation ?? SystemAppInformation()).version,
-            );
+          : await openService();
+      final appService = appServiceResult?.service;
+      if (_disposed || generation != _startupGeneration) {
+        appService?.dispose();
+        return;
+      }
+      _retryOpen = switch (appServiceResult?.status) {
+        AppServiceOpenStatus.timedOut ||
+        AppServiceOpenStatus.failed => () async {
+          final service = (await openService()).service;
+          if (service == null) return null;
+          if (_disposed ||
+              generation != _startupGeneration ||
+              _readySession == null) {
+            service.dispose();
+            return null;
+          }
+          _session.attachAppService(service);
+          final backend = BridgeAppServiceBackend(service);
+          _installPopups(backend);
+          return backend;
+        },
+        _ => null,
+      };
       if (appServiceResult?.status == AppServiceOpenStatus.timedOut) {
         debugPrint('app_service startup timed out; continuing without it');
       }
-      final appService = appServiceResult?.service;
-      if (_disposed || generation != _startupGeneration) return;
       stage = DiagnosticInitializationStage.backendInstall;
       _installBridge(
         adapter,
         createSession: () => AppSession(
+          telemetry: _recorder,
           diagnostics: _diagnostics,
           configDir: _usesSyntheticBackend
               ? 'synthetic'

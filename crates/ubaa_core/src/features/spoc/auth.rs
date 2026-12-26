@@ -29,7 +29,7 @@ async fn login(
         ],
     )
     .await?;
-    check_business_response(&cas)?;
+    check_business_response(runtime, &cas)?;
     let content: serde_json::Value = parse_optional_envelope(&crate::features::body(&cas))
         .map_err(|error| error.with_http_status(cas.status))?
         .ok_or_else(|| spoc_auth_error())?;
@@ -119,7 +119,9 @@ where
             let (credential, _) = ensure_credential(runtime, true).await?;
             let stamp = runtime.business_rejection_stamp();
             let result = operation(runtime, &credential).await;
-            if result.as_ref().is_err_and(is_authentication_error) {
+            if result.as_ref().is_err_and(|error| {
+                is_authentication_error(error) && !error.is_main_session_invalidated()
+            }) {
                 runtime.reject_business_material(
                     stamp,
                     BusinessScope::Spoc,
@@ -141,7 +143,7 @@ pub(super) async fn resolve_required_spoc_result<T>(
     result: crate::error::Result<T>,
 ) -> crate::error::Result<T> {
     match result {
-        Err(error) if is_authentication_error(&error) => {
+        Err(error) if is_authentication_error(&error) && !error.is_main_session_invalidated() => {
             if !runtime.has_local_session() {
                 return Err(error);
             }
@@ -178,6 +180,7 @@ async fn fetch_login_token(
         if let Some(token) = extract_login_token(&response.final_url, runtime.mode()) {
             return Ok(token);
         }
+        check_gateway_redirect(runtime, &response)?;
         if response.status == 401 {
             return Err(spoc_auth_error());
         }
@@ -254,7 +257,8 @@ fn is_authentication_error(error: &crate::error::UbaaError) -> bool {
 }
 
 fn should_refresh_spoc_credential(error: &crate::error::UbaaError, from_cache: bool) -> bool {
-    is_authentication_error(error) || (from_cache && is_ambiguous_spoc_server_error(error))
+    (is_authentication_error(error) && !error.is_main_session_invalidated())
+        || (from_cache && is_ambiguous_spoc_server_error(error))
 }
 
 fn is_ambiguous_spoc_server_error(error: &crate::error::UbaaError) -> bool {
@@ -264,10 +268,33 @@ fn is_ambiguous_spoc_server_error(error: &crate::error::UbaaError) -> bool {
         && diag.response_kind.as_deref() == Some("json_object")
 }
 
-#[track_caller]
-pub(super) fn check_business_response(
+fn check_gateway_redirect(
+    runtime: &crate::runtime::ClientRuntime,
     response: &crate::ports::HttpResponse,
 ) -> crate::error::Result<()> {
+    if crate::features::http::is_webvpn_gateway_login_redirect(
+        runtime,
+        response,
+        &response.final_url,
+    ) && url::Url::parse(&response.final_url)
+        .is_ok_and(|url| crate::connection::is_valid_webvpn_gateway(&url))
+    {
+        return Err(
+            crate::error::UbaaError::authentication_required("WebVPN 网关会话需要恢复")
+                .with_main_session_invalidated()
+                .with_diagnostic("authentication", "gateway_session_required")
+                .with_http_status(response.status),
+        );
+    }
+    Ok(())
+}
+
+#[track_caller]
+pub(super) fn check_business_response(
+    runtime: &crate::runtime::ClientRuntime,
+    response: &crate::ports::HttpResponse,
+) -> crate::error::Result<()> {
+    check_gateway_redirect(runtime, response)?;
     if crate::connection::response_location_targets_sso(response) {
         return Err(spoc_auth_error());
     }

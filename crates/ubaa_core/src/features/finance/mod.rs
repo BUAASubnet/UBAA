@@ -41,9 +41,9 @@ async fn request_page(
     let data = match response.status {
         200 => parser::envelope(&response.body, stage)
             .map_err(|error| error.with_http_status(response.status)),
-        401 => {
-            Err(UbaaError::authentication_required("财务登录已失效").with_business_authentication())
-        }
+        401 => Err(UbaaError::authentication_required("财务登录已失效")
+            .with_http_status(response.status)
+            .with_business_authentication()),
         _ => {
             return Err(failure(stage, "http_status_invalid")
                 .with_response(&response.body, Some(response.status)));

@@ -1,8 +1,18 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/platform.dart'
+    show LocalDiagnostics, CoreErrorPayload, UiErrorMapper;
+import '../../diagnostic_operation.dart';
+import '../platform/diagnostics.dart' show DiagnosticStage;
 
 AiPhase assistantFailurePhase(Object error) =>
-    error is BridgeAiError && error.failure == BridgeAiFailure.cancelled
+    error is BridgeAiError &&
+            (error.failure == BridgeAiFailure.cancelled ||
+                error.providerIssue == ProviderIssue.cancelled) ||
+        error is BridgeAiProviderError &&
+            error.issue == ProviderIssue.cancelled ||
+        error is AiException &&
+            error.providerIssue == ProviderIssue.cancelled.name
     ? AiPhase.cancelled
     : AiPhase.failed;
 
@@ -12,6 +22,7 @@ AiException assistantFailure(Object error) {
     return AiException(
       probeIssue(error.issue),
       providerIssue: error.issue.name,
+      httpStatus: error.status,
     );
   }
   if (error is BridgeAiError) {
@@ -26,6 +37,7 @@ AiException assistantFailure(Object error) {
             BridgeAiFailure.invalidResponse => '模型未返回可用内容，请检查模型是否支持所需功能',
             BridgeAiFailure.contextLimit => '本轮必要内容超过模型上下文预算，请缩小查询范围或拆分任务',
             BridgeAiFailure.history => '本机对话历史不可用，请稍后重试',
+            BridgeAiFailure.workspace => '本机工作区文件读写失败，请重试',
             BridgeAiFailure.cancelled => '本次请求已取消',
             BridgeAiFailure.unavailable => '无法连接模型服务，请检查网络和服务地址',
           };
@@ -36,6 +48,47 @@ AiException assistantFailure(Object error) {
     );
   }
   return const AiException('无法连接模型服务，请检查网络和服务地址');
+}
+
+AiException diagnoseAssistantFailure(
+  Object error,
+  LocalDiagnostics? log,
+  Duration elapsed,
+) {
+  final failure = assistantFailure(error);
+  if (log == null ||
+      failure.issueId != null ||
+      assistantFailurePhase(error) == AiPhase.cancelled) {
+    return failure;
+  }
+  final reason =
+      failure.providerIssue ??
+      (error is BridgeAiError ? error.failure.name : null);
+  final code = switch (reason) {
+    'transport' => UbaaErrorCode.networkError,
+    'authentication' => UbaaErrorCode.permissionDenied,
+    'invalidResponse' => UbaaErrorCode.parseError,
+    'parameters' ||
+    'configuration' ||
+    'sensitiveInput' ||
+    'contextLimit' => UbaaErrorCode.invalidInput,
+    'history' || 'workspace' || null => UbaaErrorCode.internalError,
+    _ => UbaaErrorCode.upstreamUnavailable,
+  };
+  final issue = log.record(
+    operation: DiagnosticOperation.assistant,
+    error: const UiErrorMapper().fromCore(CoreErrorPayload(code: code)),
+    stage: DiagnosticStage.assistant,
+    providerIssue: reason,
+    httpStatus: failure.httpStatus,
+    latency: elapsed,
+  );
+  return AiException(
+    failure.message,
+    providerIssue: failure.providerIssue,
+    httpStatus: failure.httpStatus,
+    issueId: issue.issueId,
+  );
 }
 
 /// 只显示固定诊断。提供方响应和底层错误链不交给界面。

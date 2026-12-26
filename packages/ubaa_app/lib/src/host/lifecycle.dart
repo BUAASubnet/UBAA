@@ -41,6 +41,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
 
   HostHomeFeedback? _feedback;
   HostAppServiceSync? _appSync;
+  Future<AppBootstrapBackend?> Function()? _retryOpen;
   HostLoginPresenter? _login;
   HostAppServicePopups? _popups;
   late final _launch =
@@ -66,16 +67,12 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   final _appResumed = ValueNotifier<int>(0);
   ({bool privacyAccepted})? _pendingStartupBootstrap;
   DartCrashHandlers? _crashHandlers;
-  late TelemetryClient _appServiceTelemetry;
+  late final _recorder =
+      widget.startupRecorder ?? HostTelemetryRecorder(_diagnostics);
   LocalNetworkMonitor? _networkMonitor;
   bool _ownsNetworkMonitor = false;
   Stream<bool>? _networkChanges;
   StreamSubscription<bool>? _networkSubscription;
-  bool get _mobile =>
-      Platform.isAndroid ||
-      Platform.isIOS ||
-      Platform.operatingSystem == 'ohos';
-
   void _disposeOwnedNetworkMonitor() {
     if (_ownsNetworkMonitor) {
       _networkMonitor?.dispose();
@@ -100,6 +97,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _crashHandlers =
+        widget.startupHandlers ?? DartCrashHandlers.install(_recorder.crash);
     _listenForLaunch();
     _backgrounded.value = switch (WidgetsBinding.instance.lifecycleState) {
       AppLifecycleState.paused ||
@@ -131,6 +130,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         _installBridge(
           backend,
           createSession: () => AppSession(
+            telemetry: _recorder,
             diagnostics: _diagnostics,
             configDir: backend.configDirOverride ?? defaultConfigDirectory(),
             bridge: backend,
@@ -211,6 +211,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _readySession = createSession != null
         ? createSession()
         : AppSession(
+            telemetry: _recorder,
             diagnostics: _diagnostics,
             configDir: _usesSyntheticBackend
                 ? 'synthetic'
@@ -227,11 +228,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _session.phase.addListener(_onPhase);
     _installCoordinators(appService: appService);
     if (!_wasBackgrounded) _listenNetworkChanges();
-    _appServiceTelemetry = TelemetryClient(
-      enabled: appService != null,
-      sink: appService?.recordAppService,
-    );
-    _crashHandlers ??= DartCrashHandlers.install(_recordCrash);
+    _recorder.installed();
     if (appService != null) {
       _appSync!.startPeriodic();
     }
@@ -271,47 +268,29 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _recordCrash(Object error, StackTrace? trace) {
-    if (!_disposed) {
-      _diagnostics.capture(
-        DiagnosticOperation.crash,
-        error,
-        trace ?? StackTrace.current,
-      );
-    }
-    return _trackTelemetry(TelemetryEvents.crash, {
-      'feature': 'app',
-      'route': 'none',
-      'error_code': dartCrashCode(error),
-      'error_kind': 'internal',
-      'retryable': false,
-      if (telemetrySource(trace) case final source?) 'source': source,
-    });
-  }
+  void _recordFeatureOpened(String feature) => _recorder.opened(feature);
 
-  void _recordFeatureOpened(String feature) {
-    unawaited(
-      _trackTelemetry(TelemetryEvents.featureOpened, {'feature': feature}),
+  void _connectTelemetry() {
+    _recorder.connect(
+      TelemetryClient(
+        enabled: true,
+        sink: (record) async {
+          if (_disposed || _appSync?.privacyAccepted != true) return;
+          final injected = widget.telemetry;
+          if (injected != null) {
+            final view = _popups?.view;
+            if (_appSync!.appServiceAvailable &&
+                (view?.consent != AppServiceConsent.agreed ||
+                    view?.telemetryAllowed != true ||
+                    view?.telemetryEnabled != true)) {
+              return;
+            }
+            return injected.track(record.name, properties: record.properties);
+          }
+          await _appSync?.backend?.recordAppService(record);
+        },
+      ),
     );
-  }
-
-  Future<void> _trackTelemetry(
-    String event,
-    Map<String, Object?> fields,
-  ) async {
-    if (_disposed || _appSync?.privacyAccepted != true) return;
-    if (widget.telemetry case final injected?) {
-      final view = _popups?.view;
-      if (_appSync?.appServiceAvailable == true &&
-          (view?.consent != AppServiceConsent.agreed ||
-              view?.telemetryAllowed != true ||
-              view?.telemetryEnabled != true)) {
-        return;
-      }
-      await injected.track(event, properties: fields);
-      return;
-    }
-    await _appServiceTelemetry.track(event, properties: fields);
   }
 
   Future<void> _runStartupBootstrap({required bool privacyAccepted}) async {
@@ -340,21 +319,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     }
   }
 
-  void _installCoordinators({AppBootstrapBackend? appService}) {
+  void _installPopups(AppBootstrapBackend? appService) {
     _popups?.dispose();
-    _login?.dispose();
-    _appSync?.dispose();
-    _feedback?.dispose();
-    _feedback = HostHomeFeedback(
-      session: _session,
-      messengerKey: _messengerKey,
-      navigatorKey: _navigatorKey,
-      isDisposed: () => _disposed,
-      suppressErrorToast: () => _login?.isInPlaceOpen ?? false,
-      onUpdateRequired: () => unawaited(
-        _popups?.showUpdateRequiredPrompt() ?? Future<void>.value(),
-      ),
-    );
     _popups = HostAppServicePopups(
       diagnostics: _diagnostics,
       preferences: _preferences,
@@ -370,7 +336,26 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       loadVersion: () =>
           (widget.appInformation ?? SystemAppInformation()).version(),
     );
+  }
+
+  void _installCoordinators({AppBootstrapBackend? appService}) {
+    _login?.dispose();
+    _appSync?.dispose();
+    _feedback?.dispose();
+    _feedback = HostHomeFeedback(
+      session: _session,
+      messengerKey: _messengerKey,
+      navigatorKey: _navigatorKey,
+      isDisposed: () => _disposed,
+      suppressErrorToast: () => _login?.isInPlaceOpen ?? false,
+      onUpdateRequired: () => unawaited(
+        _popups?.showUpdateRequiredPrompt() ?? Future<void>.value(),
+      ),
+    );
+    _installPopups(appService);
     _appSync = HostAppServiceSync(
+      onPrivacyAccepted: _connectTelemetry,
+      retryOpen: _retryOpen,
       diagnostics: _diagnostics,
       preferences: _preferences,
       navigatorKey: _navigatorKey,
@@ -393,11 +378,16 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       openAppLink: (link) =>
           (widget.appInformation ?? SystemAppInformation()).open(link),
       appServiceAvailable: () => _appSync!.appServiceAvailable,
+      issues: _sessionIssues,
       readDiagnostics: _diagnostics.exportText,
     );
   }
 
   void _onPhase() {
+    if (_session.phase.value == AppPhase.login ||
+        _session.phase.value == AppPhase.home) {
+      _recorder.firstContent();
+    }
     if (_session.phase.value != AppPhase.login) return;
     _messengerKey.currentState?.removeCurrentMaterialBanner();
     _messengerKey.currentState?.removeCurrentSnackBar();
@@ -406,6 +396,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    unawaited(_appSync?.attempt(force: true));
     _disposed = true;
     _resumeGeneration++;
     _launch?.dispose();
@@ -486,7 +477,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       }
       _stopNetworkChanges();
       _backgrounded.value = true;
-      if (enteringBackground && _mobile) {
+      if (enteringBackground) {
         unawaited(_appSync?.attempt(force: true) ?? Future<void>.value());
       }
       return;

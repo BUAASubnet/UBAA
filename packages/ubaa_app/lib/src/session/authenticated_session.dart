@@ -98,6 +98,7 @@ final class AuthenticatedSession with AppSessionWrites, AppSessionReads {
   ValueListenable<AccountAssistant?> get assistantListenable => _assistant;
   @override
   final BridgeSessionClient client;
+  @override
   final ResourceStore store;
   bool autoLoginAllowed;
   LocalAccountSnapshot? sharedSnapshot;

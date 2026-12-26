@@ -128,13 +128,14 @@ impl UbaaClient {
         read: impl Fn() -> F,
     ) -> (Result<T>, crate::transport::context::TaskNetworkObservation) {
         let network = self.network_control();
-        let attempt = || async {
-            crate::transport::context::with_task_observation(network.run_read(
-                mode,
-                fast_connect,
-                self.read_on_verified_route(mode, read()),
-            ))
-            .await
+        let attempt = || {
+            Box::pin(crate::transport::context::with_task_observation(Box::pin(
+                network.run_read(
+                    mode,
+                    fast_connect,
+                    Box::pin(self.read_on_verified_route(mode, Box::pin(read()))),
+                ),
+            )))
         };
         let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
         let state = self.state_for(mode);

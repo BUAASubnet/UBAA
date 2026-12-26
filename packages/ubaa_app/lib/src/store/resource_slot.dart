@@ -23,6 +23,8 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
   }) : super(SlotState<T>.initial());
 
   SlotFailure? onFailure;
+  void Function(Object?, Duration, UiError?, Object?, StackTrace?)?
+  onRemoteResult;
   final Duration staleTime;
   final ResourceBacking backing;
   final void Function(int count)? onListenerCountChanged;
@@ -227,6 +229,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
       if (_disposed || generation != _generation || cancellation.isCancelled) {
         return;
       }
+      onRemoteResult?.call(result, watch.elapsed, null, null, null);
       if (result != null) {
         value = SlotState<T>(
           data: diagnosePartial<T>(
@@ -250,11 +253,13 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
       if (_disposed || generation != _generation || cancellation.isCancelled) {
         return;
       }
+      final issue =
+          onFailure?.call(error, stack, watch.elapsed, background) ??
+          UbaaErrorMapper.fromObject(error);
+      onRemoteResult?.call(null, watch.elapsed, issue, error, stack);
       value = value.copyWith(
         activity: SyncActivity.idle,
-        issue:
-            onFailure?.call(error, stack, watch.elapsed, background) ??
-            UbaaErrorMapper.fromObject(error),
+        issue: issue,
         stale: value.hasData,
       );
     } finally {

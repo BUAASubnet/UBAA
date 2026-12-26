@@ -136,6 +136,7 @@ wire_enum! {
         HealthCloud,
         LibraryLoans,
         Dormitory,
+        Repair,
     }
 }
 

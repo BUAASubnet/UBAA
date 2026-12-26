@@ -83,7 +83,7 @@ final class ErrorDiagnostic {
           }.contains(item),
           _ => false,
         };
-        if (!accepted) return null;
+        if (!accepted) continue;
         fields[entry.key] = item;
       }
       return fields.containsKey('source') ? ErrorDiagnostic._(fields) : null;

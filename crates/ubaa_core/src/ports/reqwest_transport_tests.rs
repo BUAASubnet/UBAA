@@ -245,11 +245,11 @@ fn capture_keeps_diagnostics_first_registered_without_subscriber() {
 #[test]
 fn bounded_append_accepts_exact_limit_and_rejects_without_copying() {
     let mut body = vec![1, 2];
-    append_bounded(&mut body, &[3, 4], 4).expect("exact limit is valid");
+    append_bounded(&mut body, &[3, 4], 4, 200).expect("exact limit is valid");
     assert_eq!(body, [1, 2, 3, 4]);
 
     let before = body.clone();
-    let error = append_bounded(&mut body, &[5], 4).expect_err("one byte over limit fails");
+    let error = append_bounded(&mut body, &[5], 4, 200).expect_err("one byte over limit fails");
     assert_eq!(error.message, "上游响应体超过允许大小");
     assert_eq!(body, before, "rejected chunk must not be appended");
 }
@@ -257,7 +257,14 @@ fn bounded_append_accepts_exact_limit_and_rejects_without_copying() {
 #[test]
 fn bounded_append_rejects_length_overflow() {
     let mut body = Vec::new();
-    let error = append_bounded(&mut body, &[0; 4], 3).expect_err("over-limit chunk fails");
+    let error = append_bounded(&mut body, &[0; 4], 3, 503).expect_err("over-limit chunk fails");
+    assert_eq!(error.diagnostic().stage.as_deref(), Some("receive"));
+    assert_eq!(
+        error.diagnostic().reason.as_deref(),
+        Some("response_too_large")
+    );
+    assert_eq!(error.diagnostic().status, Some(503));
+    assert_eq!(error.diagnostic().response_bytes, Some(4));
     assert_eq!(error.message, "上游响应体超过允许大小");
 }
 
@@ -304,6 +311,13 @@ fn reqwest_transport_rejects_oversized_chunked_response() {
     assert_eq!(error.kind, ErrorKind::Upstream);
     assert!(!error.retryable);
     assert_eq!(error.message, "上游响应体超过允许大小");
+    assert_eq!(error.diagnostic().stage.as_deref(), Some("receive"));
+    assert_eq!(
+        error.diagnostic().reason.as_deref(),
+        Some("response_too_large")
+    );
+    assert_eq!(error.diagnostic().status, Some(200));
+    assert_eq!(error.diagnostic().response_bytes, Some(LIMIT as u64 + 1));
     server.join().unwrap();
 }
 

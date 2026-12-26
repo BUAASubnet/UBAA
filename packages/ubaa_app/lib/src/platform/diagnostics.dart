@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show ProviderIssue, BridgeAiFailure;
 
 import 'package:ubaa_app/domain.dart';
 import '../../diagnostic_operation.dart';
@@ -35,6 +38,20 @@ enum DiagnosticCause {
   cacheBusy,
 }
 
+enum DiagnosticStage { assistant, check, manifest, download, verify }
+
+final _assistantReasons = {
+  for (final value in ProviderIssue.values) value.name,
+  for (final value in BridgeAiFailure.values) value.name,
+};
+
+String diagnosticExceptionType(Object error) {
+  final name = error.runtimeType.toString().split('<').first;
+  return _exceptionType.hasMatch(name) ? name : 'DartError';
+}
+
+final _exceptionType = RegExp(r'^[A-Za-z_][A-Za-z0-9_]{0,63}$');
+
 /// 启动过程中能独立定位的宿主阶段。
 enum DiagnosticInitializationStage {
   sdk,
@@ -62,8 +79,10 @@ final class DiagnosticRecord {
     required this.timestamp,
     required List<String> source,
     this.localReason,
-    this.requestedPolicy,
-    this.recoveryAttempts,
+    this.exceptionType,
+    this.stage,
+    this.providerIssue,
+    this.httpStatus,
     this.feature,
     this.writeOperation,
     this.fileIndex,
@@ -94,8 +113,10 @@ final class DiagnosticRecord {
   final DateTime timestamp;
   final List<String> source;
   final ConnectionMode? route;
-  final RoutePolicy? requestedPolicy;
-  final int? recoveryAttempts;
+  final String? exceptionType;
+  final DiagnosticStage? stage;
+  final String? providerIssue;
+  final int? httpStatus;
   final FeatureId? feature;
   final WriteOperation? writeOperation;
   final int? fileIndex;
@@ -110,11 +131,7 @@ final class DiagnosticRecord {
   String? get _featureName =>
       feature?.wireName ??
       operation.serviceFeature ??
-      (writeOperation == WriteOperation.bhpan
-          ? 'bhpan'
-          : writeOperation == WriteOperation.libraryLoanRenew
-          ? 'library_loans'
-          : null);
+      writeOperation?.telemetryFeature;
 
   Map<String, Object?> toJson() => {
     'issue_id': issueId,
@@ -127,13 +144,13 @@ final class DiagnosticRecord {
     'cause': cause.name,
     if (localReason != null) 'local_reason': localReason,
     if (diagnostic != null) 'diagnostic': diagnostic!.toJson(),
-    if (authStage != null) 'stage': authStage!.wireName,
-    if (authReason != null) 'reason': authReason!.wireName,
+    'stage': ?(authStage?.wireName ?? stage?.name),
+    'reason': ?(authReason?.wireName ?? providerIssue),
+    'status': ?httpStatus,
+    'exception_type': ?exceptionType,
     if (relatedIssueId != null) 'related_issue_id': relatedIssueId,
     'time': timestamp.toUtc().toIso8601String(),
     if (route != null) 'route': route!.name,
-    if (requestedPolicy != null) 'requested_policy': requestedPolicy!.name,
-    if (recoveryAttempts != null) 'recovery_attempts': recoveryAttempts,
     'feature': ?_featureName,
     if (writeOperation != null) 'write_operation': writeOperation!.name,
     if (fileIndex != null) 'file_index': fileIndex,
@@ -167,14 +184,21 @@ final class LocalDiagnostics {
   final _startup = _IssueScope('startup');
   final _guest = _IssueScope('guest');
   late _IssueScope _scope = _guest;
+  _IssueScope? _lastExitedScope;
   final _accounts = <String, _IssueScope>{};
+
+  void clearExitedAccountScope() {
+    _lastExitedScope = null;
+  }
 
   /// 本机随机账号别名只用于定位偏好，不进入事件。无持久账号时仅在内存中绑定。
   void bindAccount(String? alias, {bool persistent = true}) {
     if (alias == null) {
+      if (_scope != _guest) _lastExitedScope = _scope;
       _scope = _guest;
       return;
     }
+    _lastExitedScope = null;
     _scope = _accounts.putIfAbsent(alias, () {
       final scope = _IssueScope('local-$_runId-${++_sequence}');
       final storage = _storage;
@@ -196,7 +220,8 @@ final class LocalDiagnostics {
     });
   }
 
-  bool _visible(Object? tag) => tag == _scope.tag || tag == _startup.tag;
+  bool _visible(Object? tag) =>
+      tag == _scope.tag || tag == _startup.tag || tag == _lastExitedScope?.tag;
 
   void _persist() {
     _prune();
@@ -215,6 +240,44 @@ final class LocalDiagnostics {
   int _sequence = 0;
   String? _appVersion;
   String? _platform;
+  String? get appVersion => _appVersion;
+  String? get platform => _platform;
+
+  ({AppPhase phase, AccountScope scope, bool offline, bool needsInteraction})
+  Function()?
+  sessionSnapshot;
+
+  Map<String, Object?> get _runtime {
+    final snapshot = sessionSnapshot?.call();
+    final scope = snapshot?.scope;
+    final campus = scope?.campusPreference == CampusPreference.auto
+        ? scope?.detectedCampus
+        : scope?.effectiveCampus;
+    // 只取系统版本号，不保留主机名、内核构建者或设备描述。
+    final osVersion = RegExp(
+      r'\b[0-9]+(?:\.[0-9]+){1,3}\b',
+    ).firstMatch(Platform.operatingSystemVersion)?.group(0);
+    const channel = String.fromEnvironment('UBAA_DISTRIBUTION_CHANNEL');
+    return {
+      'app_version': _appVersion ?? 'unknown',
+      'platform': _platform ?? Platform.operatingSystem,
+      'channel': channel.isEmpty ? 'unknown' : channel,
+      'os_version': osVersion ?? 'unknown',
+      'session_phase': snapshot?.phase.name ?? 'splash',
+      'account_scope': {
+        'academic': switch (scope?.academic) {
+          StudentKind.undergraduate => 'undergrad',
+          StudentKind.graduate => 'graduate',
+          null => 'unknown',
+        },
+        'campus': campus?.name ?? 'unknown',
+      },
+      'network': {
+        'status': snapshot?.offline == true ? 'offline' : 'online',
+        'needs_interaction': snapshot?.needsInteraction ?? false,
+      },
+    };
+  }
 
   /// 宿主提供安装包版本和系统名称，不接受设备标识。
   void setEnvironment({String? appVersion, String? platform}) {
@@ -262,11 +325,14 @@ final class LocalDiagnostics {
     Object? cause,
     StackTrace? stackTrace,
     String? relatedIssueId,
-    RoutePolicy? requestedPolicy,
+    DiagnosticStage? stage,
+    String? providerIssue,
+    int? httpStatus,
     DiagnosticInitializationStage? initializationStage,
     bool background = false,
   }) {
-    if (error.issueId != null &&
+    if (operation != DiagnosticOperation.crash &&
+        error.issueId != null &&
         _records.any(
           (r) => r.issueId == error.issueId && _visible(r._scope.tag),
         )) {
@@ -286,6 +352,7 @@ final class LocalDiagnostics {
                     r.background &&
                     r._scope == scope &&
                     r.operation == operation &&
+                    r.stage == stage &&
                     r.feature == feature &&
                     r.code == error.code &&
                     r.localReason == localReason &&
@@ -316,8 +383,16 @@ final class LocalDiagnostics {
         background: background,
         operation: operation,
         error: error,
-        requestedPolicy: requestedPolicy,
-        recoveryAttempts: relatedIssueId == null ? null : 1,
+        stage: stage,
+        providerIssue: _assistantReasons.contains(providerIssue)
+            ? providerIssue
+            : null,
+        httpStatus: httpStatus != null && httpStatus >= 100 && httpStatus <= 599
+            ? httpStatus
+            : null,
+        exceptionType: operation == DiagnosticOperation.crash && cause != null
+            ? diagnosticExceptionType(cause)
+            : null,
         feature: feature,
         writeOperation: writeOperation,
         fileIndex: fileIndex,
@@ -348,6 +423,31 @@ final class LocalDiagnostics {
     _persist();
   }
 
+  String formatSummaryText(String issueId) {
+    final item = issue(issueId);
+    if (item == null) return '本次问题已过期或已清空';
+    final row = item.event;
+    final diagnostic = row['diagnostic'] as Map?;
+    final reason =
+        row['reason'] ??
+        row['local_reason'] ??
+        diagnostic?['reason'] ??
+        row['exception_type'];
+    final stage =
+        row['stage'] ?? row['initialization_stage'] ?? diagnostic?['stage'];
+    final status = row['status'] ?? diagnostic?['status'];
+    return [
+      'UBAA ${row["app_version"] ?? appVersion ?? "未知版本"} · ${row["platform"] ?? platform ?? Platform.operatingSystem}',
+      '时间：${item.time.toString().split(".").first}',
+      '操作：${item.title}',
+      '错误：${item.code.wireName}${status == null ? "" : " · HTTP $status"}',
+      '连接：${item.route?.label ?? "未确定"}${row["latency_ms"] == null ? "" : " · ${row["latency_ms"]} 毫秒"}',
+      if (stage != null || reason != null)
+        '原因：${[?stage, ?reason].join(" / ")}',
+      '编号：$issueId',
+    ].join('\n');
+  }
+
   String exportText({String? issueId}) {
     _prune();
     final related = _relatedIssueIds(issueId);
@@ -362,6 +462,7 @@ final class LocalDiagnostics {
         .toList(growable: false);
     return const JsonEncoder.withIndent('  ').convert({
       'schema_version': 3,
+      'runtime': _runtime,
       if (_appVersion != null) 'app_version': _appVersion,
       if (_platform != null) 'platform': _platform,
       if (issueId == null && history.isNotEmpty) 'previous_events': history,
@@ -396,7 +497,8 @@ final class LocalDiagnostics {
   }
 
   void clear() {
-    final visible = {_scope, _startup};
+    final visible = {_scope, _startup, ?_lastExitedScope};
+    _lastExitedScope = null;
     _records.removeWhere((row) => visible.contains(row._scope));
     void clearHistory() => _history.removeWhere(
       (row) => visible.any((scope) => row['_scope'] == scope.tag),
@@ -476,7 +578,7 @@ List<String> _safeSource(StackTrace? stackTrace) {
   final text = stackTrace.toString();
   final bounded = text.length > 8192 ? text.substring(0, 8192) : text;
   final pattern = RegExp(
-    r'package:ubaa_(?:app|domain|platform|ui|host|bindings)/[a-zA-Z0-9_/]+\.dart:[0-9]+(?::[0-9]+)?',
+    r'package:ubaa_(?:app|flutter|ohos|domain|platform|ui|host|bindings)/[a-zA-Z0-9_/]+\.dart:[0-9]+(?::[0-9]+)?',
   );
   return pattern
       .allMatches(bounded)

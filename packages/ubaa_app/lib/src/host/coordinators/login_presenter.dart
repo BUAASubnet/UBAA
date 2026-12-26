@@ -2,9 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/platform.dart';
-import 'package:ubaa_app/ui.dart';
 
 /// 宿主登录界面与本地重新登录面板协调器。
 final class HostLoginPresenter {
@@ -18,6 +15,7 @@ final class HostLoginPresenter {
     required Future<void> Function() acceptPrivacy,
     required Future<bool> Function(AppLink) openAppLink,
     required bool Function() appServiceAvailable,
+    this.issues,
     required String Function() readDiagnostics,
   }) : _session = session,
        _navigatorKey = navigatorKey,
@@ -72,6 +70,7 @@ final class HostLoginPresenter {
   final Future<void> Function() _acceptPrivacy;
   final Future<bool> Function(AppLink) _openAppLink;
   final bool Function() _appServiceAvailable;
+  final UiIssueAccess? issues;
   final String Function() _readDiagnostics;
 
   AppPhase _lastPhase;
@@ -256,8 +255,9 @@ final class HostLoginPresenter {
   }
 
   Future<void> _submitCaptcha(ModalRoute<void>? dialog) async {
-    if (_captchaSubmitting || _captchaPopping || dialog?.isActive != true)
+    if (_captchaSubmitting || _captchaPopping || dialog?.isActive != true) {
       return;
+    }
     final sheet = _inPlaceRoute;
     _captchaSubmitting = true;
     _bumpForm();
@@ -288,93 +288,108 @@ final class HostLoginPresenter {
       _session.error,
       _session.loginVerification,
     ]),
-    builder: (context, _) => UbaaLoginView(
-      username: _username,
-      password: _password,
-      captcha: _captcha,
-      rememberPassword: _rememberPassword,
-      autoLogin: _autoLogin,
-      error: _session.error.value,
-      verification: _session.loginVerification.value,
-      onOpenAppLink: _openAppLink,
-      onReadDiagnostics: _readDiagnostics,
-      isLoading: inPlace
-          ? _inPlaceLoading || _captchaSubmitting
-          : _session.phase.value == AppPhase.loggingIn,
-      credentialPersistenceAvailable: _credentialVault != null,
-      onUsernameChanged: inPlace
-          ? null
-          : (value) {
-              _username = value;
-              _bumpForm();
-            },
-      onPasswordChanged: (value) {
-        _password = value;
-        _bumpForm();
-      },
-      onCaptchaChanged: (value) {
-        _captcha = value;
-        _bumpForm();
-      },
-      onRememberPasswordChanged: (value) {
-        _rememberPassword = value;
-        if (!value) _autoLogin = false;
-        _bumpForm();
-      },
-      onAutoLoginChanged: (value) {
-        _autoLogin = value;
-        if (value) _rememberPassword = true;
-        _bumpForm();
-      },
-      privacyAccepted: _privacyAccepted(),
-      onAcceptPrivacy: _acceptPrivacy,
-      appServiceAvailable: _appServiceAvailable(),
-      onSubmit: () => unawaited(() async {
-        final input = LoginInput(
-          username: _username,
-          password: _password,
-          rememberPassword: _rememberPassword,
-          autoLogin: _autoLogin,
-        );
-        if (inPlace) {
-          if (_inPlaceLoading || _captchaSubmitting) return;
-          final generation = ++_inPlaceGeneration;
-          _inPlaceLoading = true;
+    builder: (context, _) {
+      final view = _loginForm(inPlace, onAuthenticated);
+      final ancestor = UiDiagnosticsScope.of(context);
+      if (issues == null || identical(ancestor?.issues, issues)) return view;
+      return UiDiagnosticsScope(
+        issues: issues,
+        exportReport: ancestor?.exportReport,
+        exportLabel: ancestor?.exportLabel ?? '分享诊断报告',
+        onLogin: ancestor?.onLogin,
+        openAppLink: ancestor?.openAppLink,
+        child: view,
+      );
+    },
+  );
+
+  Widget _loginForm(bool inPlace, VoidCallback? onAuthenticated) =>
+      UbaaLoginView(
+        username: _username,
+        password: _password,
+        captcha: _captcha,
+        rememberPassword: _rememberPassword,
+        autoLogin: _autoLogin,
+        error: _session.error.value,
+        verification: _session.loginVerification.value,
+        onOpenAppLink: _openAppLink,
+        onReadDiagnostics: _readDiagnostics,
+        isLoading: inPlace
+            ? _inPlaceLoading || _captchaSubmitting
+            : _session.phase.value == AppPhase.loggingIn,
+        credentialPersistenceAvailable: _credentialVault != null,
+        onUsernameChanged: inPlace
+            ? null
+            : (value) {
+                _username = value;
+                _bumpForm();
+              },
+        onPasswordChanged: (value) {
+          _password = value;
           _bumpForm();
+        },
+        onCaptchaChanged: (value) {
+          _captcha = value;
+          _bumpForm();
+        },
+        onRememberPasswordChanged: (value) {
+          _rememberPassword = value;
+          if (!value) _autoLogin = false;
+          _bumpForm();
+        },
+        onAutoLoginChanged: (value) {
+          _autoLogin = value;
+          if (value) _rememberPassword = true;
+          _bumpForm();
+        },
+        privacyAccepted: _privacyAccepted(),
+        onAcceptPrivacy: _acceptPrivacy,
+        appServiceAvailable: _appServiceAvailable(),
+        onSubmit: () => unawaited(() async {
+          final input = LoginInput(
+            username: _username,
+            password: _password,
+            rememberPassword: _rememberPassword,
+            autoLogin: _autoLogin,
+          );
+          if (inPlace) {
+            if (_inPlaceLoading || _captchaSubmitting) return;
+            final generation = ++_inPlaceGeneration;
+            _inPlaceLoading = true;
+            _bumpForm();
+            try {
+              await _session.reauthenticateInPlace(input, task: _inPlaceTask);
+              // 此时已完成登录，或已把当前任务交给会话中的验证码尝试。
+              if (generation == _inPlaceGeneration) _inPlaceTask = null;
+              if (!_isDisposed() &&
+                  generation == _inPlaceGeneration &&
+                  _session.loginVerification.value == null &&
+                  _session.error.value == null) {
+                onAuthenticated?.call();
+              }
+            } on Object {
+              // 表单允许重新登录，但不能用失败的交接恢复任务。
+              if (generation == _inPlaceGeneration) _cancelTask();
+            } finally {
+              if (!_isDisposed() && generation == _inPlaceGeneration) {
+                _inPlaceLoading = false;
+                _bumpForm();
+              }
+            }
+            return;
+          }
           try {
-            await _session.reauthenticateInPlace(input, task: _inPlaceTask);
-            // 此时已完成登录，或已把当前任务交给会话中的验证码尝试。
-            if (generation == _inPlaceGeneration) _inPlaceTask = null;
+            await _session.login(input);
             if (!_isDisposed() &&
-                generation == _inPlaceGeneration &&
-                _session.loginVerification.value == null &&
-                _session.error.value == null) {
+                _session.phase.value == AppPhase.home &&
+                _session.loginVerification.value == null) {
               onAuthenticated?.call();
             }
           } on Object {
-            // 表单允许重新登录，但不能用失败的交接恢复任务。
-            if (generation == _inPlaceGeneration) _cancelTask();
-          } finally {
-            if (!_isDisposed() && generation == _inPlaceGeneration) {
-              _inPlaceLoading = false;
-              _bumpForm();
-            }
+            // 错误已记录在 session.error 并展示于登录表单。
           }
-          return;
-        }
-        try {
-          await _session.login(input);
-          if (!_isDisposed() &&
-              _session.phase.value == AppPhase.home &&
-              _session.loginVerification.value == null) {
-            onAuthenticated?.call();
-          }
-        } on Object {
-          // 错误已记录在 session.error 并展示于登录表单。
-        }
-      }()),
-    ),
-  );
+        }()),
+      );
 
   void _cancelTask() {
     _inPlaceTask?.cancel();

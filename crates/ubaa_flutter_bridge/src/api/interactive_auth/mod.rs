@@ -178,10 +178,12 @@ impl BridgeClient {
             .auth_control
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        control
+        let inner = control
             .begin(&username)
-            .map(|inner| BridgeInteractiveLogin { inner })
-            .map_err(|error| BridgeError::from_core(error, None))
+            .map_err(|error| BridgeError::from_core(error, None))?;
+        drop(control);
+        self.current_client()?.discard_cancelled_interactive_login();
+        Ok(BridgeInteractiveLogin { inner })
     }
 
     /// 立即撤销当前交互，永不排队等待 Core 网络锁。
@@ -193,6 +195,13 @@ impl BridgeClient {
             .cancel();
         if let Ok(client) = self.current_client() {
             client.discard_cancelled_interactive_login();
+        }
+    }
+
+    /// 用户拒绝切换账号时，丢弃等待接纳的登录诊断。
+    pub async fn discard_pending_login_diagnostics(&self) {
+        if let Ok(client) = self.current_client() {
+            client.discard_pending_login_diagnostics().await;
         }
     }
 

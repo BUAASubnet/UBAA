@@ -155,7 +155,7 @@ pub(super) async fn fetch_current_term(
         ],
     )
     .await?;
-    check_business_response(&response)?;
+    check_business_response(runtime, &response)?;
     parse_envelope(&crate::features::body(&response))
         .map_err(|error| error.with_http_status(response.status))
 }
@@ -176,7 +176,7 @@ pub(super) async fn fetch_courses(
         ],
     )
     .await?;
-    check_business_response(&response)?;
+    check_business_response(runtime, &response)?;
     parse_envelope(&crate::features::body(&response))
         .map_err(|error| error.with_http_status(response.status))
 }
@@ -211,7 +211,7 @@ pub(super) async fn fetch_assignment_page_as<T: serde::de::DeserializeOwned>(
         ],
     )
     .await?;
-    check_business_response(&response)?;
+    check_business_response(runtime, &response)?;
     parse_envelope(&crate::features::body(&response))
         .map_err(|error| error.with_http_status(response.status))
 }

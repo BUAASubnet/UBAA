@@ -261,17 +261,17 @@ async fn ordinary_text_fallback_is_confirmed_without_assuming_streaming() {
     assert_eq!(result.streaming, Support::Unsupported);
     assert_eq!(result.tools, Support::Unsupported);
     assert_eq!(
-        result.stream_failure.map(AiError::from),
+        result.stream_failure,
         Some(AiError::Provider {
             issue: crate::ProviderIssue::Parameters,
-            status: None,
+            status: Some(400),
         })
     );
     assert_eq!(
-        result.tool_failure.map(AiError::from),
+        result.tool_failure,
         Some(AiError::Provider {
             issue: crate::ProviderIssue::Parameters,
-            status: None,
+            status: Some(400),
         })
     );
     let calls = client.requests();
@@ -290,16 +290,10 @@ async fn auth_and_quota_failures_stop_before_the_tool_request() {
     ] {
         let expected = AiError::Provider {
             issue,
-            status: None,
+            status: Some(code),
         };
         let (ai, client) = model([rejected(code)]);
-        assert_eq!(
-            ai.probe_detailed()
-                .await
-                .map_err(AiError::from)
-                .unwrap_err(),
-            expected
-        );
+        assert_eq!(ai.probe_detailed().await.unwrap_err(), expected);
         assert_eq!(client.requests().len(), 1);
     }
 }

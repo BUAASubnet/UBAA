@@ -155,10 +155,11 @@ impl BridgeClient {
             return Err(cache_error(core::CacheError::InvalidInput));
         }
         let client = self.current_client()?;
+        let login_client = Arc::clone(&client);
         let config_dir = self.config_dir.clone();
         let local_cache_slot = Arc::clone(&self.local_cache);
         let expected_slot = Arc::clone(&self.expected_identity);
-        local_task(move || {
+        let snapshot = local_task(move || {
             let key = core::CacheKey::new(bytes);
             let limits = core::CacheLimits::default();
             let cache = if let Some(guard) = client.account_fence() {
@@ -204,7 +205,11 @@ impl BridgeClient {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(trimmed_identity);
             Ok(map_bootstrap_snapshot(snapshot))
         })
-        .await
+        .await?;
+        login_client
+            .confirm_pending_login_diagnostics(expected_identity.trim())
+            .await;
+        Ok(snapshot)
     }
 
     /// 读取当前账号 SQLite v9 用量（通过统一 `UbaaClient` 仓储）。

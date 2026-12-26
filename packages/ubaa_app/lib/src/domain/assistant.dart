@@ -39,7 +39,13 @@ final class AiImageAttachment {
 
 /// 只包含应用提供的提示与安全诊断分类，不转发模型服务的原始错误。
 final class AiException implements Exception {
-  const AiException(this.message, {this.providerIssue, this.httpStatus});
+  const AiException(
+    this.message, {
+    this.providerIssue,
+    this.httpStatus,
+    this.issueId,
+  });
+  final String? issueId;
   final String message;
   final String? providerIssue;
   final int? httpStatus;

@@ -1,18 +1,9 @@
 import 'dart:async';
+import 'dart:io' show HttpException;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
-
-final _invalidCrashCodeCharacter = RegExp(r'[^A-Za-z0-9_]');
-final _crashCodeStart = RegExp(r'^[A-Za-z_]');
-
-/// 只使用异常类型作为崩溃码，去除泛型参数和白名单外字符。
-String dartCrashCode(Object error) {
-  final type = error.runtimeType.toString().split('<').first;
-  final code = type.replaceAll(_invalidCrashCodeCharacter, '');
-  if (!_crashCodeStart.hasMatch(code)) return 'DartError';
-  return code.length <= 64 ? code : code.substring(0, 64);
-}
+import 'package:flutter/painting.dart' show NetworkImageLoadException;
 
 /// 保留 Flutter 框架与 root isolate 各自的错误处理链。
 final class DartCrashHandlers {
@@ -32,6 +23,11 @@ final class DartCrashHandlers {
       dispatcher.onError,
     );
     void report(Object error, StackTrace? trace) {
+      if (error is NetworkImageLoadException ||
+          (error is FlutterError &&
+              error.toString().contains('RenderFlex overflowed'))) {
+        return;
+      }
       // 遥测 Future 的异常由此消费，不能再次进入未捕获异常处理链。
       unawaited(
         Future<void>.microtask(
@@ -41,7 +37,12 @@ final class DartCrashHandlers {
     }
 
     handlers._flutter = (details) {
-      report(details.exception, details.stack);
+      final error = details.exception;
+      if (!details.silent &&
+          !(error is HttpException &&
+              details.library?.contains('image') == true)) {
+        report(error, details.stack);
+      }
       handlers._previousFlutter?.call(details);
     };
     handlers._platform = (error, trace) {

@@ -71,29 +71,42 @@ void main() {
       hasLength(1),
     );
     expect(log.exportText(), isNot(contains('合成异常正文')));
-    expect(telemetry.records.map((event) => event.toJson()), [
-      {
-        'event': 'feature_opened',
-        'feature': 'health_cloud',
-        'route': 'none',
-        'result': 'success',
-      },
-      {
-        'event': 'feature_opened',
-        'feature': 'library_loans',
-        'route': 'none',
-        'result': 'success',
-      },
-      {
-        'event': 'crash',
-        'feature': 'app',
-        'route': 'none',
-        'error_code': 'StateError',
-        'error_kind': 'internal',
-        'retryable': false,
-        'source': 'package:ubaa_app/src/host/lifecycle.dart:42',
-      },
-    ]);
+    for (final name in ['cold_start', 'first_content', 'app_started']) {
+      expect(
+        telemetry.records.where((event) => event.name == name),
+        hasLength(1),
+      );
+    }
+    expect(
+      telemetry.records
+          .where(
+            (event) => event.name == 'feature_opened' || event.name == 'crash',
+          )
+          .map((event) => event.toJson()),
+      [
+        {
+          'event': 'feature_opened',
+          'feature': 'health_cloud',
+          'route': 'none',
+          'result': 'success',
+        },
+        {
+          'event': 'feature_opened',
+          'feature': 'library_loans',
+          'route': 'none',
+          'result': 'success',
+        },
+        {
+          'event': 'crash',
+          'feature': 'app',
+          'route': 'none',
+          'error_code': 'StateError',
+          'error_kind': 'internal',
+          'retryable': false,
+          'source': 'package:ubaa_app/src/host/lifecycle.dart:42',
+        },
+      ],
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

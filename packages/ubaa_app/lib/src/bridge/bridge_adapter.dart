@@ -159,6 +159,13 @@ final class InteractiveLoginAttempt {
     );
   }
 
+  ConnectionMode? get readyRoute =>
+      verification.requiredRoute ??
+      verification.routes
+          .where((r) => r.status == LoginRouteVerificationStatus.ready)
+          .firstOrNull
+          ?.route;
+
   bool get isReady => readiness != LoginReadiness.noneReady && !needsCaptcha;
 }
 

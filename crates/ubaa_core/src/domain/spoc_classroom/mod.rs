@@ -109,7 +109,7 @@ impl std::fmt::Debug for ClassSlide {
 }
 
 /// 单张课堂 PPT 的下载与本地清洗分析结果。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "四项筛选标记相互正交，直接对应 UI 独立筛选开关"

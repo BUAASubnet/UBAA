@@ -1,17 +1,12 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/app_service_host.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/platform.dart' as platform show openExternalUrl;
-import 'package:ubaa_app/ui.dart';
 
-import 'authenticated_host.dart';
 import 'coordinators/app_service_popups.dart';
 import 'coordinators/app_service_sync.dart';
 import 'coordinators/appearance.dart';
@@ -19,8 +14,8 @@ import 'coordinators/feature_access.dart';
 import 'coordinators/home_feedback.dart';
 import 'coordinators/host_stores.dart';
 import 'coordinators/login_presenter.dart';
+import 'coordinators/telemetry_recorder.dart';
 import 'crash_handlers.dart';
-import 'host_config.dart';
 import 'local_data.dart';
 import 'issue_access.dart';
 import 'phase_home.dart';
@@ -48,10 +43,13 @@ Future<void> bootstrapUbaaHost({
   PlatformAppInformation? appInformation,
   DiagnosticReportExporter reportExporter = const DiagnosticReportExporter(),
 }) async {
+  final startup = Stopwatch()..start();
   ensureFlutterInitialized();
   final preferences = preferenceValues ?? PluginPreferenceValues();
   final information = appInformation ?? SystemAppInformation();
   final diagnostics = newStartupDiagnostics(preferences);
+  final recorder = HostTelemetryRecorder(diagnostics, startup: startup);
+  final handlers = DartCrashHandlers.install(recorder.crash);
   unawaited(readDiagnosticVersion(diagnostics, information));
   final (themeMode, accent, resolvedAppearance) = await readStartupAppearance(
     preferences,
@@ -79,6 +77,8 @@ Future<void> bootstrapUbaaHost({
         navigatorKey: navigatorKey,
         diagnosticReportExporter: reportExporter,
         startupDiagnostics: diagnostics,
+        startupRecorder: recorder,
+        startupHandlers: handlers,
         materialRecovery: capabilities.materialRecovery,
       ),
     );
@@ -170,6 +170,8 @@ class UbaaAppHost extends StatefulWidget {
     this.preferenceValues,
     this.appInformation,
     this.startupDiagnostics,
+    this.startupRecorder,
+    this.startupHandlers,
     this.materialRecovery,
     this.onGradeCheckComplete,
     this.scheduleWidgetGateway,
@@ -204,6 +206,8 @@ class UbaaAppHost extends StatefulWidget {
   final PreferenceValues? preferenceValues;
   final PlatformAppInformation? appInformation;
   final LocalDiagnostics? startupDiagnostics;
+  final HostTelemetryRecorder? startupRecorder;
+  final DartCrashHandlers? startupHandlers;
   final MaterialTransactionRecovery? materialRecovery;
   final void Function(bool persisted)? onGradeCheckComplete;
   final ScheduleWidgetGateway? scheduleWidgetGateway;

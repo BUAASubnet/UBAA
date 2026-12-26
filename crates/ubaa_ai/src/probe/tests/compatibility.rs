@@ -131,7 +131,10 @@ async fn plain_probe_never_attempts_streaming_and_preserves_text_success() {
     );
     let report = ai.probe_detailed().await.unwrap();
     assert_eq!(report.stream_failure, None);
-    assert_eq!(report.tool_failure, Some(ProviderIssue::Parameters));
+    assert_eq!(
+        report.tool_failure.map(ProviderIssue::from),
+        Some(ProviderIssue::Parameters)
+    );
     assert!(
         report.streaming != Support::Supported
             && report.tools != Support::Supported
@@ -159,16 +162,25 @@ async fn diagnostics_distinguish_status_without_provider_text() {
     ] {
         let (ai, http) = model([rejected(status)]);
         let actual = ai.probe_detailed().await.unwrap_err();
-        assert_eq!(actual, issue);
-        assert!(!actual.message().contains("服务端正文"));
+        assert_eq!(actual.http_status(), Some(status));
+        assert_eq!(ProviderIssue::from(actual), issue);
+        assert!(!issue.message().contains("服务端正文"));
         assert_eq!(http.requests().len(), 1);
     }
     let (ai, http) = model([rejected(400), rejected(400)]);
     assert_eq!(
         ai.probe_detailed().await.unwrap_err(),
-        ProviderIssue::Parameters
+        crate::AiError::from_provider(ProviderIssue::Parameters, Some(400))
     );
     assert_eq!(http.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn 模型列表失败保留限流状态码() {
+    let (ai, _) = model([rejected(429)]);
+    let error = ai.provider.list_models().await.unwrap_err();
+    assert_eq!(error.http_status(), Some(429));
+    assert_eq!(error.provider_issue(), Some(ProviderIssue::RateLimited));
 }
 
 #[tokio::test]

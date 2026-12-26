@@ -55,12 +55,13 @@ async fn read_error(module: &str, runtime: &mut ClientRuntime) -> UbaaError {
             .await
             .unwrap_err(),
         "msa" => msa::session(runtime, "1", "2").await.unwrap_err(),
+        "spoc" => spoc::course_files::courses(runtime).await.unwrap_err(),
         "repair" => repair::read::campuses(runtime).await.unwrap_err(),
         _ => unreachable!(),
     }
 }
-const MODULES: [&str; 8] = [
-    "campus", "cgyy", "signin", "bykc", "ygdk", "libbook", "msa", "repair",
+const MODULES: [&str; 9] = [
+    "spoc", "campus", "cgyy", "signin", "bykc", "ygdk", "libbook", "msa", "repair",
 ];
 
 #[tokio::test]
@@ -99,8 +100,33 @@ async fn 网关登录跳转在各业务首跳立即请求主会话恢复() {
         });
         let error = read_error(module, &mut runtime).await;
         assert!(error.permits_primary_reauth(), "{module} {:?}", error.code);
+        if module == "spoc" {
+            assert_eq!(
+                error.diagnostic().reason.as_deref(),
+                Some("gateway_session_required")
+            );
+        }
         assert_eq!(count.load(Ordering::Relaxed), 1, "{module}");
     }
+}
+
+#[tokio::test]
+async fn 网关拦截已持有业务凭据的课堂请求时直接恢复主会话() {
+    let (_root, mut runtime) = fixture(ConnectionMode::WebVpn, |request| {
+        assert!(request.url.ends_with("/spocnewht/inco/ht/queryOne"));
+        redirect(request, "/login")
+    });
+    let slot = &runtime.feature_state().spoc;
+    slot.store_credential(
+        slot.generation(),
+        spoc::SpocCredential::new("fixture".into(), "student".into()),
+    );
+    let error = read_error("spoc", &mut runtime).await;
+    assert!(error.permits_primary_reauth());
+    assert_eq!(
+        error.diagnostic().reason.as_deref(),
+        Some("gateway_session_required")
+    );
 }
 
 fn assert_business(error: &UbaaError) {

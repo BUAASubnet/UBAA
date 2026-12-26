@@ -164,17 +164,20 @@ void main() {
     models.completeError(
       const BridgeAiProviderError(
         issue: ProviderIssue.transport,
+        status: 503,
         message: '不公开的错误内容',
       ),
     );
     await expectLater(
       pending,
       throwsA(
-        isA<AiException>().having(
-          (e) => e.message,
-          '诊断',
-          allOf(contains('网络'), isNot(contains('不公开'))),
-        ),
+        isA<AiException>()
+            .having(
+              (e) => e.message,
+              '诊断',
+              allOf(contains('网络'), isNot(contains('不公开'))),
+            )
+            .having((e) => e.httpStatus, '状态码', 503),
       ),
     );
   });

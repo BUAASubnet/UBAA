@@ -534,3 +534,61 @@ fn captcha_failure_never_claims_invalid_credentials_or_leaks_material() {
         assert!(result.routes[0].frame.is_none());
     });
 }
+
+#[tokio::test]
+async fn 验证码登录在接纳后导出完整请求序列() {
+    for accepted in [true, false] {
+        let fixture = Fixture::new(RoutePolicy::Auto);
+        let client = &fixture.client;
+        let diagnostics = client.raw_diagnostics();
+        diagnostics.enable();
+        let prepared = client
+            .prepare_interactive_login(SYNTHETIC_USERNAME.into())
+            .await
+            .unwrap();
+        let answers = prepared
+            .routes
+            .iter()
+            .map(|route| answer(route.challenge.as_ref().unwrap()))
+            .collect();
+        let result = client
+            .submit_interactive_login(&prepared.login, input(), answers)
+            .await
+            .unwrap();
+        assert_eq!(result.readiness, LoginReadiness::AllReady);
+        client
+            .continue_interactive_login_for_host(&prepared.login, ConnectionMode::Direct, false)
+            .await
+            .unwrap();
+        let report =
+            || serde_json::from_str::<serde_json::Value>(&diagnostics.export_json()).unwrap();
+        assert_eq!(report()["records"], serde_json::json!([]));
+        client
+            .finish_interactive_login_diagnostics(&prepared.login, accepted)
+            .await;
+        let report = report();
+        let records = report["records"].as_array().unwrap();
+        if accepted {
+            assert_eq!(
+                records.len() as u64,
+                report["completed_requests"].as_u64().unwrap()
+            );
+            assert_eq!(
+                records
+                    .iter()
+                    .filter(|r| r["url"].as_str().unwrap().contains("/captcha"))
+                    .count(),
+                2
+            );
+            assert_eq!(
+                records
+                    .iter()
+                    .filter(|r| r["method"].as_str().unwrap().eq_ignore_ascii_case("post"))
+                    .count(),
+                2
+            );
+        } else {
+            assert_eq!(report["records"], serde_json::json!([]));
+        }
+    }
+}

@@ -9,11 +9,7 @@ typedef SlotFailure = UiError Function(Object, StackTrace, Duration?, bool);
 
 /// 仅按资源类型归类，不记录动态键中的课程、日期或业务标识。
 SlotFailure resourceFailure(LocalDiagnostics log, Object key) {
-  final target = switch (key) {
-    CoreSlotId id => _core(id),
-    DynamicResourceKey key => _dynamic(key),
-    _ => throw ArgumentError(),
-  };
+  final target = _target(key);
   return (error, stack, elapsed, background) {
     final issue = switch (error) {
       UiError e => e,
@@ -37,6 +33,22 @@ SlotFailure resourceFailure(LocalDiagnostics log, Object key) {
     );
   };
 }
+
+Enum _target(Object key) => switch (key) {
+  CoreSlotId id => _core(id),
+  DynamicResourceKey key => _dynamic(key),
+  _ => throw ArgumentError(),
+};
+
+String? resourceFeature(Object key) => switch (_target(key)) {
+  FeatureId feature => feature.wireName,
+  DiagnosticOperation op
+      when op == DiagnosticOperation.homeTodos ||
+          op == DiagnosticOperation.courseHub =>
+    null,
+  DiagnosticOperation op => op.serviceFeature,
+  _ => null,
+};
 
 Enum _core(CoreSlotId id) => switch (id) {
   CoreSlotId.scheduleToday ||

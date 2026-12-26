@@ -207,6 +207,9 @@ void main() {
     expect(diagnostics.exportText(), isNot(contains('PRIVATE')));
     await session.logout();
     await expectLater(print.stations(), throwsA(anything));
+    expect(diagnostics.recent, hasLength(2));
+    expect(diagnostics.issue(results.last!.issueId!), isNotNull);
+    diagnostics.bindAccount('other');
     expect(diagnostics.recent, isEmpty);
   });
 }

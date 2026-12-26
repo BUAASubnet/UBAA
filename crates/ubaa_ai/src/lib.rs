@@ -27,6 +27,7 @@ pub enum AiError {
     InvalidResponse,
     Cancelled,
     History,
+    Workspace,
     ContextLimit,
     Provider {
         issue: ProviderIssue,

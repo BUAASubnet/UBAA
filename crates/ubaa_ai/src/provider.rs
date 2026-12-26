@@ -450,7 +450,7 @@ impl Client {
         }
     }
 
-    pub(crate) async fn list_models(&self) -> Result<Vec<String>, ProviderIssue> {
+    pub(crate) async fn list_models(&self) -> Result<Vec<String>, AiError> {
         let (models, key) = match &self.inner {
             Backend::Chat(client) | Backend::Responses(client) => {
                 (client.list_models().await, &client.config().api_key)
@@ -458,7 +458,7 @@ impl Client {
             Backend::Anthropic(client) => (client.list_models().await, &client.config().api_key),
             Backend::Gemini(client) => (client.list_models().await, &client.config().api_key),
         };
-        let models = models.map_err(|error| ProviderIssue::from_provider(&error))?;
+        let models = models?;
         let key = key.expose();
         let protect = !privacy::exempt(self.local, key);
         let mut ids = Vec::new();
@@ -569,7 +569,7 @@ impl Assistant {
         key: String,
         explicit_protocol: Option<ProtocolFamily>,
         dialect: Dialect,
-    ) -> Result<DiscoveredModels, ProviderIssue> {
+    ) -> Result<DiscoveredModels, AiError> {
         let candidates: Vec<ProtocolFamily> = if let Some(protocol) = explicit_protocol {
             vec![protocol]
         } else if let Some(hint) = infer_protocol_hint(base_url) {
@@ -582,7 +582,7 @@ impl Assistant {
                 ProtocolFamily::Gemini,
             ]
         };
-        let mut last_err = ProviderIssue::Endpoint;
+        let mut last_err = AiError::from(ProviderIssue::Endpoint);
         for protocol in candidates {
             let options = ProviderOptions {
                 protocol,
@@ -600,7 +600,7 @@ impl Assistant {
                 Err(error) => {
                     last_err = error;
                     if matches!(
-                        error,
+                        ProviderIssue::from(error),
                         ProviderIssue::Configuration
                             | ProviderIssue::SensitiveInput
                             | ProviderIssue::Cancelled
@@ -621,7 +621,7 @@ impl Assistant {
         base_url: &str,
         key: String,
         options: ProviderOptions,
-    ) -> Result<Vec<String>, ProviderIssue> {
+    ) -> Result<Vec<String>, AiError> {
         Client::connect(
             base_url,
             "",

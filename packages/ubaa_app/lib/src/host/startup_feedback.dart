@@ -145,8 +145,15 @@ class StartupFailure extends StatelessWidget {
               else if (showRestartHint)
                 const Text('请关闭应用后重新打开。'),
               TextButton.icon(
-                onPressed: () =>
-                    uiShowDiagnosticsDialog(context, diagnostics.exportText),
+                onPressed: () async {
+                  await diagnostics.flushed;
+                  if (context.mounted) {
+                    await uiShowDiagnosticsDialog(
+                      context,
+                      diagnostics.exportText,
+                    );
+                  }
+                },
                 icon: const Icon(Icons.bug_report_outlined),
                 label: const Text('诊断信息'),
               ),

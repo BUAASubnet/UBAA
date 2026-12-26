@@ -60,7 +60,9 @@ List<CoreSlotId> filterSlotsForAccountScope(
   return <CoreSlotId>[
     for (final id in slots)
       if (!((isGraduate &&
-              (id == CoreSlotId.ygdk || id == CoreSlotId.bykcChosen)) ||
+              (id == CoreSlotId.exams ||
+                  id == CoreSlotId.ygdk ||
+                  id == CoreSlotId.bykcChosen)) ||
           (isHangzhou && id == CoreSlotId.cgyyOrders)))
         id,
   ];

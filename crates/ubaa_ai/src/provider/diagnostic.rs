@@ -74,6 +74,13 @@ impl ProviderIssue {
     }
 }
 
+impl From<ProviderError> for AiError {
+    fn from(error: ProviderError) -> Self {
+        let (issue, status) = ProviderIssue::diagnose_provider(&error);
+        Self::from_provider(issue, status)
+    }
+}
+
 impl From<AiError> for ProviderIssue {
     fn from(error: AiError) -> Self {
         match error {
@@ -84,7 +91,9 @@ impl From<AiError> for ProviderIssue {
             AiError::RateLimited => Self::RateLimited,
             AiError::Unavailable => Self::Unavailable,
             AiError::Cancelled => Self::Cancelled,
-            AiError::InvalidResponse | AiError::History => Self::InvalidResponse,
+            AiError::InvalidResponse | AiError::History | AiError::Workspace => {
+                Self::InvalidResponse
+            }
         }
     }
 }

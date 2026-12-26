@@ -101,4 +101,5 @@ enum BridgeAiFailure {
   cancelled,
   history,
   contextLimit,
+  workspace,
 }

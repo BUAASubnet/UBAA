@@ -14,6 +14,8 @@ const _acceptedPrivacyVersionKey =
 final class HostAppServiceSync {
   HostAppServiceSync({
     this.diagnostics,
+    this.onPrivacyAccepted,
+    Future<AppBootstrapBackend?> Function()? retryOpen,
     required PreferenceValues preferences,
     required GlobalKey<NavigatorState> navigatorKey,
     required bool Function() isDisposed,
@@ -22,7 +24,8 @@ final class HostAppServiceSync {
     Future<void> Function({required bool force})? onRefreshBootstrap,
     void Function(AppServiceView view)? onViewUpdated,
     AppBootstrapBackend? appService,
-  }) : _preferences = preferences,
+  }) : _retryOpen = retryOpen,
+       _preferences = preferences,
        _navigatorKey = navigatorKey,
        _isDisposed = isDisposed,
        _isBackgrounded = isBackgrounded,
@@ -52,7 +55,22 @@ final class HostAppServiceSync {
   final VoidCallback _onChanged;
   final Future<void> Function({required bool force})? _onRefreshBootstrap;
   final void Function(AppServiceView view)? _onViewUpdated;
-  final AppBootstrapBackend? _appService;
+  AppBootstrapBackend? _appService;
+  AppBootstrapBackend? get backend => _appService;
+  final VoidCallback? onPrivacyAccepted;
+  Future<AppBootstrapBackend?> Function()? _retryOpen;
+
+  Future<void> _retryIfNeeded() async {
+    final retry = _retryOpen;
+    if (_appService != null || retry == null || _isDisposed()) return;
+    _retryOpen = null;
+    try {
+      _appService = await retry();
+      if (!_isDisposed()) startPeriodic();
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
+    }
+  }
 
   Timer? _timer;
   bool _busy = false;
@@ -73,10 +91,11 @@ final class HostAppServiceSync {
   }
 
   Future<void> attempt({required bool force}) async {
-    if (_isDisposed() || _busy || _appService == null) return;
+    final service = _appService;
+    if (_isDisposed() || _busy || service == null) return;
     _busy = true;
     try {
-      await _appService.uploadAppService(force: force);
+      await service.uploadAppService(force: force);
     } on Object catch (error, stack) {
       if (!_isDisposed()) {
         diagnostics?.capture(
@@ -106,6 +125,7 @@ final class HostAppServiceSync {
     }
     if (_isDisposed()) return;
     if (accepted == version) {
+      await _retryIfNeeded();
       final consentReady = await _syncAppServiceConsentIfUndecided();
       if (_isDisposed()) return;
       if (consentReady) {
@@ -146,6 +166,7 @@ final class HostAppServiceSync {
       }
     }
     _privacyAccepted = true;
+    onPrivacyAccepted?.call();
     _onChanged();
   }
 
@@ -176,6 +197,7 @@ final class HostAppServiceSync {
 
   Future<void> acceptPrivacy() async {
     if (_privacyAccepted) return;
+    await _retryIfNeeded();
     await _preferences.write(
       _acceptedPrivacyVersionKey,
       bundledPrivacyPolicy.version.toString(),

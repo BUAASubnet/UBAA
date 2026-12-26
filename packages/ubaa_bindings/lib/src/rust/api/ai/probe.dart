@@ -59,12 +59,17 @@ class BridgeAiCapabilities {
 
 class BridgeAiProviderError implements FrbException {
   final ProviderIssue issue;
+  final int? status;
   final String message;
 
-  const BridgeAiProviderError({required this.issue, required this.message});
+  const BridgeAiProviderError({
+    required this.issue,
+    this.status,
+    required this.message,
+  });
 
   @override
-  int get hashCode => issue.hashCode ^ message.hashCode;
+  int get hashCode => issue.hashCode ^ status.hashCode ^ message.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -72,6 +77,7 @@ class BridgeAiProviderError implements FrbException {
       other is BridgeAiProviderError &&
           runtimeType == other.runtimeType &&
           issue == other.issue &&
+          status == other.status &&
           message == other.message;
 }
 

@@ -1,6 +1,7 @@
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
 
+import '../host/coordinators/telemetry_recorder.dart';
 import '../bridge/bridge_exceptions.dart';
 import 'error_mapper.dart';
 
@@ -35,16 +36,19 @@ extension DiagnosticCalls on LocalDiagnostics {
     WriteOperation operation,
     Future<ActionResult> Function() send, {
     required bool Function() isCurrent,
+    HostTelemetryRecorder? telemetry,
   }) async {
+    final feature = operation.telemetryFeature;
     final watch = Stopwatch()..start();
     try {
       final result = await send();
       if (!isCurrent()) {
         throw const BackendException(UbaaErrorCode.operationConflict);
       }
-      if (result.success &&
-          result.cacheFailure == null &&
-          result.evaluationResult?.outcomeUnknown != true) {
+      final committed =
+          result.success && result.evaluationResult?.outcomeUnknown != true;
+      if (committed) telemetry?.write(feature, route: result.resolvedRoute);
+      if (committed && result.cacheFailure == null) {
         return result;
       }
       final code = result.evaluationResult?.outcomeUnknown == true
@@ -61,6 +65,9 @@ extension DiagnosticCalls on LocalDiagnostics {
               retryable: false,
             ),
           );
+      if (!committed) {
+        telemetry?.write(feature, route: result.resolvedRoute, error: error);
+      }
       return result.withIssue(
         capture(
           result.success && code != UbaaErrorCode.outcomeUnknown
@@ -81,6 +88,7 @@ extension DiagnosticCalls on LocalDiagnostics {
         write: operation,
         elapsed: watch.elapsed,
       );
+      telemetry?.write(feature, error: issue, cause: error, stack: stack);
       if (error is BackendException) {
         Error.throwWithStackTrace(error.withIssueId(issue.issueId), stack);
       }

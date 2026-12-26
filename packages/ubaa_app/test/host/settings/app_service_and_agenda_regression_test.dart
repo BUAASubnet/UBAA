@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/app_service_host.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/host/coordinators/app_service_popups.dart';
+import 'package:ubaa_app/src/host/coordinators/app_service_sync.dart';
 import 'package:ubaa_app/platform.dart';
 
 void main() {
@@ -130,6 +131,49 @@ void main() {
     expect(find.textContaining('2.9.0'), findsWidgets);
   });
 
+  test('应用服务首次打开失败后在同意隐私时只重开一次', () async {
+    final backend = _FakeAppBootstrapBackend(
+      const AppServiceView(
+        available: true,
+        telemetryAllowed: true,
+        consent: AppServiceConsent.agreed,
+        policyVersion: 1,
+        agreedPolicyVersion: 1,
+        telemetryEnabled: true,
+        canErase: false,
+        erase: AppServiceEraseStatus.idle,
+      ),
+    );
+    var opens = 0;
+    var connected = false;
+    final sync = HostAppServiceSync(
+      preferences: MemoryPreferenceValues(),
+      navigatorKey: GlobalKey<NavigatorState>(),
+      isDisposed: () => false,
+      isBackgrounded: () => false,
+      onChanged: () {},
+      onPrivacyAccepted: () => connected = true,
+      retryOpen: () async {
+        opens++;
+        return backend;
+      },
+    );
+    addTearDown(sync.dispose);
+    await sync.initialize(
+      shouldPromptAtStartup: () async => false,
+      onReady: ({required privacyAccepted}) async =>
+          expect(privacyAccepted, isFalse),
+    );
+    expect(opens, 0);
+    await sync.acceptPrivacy();
+    await sync.attempt(force: true);
+    await sync.acceptPrivacy();
+    expect(opens, 1);
+    expect(connected, isTrue);
+    expect(sync.backend, same(backend));
+    expect(backend.uploads, greaterThan(0));
+  });
+
   test('D-09: openConfiguredAppServiceDetailed 区分未配置与超时状态', () async {
     var versionReads = 0;
     final result = await openConfiguredAppServiceDetailed(
@@ -168,7 +212,11 @@ final class _FakeAppBootstrapBackend implements AppBootstrapBackend {
       AppServiceEraseOutcome.unavailable;
 
   @override
-  Future<void> uploadAppService({required bool force}) async {}
+  Future<void> uploadAppService({required bool force}) async {
+    uploads++;
+  }
+
+  int uploads = 0;
 
   @override
   Future<void> recordAppService(TelemetryRecord record) async {}

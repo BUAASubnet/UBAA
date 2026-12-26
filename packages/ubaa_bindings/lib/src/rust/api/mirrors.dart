@@ -2603,6 +2603,7 @@ enum Feature {
   healthCloud,
   libraryLoans,
   dormitory,
+  repair,
 }
 
 enum FileWriteKind { uploadBhpan, submitSpoc, cloudPrint }

@@ -188,4 +188,24 @@ void main() {
       hasLength(2),
     );
   });
+
+  test('开始新登录清除已退出账号作用域后不再暴露上一账号记录', () async {
+    final log = LocalDiagnostics();
+    log.bindAccount('PRIVATE-A');
+    final issueA = log.record(
+      operation: DiagnosticOperation.read,
+      feature: FeatureId.signin,
+      error: mapCoreError(code: UbaaErrorCode.timeout),
+    );
+    log.bindAccount(null);
+    expect(log.recent.map((r) => r.issueId), [issueA.issueId]);
+
+    log.clearExitedAccountScope();
+    expect(log.recent, isEmpty);
+    expect(log.records, isEmpty);
+    expect(log.exportText(), isNot(contains(issueA.issueId!)));
+
+    log.bindAccount('PRIVATE-A');
+    expect(log.recent.map((r) => r.issueId), [issueA.issueId]);
+  });
 }

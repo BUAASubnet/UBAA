@@ -372,6 +372,10 @@ async fn tracks_analyze_and_pdf_progress_and_respects_cancellation() {
     let cancelled_err =
         build_and_write_pdf_with_progress(&[p0, p1], &dest, Some(&pdf_ctrl)).unwrap_err();
     assert_eq!(cancelled_err.code, ErrorCode::InvalidInput);
+    assert_eq!(
+        cancelled_err.diagnostic().reason.as_deref(),
+        Some("cancelled")
+    );
     assert_eq!(pdf_ctrl.progress().phase, ClassroomSlideExportPhase::Failed);
 
     let prepare_ctrl = ClassroomSlideExportControl::new();
@@ -529,4 +533,23 @@ async fn consecutive_duplicates_preserve_distinct_pillarboxed_slides_and_covered
         "Case E: 同页重压缩重复帧应折叠前一页"
     );
     assert!(!plan.items[11].duplicate_of_next);
+}
+
+#[test]
+fn 图片下载区分网络故障服务不可用和格式异常() {
+    assert_eq!(
+        SlideFailure::Request.into_error().code,
+        ErrorCode::NetworkError
+    );
+    let error = SlideFailure::Http(503).into_error();
+    assert_eq!(error.code, ErrorCode::UpstreamUnavailable);
+    assert!(error.retryable);
+    assert_eq!(error.diagnostic().status, Some(503));
+    let error = SlideFailure::UnsupportedFormat.into_error();
+    assert_eq!(error.code, ErrorCode::UpstreamChanged);
+    assert!(!error.retryable);
+    assert_eq!(
+        error.diagnostic().reason.as_deref(),
+        Some("image_format_invalid")
+    );
 }

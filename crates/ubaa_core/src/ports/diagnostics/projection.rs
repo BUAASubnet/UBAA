@@ -36,7 +36,11 @@ pub(super) fn response(
     TEST_PROJECTION_RUNS.with(|count| count.set(count.get() + 1));
     let headers = targets::headers(raw, address, pii);
     let target = targets::upstream(&raw.final_url);
-    let body = body::project(raw, target.as_ref().map_or("", url::Url::path), pii);
+    let body = if capture == "omitted_too_large" {
+        String::new()
+    } else {
+        body::project(raw, target.as_ref().map_or("", url::Url::path), pii)
+    };
     json!({
         "status": raw.status, "url": url(&raw.final_url, address, pii),
         "headers": headers, "body": body, "body_encoding": "utf8",

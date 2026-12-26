@@ -29,13 +29,13 @@ enum DiagnosticOperation {
   read,
   writePrepare,
   writeCommit,
-  writeDiscard,
+  assistant,
+  appUpdate,
   readback,
   telemetry,
   cache('cache'),
   appService('app_service'),
   gradeWatch('grades'),
-  disposal,
   cloudPrintDocuments('cloud_print'),
   cloudPrintPreview('cloud_print'),
   cloudPrintScan('cloud_print'),
@@ -80,7 +80,89 @@ enum DiagnosticOperation {
   agenda('agenda');
 
   const DiagnosticOperation([this.serviceFeature]);
+
   final String? serviceFeature;
+
+  String get title => switch (this) {
+    DiagnosticOperation.initialization => '应用启动',
+    DiagnosticOperation.crash => '应用运行',
+    DiagnosticOperation.appService => '应用服务',
+    DiagnosticOperation.cache => '本机缓存',
+    DiagnosticOperation.gradeWatch => '成绩更新',
+    DiagnosticOperation.login => '登录',
+    DiagnosticOperation.reauthentication => '重新验证',
+    DiagnosticOperation.logout => '退出登录',
+    DiagnosticOperation.routeChange => '网络连接',
+    DiagnosticOperation.accountScope => '账号信息',
+    DiagnosticOperation.courseHub => '课程汇总',
+    DiagnosticOperation.homeTodos => '首页待办',
+    DiagnosticOperation.portalIdentity => '个人资料',
+    DiagnosticOperation.portalMetrics => '校园账户',
+    DiagnosticOperation.networkUsage => '校园网流量',
+    DiagnosticOperation.financeRefresh => '财务',
+    DiagnosticOperation.financeCache => '财务缓存',
+    DiagnosticOperation.dormitoryRead => '宿舍查询',
+    DiagnosticOperation.healthCloudRead => '健康云',
+    DiagnosticOperation.agenda => '日程',
+    DiagnosticOperation.libraryLoans => '图书借阅',
+    DiagnosticOperation.readback => '核对状态',
+    DiagnosticOperation.bhpanCapabilities ||
+    DiagnosticOperation.bhpanDelivery ||
+    DiagnosticOperation.bhpanDownload ||
+    DiagnosticOperation.bhpanDownloadPreparation ||
+    DiagnosticOperation.bhpanList ||
+    DiagnosticOperation.bhpanLogin ||
+    DiagnosticOperation.bhpanShareLink ||
+    DiagnosticOperation.bhpanShares ||
+    DiagnosticOperation.bhpanSize ||
+    DiagnosticOperation.bhpanSuggestName ||
+    DiagnosticOperation.bhpanWrite => '北航云盘',
+    DiagnosticOperation.ihomeConfig ||
+    DiagnosticOperation.ihomeDetail ||
+    DiagnosticOperation.ihomeList ||
+    DiagnosticOperation.ihomeNotice ||
+    DiagnosticOperation.ihomeNotices ||
+    DiagnosticOperation.ihomeReaction => 'iHome',
+    DiagnosticOperation.repairBuildings ||
+    DiagnosticOperation.repairCampuses ||
+    DiagnosticOperation.repairCommunities ||
+    DiagnosticOperation.repairCreate ||
+    DiagnosticOperation.repairDetail ||
+    DiagnosticOperation.repairList ||
+    DiagnosticOperation.repairPhoto ||
+    DiagnosticOperation.repairRepairForm ||
+    DiagnosticOperation.repairRequestForm ||
+    DiagnosticOperation.repairReview ||
+    DiagnosticOperation.repairReviewSubmit => '随手拍',
+    DiagnosticOperation.cloudPrintDocuments ||
+    DiagnosticOperation.cloudPrintDelete ||
+    DiagnosticOperation.cloudPrintPreview ||
+    DiagnosticOperation.cloudPrintRecords ||
+    DiagnosticOperation.cloudPrintScan ||
+    DiagnosticOperation.cloudPrintScanPdf ||
+    DiagnosticOperation.cloudPrintStations ||
+    DiagnosticOperation.cloudPrintUpload => '云打印',
+    DiagnosticOperation.signinQr ||
+    DiagnosticOperation.signinScan ||
+    DiagnosticOperation.signinSave => '扫码签到',
+    DiagnosticOperation.cgyyCaptcha ||
+    DiagnosticOperation.cgyyLock ||
+    DiagnosticOperation.cgyyPurposes => '空间预约',
+    DiagnosticOperation.classroomCatalog ||
+    DiagnosticOperation.classroomPlayback ||
+    DiagnosticOperation.classroomSlides ||
+    DiagnosticOperation.classroomSummary ||
+    DiagnosticOperation.classroomTranscript => 'SPOC 课堂',
+    DiagnosticOperation.spocFiles ||
+    DiagnosticOperation.spocCourses ||
+    DiagnosticOperation.spocDownload => 'SPOC 文件',
+    DiagnosticOperation.writeCommit ||
+    DiagnosticOperation.writePrepare => '提交操作',
+    DiagnosticOperation.read => '读取数据',
+    DiagnosticOperation.assistant => '校园助手',
+    DiagnosticOperation.appUpdate => '应用更新',
+    DiagnosticOperation.telemetry => '应用服务',
+  };
 
   static Iterable<String> get serviceFeatures =>
       values.map((operation) => operation.serviceFeature).whereType<String>();

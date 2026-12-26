@@ -135,12 +135,12 @@ async fn check_copy(session: &AgentSession, delivery: &str, dest: &std::path::Pa
         .await
         .unwrap();
     assert_eq!(fs::read(dest).unwrap(), bytes);
-    assert!(
+    assert!(matches!(
         session
             .download_delivery(delivery, dest, false, BhpanTransfer::new())
-            .await
-            .is_err()
-    );
+            .await,
+        Err(AiError::Workspace)
+    ));
     fs::write(dest, b"old").unwrap();
     session
         .download_delivery(delivery, dest, true, BhpanTransfer::new())

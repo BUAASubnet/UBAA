@@ -81,6 +81,7 @@ class _Backend implements AppUpdateBackend {
   final streams = <StreamController<AppUpdateDownloadEvent>>[];
   int cancellations = 0;
   int fetches = 0;
+  Object? fetchError;
   List<String>? requestedAbis;
   Completer<AppUpdateAsset?>? pending;
   @override
@@ -90,6 +91,7 @@ class _Backend implements AppUpdateBackend {
   Future<AppUpdateAsset?> fetchAppUpdateAsset(List<String> abis) async {
     fetches++;
     requestedAbis = abis;
+    if (fetchError case final error?) throw error;
     if (pending != null) return pending!.future;
     return _asset;
   }
@@ -118,6 +120,7 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late _Backend backend;
+  late LocalDiagnostics diagnostics;
   late MemoryPreferenceValues preferences;
   late Map<String, Object> environment;
   late Directory directory;
@@ -130,6 +133,7 @@ void main() {
     String distribution = 'github',
   }) {
     final controller = AppUpdateController(
+      diagnostics: diagnostics,
       backend: backend,
       preferences: preferences,
       platform: NativeAppUpdatePlatform(operatingSystem: os),
@@ -146,6 +150,7 @@ void main() {
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('app-update-');
+    diagnostics = LocalDiagnostics();
     backend = _Backend();
     preferences = MemoryPreferenceValues();
     calls = [];
@@ -198,6 +203,7 @@ void main() {
       await c.checkNow();
       expect(c.stage, AppUpdateStage.checkFailed);
       expect(c.checkError, isNotEmpty);
+      expect(diagnostics.issue(c.issueId!)?.event["stage"], "check");
     }
   });
   test('后台仅走云盘，校验后等待安装，重复同步不丢失文件', () async {
@@ -287,6 +293,8 @@ void main() {
     await c.startDownload();
     backend.streams.last.add(failure);
     expect(c.downloadError, '下载失败');
+    expect(diagnostics.issue(c.issueId!)?.event['stage'], 'download');
+    expect(diagnostics.exportText(), isNot(contains('下载失败')));
     expect(c.canFallbackMirror, isTrue);
     await c.startDownload(useMirror: true);
     expect(backend.sources, [
@@ -297,6 +305,53 @@ void main() {
     backend.streams.last.add(_ready);
     expect(c.stage, AppUpdateStage.readyToInstall);
   });
+  test('清单与校验失败分阶段记录，取消不增加记录', () async {
+    final c = create();
+    await c.setAutoPrefetchOnWifi(false);
+    backend.pending = Completer<AppUpdateAsset?>()..complete(null);
+    await c.checkNow();
+    expect(diagnostics.issue(c.issueId!)?.event['stage'], 'manifest');
+    backend.pending = null;
+    await c.startDownload();
+    c.cancelDownload();
+    expect(c.issueId, isNull);
+    expect(diagnostics.records, hasLength(1));
+    await c.startDownload();
+    backend.streams.last.add(
+      const AppUpdateDownloadEvent(kind: AppUpdateDownloadEventKind.verifying),
+    );
+    backend.streams.last.add(
+      const AppUpdateDownloadEvent(
+        kind: AppUpdateDownloadEventKind.failed,
+        message: 'PRIVATE',
+      ),
+    );
+    expect(diagnostics.issue(c.issueId!)?.event['stage'], 'verify');
+    expect(diagnostics.exportText(), isNot(contains('PRIVATE')));
+  });
+
+  test('清单失败保留 BridgeError 语义并按手动/后台区分 background 标记', () async {
+    final c = create();
+    await c.setAutoPrefetchOnWifi(false);
+    backend.fetchError = const bridge.BridgeError(
+      code: bridge.BridgeErrorCode.networkError,
+      kind: bridge.ErrorKind.network,
+      retryable: true,
+      message: 'PRIVATE',
+    );
+    await c.syncView(_view());
+    final bgEvent = diagnostics.issue(c.issueId!)!.event;
+    expect(bgEvent['stage'], 'manifest');
+    expect(bgEvent['code'], 'network_error');
+    expect(bgEvent['background'], isTrue);
+
+    await c.checkNow();
+    final manualEvent = diagnostics.issue(c.issueId!)!.event;
+    expect(manualEvent['stage'], 'manifest');
+    expect(manualEvent['code'], 'network_error');
+    expect(manualEvent['background'], isNot(true));
+  });
+
   test('安装权限恢复后只续装一次', () async {
     final c = create();
     await c.syncView(_view());

@@ -418,7 +418,7 @@ async fn 授权时已返回的操作控制错误不进入普通认证() {
             }
             Ok(())
         },
-        client.login_required_route(ConnectionMode::WebVpn, Fixture::input()),
+        Box::pin(client.login_required_route(ConnectionMode::WebVpn, Fixture::input())),
     )
     .await;
 
@@ -452,7 +452,7 @@ async fn 显式登录遵守操作控制与消费者关闭() {
                 }
                 Ok(())
             },
-            client.login(Fixture::dual_input()),
+            Box::pin(client.login(Fixture::dual_input())),
         )
         .await;
         assert!(result.is_err());

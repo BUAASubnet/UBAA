@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/domain.dart';
@@ -113,6 +114,14 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   }) : super(_client);
 
   final BridgeClient _client;
+  Future<void> discardPendingLoginDiagnostics() async {
+    try {
+      await _client.discardPendingLoginDiagnostics();
+    } on Object catch (error) {
+      debugPrint('清除待处理登录诊断失败：${error.runtimeType}');
+    }
+  }
+
   Future<void> beginLoginCandidate() => _client.beginLoginCandidate();
   final String configDir;
   String? accountId;
@@ -445,8 +454,10 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   ) => completeLiveInteractiveLogin(_client, current);
 
   @override
-  void cancelInteractiveLogin(InteractiveLoginAttempt? current) =>
-      cancelLiveInteractiveLogin(_client, current);
+  void cancelInteractiveLogin(InteractiveLoginAttempt? current) {
+    cancelLiveInteractiveLogin(_client, current);
+    unawaited(discardPendingLoginDiagnostics());
+  }
 
   @override
   Future<BridgeCacheUsage> cacheUsage() async {

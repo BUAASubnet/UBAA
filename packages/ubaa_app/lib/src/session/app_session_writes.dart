@@ -51,6 +51,7 @@ mixin AppSessionWrites {
       writeStore.diagnostics.observeWrite(
         operation,
         send,
+        telemetry: writeStore.telemetry,
         isCurrent: () =>
             !writeStore.isDisposed &&
             generation == writeStore.sessionGeneration,

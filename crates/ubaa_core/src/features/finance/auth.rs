@@ -25,20 +25,11 @@ pub(super) fn check_response(
     if response.final_url != expected {
         return Err(failure("redirect", "final_url_unexpected"));
     }
+    if matches!(response.status, 408 | 429 | 500..=599) {
+        return Err(crate::features::http::http_status_error(response, "财务"));
+    }
     // 网关缺少会话时会用自己的登录页拦截业务请求；不向登录页转发原请求。
-    if runtime.mode() == ConnectionMode::WebVpn
-        && response.status == 302
-        && response.header_first("location").is_some_and(|location| {
-            Url::parse(expected)
-                .and_then(|base| base.join(location))
-                .is_ok_and(|url| {
-                    crate::connection::is_valid_webvpn_gateway(&url)
-                        && url.path() == "/login"
-                        && url.query().is_none()
-                        && url.fragment().is_none()
-                })
-        })
-    {
+    if crate::features::http::is_webvpn_gateway_login_redirect(runtime, response, expected) {
         return Err(required()
             .with_main_session_invalidated()
             .with_diagnostic_default("authentication", "gateway_session_required"));

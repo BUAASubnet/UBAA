@@ -2,7 +2,7 @@
 use super::BridgeAiTurn;
 use crate::api::mirrors::{Dialect, DiscoveredModels, ProtocolFamily, ProviderIssue, Support};
 use ubaa_ai::{
-    Assistant,
+    AiError, Assistant,
     provider::{Effort, ProviderOptions, Reasoning, StreamMode},
 };
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,11 +55,14 @@ impl From<BridgeAiProviderOptions> for ProviderOptions {
 #[derive(Debug)]
 pub struct BridgeAiProviderError {
     pub issue: ProviderIssue,
+    pub status: Option<u16>,
     pub message: String,
 }
-impl From<ProviderIssue> for BridgeAiProviderError {
-    fn from(issue: ProviderIssue) -> Self {
+impl From<AiError> for BridgeAiProviderError {
+    fn from(error: AiError) -> Self {
+        let issue = ProviderIssue::from(error);
         Self {
+            status: error.http_status(),
             issue,
             message: issue.message().to_owned(),
         }
@@ -117,7 +120,7 @@ impl BridgeAiTurn {
         let mut cancelled = self.cancelled.subscribe();
         let report = tokio::select! {
             biased;
-            _ = cancelled.wait_for(|v| *v) => return Err(ProviderIssue::Cancelled.into()),
+            _ = cancelled.wait_for(|v| *v) => return Err(AiError::Cancelled.into()),
             report = self.assistant.probe_detailed() => report?,
         };
         Ok(BridgeAiCapabilities {
@@ -127,8 +130,8 @@ impl BridgeAiTurn {
             vision: report.vision,
             reasoning: report.reasoning,
             non_streaming: !self.assistant.uses_streaming(),
-            stream_failure: report.stream_failure,
-            tool_failure: report.tool_failure,
+            stream_failure: report.stream_failure.map(Into::into),
+            tool_failure: report.tool_failure.map(Into::into),
         })
     }
 
@@ -142,7 +145,7 @@ impl BridgeAiTurn {
         let mut cancelled = self.cancelled.subscribe();
         let report = tokio::select! {
             biased;
-            _ = cancelled.wait_for(|v| *v) => return Err(ProviderIssue::Cancelled.into()),
+            _ = cancelled.wait_for(|v| *v) => return Err(AiError::Cancelled.into()),
             report = Assistant::probe_auto(
                 &self.base_url,
                 &self.model,
@@ -159,8 +162,8 @@ impl BridgeAiTurn {
             vision: report.capabilities.vision,
             reasoning: report.capabilities.reasoning,
             non_streaming: report.non_streaming,
-            stream_failure: report.capabilities.stream_failure,
-            tool_failure: report.capabilities.tool_failure,
+            stream_failure: report.capabilities.stream_failure.map(Into::into),
+            tool_failure: report.capabilities.tool_failure.map(Into::into),
         })
     }
 }
@@ -168,6 +171,17 @@ impl BridgeAiTurn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn 服务错误保留实际状态且取消不附加状态() {
+        let error = BridgeAiProviderError::from(AiError::from_provider(
+            ProviderIssue::Authentication,
+            Some(403),
+        ));
+        assert_eq!(error.issue, ProviderIssue::Authentication);
+        assert_eq!(error.status, Some(403));
+        assert_eq!(BridgeAiProviderError::from(AiError::Cancelled).status, None);
+    }
+
     #[test]
     fn 仅显式降级时使用普通模式() {
         let auto = ProviderOptions::from(BridgeAiProviderOptions::default());

@@ -37,7 +37,8 @@ void main() {
   });
 
   test('最近问题重建保留错误类别、可重试标记与路线', () {
-    final diagnostics = LocalDiagnostics();
+    final diagnostics = LocalDiagnostics()
+      ..setEnvironment(appVersion: '2.3.0', platform: 'ohos');
     final meter401 = diagnostics.record(
       operation: DiagnosticOperation.dormitoryRead,
       error: const UiErrorMapper().fromCore(
@@ -71,6 +72,7 @@ void main() {
     );
 
     final projected401 = access.lookup(meter401.issueId!)!;
+    expect(projected401.details, containsAll(['应用版本：2.3.0', '系统：ohos']));
     expect(projected401.error.title, '学校服务拒绝访问');
     expect(projected401.error.kind, UbaaErrorKind.upstream);
     expect(projected401.error.retryable, isFalse);

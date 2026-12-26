@@ -303,7 +303,10 @@ void main() {
           preferenceValues: values,
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
+      );
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
       expect(shell.host.placePreferences, {UiPlaceKeys.libbookLibrary: '合成馆'});
       expect(shell.host.appearance.themeMode, ThemeMode.dark);

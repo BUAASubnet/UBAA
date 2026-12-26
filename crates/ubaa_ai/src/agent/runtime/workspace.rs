@@ -345,7 +345,7 @@ impl TurnContext {
             state
                 .refs
                 .insert(record, &account)
-                .map_err(|_| AiError::Unavailable)?;
+                .map_err(|_| AiError::Workspace)?;
         }
         Ok(Value::Array(items))
     }
@@ -363,10 +363,8 @@ impl TurnContext {
                 return Err(AiError::Configuration);
             };
             let name = format!("图片{}.{ext}", idx + 1);
-            let mut cached = workspace
-                .allocate(&name)
-                .map_err(|_| AiError::Unavailable)?;
-            fs::write(&cached.path, bytes).map_err(|_| AiError::Unavailable)?;
+            let mut cached = workspace.allocate(&name).map_err(|_| AiError::Workspace)?;
+            fs::write(&cached.path, bytes).map_err(|_| AiError::Workspace)?;
             let size = bytes.len() as u64;
             cached.bytes = size;
             let path = cached.path.clone();
@@ -378,12 +376,12 @@ impl TurnContext {
             });
             workspace
                 .save(&file.key, cached)
-                .map_err(|_| AiError::Unavailable)?;
+                .map_err(|_| AiError::Workspace)?;
             items.push(json!({"ref_id":record.ref_id,"name":name,"size_bytes":size}));
             state
                 .refs
                 .insert(record, &account)
-                .map_err(|_| AiError::Unavailable)?;
+                .map_err(|_| AiError::Workspace)?;
         }
         Ok(Value::Array(items))
     }
@@ -631,7 +629,7 @@ impl AgentSession {
             tokio::select! {
                 biased;
                 _ = transfer.cancelled() => return Err(AiError::Cancelled),
-                result = ws.materialize(&binding, &file) => result.map_err(|_| AiError::Unavailable)?,
+                result = ws.materialize(&binding, &file) => result.map_err(|_| AiError::Workspace)?,
             }
         };
         self.live_workspace()?;
@@ -713,13 +711,13 @@ async fn copy_file(
     };
     let mut input = tokio::fs::File::open(source)
         .await
-        .map_err(|_| AiError::Unavailable)?;
+        .map_err(|_| AiError::Workspace)?;
     let output = tokio::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&path)
         .await
-        .map_err(|_| AiError::Unavailable)?;
+        .map_err(|_| AiError::Workspace)?;
     let mut pending = Pending(Some(&path));
     let mut output = output;
     let bytes = tokio::select! {
@@ -729,12 +727,12 @@ async fn copy_file(
             let bytes = tokio::io::copy(&mut input, &mut output).await?;
             tokio::io::AsyncWriteExt::flush(&mut output).await?;
             std::io::Result::Ok(bytes)
-        } => result.map_err(|_| AiError::Unavailable)?,
+        } => result.map_err(|_| AiError::Workspace)?,
     };
     drop(output);
     session.live_workspace()?;
     if overwrite {
-        fs::rename(&path, dest).map_err(|_| AiError::Unavailable)?;
+        fs::rename(&path, dest).map_err(|_| AiError::Workspace)?;
     }
     pending.0 = None;
     Ok(bytes)

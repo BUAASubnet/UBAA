@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
 import 'package:ubaa_app/domain.dart';
 
+import '../host/coordinators/telemetry_recorder.dart';
 import '../bridge/bridge_adapter.dart';
 import 'package:ubaa_app/platform.dart' show LocalDiagnostics;
 
@@ -24,10 +25,12 @@ final class ResourceStore with CoreResourceSlots {
     BridgeSessionClient? client,
     String? accountId,
     LocalDiagnostics? diagnostics,
+    this.telemetry,
     Duration dynamicEvictionDuration = const Duration(seconds: 60),
     DateTime Function()? now,
     this.onDynamicEvicted,
-  }) : diagnostics = diagnostics ?? LocalDiagnostics(),
+  }) : diagnostics =
+           diagnostics ?? telemetry?.diagnostics ?? LocalDiagnostics(),
        _boundClient = client,
        _accountId = accountId,
        _now = now ?? clock.now {
@@ -37,14 +40,34 @@ final class ResourceStore with CoreResourceSlots {
       onEvicted: onDynamicEvicted,
     );
     for (final id in CoreSlotId.values) {
-      _coreSlots[id] = createCoreResourceSlot(id)
-        ..onFailure = resourceFailure(this.diagnostics, id);
+      _observe(_coreSlots[id] = createCoreResourceSlot(id), id);
     }
   }
 
   static const Duration defaultEvictionDuration = Duration(seconds: 60);
 
   final LocalDiagnostics diagnostics;
+  final HostTelemetryRecorder? telemetry;
+
+  void _observe(ResourceSlot<dynamic> slot, Object key) {
+    slot.onFailure ??= resourceFailure(diagnostics, key);
+    final recorder = telemetry;
+    if (recorder == null || slot.onRemoteResult != null) return;
+    final feature = resourceFeature(key);
+    slot.onRemoteResult = (data, elapsed, error, cause, stack) {
+      if (!_disposed && !_stopped) {
+        recorder.read(
+          feature,
+          elapsed,
+          data: data,
+          error: error,
+          cause: cause,
+          stack: stack,
+        );
+      }
+    };
+  }
+
   final BridgeSessionClient? _boundClient;
   BridgeSessionClient? get _client => _stopped ? null : _boundClient;
   bool _stopped = false;
@@ -162,9 +185,11 @@ final class ResourceStore with CoreResourceSlots {
   ResourceSlot<dynamic> coreSlot(CoreSlotId id) => _coreSlots[id]!;
 
   /// 无订阅的槽位在宽限期结束后回收，仍新鲜的数据保留至自身时效结束。
-  ResourceSlot<T> dynamicSlot<T>(DynamicResourceKey key) =>
-      _dynamicRegistry.slot<T>(key)
-        ..onFailure ??= resourceFailure(diagnostics, key);
+  ResourceSlot<T> dynamicSlot<T>(DynamicResourceKey key) {
+    final slot = _dynamicRegistry.slot<T>(key);
+    _observe(slot, key);
+    return slot;
+  }
 
   /// 在切入 `AppPhase.home` 前同步灌入冷启动快照（零网络、零骨架闪屏）。
   void seedFromBootstrap(BootstrapData snapshot) {
@@ -207,6 +232,7 @@ final class ResourceStore with CoreResourceSlots {
     if (_disposed || _client == null) return;
     final epoch = _sessionGeneration;
     const scopeGatedSlots = <CoreSlotId>{
+      CoreSlotId.exams,
       CoreSlotId.ygdk,
       CoreSlotId.bykcChosen,
       CoreSlotId.cgyyOrders,

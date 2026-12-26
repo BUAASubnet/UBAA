@@ -28,6 +28,7 @@ const profile = AiModelProfile(
 void main() {
   late LocalAccountStateStore accounts;
   late AccountAssistant service;
+  late ResourceStore resources;
   late FakeAssistantTurn turn;
   late int requests;
   late BridgeAgentConfig configSent;
@@ -45,7 +46,10 @@ void main() {
     memoryOpens = 0;
     openFails = false;
     requests = 0;
+    resources = ResourceStore();
+    addTearDown(resources.dispose);
     service = AccountAssistant(
+      resources: resources,
       AiProfileStore(accounts.materials, account.id),
       configDir: '/fixture',
       openAgent: (config, page, handles) async {
@@ -629,6 +633,7 @@ void main() {
           isA<AiException>()
               .having((error) => error.providerIssue, '分类', issue.name)
               .having((error) => error.httpStatus, '状态码', status)
+              .having((error) => error.issueId, '问题编号', isNotNull)
               .having((error) => error.message, '提示', contains(expectedText)),
         ),
       );
@@ -643,6 +648,14 @@ void main() {
       );
       await turn.replies.close();
       await check;
+      final row = resources.diagnostics.records.single.toJson();
+      expect(row['status'], status);
+      expect(row['reason'], issue.name);
+      expect(row['latency_ms'], isNonNegative);
+      expect(
+        resources.diagnostics.exportText(),
+        isNot(matches('提问|fixture-secret|one.example.org')),
+      );
     });
   }
 

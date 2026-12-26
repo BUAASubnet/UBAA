@@ -2,6 +2,35 @@ import 'package:test/test.dart';
 import 'package:ubaa_app/platform.dart';
 
 void main() {
+  test('健康云仅计打开，忽略本地操作和已停用的提示事件', () async {
+    final client = MockTelemetryClient();
+    for (final event in [
+      ...TelemetryEvents.allowed,
+      ...TelemetryMetrics.allowed,
+    ]) {
+      await client.track(event, properties: {'feature': 'health_cloud'});
+    }
+    await client.track('ui_error_shown');
+    await client.track('feature_failed', properties: {'feature': 'cache'});
+    expect(client.records.map((r) => r.name), ['feature_opened']);
+  });
+
+  test('诊断只保留合法字段，未知字段不会透传', () async {
+    final client = MockTelemetryClient();
+    await client.track(
+      'write_failed',
+      properties: {
+        'feature': 'repair',
+        'diagnostic':
+            '{"source":"crates/ubaa_core/src/a.rs:1","status":503,"reason":1,"extra":"PRIVATE"}',
+      },
+    );
+    expect(
+      client.records.single.properties['diagnostic'],
+      '{"source":"crates/ubaa_core/src/a.rs:1","status":503}',
+    );
+  });
+
   group('TelemetryClient', () {
     test('功能打开只接受业务功能和固定维度', () async {
       final client = MockTelemetryClient();
@@ -79,7 +108,8 @@ void main() {
     });
 
     test('Callback sink 的异常不会冒泡到业务层', () async {
-      final client = CallbackTelemetryClient(
+      final client = TelemetryClient(
+        enabled: true,
         sink: (_) => throw StateError('token=secret'),
       );
 

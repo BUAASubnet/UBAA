@@ -430,6 +430,7 @@ pub enum _Feature {
     HealthCloud,
     LibraryLoans,
     Dormitory,
+    Repair,
 }
 
 #[frb(mirror(Route))]

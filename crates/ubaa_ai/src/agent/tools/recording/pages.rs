@@ -139,6 +139,7 @@ pub(super) async fn slides(
                         | crate::AiError::Unavailable
                         | crate::AiError::InvalidResponse
                         | crate::AiError::History
+                        | crate::AiError::Workspace
                         | crate::AiError::ContextLimit
                         | crate::AiError::Provider { .. },
                     ) => {

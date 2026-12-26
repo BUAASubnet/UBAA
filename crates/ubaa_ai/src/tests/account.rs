@@ -74,12 +74,6 @@ async fn revoked_account_does_not_dispatch_chat_or_probe() {
     ai.bind_account(guard.clone());
     guard.revoke();
     assert_eq!(ask(&page(&ai), "合成问题").await, Err(AiError::Cancelled));
-    assert_eq!(
-        ai.probe_detailed()
-            .await
-            .map_err(AiError::from)
-            .unwrap_err(),
-        AiError::Cancelled
-    );
+    assert_eq!(ai.probe_detailed().await.unwrap_err(), AiError::Cancelled);
     assert_eq!(client.requests().len(), 0);
 }

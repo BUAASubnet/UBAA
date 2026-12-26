@@ -9,7 +9,7 @@ use crate::domain::{
     LoginReadiness, SafeError, UserProfile,
 };
 use crate::error::UbaaError;
-use crate::ports::diagnostics::DiagnosticAttempt;
+use crate::ports::diagnostics::{CaptureScope, DiagnosticAttempt};
 use crate::upstream::interactive_auth::ImageCaptchaPage;
 
 pub(crate) struct InteractiveAuthController {
@@ -62,7 +62,7 @@ pub(crate) struct StoredRoute {
     pub(crate) profile: Option<UserProfile>,
     pub(crate) automatic_attempted: bool,
     pub(crate) cookies: Option<crate::session::CookieJar>,
-    pub(crate) diagnostics: Option<crate::ports::diagnostics::DiagnosticAttempt>,
+    pub(crate) diagnostics: Option<DiagnosticAttempt>,
 }
 
 impl Default for StoredRoute {
@@ -92,10 +92,21 @@ impl InteractiveContext {
         &mut self,
         index: usize,
         runtime: &mut crate::runtime::ClientRuntime,
-    ) -> &crate::ports::diagnostics::DiagnosticAttempt {
-        self.routes[index].diagnostics.get_or_insert_with(|| {
-            runtime.begin_diagnostic_verification(self.diagnostic_generation)
-        })
+    ) -> CaptureScope {
+        self.routes[index]
+            .diagnostics
+            .get_or_insert_with(|| {
+                runtime.begin_diagnostic_verification(self.diagnostic_generation)
+            })
+            .capture_scope()
+    }
+
+    pub(super) fn fail_route_diagnostics(&mut self, index: usize, error: Option<&UbaaError>) {
+        if let Some(attempt) = self.routes[index].diagnostics.take()
+            && !error.is_some_and(UbaaError::is_identity_mismatch)
+        {
+            attempt.fail_login(self.login.username());
+        }
     }
 
     pub(crate) fn outcome(

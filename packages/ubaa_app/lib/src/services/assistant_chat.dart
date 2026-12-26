@@ -253,6 +253,7 @@ final class _AssistantChat {
   }
 
   Future<void> start() async {
+    final watch = Stopwatch()..start();
     try {
       if (owner.closed()) return;
       if (images.isNotEmpty && profile.probe?.vision == AiSupport.unsupported) {
@@ -310,7 +311,14 @@ final class _AssistantChat {
     } on Object catch (error) {
       if (!stopped && output.hasListener) {
         tools.onEvent?.call(AiActivity.assistant, assistantFailurePhase(error));
-        output.addError(assistantFailure(error));
+        final resources = owner.service.resources;
+        output.addError(
+          diagnoseAssistantFailure(
+            error,
+            resources?.isDisposed == false ? resources?.diagnostics : null,
+            watch.elapsed,
+          ),
+        );
       }
     } finally {
       finished = true;

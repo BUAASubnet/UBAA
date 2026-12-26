@@ -1,5 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show BridgeError, BridgeErrorCode, ErrorKind, UserProfile;
+    show BridgeSafeError, BridgeError, BridgeErrorCode, ErrorKind, UserProfile;
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
 part 'time.dart';
@@ -62,6 +62,20 @@ String? bridgeNonBlank(String? value) {
   final trimmed = value?.trim();
   return trimmed == null || trimmed.isEmpty ? null : trimmed;
 }
+
+BackendException bridgeLoginError(
+  BridgeSafeError error,
+  ConnectionMode route,
+) => BackendException(
+  bridgeTypedErrorCode(error.code),
+  kind: _typedErrorKind(error.kind),
+  retryable: error.retryable,
+  resolvedRoute: route,
+  authStage: AuthFailureStage.parse(error.authStage),
+  authReason: AuthFailureReason.parse(error.authReason),
+  diagnostic: ErrorDiagnostic.parse(error.diagnosticJson),
+  clientDisposed: error.code == BridgeErrorCode.clientDisposed,
+);
 
 BackendException bridgeMapError(BridgeError error) {
   final diagnostic = ErrorDiagnostic.parse(error.diagnosticJson);

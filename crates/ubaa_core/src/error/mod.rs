@@ -256,6 +256,11 @@ impl UbaaError {
         self
     }
 
+    pub(crate) fn with_response_bytes(mut self, bytes: u64) -> Self {
+        self.diagnostic.response_bytes = Some(bytes);
+        self
+    }
+
     pub(crate) fn with_http_status(mut self, status: u16) -> Self {
         self.diagnostic.status = Some(status);
         self

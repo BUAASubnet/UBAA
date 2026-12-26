@@ -94,13 +94,7 @@ Future<BridgeLoginOutcome> completeLiveInteractiveLogin(
   if (raw is! BridgeInteractiveLoginOutcome) {
     throw const BackendException(UbaaErrorCode.invalidInput);
   }
-  final readyRoute =
-      raw.requiredRoute ??
-      raw.routes
-          .where((item) => item.state == InteractiveRouteState.ready)
-          .map((item) => item.route)
-          .firstOrNull ??
-      ConnectionMode.direct;
+  final readyRoute = current.readyRoute ?? ConnectionMode.direct;
   try {
     final completion = await client.continueInteractiveLogin(
       login: raw.login,
@@ -151,7 +145,9 @@ InteractiveLoginAttempt _mapInteractiveAttempt(
         validFor: Duration(milliseconds: item.validForMillis),
         error: item.error == null
             ? null
-            : UbaaErrorMapper.fromCode(bridgeTypedErrorCode(item.error!.code)),
+            : UbaaErrorMapper.fromException(
+                bridgeLoginError(item.error!, item.route),
+              ),
       ),
   ];
   return InteractiveLoginAttempt(

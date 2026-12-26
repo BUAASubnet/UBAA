@@ -323,7 +323,13 @@ pub(crate) fn check_response(response: &HttpResponse, feature: &str) -> Result<(
 /// 按 HTTP 语义分类；调用方先处理各业务的成功状态和有证据的认证标记。
 #[track_caller]
 pub(crate) fn http_status_error(response: &HttpResponse, feature: &str) -> UbaaError {
-    let (code, kind, retryable, reason, message) = match response.status {
+    classify_http_status(response.status, feature)
+        .with_response(&response.body, Some(response.status))
+}
+
+#[track_caller]
+pub(crate) fn classify_http_status(status: u16, feature: &str) -> UbaaError {
+    let (code, kind, retryable, reason, message) = match status {
         401 => (
             ErrorCode::AuthenticationRequired,
             ErrorKind::Authentication,
@@ -376,7 +382,7 @@ pub(crate) fn http_status_error(response: &HttpResponse, feature: &str) -> UbaaE
     };
     UbaaError::new(code, kind, retryable, format!("{feature}：{message}"))
         .with_diagnostic("response", reason)
-        .with_response(&response.body, Some(response.status))
+        .with_http_status(status)
 }
 
 #[cfg(test)]

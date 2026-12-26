@@ -68,7 +68,7 @@ async fn 旧希冀读取晚于新代次完成时不能覆盖课程缓存() {
         fresh
     };
     let (old, new) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(old_read, new_read)
+        tokio::join!(Box::pin(old_read), Box::pin(new_read))
     })
     .await
     .expect("两次课程读取应按屏障顺序完成");

@@ -152,15 +152,42 @@ fn detect_supported_image_ext(bytes: &[u8]) -> Option<&'static str> {
 
 #[derive(Debug)]
 enum SlideFailure {
+    Cancelled,
     Request,
-    ClientStatus,
-    ServerStatus,
+    Http(u16),
     TooLarge,
     Empty,
     UnsupportedFormat,
     TotalLimit,
     Io,
     Decode,
+}
+
+impl SlideFailure {
+    fn into_error(self) -> UbaaError {
+        match self {
+            Self::Cancelled => UbaaError::invalid_input("已取消导出 PPT")
+                .with_diagnostic("slides_export", "cancelled"),
+            Self::Request => UbaaError::new(
+                ErrorCode::NetworkError,
+                ErrorKind::Network,
+                true,
+                "课堂 PPT 图片下载失败，请检查网络连接后重试",
+            )
+            .with_diagnostic("slides_download", "request_failed"),
+            Self::Http(status) => {
+                crate::features::http::classify_http_status(status, "课堂 PPT 图片")
+            }
+            Self::TooLarge => UbaaError::upstream_changed("课堂 PPT 图片超过大小限制")
+                .with_diagnostic("slides_download", "response_too_large"),
+            Self::Empty | Self::UnsupportedFormat | Self::Decode => {
+                UbaaError::upstream_changed("课堂 PPT 图片为空或格式无效")
+                    .with_diagnostic("slides_export", "image_format_invalid")
+            }
+            Self::TotalLimit => UbaaError::invalid_input("课堂 PPT 总大小超过 512 MiB 上限"),
+            Self::Io => UbaaError::invalid_input("无法读写 PPT 临时图片"),
+        }
+    }
 }
 
 async fn download_one_slide(
@@ -175,11 +202,8 @@ async fn download_one_slide(
         .send()
         .await
         .map_err(|_| SlideFailure::Request)?;
-    if response.status().is_client_error() {
-        return Err(SlideFailure::ClientStatus);
-    }
     if !response.status().is_success() {
-        return Err(SlideFailure::ServerStatus);
+        return Err(SlideFailure::Http(response.status().as_u16()));
     }
     if response
         .content_length()
@@ -235,7 +259,7 @@ pub(crate) async fn prepare_export(
 
 fn check_export_cancelled(progress: Option<&ClassroomSlideExportControl>) -> Result<()> {
     if progress.is_some_and(ClassroomSlideExportControl::is_cancelled) {
-        return Err(UbaaError::invalid_input("已取消导出 PPT"));
+        return Err(SlideFailure::Cancelled.into_error());
     }
     Ok(())
 }
@@ -266,47 +290,54 @@ async fn download_slides_with_progress(
     }
     let total = AtomicU64::new(0);
     let mut ready = Vec::new();
+    let mut failure = None;
     let mut downloads = stream::iter(items_input)
         .map(|(index, url)| {
             let (client, total) = (&client, &total);
             async move {
-                for attempt in 1..=DOWNLOAD_ATTEMPTS {
-                    check_export_cancelled(progress)?;
+                let mut attempt = 1;
+                loop {
+                    if progress.is_some_and(ClassroomSlideExportControl::is_cancelled) {
+                        return Err(SlideFailure::Cancelled);
+                    }
                     let reason =
                         match download_one_slide(client, &url, index, work_dir, total).await {
-                            Ok(file) => return Ok(Some(file)),
+                            Ok(file) => return Ok(file),
                             Err(reason) => reason,
                         };
                     tracing::warn!(index, attempt, ?reason, "课堂 PPT 下载失败");
                     match reason {
-                        SlideFailure::TotalLimit => {
-                            return Err(UbaaError::invalid_input(
-                                "课堂 PPT 总大小超过 512 MiB 上限",
-                            ));
-                        }
-                        SlideFailure::Io => {
-                            return Err(UbaaError::invalid_input("无法写入 PPT 临时图片"));
-                        }
-                        SlideFailure::Request | SlideFailure::ServerStatus
+                        SlideFailure::Request | SlideFailure::Http(500..=599)
                             if attempt < DOWNLOAD_ATTEMPTS =>
                         {
                             tokio::time::sleep(Duration::from_millis(150 * attempt as u64)).await;
+                            attempt += 1;
                         }
-                        _ => break,
+                        _ => return Err(reason),
                     }
                 }
-                Ok(None)
             }
         })
         .buffer_unordered(DOWNLOAD_CONCURRENCY);
     while let Some(result) = downloads.next().await {
         check_export_cancelled(progress)?;
-        if let Some(file) = result? {
-            ready.push(file);
+        match result {
+            Err(
+                reason @ (SlideFailure::TotalLimit | SlideFailure::Io | SlideFailure::Cancelled),
+            ) => return Err(reason.into_error()),
+            Ok(file) => ready.push(file),
+            Err(reason) => {
+                failure.get_or_insert(reason);
+            }
         }
         if let Some(ctrl) = progress {
             ctrl.increment_completed();
         }
+    }
+    if ready.is_empty()
+        && let Some(reason) = failure
+    {
+        return Err(reason.into_error());
     }
     Ok(ready)
 }
@@ -348,15 +379,6 @@ async fn prepare_export_inner(
         .collect();
 
     let ready = download_slides_with_progress(client, items_input, work_dir, progress).await?;
-
-    if ready.is_empty() {
-        return Err(UbaaError::new(
-            ErrorCode::NetworkError,
-            ErrorKind::Network,
-            true,
-            "课堂 PPT 图片下载失败，请检查网络连接后重试",
-        ));
-    }
 
     analyze_ready_slides_with_progress(urls.len(), ready, progress).await
 }
@@ -476,21 +498,15 @@ async fn analyze_ready_slides_with_progress(
             (item, result)
         });
     }
-    let mut items: Vec<ClassroomSlideExportItem> = (0..total_count)
+    let mut items: Vec<_> = (0..total_count)
         .map(|i| ClassroomSlideExportItem {
             index: u32::try_from(i).unwrap_or(u32::MAX),
-            local_path: None,
-            width: 0,
-            height: 0,
-            byte_len: 0,
-            is_iclass_signin: false,
-            has_other_qr: false,
-            is_dark_blank: false,
-            duplicate_of_next: false,
+            ..Default::default()
         })
         .collect();
     let mut fingerprints: Vec<Option<SlideFingerprint>> = vec![None; total_count];
 
+    let mut failure = None;
     while let Some(task) = tasks.join_next().await {
         check_export_cancelled(progress)?;
         let (item, result) = task.map_err(|_| {
@@ -511,6 +527,7 @@ async fn analyze_ready_slides_with_progress(
                     ?reason,
                     "课堂 PPT 分析失败"
                 );
+                failure.get_or_insert(reason);
                 continue;
             }
         };
@@ -529,6 +546,11 @@ async fn analyze_ready_slides_with_progress(
         }
     }
 
+    if items.iter().all(|item| item.local_path.is_none())
+        && let Some(reason) = failure
+    {
+        return Err(reason.into_error());
+    }
     mark_consecutive_duplicates(&mut items, &fingerprints);
 
     let failed_count = u32::try_from(

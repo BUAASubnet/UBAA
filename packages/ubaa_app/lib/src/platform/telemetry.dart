@@ -1,10 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:meta/meta.dart';
 import 'package:ubaa_app/domain.dart'
     show FeatureId, FeatureIdText, ErrorDiagnostic;
-
-import '../../diagnostic_operation.dart';
 
 /// 允许上报的稳定事件名称。
 ///
@@ -23,7 +22,6 @@ abstract final class TelemetryEvents {
   static const featureFailed = 'feature_failed';
   static const writeCompleted = 'write_completed';
   static const writeFailed = 'write_failed';
-  static const uiErrorShown = 'ui_error_shown';
   static const crash = 'crash';
 
   /// 生产默认事件白名单。
@@ -39,7 +37,6 @@ abstract final class TelemetryEvents {
     featureFailed,
     writeCompleted,
     writeFailed,
-    uiErrorShown,
     crash,
   };
 }
@@ -101,13 +98,7 @@ const Set<String> _defaultAllowedFields = {
   'bucket',
 };
 
-final _features = {
-  'app',
-  'auth',
-  'library_loans',
-  ...FeatureId.values.map((f) => f.wireName),
-  ...DiagnosticOperation.serviceFeatures,
-};
+final _features = {'app', 'auth', 'portal', 'network', ..._openedFeatures};
 const _routes = {'direct', 'webvpn', 'none'};
 final _openedFeatures = {
   for (final feature in FeatureId.values) feature.wireName,
@@ -189,138 +180,38 @@ typedef TelemetrySink = FutureOr<void> Function(TelemetryRecord record);
 ///
 /// 无参构造函数就是安全默认值：遥测关闭且不会调用任何外部 sink。只有在
 /// 显式传入 `enabled: true` 和 sink 时才会发送白名单事件。
-abstract class TelemetryClient {
-  const TelemetryClient._();
-
-  factory TelemetryClient({
-    bool enabled = false,
+class TelemetryClient {
+  TelemetryClient({
+    this.enabled = false,
     TelemetrySink? sink,
     TelemetryPolicy? policy,
-  }) {
-    if (!enabled || sink == null) return const NoopTelemetryClient();
-    return CallbackTelemetryClient(
-      sink: sink,
-      policy: policy ?? TelemetryPolicy.defaultPolicy,
-    );
-  }
+  }) : _sink = sink,
+       policy = policy ?? TelemetryPolicy.defaultPolicy;
 
-  /// 创建显式关闭的客户端。
-  factory TelemetryClient.noop() => const NoopTelemetryClient();
-
-  /// 创建测试客户端；默认开启以便断言事件，但仍受白名单约束。
-  factory TelemetryClient.mock({
-    bool enabled = true,
-    TelemetryPolicy? policy,
-  }) => MockTelemetryClient(
-    enabled: enabled,
-    policy: policy ?? TelemetryPolicy.defaultPolicy,
-  );
-
-  bool get enabled;
-
-  TelemetryPolicy get policy;
-
-  /// 记录事件。未知事件、未知字段和敏感字段会被静默丢弃。
-  ///
-  /// 遥测不应影响业务流程；具体 sink 的异常也会被实现吞掉。
-  Future<void> track(
-    String event, {
-    Map<String, Object?> properties = const <String, Object?>{},
-  });
-
-  /// `track` 的语义别名。
-  Future<void> record(
-    String event, {
-    Map<String, Object?> properties = const <String, Object?>{},
-  }) => track(event, properties: properties);
-
-  /// 为有批量发送能力的平台保留的刷新钩子；默认实现为空操作。
-  Future<void> flush() async {}
-}
-
-/// 关闭遥测的实现。
-class NoopTelemetryClient extends TelemetryClient {
-  const NoopTelemetryClient() : super._();
-
-  @override
-  bool get enabled => false;
-
-  @override
-  TelemetryPolicy get policy => TelemetryPolicy.defaultPolicy;
-
-  @override
-  Future<void> track(
-    String event, {
-    Map<String, Object?> properties = const <String, Object?>{},
-  }) async {}
-}
-
-/// 测试用遥测客户端；只保留净化后的事件。
-class MockTelemetryClient extends TelemetryClient {
-  MockTelemetryClient({this.enabled = true, TelemetryPolicy? policy})
-    : policy = policy ?? TelemetryPolicy.defaultPolicy,
-      super._();
-
-  @override
   final bool enabled;
-
-  @override
   final TelemetryPolicy policy;
+  final TelemetrySink? _sink;
 
-  final List<TelemetryRecord> records = <TelemetryRecord>[];
-
-  @override
   Future<void> track(
     String event, {
-    Map<String, Object?> properties = const <String, Object?>{},
+    Map<String, Object?> properties = const {},
   }) async {
     if (!enabled) return;
-    final record = sanitizeTelemetryRecord(event, properties, policy: policy);
-    if (record != null) records.add(record);
-  }
-
-  void reset() => records.clear();
-}
-
-/// 由应用注入真实平台分析 SDK 的实现。
-class CallbackTelemetryClient extends TelemetryClient {
-  CallbackTelemetryClient({
-    required TelemetrySink sink,
-    TelemetryPolicy? policy,
-    bool enabled = true,
-    void Function()? onFailure,
-  }) : _sink = sink,
-       _onFailure = onFailure,
-       _enabled = enabled,
-       policy = policy ?? TelemetryPolicy.defaultPolicy,
-       super._();
-
-  final TelemetrySink _sink;
-  final void Function()? _onFailure;
-  final bool _enabled;
-
-  @override
-  bool get enabled => _enabled;
-
-  @override
-  final TelemetryPolicy policy;
-
-  @override
-  Future<void> track(
-    String event, {
-    Map<String, Object?> properties = const <String, Object?>{},
-  }) async {
-    if (!_enabled) return;
     final record = sanitizeTelemetryRecord(event, properties, policy: policy);
     if (record == null) return;
     try {
       await Future<void>.sync(
-        () => _sink(record),
+        () => _sink?.call(record),
       ).timeout(const Duration(seconds: 2));
-    } catch (_) {
-      _onFailure?.call();
+    } on Object {
+      // 遥测不可阻塞业务操作。
     }
   }
+}
+
+/// 测试用遥测客户端；只保留净化后的事件。
+class MockTelemetryClient extends InMemoryTelemetryClient {
+  MockTelemetryClient({super.enabled = true, super.policy});
 }
 
 /// 功能使用事件的低基数结果。
@@ -339,18 +230,13 @@ extension TelemetryOutcomeText on TelemetryOutcome {
 /// 默认关闭；关闭时会清空已经记录的事件，避免测试或开发环境误把历史事件
 /// 当成待发送队列。它只记录经过与生产客户端相同白名单处理的字段。
 class InMemoryTelemetryClient extends TelemetryClient {
-  InMemoryTelemetryClient({bool enabled = false, TelemetryPolicy? policy})
-    : _enabled = enabled,
-      policy = policy ?? TelemetryPolicy.defaultPolicy,
-      super._();
+  InMemoryTelemetryClient({bool enabled = false, super.policy})
+    : _enabled = enabled;
 
   bool _enabled;
 
   @override
   bool get enabled => _enabled;
-
-  @override
-  final TelemetryPolicy policy;
 
   final List<TelemetryRecord> _events = <TelemetryRecord>[];
 
@@ -374,8 +260,7 @@ class InMemoryTelemetryClient extends TelemetryClient {
     if (record != null) _events.add(record);
   }
 
-  Future<void> recordAppOpen({String? platform, String? appVersion}) =>
-      track(TelemetryEvents.appStarted);
+  Future<void> recordAppOpen() => track(TelemetryEvents.appStarted);
 
   Future<void> recordFeatureUsed(
     FeatureId feature, {
@@ -414,8 +299,9 @@ TelemetryRecord? sanitizeTelemetryRecord(
     if (!_openedFeatures.contains(properties['feature']) ||
         !effectivePolicy.allowsField('feature') ||
         !effectivePolicy.allowsField('route') ||
-        !effectivePolicy.allowsField('result'))
+        !effectivePolicy.allowsField('result')) {
       return null;
+    }
     return TelemetryRecord(
       name: event,
       properties: {
@@ -426,11 +312,20 @@ TelemetryRecord? sanitizeTelemetryRecord(
     );
   }
 
+  final feature = properties['feature'];
+  if (feature == 'health_cloud' ||
+      (feature != null && !_features.contains(feature))) {
+    return null;
+  }
   final clean = <String, Object?>{};
   properties.forEach((key, value) {
     if (!effectivePolicy.allowsField(key)) return;
+    if (key == 'diagnostic' && value is String) {
+      final diagnostic = ErrorDiagnostic.parse(value);
+      if (diagnostic != null) clean[key] = jsonEncode(diagnostic.toJson());
+      return;
+    }
     final accepted = switch (key) {
-      'diagnostic' => value is String && ErrorDiagnostic.parse(value) != null,
       'feature' => _features.contains(value),
       'route' => _routes.contains(value),
       'result' => _results.contains(value),

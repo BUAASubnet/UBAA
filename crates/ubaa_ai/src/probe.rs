@@ -32,10 +32,19 @@ pub enum Support {
     Unknown,
 }
 
-fn observed(result: Result<bool, ProviderIssue>) -> Support {
+fn permits_plain_fallback(error: AiError) -> bool {
+    matches!(
+        ProviderIssue::from(error),
+        ProviderIssue::Parameters | ProviderIssue::InvalidResponse
+    )
+}
+
+fn observed(result: Result<bool, AiError>) -> Support {
     match result {
         Ok(true) => Support::Supported,
-        Err(ProviderIssue::Parameters) => Support::Unsupported,
+        Err(error) if ProviderIssue::from(error) == ProviderIssue::Parameters => {
+            Support::Unsupported
+        }
         Ok(false) | Err(_) => Support::Unknown,
     }
 }
@@ -104,7 +113,7 @@ impl Assistant {
         options: ProviderOptions,
         explicit_protocol: bool,
         account: Option<AccountFence>,
-    ) -> Result<AutoProbeReport<ProviderIssue>, ProviderIssue> {
+    ) -> Result<AutoProbeReport, AiError> {
         Self::probe_auto_with(
             base_url,
             model,
@@ -125,7 +134,7 @@ impl Assistant {
         options: ProviderOptions,
         explicit_protocol: bool,
         http: H,
-    ) -> Result<AutoProbeReport<ProviderIssue>, ProviderIssue> {
+    ) -> Result<AutoProbeReport, AiError> {
         Self::probe_auto_with(
             base_url,
             model,
@@ -146,7 +155,7 @@ impl Assistant {
         explicit_protocol: bool,
         account: Option<AccountFence>,
         mut build: F,
-    ) -> Result<AutoProbeReport<ProviderIssue>, ProviderIssue>
+    ) -> Result<AutoProbeReport, AiError>
     where
         F: FnMut(&str, &str, String, ProviderOptions) -> Result<Self, AiError>,
     {
@@ -174,18 +183,15 @@ impl Assistant {
             });
         }
 
-        let mut fallback: Option<AutoProbeReport<ProviderIssue>> = None;
-        let mut last_err = ProviderIssue::Endpoint;
+        let mut fallback: Option<AutoProbeReport> = None;
+        let mut last_err = AiError::from(ProviderIssue::Endpoint);
         for protocol in candidates {
             let mut opts = options;
             opts.protocol = protocol;
             if protocol != ProtocolFamily::OpenAiChat {
                 opts.dialect = Dialect::Auto;
             }
-            let mut assistant = match build(base_url, model, key.clone(), opts) {
-                Ok(ai) => ai,
-                Err(error) => return Err(ProviderIssue::from(error)),
-            };
+            let mut assistant = build(base_url, model, key.clone(), opts)?;
             if let Some(fence) = account.clone() {
                 assistant.bind_account(fence);
             }
@@ -205,7 +211,7 @@ impl Assistant {
                 }
                 Err(error) => {
                     if matches!(
-                        error,
+                        ProviderIssue::from(error),
                         ProviderIssue::Configuration
                             | ProviderIssue::SensitiveInput
                             | ProviderIssue::Cancelled
@@ -221,7 +227,7 @@ impl Assistant {
     }
 
     /// 极速能力探测：先用单次带工具的流式请求验证连通与工具调用，再并发验证流式增量与视觉。
-    async fn probe_fast(&self) -> Result<Capabilities<ProviderIssue>, ProviderIssue> {
+    async fn probe_fast(&self) -> Result<Capabilities, AiError> {
         self.check_account()?;
         let mode = self.provider.options.stream;
         let mut plain = mode == StreamMode::NonStreaming;
@@ -229,35 +235,35 @@ impl Assistant {
         let mut reasoning = Support::Unknown;
 
         // 第一步：优先尝试单次 tool 探测；若流式报参数/响应错且处于 Auto 模式，降级普通模式。
-        let (tool_result, tool_deltas) =
-            match self.probe_tool_with_deltas(!plain, &mut reasoning).await {
-                Ok((called, deltas)) => (Ok(called), deltas),
-                Err(error @ (ProviderIssue::Parameters | ProviderIssue::InvalidResponse))
-                    if mode == StreamMode::Auto && !plain =>
-                {
-                    self.check_account()?;
-                    match self.probe_tool_with_deltas(false, &mut reasoning).await {
-                        Ok((called, deltas)) => {
-                            stream_failure = Some(error);
-                            plain = true;
-                            (Ok(called), deltas)
-                        }
-                        Err(plain_err) => {
-                            // 工具本身不被支持时，退回纯文本验证连通性。
-                            return self
-                                .probe_text_and_vision_after_tool_error(plain_err, &mut reasoning)
-                                .await;
-                        }
+        let (tool_result, tool_deltas) = match self
+            .probe_tool_with_deltas(!plain, &mut reasoning)
+            .await
+        {
+            Ok((called, deltas)) => (Ok(called), deltas),
+            Err(error) if mode == StreamMode::Auto && permits_plain_fallback(error) && !plain => {
+                self.check_account()?;
+                match self.probe_tool_with_deltas(false, &mut reasoning).await {
+                    Ok((called, deltas)) => {
+                        stream_failure = Some(error);
+                        plain = true;
+                        (Ok(called), deltas)
+                    }
+                    Err(plain_err) => {
+                        // 工具本身不被支持时，退回纯文本验证连通性。
+                        return self
+                            .probe_text_and_vision_after_tool_error(plain_err, &mut reasoning)
+                            .await;
                     }
                 }
-                Err(error @ ProviderIssue::Parameters) => {
-                    // 可能是端点不支持 tools 参数（例如仅聊天模型），退回纯文本验证连通性。
-                    return self
-                        .probe_text_and_vision_after_tool_error(error, &mut reasoning)
-                        .await;
-                }
-                Err(error) => return Err(error),
-            };
+            }
+            Err(error) if ProviderIssue::from(error) == ProviderIssue::Parameters => {
+                // 可能是端点不支持 tools 参数（例如仅聊天模型），退回纯文本验证连通性。
+                return self
+                    .probe_text_and_vision_after_tool_error(error, &mut reasoning)
+                    .await;
+            }
+            Err(error) => return Err(error),
+        };
 
         self.check_account()?;
         // 第二步：并发检测视觉；若刚才单次工具调用未观测到多段文本增量且仍在流式模式，并发补测流式增量。
@@ -280,15 +286,15 @@ impl Assistant {
         self.provider.set_probed_streaming(!plain);
 
         let streaming = if plain {
-            observed(Err(stream_failure.unwrap_or(ProviderIssue::Parameters)))
+            observed(Err(
+                stream_failure.unwrap_or_else(|| ProviderIssue::Parameters.into())
+            ))
         } else if tool_deltas > 1 {
             Support::Supported
         } else {
             match text_res {
                 Some(Ok(true)) => Support::Supported,
-                Some(Err(error @ (ProviderIssue::Parameters | ProviderIssue::InvalidResponse)))
-                    if mode == StreamMode::Auto =>
-                {
+                Some(Err(error)) if mode == StreamMode::Auto && permits_plain_fallback(error) => {
                     stream_failure = Some(error);
                     self.provider.set_probed_streaming(false);
                     observed(Err(error))
@@ -309,18 +315,16 @@ impl Assistant {
 
     async fn probe_text_and_vision_after_tool_error(
         &self,
-        tool_error: ProviderIssue,
+        tool_error: AiError,
         reasoning: &mut Support,
-    ) -> Result<Capabilities<ProviderIssue>, ProviderIssue> {
+    ) -> Result<Capabilities, AiError> {
         let mode = self.provider.options.stream;
         let mut plain = mode == StreamMode::NonStreaming;
         let mut stream_failure = None;
         let streaming = match self.probe_text(!plain, reasoning).await {
             Ok(true) => Support::Supported,
             Ok(false) => Support::Unknown,
-            Err(error @ (ProviderIssue::Parameters | ProviderIssue::InvalidResponse))
-                if mode == StreamMode::Auto =>
-            {
+            Err(error) if mode == StreamMode::Auto && permits_plain_fallback(error) => {
                 self.check_account()?;
                 self.probe_text(false, reasoning).await?;
                 stream_failure = Some(error);
@@ -346,7 +350,7 @@ impl Assistant {
     /// 主动验证连接，返回不含服务端原文的分项诊断。只对合成问题尝试协议降级。
     /// # Errors
     /// 账号已失效、连接失败或未收到可见文字。
-    pub async fn probe_detailed(&self) -> Result<Capabilities<ProviderIssue>, ProviderIssue> {
+    pub async fn probe_detailed(&self) -> Result<Capabilities, AiError> {
         self.check_account()?;
         let mode = self.provider.options.stream;
         let mut plain = mode == StreamMode::NonStreaming;
@@ -355,9 +359,7 @@ impl Assistant {
         let streaming = match self.probe_text(!plain, &mut reasoning).await {
             Ok(true) => Support::Supported,
             Ok(false) => Support::Unknown,
-            Err(error @ (ProviderIssue::Parameters | ProviderIssue::InvalidResponse))
-                if mode == StreamMode::Auto =>
-            {
+            Err(error) if mode == StreamMode::Auto && permits_plain_fallback(error) => {
                 self.check_account()?;
                 self.probe_text(false, &mut reasoning).await?;
                 stream_failure = Some(error);
@@ -387,15 +389,14 @@ impl Assistant {
         request: CompletionRequest,
         streaming: bool,
         reasoning: &mut Support,
-    ) -> Result<(CompletionResponse, usize), ProviderIssue> {
+    ) -> Result<(CompletionResponse, usize), AiError> {
         let model = self.provider.model(&self.model, streaming);
-        let classify = |e| ProviderIssue::from_provider(&e);
         let mut deltas = 0;
         let response = if streaming {
-            let mut stream = model.stream(request).map_err(classify)?;
+            let mut stream = model.stream(request)?;
             while let Some(item) = stream.next().await {
                 self.check_account()?;
-                if let Item::Event(StreamEvent::Text { text, .. }) = item.map_err(classify)?
+                if let Item::Event(StreamEvent::Text { text, .. }) = item?
                     && !text.trim().is_empty()
                 {
                     deltas += 1;
@@ -406,7 +407,7 @@ impl Assistant {
             model.call(request).await
         };
         self.check_account()?;
-        let response = response.map_err(classify)?;
+        let response = response?;
         if response
             .choice
             .iter()
@@ -417,16 +418,12 @@ impl Assistant {
         Ok((response, deltas))
     }
 
-    async fn probe_text(
-        &self,
-        streaming: bool,
-        reasoning: &mut Support,
-    ) -> Result<bool, ProviderIssue> {
+    async fn probe_text(&self, streaming: bool, reasoning: &mut Support) -> Result<bool, AiError> {
         let (answer, deltas) = self
             .probe_call(CompletionRequest::new(TEXT), streaming, reasoning)
             .await?;
         if answer.text().trim().is_empty() {
-            return Err(ProviderIssue::InvalidResponse);
+            return Err(AiError::InvalidResponse);
         }
         Ok(deltas > 1)
     }
@@ -435,7 +432,7 @@ impl Assistant {
         &self,
         streaming: bool,
         reasoning: &mut Support,
-    ) -> Result<bool, ProviderIssue> {
+    ) -> Result<bool, AiError> {
         let image = Image {
             data: DocumentSourceKind::base64(PIXEL.to_owned()),
             media_type: Some(ImageMediaType::PNG),
@@ -452,11 +449,7 @@ impl Assistant {
         ))
     }
 
-    async fn probe_tool(
-        &self,
-        streaming: bool,
-        reasoning: &mut Support,
-    ) -> Result<bool, ProviderIssue> {
+    async fn probe_tool(&self, streaming: bool, reasoning: &mut Support) -> Result<bool, AiError> {
         self.probe_tool_with_deltas(streaming, reasoning)
             .await
             .map(|(called, _)| called)
@@ -466,7 +459,7 @@ impl Assistant {
         &self,
         streaming: bool,
         reasoning: &mut Support,
-    ) -> Result<(bool, usize), ProviderIssue> {
+    ) -> Result<(bool, usize), AiError> {
         let tool = Sum;
         let name = Sum::NAME
             .try_into()

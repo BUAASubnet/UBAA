@@ -7,7 +7,6 @@ import 'package:ubaa_app/platform.dart'
 import '../controller/diagnostic_calls.dart';
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
-import '../controller/error_mapper.dart';
 
 /// 交互式图片验证码登录状态机（仅存于内存，取消或完成时释放像素帧）。
 final class InteractiveLoginFlow {
@@ -22,6 +21,16 @@ final class InteractiveLoginFlow {
   bool _inPlace = false;
   bool _triggerStartupRevalidation = true;
   bool _disposed = false;
+
+  ConnectionMode? selectedRoute;
+
+  Future<BridgeLoginOutcome> complete(
+    InteractiveLoginSessionClient client,
+    InteractiveLoginAttempt attempt,
+  ) {
+    selectedRoute = attempt.readyRoute;
+    return client.completeInteractiveLogin(attempt);
+  }
 
   bool get hasPending => _attempt != null;
   bool get isInPlace => _inPlace;
@@ -46,6 +55,7 @@ final class InteractiveLoginFlow {
     required BridgeSessionClient client,
     required LoginInput input,
     required bool Function() isCurrent,
+    required UiError Function(Iterable<UiError>) failure,
   }) async {
     if (client is! InteractiveLoginSessionClient) {
       return client.login(input.username, input.password);
@@ -74,14 +84,13 @@ final class InteractiveLoginFlow {
         return null;
       }
       _attempt = attempt;
-      if (attempt.isReady)
-        return await interactive.completeInteractiveLogin(attempt);
-      final error = attempt.verification.routes
-          .map((route) => route.error)
-          .whereType<UiError>()
-          .firstOrNull;
+      if (attempt.isReady) {
+        return await complete(interactive, attempt);
+      }
       throw BackendException.fromUi(
-        error ?? UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired),
+        failure(
+          attempt.verification.routes.map((r) => r.error).whereType<UiError>(),
+        ),
       );
     } finally {
       if (isCurrent() && !awaitingCaptcha) clear(cancelRemote: false);
@@ -186,7 +195,7 @@ final class InteractiveLoginFlow {
     if (next.isReady) {
       _attempt = next;
       try {
-        final outcome = await client.completeInteractiveLogin(next);
+        final outcome = await complete(client, next);
         return (
           outcome: identical(_attempt, next) ? outcome : null,
           next: null,

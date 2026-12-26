@@ -9,6 +9,7 @@ import 'package:ubaa_app/platform.dart'
 
 import '../controller/diagnostic_calls.dart';
 
+import '../host/coordinators/telemetry_recorder.dart';
 import '../bridge/bridge_adapter.dart';
 import '../bridge/live_bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
@@ -23,6 +24,7 @@ import 'interactive_login_flow.dart';
 final class LoginContext {
   LoginContext({
     required this.diagnostics,
+    this.telemetry,
     required ({
       ValueNotifier<AppPhase> phase,
       ValueNotifier<UiError?> error,
@@ -46,7 +48,7 @@ final class LoginContext {
     activateOpenedScope,
     required AccountLifecycle Function(BridgeSessionClient) lifecycle,
     required LocalAccountStore? localAccountStore,
-    required BridgeAppService? appService,
+    required this.appService,
     required Future<void> Function() revalidateStaleVisible,
     required Future<void> Function(AuthenticatedSession, String)
     onDeferredInvalidation,
@@ -62,7 +64,6 @@ final class LoginContext {
        _activateOpenedScope = activateOpenedScope,
        _lifecycle = lifecycle,
        _localAccountStore = localAccountStore,
-       _appService = appService,
        _revalidateStaleVisible = revalidateStaleVisible,
        _onDeferredInvalidation = onDeferredInvalidation;
 
@@ -70,17 +71,89 @@ final class LoginContext {
   final ValueNotifier<UiError?> _error;
   final LocalDiagnostics diagnostics;
   String? recoveryOrigin;
+  final HostTelemetryRecorder? telemetry;
+  final _authTime = Stopwatch();
+  LiveBridgeSessionClient? failedClient;
 
-  void _record(Object error, StackTrace stack, Stopwatch watch, bool inPlace) {
-    _error.value = diagnostics.capture(
+  void _beginAuth() {
+    _authTime
+      ..reset()
+      ..start();
+    _interactiveLogin.selectedRoute = null;
+    telemetry?.authStarted();
+  }
+
+  void _success(BridgeLoginOutcome outcome) {
+    final route =
+        _interactiveLogin.selectedRoute ??
+        outcome.routes
+            .where((r) => r.state == RouteLoginState.ready)
+            .firstOrNull
+            ?.route;
+    telemetry?.authSucceeded(route, _authTime.elapsed);
+  }
+
+  UiError _outcomeFailure(BridgeLoginOutcome outcome, bool inPlace) =>
+      _failure([
+        for (final route in outcome.routes)
+          if (route.error case final error?)
+            UbaaErrorMapper.fromException(bridgeLoginError(error, route.route)),
+      ], inPlace);
+
+  UiError _failure(Iterable<UiError> errors, bool inPlace) {
+    final attempts = errors.toList();
+    if (attempts.isEmpty) {
+      return UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired);
+    }
+    final primary =
+        attempts
+            .where(
+              (e) =>
+                  e.diagnostic?.reason != 'campus_network_required' &&
+                  e.code != UbaaErrorCode.networkError &&
+                  e.code != UbaaErrorCode.timeout,
+            )
+            .firstOrNull ??
+        attempts
+            .where((e) => e.diagnostic?.reason != 'campus_network_required')
+            .firstOrNull ??
+        attempts.first;
+    final operation = inPlace
+        ? DiagnosticOperation.reauthentication
+        : DiagnosticOperation.login;
+    var related = inPlace ? recoveryOrigin : null;
+    for (final other in attempts.where((e) => !identical(e, primary))) {
+      related = diagnostics
+          .record(
+            operation: operation,
+            error: other,
+            cause: other,
+            relatedIssueId: related,
+            latency: _authTime.elapsed,
+          )
+          .issueId;
+    }
+    return diagnostics.record(
+      operation: operation,
+      error: primary,
+      cause: primary,
+      relatedIssueId: related,
+      latency: _authTime.elapsed,
+    );
+  }
+
+  void _record(Object error, StackTrace stack, bool inPlace) {
+    final issue = diagnostics.capture(
       inPlace
           ? DiagnosticOperation.reauthentication
           : DiagnosticOperation.login,
       error,
       stack,
-      elapsed: watch.elapsed,
+      elapsed: _authTime.elapsed,
       relatedIssueId: inPlace ? recoveryOrigin : null,
     );
+    _error.value = issue;
+    telemetry?.authFailed(issue, stack, error);
   }
 
   final ValueNotifier<String?> _needsInteraction;
@@ -102,7 +175,14 @@ final class LoginContext {
     }
   }
 
+  Future<void> _releaseFailed() async {
+    final old = failedClient;
+    failedClient = null;
+    await old?.dispose();
+  }
+
   Future<void> releaseCandidate() async {
+    await _releaseFailed();
     final client = candidate;
     candidate = null;
     await client?.dispose();
@@ -122,7 +202,7 @@ final class LoginContext {
   _activateOpenedScope;
   final AccountLifecycle Function(BridgeSessionClient) _lifecycle;
   final LocalAccountStore? _localAccountStore;
-  final BridgeAppService? _appService;
+  BridgeAppService? appService;
   final Future<void> Function() _revalidateStaleVisible;
   final Future<void> Function(AuthenticatedSession, String)
   _onDeferredInvalidation;
@@ -162,12 +242,15 @@ final class LoginContext {
         _isDisposed() || generation != _interactiveAuthGeneration;
     _phase.value = AppPhase.loggingIn;
     _error.value = null;
-    final watch = Stopwatch()..start();
+    _beginAuth();
     _needsInteraction.value = null;
     autoLoginEnabled = input.autoLogin;
     clearPendingVerification();
 
     try {
+      diagnostics.clearExitedAccountScope();
+      await _releaseFailed();
+      if (cancelled()) return;
       await _teardownActiveScope();
       final accounts = _localAccountStore;
       final previous = accounts is AccountStateStore
@@ -183,8 +266,10 @@ final class LoginContext {
 
       final BridgeLoginOutcome outcome;
       try {
-        if (client is LiveBridgeSessionClient && accounts is AccountStateStore)
+        if (client is LiveBridgeSessionClient &&
+            accounts is AccountStateStore) {
           await client.beginLoginCandidate();
+        }
         if (client is InteractiveLoginSessionClient) {
           final interactive = client as InteractiveLoginSessionClient;
           final attempt = await interactive.startInteractiveLogin(
@@ -210,7 +295,7 @@ final class LoginContext {
             return;
           }
           _requireReady(attempt);
-          outcome = await interactive.completeInteractiveLogin(attempt);
+          outcome = await _interactiveLogin.complete(interactive, attempt);
         } else {
           outcome = await client.login(input.username, input.password);
         }
@@ -219,7 +304,7 @@ final class LoginContext {
           await client.dispose();
           return;
         }
-        await _discardFailedLogin(client);
+        await _retainFailedLogin(client);
         rethrow;
       }
       if (cancelled()) {
@@ -236,7 +321,7 @@ final class LoginContext {
     } on Object catch (error, stack) {
       if (!cancelled() &&
           (_phase.value == AppPhase.loggingIn || _error.value != null)) {
-        _record(error, stack, watch, false);
+        _record(error, stack, false);
         _phase.value = AppPhase.login;
       }
       rethrow;
@@ -246,20 +331,22 @@ final class LoginContext {
   void _requireReady(InteractiveLoginAttempt attempt) {
     if (attempt.isReady) return;
     _phase.value = AppPhase.login;
-    final uiErr =
-        attempt.verification.routes
-            .map((r) => r.error)
-            .whereType<UiError>()
-            .firstOrNull ??
-        UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired);
+    final uiErr = _failure(
+      attempt.verification.routes.map((r) => r.error).whereType<UiError>(),
+      false,
+    );
     attempt.verification.releaseFrames();
     _error.value = uiErr;
     throw BackendException.fromUi(uiErr);
   }
 
-  Future<void> _discardFailedLogin(BridgeSessionClient client) async {
-    if (_isDisposed() || client is LiveBridgeSessionClient) {
+  Future<void> _retainFailedLogin(BridgeSessionClient client) async {
+    if (_isDisposed()) {
       await client.dispose();
+    } else if (client is LiveBridgeSessionClient) {
+      final prior = failedClient;
+      failedClient = client;
+      await prior?.dispose();
     } else {
       candidate = client;
     }
@@ -273,9 +360,9 @@ final class LoginContext {
     required bool triggerStartupRevalidation,
   }) async {
     if (outcome.readiness == LoginReadiness.noneReady) {
-      await _discardFailedLogin(client);
+      await _retainFailedLogin(client);
       _phase.value = AppPhase.login;
-      final uiErr = resolveLoginFailureUiError(outcome);
+      final uiErr = _outcomeFailure(outcome, false);
       _error.value = uiErr;
       throw BackendException.fromUi(uiErr);
     }
@@ -283,18 +370,20 @@ final class LoginContext {
     final mappedProfile = outcome.profile == null
         ? null
         : bridgeProfileSummary(outcome.profile!, allowSchoolIdIdentity: true);
+    var bindingStarted = false;
     try {
       await _lifecycle(client).completeLoginAndActivate(
         input,
         mappedProfile,
         (activation) async {
           final (:account, :key, :binding) = activation;
+          bindingStarted = true;
           await bindSessionSharedAccountAndIbuaa(
             client: client,
             binding: binding,
             username: account.username,
             cacheKey: _localAccountStore == null ? null : key,
-            appService: _appService,
+            appService: appService,
           );
           final snapshot = await client.activateAccount(
             accountId: account.id,
@@ -322,11 +411,22 @@ final class LoginContext {
         },
         clearPreferences: clearPreferences,
       );
+      if (!_isDisposed() && identical(_activeScope()?.client, client)) {
+        _success(outcome);
+      }
     } on AccountSwitchCancelled {
+      if (client is LiveBridgeSessionClient) {
+        await client.discardPendingLoginDiagnostics();
+      }
       await client.dispose();
       if (!_isDisposed()) _phase.value = AppPhase.login;
     } on Object {
-      await client.dispose();
+      appService?.setAccount();
+      if (bindingStarted) {
+        await client.dispose();
+      } else {
+        await _retainFailedLogin(client);
+      }
       rethrow;
     }
   }
@@ -361,7 +461,6 @@ final class LoginContext {
     if (input == null) return;
     if (!inPlace) _phase.value = AppPhase.loggingIn;
     _error.value = null;
-    final watch = Stopwatch()..start();
     try {
       final res = await _interactiveLogin.submit();
       if (_isDisposed() || generation != _interactiveAuthGeneration) return;
@@ -371,12 +470,13 @@ final class LoginContext {
       }
       final outcome = res.outcome;
       if (outcome == null) {
-        final uiErr =
-            res.next?.verification.routes
-                .map((r) => r.error)
-                .whereType<UiError>()
-                .firstOrNull ??
-            UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired);
+        final uiErr = _failure(
+          res.next?.verification.routes
+                  .map((r) => r.error)
+                  .whereType<UiError>() ??
+              const [],
+          inPlace,
+        );
         _error.value = uiErr;
         if (!inPlace) _phase.value = AppPhase.login;
         throw BackendException.fromUi(uiErr);
@@ -407,11 +507,16 @@ final class LoginContext {
     } on Object catch (error, stack) {
       if (generation != _interactiveAuthGeneration) return;
       if (!_interactiveLogin.hasPending) {
+        if (!inPlace && candidate is LiveBridgeSessionClient) {
+          final failed = candidate!;
+          candidate = null;
+          await _retainFailedLogin(failed);
+        }
         _captchaTask = null;
         task?.cancel();
       }
       if (!_isDisposed() && (!inPlace || identical(scope, _activeScope()))) {
-        _record(error, stack, watch, inPlace);
+        _record(error, stack, inPlace);
         if (inPlace && scope != null) {
           await _clearRejectedCredential(scope, snapshot, input, error);
         }
@@ -450,7 +555,7 @@ final class LoginContext {
       throw BackendException.fromUi(err);
     }
     _error.value = null;
-    final watch = Stopwatch()..start();
+    _beginAuth();
     clearPendingVerification();
     final generation = ++_interactiveAuthGeneration;
     bool isCurrent() =>
@@ -469,6 +574,7 @@ final class LoginContext {
       final outcome = await _interactiveLogin.startInPlace(
         client: client,
         input: effectiveInput,
+        failure: (errors) => _failure(errors, true),
         isCurrent: isCurrent,
       );
       if (!isCurrent()) return;
@@ -485,7 +591,7 @@ final class LoginContext {
     } on Object catch (error, stack) {
       if (!isCurrent()) return;
       task?.cancel();
-      _record(error, stack, watch, true);
+      _record(error, stack, true);
       await _clearRejectedCredential(scope, snapshot, effectiveInput, error);
       rethrow;
     }
@@ -522,7 +628,7 @@ final class LoginContext {
         generation == _interactiveAuthGeneration;
     if (!isCurrent()) return;
     if (outcome.readiness == LoginReadiness.noneReady) {
-      final uiErr = resolveLoginFailureUiError(outcome);
+      final uiErr = _outcomeFailure(outcome, true);
       _error.value = uiErr;
       throw BackendException.fromUi(uiErr);
     }
@@ -550,7 +656,7 @@ final class LoginContext {
         binding: binding,
         username: scope.account.username,
         cacheKey: cacheKey,
-        appService: _appService,
+        appService: appService,
       );
       if (isCurrent() && binding != null) {
         await binding.commit(() {
@@ -584,6 +690,7 @@ final class LoginContext {
     }
     _needsInteraction.value = null;
     recoveryOrigin = null;
+    _success(outcome);
     _error.value = null;
     unawaited(_revalidateStaleVisible());
   }

@@ -6,9 +6,7 @@ import 'package:ubaa_app/shared_accounts.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
-import '../bridge/live_bridge_adapter.dart';
 import '../bridge/support/mapping.dart';
-import '../controller/error_mapper.dart';
 import '../controller/diagnostic_calls.dart';
 import 'package:ubaa_app/platform.dart'
     show LocalDiagnostics, DiagnosticOperation;
@@ -30,16 +28,6 @@ String formatAuthInteractionReason(String? reason) {
     'account_invalidated' => '当前账号状态已变更，请重新登录',
     _ => raw,
   };
-}
-
-UiError resolveLoginFailureUiError(BridgeLoginOutcome outcome) {
-  final err = outcome.routes
-      .map((r) => r.error)
-      .whereType<BridgeSafeError>()
-      .firstOrNull;
-  return err == null
-      ? UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired)
-      : UbaaErrorMapper.fromCode(bridgeTypedErrorCode(err.code));
 }
 
 UserSummary? mergeSessionUserSummary({
@@ -123,10 +111,9 @@ Future<void> bindSessionSharedAccountAndIbuaa({
         expectedUsername: binding.account.username,
       );
     }
-    if (client is LiveBridgeSessionClient) {
-      appService?.setAccount(username: binding.account.username);
-    }
   }
+  final identity = binding?.account.username ?? username;
+  if (identity != null) appService?.setAccount(username: identity);
   if (cacheKey == null || username == null) return;
   final keyCopy = Uint8List.fromList(cacheKey);
   try {

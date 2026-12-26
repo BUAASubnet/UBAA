@@ -4,6 +4,7 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart'
     show DiagnosticOperation, LocalDiagnostics;
 
+import '../host/coordinators/telemetry_recorder.dart';
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
 import '../controller/diagnostic_calls.dart';
@@ -15,8 +16,10 @@ final class SessionServices {
     this.log,
     this.current,
     this.report,
-    this.trackWrite,
-  );
+    this.trackWrite, [
+    this.telemetry,
+  ]);
+  final HostTelemetryRecorder? telemetry;
   final Future<T> Function<T>(Future<T>) trackWrite;
   final BridgeSessionClient client;
   final LocalDiagnostics log;
@@ -48,15 +51,34 @@ final class SessionServices {
   };
 
   Future<T> write<T>(DiagnosticOperation op, Future<T> Function() call) =>
-      trackWrite(run(op, call));
+      trackWrite(run(op, call, write: true));
 
-  Future<T> run<T>(DiagnosticOperation op, Future<T> Function() call) async {
+  Future<T> run<T>(
+    DiagnosticOperation op,
+    Future<T> Function() call, {
+    bool write = false,
+  }) async {
     if (!current()) {
       throw const BackendException(UbaaErrorCode.operationConflict);
     }
+    final feature = op.serviceFeature;
     final timer = Stopwatch()..start();
     try {
       final result = await call();
+      if (current() && write) {
+        if (result is List<UiError?>) {
+          for (final issue in result) {
+            telemetry?.write(feature, error: issue);
+          }
+        } else {
+          telemetry?.write(
+            feature,
+            route: result is ReadMetadata ? result.resolvedRoute : null,
+          );
+        }
+      } else if (current()) {
+        telemetry?.serviceRead(op, timer.elapsed, data: result);
+      }
       if ((op == DiagnosticOperation.cloudPrintUpload ||
               op == DiagnosticOperation.cloudPrintDelete) &&
           current() &&
@@ -91,6 +113,17 @@ final class SessionServices {
     } on Object catch (error, stack) {
       if (!current()) rethrow;
       final issue = log.capture(op, error, stack, elapsed: timer.elapsed);
+      if (write) {
+        telemetry?.write(feature, error: issue, cause: error, stack: stack);
+      } else {
+        telemetry?.serviceRead(
+          op,
+          timer.elapsed,
+          error: issue,
+          cause: error,
+          stack: stack,
+        );
+      }
       report(issue);
       Error.throwWithStackTrace(issue, stack);
     }

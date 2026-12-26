@@ -5,6 +5,7 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
 
 import '../../contracts/app_service.dart';
+import '../../controller/error_mapper.dart';
 
 enum AppUpdateStage {
   idle,
@@ -23,6 +24,7 @@ enum AppUpdateStage {
 final class AppUpdateController extends ChangeNotifier {
   AppUpdateController({
     required AppUpdateBackend backend,
+    this.diagnostics,
     required PreferenceValues preferences,
     AppUpdatePlatform? platform,
     String? currentVersion,
@@ -38,6 +40,34 @@ final class AppUpdateController extends ChangeNotifier {
 
   static const _wifiKey = 'flutter.ubaa.update_auto_prefetch_wifi';
   final AppUpdateBackend _backend;
+  final LocalDiagnostics? diagnostics;
+  String? _issueId;
+  String? get issueId => _issueId;
+  final _watch = Stopwatch();
+
+  void _startOperation() {
+    _issueId = null;
+    _watch
+      ..reset()
+      ..start();
+  }
+
+  void _recordFailure(DiagnosticStage step, {Object? cause, bool? background}) {
+    final issue = diagnostics?.record(
+      operation: DiagnosticOperation.appUpdate,
+      stage: step,
+      latency: _watch.elapsed,
+      background: background ?? _background,
+      cause: cause,
+      error: cause == null
+          ? const UiErrorMapper().fromCore(
+              CoreErrorPayload(code: UbaaErrorCode.upstreamUnavailable),
+            )
+          : UbaaErrorMapper.fromObject(cause),
+    );
+    _issueId = issue?.issueId;
+  }
+
   final PreferenceValues _preferences;
   final AppUpdatePlatform _platform;
   final Future<bool> Function(Uri) _openExternal;
@@ -171,6 +201,7 @@ final class AppUpdateController extends ChangeNotifier {
       }
     }
     _stopStream();
+    if (!manual) _startOperation();
     _userCancelled = false;
     final epoch = _epoch;
     _resetProgress();
@@ -196,11 +227,21 @@ final class AppUpdateController extends ChangeNotifier {
       final asset = await _backend.fetchAppUpdateAsset(env.supportedAbis);
       if (epoch != _epoch) return;
       _asset = asset;
+      if (asset == null) {
+        _recordFailure(DiagnosticStage.manifest, background: !manual);
+      }
       _total = asset?.sizeBytes ?? 0;
       notifyListeners();
       if (!manual) await _prefetch();
-    } on Object {
-      // 主动下载会重新获取清单，失败时再向用户显示原因。
+    } on Object catch (error) {
+      if (epoch == _epoch) {
+        _recordFailure(
+          DiagnosticStage.manifest,
+          cause: error,
+          background: !manual,
+        );
+        notifyListeners();
+      }
     }
   }
 
@@ -213,19 +254,21 @@ final class AppUpdateController extends ChangeNotifier {
     }
     final epoch = ++_epoch;
     _checkError = null;
+    _startOperation();
     _setStage(AppUpdateStage.checking);
     try {
       final view = await _backend.checkAppUpdateNow();
       if (epoch != _epoch) return null;
       await _apply(view, manual: true);
       return view;
-    } on Object {
-      if (epoch == _epoch) _checkFailed();
+    } on Object catch (error) {
+      if (epoch == _epoch) _checkFailed(error);
       return null;
     }
   }
 
-  void _checkFailed() {
+  void _checkFailed([Object? error]) {
+    _recordFailure(DiagnosticStage.check, cause: error);
     _checkError = '检查更新失败，请稍后重试';
     _setStage(AppUpdateStage.checkFailed);
   }
@@ -288,6 +331,7 @@ final class AppUpdateController extends ChangeNotifier {
     }
     final epoch = ++_epoch;
     _resetProgress();
+    _startOperation();
     _setStage(AppUpdateStage.downloading);
     await initialized;
     if (epoch != _epoch) return;
@@ -298,7 +342,7 @@ final class AppUpdateController extends ChangeNotifier {
           _asset ?? await _backend.fetchAppUpdateAsset(env.supportedAbis);
       if (epoch != _epoch) return;
       if (asset == null) {
-        _failed('没有适用于当前设备的安装包');
+        _failed('没有适用于当前设备的安装包', step: DiagnosticStage.manifest);
         return;
       }
       _asset = asset;
@@ -308,8 +352,10 @@ final class AppUpdateController extends ChangeNotifier {
             ? AppUpdateDownloadSource.mirrorOnly
             : AppUpdateDownloadSource.bhpanWithMirrorFallback,
       );
-    } on Object {
-      if (epoch == _epoch) _failed('无法获取安装包信息');
+    } on Object catch (error) {
+      if (epoch == _epoch) {
+        _failed('无法获取安装包信息', step: DiagnosticStage.manifest, cause: error);
+      }
     }
   }
 
@@ -317,6 +363,7 @@ final class AppUpdateController extends ChangeNotifier {
     final epoch = ++_epoch;
     _resetProgress();
     _total = _asset!.sizeBytes;
+    _startOperation();
     _background = source == AppUpdateDownloadSource.bhpanOnly;
     _setStage(AppUpdateStage.downloading);
     if (epoch != _epoch) return;
@@ -332,14 +379,14 @@ final class AppUpdateController extends ChangeNotifier {
               if (epoch == _epoch) _event(event);
             },
             onError: (Object error) {
-              if (epoch == _epoch) _failed('下载失败，请重试');
+              if (epoch == _epoch) _failed('下载失败，请重试', cause: error);
             },
             onDone: () {
               if (epoch == _epoch) _failed('下载中断，请重试');
             },
           );
-    } on Object {
-      _failed('无法开始下载');
+    } on Object catch (error) {
+      _failed('无法开始下载', cause: error);
     }
   }
 
@@ -357,7 +404,7 @@ final class AppUpdateController extends ChangeNotifier {
         _setStage(AppUpdateStage.verifying);
       case AppUpdateDownloadEventKind.ready:
         if (event.filePath?.isNotEmpty != true) {
-          _failed('未找到已校验的安装包');
+          _failed('未找到已校验的安装包', step: DiagnosticStage.verify);
           return;
         }
         _finishStream();
@@ -381,7 +428,19 @@ final class AppUpdateController extends ChangeNotifier {
     _fallback = false;
   }
 
-  void _failed(String message, {bool fallback = false}) {
+  void _failed(
+    String message, {
+    bool fallback = false,
+    DiagnosticStage? step,
+    Object? cause,
+  }) {
+    _recordFailure(
+      step ??
+          (stage == AppUpdateStage.verifying
+              ? DiagnosticStage.verify
+              : DiagnosticStage.download),
+      cause: cause,
+    );
     if (!_background) {
       _downloadError = message;
       _fallback = fallback;

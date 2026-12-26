@@ -677,6 +677,28 @@ async fn finance_非网关登录跳转和直连跳转仍是协议错误() {
     }
 }
 
+#[test]
+fn finance_意外重定向主机返回限流或服务错误仍报地址异常() {
+    let (runtime, _, _root) = fixture(ConnectionMode::Direct, Scenario::default());
+    let generation = runtime.feature_state().finance.generation();
+    for status in [408, 429, 503] {
+        let response = HttpResponse::new(status, "https://unexpected.example/outage", Vec::new());
+        let error = super::auth::check_response(
+            &runtime,
+            &response,
+            "https://chaxun.icw.buaa.edu.cn/api-zhcx/getStudentSRCX",
+            generation,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, crate::error::ErrorCode::UpstreamChanged);
+        assert!(!error.retryable);
+        assert_eq!(
+            error.diagnostic().reason.as_deref(),
+            Some("final_url_unexpected")
+        );
+    }
+}
+
 #[tokio::test]
 async fn finance_缺页重复及连续认证失败均不返回完整结果() {
     for scenario in [
@@ -756,6 +778,14 @@ fn finance_登录跳转拒绝外站且失效后不可回写() {
 #[tokio::test]
 async fn finance_诊断区分门户票据登录和收入响应失败() {
     for (path, status, body, step, reason) in [
+        ("/jump.aspx", 408, "", "response", "http_request_timeout"),
+        (
+            "/api-zhcx/getStudentSRCX",
+            429,
+            "",
+            "response",
+            "http_rate_limited",
+        ),
         (
             "/jump.aspx",
             200,
@@ -767,8 +797,8 @@ async fn finance_诊断区分门户票据登录和收入响应失败() {
             "/api-zhcx/login",
             503,
             "private-login",
-            "query_login",
-            "login_http_status_invalid",
+            "response",
+            "http_server_error",
         ),
         (
             "/api-zhcx/login",
@@ -781,8 +811,8 @@ async fn finance_诊断区分门户票据登录和收入响应失败() {
             "/api-zhcx/getStudentSRCX",
             503,
             "private-http",
-            "income_page",
-            "http_status_invalid",
+            "response",
+            "http_server_error",
         ),
         (
             "/api-zhcx/getStudentSRCX",
@@ -816,6 +846,10 @@ async fn finance_诊断区分门户票据登录和收入响应失败() {
             );
             let error = super::incomes(&mut runtime).await.unwrap_err();
             let diagnostic = error.diagnostic();
+            if matches!(status, 408 | 429 | 503) {
+                assert_eq!(error.code, crate::error::ErrorCode::UpstreamUnavailable);
+                assert!(error.retryable);
+            }
             assert_eq!(diagnostic.reason.as_deref(), Some(reason));
             assert_eq!(diagnostic.status, Some(status));
             assert!(

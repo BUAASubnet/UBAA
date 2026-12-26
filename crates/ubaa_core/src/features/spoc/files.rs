@@ -43,14 +43,14 @@ pub(super) fn business_post(url: String, credential: &SpocCredential) -> HttpReq
         .with_header("X-Requested-With", "XMLHttpRequest")
 }
 
-pub(super) fn file_response(response: &HttpResponse) -> Result<()> {
+pub(super) fn file_response(runtime: &ClientRuntime, response: &HttpResponse) -> Result<()> {
     if response.status == 403
         && serde_json::from_slice::<serde_json::Value>(&response.body)
             .is_ok_and(|json| json["code"].as_i64() == Some(0))
     {
         return Err(spoc_auth_error());
     }
-    check_business_response(response)
+    check_business_response(runtime, response)
 }
 
 #[derive(Deserialize)]
@@ -80,7 +80,7 @@ pub(super) async fn metadata(runtime: &mut ClientRuntime, id: &str) -> Option<Me
             } else {
                 runtime.request(request).await?
             };
-            file_response(&response)?;
+            file_response(runtime, &response)?;
             serde_json::from_slice(&response.body)
                 .map_err(|_| UbaaError::upstream_changed("SPOC 文件元数据无法解析"))
         })
@@ -164,9 +164,9 @@ pub(crate) async fn download(
                     truncated,
                 } => {
                     if file_service {
-                        file_response(&response)?;
+                        file_response(runtime, &response)?;
                     } else {
-                        check_business_response(&response)?;
+                        check_business_response(runtime, &response)?;
                     }
                     if !truncated
                         && response

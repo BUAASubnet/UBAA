@@ -957,7 +957,7 @@ async fn 开关控制清空缓冲且允许重新启用并维持_4mib_上限() {
         &in_flight_late,
         &json!({"message": "stale-from-prev-epoch"}),
     );
-    diagnostics.record_dropped(&in_flight_late);
+    diagnostics.push(&in_flight_late, &json!({"message":"late"}));
     let after = diagnostics
         .capture_for(owner, async { diagnostics.begin().unwrap() })
         .await;
@@ -969,4 +969,31 @@ async fn 开关控制清空缓冲且允许重新启用并维持_4mib_上限() {
     assert_eq!(report["started_requests"], 1);
     assert_eq!(report["completed_requests"], 1);
     assert_eq!(report["unfinished_requests"], 0);
+}
+
+#[tokio::test]
+async fn 超大响应保留脱敏元数据并省略正文() {
+    for body_len in [MAX_BYTES + 1, MAX_BYTES - 16] {
+        let request = HttpRequest::get("https://spoc.buaa.edu.cn/spocnewht/cas");
+        let mut response = HttpResponse::new(200, &request.url, vec![b'x'; body_len]);
+        response
+            .headers
+            .insert("Content-Type".into(), vec!["text/plain".into()]);
+        response
+            .headers
+            .insert("Set-Cookie".into(), vec!["secret".into()]);
+        let export = record_exchanges(ConnectionMode::Direct, vec![(request, response)]).await;
+        let report: Value = serde_json::from_str(&export).unwrap();
+        assert_eq!(report["dropped_records"], 0);
+        let record = &report["records"][0];
+        assert!(record["elapsed_ms"].is_number());
+        let response = &record["response"];
+        assert_eq!(response["status"], 200);
+        assert_eq!(response["url"], record["url"]);
+        assert_eq!(response["headers"]["Content-Type"][0], "text/plain");
+        assert!(!export.contains("secret"));
+        assert_eq!(response["body_bytes"], body_len);
+        assert_eq!(response["body"], "");
+        assert_eq!(response["body_capture"], "omitted_too_large");
+    }
 }

@@ -293,6 +293,9 @@ abstract class BridgeClient implements RustOpaqueInterface {
       .api
       .crateApiClientBridgeClientDecodeQrImage(bytes: bytes);
 
+  /// 用户拒绝切换账号时，丢弃等待接纳的登录诊断。
+  Future<void> discardPendingLoginDiagnostics();
+
   /// 幂等销毁 Core client。
   ///
   /// # Errors

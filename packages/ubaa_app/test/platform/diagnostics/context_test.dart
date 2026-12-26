@@ -56,8 +56,8 @@ void main() {
           'source': 'crates/ubaa_core/src/features/bykc/parser.rs:30',
           'upstream_message': '张三 token=PRIVATE',
         }),
-      ),
-      isNull,
+      )?.toJson(),
+      {'source': 'crates/ubaa_core/src/features/bykc/parser.rs:30'},
     );
   });
 }

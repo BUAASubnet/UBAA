@@ -115,7 +115,7 @@ async fn fetch_assignment_detail(
         ],
     )
     .await?;
-    check_business_response(&response)?;
+    check_business_response(runtime, &response)?;
     parse_envelope(&crate::features::body(&response))
         .map_err(|error| error.with_http_status(response.status))
 }
@@ -158,7 +158,7 @@ pub(super) async fn fetch_submission(
         ],
     )
     .await?;
-    check_business_response(&response)?;
+    check_business_response(runtime, &response)?;
     parse_optional_envelope(&crate::features::body(&response))
         .map_err(|error| error.with_http_status(response.status))
 }

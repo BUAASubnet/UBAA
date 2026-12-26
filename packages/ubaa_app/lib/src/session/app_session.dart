@@ -11,6 +11,7 @@ import 'package:ubaa_app/platform.dart'
 import '../controller/diagnostic_calls.dart';
 import '../controller/error_mapper.dart';
 
+import '../host/coordinators/telemetry_recorder.dart';
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
 import '../bridge/live_bridge_adapter.dart';
@@ -31,6 +32,7 @@ final class AppSession {
   AppSession({
     required String configDir,
     LocalDiagnostics? diagnostics,
+    this.telemetry,
     BridgeAdapter? bridge,
     LocalAccountStore? localAccountStore,
     CredentialVault? credentialVault,
@@ -55,7 +57,15 @@ final class AppSession {
        _dynamicEvictionDuration = dynamicEvictionDuration,
        _now = now ?? clock.now,
        _createAssistant = createAssistant,
-       diagnostics = diagnostics ?? LocalDiagnostics();
+       diagnostics =
+           diagnostics ?? telemetry?.diagnostics ?? LocalDiagnostics() {
+    this.diagnostics.sessionSnapshot = () => (
+      phase: _phase.value,
+      scope: _accountScope.value,
+      offline: _offline.value,
+      needsInteraction: _needsInteraction.value != null,
+    );
+  }
 
   final Duration _dynamicEvictionDuration;
   final DateTime Function() _now;
@@ -67,12 +77,23 @@ final class AppSession {
   )?
   _createAssistant;
   final LocalDiagnostics diagnostics;
+  final HostTelemetryRecorder? telemetry;
   final String _configDir;
   final BridgeAdapter _bridge;
   final LocalAccountStore? _localAccountStore;
   final CredentialVault? _credentialVault;
   final Stream<bool>? _networkChanges;
-  final BridgeAppService? _appService;
+  BridgeAppService? _appService;
+  void attachAppService(BridgeAppService service) {
+    _appService = service;
+    _auth.appService = service;
+    service.setAccount(username: localAccountUsername);
+    final client = activeClient;
+    if (client is LiveBridgeSessionClient) {
+      client.agentClient.attachAppService(appService: service);
+    }
+  }
+
   final ValueNotifier<AppPhase> _phase = ValueNotifier<AppPhase>(
     AppPhase.splash,
   );
@@ -84,6 +105,7 @@ final class AppSession {
     initialAccountScope,
   );
   late final _auth = LoginContext(
+    telemetry: telemetry,
     diagnostics: diagnostics,
     signals: (
       phase: _phase,
@@ -170,6 +192,8 @@ final class AppSession {
   Future<void> bootstrap({bool triggerStartupRevalidation = true}) async {
     if (_disposed || _activeScope != null) return;
     _phase.value = AppPhase.checkingSession;
+    await diagnostics.flushed;
+    if (_disposed) return;
     _error.value = null;
     _listenNetwork();
 
@@ -259,6 +283,7 @@ final class AppSession {
           initializationStage: DiagnosticInitializationStage.sessionState,
         );
       }
+      _appService?.setAccount();
       // 安全存储锁定、密钥失效或库损坏时安全退回登录态，不崩溃。
       return false;
     } finally {
@@ -283,7 +308,13 @@ final class AppSession {
       account.id,
       persistent: _localAccountStore != null && account.id != account.username,
     );
+    await diagnostics.flushed;
+    if (_disposed) {
+      await client.dispose();
+      return;
+    }
     final resources = ResourceStore(
+      telemetry: telemetry,
       client: client,
       accountId: account.id,
       diagnostics: diagnostics,
@@ -600,8 +631,9 @@ final class AppSession {
     Future<void> Function() clear,
   ) async {
     if (revoked == null) {
-      if (_localAccountStore is AccountStateStore)
+      if (_localAccountStore is AccountStateStore) {
         throw const LocalAccountConflict();
+      }
       return clear();
     }
     final accounts = revoked.accounts;
@@ -655,6 +687,8 @@ final class AppSession {
       case RequestL0bCredentialEvent():
         await _handleL0bCredentialRequest(scope, event.requestId);
       case AuthNeedsInteractionEvent():
+        if (_needsInteraction.value != null) return;
+        telemetry?.expired();
         _auth.recoveryOrigin = diagnostics
             .capture(
               DiagnosticOperation.reauthentication,
@@ -831,17 +865,20 @@ final class AppSession {
     }
   }
 
+  BridgeSessionClient? get diagnosticsClient =>
+      activeClient ?? _auth.failedClient;
+
   Future<String> exportRawDiagnostics() async {
-    final client = activeClient;
+    final client = diagnosticsClient;
     if (client == null) return '{"enabled":false,"records":[]}';
     return client.exportRawDiagnostics();
   }
 
   bool rawDiagnosticsEnabled() =>
-      activeClient?.rawDiagnosticsEnabled() ?? false;
+      diagnosticsClient?.rawDiagnosticsEnabled() ?? false;
 
   void setRawDiagnosticsEnabled(bool enabled) {
-    activeClient?.setRawDiagnosticsEnabled(enabled);
+    diagnosticsClient?.setRawDiagnosticsEnabled(enabled);
   }
 
   BridgeSessionClient _requireActiveClient() => _requireActiveScope().client;
@@ -862,6 +899,7 @@ final class AppSession {
     if (scope == null) return;
     scope.stop();
     _setActiveScope(null);
+    _appService?.setAccount();
     diagnostics.bindAccount(null);
     _auth.recoveryOrigin = null;
     await scope.dispose();
@@ -870,6 +908,7 @@ final class AppSession {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    diagnostics.sessionSnapshot = null;
     _auth.invalidateAttempt();
     final exit = _signingOut;
     return exit == null ? _release() : exit.whenComplete(_release);

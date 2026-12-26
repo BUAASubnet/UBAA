@@ -42,7 +42,7 @@ async fn send(runtime: &mut ClientRuntime, request: HttpRequest, write: bool) ->
         runtime.request(request).await
     }
     .map_err(|error| upload_error(error, write))?;
-    response_json(&endpoint, &response)
+    response_json(runtime, &endpoint, &response)
 }
 fn upload_error(error: UbaaError, write: bool) -> UbaaError {
     if write && error.code == ErrorCode::OutcomeUnknown {
@@ -51,8 +51,12 @@ fn upload_error(error: UbaaError, write: bool) -> UbaaError {
         error
     }
 }
-fn response_json(endpoint: &str, response: &HttpResponse) -> Result<Value> {
-    file_response(response).map_err(UbaaError::with_business_authentication)?;
+fn response_json(
+    runtime: &ClientRuntime,
+    endpoint: &str,
+    response: &HttpResponse,
+) -> Result<Value> {
+    file_response(runtime, response).map_err(UbaaError::with_business_authentication)?;
     if response.status != 200 || response.final_url != endpoint {
         return Err(invalid());
     }
@@ -104,7 +108,7 @@ pub(super) async fn upload(
             .upload_file_part(request, range, progress)
             .await
             .map_err(|error| upload_error(error, true))?;
-        let response = response_json(&url, &response).inspect_err(|error| {
+        let response = response_json(runtime, &url, &response).inspect_err(|error| {
             reject_credential(runtime, stamp, &credential, error);
         })?;
         if response.get("mc").and_then(Value::as_bool) != Some(false)

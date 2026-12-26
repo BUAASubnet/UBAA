@@ -115,6 +115,7 @@ final _featureByWire = <String, Feature>{
   'cloud_print': Feature.cloudPrint,
   'bhpan': Feature.bhpan,
   'ihome': Feature.ihome,
+  'repair': Feature.repair,
   'portal': Feature.portal,
   'network': Feature.network,
   'finance': Feature.finance,
@@ -139,7 +140,6 @@ ErrorEvent? _errorEvent(String name) => switch (name) {
   TelemetryEvents.authFailed => ErrorEvent.authFailed,
   TelemetryEvents.featureFailed => ErrorEvent.featureFailed,
   TelemetryEvents.writeFailed => ErrorEvent.writeFailed,
-  TelemetryEvents.uiErrorShown => ErrorEvent.uiErrorShown,
   TelemetryEvents.crash => ErrorEvent.crash,
   _ => null,
 };
@@ -194,7 +194,12 @@ Future<void> bridgeRecordAppService(
   final fields = record.properties;
   final feature = _featureByWire[fields['feature'] ?? 'app'];
   final route = _route(fields['route'] ?? 'none');
-  if (feature == null || route == null) return;
+  if (feature == null ||
+      route == null ||
+      (feature == Feature.healthCloud &&
+          record.name != TelemetryEvents.featureOpened)) {
+    return;
+  }
   if (_counterEvent(record.name) case final event?) {
     final result = _counterResult(fields['result'] ?? 'success');
     if (result == null) return;

@@ -147,12 +147,11 @@ impl UbaaClient {
                         .await?;
                 }
                 Err(error) if error.is_captcha_required() => {
-                    context.routes[index].diagnostics = None;
                     let manual = manual.ok_or_else(invalid_interaction)?;
                     frames[index] = Some(self.adopt_manual_captcha(context, index, manual).await?);
                 }
                 Err(error) => {
-                    context.routes[index].diagnostics = None;
+                    context.fail_route_diagnostics(index, Some(&error));
                     context.routes[index].state = InteractiveRouteState::Failed;
                     context.routes[index].error = Some(safe_interactive_error(
                         &error.with_auth_stage(crate::error::AuthStage::Submission),

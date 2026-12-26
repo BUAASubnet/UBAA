@@ -55,6 +55,11 @@ enum WriteOperation {
 }
 
 extension WriteOperationText on WriteOperation {
+  String? get telemetryFeature => switch (this) {
+    WriteOperation.bhpan => 'bhpan',
+    WriteOperation.libraryLoanRenew => 'library_loans',
+    _ => feature?.wireName,
+  };
   FeatureId? get feature => switch (this) {
     WriteOperation.bykcSelectCourse ||
     WriteOperation.bykcDeselectCourse ||

@@ -5,6 +5,7 @@ import 'package:ubaa_app/platform.dart'
 
 import '../bridge/bridge_adapter.dart';
 import 'session_services.dart';
+import '../store/resource_store.dart';
 
 /// 当前账号直接读取以及派生的本地成绩基线。
 mixin AppSessionReads {
@@ -84,6 +85,7 @@ mixin AppSessionReads {
     (client) => client.fetchDormitorySnapshot(),
   );
 
+  ResourceStore get store;
   LocalDiagnostics get diagnostics;
   bool get isActive;
   void reportSchoolError(UiError issue);
@@ -93,6 +95,7 @@ mixin AppSessionReads {
     () => isActive,
     reportSchoolError,
     trackWrite,
+    store.telemetry,
   );
 
   ClassroomService? get classroom => services.classroom;

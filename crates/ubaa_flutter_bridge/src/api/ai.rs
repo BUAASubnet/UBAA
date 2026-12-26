@@ -20,6 +20,7 @@ pub enum BridgeAiFailure {
     Cancelled,
     History,
     ContextLimit,
+    Workspace,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -52,6 +53,7 @@ impl From<AiError> for BridgeAiError {
             AiError::InvalidResponse => (BridgeAiFailure::InvalidResponse, None, None),
             AiError::ContextLimit => (BridgeAiFailure::ContextLimit, None, None),
             AiError::History => (BridgeAiFailure::History, None, None),
+            AiError::Workspace => (BridgeAiFailure::Workspace, None, None),
             AiError::Cancelled => (BridgeAiFailure::Cancelled, None, None),
             AiError::Provider { issue, status } => {
                 let failure = match issue {
@@ -167,5 +169,11 @@ mod tests {
         assert_eq!(local.provider_issue, None);
         assert_eq!(local.http_status, None);
         assert_eq!(local.to_string(), "助手请求未完成：SensitiveInput");
+
+        let workspace = BridgeAiError::from(AiError::Workspace);
+        assert_eq!(workspace.failure, BridgeAiFailure::Workspace);
+        assert_eq!(workspace.provider_issue, None);
+        assert_eq!(workspace.http_status, None);
+        assert_eq!(workspace.to_string(), "助手请求未完成：Workspace");
     }
 }

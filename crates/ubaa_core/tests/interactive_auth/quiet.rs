@@ -240,6 +240,8 @@ async fn 静默恢复核验出不同身份时只丢弃恢复期间的诊断() {
 #[tokio::test]
 async fn 身份核对失败保留安全原因() {
     let fixture = Fixture::new(RoutePolicy::Direct);
+    let diagnostics = fixture.client.raw_diagnostics();
+    diagnostics.enable();
     {
         let mut state = fixture.direct.state.lock().unwrap();
         state.page = PLAIN_PAGE.into();
@@ -279,6 +281,8 @@ async fn 身份核对失败保留安全原因() {
             .is_none()
     );
     assert!(!error.message.contains("synthetic-other-account"));
+    let report: serde_json::Value = serde_json::from_str(&diagnostics.export_json()).unwrap();
+    assert_eq!(report["records"], serde_json::json!([]));
 }
 
 #[tokio::test]
