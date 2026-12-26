@@ -10,11 +10,9 @@ impl ClientRuntime {
     pub(crate) async fn download_stream(
         &mut self,
         mut request: HttpRequest,
-        destination: &std::path::Path,
-        limit: u64,
+        mut sink: crate::ports::StreamSink,
         session_cookies: bool,
     ) -> Result<crate::ports::StreamDownload> {
-        let mut sink = crate::ports::StreamSink::new(destination, limit)?;
         let now = self.now();
         if session_cookies {
             self.prepare_request_cookie(&mut request, now)?;

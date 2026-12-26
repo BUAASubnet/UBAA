@@ -334,6 +334,10 @@ final class HostFeatureAccess {
               () => delivery!.downloadCourse(file, current),
               operation: DiagnosticOperation.spocDownload,
             ),
+            downloadCourseZip: (items, current, onTransfer) => _auth.guard(
+              () => delivery!.downloadCourseZip(items, current, onTransfer),
+              operation: DiagnosticOperation.spocDownload,
+            ),
           );
     final classroomAccess = classroom == null || spocFiles == null
         ? null

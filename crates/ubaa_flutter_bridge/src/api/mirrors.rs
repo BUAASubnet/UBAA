@@ -539,6 +539,7 @@ pub struct _SpocCourseFile {
     pub extension: Option<String>,
     pub uploaded_at_text: Option<String>,
     pub download_allowed: bool,
+    pub batch_download_allowed: bool,
 }
 
 #[frb(mirror(SpocDownloadReceipt))]

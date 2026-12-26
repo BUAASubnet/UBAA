@@ -1,39 +1,59 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_app/ui.dart';
 
 import '../../support/host_harness.dart';
+
+const _selected = [
+  SpocCourseFile(
+    id: 'folder',
+    name: '练习',
+    isFolder: true,
+    downloadAllowed: true,
+    batchDownloadAllowed: true,
+  ),
+  SpocCourseFile(
+    id: 'file',
+    name: '讲义.pdf',
+    isFolder: false,
+    downloadAllowed: true,
+    batchDownloadAllowed: true,
+  ),
+];
+
+Future<UbaaMainShell> _mount(
+  WidgetTester tester,
+  _ClassroomAndFilesService service,
+  _Saver saver,
+) async {
+  final client = FakeBridgeSessionClient(
+    accountId: 'fixture',
+    classroom: service,
+    spocFiles: service,
+  );
+  await tester.pumpWidget(
+    buildTestHost(
+      bhpanFileSaver: saver,
+      backend: FakeBridgeAdapter(
+        openClientFactory: () => client,
+        accountClientFactory: (_, _) => client,
+      ),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'fixture', username: 'fixture'),
+      ),
+      preferenceValues: acceptedPrivacyPreferences(),
+      credentialVault: MemoryCredentialVault(),
+    ),
+  );
+  await tester.pumpAndSettle();
+
+  return tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+}
 
 void main() {
   testWidgets('宿主使用 SPOC 课程列表的精确标识打开课堂目录', (tester) async {
     final service = _ClassroomAndFilesService();
-    final client = FakeBridgeSessionClient(
-      accountId: 'fixture',
-      classroom: service,
-      spocFiles: service,
-    );
-    await tester.pumpWidget(
-      buildTestHost(
-        backend: FakeBridgeAdapter(
-          openClientFactory: () => client,
-          accountClientFactory: (_, _) => client,
-        ),
-        localAccountStore: MemoryLocalAccountStore(
-          initialAccount: const LocalAccount(
-            id: 'fixture',
-            username: 'fixture',
-          ),
-        ),
-        preferenceValues: acceptedPrivacyPreferences(),
-        credentialVault: MemoryCredentialVault(),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final shell = await _mount(tester, service, _Saver());
     final access = shell.host.classroomAccess!;
     expect(service.selectedCourseId, isNull);
     final courses = (await access.courses()).data;
@@ -45,6 +65,51 @@ void main() {
     final catalog = await access.service.catalog(courses.last.courseId);
     expect(service.selectedCourseId, 'fixture-002');
     expect(catalog.data.courseId, '102');
+  });
+
+  testWidgets('课件多选经宿主只请求和交付一次 ZIP，离开后只清理暂存', (tester) async {
+    final service = _ClassroomAndFilesService();
+    final saver = _Saver();
+    final shell = await _mount(tester, service, saver);
+    final download = shell.host.spocFiles!.downloadCourseZip!;
+    final receipt = await download(_selected, () => true, (_) {});
+    expect(receipt?.byteLen, 42);
+    expect(service.zipRequests.single, ['folder', 'file']);
+    expect(saver.names, ['课程文件.zip']);
+    expect(saver.destinations.single.delivered, isTrue);
+    expect(saver.destinations.single.discarded, isTrue);
+
+    var current = true;
+    service.onDownload = () => current = false;
+    expect(await download(_selected, () => current, (_) {}), isNull);
+    expect(saver.destinations.last.delivered, isFalse);
+    expect(saver.destinations.last.discarded, isTrue);
+  });
+
+  test('批量下载拒绝空选择与受限项，不弹保存面板', () async {
+    final service = _ClassroomAndFilesService();
+    final saver = _Saver();
+    final delivery = SpocFilesDelivery(service: service, saver: saver);
+    for (final items in const <List<SpocCourseFile>>[
+      [],
+      [
+        ..._selected,
+        SpocCourseFile(
+          id: 'restricted',
+          name: '只允许单项',
+          isFolder: false,
+          downloadAllowed: true,
+          batchDownloadAllowed: false,
+        ),
+      ],
+    ]) {
+      await expectLater(
+        delivery.downloadCourseZip(items, () => true, (_) {}),
+        throwsA(isA<UiError>()),
+      );
+    }
+    expect(saver.destinations, isEmpty);
+    expect(service.zipRequests, isEmpty);
   });
 
   test('作业附件和课件下载清理暂存后仍向调用方抛出异常', () async {
@@ -68,12 +133,18 @@ void main() {
           name: '讲义',
           isFolder: false,
           downloadAllowed: true,
+          batchDownloadAllowed: true,
         ),
         () => true,
       ),
       throwsA(expected),
     );
-    expect(saver.destinations, hasLength(2));
+    service.onDownload = () => throw _ClassroomAndFilesService._downloadFailure;
+    await expectLater(
+      delivery.downloadCourseZip(_selected, () => true, (_) {}),
+      throwsA(expected),
+    );
+    expect(saver.destinations, hasLength(3));
     for (final destination in saver.destinations) {
       expect(destination.discarded, isTrue);
       expect(destination.delivered, isFalse);
@@ -83,12 +154,14 @@ void main() {
 
 class _Saver implements BhpanFileSaver {
   final destinations = <_Destination>[];
+  final names = <String>[];
 
   @override
   Future<BhpanDownloadDestination> select(
     String name,
     bool Function() isCurrent,
   ) async {
+    names.add(name);
     final destination = _Destination();
     destinations.add(destination);
     return destination;
@@ -111,6 +184,8 @@ class _Destination implements BhpanDownloadDestination {
 class _ClassroomAndFilesService implements ClassroomService, SpocFilesService {
   static const _base = DemoClassroomService();
   String? selectedCourseId;
+  final zipRequests = <List<String>>[];
+  void Function()? onDownload;
 
   @override
   Future<SpocRead<List<SpocCourse>>> courses() async => (
@@ -152,6 +227,20 @@ class _ClassroomAndFilesService implements ClassroomService, SpocFilesService {
     SpocCourseFile file,
     String destPath,
   ) async => throw _downloadFailure;
+
+  @override
+  Future<SpocRead<SpocDownloadReceipt>> downloadCourseZip(
+    List<String> ids,
+    String destPath,
+    SpocZipTransfer onTransfer,
+  ) async {
+    zipRequests.add(ids);
+    onDownload?.call();
+    return (
+      route: ConnectionMode.direct,
+      data: const SpocDownloadReceipt(fileName: '课程文件.zip', byteLen: 42),
+    );
+  }
 
   @override
   Future<ClassroomRead<ClassroomSession>> session(

@@ -287,6 +287,15 @@ final class _Files implements SpocFilesService {
     DiagnosticOperation.spocDownload,
     () => service.downloadCourseFile(file, destPath),
   );
+  @override
+  Future<SpocRead<SpocDownloadReceipt>> downloadCourseZip(
+    List<String> ids,
+    String destPath,
+    SpocZipTransfer onTransfer,
+  ) => scope.run(
+    DiagnosticOperation.spocDownload,
+    () => service.downloadCourseZip(ids, destPath, onTransfer),
+  );
 }
 
 final class _Classroom implements ClassroomService {

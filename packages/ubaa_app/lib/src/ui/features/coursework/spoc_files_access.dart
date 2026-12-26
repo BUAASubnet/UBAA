@@ -17,6 +17,13 @@ typedef SpocCourseFileDownload =
       bool Function() current,
     );
 
+typedef SpocCourseZipDownload =
+    Future<SpocDownloadReceipt?> Function(
+      List<SpocCourseFile> items,
+      bool Function() current,
+      SpocZipTransfer onTransfer,
+    );
+
 /// SPOC 文件能力：作业附件、我的提交与课程文件的读取和下载。
 ///
 /// 读取交给 [service]；下载必须经宿主回调，界面不直接决定保存路径。
@@ -25,10 +32,12 @@ class SpocFilesAccess {
     this.service,
     this.downloadFile,
     this.downloadCourseFile,
+    this.downloadCourseZip,
   });
   final SpocFilesService? service;
   final SpocFileDownload? downloadFile;
   final SpocCourseFileDownload? downloadCourseFile;
+  final SpocCourseZipDownload? downloadCourseZip;
 
   bool get canDownload => downloadFile != null;
   bool get canBrowseCourses => service != null;

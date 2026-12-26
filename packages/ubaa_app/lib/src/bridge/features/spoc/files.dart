@@ -3,6 +3,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     as rust
     show
+        BridgeBhpanTransfer,
         BridgeClient,
         BridgeError,
         BridgeReadMeta,
@@ -13,6 +14,7 @@ import 'package:ubaa_app/domain.dart';
 import '../../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../../bridge_exceptions.dart';
 import '../../support/mapping.dart' show bridgeMapError;
+import '../bhpan_cloud_print.dart' show LiveBhpanTransferTask;
 
 final class BridgeSpocFilesService implements SpocFilesService {
   const BridgeSpocFilesService(this.client);
@@ -49,21 +51,7 @@ final class BridgeSpocFilesService implements SpocFilesService {
       courseId: courseId,
       folderId: folderId,
     );
-    return (
-      route: meta.route,
-      data: [
-        for (final item in data)
-          SpocCourseFile(
-            id: item.id,
-            name: item.name,
-            isFolder: item.isFolder,
-            downloadAllowed: item.downloadAllowed,
-            sizeText: item.sizeText,
-            extension: item.extension_,
-            uploadedAtText: item.uploadedAtText,
-          ),
-      ],
-    );
+    return (route: meta.route, data: data);
   });
 
   SpocRead<SpocDownloadReceipt> _receipt(
@@ -101,5 +89,27 @@ final class BridgeSpocFilesService implements SpocFilesService {
         destPath: destPath,
       ),
     );
+  });
+
+  @override
+  Future<SpocRead<SpocDownloadReceipt>> downloadCourseZip(
+    List<String> ids,
+    String destPath,
+    SpocZipTransfer onTransfer,
+  ) => _read(() async {
+    final task = LiveBhpanTransferTask(client, rust.BridgeBhpanTransfer());
+    try {
+      onTransfer(task);
+      return _receipt(
+        await client.spocDownloadCourseZip(
+          ids: ids,
+          destPath: destPath,
+          transfer: task.control,
+        ),
+      );
+    } finally {
+      task.dispose();
+      onTransfer(null);
+    }
   });
 }

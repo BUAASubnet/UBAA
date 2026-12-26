@@ -4,14 +4,13 @@ import 'package:ubaa_app/src/ui/theme.dart';
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/dialogs/sheet.dart' show showUiSheet, UiSheetBody;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
+import '../../shared/file_list/file_tile.dart';
+import '../../shared/file_list/selection_bar.dart';
 import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/text.dart' show uiNonBlank;
+import '../bhpan/transfer_view.dart' show BhpanProgressTile;
 import 'spoc_files_access.dart';
 
-/// 课程文件（课件）浏览：按课程列出文件，可进入文件夹并下载单个文件。
-///
-/// 只读页面：列表来自 [SpocFilesAccess.service]，下载交给宿主回调；
-/// 打包下载整个文件夹和任何写入都不在这里发起。
 class CourseFilesView extends StatefulWidget {
   const CourseFilesView({
     super.key,
@@ -44,7 +43,18 @@ class _CourseFilesViewState extends State<CourseFilesView> {
   var _pulling = false;
   var _coursesLoading = false;
   String? _downloadingId;
+  Set<String>? _selection;
+  bool _zipping = false;
+  bool _cancelled = false;
+  BhpanTransferTask? _transfer;
+  Stream<BhpanTransferProgress>? _progress;
   int _generation = 0;
+
+  @override
+  void dispose() {
+    _transfer?.cancel();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -106,6 +116,7 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     if (service == null || courseId == null) return;
     final generation = ++_generation;
     setState(() {
+      _selection = null;
       _loading = true;
       _error = null;
     });
@@ -139,6 +150,72 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     _loadFiles();
   }
 
+  void _toggle(SpocCourseFile item) {
+    setState(() {
+      final selected = _selection ??= <String>{};
+      if (!selected.add(item.id)) selected.remove(item.id);
+    });
+  }
+
+  Future<void> _downloadZip(List<SpocCourseFile> items) async {
+    final download = widget.access.downloadCourseZip;
+    if (download == null || _zipping || items.isEmpty) return;
+    final generation = _generation;
+    final route = ModalRoute.of(context);
+    bool current() =>
+        _current(generation) && !_cancelled && route?.isActive != false;
+    setState(() {
+      _zipping = true;
+      _cancelled = false;
+    });
+    try {
+      final receipt = await download(items, current, (task) {
+        if (!current()) {
+          task?.cancel();
+          return;
+        }
+        setState(() {
+          _transfer = task;
+          _progress = task == null
+              ? null
+              : Stream<void>.periodic(
+                  const Duration(milliseconds: 150),
+                ).asyncMap((_) => task.progress()).distinct();
+        });
+      });
+      if (!current() || receipt == null) return;
+      setState(() => _selection = null);
+      _saved(receipt);
+    } on Object catch (error) {
+      if (!mounted || !current()) return;
+      showUiSheet<void>(
+        context,
+        builder: (_) => UiSheetBody(
+          title: '课件压缩包未能保存',
+          subtitle: error is UiError ? error.message : '请检查网络或保存位置后重试',
+          children: [
+            Text('本次选择了 ${items.length} 项，可调整选择后重试。'),
+            for (final item in items) Text(item.name),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _zipping = false;
+          _transfer = null;
+          _progress = null;
+        });
+      }
+    }
+  }
+
+  void _saved(SpocDownloadReceipt receipt) => UbaaFeedback.show(
+    context,
+    '已保存 ${receipt.fileName}（${uiFileSize(receipt.byteLen)}）',
+    kind: UbaaFeedbackKind.success,
+  );
+
   Future<void> _download(SpocCourseFile file) async {
     final download = widget.access.downloadCourseFile;
     if (download == null || _downloadingId != null) return;
@@ -151,13 +228,7 @@ class _CourseFilesViewState extends State<CourseFilesView> {
         () => _current(generation) && route?.isActive != false,
       );
       if (!mounted) return;
-      if (receipt != null) {
-        UbaaFeedback.show(
-          context,
-          '已保存 ${receipt.fileName}（${uiFileSize(receipt.byteLen)}）',
-          kind: UbaaFeedbackKind.success,
-        );
-      }
+      if (receipt != null) _saved(receipt);
     } on Object catch (error) {
       if (!mounted) return;
       UbaaFeedback.show(
@@ -226,9 +297,19 @@ class _CourseFilesViewState extends State<CourseFilesView> {
             hasHeader: hasHeader,
             physics: physics,
           );
+    final body = Column(
+      children: [
+        Expanded(child: list),
+        if (_zipping)
+          _zipProgress()
+        else if (_selection case final selected?)
+          _selectionBar(items, selected),
+      ],
+    );
     if (widget.embedded) {
       return RefreshIndicator(
         onRefresh: () async {
+          if (_zipping) return;
           _pulling = true;
           try {
             await _loadFiles();
@@ -236,7 +317,7 @@ class _CourseFilesViewState extends State<CourseFilesView> {
             _pulling = false;
           }
         },
-        child: list,
+        child: body,
       );
     }
     return Scaffold(
@@ -252,16 +333,65 @@ class _CourseFilesViewState extends State<CourseFilesView> {
         actions: [
           IconButton(
             tooltip: '刷新',
-            onPressed: _loading || _coursesLoading
+            onPressed: _loading || _coursesLoading || _zipping
                 ? null
                 : () => _courseId == null ? _loadCourses() : _loadFiles(),
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
-      body: list,
+      body: body,
     );
   }
+
+  Widget _selectionBar(List<SpocCourseFile> items, Set<String> selected) {
+    final available = items.where((item) => item.batchDownloadAllowed);
+    final all = available.every((item) => selected.contains(item.id));
+    return UiSelectionBar(
+      count: selected.length,
+      allSelected: all,
+      onClear: () => setState(() => _selection = null),
+      onToggleAll: () => setState(() {
+        _selection = all ? <String>{} : {for (final item in available) item.id};
+      }),
+      actions: [
+        UiSelectionAction(
+          label: '下载 ZIP',
+          icon: Icons.folder_zip_outlined,
+          onPressed: selected.isEmpty
+              ? null
+              : () => _downloadZip([
+                  for (final item in available)
+                    if (selected.contains(item.id)) item,
+                ]),
+        ),
+      ],
+    );
+  }
+
+  Widget _zipProgress() => SafeArea(
+    top: false,
+    child: StreamBuilder<BhpanTransferProgress>(
+      stream: _progress,
+      builder: (context, snapshot) => BhpanProgressTile(
+        label: snapshot.hasError ? '课程文件.zip · 进度暂不可用' : '课程文件.zip',
+        upload: false,
+        progress:
+            snapshot.data ??
+            const BhpanTransferProgress(
+              phase: BhpanTransferPhase.queued,
+              bytes: 0,
+              total: 0,
+            ),
+        onCancel: _transfer == null || _cancelled
+            ? null
+            : () {
+                setState(() => _cancelled = true);
+                _transfer?.cancel();
+              },
+      ),
+    ),
+  );
 
   Widget _header(ThemeData theme, ColorScheme colors) {
     return Column(
@@ -270,7 +400,7 @@ class _CourseFilesViewState extends State<CourseFilesView> {
         if (_courses.length > 1 || _courseName == null)
           InkWell(
             borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
-            onTap: _coursesLoading ? null : _pickCourse,
+            onTap: _coursesLoading || _zipping ? null : _pickCourse,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
               child: Row(
@@ -328,15 +458,7 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     final isCurrent = current || depth == _path.length;
     return InkWell(
       borderRadius: BorderRadius.circular(6),
-      onTap: isCurrent
-          ? null
-          : () {
-              if (depth == 0) {
-                _upTo(0);
-              } else {
-                _upTo(depth);
-              }
-            },
+      onTap: isCurrent || _zipping ? null : () => _upTo(depth),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
         child: Text(
@@ -406,7 +528,10 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     required bool hasHeader,
     required ScrollPhysics? physics,
   }) {
-    final offset = hasHeader ? 1 : 0;
+    final canSelect =
+        widget.access.downloadCourseZip != null &&
+        items.any((item) => item.batchDownloadAllowed);
+    final offset = hasHeader || canSelect ? 1 : 0;
     return ListView.builder(
       key: const ValueKey('spoc-course-files'),
       physics: physics,
@@ -417,7 +542,25 @@ class _CourseFilesViewState extends State<CourseFilesView> {
       ),
       itemCount: offset + items.length,
       itemBuilder: (context, index) {
-        if (hasHeader && index == 0) return _topSection(theme, colors);
+        if (offset == 1 && index == 0) {
+          return Row(
+            children: [
+              Expanded(
+                child: hasHeader
+                    ? _topSection(theme, colors)
+                    : const SizedBox.shrink(),
+              ),
+              if (canSelect && _selection == null)
+                TextButton.icon(
+                  onPressed: _loading || _downloadingId != null
+                      ? null
+                      : () => setState(() => _selection = {}),
+                  icon: const Icon(Icons.checklist),
+                  label: const Text('多选'),
+                ),
+            ],
+          );
+        }
         final i = index - offset;
         final first = i == 0;
         final last = i == items.length - 1;
@@ -427,105 +570,71 @@ class _CourseFilesViewState extends State<CourseFilesView> {
             first: first,
             last: last,
           ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: _fileRow(
-              items[i],
-              theme,
-              colors,
-              borderRadius: UbaaTheme.groupedRowRadius(
-                first: first,
-                last: last,
-              ),
-            ),
+          child: ClipRRect(
+            borderRadius: UbaaTheme.groupedRowRadius(first: first, last: last),
+            child: _fileRow(items[i]),
           ),
         );
       },
     );
   }
 
-  Widget _fileRow(
-    SpocCourseFile file,
-    ThemeData theme,
-    ColorScheme colors, {
-    required BorderRadius borderRadius,
-  }) {
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: colors.onSurfaceVariant,
-    );
+  Widget _fileRow(SpocCourseFile file) {
+    final selecting = _selection != null;
+    final canSelect =
+        widget.access.downloadCourseZip != null && file.batchDownloadAllowed;
     final canDownload =
         !file.isFolder &&
         file.downloadAllowed &&
         widget.access.downloadCourseFile != null;
-    final busy = _downloadingId == file.id;
-    final size = uiNonBlank(file.sizeText),
-        uploaded = uiNonBlank(file.uploadedAtText);
-    final meta = [if (size != null) '约 $size', ?uploaded];
-    final row = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-      child: Row(
-        children: [
-          Icon(
-            file.isFolder
-                ? Icons.folder_outlined
-                : uiCourseFileIcon(file.extension),
-            size: 22,
-            color: file.isFolder ? colors.primary : colors.onSurfaceVariant,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  file.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.4),
-                ),
-                if (meta.isNotEmpty) Text(meta.join(' · '), style: muted),
-                if (!file.isFolder && !file.downloadAllowed)
-                  Text('老师限制了下载', style: muted),
-              ],
-            ),
-          ),
-          if (file.isFolder)
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Icon(
-                Icons.chevron_right,
-                size: 20,
-                color: colors.onSurfaceVariant,
-              ),
-            )
-          else if (busy)
-            const Padding(
+    final idle = !_loading && !_zipping && _downloadingId == null;
+    return UiFileTile(
+      name: file.name,
+      nameLines: 2,
+      checkboxLabel: '选择 ${file.name}',
+      leading: UiFileTypeIcon(name: file.name, isFolder: file.isFolder),
+      meta: [
+        if (!file.downloadAllowed)
+          '老师限制了下载'
+        else if (widget.access.downloadCourseZip != null && !canSelect)
+          '不支持批量下载',
+        if (uiNonBlank(file.sizeText) case final size?) '约 $size',
+        ?uiNonBlank(file.uploadedAtText),
+      ].join(' · '),
+      selecting: selecting,
+      selected: _selection?.contains(file.id) == true,
+      enabled:
+          idle &&
+          (selecting ? canSelect : file.isFolder || canDownload || canSelect),
+      onLongPress: canSelect ? () => _toggle(file) : null,
+      onMore: null,
+      onTap: selecting
+          ? () => _toggle(file)
+          : file.isFolder
+          ? () => _enter(file)
+          : canDownload
+          ? () => _download(file)
+          : null,
+      trailing: file.isFolder
+          ? const Padding(
               padding: EdgeInsets.all(12),
-              child: SizedBox(
-                width: 18,
-                height: 18,
+              child: Icon(Icons.chevron_right),
+            )
+          : _downloadingId == file.id
+          ? const Padding(
+              padding: EdgeInsets.all(12),
+              child: SizedBox.square(
+                dimension: 18,
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             )
-          else if (canDownload)
-            IconButton(
+          : canDownload
+          ? IconButton(
               tooltip: '下载',
-              onPressed: _downloadingId == null ? () => _download(file) : null,
+              onPressed: idle ? () => _download(file) : null,
               icon: const Icon(Icons.download_outlined, size: 22),
             )
-          else
-            const SizedBox(width: 8),
-        ],
-      ),
-    );
-    return InkWell(
-      borderRadius: borderRadius,
-      onTap: file.isFolder
-          ? () => _enter(file)
-          : canDownload && _downloadingId == null
-          ? () => _download(file)
           : null,
-      child: row,
     );
   }
 }

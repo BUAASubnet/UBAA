@@ -760,6 +760,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String destPath,
   });
 
+  Future<(SpocDownloadReceipt, BridgeReadMeta)> spocDownloadCourseZip({
+    required List<String> ids,
+    required String destPath,
+    required BridgeBhpanTransfer transfer,
+  });
+
   /// 直接提交 SPOC 作业附件。
   ///
   /// # Errors

@@ -1,11 +1,11 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show SpocCourse, SpocDownloadReceipt, SpocSubmittedFile;
+    show SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocSubmittedFile;
 
 import '../bhpan/models.dart';
 import '../common/route.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
-    show SpocCourse, SpocDownloadReceipt, SpocSubmittedFile;
+    show SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocSubmittedFile;
 
 extension SpocUploadProgress on BhpanTransferProgress {
   ({int number, int totalChunks})? get spocChunk {
@@ -26,22 +26,8 @@ final class SpocAttachment extends SpocSubmittedFile {
   final String? sizeText, extension;
 }
 
-final class SpocCourseFile {
-  const SpocCourseFile({
-    required this.id,
-    required this.name,
-    required this.isFolder,
-    required this.downloadAllowed,
-    this.sizeText,
-    this.extension,
-    this.uploadedAtText,
-  });
-  final String id, name;
-  final bool isFolder, downloadAllowed;
-  final String? sizeText, extension, uploadedAtText;
-}
-
 typedef SpocRead<T> = ({T data, ConnectionMode route});
+typedef SpocZipTransfer = void Function(BhpanTransferTask? transfer);
 
 abstract interface class SpocFilesService {
   Future<SpocRead<List<SpocCourse>>> courses();
@@ -56,5 +42,10 @@ abstract interface class SpocFilesService {
   Future<SpocRead<SpocDownloadReceipt>> downloadCourseFile(
     SpocCourseFile file,
     String destPath,
+  );
+  Future<SpocRead<SpocDownloadReceipt>> downloadCourseZip(
+    List<String> ids,
+    String destPath,
+    SpocZipTransfer onTransfer,
   );
 }
