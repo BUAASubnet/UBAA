@@ -87,10 +87,10 @@ class _RepairViewState extends State<RepairView> {
   void initState() {
     super.initState();
     final now = _day(uiCampusNow());
-    _repairStart = _month(now);
+    _repairStart = DateTime(now.year, now.month - 11);
     _repairEnd = _month(now);
     _requestEnd = now;
-    _requestStart = _day(now.subtract(const Duration(days: 29)));
+    _requestStart = _repairStart;
     if (!widget.connecting) unawaited(_load());
   }
 
@@ -162,13 +162,7 @@ class _RepairViewState extends State<RepairView> {
 
   void _switchKind(RepairKind kind) {
     if (kind == _kind || _loading) return;
-    setState(() {
-      _kind = kind;
-      _expanded.clear();
-      _details.clear();
-      _detailLoading.clear();
-      _detailErrors.clear();
-    });
+    _kind = kind;
     unawaited(_load(reset: true));
   }
 
@@ -183,6 +177,8 @@ class _RepairViewState extends State<RepairView> {
       if (reset) {
         _records = [];
         _details.clear();
+        _detailLoading.clear();
+        _detailErrors.clear();
         _expanded.clear();
         _query = null;
       }
@@ -270,6 +266,7 @@ class _RepairViewState extends State<RepairView> {
         _loading) {
       return;
     }
+    final generation = _scope.value;
     final kind = await showUiSheet<RepairKind>(
       context,
       builder: (sheetContext) => UiScopeBoundary(
@@ -293,7 +290,7 @@ class _RepairViewState extends State<RepairView> {
         ),
       ),
     );
-    if (!mounted || kind == null) return;
+    if (!mounted || kind == null || generation != _scope.value) return;
     final outcome = await showUiPage<RepairCreateOutcome>(
       context,
       builder: (_) => UiScopeBoundary(
@@ -301,18 +298,31 @@ class _RepairViewState extends State<RepairView> {
         child: RepairCreatePage(access: access, kind: kind, generation: _scope),
       ),
     );
-    if (!mounted || outcome == null) return;
+    if (!mounted || outcome == null || generation != _scope.value) return;
+    final today = _day(uiCampusNow());
+    final historical = kind == RepairKind.repair
+        ? _repairEnd != _month(today)
+        : _requestEnd != today;
+    final reset = kind != _kind || historical;
+    _kind = kind;
+    if (historical) {
+      if (kind == RepairKind.repair) {
+        _repairStart = _repairEnd = _month(today);
+      } else {
+        _requestStart = _requestEnd = today;
+      }
+    }
     if (outcome == RepairCreateOutcome.created) {
       UbaaFeedback.show(
         context,
         kind == RepairKind.repair ? '报修已提交' : '咨询诉求已提交',
         kind: UbaaFeedbackKind.success,
       );
-      await _load();
+      await _load(reset: reset);
       return;
     }
-    final refreshed = await _load();
-    if (!mounted) return;
+    final refreshed = await _load(reset: reset);
+    if (!mounted || generation != _scope.value) return;
     UbaaFeedback.showWarning(
       context,
       refreshed
@@ -423,6 +433,26 @@ class _RepairViewState extends State<RepairView> {
             ),
         ],
       ),
+      if (_error case final error?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: UiInlineRetry(
+            message: empty ? error.message : '刷新失败：${error.message}。以下为上次的记录',
+            error: error,
+            onRetry: _loading ? null : () => _load(),
+          ),
+        )
+      else if (empty && _loading)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: LoadingPlaceholder(compact: true),
+        )
+      else if (empty)
+        const UiStatePanel(
+          compact: true,
+          icon: Icons.inbox_outlined,
+          title: '暂无记录',
+        ),
     ];
     final createButton = ubaaPositionedCreateButton(
       key: const ValueKey('repair-create'),
@@ -431,49 +461,6 @@ class _RepairViewState extends State<RepairView> {
           ? _openCreate
           : null,
     );
-    if (empty) {
-      return Stack(
-        children: [
-          Positioned.fill(
-            child: PullToRefresh(
-              onRefresh: () => _load(reset: true),
-              child: RefreshViewport(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: UbaaTheme.pageInsets(context, top: 8, bottom: 4),
-                      child: headers.first,
-                    ),
-                    if (_loading)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 12),
-                        child: LoadingPlaceholder(compact: true),
-                      )
-                    else if (_error case final error?)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: UiInlineRetry(
-                          message: error.message,
-                          error: error,
-                          onRetry: () => _load(reset: true),
-                        ),
-                      )
-                    else
-                      const UiStatePanel(
-                        compact: true,
-                        icon: Icons.inbox_outlined,
-                        title: '暂无记录',
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          createButton,
-        ],
-      );
-    }
     return Stack(
       children: [
         Positioned.fill(
@@ -488,28 +475,12 @@ class _RepairViewState extends State<RepairView> {
                   (record) => _recordKey(record) == key.value,
                 );
                 if (recordIndex < 0) return null;
-                return headers.length + (_error == null ? 0 : 1) + recordIndex;
+                return headers.length + recordIndex;
               },
-              itemCount:
-                  headers.length + _records.length + (_error == null ? 0 : 1),
+              itemCount: headers.length + _records.length,
               itemBuilder: (context, index) {
                 if (index < headers.length) return headers[index];
-                final offset = index - headers.length;
-                if (_error != null) {
-                  if (offset == 0) {
-                    final error = _error!;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: UiInlineRetry(
-                        message: '刷新失败：${error.message}。以下为上次的记录',
-                        error: error,
-                        onRetry: _loading ? null : () => _load(),
-                      ),
-                    );
-                  }
-                  return _recordCard(context, _records[offset - 1]);
-                }
-                return _recordCard(context, _records[offset]);
+                return _recordCard(context, _records[index - headers.length]);
               },
             ),
           ),

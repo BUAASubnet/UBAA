@@ -473,72 +473,62 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
     Navigator.pop(context, _unknown ? RepairCreateOutcome.needsRefresh : null);
   }
 
-  Widget _optionDropdown({
+  Widget _optionField({
     required String label,
     required String? value,
     required List<RepairOption> items,
-    required ValueChanged<String?>? onChanged,
+    required ValueChanged<String>? onChanged,
     String? emptyText,
   }) {
-    final selected = items.any((item) => item.id == value) ? value : null;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: DropdownButtonFormField<String>(
-        key: ValueKey('$label:${selected ?? ''}:${items.length}'),
-        initialValue: selected,
-        isExpanded: true,
-        decoration: InputDecoration(
-          labelText: label,
-          helperText: items.isEmpty && emptyText != null && !_loadingInit
-              ? emptyText
-              : null,
+    String name(RepairOption item) =>
+        item.name.trim().isEmpty ? item.id : item.name;
+    final selected = items.where((item) => item.id == value).firstOrNull;
+    final enabled = onChanged != null && items.isNotEmpty;
+    Future<void> pick() async {
+      final generation = widget.generation?.value;
+      final result = await showUiSheet<String>(
+        context,
+        builder: (sheetContext) => UiScopeBoundary.wrap(
+          widget.generation,
+          UiSheetBody(
+            title: label,
+            children: [
+              for (final item in items)
+                ListTile(
+                  title: Text(name(item)),
+                  selected: item.id == value,
+                  onTap: () => Navigator.pop(sheetContext, item.id),
+                ),
+            ],
+          ),
         ),
-        items: [
-          for (final item in items)
-            DropdownMenuItem(
-              value: item.id,
-              child: Text(
-                item.name.trim().isEmpty ? item.id : item.name,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-        onChanged: onChanged == null || items.isEmpty ? null : onChanged,
-      ),
-    );
-  }
+      );
+      if (!mounted ||
+          generation != widget.generation?.value ||
+          result == null ||
+          result == value) {
+        return;
+      }
+      onChanged?.call(result);
+    }
 
-  Widget _choiceDropdown({
-    required String label,
-    required String? value,
-    required List<RepairChoice> items,
-    required ValueChanged<String?>? onChanged,
-    String? emptyText,
-  }) {
-    final selected = items.any((item) => item.value == value) ? value : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: DropdownButtonFormField<String>(
-        key: ValueKey('$label:${selected ?? ''}:${items.length}'),
-        initialValue: selected,
-        isExpanded: true,
-        decoration: InputDecoration(
-          labelText: label,
-          helperText: items.isEmpty && emptyText != null && !_loadingInit
-              ? emptyText
-              : null,
+      child: InkWell(
+        onTap: enabled ? pick : null,
+        child: InputDecorator(
+          isEmpty: selected == null,
+          decoration: InputDecoration(
+            enabled: enabled,
+            labelText: label,
+            helperText: items.isEmpty ? emptyText : null,
+            suffixIcon: const Icon(Icons.arrow_drop_down),
+          ),
+          child: Text(
+            selected == null ? '' : name(selected),
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
-        items: [
-          for (final item in items)
-            DropdownMenuItem(
-              value: item.value,
-              child: Text(
-                item.label.trim().isEmpty ? item.value : item.label,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-        onChanged: onChanged == null || items.isEmpty ? null : onChanged,
       ),
     );
   }
@@ -618,14 +608,13 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
               title: '地址信息',
               description: '校区、社区与建筑来自学校当前目录',
               children: [
-                _optionDropdown(
+                _optionField(
                   label: '校区',
                   value: _campusId,
                   items: campusItems,
                   emptyText: '暂无可选校区',
                   onChanged: directoryEditable
                       ? (value) {
-                          if (value == null || value == _campusId) return;
                           setState(() {
                             _campusId = value;
                             _error = null;
@@ -648,14 +637,13 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                       onRetry: _retryDirectory,
                     ),
                   ),
-                _optionDropdown(
+                _optionField(
                   label: '社区',
                   value: _communityId,
                   items: communityItems,
                   emptyText: _campusId == null ? null : '该校区暂无可选社区',
                   onChanged: directoryEditable && _campusId != null
                       ? (value) {
-                          if (value == null || value == _communityId) return;
                           setState(() {
                             _communityId = value;
                             _error = null;
@@ -664,7 +652,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                         }
                       : null,
                 ),
-                _optionDropdown(
+                _optionField(
                   label: '建筑',
                   value: _buildingId,
                   items: buildingItems,
@@ -729,13 +717,17 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                       ),
                       Padding(
                         padding: const EdgeInsets.only(left: 4),
-                        child: TextButton(
-                          onPressed:
-                              editable &&
-                                  (_appointmentDate != null ||
-                                      _appointmentTime.text.isNotEmpty)
-                              ? _clearAppointment
-                              : null,
+                        child: ValueListenableBuilder(
+                          valueListenable: _appointmentTime,
+                          builder: (context, time, child) => TextButton(
+                            onPressed:
+                                editable &&
+                                    (_appointmentDate != null ||
+                                        time.text.isNotEmpty)
+                                ? _clearAppointment
+                                : null,
+                            child: child!,
+                          ),
                           child: const Text('清除'),
                         ),
                       ),
@@ -746,14 +738,16 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                     controller: _appointmentTime,
                     enabled: editable,
                     keyboardType: TextInputType.datetime,
-                    onChanged: (_) => setState(() => _error = null),
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
+                    },
                     decoration: const InputDecoration(
                       labelText: '预约时间（选填，HH:mm）',
                       hintText: '例如 09:30',
                     ),
                   ),
                 ] else ...[
-                  _optionDropdown(
+                  _optionField(
                     label: '诉求类型',
                     value: _requestType,
                     items: requestTypes,
@@ -765,10 +759,13 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                           })
                         : null,
                   ),
-                  _choiceDropdown(
+                  _optionField(
                     label: '类别',
                     value: _optionValue,
-                    items: choices,
+                    items: [
+                      for (final choice in choices)
+                        RepairOption(id: choice.value, name: choice.label),
+                    ],
                     onChanged: editable
                         ? (value) => setState(() {
                             _optionValue = value;

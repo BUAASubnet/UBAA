@@ -62,12 +62,20 @@ class _Service implements RepairService {
   ) => throw UnimplementedError();
 
   @override
-  Future<RepairResult<List<RepairOption>>> campuses() =>
-      throw UnimplementedError();
+  Future<RepairResult<List<RepairOption>>> campuses() async => RepairResult(
+    const [RepairOption(id: 'campus', name: '测试校区')],
+    ConnectionMode.direct,
+  );
 
   @override
-  Future<RepairResult<List<RepairOption>>> communities(String orgId) =>
-      throw UnimplementedError();
+  Future<RepairResult<List<RepairOption>>> communities(String orgId) async =>
+      RepairResult(
+        List.generate(
+          100,
+          (index) => RepairOption(id: '$index', name: '社区$index'),
+        ),
+        ConnectionMode.direct,
+      );
 
   @override
   Future<RepairResult<List<RepairOption>>> buildings(
@@ -80,8 +88,14 @@ class _Service implements RepairService {
       throw UnimplementedError();
 
   @override
-  Future<RepairResult<RepairAppointmentForm>> appointmentForm() =>
-      throw UnimplementedError();
+  Future<RepairResult<RepairAppointmentForm>> appointmentForm() async =>
+      RepairResult(
+        const RepairAppointmentForm(
+          minDate: '2026-12-26',
+          maxDate: '2026-12-29',
+        ),
+        ConnectionMode.direct,
+      );
 
   @override
   Future<RepairResult<RepairCreated>> create(
@@ -98,10 +112,14 @@ class _Service implements RepairService {
   }) => throw UnimplementedError();
 }
 
-Future<void> _pump(WidgetTester tester, _Service service) async {
+Future<void> _pump(
+  WidgetTester tester,
+  _Service service, {
+  TargetPlatform platform = TargetPlatform.macOS,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
-      theme: ThemeData(platform: TargetPlatform.macOS),
+      theme: ThemeData(platform: platform),
       home: Scaffold(
         body: RepairView(access: RepairAccess(service: service)),
       ),
@@ -111,6 +129,48 @@ Future<void> _pump(WidgetTester tester, _Service service) async {
 }
 
 void main() {
+  testWidgets('报修地址按需展开，弹出键盘后保留选项和输入', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.android),
+        home: RepairCreatePage(
+          kind: RepairKind.repair,
+          access: RepairAccess(service: _Service()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(InkWell, '校区'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('测试校区'));
+    await tester.pumpAndSettle();
+    expect(find.text('社区99', skipOffstage: false), findsNothing);
+    await tester.enterText(find.byType(TextFormField).first, '合成房间');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(find.text('合成房间'), findsOneWidget);
+    expect(find.text('测试校区'), findsOneWidget);
+  });
+
+  testWidgets('手机空列表仍可切换类别并重试', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final service = _Service();
+    await _pump(tester, service, platform: TargetPlatform.android);
+    expect(find.text('暂无记录'), findsOneWidget);
+    service.onList = () async => throw StateError('offline');
+    await tester.tap(find.text('咨询诉求'));
+    await tester.pumpAndSettle();
+    service.onList = null;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无记录'), findsOneWidget);
+  });
+
   testWidgets('已有记录刷新失败时保留旧记录并显示重试', (tester) async {
     var fail = false;
     final service = _Service()
