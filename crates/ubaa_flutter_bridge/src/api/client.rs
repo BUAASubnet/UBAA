@@ -886,6 +886,8 @@ impl BridgeClient {
 }
 
 impl BridgeClient {
+    /// # Errors
+    /// 日期范围无效或随手拍列表读取失败时返回错误。
     pub async fn repair_list(
         &self,
         query: RepairListQuery,
@@ -898,6 +900,8 @@ impl BridgeClient {
             .await
     }
 
+    /// # Errors
+    /// 目标不是当前列表中的唯一报修单或详情读取失败时返回错误。
     pub async fn repair_detail(
         &self,
         query: RepairListQuery,
@@ -912,6 +916,8 @@ impl BridgeClient {
             .await
     }
 
+    /// # Errors
+    /// 照片不属于当前报修单或图片读取失败时返回错误。
     pub async fn repair_photo(
         &self,
         query: RepairListQuery,
@@ -932,6 +938,8 @@ impl BridgeClient {
             .await
     }
 
+    /// # Errors
+    /// 无法读取随手拍校区目录时返回错误。
     pub async fn repair_campuses(
         &self,
     ) -> Result<(Vec<RepairOption>, BridgeReadMeta), BridgeError> {
@@ -943,6 +951,8 @@ impl BridgeClient {
             .await
     }
 
+    /// # Errors
+    /// 校区标识无效或区域目录读取失败时返回错误。
     pub async fn repair_communities(
         &self,
         org_id: String,
@@ -955,6 +965,8 @@ impl BridgeClient {
             .await
     }
 
+    /// # Errors
+    /// 校区或区域标识无效、楼栋目录读取失败时返回错误。
     pub async fn repair_buildings(
         &self,
         org_id: String,
@@ -968,6 +980,8 @@ impl BridgeClient {
             .await
     }
 
+    /// # Errors
+    /// 无法读取诉求表单或类别目录时返回错误。
     pub async fn repair_request_form(
         &self,
     ) -> Result<(RepairRequestForm, BridgeReadMeta), BridgeError> {
@@ -979,6 +993,8 @@ impl BridgeClient {
             .await
     }
 
+    /// # Errors
+    /// 无法读取报修表单或确定预约日期范围时返回错误。
     pub async fn repair_repair_form(
         &self,
     ) -> Result<(RepairAppointmentForm, BridgeReadMeta), BridgeError> {
@@ -990,6 +1006,8 @@ impl BridgeClient {
             .await
     }
 
+    /// # Errors
+    /// 评价目标已变化或评价状态无法识别时返回错误。
     pub async fn repair_review(
         &self,
         query: RepairListQuery,
@@ -1003,6 +1021,8 @@ impl BridgeClient {
             .await
     }
 
+    /// # Errors
+    /// 表单或路线校验失败时拒绝创建；发送后无法确认时返回 `OutcomeUnknown`。
     pub async fn repair_create(
         &self,
         input: RepairCreateInput,
@@ -1014,6 +1034,8 @@ impl BridgeClient {
             .await
     }
 
+    /// # Errors
+    /// 目标不可评价、评分或路线无效时拒绝提交；发送后无法确认时返回 `OutcomeUnknown`。
     pub async fn repair_review_submit(
         &self,
         query: RepairListQuery,
