@@ -5,7 +5,9 @@ mod parser;
 #[cfg(test)]
 mod tests;
 
-use crate::domain::{DormitoryInfo, DormitorySnapshot, ElectricityMeter, ElectricityMeters};
+use crate::domain::{
+    DormitoryInfo, DormitorySnapshot, ElectricityMeter, ElectricityMeters, MeterKind,
+};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::internal::route_state::DormitoryCredential;
 use crate::ports::{HttpRequest, HttpResponse};
@@ -16,7 +18,8 @@ const PERSON_DETAIL: &str =
     "https://gy.buaa.edu.cn/appou/person/search/queryPersonDetailInfoByPersonsn";
 const METER_HOST: &str = "shsd.buaa.edu.cn";
 const METER_CATALOG: &str = "http://shsd.buaa.edu.cn/PubBuaa/QueryIdData";
-const METER_DETAIL: &str = "http://shsd.buaa.edu.cn/BuaaPay/Meter";
+const XUEYUAN_AC_CATALOG: &str = "https://xylktsd.buaa.edu.cn/PubBuaa/QueryIdData";
+const METER_DETAIL: &str = "/BuaaPay/Meter";
 
 pub(crate) async fn info(runtime: &mut ClientRuntime) -> Result<DormitoryInfo> {
     for attempt in 0..2 {
@@ -155,44 +158,81 @@ async fn fetch_meters(
     dormitory: &DormitoryInfo,
     generation: u64,
 ) -> Result<(Vec<ElectricityMeter>, Option<String>)> {
-    // 电表目录与读数接口为公开只读请求，绝不附带公寓 token 或 SSO 凭据。
-    let catalog_url = url::Url::parse(METER_CATALOG)
-        .map_err(|_| parser::failure("meter_catalog", "url_invalid"))?;
-    let (response, upgraded_https) =
-        get_meter_resource(runtime, &catalog_url, generation, "宿舍电表目录").await?;
-    let candidates = parser::candidates(&response.body)
-        .map_err(|error| error.with_response(&response.body, Some(response.status)))?;
-    let (selected, mut problems) = parser::select_meters(dormitory, candidates);
-    let mut meters = Vec::with_capacity(selected.len());
-    for (label, candidate) in selected {
-        let mut url = url::Url::parse(METER_DETAIL)
-            .map_err(|_| parser::failure("meter_detail", "url_invalid"))?;
-        if upgraded_https {
-            url.set_scheme("https")
-                .map_err(|()| parser::failure("meter_detail", "url_invalid"))?;
-        }
-        url.query_pairs_mut()
-            .append_pair("id", &candidate.id.to_string());
-        // 单表故障不影响另一块表。会话、路线恢复和跳转校验错误仍交给调用方。
-        let reading = match get_meter_resource(runtime, &url, generation, "宿舍电表读数").await
+    // 学院路按站点分表，沙河在同一目录里按地址后缀分表。ID 只在各自站点内唯一。
+    let sources: &[(&str, Option<MeterKind>)] = if dormitory.campus == "学院路校区" {
+        &[
+            (XUEYUAN_AC_CATALOG, Some(MeterKind::AirConditioning)),
+            (METER_CATALOG, Some(MeterKind::Lighting)),
+        ]
+    } else {
+        &[(METER_CATALOG, None)]
+    };
+    let mut meters = Vec::with_capacity(2);
+    let mut problems = Vec::new();
+    let mut catalog_failure = None;
+    for &(source, fixed_kind) in sources {
+        // 目录与详情共用原站点，保留同站 HTTPS 升级。公开请求不附带公寓令牌。
+        let mut url =
+            url::Url::parse(source).map_err(|_| parser::failure("meter_catalog", "url_invalid"))?;
+        let catalog = match get_meter_resource(runtime, &url, generation, "宿舍电表目录").await
         {
-            Ok((response, _)) => parser::meter(&response.body, &candidate),
+            Ok((response, upgraded_https)) => {
+                if upgraded_https {
+                    url.set_scheme("https")
+                        .map_err(|()| parser::failure("meter_catalog", "url_invalid"))?;
+                }
+                parser::candidates(&response.body)
+                    .map_err(|error| error.with_response(&response.body, Some(response.status)))
+            }
             Err(error) if is_meter_read_failure(&error) => Err(error),
             Err(error) => return Err(error),
         };
-        match reading {
-            Ok(meter) => meters.push(meter),
-            Err(error) => {
-                tracing::warn!(
-                    meter = label,
-                    code = ?error.code,
-                    status = error.diagnostic().status,
-                    reason = error.diagnostic().reason.as_deref(),
-                    "宿舍电表读取失败"
-                );
-                problems.push(format!("{label}电表读取失败，请稍后刷新"));
+        let candidates = match catalog {
+            Ok(candidates) => candidates,
+            Err(error) if let Some(kind) = fixed_kind => {
+                problems.push(format!(
+                    "{}电表目录读取失败，请稍后刷新",
+                    parser::label(kind)
+                ));
+                catalog_failure = Some(error);
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        let (selected, notices) = parser::select_meters(dormitory, candidates, fixed_kind);
+        problems.extend(notices);
+        url.set_path(METER_DETAIL);
+        for (kind, candidate) in selected {
+            let label = parser::label(kind);
+            url.query_pairs_mut()
+                .clear()
+                .append_pair("id", &candidate.id.to_string());
+            // 单表故障不影响另一块表。会话、路线恢复和跳转校验错误仍交给调用方。
+            let reading = match get_meter_resource(runtime, &url, generation, "宿舍电表读数").await
+            {
+                Ok((response, _)) => parser::meter(&response.body, &candidate, kind),
+                Err(error) if is_meter_read_failure(&error) => Err(error),
+                Err(error) => return Err(error),
+            };
+            match reading {
+                Ok(meter) => meters.push(meter),
+                Err(error) => {
+                    tracing::warn!(
+                        meter = label,
+                        code = ?error.code,
+                        status = error.diagnostic().status,
+                        reason = error.diagnostic().reason.as_deref(),
+                        "宿舍电表读取失败"
+                    );
+                    problems.push(format!("{label}电表读取失败，请稍后刷新"));
+                }
             }
         }
+    }
+    if meters.is_empty()
+        && let Some(error) = catalog_failure
+    {
+        return Err(error);
     }
     let meter_notice = (!problems.is_empty()).then(|| problems.join("；"));
     Ok((meters, meter_notice))
