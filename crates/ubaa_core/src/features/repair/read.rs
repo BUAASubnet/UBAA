@@ -1,7 +1,5 @@
 //! 随手拍只读操作：列表、详情、照片、目录、表单与评价。
 
-use std::collections::BTreeMap;
-
 use crate::domain::{
     RepairAppointmentForm, RepairDetail, RepairImage, RepairKind, RepairListQuery, RepairOption,
     RepairPage, RepairRecord, RepairRequestForm, RepairReviewTarget, RepairReviewView,
@@ -63,18 +61,7 @@ pub(super) async fn fetch_list_with_pn(
     let path = list_path(query.kind);
     let page = get_business(runtime, path, &[], pn).await?;
     let html = String::from_utf8_lossy(&page.body);
-    let mut form: BTreeMap<String, String> = parser::parse_get_business_hidden(&html);
-    match query.kind {
-        RepairKind::Repair => {
-            form.insert("inpBeginDate".into(), query.start.clone());
-            form.insert("inpEndDate".into(), query.end.clone());
-        }
-        RepairKind::Request => {
-            form.insert("dtStart".into(), query.start.clone());
-            form.insert("dtEnd".into(), query.end.clone());
-        }
-    }
-    let pairs: Vec<(String, String)> = form.into_iter().collect();
+    let pairs = parser::parse_list_form(&html, query)?;
     let response = post_form_business(runtime, path, &pairs, pn).await?;
     let body = String::from_utf8_lossy(&response.body);
     parser::parse_list(&body, query.kind)

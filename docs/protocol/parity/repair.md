@@ -7,7 +7,7 @@
 - 入口为 `GET https://repair.buaa.edu.cn/Buaa/BuaaIndex.aspx`。未登录时经 `sso.buaa.edu.cn` 认证，登录后的业务 URL 同时携带 `source=autologin` 与服务端动态下发的 `pn`。业务入口缺少 `source=autologin` 会返回“请先进行客户认证！”。
 - 随手拍支持现有 Auto、Direct 与 WebVPN 路由。WebVPN 使用真实网关 `https://d.buaa.edu.cn`；进入 WebVPN 时由 Core 对 `repair.buaa.edu.cn` 业务 URL 使用既有包装规则，读取响应再按相同规则归一化并校验 host、path 与查询参数。
 - `pn` 不进入路线状态、SQLite、Bridge DTO、诊断或日志。每次读取和写入前都 fresh GET 入口页并仅在本次操作内存中保存它；L1 重认证或路线回退后必须从头重新进入入口，不能复用旧 `pn`。
-- 列表读取使用 fresh WebForms 表单 POST。报修筛选字段为 `inpBeginDate`、`inpEndDate`，格式 `yyyy-MM`；咨询及诉求筛选字段为 `dtStart`、`dtEnd`，格式 `yyyy-MM-dd`，范围不超过 12 个月。只提交页面实际存在的隐藏字段与白名单业务字段。
+- 列表读取使用 fresh WebForms 表单 POST。报修筛选字段为 `inpBeginDate`、`inpEndDate`（`yyyy-MM`）及 `ctl00$content$btnQuery=查询`；咨询及诉求为 `dtStart`、`dtEnd`（`yyyy-MM-dd`，范围不超过 12 个月）及 `ctl00$content$btnSubmit=查询`。只提交同一表单中实际存在的隐藏字段、日期和对应查询按钮，不提交切房、下载等按钮。
 - 新建表单只从目标 `<form>` 收集未禁用的隐藏字段，并按已观察的 WebForms 字段白名单提交，不把任意隐藏字段或地址目录编号当作上游字段。报修预约允许不选；若选择，`inpDate` 与 `ctl00$content$ddlTime` 必须成对提交，日期取页面脚本给出的范围（今天至今天后 3 天），时间为 `HH:mm`，选择今天时不得早于当前上海分钟。房屋隐藏字段只原样保留 fresh 页面下发的值，不写入校区目录中的社区编号；页面出现真实 `ddlHouse` 目录时的行为尚未观察，发送前拒绝。
 - 详情、照片和评价目标必须先用相同筛选条件 fresh 读取列表重新解析，不从调用方字符串任意拼业务 URL。错误 `c=` 的评价页不能解释为“不存在”或“未评价”。
 - 写操作均走现有 `CommandExecutor`、`WriteCommandSpec` 与 `SubsystemKind::Repair`，绑定调用方确认的 `expected_route`，一次只发送一个 POST。发送前失败可重新执行整条命令；一旦 POST 已发出，任何超时、网络错误、非预期状态、重定向或结构歧义都转为 `OutcomeUnknown`，不得自动重试或切换路线。
@@ -35,6 +35,12 @@
 | 评价提交 | fresh 评价页表单 POST；**写操作未实测** | 同上 | 同上 | 单个 `ctl00$content$btnSubmit` POST；三项评分 `1..=5` 映射为上游 `0..=4`；业务字段与 fresh 隐藏字段一同提交 | 表单编码；不记录正文 | 无新增常量 | POST 响应未知；写后 fresh GET 同一评价 URL，要求只读、提交控件消失、三项评分和内容与提交一致才确认 | 同上；发送后异常一律 `OutcomeUnknown`；UI 禁重复提交并在关闭后页面重读列表 | 发送前失败不刷新列表；无匹配回读即未知 |
 
 ## 专项记录
+
+### 2026-12-26：列表查询与创建前空基线
+
+- Direct 只读对照：同一历史范围只回传隐藏字段和日期时，页面仍显示默认月份；带上对应的「查询」按钮后，两类列表均返回历史记录。非空记录除 `li.label` 外，还包含 `.list-table-detail tr` 的首列标签与第二列 `td.detail`，报修首列不要求有 `title` 类。
+- 两类空提示均在独立的 `#content_pnl_errorArea #content_lblError`。报修提示「没有您的服务申请记录」时 `#content_divList` 只剩下载控件；诉求提示「没有您的投诉建议信息！」时没有列表容器。仅同类提示精确匹配且无记录时判空；无提示、其他错误或提示与记录冲突不能充当创建前空基线。
+- 此次 WebVPN 复核跳转网关登录页，待重新登录后以同样的当月和历史范围复查查询按钮与空提示。创建前空基线、单次发送与回读仅用合成响应验证，未向学校提交工单。
 
 ### 2026-12-26：Direct 与 WebVPN 只读证据
 

@@ -1,13 +1,15 @@
 use super::parser;
 use crate::domain::{RepairKind, RepairPhotoUpload};
 use crate::features::repair::image::normalize_upload_photos;
-use crate::ports::HttpRequest;
+use crate::ports::{HttpMethod, HttpRequest};
 use crate::runtime::ClientRuntime;
 use crate::session::FileSessionStore;
 use image::ImageEncoder as _;
 use std::sync::{Arc, Mutex};
 
-fn client_runtime(transport: impl crate::ports::HttpTransport + 'static) -> ClientRuntime {
+fn client_runtime(
+    transport: impl crate::ports::HttpTransport + 'static,
+) -> (ubaa_test_support::TestTempDir, ClientRuntime) {
     let dir = ubaa_test_support::test_temp_dir("repair-fixture").unwrap();
     let store = FileSessionStore::new(&dir).unwrap();
     let version = store.load_dual_versioned().unwrap();
@@ -22,7 +24,9 @@ fn client_runtime(transport: impl crate::ports::HttpTransport + 'static) -> Clie
             Some(&crate::session::DualSessionSnapshot::new(Some(slot), None)),
         )
         .unwrap();
-    ClientRuntime::new(crate::domain::ConnectionMode::Direct, transport, store).unwrap()
+    let runtime =
+        ClientRuntime::new(crate::domain::ConnectionMode::Direct, transport, store).unwrap();
+    (dir, runtime)
 }
 
 fn html(body: &str) -> Vec<u8> {
@@ -46,12 +50,17 @@ fn entry_request() -> impl Fn(&HttpRequest) -> bool {
     }
 }
 
+const REPAIR_QUERY: &str = "<form><input type='hidden' name='__VIEWSTATE' value='fixture'>
+    <input name='inpBeginDate'><input name='inpEndDate'>
+    <input name='ctl00$content$btnQuery' type='submit' value='查询'>
+    <input name='download' type='submit' value='下载'></form>";
+const EMPTY_REPAIR: &str = "<div id='content_pnl_errorArea'>
+    <span id='content_lblError'>没有您的服务申请记录</span></div>
+    <div id='content_divList'><input type='submit' value='下载'></div>";
+
 #[tokio::test]
-async fn 报修列表空状态与结构错误可区分() {
-    let requests = Arc::new(Mutex::new(Vec::<HttpRequest>::new()));
-    let seen = Arc::clone(&requests);
+async fn 报修查询带日期和查询按钮且空提示在列表外() {
     let transport = crate::facade::testing::FnTransport(move |request: HttpRequest| {
-        seen.lock().unwrap().push(request.clone());
         if entry_request()(&request) {
             return Ok(response(
                 &request,
@@ -60,68 +69,114 @@ async fn 报修列表空状态与结构错误可区分() {
             ));
         }
         if request.url.contains("/Buaa/FwList.aspx") {
-            return Ok(response(
-                &request,
-                "/Buaa/FwList.aspx",
-                html(
-                    "<form><input type='hidden' name='__VIEWSTATE' value='fixture'></form>\
-                     <div id='content_divList'>没有您的服务申请记录</div>",
-                ),
-            ));
+            if request.method == HttpMethod::Get {
+                return Ok(response(&request, "/Buaa/FwList.aspx", html(REPAIR_QUERY)));
+            }
+            let pairs = url::form_urlencoded::parse(&request.body)
+                .collect::<std::collections::BTreeMap<_, _>>();
+            assert_eq!(pairs["__VIEWSTATE"], "fixture");
+            assert_eq!(pairs["inpBeginDate"], "2026-01");
+            assert_eq!(pairs["inpEndDate"], "2026-12");
+            assert_eq!(pairs["ctl00$content$btnQuery"], "查询");
+            assert!(!pairs.contains_key("download"));
+            return Ok(response(&request, "/Buaa/FwList.aspx", html(EMPTY_REPAIR)));
         }
         panic!("意外路径: {}", request.url);
     });
-    let mut runtime = client_runtime(transport);
+    let (_dir, mut runtime) = client_runtime(transport);
     let page = super::read::list(
         &mut runtime,
         crate::domain::RepairListQuery {
             kind: RepairKind::Repair,
-            start: "2026-12".into(),
+            start: "2026-01".into(),
             end: "2026-12".into(),
         },
     )
     .await
     .unwrap();
     assert_eq!(page.items, []);
+}
 
-    let requests = Arc::new(Mutex::new(Vec::<HttpRequest>::new()));
-    let seen = Arc::clone(&requests);
+#[test]
+fn 仅明确的同类提示可判空且查询不能使用创建按钮() {
+    let empty = "<div id='content_pnl_errorArea'><span id='content_lblError'>没有您的投诉建议信息！</span></div>";
+    let page = parser::parse_list(empty, RepairKind::Request).unwrap();
+    assert_eq!(page.items, []);
+    assert!(parser::parse_list(empty, RepairKind::Repair).is_err());
+    assert!(parser::parse_list("<div id='content_divList'></div>", RepairKind::Repair).is_err());
+    let mixed = format!("{empty}<div id='content_divList'><div class='list_table'></div></div>");
+    assert!(parser::parse_list(&mixed, RepairKind::Request).is_err());
+    let query = crate::domain::RepairListQuery {
+        kind: RepairKind::Request,
+        start: "2026-01-01".into(),
+        end: "2026-12-26".into(),
+    };
+    assert!(parser::parse_list_form("<form><input name='dtStart'><input name='dtEnd'><input name='ctl00$content$btnSubmit' type='submit' value='提交'></form>", &query).is_err());
+}
+
+#[tokio::test]
+async fn 当月无报修记录时只创建一次并回读新增工单() {
+    let writes = Arc::new(Mutex::new(0));
+    let seen = Arc::clone(&writes);
     let transport = crate::facade::testing::FnTransport(move |request: HttpRequest| {
-        seen.lock().unwrap().push(request.clone());
-        if entry_request()(&request) {
-            return Ok(response(
-                &request,
-                "/Buaa/BuaaIndex.aspx",
-                html("<a href='/Buaa/FwList.aspx?source=autologin&pn=fixture-pn'>入口</a>"),
-            ));
-        }
-        Ok(response(
-            &request,
-            "/Buaa/FwList.aspx",
-            html("<form><input type='hidden' name='__VIEWSTATE' value='fixture'></form>"),
+        let mut writes = seen.lock().unwrap();
+        let path = url::Url::parse(&request.url).unwrap();
+        let body = match (path.path(), request.method) {
+            ("/Buaa/BuaaIndex.aspx", HttpMethod::Get) => return Ok(response(
+                &request, path.path(), html("<a href='/Buaa/FwList.aspx?source=autologin&pn=fixture-pn'>入口</a>"),
+            )),
+            ("/Buaa/fwsq.aspx", HttpMethod::Get) => "<form>
+                <input type='hidden' name='__VIEWSTATE' value='fixture'>
+                <input type='hidden' id='hidlbl_houseId' name='ctl00$content$sevHeader$hidlbl_houseId'>
+                <input name='inpDate'><input id='ddlorderTime' type='time'>
+                <input type='hidden' name='ctl00$content$ddlTime'>
+                <input name='ctl00$content$CampusName'><input name='ctl00$content$BuildID'>
+                <input name='ctl00$content$inpPhone'><input name='ctl00$content$inpUnit'>
+                <input name='ctl00$content$DetailAddress'><textarea name='ctl00$content$txtContent'></textarea>
+                <input type='hidden' name='ctl00$content$hidWeiXinServerIds'>
+                <input type='submit' name='ctl00$content$btnSubmit' value='提交'></form>",
+            ("/Ajax/UserRequestService.ashx", HttpMethod::Post) => r#"{"Status":true,"obj":[{"ID":"1","Name":"合成目录"}]}"#,
+            ("/Buaa/FwList.aspx", HttpMethod::Get) => REPAIR_QUERY,
+            ("/Buaa/FwList.aspx", HttpMethod::Post) if *writes == 0 => EMPTY_REPAIR,
+            ("/Buaa/fwsq.aspx", HttpMethod::Post) => {
+                *writes += 1;
+                ""
+            }
+            ("/Buaa/FwList.aspx", HttpMethod::Post) => r#"<div id='content_divList'><div class='list_table'>
+                <span class='setFinishedColor'>已提交</span><li class='label'>内容</li><li>合成报修</li>
+                <a onclick="GoViewProcess('fixture-id','fixture-bill')">详情</a></div></div>"#,
+            _ => panic!("意外请求"),
+        };
+        Ok(crate::ports::HttpResponse::new(
+            200,
+            request.url,
+            html(body),
         ))
     });
-    let mut runtime = client_runtime(transport);
-    assert!(
-        super::read::list(
-            &mut runtime,
-            crate::domain::RepairListQuery {
-                kind: RepairKind::Repair,
-                start: "2026-12".into(),
-                end: "2026-12".into(),
-            },
-        )
-        .await
-        .is_err()
-    );
+    let (_dir, mut runtime) = client_runtime(transport);
+    let input = crate::domain::RepairCreateInput {
+        kind: RepairKind::Repair,
+        campus_id: "1".into(),
+        community_id: "1".into(),
+        building_id: "1".into(),
+        room: "合成房间".into(),
+        phone: "00000000".into(),
+        content: "合成报修".into(),
+        appointment_date: None,
+        appointment_time: None,
+        unit: None,
+        request_type: None,
+        option_value: None,
+        photos: vec![],
+    };
+    let created = super::write::create(&mut runtime, input).await.unwrap();
+    assert_eq!(created.record.bill_no, "fixture-bill");
+    assert_eq!(*writes.lock().unwrap(), 1);
 }
 
 #[tokio::test]
 async fn 诉求非空列表展示字段并保留评价目标() {
-    let requests = Arc::new(Mutex::new(Vec::<HttpRequest>::new()));
-    let seen = Arc::clone(&requests);
     let transport = crate::facade::testing::FnTransport(move |request: HttpRequest| {
-        seen.lock().unwrap().push(request.clone());
         if entry_request()(&request) {
             return Ok(response(
                 &request,
@@ -135,10 +190,19 @@ async fn 诉求非空列表展示字段并保留评价目标() {
             return Ok(response(
                 &request,
                 "/Buaa/tsList.aspx",
-                html("<form><input type='hidden' name='__VIEWSTATE' value='fixture'></form>"),
+                html(
+                    "<form><input type='hidden' name='__VIEWSTATE' value='fixture'>
+                      <input name='dtStart'><input name='dtEnd'>
+                      <input name='ctl00$content$btnSubmit' type='submit' value='查询'></form>",
+                ),
             ));
         }
         if request.url.contains("/Buaa/tsList.aspx") {
+            let pairs = url::form_urlencoded::parse(&request.body)
+                .collect::<std::collections::BTreeMap<_, _>>();
+            assert_eq!(pairs["dtStart"], "2026-11-26");
+            assert_eq!(pairs["dtEnd"], "2026-12-26");
+            assert_eq!(pairs["ctl00$content$btnSubmit"], "查询");
             return Ok(response(
                 &request,
                 "/Buaa/tsList.aspx",
@@ -158,7 +222,7 @@ async fn 诉求非空列表展示字段并保留评价目标() {
         }
         panic!("意外路径: {}", request.url);
     });
-    let mut runtime = client_runtime(transport);
+    let (_dir, mut runtime) = client_runtime(transport);
     let page = super::read::list(
         &mut runtime,
         crate::domain::RepairListQuery {
@@ -172,6 +236,7 @@ async fn 诉求非空列表展示字段并保留评价目标() {
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.items[0].status, "已处理");
     assert_eq!(page.items[0].fields[0].label, "类别");
+    assert_eq!(page.items[0].fields.last().unwrap().value, "合成内容");
     assert_eq!(page.items[0].bill_no, "20261201.T000001");
     assert_eq!(
         page.items[0]
@@ -222,7 +287,7 @@ async fn 诉求详情和照片在core直接拒绝() {
     let transport = crate::facade::testing::FnTransport(|request: HttpRequest| {
         panic!("不应发送网络请求: {}", request.url);
     });
-    let mut runtime = client_runtime(transport);
+    let (_dir, mut runtime) = client_runtime(transport);
     let query = crate::domain::RepairListQuery {
         kind: RepairKind::Request,
         start: "2026-11-26".into(),

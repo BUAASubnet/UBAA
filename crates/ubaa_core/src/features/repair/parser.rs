@@ -10,9 +10,9 @@ use serde_json::Value;
 use url::Url;
 
 use crate::domain::{
-    RepairAppointmentForm, RepairChoice, RepairDetail, RepairField, RepairKind, RepairOption,
-    RepairPage, RepairPhoto, RepairProgress, RepairRecord, RepairRequestForm, RepairReviewState,
-    RepairReviewTarget, RepairReviewView, RepairScores,
+    RepairAppointmentForm, RepairChoice, RepairDetail, RepairField, RepairKind, RepairListQuery,
+    RepairOption, RepairPage, RepairPhoto, RepairProgress, RepairRecord, RepairRequestForm,
+    RepairReviewState, RepairReviewTarget, RepairReviewView, RepairScores,
 };
 use crate::error::{Result, UbaaError};
 
@@ -504,36 +504,30 @@ fn parse_review_target(
 
 pub(super) fn parse_list(html: &str, kind: RepairKind) -> Result<RepairPage> {
     let document = Html::parse_document(html);
-    let Some(_container) = document
+    let tables: Vec<_> = document
         .select(&Selector::parse("#content_divList").unwrap())
+        .flat_map(|container| container.select(&LIST_TABLE))
+        .collect();
+    if let Some(error) = document
+        .select(&Selector::parse("#content_pnl_errorArea #content_lblError").unwrap())
         .next()
-    else {
-        let error = document
-            .select(&Selector::parse("#content_lblError").unwrap())
-            .next()
-            .map(element_text)
-            .filter(|text| !text.is_empty());
-        if let Some(error) = error {
-            if error.contains("一次最多可查询12个月") {
-                return Err(UbaaError::invalid_input(
-                    "咨询及诉求查询范围不能超过 12 个月",
-                ));
-            }
+        .map(element_text)
+        .filter(|text| !text.is_empty())
+    {
+        if kind == RepairKind::Request
+            && error == "一次最多可查询12个月的历史记录，请重新选择日期！"
+        {
+            return Err(UbaaError::invalid_input(
+                "咨询及诉求查询范围不能超过 12 个月",
+            ));
+        }
+        let empty_marker = match kind {
+            RepairKind::Repair => "没有您的服务申请记录",
+            RepairKind::Request => "没有您的投诉建议信息！",
+        };
+        if error != empty_marker {
             return Err(invalid_response_with("upstream_error"));
         }
-        return Err(invalid_response());
-    };
-    let container = document
-        .select(&Selector::parse("#content_divList").unwrap())
-        .next()
-        .ok_or_else(invalid_response)?;
-    let container_text = normalize_text(&container.text().collect::<String>());
-    let empty_marker = match kind {
-        RepairKind::Repair => "没有您的服务申请记录",
-        RepairKind::Request => "没有您的投诉建议信息！",
-    };
-    let tables: Vec<ElementRef<'_>> = container.select(&LIST_TABLE).collect();
-    if container_text.contains(empty_marker) {
         if !tables.is_empty() {
             return Err(invalid_response_with("ambiguous_empty_state"));
         }
@@ -555,7 +549,8 @@ pub(super) fn parse_list(html: &str, kind: RepairKind) -> Result<RepairPage> {
             .map(element_text)
             .filter(|text| !text.is_empty())
             .ok_or_else(invalid_response)?;
-        let fields = parse_record_fields(*table);
+        let mut fields = parse_record_fields(*table);
+        fields.extend(parse_detail_table_fields(*table));
         if fields.is_empty() {
             return Err(invalid_response());
         }
@@ -594,7 +589,7 @@ pub(super) fn parse_list(html: &str, kind: RepairKind) -> Result<RepairPage> {
     Ok(RepairPage { kind, items })
 }
 
-fn parse_detail_table_fields(document: &Html) -> Vec<RepairField> {
+fn parse_detail_table_fields(document: ElementRef<'_>) -> Vec<RepairField> {
     let mut fields = Vec::new();
     for row in document.select(&DETAIL_ROW) {
         let cells: Vec<_> = row
@@ -734,7 +729,7 @@ pub(super) fn parse_detail(
     bill_no: String,
 ) -> Result<RepairDetail> {
     let document = Html::parse_document(html);
-    let mut fields = parse_detail_table_fields(&document);
+    let mut fields = parse_detail_table_fields(document.root_element());
     for table in document.select(&LIST_TABLE) {
         for field in parse_record_fields(table) {
             if !fields
@@ -920,12 +915,28 @@ pub(super) fn normalize_content(value: &str) -> String {
         .to_owned()
 }
 
-pub(super) fn parse_get_business_hidden(html: &str) -> BTreeMap<String, String> {
+pub(super) fn parse_list_form(
+    html: &str,
+    query: &RepairListQuery,
+) -> Result<Vec<(String, String)>> {
     let document = Html::parse_document(html);
-    let Some(form) = document.select(&FORM).next() else {
-        return BTreeMap::new();
+    let form = document.select(&FORM).next().ok_or_else(invalid_response)?;
+    let (start, end, submit) = match query.kind {
+        RepairKind::Repair => ("inpBeginDate", "inpEndDate", "ctl00$content$btnQuery"),
+        RepairKind::Request => ("dtStart", "dtEnd", "ctl00$content$btnSubmit"),
     };
-    hidden_inputs(form).into_iter().collect()
+    let controls = form_controls(form);
+    if !controls.contains(start)
+        || !controls.contains(end)
+        || find_submit_value(form, submit).as_value() != Some("查询")
+    {
+        return Err(invalid_response_with("list_query_controls"));
+    }
+    let mut pairs: BTreeMap<_, _> = hidden_inputs(form).into_iter().collect();
+    pairs.insert(start.into(), query.start.clone());
+    pairs.insert(end.into(), query.end.clone());
+    pairs.insert(submit.into(), "查询".into());
+    Ok(pairs.into_iter().collect())
 }
 
 fn validate_form_hidden_names(hidden: &[(String, String)]) -> Result<()> {
