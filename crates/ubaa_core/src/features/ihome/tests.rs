@@ -147,30 +147,35 @@ fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
                 "模拟回读失败",
             ));
         }
-        let appeal = serde_json::json!({"id":42,"content":"测试诉求","is_follow":i32::from(s.followed),"is_praise":i32::from(s.supported)});
-        let data = if url.path() == "/api/general_set_more" {
-            assert_eq!(
-                url.query_pairs().collect::<Vec<_>>(),
-                vec![
-                    ("key[]".into(), "fabulous".into()),
-                    ("key[]".into(), "fabulous_show".into())
-                ]
-            );
-            serde_json::json!([{"key":"fabulous","value":if s.support_enabled{"1"}else{"0"}},{"key":"fabulous_show","value":"支持"}])
-        } else if url.path() == "/api/mobile/types" {
-            assert_eq!(url.query(), Some("type_mark=SQLB"));
-            serde_json::json!({"SQLB":[{"id":1,"type_name":"诉求"}]})
-        } else if url.path() == "/api/appeal" {
-            serde_json::json!({"current_page":1,"last_page":2,"total":2,"data":[appeal]})
-        } else {
-            appeal
-        };
+        let data = response_data(&url, &s);
         response.body =
             serde_json::to_vec(&serde_json::json!({"code":20000,"success":true,"data":data}))
                 .unwrap();
         Ok(response)
     })
 }
+
+fn response_data(url: &url::Url, s: &Scenario) -> serde_json::Value {
+    let appeal = serde_json::json!({"id":42,"content":"测试诉求","is_follow":i32::from(s.followed),"is_praise":i32::from(s.supported)});
+    if url.path() == "/api/general_set_more" {
+        assert_eq!(
+            url.query_pairs().collect::<Vec<_>>(),
+            vec![
+                ("key[]".into(), "fabulous".into()),
+                ("key[]".into(), "fabulous_show".into())
+            ]
+        );
+        serde_json::json!([{"key":"fabulous","value":if s.support_enabled{"1"}else{"0"}},{"key":"fabulous_show","value":"支持"}])
+    } else if url.path() == "/api/mobile/types" {
+        assert_eq!(url.query(), Some("type_mark=SQLB"));
+        serde_json::json!({"SQLB":[{"id":1,"type_name":"诉求"}]})
+    } else if url.path() == "/api/appeal" {
+        serde_json::json!({"current_page":1,"last_page":2,"total":2,"data":[appeal]})
+    } else {
+        appeal
+    }
+}
+
 fn empty_response(request: &HttpRequest) -> HttpResponse {
     HttpResponse {
         status: 200,

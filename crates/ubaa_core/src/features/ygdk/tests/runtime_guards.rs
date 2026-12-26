@@ -496,6 +496,14 @@ fn 最终发送后的传输失败归一为阳光打卡固定未知文案() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+fn invalidate_credential(runtime: &ClientRuntime, credential: &YgdkCredential) -> u64 {
+    let state = runtime.feature_state();
+    let generation = state.ygdk.generation();
+    assert!(state.ygdk.store_credential(generation, credential.clone()));
+    state.ygdk.clear();
+    generation
+}
+
 #[test]
 fn 带业务凭据的每类请求在发送入口发现代次失效时零传输() {
     let calls = Arc::new(AtomicUsize::new(0));
@@ -526,14 +534,7 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
         ("term", "/api/Front/Clockin/Term/get", false),
         ("records", "/api/Front/Clockin/Clockin/getList", true),
     ] {
-        let generation = runtime.feature_state().ygdk.generation();
-        assert!(
-            runtime
-                .feature_state()
-                .ygdk
-                .store_credential(generation, credential.clone())
-        );
-        runtime.feature_state().ygdk.clear();
+        let generation = invalidate_credential(&runtime, &credential);
         let result = if with_query {
             executor.block_on(post_with_query(
                 &mut runtime,
@@ -555,14 +556,7 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
         assert_eq!(calls.load(Ordering::SeqCst), 0, "{case}");
     }
 
-    let upload_generation = runtime.feature_state().ygdk.generation();
-    assert!(
-        runtime
-            .feature_state()
-            .ygdk
-            .store_credential(upload_generation, credential.clone())
-    );
-    runtime.feature_state().ygdk.clear();
+    let upload_generation = invalidate_credential(&runtime, &credential);
     let upload_error = executor
         .block_on(upload_photo(
             &mut runtime,
@@ -577,14 +571,7 @@ fn 带业务凭据的每类请求在发送入口发现代次失效时零传输()
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 
-    let final_generation = runtime.feature_state().ygdk.generation();
-    assert!(
-        runtime
-            .feature_state()
-            .ygdk
-            .store_credential(final_generation, credential.clone())
-    );
-    runtime.feature_state().ygdk.clear();
+    let final_generation = invalidate_credential(&runtime, &credential);
     runtime.begin_non_idempotent_operation();
     let final_error = executor
         .block_on(post_non_idempotent(
