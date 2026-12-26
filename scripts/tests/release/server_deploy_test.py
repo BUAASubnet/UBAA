@@ -112,6 +112,77 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(self.live(), {**incoming, 'channels': {**incoming['channels'], 'github': github}})
         self.run.assert_any_call('systemctl', 'restart', 'ubaa-app.service')
 
+    def test_内容发布保留GitHub发布元数据并合并最低版本门控与平台覆盖(self):
+        github = {
+            'latest_version': '2.0.2+2020',
+            'min_supported_version': '2.0.0',
+            'url': 'https://www.ubaa.top/download',
+            'release_notes': '正式发布说明',
+        }
+        deploy.atomic_json(deploy.STATE / 'content.json', self.content(github=github))
+        deploy.atomic_json(deploy.STATE / 'published.json', {})
+        incoming = self.content(
+            github={
+                'latest_version': '9.9.9',
+                'min_supported_version': '2.0.2',
+                'url': 'https://example.invalid/ignored',
+                'release_notes': '应被忽略',
+                'platforms': {
+                    'android': {'min_supported_version': '2.0.2+2020'},
+                    'linux': {'min_supported_version': None},
+                },
+            },
+            app_store={'latest_version': '2.0.3'},
+        )
+        with patch.object(deploy, 'healthy', return_value=True):
+            deploy.content(incoming)
+        self.assertEqual(self.live()['channels']['github'], {
+            'latest_version': '2.0.2+2020',
+            'url': 'https://www.ubaa.top/download',
+            'release_notes': '正式发布说明',
+            'min_supported_version': '2.0.2',
+            'platforms': {
+                'android': {'min_supported_version': '2.0.2+2020'},
+                'linux': {'min_supported_version': None},
+            },
+        })
+        clear = self.content(
+            github={'min_supported_version': None, 'url': 'https://www.ubaa.top/download'},
+            app_store={'latest_version': '2.0.3'},
+        )
+        with patch.object(deploy, 'healthy', return_value=True):
+            deploy.content(clear)
+        self.assertEqual(self.live()['channels']['github'], {
+            'latest_version': '2.0.2+2020',
+            'url': 'https://www.ubaa.top/download',
+            'release_notes': '正式发布说明',
+            'min_supported_version': None,
+        })
+
+    def test_内容发布拒绝高于已发布版本的GitHub最低版本门控(self):
+        github = {
+            'latest_version': '2.0.2+2020',
+            'min_supported_version': None,
+            'url': 'https://www.ubaa.top/download',
+            'release_notes': '正式发布说明',
+        }
+        previous = self.content(github=github)
+        deploy.atomic_json(deploy.STATE / 'content.json', previous)
+        deploy.atomic_json(deploy.STATE / 'published.json', {})
+        for invalid_github in [
+            {'min_supported_version': '2.0.2+2021', 'url': 'https://www.ubaa.top/download'},
+            {'min_supported_version': '2.1.0', 'url': 'https://www.ubaa.top/download'},
+            {
+                'min_supported_version': None,
+                'url': 'https://www.ubaa.top/download',
+                'platforms': {'android': {'min_supported_version': '2.0.3'}},
+            },
+        ]:
+            with self.assertRaisesRegex(ValueError, 'min_supported_version 不能高于已发布版本'):
+                deploy.content(self.content(github=invalid_github))
+        self.assertEqual(self.live(), previous)
+        self.run.assert_not_called()
+
     def test_内容发布健康检查失败时恢复原内容(self):
         previous = self.content(app_store={'latest_version': '2.0.2'})
         deploy.atomic_json(deploy.STATE / 'content.json', previous)
@@ -182,9 +253,56 @@ class DeployTest(unittest.TestCase):
             deploy.publish('v2.0.3')
         result = self.live()
         self.assertEqual(result['channels']['github']['latest_version'], '2.0.3+2030')
+        self.assertIsNone(result['channels']['github']['min_supported_version'])
         self.assertEqual(result['channels']['github']['release_notes'], '- 新增功能。')
         self.assertEqual(result['channels']['app_store'], live['channels']['app_store'])
         self.assertEqual(result['announcements'], live['announcements'])
+
+    def test_正式发布保留线上GitHub最低版本门控与平台覆盖(self):
+        manifest = {'version': '2.0.3', 'build': '2030', 'notes': '- 新增功能。'}
+        directory = deploy.ROOT / 'downloads/releases/v2.0.3/2030'
+        directory.mkdir(parents=True)
+        deploy.atomic_json(directory / 'release.json', manifest)
+        deploy.atomic_json(directory / 'distribution.json', {'complete': True})
+        live = self.content(github={
+            'latest_version': '2.0.2+2020',
+            'min_supported_version': '2.0.1',
+            'url': 'https://www.ubaa.top/download',
+            'release_notes': '旧说明',
+            'platforms': {'android': {'min_supported_version': '2.0.2'}},
+        })
+        deploy.atomic_json(deploy.STATE / 'content.json', live)
+        with patch.object(deploy.urllib.request, 'urlopen',
+                          return_value=io.BytesIO(json.dumps(manifest).encode())):
+            deploy.publish('v2.0.3')
+        self.assertEqual(self.live()['channels']['github'], {
+            'latest_version': '2.0.3+2030',
+            'url': 'https://www.ubaa.top/download',
+            'release_notes': '- 新增功能。',
+            'min_supported_version': '2.0.1',
+            'platforms': {'android': {'min_supported_version': '2.0.2'}},
+        })
+
+    def test_正式发布版本低于线上最低版本门控时不改写线上状态(self):
+        manifest = {'version': '2.0.2', 'build': '2020', 'notes': '- 旧版本。'}
+        directory = deploy.ROOT / 'downloads/releases/v2.0.2/2020'
+        directory.mkdir(parents=True)
+        deploy.atomic_json(directory / 'release.json', manifest)
+        deploy.atomic_json(directory / 'distribution.json', {'complete': True})
+        live = self.content(github={
+            'latest_version': '2.0.3+2030',
+            'min_supported_version': '2.0.3',
+            'url': 'https://www.ubaa.top/download',
+            'release_notes': '新说明',
+        })
+        deploy.atomic_json(deploy.STATE / 'content.json', live)
+        with patch.object(deploy.urllib.request, 'urlopen',
+                          return_value=io.BytesIO(json.dumps(manifest).encode())):
+            with self.assertRaisesRegex(ValueError, 'min_supported_version 不能高于已发布版本'):
+                deploy.publish('v2.0.2')
+        self.assertEqual(self.live(), live)
+        self.assertFalse((deploy.STATE / 'published.json').exists())
+        self.run.assert_not_called()
 
     def test_正式发布清单缺少更新说明时不改写线上内容(self):
         manifest = {'version': '2.0.3', 'build': '2030'}

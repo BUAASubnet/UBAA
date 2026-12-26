@@ -39,6 +39,61 @@ def point(link, target):
 
 
 CHANNELS = ('github', 'app_store', 'app_gallery')
+PLATFORMS = frozenset(('android', 'ios', 'ohos', 'macos', 'windows', 'linux'))
+STABLE_VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(?:\+\d+)?$')
+
+
+def stable_version_key(version):
+    if not isinstance(version, str) or len(version) > 48 or not STABLE_VERSION_RE.fullmatch(version):
+        raise ValueError('无效的正式版本号')
+    release, _, build = version.partition('+')
+    return (*map(int, release.split('.')), int(build or '0'))
+
+
+def extract_github_policy(channel):
+    if channel is None:
+        return None, None
+    if not isinstance(channel, dict):
+        raise ValueError('无效的 GitHub 渠道配置')
+    minimum = channel.get('min_supported_version')
+    if minimum is not None:
+        stable_version_key(minimum)
+    platforms_raw = channel.get('platforms')
+    if platforms_raw is None:
+        return minimum, None
+    if not isinstance(platforms_raw, dict):
+        raise ValueError('无效的 GitHub 平台覆盖配置')
+    platforms = {}
+    for platform, override in platforms_raw.items():
+        if platform not in PLATFORMS or not isinstance(override, dict):
+            raise ValueError('无效的 GitHub 平台覆盖配置')
+        if 'min_supported_version' in override:
+            override_min = override['min_supported_version']
+            if override_min is not None:
+                stable_version_key(override_min)
+            platforms[platform] = {'min_supported_version': override_min}
+    return minimum, platforms or None
+
+
+def merge_github_channel(release_channel, policy_channel):
+    merged = {
+        key: value
+        for key, value in release_channel.items()
+        if key not in ('min_supported_version', 'platforms')
+    }
+    minimum, platforms = extract_github_policy(policy_channel)
+    latest = merged.get('latest_version')
+    latest_key = stable_version_key(latest) if latest is not None else None
+    if minimum is not None and latest_key is not None and stable_version_key(minimum) > latest_key:
+        raise ValueError('GitHub 渠道的 min_supported_version 不能高于已发布版本')
+    merged['min_supported_version'] = minimum
+    if platforms is not None:
+        for platform, override in platforms.items():
+            override_min = override['min_supported_version']
+            if override_min is not None and latest_key is not None and stable_version_key(override_min) > latest_key:
+                raise ValueError(f'GitHub 渠道 {platform} 的 min_supported_version 不能高于已发布版本')
+        merged['platforms'] = platforms
+    return merged
 
 
 def write_content(content):
@@ -62,9 +117,14 @@ def content(incoming):
     path = STATE / 'content.json'
     previous = path.read_text() if path.exists() else None
     incoming = json.loads(json.dumps(incoming))
-    # GitHub 渠道只由正式发布事件更新，内容发布保留线上值。
+    # GitHub 渠道的版本、地址和更新说明由正式发布事件维护；内容发布仅更新其最低版本门控策略。
     if previous is not None and (STATE / 'published.json').exists():
-        incoming['channels']['github'] = json.loads(previous)['channels']['github']
+        live_github = json.loads(previous)['channels']['github']
+        incoming_github = incoming['channels']['github']
+        if incoming_github is None:
+            incoming['channels']['github'] = live_github
+        elif isinstance(live_github, dict):
+            incoming['channels']['github'] = merge_github_channel(live_github, incoming_github)
     write_content(incoming)
     try:
         run('systemctl', 'restart', 'ubaa-app.service')
@@ -217,17 +277,21 @@ def publish(tag):
     directory = candidates / build
     if not (directory / 'distribution.json').exists() or json.loads((directory / 'release.json').read_text()) != manifest:
         raise ValueError('公开 Release 尚未完成服务器和云盘分发')
-    atomic_json(STATE / 'published.json', manifest)
-    run('chown', 'ubaa:ubaa', str(STATE / 'published.json'))
     live = STATE / 'content.json'
     source = live if live.exists() else ROOT / 'app_service/current/content.json'
-    content = json.loads(source.read_text())
-    content['channels']['github'] = {
+    current_content = json.loads(source.read_text())
+    release_github = {
         'latest_version': manifest['version'] + '+' + build,
-        'min_supported_version': '2.0.0',
-        'url': 'https://www.ubaa.top/download', 'release_notes': notes,
+        'url': 'https://www.ubaa.top/download',
+        'release_notes': notes,
     }
-    write_content(content)
+    current_content['channels']['github'] = merge_github_channel(
+        release_github,
+        current_content['channels'].get('github'),
+    )
+    atomic_json(STATE / 'published.json', manifest)
+    run('chown', 'ubaa:ubaa', str(STATE / 'published.json'))
+    write_content(current_content)
     run('systemctl', 'restart', 'ubaa-app.service')
 
 

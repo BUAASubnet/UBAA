@@ -1,5 +1,8 @@
 {
-  "github": null,
+  "github": {
+    "min_supported_version": null,
+    "url": "https://www.ubaa.top/download"
+  },
   "app_store": {
     "latest_version": "2.3.0",
     "min_supported_version": null,

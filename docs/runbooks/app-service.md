@@ -38,7 +38,7 @@
 
 正式公告和渠道来源分别为 `docs/site/announcements/` 和 `services/app_service/config/channels.json`，从 dev 发布，不必等待合入 main。[内容发布工作流](../../.github/workflows/app-content.yml)在 dev 的相关改动或手动触发时先运行 `just app-service-content-check`，再把渠道和应用内公告随运行描述发给服务器。维护者也可以运行 `just app-service-publish` 手动触发。
 
-服务器只替换 `/var/lib/ubaa/content.json` 中的渠道和公告，不更换应用代码，然后重启应用清空响应缓存并检查 `/healthz`，重启或健康检查失败时恢复原内容。GitHub 渠道由正式发布事件维护；已有公开发布记录时，内容发布保留线上的 GitHub 渠道。
+服务器只替换 `/var/lib/ubaa/content.json` 中的渠道和公告，不更换应用代码，然后重启应用清空响应缓存并检查 `/healthz`，重启或健康检查失败时恢复原内容。GitHub 渠道的 `latest_version`、`url` 和 `release_notes` 由正式发布事件维护；已有公开发布记录时，内容发布保留这些发布字段，并将 `channels.json` 中 `github` 的 `min_supported_version`（及按平台的 `min_supported_version` 覆盖）合并生效（要求不高于线上已发布版本；若 `github` 为 `null` 则完全保留线上值）。
 
 内容发布与文档站共用只允许 dev 的 `docs-production` 环境和独立的受限部署密钥（服务器 `authorized_keys` 通过 `command="sudo -n /usr/local/lib/ubaa/deploy.py --role docs"` 硬编码限制该密钥仅能执行 `docs` 与 `content` 操作，无法触及应用部署、发布包或学校凭据）。内容发布使用单独的 `app-content-production` 并发组，避免排队时被应用部署取消；服务器部署锁使两者串行。内容发布不跳过旧提交，因为后续不改内容的提交不会再次触发发布。`/usr/local/lib/ubaa/deploy.py` 由 root 单独维护并同步到服务器。
 
@@ -72,7 +72,7 @@ Grafana 使用内置 PostgreSQL 数据源。匿名访问和自行注册关闭，
 
 文件按 `v版本/构建号` 保存。旧版本保留，商店专用 IPA 和 HarmonyOS APP 不进入公开下载。上传前记录 pending，成功后记录 complete；未知结果先读取目录，不自动重复上传。再次分发已成功的文件时核对远端名称和长度并跳过。已有同名文件但缺少成功状态时停止，维护者核对后再恢复。
 
-服务器文件下载与云盘上传均完成后才写入 `distribution.json`。手动公开 GitHub Release 后，[发布同步工作流](../../.github/workflows/release-published.yml)核对公开 `release.json` 与服务器完整分发记录，再在线上内容的基础上更新下载页和 GitHub 渠道。App Store 与 AppGallery 渠道在商店实际可下载后修改 `channels.json`，从 dev 发布。
+服务器文件下载与云盘上传均完成后才写入 `distribution.json`。手动公开 GitHub Release 后，[发布同步工作流](../../.github/workflows/release-published.yml)核对公开 `release.json` 与服务器完整分发记录，再在线上内容的基础上更新下载页和 GitHub 渠道的版本、地址与更新说明，同时保留线上已配置的 `min_supported_version` 及按平台覆盖。App Store 与 AppGallery 渠道在商店实际可下载后修改 `channels.json`，从 dev 发布。
 
 ## 证书与网络
 
