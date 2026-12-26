@@ -67,6 +67,8 @@ class YgdkPhotoInput {
   final String mimeType;
 }
 
+typedef PhotoAttachmentInput = YgdkPhotoInput;
+
 /// 阳光打卡 typed 提交参数。所有字段均只在一次写意图生命周期内存在。
 @immutable
 class YgdkSubmitInput {

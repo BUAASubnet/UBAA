@@ -155,8 +155,17 @@ Future<DormitorySnapshot> bridgeFetchDormitorySnapshot(
   rust.BridgeClient client,
 ) async {
   try {
-    final (snapshot, _) = await client.dormitorySnapshot();
-    return snapshot;
+    final (snapshot, meta) = await client.dormitorySnapshot();
+    final meterError = meta.meterError == null
+        ? null
+        : UbaaErrorMapper.fromException(bridgeMapError(meta.meterError!));
+    return DormitorySnapshot(
+      dormitory: snapshot.dormitory,
+      meters: snapshot.meters,
+      meterNotice: snapshot.meterNotice,
+      meterError: meterError,
+      route: meta.read.route,
+    );
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }

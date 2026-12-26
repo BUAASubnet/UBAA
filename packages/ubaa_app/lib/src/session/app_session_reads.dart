@@ -97,6 +97,7 @@ mixin AppSessionReads {
   ClassroomService? get classroom => services.classroom;
   SpocFilesService? get spocFiles => services.files;
   IhomeService? get ihome => services.ihome;
+  RepairService? get repair => services.repair;
   BhpanService? get bhpan => services.bhpan;
   CloudPrintService? get cloudPrint => services.cloudPrint;
   AgendaBackend? get agendaBackend => client.agendaBackend;

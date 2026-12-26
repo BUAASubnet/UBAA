@@ -131,8 +131,6 @@ fn personal_key(key: &str) -> bool {
             | "teachername"
             | "student"
             | "personsn"
-            | "dormitoryinfo"
-            | "bedcode"
             | "avatar"
             | "avatarurl"
             | "picurl"
@@ -160,6 +158,7 @@ pub(super) fn query_key(key: &str) -> bool {
                 | "identifier"
                 | "filename"
                 | "relativepath"
+                | "pn"
         )
 }
 

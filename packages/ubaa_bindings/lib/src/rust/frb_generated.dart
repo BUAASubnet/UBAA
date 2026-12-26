@@ -24,6 +24,7 @@ import 'api/cache.dart';
 import 'api/campus.dart';
 import 'api/client.dart';
 import 'api/cloud_print.dart';
+import 'api/dormitory.dart';
 import 'api/finance.dart';
 import 'api/initialization.dart';
 import 'api/interactive_auth.dart';
@@ -97,7 +98,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1402554149;
+  int get rustContentHash => 1787768573;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -848,7 +849,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiClientBridgeClientDispose({required BridgeClient that});
 
-  Future<(DormitorySnapshot, BridgeReadMeta)>
+  Future<(DormitorySnapshot, BridgeDormitoryMeta)>
   crateApiClientBridgeClientDormitorySnapshot({required BridgeClient that});
 
   Future<(EvaluationCoursesResponse, BridgeReadMeta)?>
@@ -1148,6 +1149,71 @@ abstract class RustLibApi extends BaseApi {
     required BridgeClient that,
     required BridgeInteractiveLogin login,
     required ConnectionMode route,
+  });
+
+  Future<(List<RepairOption>, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairBuildings({
+    required BridgeClient that,
+    required String orgId,
+    required String communityId,
+  });
+
+  Future<(List<RepairOption>, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairCampuses({required BridgeClient that});
+
+  Future<(List<RepairOption>, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairCommunities({
+    required BridgeClient that,
+    required String orgId,
+  });
+
+  Future<(RepairCreated, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairCreate({
+    required BridgeClient that,
+    required RepairCreateInput input,
+    required ConnectionMode expectedRoute,
+  });
+
+  Future<(RepairDetail, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairDetail({
+    required BridgeClient that,
+    required RepairListQuery query,
+    required String billId,
+    required String billNo,
+  });
+
+  Future<(RepairPage, BridgeReadMeta)> crateApiClientBridgeClientRepairList({
+    required BridgeClient that,
+    required RepairListQuery query,
+  });
+
+  Future<(RepairImage, BridgeReadMeta)> crateApiClientBridgeClientRepairPhoto({
+    required BridgeClient that,
+    required RepairListQuery query,
+    required String billId,
+    required String billNo,
+    required String fileId,
+  });
+
+  Future<(RepairAppointmentForm, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairRepairForm({required BridgeClient that});
+
+  Future<(RepairRequestForm, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairRequestForm({required BridgeClient that});
+
+  Future<(RepairReviewView, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairReview({
+    required BridgeClient that,
+    required RepairListQuery query,
+    required RepairReviewTarget target,
+  });
+
+  Future<(RepairReviewView, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairReviewSubmit({
+    required BridgeClient that,
+    required RepairListQuery query,
+    required RepairReviewInput input,
+    required ConnectionMode expectedRoute,
   });
 
   Future<void> crateApiClientBridgeClientResetNetworkRouting({
@@ -6813,7 +6879,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<(DormitorySnapshot, BridgeReadMeta)>
+  Future<(DormitorySnapshot, BridgeDormitoryMeta)>
   crateApiClientBridgeClientDormitorySnapshot({required BridgeClient that}) {
     return handler.executeNormal(
       NormalTask(
@@ -6832,7 +6898,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData:
-              sse_decode_record_dormitory_snapshot_bridge_read_meta,
+              sse_decode_record_dormitory_snapshot_bridge_dormitory_meta,
           decodeErrorData: sse_decode_bridge_error,
         ),
         constMeta: kCrateApiClientBridgeClientDormitorySnapshotConstMeta,
@@ -8933,6 +8999,448 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<(List<RepairOption>, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairBuildings({
+    required BridgeClient that,
+    required String orgId,
+    required String communityId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_String(orgId, serializer);
+          sse_encode_String(communityId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 185,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_record_list_repair_option_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientRepairBuildingsConstMeta,
+        argValues: [that, orgId, communityId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientRepairBuildingsConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_repair_buildings",
+        argNames: ["that", "orgId", "communityId"],
+      );
+
+  @override
+  Future<(List<RepairOption>, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairCampuses({required BridgeClient that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 186,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_record_list_repair_option_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientRepairCampusesConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientRepairCampusesConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_repair_campuses",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<(List<RepairOption>, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairCommunities({
+    required BridgeClient that,
+    required String orgId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_String(orgId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 187,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_record_list_repair_option_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientRepairCommunitiesConstMeta,
+        argValues: [that, orgId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientRepairCommunitiesConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_repair_communities",
+        argNames: ["that", "orgId"],
+      );
+
+  @override
+  Future<(RepairCreated, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairCreate({
+    required BridgeClient that,
+    required RepairCreateInput input,
+    required ConnectionMode expectedRoute,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_repair_create_input(input, serializer);
+          sse_encode_connection_mode(expectedRoute, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 188,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_record_repair_created_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientRepairCreateConstMeta,
+        argValues: [that, input, expectedRoute],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientRepairCreateConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_repair_create",
+        argNames: ["that", "input", "expectedRoute"],
+      );
+
+  @override
+  Future<(RepairDetail, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairDetail({
+    required BridgeClient that,
+    required RepairListQuery query,
+    required String billId,
+    required String billNo,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_repair_list_query(query, serializer);
+          sse_encode_String(billId, serializer);
+          sse_encode_String(billNo, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 189,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_record_repair_detail_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientRepairDetailConstMeta,
+        argValues: [that, query, billId, billNo],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientRepairDetailConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_repair_detail",
+        argNames: ["that", "query", "billId", "billNo"],
+      );
+
+  @override
+  Future<(RepairPage, BridgeReadMeta)> crateApiClientBridgeClientRepairList({
+    required BridgeClient that,
+    required RepairListQuery query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_repair_list_query(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 190,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_record_repair_page_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientRepairListConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientRepairListConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_repair_list",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<(RepairImage, BridgeReadMeta)> crateApiClientBridgeClientRepairPhoto({
+    required BridgeClient that,
+    required RepairListQuery query,
+    required String billId,
+    required String billNo,
+    required String fileId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_repair_list_query(query, serializer);
+          sse_encode_String(billId, serializer);
+          sse_encode_String(billNo, serializer);
+          sse_encode_String(fileId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 191,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_record_repair_image_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientRepairPhotoConstMeta,
+        argValues: [that, query, billId, billNo, fileId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientRepairPhotoConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_repair_photo",
+        argNames: ["that", "query", "billId", "billNo", "fileId"],
+      );
+
+  @override
+  Future<(RepairAppointmentForm, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairRepairForm({required BridgeClient that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 192,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_record_repair_appointment_form_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientRepairRepairFormConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientRepairRepairFormConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_repair_repair_form",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<(RepairRequestForm, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairRequestForm({required BridgeClient that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 193,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_record_repair_request_form_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientRepairRequestFormConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientRepairRequestFormConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_repair_request_form",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<(RepairReviewView, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairReview({
+    required BridgeClient that,
+    required RepairListQuery query,
+    required RepairReviewTarget target,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_repair_list_query(query, serializer);
+          sse_encode_box_autoadd_repair_review_target(target, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 194,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_record_repair_review_view_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientRepairReviewConstMeta,
+        argValues: [that, query, target],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientRepairReviewConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_repair_review",
+        argNames: ["that", "query", "target"],
+      );
+
+  @override
+  Future<(RepairReviewView, BridgeReadMeta)>
+  crateApiClientBridgeClientRepairReviewSubmit({
+    required BridgeClient that,
+    required RepairListQuery query,
+    required RepairReviewInput input,
+    required ConnectionMode expectedRoute,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_repair_list_query(query, serializer);
+          sse_encode_box_autoadd_repair_review_input(input, serializer);
+          sse_encode_connection_mode(expectedRoute, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 195,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_record_repair_review_view_bridge_read_meta,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiClientBridgeClientRepairReviewSubmitConstMeta,
+        argValues: [that, query, input, expectedRoute],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClientBridgeClientRepairReviewSubmitConstMeta =>
+      const TaskConstMeta(
+        debugName: "BridgeClient_repair_review_submit",
+        argNames: ["that", "query", "input", "expectedRoute"],
+      );
+
+  @override
   Future<void> crateApiClientBridgeClientResetNetworkRouting({
     required BridgeClient that,
   }) {
@@ -8947,7 +9455,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 185,
+            funcId: 196,
             port: port_,
           );
         },
@@ -8987,7 +9495,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 186,
+            funcId: 197,
           )!;
         },
         codec: SseCodec(
@@ -9022,7 +9530,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 187,
+            funcId: 198,
           )!;
         },
         codec: SseCodec(
@@ -9061,7 +9569,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 188,
+            funcId: 199,
             port: port_,
           );
         },
@@ -9100,7 +9608,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 189,
+            funcId: 200,
             port: port_,
           );
         },
@@ -9144,7 +9652,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 190,
+            funcId: 201,
             port: port_,
           );
         },
@@ -9186,7 +9694,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 191,
+            funcId: 202,
             port: port_,
           );
         },
@@ -9225,7 +9733,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 192,
+            funcId: 203,
             port: port_,
           );
         },
@@ -9267,7 +9775,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 193,
+            funcId: 204,
             port: port_,
           );
         },
@@ -9305,7 +9813,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 194,
+            funcId: 205,
           )!;
         },
         codec: SseCodec(
@@ -9345,7 +9853,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 195,
+            funcId: 206,
             port: port_,
           );
         },
@@ -9384,7 +9892,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 196,
+            funcId: 207,
             port: port_,
           );
         },
@@ -9426,7 +9934,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 197,
+            funcId: 208,
             port: port_,
           );
         },
@@ -9468,7 +9976,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 198,
+            funcId: 209,
             port: port_,
           );
         },
@@ -9508,7 +10016,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 199,
+            funcId: 210,
             port: port_,
           );
         },
@@ -9550,7 +10058,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 200,
+            funcId: 211,
             port: port_,
           );
         },
@@ -9594,7 +10102,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 201,
+            funcId: 212,
             port: port_,
           );
         },
@@ -9635,7 +10143,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 202,
+            funcId: 213,
             port: port_,
           );
         },
@@ -9676,7 +10184,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 203,
+            funcId: 214,
             port: port_,
           );
         },
@@ -9718,7 +10226,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 204,
+            funcId: 215,
             port: port_,
           );
         },
@@ -9754,7 +10262,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 205,
+            funcId: 216,
             port: port_,
           );
         },
@@ -9800,7 +10308,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 206,
+            funcId: 217,
             port: port_,
           );
         },
@@ -9848,7 +10356,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 207,
+            funcId: 218,
             port: port_,
           );
         },
@@ -9896,7 +10404,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 208,
+            funcId: 219,
             port: port_,
           );
         },
@@ -9936,7 +10444,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 209,
+              funcId: 220,
               port: port_,
             );
           },
@@ -9983,7 +10491,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 210,
+            funcId: 221,
             port: port_,
           );
         },
@@ -10027,7 +10535,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 211,
+            funcId: 222,
             port: port_,
           );
         },
@@ -10067,7 +10575,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 212,
+            funcId: 223,
             port: port_,
           );
         },
@@ -10111,7 +10619,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 213,
+            funcId: 224,
             port: port_,
           );
         },
@@ -10155,7 +10663,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 214,
+            funcId: 225,
             port: port_,
           );
         },
@@ -10198,7 +10706,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 215,
+            funcId: 226,
             port: port_,
           );
         },
@@ -10235,7 +10743,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 216,
+            funcId: 227,
           )!;
         },
         codec: SseCodec(
@@ -10272,7 +10780,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 217,
+            funcId: 228,
           )!;
         },
         codec: SseCodec(
@@ -10309,7 +10817,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 218,
+            funcId: 229,
           )!;
         },
         codec: SseCodec(
@@ -10346,7 +10854,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 219,
+            funcId: 230,
           )!;
         },
         codec: SseCodec(
@@ -10383,7 +10891,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 220,
+            funcId: 231,
           )!;
         },
         codec: SseCodec(
@@ -10421,7 +10929,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 221,
+            funcId: 232,
           )!;
         },
         codec: SseCodec(
@@ -10458,7 +10966,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 222,
+            funcId: 233,
           )!;
         },
         codec: SseCodec(
@@ -10495,7 +11003,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 223,
+            funcId: 234,
           )!;
         },
         codec: SseCodec(
@@ -10532,7 +11040,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 224,
+            funcId: 235,
           )!;
         },
         codec: SseCodec(
@@ -10569,7 +11077,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 225,
+            funcId: 236,
           )!;
         },
         codec: SseCodec(
@@ -10603,7 +11111,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 226,
+            funcId: 237,
             port: port_,
           );
         },
@@ -10634,7 +11142,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 227,
+            funcId: 238,
             port: port_,
           );
         },
@@ -10664,7 +11172,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 228,
+            funcId: 239,
           )!;
         },
         codec: SseCodec(
@@ -10695,7 +11203,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 229,
+            funcId: 240,
           )!;
         },
         codec: SseCodec(
@@ -10726,7 +11234,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 230,
+            funcId: 241,
           )!;
         },
         codec: SseCodec(
@@ -10758,7 +11266,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 231,
+            funcId: 242,
           )!;
         },
         codec: SseCodec(
@@ -10787,7 +11295,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 232,
+            funcId: 243,
             port: port_,
           );
         },
@@ -12649,6 +13157,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RepairCreateInput dco_decode_box_autoadd_repair_create_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_repair_create_input(raw);
+  }
+
+  @protected
+  RepairListQuery dco_decode_box_autoadd_repair_list_query(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_repair_list_query(raw);
+  }
+
+  @protected
+  RepairReviewInput dco_decode_box_autoadd_repair_review_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_repair_review_input(raw);
+  }
+
+  @protected
+  RepairReviewTarget dco_decode_box_autoadd_repair_review_target(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_repair_review_target(raw);
+  }
+
+  @protected
+  RepairScores dco_decode_box_autoadd_repair_scores(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_repair_scores(raw);
+  }
+
+  @protected
   SchoolAgendaKey dco_decode_box_autoadd_school_agenda_key(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_school_agenda_key(raw);
@@ -14005,6 +14543,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return BridgeCourseHubWeek(
       week: dco_decode_week(arr[0]),
       schedule: dco_decode_weekly_schedule(arr[1]),
+    );
+  }
+
+  @protected
+  BridgeDormitoryMeta dco_decode_bridge_dormitory_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return BridgeDormitoryMeta(
+      read: dco_decode_bridge_read_meta(arr[0]),
+      meterError: dco_decode_opt_box_autoadd_bridge_error(arr[1]),
     );
   }
 
@@ -17221,6 +17771,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<RepairChoice> dco_decode_list_repair_choice(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_repair_choice).toList();
+  }
+
+  @protected
+  List<RepairField> dco_decode_list_repair_field(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_repair_field).toList();
+  }
+
+  @protected
+  List<RepairOption> dco_decode_list_repair_option(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_repair_option).toList();
+  }
+
+  @protected
+  List<RepairPhoto> dco_decode_list_repair_photo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_repair_photo).toList();
+  }
+
+  @protected
+  List<RepairPhotoUpload> dco_decode_list_repair_photo_upload(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_repair_photo_upload).toList();
+  }
+
+  @protected
+  List<RepairProgress> dco_decode_list_repair_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_repair_progress).toList();
+  }
+
+  @protected
+  List<RepairRecord> dco_decode_list_repair_record(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_repair_record).toList();
+  }
+
+  @protected
   List<SectionTime> dco_decode_list_section_time(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_section_time).toList();
@@ -18220,6 +18812,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RepairReviewTarget? dco_decode_opt_box_autoadd_repair_review_target(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_repair_review_target(raw);
+  }
+
+  @protected
+  RepairScores? dco_decode_opt_box_autoadd_repair_scores(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_repair_scores(raw);
+  }
+
+  @protected
   Space? dco_decode_opt_box_autoadd_space(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_space(raw);
@@ -18803,8 +19411,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (DormitorySnapshot, BridgeReadMeta)
-  dco_decode_record_dormitory_snapshot_bridge_read_meta(dynamic raw) {
+  (DormitorySnapshot, BridgeDormitoryMeta)
+  dco_decode_record_dormitory_snapshot_bridge_dormitory_meta(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
     if (arr.length != 2) {
@@ -18812,7 +19420,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     }
     return (
       dco_decode_dormitory_snapshot(arr[0]),
-      dco_decode_bridge_read_meta(arr[1]),
+      dco_decode_bridge_dormitory_meta(arr[1]),
     );
   }
 
@@ -19143,6 +19751,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (List<RepairOption>, BridgeReadMeta)
+  dco_decode_record_list_repair_option_bridge_read_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_list_repair_option(arr[0]),
+      dco_decode_bridge_read_meta(arr[1]),
+    );
+  }
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)
   dco_decode_record_list_signin_class_bridge_read_meta(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -19232,6 +19854,106 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     }
     return (
       dco_decode_portal_profile(arr[0]),
+      dco_decode_bridge_read_meta(arr[1]),
+    );
+  }
+
+  @protected
+  (RepairAppointmentForm, BridgeReadMeta)
+  dco_decode_record_repair_appointment_form_bridge_read_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_repair_appointment_form(arr[0]),
+      dco_decode_bridge_read_meta(arr[1]),
+    );
+  }
+
+  @protected
+  (RepairCreated, BridgeReadMeta)
+  dco_decode_record_repair_created_bridge_read_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_repair_created(arr[0]),
+      dco_decode_bridge_read_meta(arr[1]),
+    );
+  }
+
+  @protected
+  (RepairDetail, BridgeReadMeta)
+  dco_decode_record_repair_detail_bridge_read_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_repair_detail(arr[0]),
+      dco_decode_bridge_read_meta(arr[1]),
+    );
+  }
+
+  @protected
+  (RepairImage, BridgeReadMeta) dco_decode_record_repair_image_bridge_read_meta(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_repair_image(arr[0]),
+      dco_decode_bridge_read_meta(arr[1]),
+    );
+  }
+
+  @protected
+  (RepairPage, BridgeReadMeta) dco_decode_record_repair_page_bridge_read_meta(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_repair_page(arr[0]),
+      dco_decode_bridge_read_meta(arr[1]),
+    );
+  }
+
+  @protected
+  (RepairRequestForm, BridgeReadMeta)
+  dco_decode_record_repair_request_form_bridge_read_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_repair_request_form(arr[0]),
+      dco_decode_bridge_read_meta(arr[1]),
+    );
+  }
+
+  @protected
+  (RepairReviewView, BridgeReadMeta)
+  dco_decode_record_repair_review_view_bridge_read_meta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_repair_review_view(arr[0]),
       dco_decode_bridge_read_meta(arr[1]),
     );
   }
@@ -19398,6 +20120,275 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       courseId: dco_decode_String(arr[1]),
       subId: dco_decode_String(arr[2]),
       seconds: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
+  RepairAppointmentForm dco_decode_repair_appointment_form(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RepairAppointmentForm(
+      minDate: dco_decode_String(arr[0]),
+      maxDate: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  RepairChoice dco_decode_repair_choice(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RepairChoice(
+      value: dco_decode_String(arr[0]),
+      label: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  RepairCreateInput dco_decode_repair_create_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    return RepairCreateInput(
+      kind: dco_decode_repair_kind(arr[0]),
+      campusId: dco_decode_String(arr[1]),
+      communityId: dco_decode_String(arr[2]),
+      buildingId: dco_decode_String(arr[3]),
+      room: dco_decode_String(arr[4]),
+      requestType: dco_decode_opt_String(arr[5]),
+      optionValue: dco_decode_opt_box_autoadd_u_32(arr[6]),
+      appointmentDate: dco_decode_opt_String(arr[7]),
+      appointmentTime: dco_decode_opt_String(arr[8]),
+      phone: dco_decode_String(arr[9]),
+      unit: dco_decode_opt_String(arr[10]),
+      content: dco_decode_String(arr[11]),
+      photos: dco_decode_list_repair_photo_upload(arr[12]),
+    );
+  }
+
+  @protected
+  RepairCreated dco_decode_repair_created(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RepairCreated(
+      kind: dco_decode_repair_kind(arr[0]),
+      record: dco_decode_repair_record(arr[1]),
+    );
+  }
+
+  @protected
+  RepairDetail dco_decode_repair_detail(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return RepairDetail(
+      kind: dco_decode_repair_kind(arr[0]),
+      billId: dco_decode_String(arr[1]),
+      billNo: dco_decode_String(arr[2]),
+      fields: dco_decode_list_repair_field(arr[3]),
+      progress: dco_decode_list_repair_progress(arr[4]),
+      photos: dco_decode_list_repair_photo(arr[5]),
+    );
+  }
+
+  @protected
+  RepairField dco_decode_repair_field(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RepairField(
+      label: dco_decode_String(arr[0]),
+      value: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  RepairImage dco_decode_repair_image(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RepairImage(
+      bytes: dco_decode_list_prim_u_8_strict(arr[0]),
+      contentType: dco_decode_opt_String(arr[1]),
+    );
+  }
+
+  @protected
+  RepairKind dco_decode_repair_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return RepairKind.values[raw as int];
+  }
+
+  @protected
+  RepairListQuery dco_decode_repair_list_query(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return RepairListQuery(
+      kind: dco_decode_repair_kind(arr[0]),
+      start: dco_decode_String(arr[1]),
+      end: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  RepairOption dco_decode_repair_option(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RepairOption(
+      id: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  RepairPage dco_decode_repair_page(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RepairPage(
+      kind: dco_decode_repair_kind(arr[0]),
+      items: dco_decode_list_repair_record(arr[1]),
+    );
+  }
+
+  @protected
+  RepairPhoto dco_decode_repair_photo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RepairPhoto(
+      fileId: dco_decode_String(arr[0]),
+      fileName: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  RepairPhotoUpload dco_decode_repair_photo_upload(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return RepairPhotoUpload(
+      bytes: dco_decode_list_prim_u_8_strict(arr[0]),
+      fileName: dco_decode_String(arr[1]),
+      mimeType: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  RepairProgress dco_decode_repair_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return RepairProgress(
+      stage: dco_decode_String(arr[0]),
+      time: dco_decode_String(arr[1]),
+      handler: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  RepairRecord dco_decode_repair_record(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return RepairRecord(
+      kind: dco_decode_repair_kind(arr[0]),
+      billId: dco_decode_String(arr[1]),
+      billNo: dco_decode_String(arr[2]),
+      status: dco_decode_String(arr[3]),
+      fields: dco_decode_list_repair_field(arr[4]),
+      photos: dco_decode_list_repair_photo(arr[5]),
+      reviewTarget: dco_decode_opt_box_autoadd_repair_review_target(arr[6]),
+      reviewLabel: dco_decode_opt_String(arr[7]),
+    );
+  }
+
+  @protected
+  RepairRequestForm dco_decode_repair_request_form(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RepairRequestForm(
+      requestTypes: dco_decode_list_repair_option(arr[0]),
+      choices: dco_decode_list_repair_choice(arr[1]),
+    );
+  }
+
+  @protected
+  RepairReviewInput dco_decode_repair_review_input(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return RepairReviewInput(
+      target: dco_decode_repair_review_target(arr[0]),
+      scores: dco_decode_repair_scores(arr[1]),
+      content: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  RepairReviewState dco_decode_repair_review_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return RepairReviewState.values[raw as int];
+  }
+
+  @protected
+  RepairReviewTarget dco_decode_repair_review_target(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return RepairReviewTarget(
+      kind: dco_decode_repair_kind(arr[0]),
+      billNo: dco_decode_String(arr[1]),
+      clientCode: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  RepairReviewView dco_decode_repair_review_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return RepairReviewView(
+      target: dco_decode_repair_review_target(arr[0]),
+      state: dco_decode_repair_review_state(arr[1]),
+      scores: dco_decode_opt_box_autoadd_repair_scores(arr[2]),
+      content: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
+  RepairScores dco_decode_repair_scores(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return RepairScores(
+      attitude: dco_decode_u_32(arr[0]),
+      efficiency: dco_decode_u_32(arr[1]),
+      quality: dco_decode_u_32(arr[2]),
     );
   }
 
@@ -22029,6 +23020,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RepairCreateInput sse_decode_box_autoadd_repair_create_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_repair_create_input(deserializer));
+  }
+
+  @protected
+  RepairListQuery sse_decode_box_autoadd_repair_list_query(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_repair_list_query(deserializer));
+  }
+
+  @protected
+  RepairReviewInput sse_decode_box_autoadd_repair_review_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_repair_review_input(deserializer));
+  }
+
+  @protected
+  RepairReviewTarget sse_decode_box_autoadd_repair_review_target(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_repair_review_target(deserializer));
+  }
+
+  @protected
+  RepairScores sse_decode_box_autoadd_repair_scores(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_repair_scores(deserializer));
+  }
+
+  @protected
   SchoolAgendaKey sse_decode_box_autoadd_school_agenda_key(
     SseDeserializer deserializer,
   ) {
@@ -23821,6 +24852,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_week = sse_decode_week(deserializer);
     var var_schedule = sse_decode_weekly_schedule(deserializer);
     return BridgeCourseHubWeek(week: var_week, schedule: var_schedule);
+  }
+
+  @protected
+  BridgeDormitoryMeta sse_decode_bridge_dormitory_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_read = sse_decode_bridge_read_meta(deserializer);
+    var var_meterError = sse_decode_opt_box_autoadd_bridge_error(deserializer);
+    return BridgeDormitoryMeta(read: var_read, meterError: var_meterError);
   }
 
   @protected
@@ -28131,6 +29172,100 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<RepairChoice> sse_decode_list_repair_choice(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <RepairChoice>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_repair_choice(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<RepairField> sse_decode_list_repair_field(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <RepairField>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_repair_field(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<RepairOption> sse_decode_list_repair_option(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <RepairOption>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_repair_option(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<RepairPhoto> sse_decode_list_repair_photo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <RepairPhoto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_repair_photo(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<RepairPhotoUpload> sse_decode_list_repair_photo_upload(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <RepairPhotoUpload>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_repair_photo_upload(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<RepairProgress> sse_decode_list_repair_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <RepairProgress>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_repair_progress(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<RepairRecord> sse_decode_list_repair_record(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <RepairRecord>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_repair_record(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<SectionTime> sse_decode_list_section_time(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -29723,6 +30858,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RepairReviewTarget? sse_decode_opt_box_autoadd_repair_review_target(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_repair_review_target(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  RepairScores? sse_decode_opt_box_autoadd_repair_scores(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_repair_scores(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   Space? sse_decode_opt_box_autoadd_space(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -30365,13 +31526,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (DormitorySnapshot, BridgeReadMeta)
-  sse_decode_record_dormitory_snapshot_bridge_read_meta(
+  (DormitorySnapshot, BridgeDormitoryMeta)
+  sse_decode_record_dormitory_snapshot_bridge_dormitory_meta(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_dormitory_snapshot(deserializer);
-    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    var var_field1 = sse_decode_bridge_dormitory_meta(deserializer);
     return (var_field0, var_field1);
   }
 
@@ -30623,6 +31784,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  (List<RepairOption>, BridgeReadMeta)
+  sse_decode_record_list_repair_option_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_list_repair_option(deserializer);
+    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)
   sse_decode_record_list_signin_class_bridge_read_meta(
     SseDeserializer deserializer,
@@ -30693,6 +31865,81 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_portal_profile(deserializer);
+    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (RepairAppointmentForm, BridgeReadMeta)
+  sse_decode_record_repair_appointment_form_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_repair_appointment_form(deserializer);
+    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (RepairCreated, BridgeReadMeta)
+  sse_decode_record_repair_created_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_repair_created(deserializer);
+    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (RepairDetail, BridgeReadMeta)
+  sse_decode_record_repair_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_repair_detail(deserializer);
+    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (RepairImage, BridgeReadMeta) sse_decode_record_repair_image_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_repair_image(deserializer);
+    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (RepairPage, BridgeReadMeta) sse_decode_record_repair_page_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_repair_page(deserializer);
+    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (RepairRequestForm, BridgeReadMeta)
+  sse_decode_record_repair_request_form_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_repair_request_form(deserializer);
+    var var_field1 = sse_decode_bridge_read_meta(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (RepairReviewView, BridgeReadMeta)
+  sse_decode_record_repair_review_view_bridge_read_meta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_repair_review_view(deserializer);
     var var_field1 = sse_decode_bridge_read_meta(deserializer);
     return (var_field0, var_field1);
   }
@@ -30827,6 +32074,275 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       courseId: var_courseId,
       subId: var_subId,
       seconds: var_seconds,
+    );
+  }
+
+  @protected
+  RepairAppointmentForm sse_decode_repair_appointment_form(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_minDate = sse_decode_String(deserializer);
+    var var_maxDate = sse_decode_String(deserializer);
+    return RepairAppointmentForm(minDate: var_minDate, maxDate: var_maxDate);
+  }
+
+  @protected
+  RepairChoice sse_decode_repair_choice(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_value = sse_decode_String(deserializer);
+    var var_label = sse_decode_String(deserializer);
+    return RepairChoice(value: var_value, label: var_label);
+  }
+
+  @protected
+  RepairCreateInput sse_decode_repair_create_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_repair_kind(deserializer);
+    var var_campusId = sse_decode_String(deserializer);
+    var var_communityId = sse_decode_String(deserializer);
+    var var_buildingId = sse_decode_String(deserializer);
+    var var_room = sse_decode_String(deserializer);
+    var var_requestType = sse_decode_opt_String(deserializer);
+    var var_optionValue = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_appointmentDate = sse_decode_opt_String(deserializer);
+    var var_appointmentTime = sse_decode_opt_String(deserializer);
+    var var_phone = sse_decode_String(deserializer);
+    var var_unit = sse_decode_opt_String(deserializer);
+    var var_content = sse_decode_String(deserializer);
+    var var_photos = sse_decode_list_repair_photo_upload(deserializer);
+    return RepairCreateInput(
+      kind: var_kind,
+      campusId: var_campusId,
+      communityId: var_communityId,
+      buildingId: var_buildingId,
+      room: var_room,
+      requestType: var_requestType,
+      optionValue: var_optionValue,
+      appointmentDate: var_appointmentDate,
+      appointmentTime: var_appointmentTime,
+      phone: var_phone,
+      unit: var_unit,
+      content: var_content,
+      photos: var_photos,
+    );
+  }
+
+  @protected
+  RepairCreated sse_decode_repair_created(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_repair_kind(deserializer);
+    var var_record = sse_decode_repair_record(deserializer);
+    return RepairCreated(kind: var_kind, record: var_record);
+  }
+
+  @protected
+  RepairDetail sse_decode_repair_detail(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_repair_kind(deserializer);
+    var var_billId = sse_decode_String(deserializer);
+    var var_billNo = sse_decode_String(deserializer);
+    var var_fields = sse_decode_list_repair_field(deserializer);
+    var var_progress = sse_decode_list_repair_progress(deserializer);
+    var var_photos = sse_decode_list_repair_photo(deserializer);
+    return RepairDetail(
+      kind: var_kind,
+      billId: var_billId,
+      billNo: var_billNo,
+      fields: var_fields,
+      progress: var_progress,
+      photos: var_photos,
+    );
+  }
+
+  @protected
+  RepairField sse_decode_repair_field(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_label = sse_decode_String(deserializer);
+    var var_value = sse_decode_String(deserializer);
+    return RepairField(label: var_label, value: var_value);
+  }
+
+  @protected
+  RepairImage sse_decode_repair_image(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_bytes = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_contentType = sse_decode_opt_String(deserializer);
+    return RepairImage(bytes: var_bytes, contentType: var_contentType);
+  }
+
+  @protected
+  RepairKind sse_decode_repair_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return RepairKind.values[inner];
+  }
+
+  @protected
+  RepairListQuery sse_decode_repair_list_query(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_repair_kind(deserializer);
+    var var_start = sse_decode_String(deserializer);
+    var var_end = sse_decode_String(deserializer);
+    return RepairListQuery(kind: var_kind, start: var_start, end: var_end);
+  }
+
+  @protected
+  RepairOption sse_decode_repair_option(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    return RepairOption(id: var_id, name: var_name);
+  }
+
+  @protected
+  RepairPage sse_decode_repair_page(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_repair_kind(deserializer);
+    var var_items = sse_decode_list_repair_record(deserializer);
+    return RepairPage(kind: var_kind, items: var_items);
+  }
+
+  @protected
+  RepairPhoto sse_decode_repair_photo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_fileId = sse_decode_String(deserializer);
+    var var_fileName = sse_decode_String(deserializer);
+    return RepairPhoto(fileId: var_fileId, fileName: var_fileName);
+  }
+
+  @protected
+  RepairPhotoUpload sse_decode_repair_photo_upload(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_bytes = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_fileName = sse_decode_String(deserializer);
+    var var_mimeType = sse_decode_String(deserializer);
+    return RepairPhotoUpload(
+      bytes: var_bytes,
+      fileName: var_fileName,
+      mimeType: var_mimeType,
+    );
+  }
+
+  @protected
+  RepairProgress sse_decode_repair_progress(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_stage = sse_decode_String(deserializer);
+    var var_time = sse_decode_String(deserializer);
+    var var_handler = sse_decode_String(deserializer);
+    return RepairProgress(
+      stage: var_stage,
+      time: var_time,
+      handler: var_handler,
+    );
+  }
+
+  @protected
+  RepairRecord sse_decode_repair_record(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_repair_kind(deserializer);
+    var var_billId = sse_decode_String(deserializer);
+    var var_billNo = sse_decode_String(deserializer);
+    var var_status = sse_decode_String(deserializer);
+    var var_fields = sse_decode_list_repair_field(deserializer);
+    var var_photos = sse_decode_list_repair_photo(deserializer);
+    var var_reviewTarget = sse_decode_opt_box_autoadd_repair_review_target(
+      deserializer,
+    );
+    var var_reviewLabel = sse_decode_opt_String(deserializer);
+    return RepairRecord(
+      kind: var_kind,
+      billId: var_billId,
+      billNo: var_billNo,
+      status: var_status,
+      fields: var_fields,
+      photos: var_photos,
+      reviewTarget: var_reviewTarget,
+      reviewLabel: var_reviewLabel,
+    );
+  }
+
+  @protected
+  RepairRequestForm sse_decode_repair_request_form(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_requestTypes = sse_decode_list_repair_option(deserializer);
+    var var_choices = sse_decode_list_repair_choice(deserializer);
+    return RepairRequestForm(
+      requestTypes: var_requestTypes,
+      choices: var_choices,
+    );
+  }
+
+  @protected
+  RepairReviewInput sse_decode_repair_review_input(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_target = sse_decode_repair_review_target(deserializer);
+    var var_scores = sse_decode_repair_scores(deserializer);
+    var var_content = sse_decode_String(deserializer);
+    return RepairReviewInput(
+      target: var_target,
+      scores: var_scores,
+      content: var_content,
+    );
+  }
+
+  @protected
+  RepairReviewState sse_decode_repair_review_state(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return RepairReviewState.values[inner];
+  }
+
+  @protected
+  RepairReviewTarget sse_decode_repair_review_target(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_repair_kind(deserializer);
+    var var_billNo = sse_decode_String(deserializer);
+    var var_clientCode = sse_decode_String(deserializer);
+    return RepairReviewTarget(
+      kind: var_kind,
+      billNo: var_billNo,
+      clientCode: var_clientCode,
+    );
+  }
+
+  @protected
+  RepairReviewView sse_decode_repair_review_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_target = sse_decode_repair_review_target(deserializer);
+    var var_state = sse_decode_repair_review_state(deserializer);
+    var var_scores = sse_decode_opt_box_autoadd_repair_scores(deserializer);
+    var var_content = sse_decode_String(deserializer);
+    return RepairReviewView(
+      target: var_target,
+      state: var_state,
+      scores: var_scores,
+      content: var_content,
+    );
+  }
+
+  @protected
+  RepairScores sse_decode_repair_scores(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_attitude = sse_decode_u_32(deserializer);
+    var var_efficiency = sse_decode_u_32(deserializer);
+    var var_quality = sse_decode_u_32(deserializer);
+    return RepairScores(
+      attitude: var_attitude,
+      efficiency: var_efficiency,
+      quality: var_quality,
     );
   }
 
@@ -33720,6 +35236,51 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_repair_create_input(
+    RepairCreateInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_create_input(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_repair_list_query(
+    RepairListQuery self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_list_query(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_repair_review_input(
+    RepairReviewInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_review_input(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_repair_review_target(
+    RepairReviewTarget self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_review_target(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_repair_scores(
+    RepairScores self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_scores(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_school_agenda_key(
     SchoolAgendaKey self,
     SseSerializer serializer,
@@ -35047,6 +36608,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_week(self.week, serializer);
     sse_encode_weekly_schedule(self.schedule, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_dormitory_meta(
+    BridgeDormitoryMeta self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_read_meta(self.read, serializer);
+    sse_encode_opt_box_autoadd_bridge_error(self.meterError, serializer);
   }
 
   @protected
@@ -38398,6 +39969,90 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_repair_choice(
+    List<RepairChoice> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_repair_choice(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_repair_field(
+    List<RepairField> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_repair_field(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_repair_option(
+    List<RepairOption> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_repair_option(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_repair_photo(
+    List<RepairPhoto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_repair_photo(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_repair_photo_upload(
+    List<RepairPhotoUpload> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_repair_photo_upload(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_repair_progress(
+    List<RepairProgress> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_repair_progress(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_repair_record(
+    List<RepairRecord> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_repair_record(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_section_time(
     List<SectionTime> self,
     SseSerializer serializer,
@@ -39962,6 +41617,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_repair_review_target(
+    RepairReviewTarget? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_repair_review_target(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_repair_scores(
+    RepairScores? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_repair_scores(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_space(Space? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -40537,13 +42218,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_record_dormitory_snapshot_bridge_read_meta(
-    (DormitorySnapshot, BridgeReadMeta) self,
+  void sse_encode_record_dormitory_snapshot_bridge_dormitory_meta(
+    (DormitorySnapshot, BridgeDormitoryMeta) self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_dormitory_snapshot(self.$1, serializer);
-    sse_encode_bridge_read_meta(self.$2, serializer);
+    sse_encode_bridge_dormitory_meta(self.$2, serializer);
   }
 
   @protected
@@ -40777,6 +42458,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_record_list_repair_option_bridge_read_meta(
+    (List<RepairOption>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_repair_option(self.$1, serializer);
+    sse_encode_bridge_read_meta(self.$2, serializer);
+  }
+
+  @protected
   void sse_encode_record_list_signin_class_bridge_read_meta(
     (List<SigninClass>, BridgeReadMeta) self,
     SseSerializer serializer,
@@ -40843,6 +42534,76 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_portal_profile(self.$1, serializer);
+    sse_encode_bridge_read_meta(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_repair_appointment_form_bridge_read_meta(
+    (RepairAppointmentForm, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_appointment_form(self.$1, serializer);
+    sse_encode_bridge_read_meta(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_repair_created_bridge_read_meta(
+    (RepairCreated, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_created(self.$1, serializer);
+    sse_encode_bridge_read_meta(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_repair_detail_bridge_read_meta(
+    (RepairDetail, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_detail(self.$1, serializer);
+    sse_encode_bridge_read_meta(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_repair_image_bridge_read_meta(
+    (RepairImage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_image(self.$1, serializer);
+    sse_encode_bridge_read_meta(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_repair_page_bridge_read_meta(
+    (RepairPage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_page(self.$1, serializer);
+    sse_encode_bridge_read_meta(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_repair_request_form_bridge_read_meta(
+    (RepairRequestForm, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_request_form(self.$1, serializer);
+    sse_encode_bridge_read_meta(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_repair_review_view_bridge_read_meta(
+    (RepairReviewView, BridgeReadMeta) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_review_view(self.$1, serializer);
     sse_encode_bridge_read_meta(self.$2, serializer);
   }
 
@@ -40966,6 +42727,213 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.courseId, serializer);
     sse_encode_String(self.subId, serializer);
     sse_encode_u_32(self.seconds, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_appointment_form(
+    RepairAppointmentForm self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.minDate, serializer);
+    sse_encode_String(self.maxDate, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_choice(RepairChoice self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.value, serializer);
+    sse_encode_String(self.label, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_create_input(
+    RepairCreateInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_kind(self.kind, serializer);
+    sse_encode_String(self.campusId, serializer);
+    sse_encode_String(self.communityId, serializer);
+    sse_encode_String(self.buildingId, serializer);
+    sse_encode_String(self.room, serializer);
+    sse_encode_opt_String(self.requestType, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.optionValue, serializer);
+    sse_encode_opt_String(self.appointmentDate, serializer);
+    sse_encode_opt_String(self.appointmentTime, serializer);
+    sse_encode_String(self.phone, serializer);
+    sse_encode_opt_String(self.unit, serializer);
+    sse_encode_String(self.content, serializer);
+    sse_encode_list_repair_photo_upload(self.photos, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_created(RepairCreated self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_kind(self.kind, serializer);
+    sse_encode_repair_record(self.record, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_detail(RepairDetail self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_kind(self.kind, serializer);
+    sse_encode_String(self.billId, serializer);
+    sse_encode_String(self.billNo, serializer);
+    sse_encode_list_repair_field(self.fields, serializer);
+    sse_encode_list_repair_progress(self.progress, serializer);
+    sse_encode_list_repair_photo(self.photos, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_field(RepairField self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.label, serializer);
+    sse_encode_String(self.value, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_image(RepairImage self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_prim_u_8_strict(self.bytes, serializer);
+    sse_encode_opt_String(self.contentType, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_kind(RepairKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_list_query(
+    RepairListQuery self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_kind(self.kind, serializer);
+    sse_encode_String(self.start, serializer);
+    sse_encode_String(self.end, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_option(RepairOption self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.name, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_page(RepairPage self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_kind(self.kind, serializer);
+    sse_encode_list_repair_record(self.items, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_photo(RepairPhoto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.fileId, serializer);
+    sse_encode_String(self.fileName, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_photo_upload(
+    RepairPhotoUpload self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_prim_u_8_strict(self.bytes, serializer);
+    sse_encode_String(self.fileName, serializer);
+    sse_encode_String(self.mimeType, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_progress(
+    RepairProgress self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.stage, serializer);
+    sse_encode_String(self.time, serializer);
+    sse_encode_String(self.handler, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_record(RepairRecord self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_kind(self.kind, serializer);
+    sse_encode_String(self.billId, serializer);
+    sse_encode_String(self.billNo, serializer);
+    sse_encode_String(self.status, serializer);
+    sse_encode_list_repair_field(self.fields, serializer);
+    sse_encode_list_repair_photo(self.photos, serializer);
+    sse_encode_opt_box_autoadd_repair_review_target(
+      self.reviewTarget,
+      serializer,
+    );
+    sse_encode_opt_String(self.reviewLabel, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_request_form(
+    RepairRequestForm self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_repair_option(self.requestTypes, serializer);
+    sse_encode_list_repair_choice(self.choices, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_review_input(
+    RepairReviewInput self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_review_target(self.target, serializer);
+    sse_encode_repair_scores(self.scores, serializer);
+    sse_encode_String(self.content, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_review_state(
+    RepairReviewState self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_review_target(
+    RepairReviewTarget self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_kind(self.kind, serializer);
+    sse_encode_String(self.billNo, serializer);
+    sse_encode_String(self.clientCode, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_review_view(
+    RepairReviewView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_repair_review_target(self.target, serializer);
+    sse_encode_repair_review_state(self.state, serializer);
+    sse_encode_opt_box_autoadd_repair_scores(self.scores, serializer);
+    sse_encode_String(self.content, serializer);
+  }
+
+  @protected
+  void sse_encode_repair_scores(RepairScores self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.attitude, serializer);
+    sse_encode_u_32(self.efficiency, serializer);
+    sse_encode_u_32(self.quality, serializer);
   }
 
   @protected
@@ -42911,10 +44879,10 @@ class BridgeClientImpl extends RustOpaque implements BridgeClient {
   ///
   /// # Errors
   /// 会话未就绪或学校读取失败。
-  Future<(DormitorySnapshot, BridgeReadMeta)> dormitorySnapshot() => RustLib
-      .instance
-      .api
-      .crateApiClientBridgeClientDormitorySnapshot(that: this);
+  Future<(DormitorySnapshot, BridgeDormitoryMeta)> dormitorySnapshot() =>
+      RustLib.instance.api.crateApiClientBridgeClientDormitorySnapshot(
+        that: this,
+      );
 
   Future<(EvaluationCoursesResponse, BridgeReadMeta)?> evaluationCourses({
     required BridgeReadMode mode,
@@ -43308,6 +45276,117 @@ class BridgeClientImpl extends RustOpaque implements BridgeClient {
         login: login,
         route: route,
       );
+
+  /// # Errors
+  /// 校区或区域标识无效、楼栋目录读取失败时返回错误。
+  Future<(List<RepairOption>, BridgeReadMeta)> repairBuildings({
+    required String orgId,
+    required String communityId,
+  }) => RustLib.instance.api.crateApiClientBridgeClientRepairBuildings(
+    that: this,
+    orgId: orgId,
+    communityId: communityId,
+  );
+
+  /// # Errors
+  /// 无法读取随手拍校区目录时返回错误。
+  Future<(List<RepairOption>, BridgeReadMeta)> repairCampuses() =>
+      RustLib.instance.api.crateApiClientBridgeClientRepairCampuses(that: this);
+
+  /// # Errors
+  /// 校区标识无效或区域目录读取失败时返回错误。
+  Future<(List<RepairOption>, BridgeReadMeta)> repairCommunities({
+    required String orgId,
+  }) => RustLib.instance.api.crateApiClientBridgeClientRepairCommunities(
+    that: this,
+    orgId: orgId,
+  );
+
+  /// # Errors
+  /// 表单或路线校验失败时拒绝创建；发送后无法确认时返回 `OutcomeUnknown`。
+  Future<(RepairCreated, BridgeReadMeta)> repairCreate({
+    required RepairCreateInput input,
+    required ConnectionMode expectedRoute,
+  }) => RustLib.instance.api.crateApiClientBridgeClientRepairCreate(
+    that: this,
+    input: input,
+    expectedRoute: expectedRoute,
+  );
+
+  /// # Errors
+  /// 目标不是当前列表中的唯一报修单或详情读取失败时返回错误。
+  Future<(RepairDetail, BridgeReadMeta)> repairDetail({
+    required RepairListQuery query,
+    required String billId,
+    required String billNo,
+  }) => RustLib.instance.api.crateApiClientBridgeClientRepairDetail(
+    that: this,
+    query: query,
+    billId: billId,
+    billNo: billNo,
+  );
+
+  /// # Errors
+  /// 日期范围无效或随手拍列表读取失败时返回错误。
+  Future<(RepairPage, BridgeReadMeta)> repairList({
+    required RepairListQuery query,
+  }) => RustLib.instance.api.crateApiClientBridgeClientRepairList(
+    that: this,
+    query: query,
+  );
+
+  /// # Errors
+  /// 照片不属于当前报修单或图片读取失败时返回错误。
+  Future<(RepairImage, BridgeReadMeta)> repairPhoto({
+    required RepairListQuery query,
+    required String billId,
+    required String billNo,
+    required String fileId,
+  }) => RustLib.instance.api.crateApiClientBridgeClientRepairPhoto(
+    that: this,
+    query: query,
+    billId: billId,
+    billNo: billNo,
+    fileId: fileId,
+  );
+
+  /// # Errors
+  /// 无法读取报修表单或确定预约日期范围时返回错误。
+  Future<(RepairAppointmentForm, BridgeReadMeta)> repairRepairForm() => RustLib
+      .instance
+      .api
+      .crateApiClientBridgeClientRepairRepairForm(that: this);
+
+  /// # Errors
+  /// 无法读取诉求表单或类别目录时返回错误。
+  Future<(RepairRequestForm, BridgeReadMeta)> repairRequestForm() => RustLib
+      .instance
+      .api
+      .crateApiClientBridgeClientRepairRequestForm(that: this);
+
+  /// # Errors
+  /// 评价目标已变化或评价状态无法识别时返回错误。
+  Future<(RepairReviewView, BridgeReadMeta)> repairReview({
+    required RepairListQuery query,
+    required RepairReviewTarget target,
+  }) => RustLib.instance.api.crateApiClientBridgeClientRepairReview(
+    that: this,
+    query: query,
+    target: target,
+  );
+
+  /// # Errors
+  /// 目标不可评价、评分或路线无效时拒绝提交；发送后无法确认时返回 `OutcomeUnknown`。
+  Future<(RepairReviewView, BridgeReadMeta)> repairReviewSubmit({
+    required RepairListQuery query,
+    required RepairReviewInput input,
+    required ConnectionMode expectedRoute,
+  }) => RustLib.instance.api.crateApiClientBridgeClientRepairReviewSubmit(
+    that: this,
+    query: query,
+    input: input,
+    expectedRoute: expectedRoute,
+  );
 
   /// 显式重置网络路由并重新探测校园网关（用于诊断排障操作）。
   ///

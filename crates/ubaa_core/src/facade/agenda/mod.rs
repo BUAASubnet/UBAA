@@ -343,6 +343,7 @@ fn agenda_source_in_batch(
         | ReadonlyFeature::Classroom
         | ReadonlyFeature::SpocClassroom
         | ReadonlyFeature::Evaluation
+        | ReadonlyFeature::Repair
         | ReadonlyFeature::Dormitory => return Err(CacheError::InvalidInput),
     }
     Ok(())

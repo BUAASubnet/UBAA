@@ -8,6 +8,7 @@ pub(crate) mod cloud_print;
 pub(crate) mod finance;
 mod http;
 pub(crate) mod pdf_image;
+pub(crate) mod repair;
 
 pub mod bykc;
 pub mod cgyy;

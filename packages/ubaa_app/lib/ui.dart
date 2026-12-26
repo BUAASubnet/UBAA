@@ -7,6 +7,7 @@ export 'src/ui/features/bhpan/write_flow.dart'
     show BhpanWriteStyle, BhpanWriteRunner;
 
 export 'src/ui/features/cloud_print/access.dart';
+export 'src/ui/features/repair/access.dart';
 export 'src/ui/theme.dart';
 export 'src/ui/features/assistant/controls.dart' show AssistantControls;
 export 'src/ui/features/assistant/entry.dart' show AssistantEntry;

@@ -24,6 +24,7 @@ import 'api/cache.dart';
 import 'api/campus.dart';
 import 'api/client.dart';
 import 'api/cloud_print.dart';
+import 'api/dormitory.dart';
 import 'api/finance.dart';
 import 'api/initialization.dart';
 import 'api/interactive_auth.dart';
@@ -1031,6 +1032,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecordingPoint dco_decode_box_autoadd_recording_point(dynamic raw);
 
   @protected
+  RepairCreateInput dco_decode_box_autoadd_repair_create_input(dynamic raw);
+
+  @protected
+  RepairListQuery dco_decode_box_autoadd_repair_list_query(dynamic raw);
+
+  @protected
+  RepairReviewInput dco_decode_box_autoadd_repair_review_input(dynamic raw);
+
+  @protected
+  RepairReviewTarget dco_decode_box_autoadd_repair_review_target(dynamic raw);
+
+  @protected
+  RepairScores dco_decode_box_autoadd_repair_scores(dynamic raw);
+
+  @protected
   SchoolAgendaKey dco_decode_box_autoadd_school_agenda_key(dynamic raw);
 
   @protected
@@ -1361,6 +1377,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCourseHubWeek dco_decode_bridge_course_hub_week(dynamic raw);
+
+  @protected
+  BridgeDormitoryMeta dco_decode_bridge_dormitory_meta(dynamic raw);
 
   @protected
   BridgeError dco_decode_bridge_error(dynamic raw);
@@ -2299,6 +2318,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PrintStation> dco_decode_list_print_station(dynamic raw);
 
   @protected
+  List<RepairChoice> dco_decode_list_repair_choice(dynamic raw);
+
+  @protected
+  List<RepairField> dco_decode_list_repair_field(dynamic raw);
+
+  @protected
+  List<RepairOption> dco_decode_list_repair_option(dynamic raw);
+
+  @protected
+  List<RepairPhoto> dco_decode_list_repair_photo(dynamic raw);
+
+  @protected
+  List<RepairPhotoUpload> dco_decode_list_repair_photo_upload(dynamic raw);
+
+  @protected
+  List<RepairProgress> dco_decode_list_repair_progress(dynamic raw);
+
+  @protected
+  List<RepairRecord> dco_decode_list_repair_record(dynamic raw);
+
+  @protected
   List<SectionTime> dco_decode_list_section_time(dynamic raw);
 
   @protected
@@ -2779,6 +2819,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecordingPoint? dco_decode_opt_box_autoadd_recording_point(dynamic raw);
 
   @protected
+  RepairReviewTarget? dco_decode_opt_box_autoadd_repair_review_target(
+    dynamic raw,
+  );
+
+  @protected
+  RepairScores? dco_decode_opt_box_autoadd_repair_scores(dynamic raw);
+
+  @protected
   Space? dco_decode_opt_box_autoadd_space(dynamic raw);
 
   @protected
@@ -2981,8 +3029,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_record_class_summary_bridge_read_meta(dynamic raw);
 
   @protected
-  (DormitorySnapshot, BridgeReadMeta)
-  dco_decode_record_dormitory_snapshot_bridge_read_meta(dynamic raw);
+  (DormitorySnapshot, BridgeDormitoryMeta)
+  dco_decode_record_dormitory_snapshot_bridge_dormitory_meta(dynamic raw);
 
   @protected
   (EvaluationCoursesResponse, BridgeReadMeta)
@@ -3085,6 +3133,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_record_list_lib_book_seat_bridge_read_meta(dynamic raw);
 
   @protected
+  (List<RepairOption>, BridgeReadMeta)
+  dco_decode_record_list_repair_option_bridge_read_meta(dynamic raw);
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)
   dco_decode_record_list_signin_class_bridge_read_meta(dynamic raw);
 
@@ -3113,6 +3165,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (PortalProfile, BridgeReadMeta)
   dco_decode_record_portal_profile_bridge_read_meta(dynamic raw);
+
+  @protected
+  (RepairAppointmentForm, BridgeReadMeta)
+  dco_decode_record_repair_appointment_form_bridge_read_meta(dynamic raw);
+
+  @protected
+  (RepairCreated, BridgeReadMeta)
+  dco_decode_record_repair_created_bridge_read_meta(dynamic raw);
+
+  @protected
+  (RepairDetail, BridgeReadMeta)
+  dco_decode_record_repair_detail_bridge_read_meta(dynamic raw);
+
+  @protected
+  (RepairImage, BridgeReadMeta) dco_decode_record_repair_image_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (RepairPage, BridgeReadMeta) dco_decode_record_repair_page_bridge_read_meta(
+    dynamic raw,
+  );
+
+  @protected
+  (RepairRequestForm, BridgeReadMeta)
+  dco_decode_record_repair_request_form_bridge_read_meta(dynamic raw);
+
+  @protected
+  (RepairReviewView, BridgeReadMeta)
+  dco_decode_record_repair_review_view_bridge_read_meta(dynamic raw);
 
   @protected
   (SigninActionResult, ConnectionMode)
@@ -3163,6 +3245,69 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RecordingPoint dco_decode_recording_point(dynamic raw);
+
+  @protected
+  RepairAppointmentForm dco_decode_repair_appointment_form(dynamic raw);
+
+  @protected
+  RepairChoice dco_decode_repair_choice(dynamic raw);
+
+  @protected
+  RepairCreateInput dco_decode_repair_create_input(dynamic raw);
+
+  @protected
+  RepairCreated dco_decode_repair_created(dynamic raw);
+
+  @protected
+  RepairDetail dco_decode_repair_detail(dynamic raw);
+
+  @protected
+  RepairField dco_decode_repair_field(dynamic raw);
+
+  @protected
+  RepairImage dco_decode_repair_image(dynamic raw);
+
+  @protected
+  RepairKind dco_decode_repair_kind(dynamic raw);
+
+  @protected
+  RepairListQuery dco_decode_repair_list_query(dynamic raw);
+
+  @protected
+  RepairOption dco_decode_repair_option(dynamic raw);
+
+  @protected
+  RepairPage dco_decode_repair_page(dynamic raw);
+
+  @protected
+  RepairPhoto dco_decode_repair_photo(dynamic raw);
+
+  @protected
+  RepairPhotoUpload dco_decode_repair_photo_upload(dynamic raw);
+
+  @protected
+  RepairProgress dco_decode_repair_progress(dynamic raw);
+
+  @protected
+  RepairRecord dco_decode_repair_record(dynamic raw);
+
+  @protected
+  RepairRequestForm dco_decode_repair_request_form(dynamic raw);
+
+  @protected
+  RepairReviewInput dco_decode_repair_review_input(dynamic raw);
+
+  @protected
+  RepairReviewState dco_decode_repair_review_state(dynamic raw);
+
+  @protected
+  RepairReviewTarget dco_decode_repair_review_target(dynamic raw);
+
+  @protected
+  RepairReviewView dco_decode_repair_review_view(dynamic raw);
+
+  @protected
+  RepairScores dco_decode_repair_scores(dynamic raw);
 
   @protected
   Route dco_decode_route(dynamic raw);
@@ -4380,6 +4525,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RepairCreateInput sse_decode_box_autoadd_repair_create_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairListQuery sse_decode_box_autoadd_repair_list_query(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairReviewInput sse_decode_box_autoadd_repair_review_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairReviewTarget sse_decode_box_autoadd_repair_review_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairScores sse_decode_box_autoadd_repair_scores(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SchoolAgendaKey sse_decode_box_autoadd_school_agenda_key(
     SseDeserializer deserializer,
   );
@@ -4852,6 +5022,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCourseHubWeek sse_decode_bridge_course_hub_week(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeDormitoryMeta sse_decode_bridge_dormitory_meta(
     SseDeserializer deserializer,
   );
 
@@ -6038,6 +6213,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<RepairChoice> sse_decode_list_repair_choice(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<RepairField> sse_decode_list_repair_field(SseDeserializer deserializer);
+
+  @protected
+  List<RepairOption> sse_decode_list_repair_option(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<RepairPhoto> sse_decode_list_repair_photo(SseDeserializer deserializer);
+
+  @protected
+  List<RepairPhotoUpload> sse_decode_list_repair_photo_upload(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<RepairProgress> sse_decode_list_repair_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<RepairRecord> sse_decode_list_repair_record(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SectionTime> sse_decode_list_section_time(SseDeserializer deserializer);
 
   @protected
@@ -6622,6 +6828,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RepairReviewTarget? sse_decode_opt_box_autoadd_repair_review_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairScores? sse_decode_opt_box_autoadd_repair_scores(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Space? sse_decode_opt_box_autoadd_space(SseDeserializer deserializer);
 
   @protected
@@ -6876,8 +7092,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  (DormitorySnapshot, BridgeReadMeta)
-  sse_decode_record_dormitory_snapshot_bridge_read_meta(
+  (DormitorySnapshot, BridgeDormitoryMeta)
+  sse_decode_record_dormitory_snapshot_bridge_dormitory_meta(
     SseDeserializer deserializer,
   );
 
@@ -7014,6 +7230,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (List<RepairOption>, BridgeReadMeta)
+  sse_decode_record_list_repair_option_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   (List<SigninClass>, BridgeReadMeta)
   sse_decode_record_list_signin_class_bridge_read_meta(
     SseDeserializer deserializer,
@@ -7050,6 +7272,46 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (PortalProfile, BridgeReadMeta)
   sse_decode_record_portal_profile_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (RepairAppointmentForm, BridgeReadMeta)
+  sse_decode_record_repair_appointment_form_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (RepairCreated, BridgeReadMeta)
+  sse_decode_record_repair_created_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (RepairDetail, BridgeReadMeta)
+  sse_decode_record_repair_detail_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (RepairImage, BridgeReadMeta) sse_decode_record_repair_image_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (RepairPage, BridgeReadMeta) sse_decode_record_repair_page_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (RepairRequestForm, BridgeReadMeta)
+  sse_decode_record_repair_request_form_bridge_read_meta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (RepairReviewView, BridgeReadMeta)
+  sse_decode_record_repair_review_view_bridge_read_meta(
     SseDeserializer deserializer,
   );
 
@@ -7118,6 +7380,83 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RecordingPoint sse_decode_recording_point(SseDeserializer deserializer);
+
+  @protected
+  RepairAppointmentForm sse_decode_repair_appointment_form(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairChoice sse_decode_repair_choice(SseDeserializer deserializer);
+
+  @protected
+  RepairCreateInput sse_decode_repair_create_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairCreated sse_decode_repair_created(SseDeserializer deserializer);
+
+  @protected
+  RepairDetail sse_decode_repair_detail(SseDeserializer deserializer);
+
+  @protected
+  RepairField sse_decode_repair_field(SseDeserializer deserializer);
+
+  @protected
+  RepairImage sse_decode_repair_image(SseDeserializer deserializer);
+
+  @protected
+  RepairKind sse_decode_repair_kind(SseDeserializer deserializer);
+
+  @protected
+  RepairListQuery sse_decode_repair_list_query(SseDeserializer deserializer);
+
+  @protected
+  RepairOption sse_decode_repair_option(SseDeserializer deserializer);
+
+  @protected
+  RepairPage sse_decode_repair_page(SseDeserializer deserializer);
+
+  @protected
+  RepairPhoto sse_decode_repair_photo(SseDeserializer deserializer);
+
+  @protected
+  RepairPhotoUpload sse_decode_repair_photo_upload(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairProgress sse_decode_repair_progress(SseDeserializer deserializer);
+
+  @protected
+  RepairRecord sse_decode_repair_record(SseDeserializer deserializer);
+
+  @protected
+  RepairRequestForm sse_decode_repair_request_form(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairReviewInput sse_decode_repair_review_input(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairReviewState sse_decode_repair_review_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairReviewTarget sse_decode_repair_review_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RepairReviewView sse_decode_repair_review_view(SseDeserializer deserializer);
+
+  @protected
+  RepairScores sse_decode_repair_scores(SseDeserializer deserializer);
 
   @protected
   Route sse_decode_route(SseDeserializer deserializer);
@@ -8559,6 +8898,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_repair_create_input(
+    RepairCreateInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_repair_list_query(
+    RepairListQuery self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_repair_review_input(
+    RepairReviewInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_repair_review_target(
+    RepairReviewTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_repair_scores(
+    RepairScores self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_school_agenda_key(
     SchoolAgendaKey self,
     SseSerializer serializer,
@@ -9170,6 +9539,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_course_hub_week(
     BridgeCourseHubWeek self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_dormitory_meta(
+    BridgeDormitoryMeta self,
     SseSerializer serializer,
   );
 
@@ -10710,6 +11085,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_repair_choice(
+    List<RepairChoice> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_repair_field(
+    List<RepairField> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_repair_option(
+    List<RepairOption> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_repair_photo(
+    List<RepairPhoto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_repair_photo_upload(
+    List<RepairPhotoUpload> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_repair_progress(
+    List<RepairProgress> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_repair_record(
+    List<RepairRecord> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_section_time(
     List<SectionTime> self,
     SseSerializer serializer,
@@ -11387,6 +11804,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_repair_review_target(
+    RepairReviewTarget? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_repair_scores(
+    RepairScores? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_space(Space? self, SseSerializer serializer);
 
   @protected
@@ -11672,8 +12101,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_record_dormitory_snapshot_bridge_read_meta(
-    (DormitorySnapshot, BridgeReadMeta) self,
+  void sse_encode_record_dormitory_snapshot_bridge_dormitory_meta(
+    (DormitorySnapshot, BridgeDormitoryMeta) self,
     SseSerializer serializer,
   );
 
@@ -11816,6 +12245,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_record_list_repair_option_bridge_read_meta(
+    (List<RepairOption>, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_record_list_signin_class_bridge_read_meta(
     (List<SigninClass>, BridgeReadMeta) self,
     SseSerializer serializer,
@@ -11854,6 +12289,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_portal_profile_bridge_read_meta(
     (PortalProfile, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_repair_appointment_form_bridge_read_meta(
+    (RepairAppointmentForm, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_repair_created_bridge_read_meta(
+    (RepairCreated, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_repair_detail_bridge_read_meta(
+    (RepairDetail, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_repair_image_bridge_read_meta(
+    (RepairImage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_repair_page_bridge_read_meta(
+    (RepairPage, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_repair_request_form_bridge_read_meta(
+    (RepairRequestForm, BridgeReadMeta) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_repair_review_view_bridge_read_meta(
+    (RepairReviewView, BridgeReadMeta) self,
     SseSerializer serializer,
   );
 
@@ -11928,6 +12405,99 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     RecordingPoint self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_repair_appointment_form(
+    RepairAppointmentForm self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repair_choice(RepairChoice self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repair_create_input(
+    RepairCreateInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repair_created(RepairCreated self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repair_detail(RepairDetail self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repair_field(RepairField self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repair_image(RepairImage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repair_kind(RepairKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repair_list_query(
+    RepairListQuery self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repair_option(RepairOption self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repair_page(RepairPage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repair_photo(RepairPhoto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repair_photo_upload(
+    RepairPhotoUpload self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repair_progress(
+    RepairProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repair_record(RepairRecord self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_repair_request_form(
+    RepairRequestForm self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repair_review_input(
+    RepairReviewInput self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repair_review_state(
+    RepairReviewState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repair_review_target(
+    RepairReviewTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repair_review_view(
+    RepairReviewView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_repair_scores(RepairScores self, SseSerializer serializer);
 
   @protected
   void sse_encode_route(Route self, SseSerializer serializer);

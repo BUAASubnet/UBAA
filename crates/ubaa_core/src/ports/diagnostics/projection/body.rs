@@ -40,7 +40,7 @@ pub(super) fn project(response: &HttpResponse, path: &str, pii: &[String]) -> St
     } else {
         sanitize_markup(text, pii)
     };
-    if projected.len() > LIMIT {
+    if !path.eq_ignore_ascii_case("/PubBuaa/QueryIdData") && projected.len() > LIMIT {
         projected.truncate(projected.floor_char_boundary(LIMIT - TRUNCATED.len()));
         projected.push_str(TRUNCATED);
     }
@@ -59,7 +59,10 @@ pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[Stri
         Value::Object(fields) => {
             for (key, field) in fields {
                 let key = redact::normalized(key);
-                if redact::sensitive(&key)
+                let preserve_meter_address = key == "address"
+                    && (path.eq_ignore_ascii_case("/PubBuaa/QueryIdData")
+                        || path.eq_ignore_ascii_case("/BuaaPay/Meter"));
+                if (!preserve_meter_address && redact::sensitive(&key))
                     || (cgyy_order_path(path)
                         && matches!(
                             key.as_str(),

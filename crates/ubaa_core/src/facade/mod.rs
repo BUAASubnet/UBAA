@@ -50,11 +50,19 @@ pub use crate::domain::{
     DormitoryInfo, DormitorySnapshot, ElectricityMeter, ElectricityMeters, MeterKind,
 };
 pub use crate::domain::{HealthCloudEvent, HealthCloudPage, HealthCloudReport, HealthCloudYear};
+pub use dormitory::DormitorySnapshotRead;
 mod interactive_auth;
 mod read;
+mod repair;
 pub use crate::domain::{
     IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation, IhomeFilter,
     IhomeHistory, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction, IhomeReply, IhomeScope,
+};
+pub use crate::domain::{
+    RepairAppointmentForm, RepairChoice, RepairCreateInput, RepairCreated, RepairDetail,
+    RepairField, RepairImage, RepairKind, RepairListQuery, RepairOption, RepairPage, RepairPhoto,
+    RepairPhotoUpload, RepairProgress, RepairRecord, RepairRequestForm, RepairReviewInput,
+    RepairReviewState, RepairReviewTarget, RepairReviewView, RepairScores,
 };
 mod routing;
 #[cfg(any(test, feature = "test-support"))]
@@ -140,10 +148,10 @@ pub use crate::cache::{
     CachePublication, CacheQuery, CacheRecord, CacheResult, CacheScope, CacheUsage, CacheWriteMode,
     CachedBykcChosen, CachedBykcChosenCourse, CachedBykcSignWindow, CachedCampusItem,
     CachedCampusMetrics, CachedCgyyOrder, CachedCgyyOrdersPage, CachedDisplayProfile,
-    CachedEvaluationCourse, CachedEvaluationCourses, CachedGradeScoreBaseline,
-    CachedGradeScoreEntry, CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass,
-    CachedYgdkItem, CachedYgdkOverview, CommitOutcome, GradeBaselineDegree, OfflineRepository,
-    ReadFence, SubscopeFailure,
+    CachedDormitoryMeter, CachedDormitoryMeters, CachedEvaluationCourse, CachedEvaluationCourses,
+    CachedGradeScoreBaseline, CachedGradeScoreEntry, CachedMaskedProfile, CachedMeterSource,
+    CachedSemesterSchedule, CachedSigninClass, CachedYgdkItem, CachedYgdkOverview, CommitOutcome,
+    DORMITORY_METERS_TTL_SECS, GradeBaselineDegree, OfflineRepository, ReadFence, SubscopeFailure,
 };
 
 mod finance;

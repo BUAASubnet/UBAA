@@ -40,17 +40,26 @@ UiIssueAccess issueAccess(
 
 UiRecentIssue _project(DiagnosticIssue issue) {
   final row = issue.event;
+  final route = ConnectionMode.values
+      .where((r) => r.name == row['route'])
+      .firstOrNull;
   final error = const UiErrorMapper().fromCore(
     CoreErrorPayload(
       code: issue.code,
+      kind: switch (row['kind']) {
+        final String kind => UbaaErrorKind.tryParse(kind),
+        _ => null,
+      },
+      retryable: switch (row['retryable']) {
+        final bool retryable => retryable,
+        _ => null,
+      },
+      resolvedRoute: route,
       issueId: issue.issueId,
       authReason: AuthFailureReason.parse(row['reason'] as String?),
       diagnostic: ErrorDiagnostic.parse(jsonEncode(row['diagnostic'])),
     ),
   );
-  final route = ConnectionMode.values
-      .where((r) => r.name == row['route'])
-      .firstOrNull;
   return (
     error: error,
     time: issue.time,
@@ -119,6 +128,17 @@ String _operation(DiagnosticOperation op) => switch (op) {
   DiagnosticOperation.ihomeNotice ||
   DiagnosticOperation.ihomeNotices ||
   DiagnosticOperation.ihomeReaction => 'iHome',
+  DiagnosticOperation.repairBuildings ||
+  DiagnosticOperation.repairCampuses ||
+  DiagnosticOperation.repairCommunities ||
+  DiagnosticOperation.repairCreate ||
+  DiagnosticOperation.repairDetail ||
+  DiagnosticOperation.repairList ||
+  DiagnosticOperation.repairPhoto ||
+  DiagnosticOperation.repairRepairForm ||
+  DiagnosticOperation.repairRequestForm ||
+  DiagnosticOperation.repairReview ||
+  DiagnosticOperation.repairReviewSubmit => '随手拍',
   DiagnosticOperation.cloudPrintDocuments ||
   DiagnosticOperation.cloudPrintDelete ||
   DiagnosticOperation.cloudPrintPreview ||

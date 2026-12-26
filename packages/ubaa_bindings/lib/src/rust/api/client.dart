@@ -13,6 +13,7 @@ import 'bhpan/models.dart';
 import 'cache.dart';
 import 'campus.dart';
 import 'cloud_print.dart';
+import 'dormitory.dart';
 import 'finance.dart';
 import 'initialization.dart';
 import 'interactive_auth.dart';
@@ -297,7 +298,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   ///
   /// # Errors
   /// 会话未就绪或学校读取失败。
-  Future<(DormitorySnapshot, BridgeReadMeta)> dormitorySnapshot();
+  Future<(DormitorySnapshot, BridgeDormitoryMeta)> dormitorySnapshot();
 
   Future<(EvaluationCoursesResponse, BridgeReadMeta)?> evaluationCourses({
     required BridgeReadMode mode,
@@ -599,6 +600,76 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeInteractiveLoginOutcome> refreshInteractiveCaptcha({
     required BridgeInteractiveLogin login,
     required ConnectionMode route,
+  });
+
+  /// # Errors
+  /// 校区或区域标识无效、楼栋目录读取失败时返回错误。
+  Future<(List<RepairOption>, BridgeReadMeta)> repairBuildings({
+    required String orgId,
+    required String communityId,
+  });
+
+  /// # Errors
+  /// 无法读取随手拍校区目录时返回错误。
+  Future<(List<RepairOption>, BridgeReadMeta)> repairCampuses();
+
+  /// # Errors
+  /// 校区标识无效或区域目录读取失败时返回错误。
+  Future<(List<RepairOption>, BridgeReadMeta)> repairCommunities({
+    required String orgId,
+  });
+
+  /// # Errors
+  /// 表单或路线校验失败时拒绝创建；发送后无法确认时返回 `OutcomeUnknown`。
+  Future<(RepairCreated, BridgeReadMeta)> repairCreate({
+    required RepairCreateInput input,
+    required ConnectionMode expectedRoute,
+  });
+
+  /// # Errors
+  /// 目标不是当前列表中的唯一报修单或详情读取失败时返回错误。
+  Future<(RepairDetail, BridgeReadMeta)> repairDetail({
+    required RepairListQuery query,
+    required String billId,
+    required String billNo,
+  });
+
+  /// # Errors
+  /// 日期范围无效或随手拍列表读取失败时返回错误。
+  Future<(RepairPage, BridgeReadMeta)> repairList({
+    required RepairListQuery query,
+  });
+
+  /// # Errors
+  /// 照片不属于当前报修单或图片读取失败时返回错误。
+  Future<(RepairImage, BridgeReadMeta)> repairPhoto({
+    required RepairListQuery query,
+    required String billId,
+    required String billNo,
+    required String fileId,
+  });
+
+  /// # Errors
+  /// 无法读取报修表单或确定预约日期范围时返回错误。
+  Future<(RepairAppointmentForm, BridgeReadMeta)> repairRepairForm();
+
+  /// # Errors
+  /// 无法读取诉求表单或类别目录时返回错误。
+  Future<(RepairRequestForm, BridgeReadMeta)> repairRequestForm();
+
+  /// # Errors
+  /// 评价目标已变化或评价状态无法识别时返回错误。
+  Future<(RepairReviewView, BridgeReadMeta)> repairReview({
+    required RepairListQuery query,
+    required RepairReviewTarget target,
+  });
+
+  /// # Errors
+  /// 目标不可评价、评分或路线无效时拒绝提交；发送后无法确认时返回 `OutcomeUnknown`。
+  Future<(RepairReviewView, BridgeReadMeta)> repairReviewSubmit({
+    required RepairListQuery query,
+    required RepairReviewInput input,
+    required ConnectionMode expectedRoute,
   });
 
   /// 显式重置网络路由并重新探测校园网关（用于诊断排障操作）。

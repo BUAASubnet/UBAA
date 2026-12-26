@@ -32,6 +32,11 @@ pub use profile::{CachedDisplayProfile, CachedMaskedProfile};
 mod campus;
 pub use campus::{CachedCampusItem, CachedCampusMetrics};
 
+mod dormitory;
+pub use dormitory::{
+    CachedDormitoryMeter, CachedDormitoryMeters, CachedMeterSource, DORMITORY_METERS_TTL_SECS,
+};
+
 mod schedule;
 pub use schedule::CachedSemesterSchedule;
 pub(crate) use schedule::project_imported_schedule;

@@ -36,6 +36,52 @@ void main() {
     expect(await preview.send(), contains('账号已变化'));
   });
 
+  test('最近问题重建保留错误类别、可重试标记与路线', () {
+    final diagnostics = LocalDiagnostics();
+    final meter401 = diagnostics.record(
+      operation: DiagnosticOperation.dormitoryRead,
+      error: const UiErrorMapper().fromCore(
+        CoreErrorPayload(
+          code: UbaaErrorCode.permissionDenied,
+          kind: UbaaErrorKind.upstream,
+          retryable: false,
+          resolvedRoute: ConnectionMode.direct,
+          diagnostic: ErrorDiagnostic.parse(
+            '{"source":"crates/ubaa_core/src/features/dormitory.rs:233","stage":"meter","reason":"http_unauthorized","status":401}',
+          ),
+        ),
+      ),
+    );
+    final cacheBusy = diagnostics.record(
+      operation: DiagnosticOperation.financeCache,
+      error: const UiErrorMapper().fromCore(
+        CoreErrorPayload(
+          code: UbaaErrorCode.timeout,
+          kind: UbaaErrorKind.internal,
+          retryable: true,
+          diagnostic: ErrorDiagnostic.parse(
+            '{"source":"crates/ubaa_core/src/error/mod.rs:568","stage":"cache","reason":"cache_busy"}',
+          ),
+        ),
+      ),
+    );
+    final access = issueAccess(
+      diagnostics,
+      const DiagnosticReportExporter(operatingSystem: 'android'),
+    );
+
+    final projected401 = access.lookup(meter401.issueId!)!;
+    expect(projected401.error.title, '学校服务拒绝访问');
+    expect(projected401.error.kind, UbaaErrorKind.upstream);
+    expect(projected401.error.retryable, isFalse);
+    expect(projected401.error.resolvedRoute, ConnectionMode.direct);
+
+    final projectedBusy = access.lookup(cacheBusy.issueId!)!;
+    expect(projectedBusy.error.title, '本机缓存暂时繁忙');
+    expect(projectedBusy.error.kind, UbaaErrorKind.internal);
+    expect(projectedBusy.error.retryable, isTrue);
+  });
+
   test('未开启请求记录时提示开启开关，且可按会话切换采集状态', () async {
     final client = _Client()
       ..masked = true

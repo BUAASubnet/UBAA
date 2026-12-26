@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide HealthCloudPage, SpocSubmitAction;
+    hide DormitorySnapshot, HealthCloudPage, SpocSubmitAction;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -303,6 +303,8 @@ final class _PausedLocalClient implements BridgeSessionClient {
   SpocFilesService? get spocFiles => inner.spocFiles;
   @override
   IhomeService? get ihome => inner.ihome;
+  @override
+  RepairService? get repair => inner.repair;
   @override
   BhpanService? get bhpan => inner.bhpan;
   @override

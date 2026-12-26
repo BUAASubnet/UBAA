@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide HealthCloudPage, SpocSubmitAction;
+    hide DormitorySnapshot, HealthCloudPage, SpocSubmitAction;
 
 import 'async_pause.dart';
 import 'demo_classroom.dart';
@@ -221,6 +221,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
 
   @override
   IhomeService? get ihome => null;
+  @override
+  RepairService? get repair => null;
   @override
   BhpanService? get bhpan => null;
   @override

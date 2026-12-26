@@ -159,6 +159,7 @@ pub(super) fn classify(record: &CacheRecord, context: &Context, now: i64) -> Pri
         | CachePayload::MaskedProfile(_)
         | CachePayload::DisplayProfile(_)
         | CachePayload::CampusProfile(_)
+        | CachePayload::DormitoryMeters(_)
         | CachePayload::BykcChosen(_) => Priority::Stable,
         CachePayload::EvaluationCurrent(_) => Priority::Recent,
         _ => Priority::Ordinary,

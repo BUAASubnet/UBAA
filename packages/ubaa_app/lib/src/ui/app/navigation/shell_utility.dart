@@ -9,6 +9,8 @@ import '../../features/finance/view.dart';
 import '../../features/health_cloud/view.dart';
 import '../../features/ihome/view.dart';
 import '../../features/library_loans/view.dart';
+import '../../features/repair/access.dart';
+import '../../features/repair/view.dart';
 import '../../write_callbacks.dart' show LibraryLoanRenewStarter;
 import '../about.dart';
 import '../app_service/update_controls.dart' show AppUpdateControls;
@@ -21,6 +23,7 @@ enum ShellUtility {
   bhpan('云盘', wireName: 'bhpan'),
   cloudPrint('图书馆云打印', wireName: 'cloud_print'),
   ihome('iHome', wireName: 'ihome'),
+  repair('随手拍', wireName: 'repair'),
   finance('财务查询', wireName: 'finance'),
   dormitory('宿舍查询', wireName: 'dormitory'),
   libraryLoans('当前借阅', wireName: 'library_loans'),
@@ -56,6 +59,8 @@ class UiShellUtilityBody extends StatelessWidget {
     required this.bhpanAccess,
     required this.cloudPrintAccess,
     required this.ihomeService,
+    required this.repairAccess,
+    required this.writesEnabled,
     required this.healthCloudRead,
     required this.dormitoryRead,
     required this.financeService,
@@ -73,6 +78,8 @@ class UiShellUtilityBody extends StatelessWidget {
   final BhpanAccess bhpanAccess;
   final CloudPrintAccess? cloudPrintAccess;
   final IhomeService? ihomeService;
+  final RepairAccess? repairAccess;
+  final bool writesEnabled;
   final ReadHealthCloud? healthCloudRead;
   final ReadDormitory? dormitoryRead;
   final FinanceService? financeService;
@@ -100,6 +107,13 @@ class UiShellUtilityBody extends StatelessWidget {
       scopeKey: scopeKey,
       connecting: connecting,
       service: ihomeService,
+    ),
+    ShellUtility.repair => RepairView(
+      key: ValueKey(scopeKey),
+      scopeKey: scopeKey,
+      connecting: connecting,
+      access: repairAccess,
+      writesEnabled: writesEnabled,
     ),
     ShellUtility.healthCloud => HealthCloudView(read: healthCloudRead),
     ShellUtility.dormitory => DormitoryView(

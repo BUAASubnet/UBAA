@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/app_links.dart' show uiShowAppLinkFailure;
+import '../../common/error_card.dart'
+    show UiDiagnosticsScope, uiErrorDetailsAction;
 import '../../common/state_panel.dart';
 import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
@@ -12,6 +15,22 @@ import '../../theme.dart';
 final _thousandsPattern = RegExp(r'\B(?=(\d{3})+$)');
 const _cardGap = 12.0;
 const _wideMetersBreakpoint = 600.0;
+const _meterCoverageReasons = {
+  'both_meters_not_found',
+  'air_conditioning_not_found',
+  'lighting_not_found',
+  'meter_match_mixed',
+  'location_unmatchable',
+};
+const _meterCoverageSummary =
+    '当前电费查询仅覆盖：\n'
+    '沙河校区：1～4 号公寓\n'
+    '学院路校区：南区 1 / 3 / 5～11 / 20 / 21 号楼，北区 12 / 16 号楼';
+const _meterCoverageContribute = '更多宿舍区等待适配中，您也可以提交 PR 贡献。';
+
+bool _showMeterCoverageHint(UiError? error) =>
+    error?.diagnostic?.stage == 'meter_match' &&
+    _meterCoverageReasons.contains(error?.diagnostic?.reason);
 
 /// 将整数分格式化为人民币展示金额，保留符号与千分位。
 String dormitoryYuan(int cents) {
@@ -216,7 +235,7 @@ class _DormitoryViewState extends State<DormitoryView> {
             ],
             if (snapshot.meterNotice case final notice?) ...[
               const SizedBox(height: _cardGap),
-              _MeterNoticeCard(notice: notice),
+              _MeterNoticeCard(notice: notice, error: snapshot.meterError),
             ],
             const SizedBox(height: _cardGap),
             Padding(
@@ -527,13 +546,37 @@ class _MeterCard extends StatelessWidget {
 }
 
 class _MeterNoticeCard extends StatelessWidget {
-  const _MeterNoticeCard({required this.notice});
+  const _MeterNoticeCard({required this.notice, this.error});
   final String notice;
+  final UiError? error;
+
+  Future<void> _openProject(
+    BuildContext context,
+    Future<bool> Function(AppLink) open,
+  ) async {
+    try {
+      if (await open(AppLink.project)) return;
+    } on Object {
+      // 系统浏览器不可用时提供可复制的地址。
+    }
+    if (context.mounted) await uiShowAppLinkFailure(context, AppLink.project);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final details = uiErrorDetailsAction(context, error);
+    final showCoverage = _showMeterCoverageHint(error);
+    final openAppLink = showCoverage
+        ? UiDiagnosticsScope.of(context)?.openAppLink
+        : null;
+    final actionStyle = TextButton.styleFrom(
+      padding: EdgeInsets.zero,
+      minimumSize: const Size(0, 32),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+    );
     return Card(
       color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
       child: Padding(
@@ -560,6 +603,48 @@ class _MeterNoticeCard extends StatelessWidget {
                       color: colors.onSurfaceVariant,
                     ),
                   ),
+                  if (showCoverage) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _meterCoverageSummary,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        height: 1.45,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _meterCoverageContribute,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurface,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                  if (details != null || openAppLink != null) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        if (details != null)
+                          TextButton.icon(
+                            style: actionStyle,
+                            onPressed: details,
+                            icon: const Icon(Icons.info_outline, size: 16),
+                            label: const Text('错误详情'),
+                          ),
+                        if (openAppLink != null)
+                          TextButton.icon(
+                            style: actionStyle,
+                            onPressed: () =>
+                                unawaited(_openProject(context, openAppLink)),
+                            icon: const Icon(Icons.open_in_new, size: 16),
+                            label: const Text('前往 GitHub 贡献'),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

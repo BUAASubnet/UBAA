@@ -1,8 +1,8 @@
 //! 缓存持久合同只包含可再次阅读的数据，不包含写入资格。
 use super::{
     CachedBykcChosen, CachedCampusMetrics, CachedCgyyOrder, CachedCgyyOrdersPage,
-    CachedDisplayProfile, CachedEvaluationCourses, CachedGradeScoreBaseline, CachedMaskedProfile,
-    CachedSemesterSchedule, CachedSigninClass, CachedYgdkOverview,
+    CachedDisplayProfile, CachedDormitoryMeters, CachedEvaluationCourses, CachedGradeScoreBaseline,
+    CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass, CachedYgdkOverview,
 };
 use crate::domain::{
     ConnectionMode, ExamArrangement, GradeData, GradeOverview, JudgeAssignmentDetail,
@@ -91,6 +91,8 @@ pub enum CacheQuery {
     NetworkUsage,
     FinanceIncomes,
     FinancePrivateReimbursements,
+    /// 当前宿舍位置对应的唯一电表绑定（仅定位元信息，不含余额）。
+    DormitoryMeters,
 }
 
 /// 一个账号库内的精确查询及最近成功来源；路线不参与业务缓存键。
@@ -141,6 +143,7 @@ pub enum CachePayload {
     NetworkUsage(NetworkUsage),
     FinanceIncomes(crate::domain::FinanceIncomes),
     FinancePrivateReimbursements(crate::domain::FinancePrivateReimbursements),
+    DormitoryMeters(CachedDormitoryMeters),
 }
 
 /// 部分结果不能宣称本次完整，也不能清空旧的完整集合。
@@ -298,7 +301,8 @@ impl CacheQuery {
             | Self::CampusMetrics
             | Self::NetworkUsage
             | Self::FinanceIncomes
-            | Self::FinancePrivateReimbursements => false,
+            | Self::FinancePrivateReimbursements
+            | Self::DormitoryMeters => false,
         }
     }
 
@@ -348,7 +352,8 @@ impl CacheQuery {
             | Self::CampusProfile
             | Self::NetworkUsage
             | Self::FinanceIncomes
-            | Self::FinancePrivateReimbursements => Vec::new(),
+            | Self::FinancePrivateReimbursements
+            | Self::DormitoryMeters => Vec::new(),
         }
     }
 }
@@ -429,6 +434,7 @@ impl CachePayload {
             (Self::NetworkUsage(v), CacheQuery::NetworkUsage) => {
                 v.products.iter().all(|p| !p.product_name.trim().is_empty())
             }
+            (Self::DormitoryMeters(v), CacheQuery::DormitoryMeters) => v.valid(),
             _ => return None,
         })
     }

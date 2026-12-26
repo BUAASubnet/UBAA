@@ -71,6 +71,7 @@ List<HomeShortcutItem> buildHomeShortcutOptions({
   bool hasDormitory = false,
   bool hasFinance = false,
   bool hasHealthCloud = false,
+  bool hasRepair = false,
 }) => [
   for (final feature in FeatureId.values)
     if (featureAudience(feature).matches(scope))
@@ -88,6 +89,14 @@ List<HomeShortcutItem> buildHomeShortcutOptions({
     icon: Icons.forum_outlined,
     onTap: () => onOpenUtility(ShellUtility.ihome),
   ),
+  if (hasRepair)
+    HomeShortcutItem(
+      id: 'repair',
+      title: '随手拍',
+      shortTitle: '随手拍',
+      icon: Icons.build_outlined,
+      onTap: () => onOpenUtility(ShellUtility.repair),
+    ),
   HomeShortcutItem(
     id: 'bhpan',
     title: '云盘',

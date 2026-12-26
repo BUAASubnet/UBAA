@@ -39,6 +39,7 @@ import '../features/home/shell_helpers.dart';
 import '../features/home/shortcuts.dart';
 import '../features/home/ygdk_schedule.dart';
 import '../features/libbook/page.dart' show LibbookPage;
+import '../features/repair/access.dart' show RepairAccess;
 import '../features/schedule/page.dart' show SchedulePage;
 import '../features/signin/page.dart' show SigninFilter, SigninPage;
 import '../features/ygdk/page.dart' show YgdkPage;
@@ -143,6 +144,7 @@ abstract interface class UbaaShellHost {
   ValueListenable<CampusAccountOverview>? get campusOverview;
   ValueChanged<bool>? get onCampusVisibilityChanged;
   IhomeService? get ihomeService;
+  RepairAccess? get repairAccess;
   ReadHealthCloud? get healthCloudRead;
   ReadDormitory? get dormitoryRead;
   FinanceService? get financeService;
@@ -256,6 +258,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
       onClearBusinessCache: _host.clearBusinessCache,
       hasBhpan: _host.bhpanService != null,
       hasCloudPrint: _host.cloudPrintService != null,
+      hasRepair: _host.repairAccess != null,
       hasFinance: _host.financeService != null,
       hasDormitory: _host.dormitoryRead != null,
       hasHealthCloud: _host.healthCloudRead != null,
@@ -628,71 +631,55 @@ class _UbaaMainShellState extends WidgetNavigationState {
       });
     }
     final touchRefresh = uiIsTouchPlatform(context);
-    final outerMedia = MediaQuery.of(context);
-    final shellBody = Builder(
-      builder: (bodyContext) {
-        final bodyMedia = MediaQuery.of(bodyContext);
-        final restoredBottom = math.max(
-          0.0,
-          outerMedia.padding.bottom - outerMedia.viewInsets.bottom,
-        );
-        final restoredMedia = bodyMedia.copyWith(
-          padding: bodyMedia.padding.copyWith(bottom: restoredBottom),
-        );
-        return MediaQuery(
-          data: restoredMedia,
-          child: _ShellEnvScope(
-            revision: _envRevision,
-            child: Row(
+    final shellBody = _ShellEnvScope(
+      revision: _envRevision,
+      child: Row(
+        children: [
+          if (wide)
+            homeRailScroll(
+              context,
+              ListenableBuilder(
+                listenable: _navRevision,
+                builder: (context, _) => _buildRailContent(context),
+              ),
+            ),
+          Expanded(
+            key: const ValueKey<String>('feature-pages'),
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                if (wide)
-                  homeRailScroll(
-                    context,
-                    ListenableBuilder(
-                      listenable: _navRevision,
-                      builder: (context, _) => _buildRailContent(context),
+                Offstage(
+                  offstage: wide && _wideAbout,
+                  child: TickerMode(
+                    enabled: !(wide && _wideAbout),
+                    child: IndexedStack(
+                      key: ValueKey<int>(_navEpoch),
+                      index: _selectedIndex,
+                      children: [
+                        for (final tab in _tabs)
+                          TabNavigatorSlot(
+                            key: ValueKey<UiDestination>(tab),
+                            tab: tab,
+                            active:
+                                tab.index == _selectedIndex &&
+                                !(wide && _wideAbout),
+                            visited: _visitedTabs.contains(tab),
+                            navigatorKey: _tabNavKeys[tab]!,
+                            observer: _tabObservers[tab]!,
+                            rootBuilder: (routeContext) =>
+                                _buildTabRootPane(routeContext, tab),
+                          ),
+                      ],
                     ),
                   ),
-                Expanded(
-                  key: const ValueKey<String>('feature-pages'),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Offstage(
-                        offstage: wide && _wideAbout,
-                        child: TickerMode(
-                          enabled: !(wide && _wideAbout),
-                          child: IndexedStack(
-                            key: ValueKey<int>(_navEpoch),
-                            index: _selectedIndex,
-                            children: [
-                              for (final tab in _tabs)
-                                TabNavigatorSlot(
-                                  key: ValueKey<UiDestination>(tab),
-                                  tab: tab,
-                                  active:
-                                      tab.index == _selectedIndex &&
-                                      !(wide && _wideAbout),
-                                  visited: _visitedTabs.contains(tab),
-                                  navigatorKey: _tabNavKeys[tab]!,
-                                  observer: _tabObservers[tab]!,
-                                  rootBuilder: (routeContext) =>
-                                      _buildTabRootPane(routeContext, tab),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (wide && _wideAbout)
-                        _buildWideAboutPane(context, wide: wide),
-                    ],
-                  ),
                 ),
+                if (wide && _wideAbout)
+                  _buildWideAboutPane(context, wide: wide),
               ],
             ),
           ),
-        );
-      },
+        ],
+      ),
     );
     final mainScaffold = UiCreateButtonHost(
       builder: (_, createButton) => UiAppBarSlot(
@@ -703,25 +690,42 @@ class _UbaaMainShellState extends WidgetNavigationState {
           onChanged: _savePlace,
           child: ValueListenableBuilder<bool>(
             valueListenable: _bottomBarVisible,
-            builder: (context, showBar, body) => Scaffold(
-              extendBody: true,
-              floatingActionButton: createButton,
-              body: body,
-              // 可见底栏画在各 Tab 根路由内，确保 Android 预测性返回拖动时背景就带着底栏；
-              // 此处仅保留同高度不可交互占位，供 FAB 与 SnackBar 避让底栏且不挤压 body。
-              bottomNavigationBar:
-                  !wide &&
-                      (showBar ||
-                          (_wideAbout && _activeObserver.depth.value <= 1))
-                  ? IgnorePointer(
-                      child: ExcludeSemantics(
-                        child: SizedBox(
-                          height: uiShellBottomBarHeight(context),
-                        ),
+            builder: (context, showBar, body) {
+              final bottom = math.max(
+                0.0,
+                MediaQuery.paddingOf(context).bottom -
+                    MediaQuery.viewInsetsOf(context).bottom,
+              );
+              return Scaffold(
+                extendBody: true,
+                floatingActionButton: createButton,
+                body: Builder(
+                  builder: (bodyContext) {
+                    final media = MediaQuery.of(bodyContext);
+                    return MediaQuery(
+                      data: media.copyWith(
+                        padding: media.padding.copyWith(bottom: bottom),
                       ),
-                    )
-                  : null,
-            ),
+                      child: body!,
+                    );
+                  },
+                ),
+                // 可见底栏画在各 Tab 根路由内，确保 Android 预测性返回拖动时背景就带着底栏；
+                // 此处仅保留同高度不可交互占位，供 FAB 与 SnackBar 避让底栏且不挤压 body。
+                bottomNavigationBar:
+                    !wide &&
+                        (showBar ||
+                            (_wideAbout && _activeObserver.depth.value <= 1))
+                    ? IgnorePointer(
+                        child: ExcludeSemantics(
+                          child: SizedBox(
+                            height: uiShellBottomBarHeight(context),
+                          ),
+                        ),
+                      )
+                    : null,
+              );
+            },
             child: shellBody,
           ),
         ),
