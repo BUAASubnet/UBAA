@@ -25,20 +25,29 @@ extension _RepairFilters on _RepairViewState {
   }
 
   Future<void> _pickRange() async {
-    if (_loading) return;
+    if (_loading || widget.connecting || _openingModal) return;
+    _openingModal = true;
+    final generation = _scope.value;
     final now = _day(uiCampusNow());
     final isRepair = _kind == RepairKind.repair;
-    final range = await uiShowDateRangePicker(
-      context,
-      firstDate: DateTime(2015),
-      lastDate: now,
-      initialDateRange: isRepair
-          ? DateTimeRange(start: _repairStart, end: _repairEnd)
-          : DateTimeRange(start: _requestStart, end: _requestEnd),
-      helpText: isRepair ? '选择报修月份范围' : '选择咨询诉求日期范围',
-      saveText: '确定',
-    );
-    if (!mounted || range == null) return;
+    final DateTimeRange? range;
+    try {
+      range = await uiShowDateRangePicker(
+        context,
+        firstDate: DateTime(2015),
+        lastDate: now,
+        initialDateRange: isRepair
+            ? DateTimeRange(start: _repairStart, end: _repairEnd)
+            : DateTimeRange(start: _requestStart, end: _requestEnd),
+        helpText: isRepair ? '选择报修月份范围' : '选择咨询诉求日期范围',
+        saveText: '确定',
+        builder: (_, child) =>
+            UiScopeBoundary(generation: _scope, child: child!),
+      );
+    } finally {
+      _openingModal = false;
+    }
+    if (!mounted || generation != _scope.value || range == null) return;
     if (isRepair) {
       _applyRepairRange(range);
     } else {

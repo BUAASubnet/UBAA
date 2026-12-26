@@ -2,8 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide DormitorySnapshot, HealthCloudPage, SpocSubmitAction;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 
 import 'async_pause.dart';
 import 'demo_classroom.dart';
@@ -1160,28 +1159,30 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       );
 
   @override
-  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) async =>
-      HealthCloudPage(
-        years: const [],
-        selectedYear: year,
-        report: null,
-        route: ConnectionMode.direct,
-      );
+  Future<ReadResult<HealthCloudPage>> fetchHealthCloudPage({
+    String? year,
+  }) async => ReadResult(
+    data: HealthCloudPage(years: const [], selectedYear: year),
+    resolvedRoute: ConnectionMode.direct,
+  );
 
   @override
-  Future<DormitorySnapshot> fetchDormitorySnapshot() async =>
-      const DormitorySnapshot(
-        dormitory: DormitoryInfo(
-          campus: 'fixture-campus',
-          area: 'fixture-area',
-          building: 'fixture-building',
-          floor: '1',
-          room: '101',
-          bed: '1',
-          bedCode: 'fixture-bed-code',
+  Future<ReadResult<DormitorySnapshot>> fetchDormitorySnapshot() async =>
+      const ReadResult(
+        resolvedRoute: ConnectionMode.direct,
+        data: DormitorySnapshot(
+          dormitory: DormitoryInfo(
+            campus: 'fixture-campus',
+            area: 'fixture-area',
+            building: 'fixture-building',
+            floor: '1',
+            room: '101',
+            bed: '1',
+            bedCode: 'fixture-bed-code',
+          ),
+          meters: [],
+          meterNotice: null,
         ),
-        meters: [],
-        meterNotice: null,
       );
 
   @override

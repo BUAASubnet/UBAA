@@ -53,8 +53,9 @@ class _HealthCloudViewState extends State<HealthCloudView> {
         setState(() => _error = '请登录后查看体测成绩');
         return;
       }
-      final page = await read(_year);
+      final result = await read(_year);
       if (!mounted || request != _request) return;
+      final page = result.data;
       setState(() {
         _page = page;
         _year = page.selectedYear;

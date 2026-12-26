@@ -73,6 +73,7 @@ class _RepairViewState extends State<RepairView> {
   late DateTime _requestEnd;
   RepairKind _kind = RepairKind.repair;
   bool _loading = false;
+  bool _openingModal = false;
   final _scope = ValueNotifier<int>(0);
   UiError? _error;
   RepairListQuery? _query;
@@ -102,12 +103,12 @@ class _RepairViewState extends State<RepairView> {
         (oldWidget.connecting && !widget.connecting)) {
       final sameAccount =
           widget.scopeKey != null && oldWidget.scopeKey == widget.scopeKey;
-      _revision++;
-      _scope.value++;
-      _detailLoading.clear();
-      _detailErrors.clear();
       final resetData =
           !sameAccount || !identical(oldWidget.access, widget.access);
+      _revision++;
+      if (resetData) _scope.value++;
+      _detailLoading.clear();
+      _detailErrors.clear();
       if (resetData) {
         _records = [];
         _details.clear();
@@ -115,7 +116,11 @@ class _RepairViewState extends State<RepairView> {
         _query = null;
         _error = null;
       }
-      if (!widget.connecting) unawaited(_load(reset: true));
+      if (widget.access != null && !widget.connecting) {
+        unawaited(_load(reset: resetData));
+      } else {
+        _loading = false;
+      }
     }
   }
 
@@ -161,7 +166,7 @@ class _RepairViewState extends State<RepairView> {
   };
 
   void _switchKind(RepairKind kind) {
-    if (kind == _kind || _loading) return;
+    if (kind == _kind || _loading || widget.connecting) return;
     _kind = kind;
     unawaited(_load(reset: true));
   }
@@ -269,41 +274,54 @@ class _RepairViewState extends State<RepairView> {
     if (access == null ||
         !widget.writesEnabled ||
         widget.connecting ||
-        _loading) {
+        _loading ||
+        _openingModal) {
       return;
     }
+    _openingModal = true;
     final generation = _scope.value;
-    final kind = await showUiSheet<RepairKind>(
-      context,
-      builder: (sheetContext) => UiScopeBoundary(
-        generation: _scope,
-        child: UiSheetBody(
-          title: '新建',
-          children: [
-            ListTile(
-              leading: const Icon(Icons.build_outlined),
-              title: const Text('报修'),
-              subtitle: const Text('提交后勤维修申请'),
-              onTap: () => Navigator.pop(sheetContext, RepairKind.repair),
-            ),
-            ListTile(
-              leading: const Icon(Icons.feedback_outlined),
-              title: const Text('咨询与诉求'),
-              subtitle: const Text('提交咨询、投诉或建议'),
-              onTap: () => Navigator.pop(sheetContext, RepairKind.request),
-            ),
-          ],
+    final RepairKind kind;
+    final RepairCreateOutcome? outcome;
+    try {
+      final selected = await showUiSheet<RepairKind>(
+        context,
+        builder: (sheetContext) => UiScopeBoundary(
+          generation: _scope,
+          child: UiSheetBody(
+            title: '新建',
+            children: [
+              ListTile(
+                leading: const Icon(Icons.build_outlined),
+                title: const Text('报修'),
+                subtitle: const Text('提交后勤维修申请'),
+                onTap: () => Navigator.pop(sheetContext, RepairKind.repair),
+              ),
+              ListTile(
+                leading: const Icon(Icons.feedback_outlined),
+                title: const Text('咨询与诉求'),
+                subtitle: const Text('提交咨询、投诉或建议'),
+                onTap: () => Navigator.pop(sheetContext, RepairKind.request),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-    if (!mounted || kind == null || generation != _scope.value) return;
-    final outcome = await showUiPage<RepairCreateOutcome>(
-      context,
-      builder: (_) => UiScopeBoundary(
-        generation: _scope,
-        child: RepairCreatePage(access: access, kind: kind, generation: _scope),
-      ),
-    );
+      );
+      if (!mounted || selected == null || generation != _scope.value) return;
+      kind = selected;
+      outcome = await showUiPage<RepairCreateOutcome>(
+        context,
+        builder: (_) => UiScopeBoundary(
+          generation: _scope,
+          child: RepairCreatePage(
+            access: access,
+            kind: kind,
+            generation: _scope,
+          ),
+        ),
+      );
+    } finally {
+      _openingModal = false;
+    }
     if (!mounted || outcome == null || generation != _scope.value) return;
     final today = _day(uiCampusNow());
     final historical = kind == RepairKind.repair
@@ -343,28 +361,36 @@ class _RepairViewState extends State<RepairView> {
     if (access == null ||
         query == null ||
         target == null ||
-        widget.connecting) {
+        widget.connecting ||
+        _openingModal) {
       return;
     }
-    final outcome = await showUiPage<RepairReviewOutcome>(
-      context,
-      builder: (_) => UiScopeBoundary(
-        generation: _scope,
-        child: RepairReviewPage(
-          access: access,
-          query: query,
-          target: target,
-          writesEnabled: widget.writesEnabled,
+    _openingModal = true;
+    final generation = _scope.value;
+    final RepairReviewOutcome? outcome;
+    try {
+      outcome = await showUiPage<RepairReviewOutcome>(
+        context,
+        builder: (_) => UiScopeBoundary(
           generation: _scope,
+          child: RepairReviewPage(
+            access: access,
+            query: query,
+            target: target,
+            writesEnabled: widget.writesEnabled,
+            generation: _scope,
+          ),
         ),
-      ),
-    );
-    if (!mounted || outcome == null) return;
+      );
+    } finally {
+      _openingModal = false;
+    }
+    if (!mounted || generation != _scope.value || outcome == null) return;
     if (outcome == RepairReviewOutcome.submitted) {
       UbaaFeedback.show(context, '评价已提交', kind: UbaaFeedbackKind.success);
     } else {
       final refreshed = await _load();
-      if (!mounted) return;
+      if (!mounted || generation != _scope.value) return;
       UbaaFeedback.showWarning(
         context,
         refreshed ? '评价结果未确认，已刷新列表，请核对当前状态' : '评价结果未确认，刷新列表失败，请手动刷新核对当前状态',
@@ -375,7 +401,7 @@ class _RepairViewState extends State<RepairView> {
     if (outcome == RepairReviewOutcome.submitted) {
       await _load();
     }
-    if (!mounted) return;
+    if (!mounted || generation != _scope.value) return;
     final updated = _records
         .where((item) => _recordKey(item) == key)
         .firstOrNull;
@@ -393,6 +419,7 @@ class _RepairViewState extends State<RepairView> {
           : const UiStatePanel(icon: Icons.block_outlined, title: '此版本暂不支持随手拍');
     }
     final empty = _records.isEmpty;
+    final busy = _loading || widget.connecting;
     final headers = <Widget>[
       Row(
         children: [
@@ -404,21 +431,21 @@ class _RepairViewState extends State<RepairView> {
                 ChoiceChip(
                   label: const Text('报修'),
                   selected: _kind == RepairKind.repair,
-                  onSelected: _loading
+                  onSelected: busy
                       ? null
                       : (_) => _switchKind(RepairKind.repair),
                 ),
                 ChoiceChip(
                   label: const Text('咨询诉求'),
                   selected: _kind == RepairKind.request,
-                  onSelected: _loading
+                  onSelected: busy
                       ? null
                       : (_) => _switchKind(RepairKind.request),
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.date_range_outlined, size: 18),
                   label: Text(_rangeLabel()),
-                  onPressed: _loading ? null : _pickRange,
+                  onPressed: busy ? null : _pickRange,
                 ),
               ],
             ),
@@ -430,7 +457,7 @@ class _RepairViewState extends State<RepairView> {
                   TargetPlatform.fuchsia)
             IconButton(
               tooltip: '刷新',
-              onPressed: _loading ? null : () => _load(),
+              onPressed: busy ? null : () => _load(),
               icon: _loading && !empty
                   ? const LoadingGlyph()
                   : const Icon(Icons.refresh),
@@ -443,10 +470,10 @@ class _RepairViewState extends State<RepairView> {
           child: UiInlineRetry(
             message: empty ? error.message : '刷新失败：${error.message}。以下为上次的记录',
             error: error,
-            onRetry: _loading ? null : () => _load(),
+            onRetry: busy ? null : () => _load(),
           ),
         )
-      else if (empty && _loading)
+      else if (empty && busy)
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 12),
           child: LoadingPlaceholder(compact: true),
@@ -461,15 +488,13 @@ class _RepairViewState extends State<RepairView> {
     final createButton = ubaaPositionedCreateButton(
       key: const ValueKey('repair-create'),
       tooltip: '新建报修或诉求',
-      onPressed: widget.writesEnabled && !widget.connecting && !_loading
-          ? _openCreate
-          : null,
+      onPressed: widget.writesEnabled && !busy ? _openCreate : null,
     );
     return Stack(
       children: [
         Positioned.fill(
           child: PullToRefresh(
-            enabled: !_loading,
+            enabled: !busy,
             onRefresh: () => _load(),
             child: ListView.builder(
               padding: UbaaTheme.pageInsets(context, top: 8, bottom: 96),

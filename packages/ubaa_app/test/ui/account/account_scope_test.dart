@@ -178,11 +178,9 @@ void main() {
     final fixture = ShellFixture(
       homeState: homeState,
       onLoadRecentFeatures: () async => [FeatureId.bykc, FeatureId.ygdk],
-      healthCloudRead: (_) async => const HealthCloudPage(
-        years: [],
-        selectedYear: null,
-        report: null,
-        route: ConnectionMode.direct,
+      healthCloudRead: (_) async => const ReadResult(
+        data: HealthCloudPage(years: []),
+        resolvedRoute: ConnectionMode.direct,
       ),
     );
 

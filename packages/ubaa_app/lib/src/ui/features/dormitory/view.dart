@@ -72,7 +72,7 @@ class DormitoryView extends StatefulWidget {
 }
 
 class _DormitoryViewState extends State<DormitoryView> {
-  DormitorySnapshot? _snapshot;
+  ReadResult<DormitorySnapshot>? _result;
   UiError? _error;
   bool _loading = false;
   int _revision = 0;
@@ -97,7 +97,7 @@ class _DormitoryViewState extends State<DormitoryView> {
       final sameAccount = widget.scopeKey != null && !scopeChanged;
       _revision++;
       _pending = null;
-      if (!sameAccount) _snapshot = null;
+      if (!sameAccount) _result = null;
       _error = null;
       if (widget.read != null && !widget.connecting) {
         _loading = true;
@@ -142,7 +142,7 @@ class _DormitoryViewState extends State<DormitoryView> {
       final result = await read();
       if (!current()) return;
       setState(() {
-        _snapshot = result;
+        _result = result;
         _error = null;
       });
     } on Object catch (error) {
@@ -169,7 +169,8 @@ class _DormitoryViewState extends State<DormitoryView> {
         title: '当前账号未提供宿舍查询服务',
       );
     }
-    final snapshot = _snapshot;
+    final result = _result;
+    final snapshot = result?.data;
     if (snapshot == null && (_loading || widget.connecting)) {
       return const LoadingPlaceholder();
     }
@@ -235,7 +236,7 @@ class _DormitoryViewState extends State<DormitoryView> {
             ],
             if (snapshot.meterNotice case final notice?) ...[
               const SizedBox(height: _cardGap),
-              _MeterNoticeCard(notice: notice, error: snapshot.meterError),
+              _MeterNoticeCard(notice: notice, error: result?.partialError),
             ],
             const SizedBox(height: _cardGap),
             Padding(

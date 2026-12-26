@@ -9,20 +9,28 @@ import 'package:ubaa_app/src/ui/features/health_cloud/view.dart';
 const latest = HealthCloudYear(year: 2026, key: '2026-2027_1');
 const earlier = HealthCloudYear(year: 2025, key: '2025-2026_1');
 
-HealthCloudPage page(HealthCloudYear year, double weight) => HealthCloudPage(
-  years: const [latest, earlier],
-  selectedYear: year.key,
-  route: ConnectionMode.direct,
-  report: HealthCloudReport(
-    weightKg: weight,
-    events: const [
-      HealthCloudEvent(name: '800米跑', result: '4′18″', score: 64),
-      HealthCloudEvent(name: '50米跑', result: '8秒', score: 70),
-      HealthCloudEvent(name: '立定跳远'),
-      HealthCloudEvent(name: '仰卧起坐', result: '0次', score: 0, grade: '不及格'),
-    ],
-  ),
-);
+ReadResult<HealthCloudPage> page(HealthCloudYear year, double weight) =>
+    ReadResult(
+      data: HealthCloudPage(
+        years: const [latest, earlier],
+        selectedYear: year.key,
+        report: HealthCloudReport(
+          weightKg: weight,
+          events: const [
+            HealthCloudEvent(name: '800米跑', result: '4′18″', score: 64),
+            HealthCloudEvent(name: '50米跑', result: '8秒', score: 70),
+            HealthCloudEvent(name: '立定跳远'),
+            HealthCloudEvent(
+              name: '仰卧起坐',
+              result: '0次',
+              score: 0,
+              grade: '不及格',
+            ),
+          ],
+        ),
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    );
 
 Future<void> mount(WidgetTester tester, ReadHealthCloud read) =>
     tester.pumpWidget(
@@ -95,7 +103,7 @@ void main() {
   });
 
   testWidgets('连续选年份时不接受迟到的成绩', (tester) async {
-    final yearRequest = Completer<HealthCloudPage>();
+    final yearRequest = Completer<ReadResult<HealthCloudPage>>();
     await mount(tester, (year) {
       return switch (year) {
         null => Future.value(page(latest, 68)),

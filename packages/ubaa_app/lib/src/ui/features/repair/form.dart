@@ -28,7 +28,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
   final _phone = TextEditingController();
   final _appointmentTime = TextEditingController();
   final _content = TextEditingController();
-  final _photos = <PhotoAttachmentInput>[];
+  final _photos = <({PhotoAttachmentInput input, Uint8List preview})>[];
   List<RepairOption>? _campuses;
   List<RepairOption>? _communities;
   List<RepairOption>? _buildings;
@@ -71,20 +71,24 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
     super.dispose();
   }
 
-  Uint8List _bytesOf(List<int> bytes) =>
-      bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+  void _evictPhoto(Uint8List bytes) {
+    unawaited(
+      ResizeImage(
+        MemoryImage(bytes),
+        width: _previewSize,
+        height: _previewSize,
+      ).evict(cache: PaintingBinding.instance.imageCache),
+    );
+  }
 
   void _evictPhotos() {
     for (final photo in _photos) {
-      final bytes = _bytesOf(photo.bytes);
-      unawaited(
-        ResizeImage(
-          MemoryImage(bytes),
-          width: _previewSize,
-          height: _previewSize,
-        ).evict(cache: PaintingBinding.instance.imageCache),
-      );
+      _evictPhoto(photo.preview);
     }
+  }
+
+  void _clearError(String _) {
+    if (_error != null) setState(() => _error = null);
   }
 
   Future<void> _loadInit() async {
@@ -104,7 +108,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
           _campuses = campuses.data;
           _appointmentMinDate = DateTime.parse(form.data.minDate);
           _appointmentMaxDate = DateTime.parse(form.data.maxDate);
-          _route = form.route;
+          _route = form.resolvedRoute ?? campuses.resolvedRoute;
           _loadingInit = false;
         });
       } else {
@@ -114,7 +118,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
           _campuses = campuses.data;
           _requestTypes = form.data.requestTypes;
           _choices = form.data.choices;
-          _route = form.route;
+          _route = form.resolvedRoute ?? campuses.resolvedRoute;
           _loadingInit = false;
         });
       }
@@ -143,7 +147,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
       if (!mounted || revision != _directoryRevision) return;
       setState(() {
         _communities = result.data;
-        _route = result.route;
+        _route = result.resolvedRoute ?? _route;
         _directoryLoading = false;
       });
     } on Object catch (error) {
@@ -172,7 +176,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
       if (!mounted || revision != _directoryRevision) return;
       setState(() {
         _buildings = result.data;
-        _route = result.route;
+        _route = result.resolvedRoute ?? _route;
         _directoryLoading = false;
       });
     } on Object catch (error) {
@@ -204,6 +208,8 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
     var initial = saved == null ? minDate : _day(saved);
     if (initial.isBefore(minDate)) initial = minDate;
     if (initial.isAfter(maxDate)) initial = maxDate;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final generation = widget.generation?.value;
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -212,8 +218,11 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
       helpText: '选择预约日期',
       confirmText: '确定',
       cancelText: '取消',
+      builder: (_, child) => UiScopeBoundary.wrap(widget.generation, child!),
     );
-    if (!mounted || picked == null) return;
+    if (!mounted || generation != widget.generation?.value || picked == null) {
+      return;
+    }
     setState(() {
       _appointmentDate = _repairDate(picked);
       _error = null;
@@ -290,9 +299,10 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
         );
         return;
       }
+      final preview = Uint8List.fromList(picked.bytes);
       final total =
-          _photos.fold<int>(0, (sum, photo) => sum + photo.bytes.length) +
-          picked.bytes.length;
+          _photos.fold<int>(0, (sum, photo) => sum + photo.preview.length) +
+          preview.length;
       if (total > _maxTotalBytes) {
         setState(
           () => _error = UiError(
@@ -303,7 +313,18 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
         );
         return;
       }
-      setState(() => _photos.add(picked));
+      setState(() => _photos.add((input: picked, preview: preview)));
+    } on FormatException catch (error) {
+      if (mounted) {
+        final message = error.message.trim();
+        setState(
+          () => _error = UiError(
+            code: UbaaErrorCode.invalidInput,
+            title: '照片格式不支持',
+            message: message.isEmpty ? '照片格式不受支持或超过限制，请重新选择' : message,
+          ),
+        );
+      }
     } on Object {
       if (mounted) {
         setState(
@@ -323,14 +344,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
     if (_submitting || _unknown || index < 0 || index >= _photos.length) return;
     final photo = _photos[index];
     setState(() => _photos.removeAt(index));
-    final bytes = _bytesOf(photo.bytes);
-    unawaited(
-      ResizeImage(
-        MemoryImage(bytes),
-        width: _previewSize,
-        height: _previewSize,
-      ).evict(cache: PaintingBinding.instance.imageCache),
-    );
+    _evictPhoto(photo.preview);
   }
 
   String? _validationError() {
@@ -405,9 +419,9 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
     photos: [
       for (final photo in _photos)
         RepairPhotoUpload(
-          bytes: _bytesOf(photo.bytes),
-          fileName: photo.fileName,
-          mimeType: photo.mimeType,
+          bytes: photo.preview,
+          fileName: photo.input.fileName,
+          mimeType: photo.input.mimeType,
         ),
     ],
   );
@@ -452,7 +466,12 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
       _error = null;
     });
     try {
-      await widget.access.service.create(input, route);
+      final runWrite = widget.access.runWrite;
+      if (runWrite != null) {
+        await runWrite(() => widget.access.service.create(input, route));
+      } else {
+        await widget.access.service.create(input, route);
+      }
       if (!mounted) return;
       setState(() => _submitting = false);
       Navigator.pop(context, RepairCreateOutcome.created);
@@ -485,6 +504,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
     final selected = items.where((item) => item.id == value).firstOrNull;
     final enabled = onChanged != null && items.isNotEmpty;
     Future<void> pick() async {
+      FocusManager.instance.primaryFocus?.unfocus();
       final generation = widget.generation?.value;
       final result = await showUiSheet<String>(
         context,
@@ -657,6 +677,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                 TextFormField(
                   controller: _room,
                   enabled: editable,
+                  onChanged: _clearError,
                   decoration: const InputDecoration(labelText: '房间号或门牌号'),
                 ),
               ],
@@ -668,6 +689,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                   controller: _phone,
                   enabled: editable,
                   keyboardType: TextInputType.phone,
+                  onChanged: _clearError,
                   decoration: const InputDecoration(labelText: '联系电话'),
                 ),
               ],
@@ -728,9 +750,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                     controller: _appointmentTime,
                     enabled: editable,
                     keyboardType: TextInputType.datetime,
-                    onChanged: (_) {
-                      if (_error != null) setState(() => _error = null);
-                    },
+                    onChanged: _clearError,
                     decoration: const InputDecoration(
                       labelText: '预约时间（选填，HH:mm）',
                       hintText: '例如 09:30',
@@ -769,6 +789,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                   controller: _content,
                   enabled: editable,
                   maxLines: 5,
+                  onChanged: _clearError,
                   decoration: InputDecoration(
                     labelText: isRepair ? '报修内容' : '咨询或诉求内容',
                     alignLabelWithHint: true,
@@ -808,7 +829,7 @@ class _RepairCreatePageState extends State<RepairCreatePage> {
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(10),
                                 child: Image.memory(
-                                  _bytesOf(photo.bytes),
+                                  photo.preview,
                                   fit: BoxFit.cover,
                                   cacheWidth: _previewSize,
                                   cacheHeight: _previewSize,

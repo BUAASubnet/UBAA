@@ -439,10 +439,11 @@ final class HostFeatureAccess {
         )
       : UbaaErrorMapper.fromObject(error);
 
-  Future<HealthCloudPage> readHealthCloud(String? year) =>
+  Future<ReadResult<HealthCloudPage>> readHealthCloud(String? year) =>
       _auth.fetchHealthCloudPage(year: year);
 
-  Future<DormitorySnapshot> readDormitory() => _auth.fetchDormitorySnapshot();
+  Future<ReadResult<DormitorySnapshot>> readDormitory() =>
+      _auth.fetchDormitorySnapshot();
 
   Future<GradesAggregate> loadAllGrades(
     bool forceRefresh,

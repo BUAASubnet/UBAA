@@ -54,7 +54,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final pending = Completer<HealthCloudPage>();
+    final pending = Completer<ReadResult<HealthCloudPage>>();
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: HealthCloudView(read: (_) => pending.future)),

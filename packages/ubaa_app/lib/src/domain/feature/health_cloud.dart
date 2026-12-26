@@ -1,10 +1,10 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show HealthCloudEvent, HealthCloudReport, HealthCloudYear;
+    show HealthCloudEvent, HealthCloudPage;
 
-import '../common/route.dart';
+import '../store/read_result.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
-    show HealthCloudEvent, HealthCloudReport, HealthCloudYear;
+    show HealthCloudEvent, HealthCloudPage, HealthCloudReport, HealthCloudYear;
 
 enum HealthCloudGrade { missing, unknown, pass, fail }
 
@@ -26,17 +26,5 @@ extension HealthCloudEventStatus on HealthCloudEvent {
   }
 }
 
-final class HealthCloudPage {
-  const HealthCloudPage({
-    required this.years,
-    required this.selectedYear,
-    required this.report,
-    required this.route,
-  });
-  final List<HealthCloudYear> years;
-  final String? selectedYear;
-  final HealthCloudReport? report;
-  final ConnectionMode route;
-}
-
-typedef ReadHealthCloud = Future<HealthCloudPage> Function(String? year);
+typedef ReadHealthCloud =
+    Future<ReadResult<HealthCloudPage>> Function(String? year);

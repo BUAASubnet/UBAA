@@ -396,7 +396,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           ),
           cloudPrintAccess: _host.cloudPrintService,
           ihomeService: _host.ihomeService,
-          repairAccess: _host.repairAccess,
+          repairAccess: _repairAccess,
           writesEnabled: _host.writesEnabled,
           healthCloudRead: _host.healthCloudRead,
           dormitoryRead: _host.dormitoryRead,

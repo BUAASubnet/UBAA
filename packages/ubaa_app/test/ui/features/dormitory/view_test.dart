@@ -10,47 +10,50 @@ import 'package:ubaa_app/src/ui/features/home/shortcuts.dart';
 import 'package:ubaa_app/src/ui/shared/loading.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
 
-DormitorySnapshot _fixture({
+ReadResult<DormitorySnapshot> _fixture({
   String room = '250Z',
   List<ElectricityMeter>? meters,
   String? meterNotice,
   UiError? meterError,
-}) => DormitorySnapshot(
-  dormitory: DormitoryInfo(
-    campus: '测试校区',
-    area: '测试东区',
-    building: '测试03公寓',
-    floor: '2层',
-    room: room,
-    bed: '3号床',
-    bedCode: 'fixture-bed-code',
+}) => ReadResult(
+  data: DormitorySnapshot(
+    dormitory: DormitoryInfo(
+      campus: '测试校区',
+      area: '测试东区',
+      building: '测试03公寓',
+      floor: '2层',
+      room: room,
+      bed: '3号床',
+      bedCode: 'fixture-bed-code',
+    ),
+    meters:
+        meters ??
+        const [
+          ElectricityMeter(
+            id: 101,
+            meterNo: '*0001',
+            kind: MeterKind.airConditioning,
+            address: '测试房间[空调]',
+            remainingKwh: 112,
+            unitPriceTenThousandths: 4800,
+            referenceAmountCents: 5376,
+            readingTime: '2026-01-02T00:00:00',
+          ),
+          ElectricityMeter(
+            id: 102,
+            meterNo: '*0002',
+            kind: MeterKind.lighting,
+            address: '测试房间[照明]',
+            remainingKwh: 100,
+            unitPriceTenThousandths: 4883,
+            referenceAmountCents: 4883,
+            readingTime: '2026-01-02T00:00:00',
+          ),
+        ],
+    meterNotice: meterNotice,
   ),
-  meters:
-      meters ??
-      const [
-        ElectricityMeter(
-          id: 101,
-          meterNo: '*0001',
-          kind: MeterKind.airConditioning,
-          address: '测试房间[空调]',
-          remainingKwh: 112,
-          unitPriceTenThousandths: 4800,
-          referenceAmountCents: 5376,
-          readingTime: '2026-01-02T00:00:00',
-        ),
-        ElectricityMeter(
-          id: 102,
-          meterNo: '*0002',
-          kind: MeterKind.lighting,
-          address: '测试房间[照明]',
-          remainingKwh: 100,
-          unitPriceTenThousandths: 4883,
-          referenceAmountCents: 4883,
-          readingTime: '2026-01-02T00:00:00',
-        ),
-      ],
-  meterNotice: meterNotice,
-  meterError: meterError,
+  partialError: meterError,
+  resolvedRoute: ConnectionMode.direct,
 );
 
 void main() {
@@ -93,7 +96,7 @@ void main() {
         home: Scaffold(
           body: DormitoryView(
             read: () async => _fixture(
-              meters: [_fixture().meters.first],
+              meters: [_fixture().data.meters.first],
               meterNotice: notice,
             ),
           ),
@@ -195,7 +198,7 @@ void main() {
 
   testWidgets('连接中显示加载占位，连上后自动读取；同号重连保留上次读数', (tester) async {
     var calls = 0;
-    Future<DormitorySnapshot> read() async {
+    Future<ReadResult<DormitorySnapshot>> read() async {
       calls++;
       return _fixture(room: calls == 1 ? '250Z' : '251Z');
     }
@@ -248,7 +251,7 @@ void main() {
 
   testWidgets('首次失败支持重试；已有数据时刷新失败保留旧值并行内提示', (tester) async {
     var step = 0;
-    Future<DormitorySnapshot> read() async {
+    Future<ReadResult<DormitorySnapshot>> read() async {
       step++;
       if (step == 1 || step == 3) {
         throw const UiError(
@@ -288,8 +291,8 @@ void main() {
   });
 
   testWidgets('切换账号立即清空旧宿舍数据并丢弃旧账号迟到响应', (tester) async {
-    final oldRead = Completer<DormitorySnapshot>();
-    final newRead = Completer<DormitorySnapshot>();
+    final oldRead = Completer<ReadResult<DormitorySnapshot>>();
+    final newRead = Completer<ReadResult<DormitorySnapshot>>();
 
     await tester.pumpWidget(
       MaterialApp(

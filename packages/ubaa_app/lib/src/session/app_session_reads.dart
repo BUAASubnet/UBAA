@@ -73,12 +73,13 @@ mixin AppSessionReads {
     (client) => client.fetchFinancePrivateReimbursements(),
   );
 
-  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) => runService(
-    DiagnosticOperation.healthCloudRead,
-    (client) => client.fetchHealthCloudPage(year: year),
-  );
+  Future<ReadResult<HealthCloudPage>> fetchHealthCloudPage({String? year}) =>
+      runService(
+        DiagnosticOperation.healthCloudRead,
+        (client) => client.fetchHealthCloudPage(year: year),
+      );
 
-  Future<DormitorySnapshot> fetchDormitorySnapshot() => runService(
+  Future<ReadResult<DormitorySnapshot>> fetchDormitorySnapshot() => runService(
     DiagnosticOperation.dormitoryRead,
     (client) => client.fetchDormitorySnapshot(),
   );

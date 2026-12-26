@@ -1,8 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide DormitorySnapshot, HealthCloudPage;
+import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
@@ -511,11 +510,11 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
       bridgeFetchFinancePrivateReimbursements(_client, accountId ?? '');
 
   @override
-  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
+  Future<ReadResult<HealthCloudPage>> fetchHealthCloudPage({String? year}) =>
       bridgeFetchHealthCloudPage(_client, year: year);
 
   @override
-  Future<DormitorySnapshot> fetchDormitorySnapshot() =>
+  Future<ReadResult<DormitorySnapshot>> fetchDormitorySnapshot() =>
       bridgeFetchDormitorySnapshot(_client);
 
   @override

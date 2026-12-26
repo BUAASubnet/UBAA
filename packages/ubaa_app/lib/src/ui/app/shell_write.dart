@@ -50,6 +50,24 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     }
   }
 
+  RepairAccess? get _repairAccess {
+    final access = _host.repairAccess;
+    if (!identical(_lastRepairAccess, access)) {
+      _lastRepairAccess = access;
+      _boundRepairAccess = access?.withRunWrite(_runRepairWrite);
+    }
+    return _boundRepairAccess;
+  }
+
+  Future<T> _runRepairWrite<T>(Future<T> Function() run) async {
+    if (mounted) _setRepairWriteActive(true);
+    try {
+      return await run();
+    } finally {
+      if (mounted) _setRepairWriteActive(false);
+    }
+  }
+
   bool get _hasWriteCommands => _host.writesEnabled;
 
   bool get _hasYgdkSubmissionCapabilities =>
@@ -57,7 +75,10 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       _host.ygdkSubmit != null &&
       _host.ygdkPickPhoto != null;
 
-  bool get _writeBusy => _directWriteActive != null || _bykcWriteActive != null;
+  bool get _writeBusy =>
+      _directWriteActive != null ||
+      _bykcWriteActive != null ||
+      _repairWriteActive;
 
   Future<void> _startBykcWrite(
     WriteOperation operation,

@@ -1,36 +1,9 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show DormitoryInfo, ElectricityMeter;
+import 'package:ubaa_bindings/ubaa_bindings.dart' show DormitorySnapshot;
 
-import '../common/error.dart';
-import '../common/route.dart';
+import '../store/read_result.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
-    show DormitoryInfo, ElectricityMeter, MeterKind;
-
-/// 当前账号的宿舍位置、电表读数及电表部分的诊断结果。
-final class DormitorySnapshot {
-  const DormitorySnapshot({
-    required this.dormitory,
-    required this.meters,
-    this.meterNotice,
-    this.meterError,
-    this.route,
-  });
-
-  final DormitoryInfo dormitory;
-  final List<ElectricityMeter> meters;
-  final String? meterNotice;
-  final UiError? meterError;
-  final ConnectionMode? route;
-
-  DormitorySnapshot withMeterError(UiError? error) => DormitorySnapshot(
-    dormitory: dormitory,
-    meters: meters,
-    meterNotice: meterNotice,
-    meterError: error,
-    route: route,
-  );
-}
+    show DormitoryInfo, DormitorySnapshot, ElectricityMeter, MeterKind;
 
 /// 读取当前账号的宿舍位置与房间电表读数（只读在线查询）。
-typedef ReadDormitory = Future<DormitorySnapshot> Function();
+typedef ReadDormitory = Future<ReadResult<DormitorySnapshot>> Function();

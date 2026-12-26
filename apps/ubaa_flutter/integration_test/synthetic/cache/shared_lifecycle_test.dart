@@ -7,8 +7,7 @@ import 'package:ubaa_app/shared_accounts.dart';
 import 'package:ubaa_app/src/bridge/agenda/live_agenda_backend.dart';
 import 'package:ubaa_app/ubaa_app.dart' hide SecureMaterialStore;
 import 'package:ubaa_bindings/ubaa_bindings.dart' as rust show AgendaKind;
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide AgendaKind, HealthCloudPage;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide AgendaKind;
 import 'package:ubaa_test_support/delegating_bridge.dart';
 import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 

@@ -13,11 +13,11 @@ const _account = 'c1b2c3d4e5f678901234567890abcdef';
 
 final class _DormitoryClient extends FakeBridgeSessionClient {
   _DormitoryClient() : super(accountId: _account);
-  final completer = Completer<DormitorySnapshot>();
+  final completer = Completer<ReadResult<DormitorySnapshot>>();
   int reads = 0;
 
   @override
-  Future<DormitorySnapshot> fetchDormitorySnapshot() {
+  Future<ReadResult<DormitorySnapshot>> fetchDormitorySnapshot() {
     reads++;
     return completer.future;
   }
@@ -55,29 +55,32 @@ void main() {
     expect(client.reads, 1);
 
     client.completer.complete(
-      const DormitorySnapshot(
-        dormitory: DormitoryInfo(
-          campus: '沙河校区',
-          area: '西区',
-          building: '测试03公寓',
-          floor: '2层',
-          room: '250Z',
-          bed: '3号床',
-          bedCode: 'fixture-bed-code',
-        ),
-        meters: [
-          ElectricityMeter(
-            id: 101,
-            meterNo: '*0001',
-            kind: MeterKind.airConditioning,
-            address: '测试房间[空调]',
-            remainingKwh: 112,
-            unitPriceTenThousandths: 4800,
-            referenceAmountCents: 5376,
-            readingTime: '2026-01-02T00:00:00',
+      const ReadResult(
+        resolvedRoute: ConnectionMode.direct,
+        data: DormitorySnapshot(
+          dormitory: DormitoryInfo(
+            campus: '沙河校区',
+            area: '西区',
+            building: '测试03公寓',
+            floor: '2层',
+            room: '250Z',
+            bed: '3号床',
+            bedCode: 'fixture-bed-code',
           ),
-        ],
-        meterNotice: null,
+          meters: [
+            ElectricityMeter(
+              id: 101,
+              meterNo: '*0001',
+              kind: MeterKind.airConditioning,
+              address: '测试房间[空调]',
+              remainingKwh: 112,
+              unitPriceTenThousandths: 4800,
+              referenceAmountCents: 5376,
+              readingTime: '2026-01-02T00:00:00',
+            ),
+          ],
+          meterNotice: null,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -140,20 +143,22 @@ void main() {
       ),
     );
     client.completer.complete(
-      DormitorySnapshot(
-        dormitory: const DormitoryInfo(
-          campus: '沙河校区',
-          area: '西区',
-          building: '测试03公寓',
-          floor: '2层',
-          room: '250Z',
-          bed: '3号床',
-          bedCode: 'fixture-bed-code',
+      ReadResult(
+        data: const DormitorySnapshot(
+          dormitory: DormitoryInfo(
+            campus: '沙河校区',
+            area: '西区',
+            building: '测试03公寓',
+            floor: '2层',
+            room: '250Z',
+            bed: '3号床',
+            bedCode: 'fixture-bed-code',
+          ),
+          meters: [],
+          meterNotice: '空调电表不唯一，请人工核对；照明电表不唯一，请人工核对',
         ),
-        meters: const [],
-        meterNotice: '空调电表不唯一，请人工核对；照明电表不唯一，请人工核对',
-        meterError: meterError,
-        route: ConnectionMode.direct,
+        partialError: meterError,
+        resolvedRoute: ConnectionMode.direct,
       ),
     );
     await tester.pumpAndSettle();

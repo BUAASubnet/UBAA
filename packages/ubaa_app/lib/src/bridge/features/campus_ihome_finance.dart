@@ -134,24 +134,19 @@ bridgeFetchFinancePrivateReimbursements(
   }
 }
 
-Future<HealthCloudPage> bridgeFetchHealthCloudPage(
+Future<ReadResult<HealthCloudPage>> bridgeFetchHealthCloudPage(
   rust.BridgeClient client, {
   String? year,
 }) async {
   try {
     final (page, meta) = await client.healthCloudPage(year: year);
-    return HealthCloudPage(
-      years: page.years,
-      selectedYear: page.selectedYear,
-      route: meta.route,
-      report: page.report,
-    );
+    return ReadResult(data: page, resolvedRoute: meta.route);
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);
   }
 }
 
-Future<DormitorySnapshot> bridgeFetchDormitorySnapshot(
+Future<ReadResult<DormitorySnapshot>> bridgeFetchDormitorySnapshot(
   rust.BridgeClient client,
 ) async {
   try {
@@ -159,12 +154,10 @@ Future<DormitorySnapshot> bridgeFetchDormitorySnapshot(
     final meterError = meta.meterError == null
         ? null
         : UbaaErrorMapper.fromException(bridgeMapError(meta.meterError!));
-    return DormitorySnapshot(
-      dormitory: snapshot.dormitory,
-      meters: snapshot.meters,
-      meterNotice: snapshot.meterNotice,
-      meterError: meterError,
-      route: meta.read.route,
+    return ReadResult(
+      data: snapshot,
+      resolvedRoute: meta.read.route,
+      partialError: meterError,
     );
   } on Object catch (error, stack) {
     throwMappedBridgeError(error, stack);

@@ -3,10 +3,7 @@ import 'package:ubaa_app/src/bridge/bridge_exceptions.dart'
     show BackendException;
 import 'package:ubaa_app/src/bridge/home/agenda_projection.dart';
 import 'package:ubaa_app/src/bridge/live_bridge_mappers.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    as rust
-    show DormitorySnapshot;
-import 'package:ubaa_bindings/ubaa_bindings.dart' hide DormitorySnapshot;
+import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_app/domain.dart' hide SchoolAgendaKey;
 import 'package:ubaa_app/ubaa_app.dart' show LiveBridgeSessionClient;
 
@@ -60,9 +57,9 @@ final class _FilesClient extends Fake implements BridgeClient {
 
 final class _DormitoryClient extends Fake implements BridgeClient {
   @override
-  Future<(rust.DormitorySnapshot, BridgeDormitoryMeta)>
+  Future<(DormitorySnapshot, BridgeDormitoryMeta)>
   dormitorySnapshot() async => (
-    const rust.DormitorySnapshot(
+    const DormitorySnapshot(
       dormitory: DormitoryInfo(
         campus: '沙河校区',
         area: '西区',
@@ -123,10 +120,10 @@ void main() {
       _DormitoryClient(),
       configDir: 'fixture',
     );
-    final snapshot = await client.fetchDormitorySnapshot();
-    expect(snapshot.route, ConnectionMode.direct);
-    expect(snapshot.meterNotice, '空调电表不唯一，请人工核对；照明电表不唯一，请人工核对');
-    final error = snapshot.meterError;
+    final result = await client.fetchDormitorySnapshot();
+    expect(result.resolvedRoute, ConnectionMode.direct);
+    expect(result.data.meterNotice, '空调电表不唯一，请人工核对；照明电表不唯一，请人工核对');
+    final error = result.partialError;
     expect(error, isNotNull);
     expect(error!.code, UbaaErrorCode.upstreamChanged);
     expect(error.title, '电表匹配不唯一');

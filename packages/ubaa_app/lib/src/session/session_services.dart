@@ -77,18 +77,15 @@ final class SessionServices {
             ]
             as T;
       }
-      if (op == DiagnosticOperation.dormitoryRead &&
-          current() &&
-          result is DormitorySnapshot &&
-          result.meterError != null) {
+      if (current() && result is ReadMetadata && result.partialError != null) {
         final recorded = log.record(
           operation: op,
-          error: result.meterError!,
-          cause: result.meterError!,
+          error: result.partialError!,
+          cause: result.partialError!,
           stackTrace: StackTrace.current,
           latency: timer.elapsed,
         );
-        return result.withMeterError(recorded) as T;
+        return result.withPartialError(recorded) as T;
       }
       return result;
     } on Object catch (error, stack) {
@@ -336,10 +333,10 @@ final class _Repair implements RepairService {
   final SessionServices scope;
   final RepairService service;
   @override
-  Future<RepairResult<RepairPage>> list(RepairListQuery query) =>
+  Future<ReadResult<RepairPage>> list(RepairListQuery query) =>
       scope.run(DiagnosticOperation.repairList, () => service.list(query));
   @override
-  Future<RepairResult<RepairDetail>> detail(
+  Future<ReadResult<RepairDetail>> detail(
     RepairListQuery query, {
     required String billId,
     required String billNo,
@@ -348,7 +345,7 @@ final class _Repair implements RepairService {
     () => service.detail(query, billId: billId, billNo: billNo),
   );
   @override
-  Future<RepairResult<RepairImage>> photo(
+  Future<ReadResult<RepairImage>> photo(
     RepairListQuery query, {
     required String billId,
     required String billNo,
@@ -358,16 +355,15 @@ final class _Repair implements RepairService {
     () => service.photo(query, billId: billId, billNo: billNo, fileId: fileId),
   );
   @override
-  Future<RepairResult<List<RepairOption>>> campuses() =>
+  Future<ReadResult<List<RepairOption>>> campuses() =>
       scope.run(DiagnosticOperation.repairCampuses, service.campuses);
   @override
-  Future<RepairResult<List<RepairOption>>> communities(String orgId) =>
-      scope.run(
-        DiagnosticOperation.repairCommunities,
-        () => service.communities(orgId),
-      );
+  Future<ReadResult<List<RepairOption>>> communities(String orgId) => scope.run(
+    DiagnosticOperation.repairCommunities,
+    () => service.communities(orgId),
+  );
   @override
-  Future<RepairResult<List<RepairOption>>> buildings(
+  Future<ReadResult<List<RepairOption>>> buildings(
     String orgId,
     String communityId,
   ) => scope.run(
@@ -375,13 +371,13 @@ final class _Repair implements RepairService {
     () => service.buildings(orgId, communityId),
   );
   @override
-  Future<RepairResult<RepairRequestForm>> requestForm() =>
+  Future<ReadResult<RepairRequestForm>> requestForm() =>
       scope.run(DiagnosticOperation.repairRequestForm, service.requestForm);
   @override
-  Future<RepairResult<RepairAppointmentForm>> appointmentForm() =>
+  Future<ReadResult<RepairAppointmentForm>> appointmentForm() =>
       scope.run(DiagnosticOperation.repairRepairForm, service.appointmentForm);
   @override
-  Future<RepairResult<RepairReviewView>> review(
+  Future<ReadResult<RepairReviewView>> review(
     RepairListQuery query,
     RepairReviewTarget target,
   ) => scope.run(
@@ -389,7 +385,7 @@ final class _Repair implements RepairService {
     () => service.review(query, target),
   );
   @override
-  Future<RepairResult<RepairCreated>> create(
+  Future<ReadResult<RepairCreated>> create(
     RepairCreateInput input,
     ConnectionMode expectedRoute,
   ) => scope.write(
@@ -397,7 +393,7 @@ final class _Repair implements RepairService {
     () => service.create(input, expectedRoute),
   );
   @override
-  Future<RepairResult<RepairReviewView>> reviewSubmit(
+  Future<ReadResult<RepairReviewView>> reviewSubmit(
     RepairListQuery query,
     RepairReviewInput input,
     ConnectionMode expectedRoute,

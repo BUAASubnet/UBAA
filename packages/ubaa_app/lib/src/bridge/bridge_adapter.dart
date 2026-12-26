@@ -2,8 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide DormitorySnapshot, HealthCloudPage, SpocSubmitAction;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
@@ -282,9 +281,9 @@ abstract interface class BridgeSessionClient {
   Future<ReadResult<FinancePrivateReimbursements>>
   fetchFinancePrivateReimbursements();
 
-  Future<HealthCloudPage> fetchHealthCloudPage({String? year});
+  Future<ReadResult<HealthCloudPage>> fetchHealthCloudPage({String? year});
 
-  Future<DormitorySnapshot> fetchDormitorySnapshot();
+  Future<ReadResult<DormitorySnapshot>> fetchDormitorySnapshot();
 
   Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,

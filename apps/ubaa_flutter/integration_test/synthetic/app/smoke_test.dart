@@ -5,8 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide HealthCloudPage, SpocSubmitAction;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_test_support/delegating_bridge.dart';
 import 'package:ubaa_test_support/privacy.dart';

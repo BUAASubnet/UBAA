@@ -441,6 +441,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
   bool _cgyyOnlyAvailable = true;
   HangzhouCgyyShellCallbacks? _lastHangzhouCallbacks;
   HangzhouCgyyWriteCallbacks? _hangzhouCallbacks;
+  RepairAccess? _lastRepairAccess;
+  RepairAccess? _boundRepairAccess;
   final _bhpanModalScope = ValueNotifier<int>(0);
   final _bhpanBack = BhpanBackHandle();
   final _homeKey = GlobalKey<HomeViewState>();
@@ -495,6 +497,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
   (WriteOperation, int)? _bykcWriteActive;
   void _setBykcWriteActive((WriteOperation, int)? action) =>
       _updateShell(() => _bykcWriteActive = action);
+  bool _repairWriteActive = false;
+  void _setRepairWriteActive(bool active) =>
+      _updateShell(() => _repairWriteActive = active);
 
   @override
   void initState() {

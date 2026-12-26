@@ -66,7 +66,7 @@ class _RepairReviewPageState extends State<RepairReviewPage> {
       final view = result.data;
       setState(() {
         _view = view;
-        _route = result.route;
+        _route = result.resolvedRoute;
         _attitude = _validScore(view.scores?.attitude);
         _efficiency = _validScore(view.scores?.efficiency);
         _quality = _validScore(view.scores?.quality);
@@ -122,7 +122,14 @@ class _RepairReviewPageState extends State<RepairReviewPage> {
       _error = null;
     });
     try {
-      await widget.access.service.reviewSubmit(widget.query, input, route);
+      final runWrite = widget.access.runWrite;
+      if (runWrite != null) {
+        await runWrite(
+          () => widget.access.service.reviewSubmit(widget.query, input, route),
+        );
+      } else {
+        await widget.access.service.reviewSubmit(widget.query, input, route);
+      }
       if (!mounted) return;
       setState(() => _submitting = false);
       Navigator.pop(context, RepairReviewOutcome.submitted);
@@ -286,10 +293,16 @@ class _RepairReviewPageState extends State<RepairReviewPage> {
     final view = _view;
     final editable =
         widget.writesEnabled && view?.state == RepairReviewState.editable;
+    final missingScores =
+        _attitude == null || _efficiency == null || _quality == null;
     final hint = _unknown
         ? '提交结果未确认，请返回列表刷新核对，勿重复提交'
-        : editable && !_canSubmit && !_loading && view != null
-        ? '请选择三项评分后提交'
+        : editable && !_loading && !_submitting && view != null
+        ? missingScores
+              ? '请选择三项评分后提交'
+              : _route == null
+              ? '尚未确定连接路线，请重新打开评价后再试'
+              : null
         : null;
     final secondary = _unknown || (editable && view != null)
         ? TextButton(

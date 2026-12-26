@@ -218,20 +218,28 @@ extension _RepairDetailCards on _RepairViewState {
   Future<void> _openPhoto(RepairRecord record, RepairPhoto photo) async {
     final access = widget.access;
     final query = _query;
-    if (access == null || query == null) return;
-    await showUiSheet<void>(
-      context,
-      builder: (_) => UiScopeBoundary(
-        generation: _scope,
-        child: _RepairPhotoView(
-          service: access.service,
-          query: query,
-          billId: record.billId,
-          billNo: record.billNo,
-          photo: photo,
+    if (access == null || query == null || widget.connecting || _openingModal) {
+      return;
+    }
+    _openingModal = true;
+    try {
+      await showUiSheet<void>(
+        context,
+        enableDrag: false,
+        builder: (_) => UiScopeBoundary(
+          generation: _scope,
+          child: _RepairPhotoView(
+            service: access.service,
+            query: query,
+            billId: record.billId,
+            billNo: record.billNo,
+            photo: photo,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _openingModal = false;
+    }
   }
 }
 
