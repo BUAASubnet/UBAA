@@ -114,6 +114,7 @@ final _openedFeatures = {
   'cloud_print',
   'bhpan',
   'ihome',
+  'repair',
   'finance',
   'dormitory',
   'health_cloud',

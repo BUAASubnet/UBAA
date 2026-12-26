@@ -230,6 +230,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   IhomeService? get ihome => null;
   @override
+  RepairService? get repair => null;
+  @override
   BhpanService? get bhpan => null;
   @override
   CloudPrintService? get cloudPrint => null;

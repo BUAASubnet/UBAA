@@ -35,6 +35,7 @@ import '../features/home/shell_helpers.dart';
 import '../features/home/shortcuts.dart';
 import '../features/home/ygdk_schedule.dart';
 import '../features/libbook/detail_view.dart' show LibbookDetailView;
+import '../features/repair/access.dart' show RepairAccess;
 import '../features/schedule/detail_view.dart' show ScheduleDetailView;
 import '../features/signin/detail_view.dart' show SigninDetailView;
 import '../features/ygdk/detail_view.dart' show YgdkDetailView;
@@ -144,6 +145,7 @@ abstract interface class UbaaShellHost {
   ValueListenable<CampusAccountOverview>? get campusOverview;
   ValueChanged<bool>? get onCampusVisibilityChanged;
   IhomeService? get ihomeService;
+  RepairAccess? get repairAccess;
   ReadHealthCloud? get healthCloudRead;
   ReadDormitory? get dormitoryRead;
   FinanceService? get financeService;
@@ -257,6 +259,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
       onClearBusinessCache: _host.clearBusinessCache,
       hasBhpan: _host.bhpanService != null,
       hasCloudPrint: _host.cloudPrintService != null,
+      hasRepair: _host.repairAccess != null,
       hasFinance: _host.financeService != null,
       hasDormitory: _host.dormitoryRead != null,
       hasHealthCloud: _host.healthCloudRead != null,

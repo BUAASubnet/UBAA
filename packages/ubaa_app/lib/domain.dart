@@ -13,6 +13,7 @@ export 'src/domain/assistant_business.dart';
 export 'src/domain/feature/schedule/widget_snapshot.dart';
 
 export 'src/domain/feature/ihome.dart';
+export 'src/domain/feature/repair.dart';
 export 'src/domain/feature/classroom/models.dart';
 export 'src/domain/feature/classroom/playback.dart';
 export 'src/domain/feature/course_hub/models.dart';

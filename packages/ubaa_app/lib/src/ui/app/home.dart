@@ -586,7 +586,13 @@ Widget uiBuildCampusTab({
   required ValueChanged<FeatureId> onFeatureTap,
   required Future<void> Function(FeatureId) onRetryFeature,
   required ValueChanged<ShellUtility> onOpenUtility,
-  required ({bool cloudPrint, bool dormitory, bool finance, bool healthCloud})
+  required ({
+    bool cloudPrint,
+    bool dormitory,
+    bool finance,
+    bool healthCloud,
+    bool repair,
+  })
   services,
 }) => FeatureGridView(
   onOpenCloudPrint: services.cloudPrint
@@ -594,6 +600,9 @@ Widget uiBuildCampusTab({
       : null,
   onOpenBhpan: () => onOpenUtility(ShellUtility.bhpan),
   onOpenIhome: () => onOpenUtility(ShellUtility.ihome),
+  onOpenRepair: services.repair
+      ? () => onOpenUtility(ShellUtility.repair)
+      : null,
   onOpenHealthCloud:
       !services.healthCloud || scope.academic == StudentKind.graduate
       ? null
@@ -621,6 +630,7 @@ class FeatureGridView extends StatelessWidget {
     required this.features,
     this.homeState,
     this.onOpenIhome,
+    this.onOpenRepair,
     this.onOpenHealthCloud,
     this.onOpenBhpan,
     this.onOpenDormitory,
@@ -635,6 +645,7 @@ class FeatureGridView extends StatelessWidget {
   /// 首页已读到的课表与待办；有内容时入口副标题显示实时摘要，否则显示功能说明。
   final HomeState? homeState;
   final VoidCallback? onOpenIhome;
+  final VoidCallback? onOpenRepair;
   final VoidCallback? onOpenHealthCloud;
   final VoidCallback? onOpenBhpan;
   final VoidCallback? onOpenDormitory;
@@ -708,6 +719,13 @@ class FeatureGridView extends StatelessWidget {
           icon: Icons.forum_outlined,
           subtitle: '校园诉求、回复与公告',
           onTap: onOpenIhome!,
+        ),
+      if (onOpenRepair != null)
+        _entryItem(
+          title: '随手拍',
+          icon: Icons.build_outlined,
+          subtitle: '报修、咨询诉求与评价',
+          onTap: onOpenRepair!,
         ),
       if (onOpenBhpan != null)
         _entryItem(

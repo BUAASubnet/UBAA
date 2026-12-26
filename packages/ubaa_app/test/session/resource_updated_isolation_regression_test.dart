@@ -249,6 +249,8 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   IhomeService? get ihome => inner.ihome;
   @override
+  RepairService? get repair => inner.repair;
+  @override
   BhpanService? get bhpan => inner.bhpan;
   @override
   CloudPrintService? get cloudPrint => inner.cloudPrint;

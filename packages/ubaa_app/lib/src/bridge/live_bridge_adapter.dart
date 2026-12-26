@@ -11,6 +11,7 @@ import 'features/bhpan_cloud_print.dart';
 import 'features/campus_ihome_finance.dart';
 import 'features/cgyy/lock_display.dart';
 import 'features/cgyy/projection.dart';
+import 'features/repair.dart';
 import 'features/spoc/classroom.dart';
 import 'features/spoc/files.dart';
 import 'home/agenda_projection.dart';
@@ -122,6 +123,7 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   late final ClassroomService _classroom = BridgeClassroomService(_client);
   late final SpocFilesService _spocFiles = BridgeSpocFilesService(_client);
   late final IhomeService _ihome = LiveIhomeService(_client);
+  late final RepairService _repair = LiveRepairService(_client);
   late final BhpanService _bhpan = LiveBhpanService(_client);
   late final CloudPrintService _cloudPrint = LiveCloudPrintService(
     _client,
@@ -136,6 +138,9 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
 
   @override
   IhomeService get ihome => _ihome;
+
+  @override
+  RepairService get repair => _repair;
 
   @override
   BhpanService get bhpan => _bhpan;

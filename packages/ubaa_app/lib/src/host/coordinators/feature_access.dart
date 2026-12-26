@@ -14,6 +14,7 @@ import '../../ui/features/coursework/spoc_classroom_access.dart'
     show SpocClassroomAccess;
 import '../../ui/features/coursework/spoc_files_access.dart'
     show SpocFilesAccess;
+import '../../ui/features/repair/access.dart' show RepairAccess;
 import '../../ui/write_callbacks.dart';
 import '../host_config.dart';
 import '../local_data.dart';
@@ -96,6 +97,7 @@ final class HostFeatureAccess {
   int get agendaEpoch => _agenda.agendaEpoch;
   BhpanService? get bhpan => _auth.bhpan;
   IhomeService? get ihome => _auth.ihome;
+  RepairService? get repair => _auth.repair;
 
   PermissionedPhotoPicker? get photoPicker {
     final media = _inputs().media;
@@ -388,6 +390,13 @@ final class HostFeatureAccess {
       renderPdf: files.canRenderPdf ? files.renderPdf : null,
       previewPdf: files.canPreviewPdf ? files.previewPdf : null,
     );
+  }
+
+  late final RepairAccess? repairAccess = _buildRepairAccess();
+  RepairAccess? _buildRepairAccess() {
+    final service = _auth.repair;
+    if (service == null) return null;
+    return RepairAccess(service: service, pickPhoto: photoPicker?.pickPhoto);
   }
 
   Future<BhpanLocalFile?> pickBhpanFile() => _inputs().bhpanFilePicker.pick();

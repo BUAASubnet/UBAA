@@ -469,6 +469,8 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   IhomeService? get ihomeService => _features.ihome;
   @override
+  RepairAccess? get repairAccess => _features.repairAccess;
+  @override
   ReadHealthCloud? get healthCloudRead => _features.readHealthCloud;
   @override
   ReadDormitory? get dormitoryRead => _features.readDormitory;
