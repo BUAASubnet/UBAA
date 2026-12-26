@@ -30,6 +30,26 @@ final class SpocFilesDelivery {
     (path) => service.downloadCourseFile(file, path),
   );
 
+  Future<SpocDownloadReceipt?> downloadCourseZip(
+    List<SpocCourseFile> items,
+    bool Function() current,
+    SpocZipTransfer onTransfer,
+  ) async {
+    if (items.isEmpty || items.any((item) => !item.batchDownloadAllowed)) {
+      throw const UiError(
+        code: UbaaErrorCode.invalidInput,
+        title: '无法批量下载',
+        message: '请选择支持批量下载的课件',
+      );
+    }
+    final ids = [for (final item in items) item.id];
+    return _save(
+      current,
+      '课程文件.zip',
+      (path) => service.downloadCourseZip(ids, path, onTransfer),
+    );
+  }
+
   Future<SpocDownloadReceipt?> _save(
     bool Function() current,
     String name,

@@ -81,7 +81,10 @@ impl ClientRuntime {
         Ok(response)
     }
 
-    fn object_observer(&self, transfer: &BhpanTransfer) -> Arc<dyn HttpTransferObserver> {
+    pub(crate) fn object_observer(
+        &self,
+        transfer: &BhpanTransfer,
+    ) -> Arc<dyn HttpTransferObserver> {
         let closed = self
             .shared
             .consumer_closed

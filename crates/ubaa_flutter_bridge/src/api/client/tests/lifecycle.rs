@@ -440,12 +440,9 @@ impl HttpTransport for BlockingSpoc {
     }
 }
 
-#[tokio::test]
-async fn spoc_submission_stays_registered_while_waiting_for_core() {
-    use crate::api::bhpan::BridgeBhpanTransfer;
-    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_spoc_registered").unwrap();
+fn blocking_spoc(root: &std::path::Path) -> (BridgeClient, Arc<Notify>) {
     let entered = Arc::new(Notify::new());
-    let store = FileSessionStore::new(&root).unwrap();
+    let store = FileSessionStore::new(root).unwrap();
     let now = chrono::Utc::now().timestamp();
     store
         .save_dual(&DualSessionSnapshot::new(
@@ -465,7 +462,45 @@ async fn spoc_submission_stays_registered_while_waiting_for_core() {
         CountingProbe::default(),
     )
     .unwrap();
-    let bridge = BridgeClient::from_core_at(root.to_path_buf(), client);
+    (
+        BridgeClient::from_core_at(root.to_path_buf(), client),
+        entered,
+    )
+}
+
+#[tokio::test]
+async fn spoc_zip_cancelled_while_waiting_for_core() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_spoc_zip").unwrap();
+    let (bridge, entered) = blocking_spoc(&root);
+    let transfer = crate::api::bhpan::BridgeBhpanTransfer::new();
+    let path = root.join("course.zip");
+    let mut download = std::pin::pin!(bridge.spoc_download_course_zip(
+        vec!["file".into()],
+        path.to_string_lossy().into_owned(),
+        &transfer,
+    ));
+    tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::select! {
+            result = &mut download => panic!("下载尚未进入 Core 网络阶段：{result:?}"),
+            () = entered.notified() => {},
+        }
+        bridge.cancel_bhpan_transfers();
+        assert!(download.await.is_err());
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        transfer.control.progress().phase,
+        ubaa_core::facade::BhpanTransferPhase::Cancelled
+    );
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn spoc_submission_stays_registered_while_waiting_for_core() {
+    use crate::api::bhpan::BridgeBhpanTransfer;
+    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_spoc_registered").unwrap();
+    let (bridge, entered) = blocking_spoc(&root);
     let transfer = BridgeBhpanTransfer::new();
     let action = SpocSubmitAction {
         assignment_id: "fixture-assignment".into(),

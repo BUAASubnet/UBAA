@@ -1,6 +1,7 @@
 use crate::{
     domain::{
         ReadonlyFeature, SpocCourse, SpocCourseFile, SpocDownloadReceipt, SpocDownloadTarget,
+        bhpan::{BhpanTransferPhase, transfer::BhpanTransfer},
     },
     facade::{RoutedResult, UbaaClient, types::Operation},
     features::spoc::{course_files, files},
@@ -57,5 +58,44 @@ impl UbaaClient {
             files::download(&mut self.runtime_for(resolution.mode), target, dest_path).await
         );
         self.finish_routed(resolution, result)
+    }
+
+    /// 按课程文件列表的条目标识请求 SPOC 打包并下载 ZIP。
+    /// # Errors
+    /// 选择无效、预检未通过、下载取消或交付失败时返回错误。
+    pub async fn spoc_download_course_zip(
+        &self,
+        ids: &[String],
+        dest_path: &Path,
+        transfer: &BhpanTransfer,
+    ) -> RoutedResult<SpocDownloadReceipt> {
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
+            .await?;
+        transfer
+            .claim()
+            .map_err(|error| crate::facade::routing::routed_error(error, resolution))?;
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            tokio::select! {
+                biased;
+                error = transfer.cancelled() => Err(error),
+                result = async {
+                    files::download_course_zip(&mut self.runtime_for(resolution.mode), ids, dest_path, transfer).await
+                } => result,
+            }
+        );
+        let result = self.finish_routed(resolution, result);
+        let progress = transfer.progress();
+        if progress.phase != BhpanTransferPhase::Cancelled {
+            let phase = if result.is_ok() {
+                BhpanTransferPhase::Completed
+            } else {
+                BhpanTransferPhase::Failed
+            };
+            transfer.set(phase, progress.bytes, progress.total);
+        }
+        result
     }
 }
