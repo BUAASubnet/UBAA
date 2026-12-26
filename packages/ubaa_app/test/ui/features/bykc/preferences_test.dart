@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart' show BykcCoursesKey, ResourceStore;
 import 'package:ubaa_app/ui.dart';
-
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
 import '../../support/home_shell_harness.dart';
 
 void main() {
@@ -14,6 +16,7 @@ void main() {
     final state = _Scenario()..load = (_) => pending.future;
     await _mount(tester, state);
     await openFeature(tester, FeatureId.bykc);
+    final readsAfterOpen = state.catalogReads;
     await openQueryPanel(tester);
     await _button(tester, '状态不限');
     await _chip(tester, '美育');
@@ -30,7 +33,7 @@ void main() {
     await closeQueryPanel(tester);
     expect(find.widgetWithText(Card, '合成美育沙河'), findsOneWidget);
     expect(find.widgetWithText(Card, '合成德育学院路'), findsNothing);
-    expect(state.queries, 0);
+    expect(state.catalogReads, readsAfterOpen);
   });
 
   for (final failOld in [false, true]) {
@@ -44,6 +47,7 @@ void main() {
       state.update(() => state.account = 'fixture-b');
       await tester.pumpAndSettle();
       await openFeature(tester, FeatureId.bykc);
+      final readsAfterOpen = state.catalogReads;
       await openQueryPanel(tester);
       if (failOld) {
         pending.completeError(StateError('fixture-private-path-and-account'));
@@ -59,7 +63,7 @@ void main() {
       expect(find.textContaining('fixture-private'), findsNothing);
       await _chip(tester, '德育');
       expect(state.saved.single.$1, 'fixture-b');
-      expect(state.queries, 0);
+      expect(state.catalogReads, readsAfterOpen);
     });
   }
 
@@ -69,6 +73,7 @@ void main() {
           Future.error(StateError('fixture-private-json-path-account'));
     await _mount(tester, state);
     await openFeature(tester, FeatureId.bykc);
+    final readsAfterOpen = state.catalogReads;
     expect(find.text('博雅筛选读取失败，已恢复默认选择。'), findsOneWidget);
     expect(find.widgetWithText(Card, '合成美育沙河'), findsOneWidget);
     expect(find.widgetWithText(Card, '合成德育学院路'), findsOneWidget);
@@ -82,7 +87,7 @@ void main() {
     expect(_selected(tester, '美育'), isFalse);
     await _chip(tester, '美育');
     expect(find.text('博雅筛选读取失败，已恢复默认选择。'), findsNothing);
-    expect(state.queries, 0);
+    expect(state.catalogReads, readsAfterOpen);
   });
 
   testWidgets('保存失败仍保留实际筛选并反馈，恢复默认失败也保留默认选择', (tester) async {
@@ -159,7 +164,7 @@ final _stored = BykcCourseFilters(
 class _Scenario {
   late StateSetter update;
   String account = 'fixture-a';
-  int epoch = 0, queries = 0, loads = 0;
+  int epoch = 0, catalogReads = 0, loads = 0;
   final saved = <(String, BykcCourseFilters)>[];
   Future<BykcCourseFilters?> Function(String) load = (_) async => null;
   Future<void> Function(String, BykcCourseFilters) save = (_, _) async {};
@@ -170,6 +175,25 @@ Future<void> _mount(WidgetTester tester, _Scenario state) async {
   tester.view.physicalSize = const Size(980, 1080);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
+  final client = FakeBridgeSessionClient()
+    ..onFetchDynamicSlot = (key, _, _) async {
+      if (key is! BykcCoursesKey) return null;
+      state.catalogReads++;
+      return const ReadResult<BykcCourseCatalogPage>(
+        resolvedRoute: ConnectionMode.direct,
+        pagination: PageInfo(page: 1, size: 20, total: 2, totalPages: 1),
+        data: BykcCourseCatalogPage(
+          complete: true,
+          content: _courses,
+          totalElements: 2,
+          totalPages: 1,
+          size: 20,
+          number: 1,
+        ),
+      );
+    };
+  final store = ResourceStore(client: client);
+  addTearDown(store.dispose);
   await tester.pumpWidget(
     MaterialApp(
       home: StatefulBuilder(
@@ -177,19 +201,13 @@ Future<void> _mount(WidgetTester tester, _Scenario state) async {
           state.update = update;
           final account = state.account;
           return ShellFixture(
+            store: store,
             user: UserSummary(
               username: '合成显示名',
               schoolId: account,
               accountScope: account,
             ),
-            snapshots: {
-              for (final feature in FeatureId.values)
-                feature: FeatureSnapshot(
-                  feature: feature,
-                  status: FeatureLoadStatus.success,
-                  details: feature == FeatureId.bykc ? _courses : const [],
-                ),
-            },
+            snapshots: resolvedHomeSnapshots(),
             initialDestination: UiDestination.study,
             readCacheEpoch: state.epoch,
             onLoadBykcFilters: () {
@@ -200,7 +218,6 @@ Future<void> _mount(WidgetTester tester, _Scenario state) async {
               state.saved.add((account, value));
               return state.save(account, value);
             },
-            onFeatureQuery: (_, _) async => state.queries++,
           ).build();
         },
       ),
@@ -209,26 +226,30 @@ Future<void> _mount(WidgetTester tester, _Scenario state) async {
   await tester.pumpAndSettle();
 }
 
-const _courses = [
-  FeatureDetail(
-    title: '合成美育沙河',
-    presentation: BykcCoursePresentation(
+const _courses = <BykcCourseCatalogItem>[
+  BykcCourseCatalogItem(
+    course: BykcCourse(
       id: 1,
       courseName: '合成美育沙河',
       status: BykcCourseStatus.available,
-      subCategory: BykcCourseSubCategory.aesthetic,
-      audienceCampuses: ['沙河校区'],
+      selectEligibility: ActionEligibility.unknown,
+      deselectEligibility: ActionEligibility.unknown,
     ),
+    subCategory: BykcCourseSubCategory.aesthetic,
+    audienceCampuses: <String>['沙河校区'],
+    hasSignPoints: false,
   ),
-  FeatureDetail(
-    title: '合成德育学院路',
-    presentation: BykcCoursePresentation(
+  BykcCourseCatalogItem(
+    course: BykcCourse(
       id: 2,
       courseName: '合成德育学院路',
       status: BykcCourseStatus.available,
-      subCategory: BykcCourseSubCategory.moral,
-      audienceCampuses: ['学院路校区'],
+      selectEligibility: ActionEligibility.unknown,
+      deselectEligibility: ActionEligibility.unknown,
     ),
+    subCategory: BykcCourseSubCategory.moral,
+    audienceCampuses: <String>['学院路校区'],
+    hasSignPoints: false,
   ),
 ];
 

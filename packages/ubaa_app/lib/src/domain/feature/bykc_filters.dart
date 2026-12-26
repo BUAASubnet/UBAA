@@ -1,4 +1,26 @@
-import 'presentation.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BykcCourseCategory, BykcCourseStatus, BykcCourseSubCategory;
+
+export 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BykcCourseCategory, BykcCourseStatus, BykcCourseSubCategory;
+
+extension BykcCourseCategoryText on BykcCourseCategory {
+  String get displayName => switch (this) {
+    BykcCourseCategory.boya => '博雅课程',
+    BykcCourseCategory.unknown => '未知分类',
+  };
+}
+
+extension BykcCourseSubCategoryText on BykcCourseSubCategory {
+  String get displayName => switch (this) {
+    BykcCourseSubCategory.moral => '德育',
+    BykcCourseSubCategory.aesthetic => '美育',
+    BykcCourseSubCategory.labor => '劳动教育',
+    BykcCourseSubCategory.safetyHealth => '安全健康',
+    BykcCourseSubCategory.other => '其他方面',
+    BykcCourseSubCategory.unknown => '未知类型',
+  };
+}
 
 /// 仅包含本地课程筛选选择，不承载业务数据或动作资格。
 final class BykcCourseFilters {

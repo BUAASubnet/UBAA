@@ -1,10 +1,12 @@
 import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import '../agenda/format.dart';
+
 import '../../shared/dialogs/scope_boundary.dart';
+import '../agenda/format.dart';
 
 typedef BykcCourseWrite = Future<void> Function(WriteOperation, int);
 
@@ -19,6 +21,7 @@ final class BykcAgendaContext {
   final ConnectionMode route;
   final Object epoch;
   final int? accountGeneration;
+
   Object get scope => (
     access.service,
     accountGeneration,
@@ -34,18 +37,20 @@ class BykcAgendaGuard extends StatefulWidget {
   const BykcAgendaGuard({
     super.key,
     required this.agenda,
-    required this.details,
+    required this.courses,
     required this.hideConflicts,
     required this.visible,
     required this.onWrite,
     required this.builder,
   });
+
   final BykcAgendaContext? agenda;
-  final List<FeatureDetail> details;
+  final List<BykcCourse> courses;
   final bool hideConflicts, visible;
   final BykcCourseWrite? onWrite;
   final Widget Function(Set<int> hidden, bool busy, BykcCourseWrite? onWrite)
   builder;
+
   @override
   State<BykcAgendaGuard> createState() => _BykcAgendaGuardState();
 }
@@ -56,17 +61,9 @@ class _BykcAgendaGuardState extends State<BykcAgendaGuard> {
   String? _notice;
   bool _checking = false, _selecting = false;
 
-  List<BykcCoursePresentation> get _courses => [
-    for (final detail in widget.details)
-      if (detail.presentation case BykcCoursePresentation course)
-        course
-      else if (detail.presentation case BykcChosenPresentation chosen)
-        if (chosen.fullDetail case final course?) course,
-  ];
-  List<(int, String?, String?)> _times(List<FeatureDetail> details) => [
-    for (final detail in details)
-      if (detail.presentation case BykcCoursePresentation course)
-        (course.id, course.courseStartDate, course.courseEndDate),
+  List<(int, String?, String?)> _times(List<BykcCourse> courses) => [
+    for (final course in courses)
+      (course.id, course.courseStartDate, course.courseEndDate),
   ];
 
   @override
@@ -82,7 +79,8 @@ class _BykcAgendaGuardState extends State<BykcAgendaGuard> {
         oldWidget.agenda?.scope != widget.agenda?.scope ||
         oldWidget.visible != widget.visible ||
         oldWidget.hideConflicts != widget.hideConflicts;
-    final oldTimes = _times(oldWidget.details), times = _times(widget.details);
+    final oldTimes = _times(oldWidget.courses);
+    final times = _times(widget.courses);
     if (scopeChanged || !listEquals(oldTimes, times)) {
       _generation.value++;
       // 续载只追加课程时，已确认且时间未变的前页课程继续隐藏。
@@ -116,8 +114,9 @@ class _BykcAgendaGuardState extends State<BykcAgendaGuard> {
     List<BykcCourseInterval> intervals,
   ) {
     final service = config.access.service;
-    if (service == null || config.access.failure != null || !config.current)
+    if (service == null || config.access.failure != null || !config.current) {
       throw const AgendaException(AgendaFailure.unavailable);
+    }
     final first = intervals
         .map((v) => v.start)
         .reduce((a, b) => a.isBefore(b) ? a : b);
@@ -170,12 +169,8 @@ class _BykcAgendaGuardState extends State<BykcAgendaGuard> {
       return;
     }
     final intervals = <int, BykcCourseInterval>{
-      for (final course in _courses)
-        if (BykcCourseInterval.parse(
-              course.courseStartDate,
-              course.courseEndDate,
-            )
-            case final interval?)
+      for (final course in widget.courses)
+        if (BykcCourseInterval.fromCourse(course) case final interval?)
           course.id: interval,
     };
     if (intervals.isEmpty) return;
@@ -199,12 +194,13 @@ class _BykcAgendaGuardState extends State<BykcAgendaGuard> {
           _checking = false;
         });
       } on Object {
-        if (_current(token))
+        if (_current(token)) {
           setState(() {
             _hidden = const {};
             _checking = false;
             _notice = '日程读取失败，尚未隐藏冲突课程';
           });
+        }
       }
     }());
   }
@@ -212,17 +208,17 @@ class _BykcAgendaGuardState extends State<BykcAgendaGuard> {
   Future<void> _write(WriteOperation operation, int id) async {
     final write = widget.onWrite;
     if (write == null || _selecting) return;
-    if (operation != WriteOperation.bykcSelectCourse || widget.agenda == null)
+    if (operation != WriteOperation.bykcSelectCourse || widget.agenda == null) {
       return write(operation, id);
+    }
     final token = _generation.value;
     final config = widget.agenda!;
     setState(() => _selecting = true);
     try {
-      final course = _courses.where((v) => v.id == id).firstOrNull;
-      final interval = BykcCourseInterval.parse(
-        course?.courseStartDate,
-        course?.courseEndDate,
-      );
+      final course = widget.courses.where((v) => v.id == id).firstOrNull;
+      final interval = course == null
+          ? null
+          : BykcCourseInterval.fromCourse(course);
       List<AgendaEntry> conflicts = const [];
       String? message;
       if (interval == null) {
@@ -294,8 +290,9 @@ class _BykcAgendaGuardState extends State<BykcAgendaGuard> {
   String _when(AgendaEntry entry) {
     final start = agendaValue(entry.timing.start ?? entry.local?.content.start);
     final end = agendaValue(entry.timing.end ?? entry.local?.content.end);
-    if (entry.timing.kind == AgendaTimingKind.allDay)
+    if (entry.timing.kind == AgendaTimingKind.allDay) {
       return '${start == null ? '' : agendaDate(start)} 全天';
+    }
     return '${start == null ? '' : '${agendaDate(start)} ${agendaHm(start)}'} — ${end == null ? '' : '${agendaDate(end)} ${agendaHm(end)}'}';
   }
 

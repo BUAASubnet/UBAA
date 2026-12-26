@@ -93,16 +93,37 @@ Future<HomeTodoProjection> homeTodoFixture(
         }
       }
     }
+    if (request.bykcChosen case final bykcSlot?) {
+      final result = bykcSlot.data;
+      if (result != null) {
+        for (final course in result.data) {
+          todos.add(
+            HomeTodo(
+              id: 'bykc:${course.courseName}',
+              feature: FeatureId.bykc,
+              title: course.courseName,
+              subtitle: course.courseTeacher ?? '合成来源',
+              statusLabel: statuses[course.courseName] ?? '',
+              timeLabel: '明天 12:00 截止',
+              sortTime: request.now,
+              navigation: FeatureReadNavigation(
+                feature: FeatureId.bykc,
+                query: FeatureQuery(
+                  view: FeatureQueryView.bykcDetail,
+                  courseId: '${course.courseId}',
+                ),
+              ),
+            ),
+          );
+        }
+      }
+    }
   }
   return HomeTodoProjection(todos);
 }
 
 FeatureReadNavigation? _navigation(FeatureId feature, Object? p) {
   final query = switch (p) {
-    BykcChosenPresentation p => FeatureQuery(
-      view: FeatureQueryView.bykcDetail,
-      courseId: '${p.courseId}',
-    ),
     SpocAssignmentPresentation p => FeatureQuery(
       view: FeatureQueryView.spocDetail,
       assignmentId: p.assignmentId,

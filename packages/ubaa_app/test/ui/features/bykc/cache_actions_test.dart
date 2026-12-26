@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/src/ui/features/bykc/detail_list.dart';
+import 'package:ubaa_app/src/ui/features/bykc/catalog_view.dart';
+import 'package:ubaa_app/ubaa_app.dart' show BykcCoursesKey, ResourceStore;
 
 void main() {
   for (final (selected, full, allowed) in [
@@ -18,49 +19,84 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       final calls = <(WriteOperation, int)>[];
-      final detail = FeatureDetail(
-        title: '合成课程',
-        presentation: BykcCoursePresentation(
-          id: 42,
-          courseName: '合成课程',
-          selected: selected,
-          status: selected
-              ? BykcCourseStatus.selected
-              : full
-              ? BykcCourseStatus.full
-              : BykcCourseStatus.available,
-          courseCurrentCount: full ? 10 : 3,
-          courseMaxCount: 10,
-        ),
-        actions: [
-          if (selected)
-            BykcDeselectAction(
-              courseId: 42,
-              eligibility: allowed
-                  ? ActionEligibility.allowed
-                  : ActionEligibility.denied,
-            )
-          else
-            BykcSelectAction(
-              courseId: 42,
-              eligibility: allowed
-                  ? ActionEligibility.allowed
-                  : ActionEligibility.denied,
+      final store = ResourceStore();
+      addTearDown(store.dispose);
+      const key = BykcCoursesKey(page: 1, size: 20, all: true);
+
+      ReadResult<BykcCourseCatalogPage> makeResult({required bool online}) =>
+          ReadResult<BykcCourseCatalogPage>(
+            resolvedRoute: ConnectionMode.direct,
+            pagination: const PageInfo(
+              page: 1,
+              size: 20,
+              total: 1,
+              totalPages: 1,
+              hasMore: false,
             ),
-        ],
-      );
-      final cached = readonlyFeatureDetails([detail]);
-      Future<void> mount(bool online) => tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: BykcDetailList(
-              details: online ? [detail] : cached,
-              filters: BykcCourseFilters(),
-              onWrite: (op, id) async => calls.add((op, id)),
+            evidence: DataEvidence(
+              accountId: 'synthetic',
+              origin: online ? DataOrigin.online : DataOrigin.persisted,
+              fetchedAt: DateTime(2026),
+              complete: true,
+              savedForOffline: !online,
+            ),
+            data: BykcCourseCatalogPage(
+              complete: true,
+              content: <BykcCourseCatalogItem>[
+                BykcCourseCatalogItem(
+                  course: BykcCourse(
+                    id: 42,
+                    courseName: '合成课程',
+                    selected: selected,
+                    status: selected
+                        ? BykcCourseStatus.selected
+                        : full
+                        ? BykcCourseStatus.full
+                        : BykcCourseStatus.available,
+                    courseCurrentCount: full ? 10 : 3,
+                    courseMaxCount: 10,
+                    selectEligibility: !selected && allowed
+                        ? ActionEligibility.allowed
+                        : ActionEligibility.denied,
+                    deselectEligibility: selected && allowed
+                        ? ActionEligibility.allowed
+                        : ActionEligibility.denied,
+                  ),
+                  audienceCampuses: const <String>[],
+                  hasSignPoints: false,
+                ),
+              ],
+              totalElements: 1,
+              totalPages: 1,
+              size: 20,
+              number: 1,
+            ),
+          );
+
+      Future<void> seedAndMount(bool online) async {
+        store
+            .dynamicSlot<ReadResult<BykcCourseCatalogPage>>(key)
+            .seed(
+              makeResult(online: online),
+              updatedAt: DateTime(2026),
+              stale: !online,
+              preserveNewer: false,
+            );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BykcCatalogView(
+                store: store,
+                cacheEpoch: 0,
+                filters: BykcCourseFilters(),
+                onWrite: (op, id, {refreshAfterWrite}) async =>
+                    calls.add((op, id)),
+              ),
             ),
           ),
-        ),
-      );
+        );
+      }
+
       final label = selected
           ? '退选'
           : full
@@ -70,12 +106,12 @@ void main() {
         of: find.text(label),
         matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
       );
-      await mount(false);
-      expect(cached.single.actions, isEmpty);
+      await seedAndMount(false);
+      await tester.pump();
       expect(tester.widget<ButtonStyleButton>(button()).onPressed, isNull);
       await tester.tap(button());
       expect(calls, isEmpty);
-      await mount(true);
+      await seedAndMount(true);
       await tester.pumpAndSettle();
       expect(
         tester.widget<ButtonStyleButton>(button()).onPressed,

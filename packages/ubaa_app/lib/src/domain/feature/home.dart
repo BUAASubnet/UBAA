@@ -1,5 +1,5 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show CgyyOrdersPage, SigninClass, YgdkOverview;
+    show BykcChosenCourse, CgyyOrdersPage, SigninClass, YgdkOverview;
 
 import '../store/read_result.dart';
 import '../store/slot_state.dart';
@@ -144,6 +144,7 @@ final class HomeTodoRequest {
     this.ygdk,
     this.signinToday,
     this.cgyyOrders,
+    this.bykcChosen,
     required this.now,
     this.accountId,
     this.currentWeek,
@@ -154,6 +155,7 @@ final class HomeTodoRequest {
   final SlotState<ReadResult<YgdkOverview>>? ygdk;
   final SlotState<ReadResult<List<SigninClass>>>? signinToday;
   final SlotState<ReadResult<CgyyOrdersPage>>? cgyyOrders;
+  final SlotState<ReadResult<List<BykcChosenCourse>>>? bykcChosen;
   final DateTime now;
   final String? accountId;
   final WeekPresentation? currentWeek;

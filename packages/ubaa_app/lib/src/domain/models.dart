@@ -8,6 +8,7 @@ export 'feature/navigation.dart';
 export 'feature/query.dart';
 export 'feature/result.dart';
 export 'feature/classroom_info.dart';
+export 'feature/bykc_write.dart';
 export 'feature/cgyy_write.dart';
 export 'feature/evaluation_write.dart';
 export 'feature/ygdk_write.dart';

@@ -102,9 +102,10 @@ final class SessionHomeProjection {
           isEmpty: (_) => false,
         ),
       if (allowBykc)
-        FeatureId.bykc: slotToFeatureSnapshot(
+        FeatureId.bykc: readResultSlotToStatusSnapshot<List<BykcChosenCourse>>(
           FeatureId.bykc,
           _store.bykcChosen.value,
+          isEmpty: (courses) => courses.isEmpty,
         ),
       if (allowCgyy)
         FeatureId.cgyy: readResultSlotToStatusSnapshot<CgyyOrdersPage>(

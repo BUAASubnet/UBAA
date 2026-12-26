@@ -5,8 +5,11 @@ import 'package:ubaa_app/src/ui/features/coursework/assignment_content.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart'
+    show BykcCourseDetailKey, BykcCoursesKey, ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_app/src/ui/common/feature_feed_controller.dart';
 
 void main() {
@@ -65,20 +68,7 @@ void main() {
       expect(state.queries.single.view, FeatureQueryView.summary);
     });
   }
-  testWidgets('博雅只保留详情快照时功能入口恢复列表', (tester) async {
-    expect(
-      uiIsDetailOnlySnapshot(
-        FeatureSnapshot(
-          feature: FeatureId.bykc,
-          status: FeatureLoadStatus.success,
-        ),
-        const FeatureQuery(
-          view: FeatureQueryView.bykcChosenCourses,
-          courseId: '71',
-        ),
-      ),
-      isTrue,
-    );
+  testWidgets('博雅只保留详情槽位时功能入口仍打开目录列表', (tester) async {
     expect(
       uiIsDetailOnlySnapshot(
         FeatureSnapshot(
@@ -89,68 +79,77 @@ void main() {
       ),
       isTrue,
     );
-    final queries = <FeatureQuery>[];
-    var snapshot = FeatureSnapshot(
-      feature: FeatureId.bykc,
-      status: FeatureLoadStatus.success,
-      readContext: FeatureReadContext(
-        query: const FeatureQuery(
-          view: FeatureQueryView.bykcDetail,
-          courseId: '71',
+    final client = FakeBridgeSessionClient()
+      ..remoteDynamicData[const BykcCoursesKey(
+        page: 1,
+        size: 20,
+        all: true,
+      )] = const ReadResult<BykcCourseCatalogPage>(
+        resolvedRoute: ConnectionMode.direct,
+        pagination: PageInfo(page: 1, size: 20, total: 1, totalPages: 1),
+        data: BykcCourseCatalogPage(
+          complete: true,
+          content: <BykcCourseCatalogItem>[
+            BykcCourseCatalogItem(
+              course: BykcCourse(
+                id: 88,
+                courseName: '合成博雅目录课程',
+                status: BykcCourseStatus.available,
+                selected: false,
+                selectEligibility: ActionEligibility.unknown,
+                deselectEligibility: ActionEligibility.unknown,
+              ),
+              audienceCampuses: <String>[],
+              hasSignPoints: false,
+            ),
+          ],
+          totalElements: 1,
+          totalPages: 1,
+          size: 20,
+          number: 1,
         ),
-        requestRevision: 1,
-      ),
-      details: const [
-        FeatureDetail(
-          title: '合成博雅详情',
-          presentation: BykcCoursePresentation(
-            id: 71,
-            courseName: '合成博雅详情',
-            status: BykcCourseStatus.available,
-            selected: false,
-            isDetail: true,
+      );
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    store
+        .dynamicSlot<ReadResult<BykcCourseFullDetail>>(
+          const BykcCourseDetailKey(courseId: 71, full: true),
+        )
+        .seed(
+          const ReadResult<BykcCourseFullDetail>(
+            resolvedRoute: ConnectionMode.direct,
+            data: BykcCourseFullDetail(
+              course: BykcCourseCatalogItem(
+                course: BykcCourse(
+                  id: 71,
+                  courseName: '合成博雅详情',
+                  status: BykcCourseStatus.available,
+                  selected: false,
+                  selectEligibility: ActionEligibility.unknown,
+                  deselectEligibility: ActionEligibility.unknown,
+                ),
+                audienceCampuses: <String>[],
+                hasSignPoints: false,
+              ),
+              audienceColleges: <String>[],
+              audienceTerms: <String>[],
+              audienceGroups: <String>[],
+            ),
           ),
-        ),
-      ],
-    );
+          updatedAt: DateTime(2026, 9, 15),
+        );
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
-        home: StatefulBuilder(
-          builder: (context, setState) => ShellFixture(
-            initialDestination: UiDestination.study,
-            snapshots: resolvedHomeSnapshots({FeatureId.bykc: snapshot}),
-            onFeatureQuery: (feature, query) async {
-              queries.add(query);
-              setState(
-                () => snapshot = FeatureSnapshot(
-                  feature: feature,
-                  status: FeatureLoadStatus.success,
-                  readContext: FeatureReadContext(
-                    query: query,
-                    requestRevision: queries.length + 1,
-                  ),
-                  details: const [
-                    FeatureDetail(
-                      title: '合成博雅目录课程',
-                      presentation: BykcCoursePresentation(
-                        id: 88,
-                        courseName: '合成博雅目录课程',
-                        status: BykcCourseStatus.available,
-                        selected: false,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ).build(),
-        ),
+        home: ShellFixture(
+          store: store,
+          initialDestination: UiDestination.study,
+          snapshots: resolvedHomeSnapshots(),
+        ).build(),
       ),
     );
     await tester.pumpAndSettle();
     await openFeature(tester, FeatureId.bykc);
-    expect(queries.single.view, FeatureQueryView.summary);
     expect(find.text('合成博雅目录课程'), findsOneWidget);
     expect(find.text('合成博雅详情'), findsNothing);
   });

@@ -59,24 +59,21 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
 
   bool get _writeBusy => _directWriteActive != null || _bykcWriteActive != null;
 
-  Future<void> _startBykcWrite(WriteOperation operation, int courseId) =>
-      _bykcWriter.run(
-        context: context,
-        operation: operation,
-        courseId: courseId,
-        writeBusy: _writeBusy,
-        writesEnabled: _hasWriteCommands,
-        execute: _host.bykcCourseAction,
-        onQuery: _host.queryFeature == null
-            ? null
-            : (query) => _host.queryFeature!(FeatureId.bykc, query),
-        feed: _currentFeatureController(FeatureId.bykc),
-        readSnapshot: () =>
-            _host.snapshotListenables[FeatureId.bykc]?.value ??
-            _host.snapshots[FeatureId.bykc]!,
-        setActive: _setBykcWriteActive,
-        isAlive: () => mounted,
-      );
+  Future<void> _startBykcWrite(
+    WriteOperation operation,
+    int courseId, {
+    Future<bool> Function()? refreshAfterWrite,
+  }) => _bykcWriter.run(
+    context: context,
+    operation: operation,
+    courseId: courseId,
+    writeBusy: _writeBusy,
+    writesEnabled: _hasWriteCommands,
+    execute: _host.bykcCourseAction,
+    refreshAfterWrite: refreshAfterWrite,
+    setActive: _setBykcWriteActive,
+    isAlive: () => mounted,
+  );
 
   Future<void> _startBykcSignWrite(BykcSignAction action) async {
     final execute = _host.bykcSign;

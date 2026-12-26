@@ -17,10 +17,6 @@ class CourseworkOverview extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: switch (overview) {
-            BykcOverview _ => const SizedBox.shrink(),
-            BykcChosenOverview p => Text(
-              '已选查询范围 ${p.semesterStart} 至 ${p.semesterEnd}',
-            ),
             // 成绩概要由成绩页随列表滚动，不进入常驻概要卡。
             HomeScheduleOverview _ => const SizedBox.shrink(),
             ScheduleWeekOverview _ => const SizedBox.shrink(),

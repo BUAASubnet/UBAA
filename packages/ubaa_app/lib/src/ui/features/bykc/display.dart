@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import '../../shared/when.dart' show uiCampusNow, uiDay, uiParseCampusTime;
+
 import '../../common/tag.dart';
+import '../../shared/when.dart' show uiCampusNow, uiDay, uiParseCampusTime;
 
 String uiBykcStatusLabel(BykcCourseStatus status) => switch (status) {
   BykcCourseStatus.preview => '预告',
@@ -12,7 +14,7 @@ String uiBykcStatusLabel(BykcCourseStatus status) => switch (status) {
   BykcCourseStatus.expired => '已过期',
 };
 
-BykcCourseStatus uiBykcDisplayStatus(BykcCoursePresentation course) =>
+BykcCourseStatus uiBykcDisplayStatus(BykcCourse course) =>
     course.selected == true
     ? BykcCourseStatus.selected
     : bykcDisplayedFull(course)
@@ -72,9 +74,7 @@ String? uiBykcRange(String? start, String? end) {
 }
 
 // 沿冻结 resolveSelectTimeDisplay；只决定列表文案，不参与写入资格。
-({String label, String value})? uiBykcSelectTime(
-  BykcCoursePresentation course,
-) {
+({String label, String value})? uiBykcSelectTime(BykcCourse course) {
   final start = course.courseSelectStartDate?.trim();
   final end = course.courseSelectEndDate?.trim();
   final startDate = uiParseCampusTime(start);
@@ -91,10 +91,11 @@ String? uiBykcRange(String? start, String? end) {
 }
 
 class BykcInfoLine extends StatelessWidget {
-  const BykcInfoLine(this.label, this.value, {this.maxLines});
+  const BykcInfoLine(this.label, this.value, {this.maxLines, super.key});
   final String label;
   final String? value;
   final int? maxLines;
+
   @override
   Widget build(BuildContext context) {
     if (value == null || value!.trim().isEmpty) return const SizedBox.shrink();
@@ -125,8 +126,9 @@ class BykcInfoLine extends StatelessWidget {
 }
 
 class BykcStatusChip extends StatelessWidget {
-  const BykcStatusChip(this.status);
+  const BykcStatusChip(this.status, {super.key});
   final BykcCourseStatus status;
+
   @override
   Widget build(BuildContext context) => UiTag(
     uiBykcStatusLabel(status),
@@ -138,10 +140,13 @@ class BykcStatusChip extends StatelessWidget {
   );
 }
 
-List<String> uiBykcSearchValues(FeaturePresentation? value) => switch (value) {
-  BykcCoursePresentation p => [
+List<String> uiBykcCourseSearchValues(BykcCourseCatalogItem item) {
+  final p = item.course;
+  return [
     p.courseName,
+    p.id.toString(),
     uiBykcStatusLabel(uiBykcDisplayStatus(p)),
+    p.status.name,
     ...[
       p.courseTeacher,
       p.coursePosition,
@@ -150,38 +155,45 @@ List<String> uiBykcSearchValues(FeaturePresentation? value) => switch (value) {
       p.courseSelectStartDate,
       p.courseSelectEndDate,
       p.courseCancelEndDate,
+      item.categoryDisplayName,
     ].whereType<String>(),
-  ],
-  BykcChosenPresentation p => [
-    p.courseName,
-    uiBykcCheckinLabel(p.checkin),
-    uiBykcPassLabel(p.pass),
-    ...[
-      p.courseTeacher,
-      p.coursePosition,
-      p.courseStartDate,
-      p.courseEndDate,
-      p.category,
-      p.subCategory,
-    ].whereType<String>(),
-  ],
-  BykcCategoryPresentation p => [
-    ...[p.categoryName, p.subCategoryName].whereType<String>(),
-    p.qualified == null
-        ? '未知'
-        : p.qualified!
-        ? '达标'
-        : '未达标',
-  ],
-  _ => const [],
-};
+    ...item.audienceCampuses,
+  ];
+}
+
+List<String> uiBykcChosenSearchValues(BykcChosenCourse p) => [
+  p.courseName,
+  p.courseId.toString(),
+  uiBykcCheckinLabel(p.checkin),
+  uiBykcPassLabel(p.pass),
+  ...[
+    p.courseTeacher,
+    p.coursePosition,
+    p.courseStartDate,
+    p.courseEndDate,
+    p.category?.displayName,
+    p.subCategory?.displayName,
+  ].whereType<String>(),
+];
+
+List<String> uiBykcStatisticSearchValues(BykcStatistic p) => [
+  ...[p.categoryName, p.subCategoryName].whereType<String>(),
+  p.qualified == null
+      ? '未知'
+      : p.qualified!
+      ? '达标'
+      : '未达标',
+];
 
 const uiDefaultBykcStatuses = BykcCourseFilters.defaultStatuses;
 
-bool _matchesBykcStatuses(
-  BykcCoursePresentation course,
-  Set<BykcCourseStatus> statuses,
-) =>
+int uiBykcActiveFilterCount(BykcCourseFilters filters) =>
+    (setEquals(filters.statuses, uiDefaultBykcStatuses) ? 0 : 1) +
+    (filters.categories.isEmpty ? 0 : 1) +
+    (filters.campuses.isEmpty ? 0 : 1) +
+    (filters.hideAgendaConflicts ? 1 : 0);
+
+bool _matchesBykcStatuses(BykcCourse course, Set<BykcCourseStatus> statuses) =>
     statuses.isEmpty ||
     statuses.any(
       (status) => switch (status) {
@@ -195,28 +207,21 @@ bool _matchesBykcStatuses(
     );
 
 bool uiMatchesBykcFilters(
-  BykcCoursePresentation course,
+  BykcCourseCatalogItem item,
   Set<BykcCourseStatus> statuses,
   Set<String> categories,
   Set<String> campuses,
 ) =>
-    _matchesBykcStatuses(course, statuses) &&
-    (categories.isEmpty || categories.contains(course.categoryDisplayName)) &&
-    (campuses.isEmpty || course.audienceCampuses.any(campuses.contains));
+    _matchesBykcStatuses(item.course, statuses) &&
+    (categories.isEmpty || categories.contains(item.categoryDisplayName)) &&
+    (campuses.isEmpty || item.audienceCampuses.any(campuses.contains));
 
 List<String> uiBykcCampusOptions(
-  List<FeatureDetail> details,
+  Iterable<BykcCourseCatalogItem> items,
   Set<String> selected,
 ) {
   final values =
-      <String>{
-            ...selected,
-            for (final course
-                in details
-                    .map((detail) => detail.presentation)
-                    .whereType<BykcCoursePresentation>())
-              ...course.audienceCampuses,
-          }
+      <String>{...selected, for (final item in items) ...item.audienceCampuses}
           .map((value) => value.trim())
           .where((value) => value.isNotEmpty)
           .toSet()

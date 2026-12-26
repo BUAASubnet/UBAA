@@ -1,70 +1,164 @@
-part of 'detail_list.dart';
+import 'package:flutter/material.dart';
+import 'package:ubaa_app/domain.dart';
 
-extension BykcDetails on _BykcDetailListState {
-  Widget _bykcCourseDetails(
-    BuildContext context,
-    FeatureDetail detail,
-    BykcCoursePresentation course,
-  ) {
+import '../../write_callbacks.dart' show BykcSignStarter;
+import 'agenda_conflicts.dart' show BykcCourseWrite;
+import 'detail_actions.dart';
+import 'display.dart';
+import 'section.dart';
+import 'supplement.dart';
+
+class BykcCourseDetailContent extends StatelessWidget {
+  const BykcCourseDetailContent({
+    required this.detail,
+    required this.writesEnabled,
+    this.pendingCourseId,
+    this.onOpenChosen,
+    this.onWrite,
+    super.key,
+  });
+
+  final BykcCourseFullDetail detail;
+  final bool writesEnabled;
+  final int? pendingCourseId;
+  final VoidCallback? onOpenChosen;
+  final BykcCourseWrite? onWrite;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final select = detail.action<BykcSelectAction>();
-    final deselect = detail.action<BykcDeselectAction>();
+    final item = detail.course;
+    final course = item.course;
+    final select = course.selectAction(writesEnabled: writesEnabled);
+    final deselect = course.deselectAction(writesEnabled: writesEnabled);
     final status = uiBykcDisplayStatus(course);
     final canSelect =
-        select?.eligibility == ActionEligibility.allowed &&
-        select!.courseId > 0;
+        writesEnabled &&
+        select.eligibility == ActionEligibility.allowed &&
+        select.courseId > 0;
     final canDeselect =
-        deselect?.eligibility == ActionEligibility.allowed &&
-        deselect!.courseId > 0;
+        writesEnabled &&
+        deselect.eligibility == ActionEligibility.allowed &&
+        deselect.courseId > 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _courseHeading(theme, course, status),
-        ..._courseInformation(course),
-        if (course.selected == true &&
-            detail.actions.isNotEmpty &&
-            detail.readNavigation != null &&
-            widget.onNavigate != null) ...[
+        Card(
+          color: theme.colorScheme.primaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  course.courseName,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    color: theme.colorScheme.onPrimaryContainer,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                BykcStatusChip(status),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        BykcSection('基本信息', [
+          BykcInfoLine('教师', course.courseTeacher),
+          BykcInfoLine('地点', course.coursePosition),
+          ...bykcCourseCountLines(course),
+          BykcInfoLine('类别', item.categoryDisplayName),
+          ...uiBykcContactFields(detail),
+        ]),
+        const SizedBox(height: 12),
+        BykcSection('时间安排', [
+          BykcInfoLine(
+            '上课',
+            uiBykcRange(course.courseStartDate, course.courseEndDate),
+          ),
+          BykcInfoLine(
+            '选课',
+            uiBykcRange(
+              course.courseSelectStartDate,
+              course.courseSelectEndDate,
+            ),
+          ),
+          BykcInfoLine(
+            '退选截止',
+            course.courseCancelEndDate == null
+                ? null
+                : uiBykcDate(course.courseCancelEndDate!),
+          ),
+        ]),
+        ...uiBykcSupplementSections(detail),
+        if (detail.signConfig != null || detail.attendance != null) ...[
+          const SizedBox(height: 12),
+          BykcSection('上课信息', [
+            if (detail.attendance != null)
+              BykcInfoLine(
+                '考勤',
+                uiBykcCheckinLabel(detail.attendance?.checkin),
+              ),
+            if (detail.attendance != null)
+              BykcInfoLine(
+                '考核',
+                detail.attendance?.pass == null
+                    ? '考核未知'
+                    : uiBykcPassLabel(detail.attendance!.pass),
+              ),
+            if (detail.signConfig != null)
+              ...uiBykcDisplaySignFields(detail.signConfig),
+          ]),
+        ],
+        if (course.selected == true && onOpenChosen != null) ...[
           const SizedBox(height: 12),
           OutlinedButton.icon(
-            onPressed: !widget.writesEnabled
-                ? null
-                : () => widget.onNavigate!(detail.readNavigation!),
+            onPressed: !writesEnabled ? null : onOpenChosen,
             icon: const Icon(Icons.fact_check_outlined),
             label: const Text('查看上课与下课'),
           ),
         ],
-        if (widget.onWrite != null) ...[
+        if (onWrite != null) ...[
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (select != null && (course.selected != true || canSelect))
+              if (course.selected != true || canSelect)
                 OutlinedButton.icon(
-                  onPressed: !widget.writesEnabled
-                      ? null
-                      : canSelect
-                      ? () => widget.onWrite!(select.operation, select.courseId)
+                  onPressed: canSelect
+                      ? () => onWrite!(select.operation, select.courseId)
                       : null,
-                  icon: _bykcWriteIcon(select.operation, select.courseId),
+                  icon: bykcWriteIcon(
+                    select.operation,
+                    select.courseId,
+                    pendingCourseId: pendingCourseId,
+                  ),
                   label: Text(
-                    _bykcWriteLabel(select.operation, select.courseId),
+                    bykcWriteLabel(
+                      select.operation,
+                      select.courseId,
+                      pendingCourseId: pendingCourseId,
+                    ),
                   ),
                 ),
-              if (deselect != null && (course.selected != false || canDeselect))
+              if (course.selected != false || canDeselect)
                 OutlinedButton.icon(
-                  onPressed: !widget.writesEnabled
-                      ? null
-                      : canDeselect
-                      ? () => widget.onWrite!(
-                          deselect.operation,
-                          deselect.courseId,
-                        )
+                  onPressed: canDeselect
+                      ? () => onWrite!(deselect.operation, deselect.courseId)
                       : null,
-                  icon: _bykcWriteIcon(deselect.operation, deselect.courseId),
+                  icon: bykcWriteIcon(
+                    deselect.operation,
+                    deselect.courseId,
+                    pendingCourseId: pendingCourseId,
+                  ),
                   label: Text(
-                    _bykcWriteLabel(deselect.operation, deselect.courseId),
+                    bykcWriteLabel(
+                      deselect.operation,
+                      deselect.courseId,
+                      pendingCourseId: pendingCourseId,
+                    ),
                   ),
                 ),
             ],
@@ -78,88 +172,31 @@ extension BykcDetails on _BykcDetailListState {
       ],
     );
   }
+}
 
-  Widget _courseHeading(
-    ThemeData theme,
-    BykcCoursePresentation course,
-    BykcCourseStatus status,
-  ) => Card(
-    color: theme.colorScheme.primaryContainer,
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            course.courseName,
-            style: theme.textTheme.headlineSmall?.copyWith(
-              color: theme.colorScheme.onPrimaryContainer,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 8),
-          BykcStatusChip(status),
-        ],
-      ),
-    ),
-  );
+class BykcChosenDetailContent extends StatelessWidget {
+  const BykcChosenDetailContent({
+    required this.course,
+    required this.writesEnabled,
+    this.fullDetail,
+    this.pendingCourseId,
+    this.onWrite,
+    this.onSign,
+    super.key,
+  });
 
-  List<Widget> _courseInformation(BykcCoursePresentation course) => [
-    const SizedBox(height: 12),
-    BykcSection('基本信息', [
-      BykcInfoLine('教师', course.courseTeacher),
-      BykcInfoLine('地点', course.coursePosition),
-      ...bykcCourseCountLines(course),
-      BykcInfoLine('类别', course.categoryDisplayName),
-      ...uiBykcContactFields(course.supplement),
-    ]),
-    const SizedBox(height: 12),
-    BykcSection('时间安排', [
-      BykcInfoLine(
-        '上课',
-        uiBykcRange(course.courseStartDate, course.courseEndDate),
-      ),
-      BykcInfoLine(
-        '选课',
-        uiBykcRange(course.courseSelectStartDate, course.courseSelectEndDate),
-      ),
-      BykcInfoLine(
-        '退选截止',
-        course.courseCancelEndDate == null
-            ? null
-            : uiBykcDate(course.courseCancelEndDate!),
-      ),
-    ]),
-    ...uiBykcSupplementSections(course),
-    if (course.supplement case final supplement?
-        when supplement.signConfig != null ||
-            supplement.attendance != null) ...[
-      const SizedBox(height: 12),
-      BykcSection('上课信息', [
-        if (supplement.attendance != null)
-          BykcInfoLine(
-            '考勤',
-            uiBykcCheckinLabel(supplement.attendance?.checkin),
-          ),
-        if (supplement.attendance != null)
-          BykcInfoLine(
-            '考核',
-            supplement.attendance?.pass == null
-                ? '考核未知'
-                : uiBykcPassLabel(supplement.attendance!.pass),
-          ),
-        if (supplement.signConfig != null)
-          ...uiBykcDisplaySignFields(supplement.signConfig),
-      ]),
-    ],
-  ];
+  final BykcChosenCourse course;
+  final BykcCourseFullDetail? fullDetail;
+  final bool writesEnabled;
+  final int? pendingCourseId;
+  final BykcCourseWrite? onWrite;
+  final BykcSignStarter? onSign;
 
-  Widget _bykcChosenDetails(
-    BuildContext context,
-    FeatureDetail detail,
-    BykcChosenPresentation course,
-  ) {
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final deselect = course.deselectAction(writesEnabled: writesEnabled);
+    final signActions = course.signActions(writesEnabled: writesEnabled);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -182,11 +219,11 @@ extension BykcDetails on _BykcDetailListState {
           BykcInfoLine(
             '分类',
             [
-              course.category,
-              course.subCategory,
+              course.category?.displayName,
+              course.subCategory?.displayName,
             ].whereType<String>().join(' / '),
           ),
-          ...uiBykcContactFields(course.fullDetail?.supplement),
+          ...uiBykcContactFields(fullDetail),
         ]),
         const SizedBox(height: 12),
         BykcSection('时间安排', [
@@ -205,39 +242,50 @@ extension BykcDetails on _BykcDetailListState {
                 : uiBykcDate(course.courseCancelEndDate!),
           ),
         ]),
+        if (fullDetail case final detail?) ...uiBykcSupplementSections(detail),
         const SizedBox(height: 12),
-        if (course.fullDetail case final fullDetail?)
-          ...uiBykcSupplementSections(fullDetail),
         BykcSection('上课信息', [
           BykcInfoLine('考勤', uiBykcCheckinLabel(course.checkin)),
           BykcInfoLine('考核', uiBykcPassLabel(course.pass)),
           BykcInfoLine('成绩', course.score == null ? null : '${course.score} 分'),
-          ...uiBykcDisplaySignFields(course.fullDetail?.supplement?.signConfig),
+          ...uiBykcDisplaySignFields(
+            fullDetail?.signConfig ?? course.signConfig,
+          ),
         ]),
         const SizedBox(height: 12),
-        _chosenActions(detail),
-      ],
-    );
-  }
-
-  Widget _chosenActions(FeatureDetail detail) {
-    final deselect = detail.action<BykcDeselectAction>();
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final action in _bykcSignActions(detail)) _bykcSignButton(action),
-        if (deselect != null && widget.onWrite != null)
-          OutlinedButton.icon(
-            onPressed: !widget.writesEnabled
-                ? null
-                : deselect.eligibility == ActionEligibility.allowed &&
-                      deselect.courseId > 0
-                ? () => widget.onWrite!(deselect.operation, deselect.courseId)
-                : null,
-            icon: _bykcWriteIcon(deselect.operation, deselect.courseId),
-            label: Text(_bykcWriteLabel(deselect.operation, deselect.courseId)),
-          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final action in signActions)
+              bykcSignButton(
+                action,
+                writesEnabled: writesEnabled,
+                onSign: onSign,
+              ),
+            if (onWrite != null)
+              OutlinedButton.icon(
+                onPressed:
+                    writesEnabled &&
+                        deselect.eligibility == ActionEligibility.allowed &&
+                        deselect.courseId > 0
+                    ? () => onWrite!(deselect.operation, deselect.courseId)
+                    : null,
+                icon: bykcWriteIcon(
+                  deselect.operation,
+                  deselect.courseId,
+                  pendingCourseId: pendingCourseId,
+                ),
+                label: Text(
+                  bykcWriteLabel(
+                    deselect.operation,
+                    deselect.courseId,
+                    pendingCourseId: pendingCourseId,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ],
     );
   }

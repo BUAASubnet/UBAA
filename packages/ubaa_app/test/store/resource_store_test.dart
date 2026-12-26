@@ -74,12 +74,18 @@ void main() {
     for (final id in [
       CoreSlotId.spocAssignments,
       CoreSlotId.judgeSummaries,
-      CoreSlotId.bykcChosen,
       CoreSlotId.exams,
       CoreSlotId.scheduleWeeks,
     ]) {
       store.coreSlot(id).seed(cached, updatedAt: at);
     }
+    store.bykcChosen.seed(
+      ReadResult<List<BykcChosenCourse>>(
+        data: const <BykcChosenCourse>[],
+        evidence: cachedEvidence,
+      ),
+      updatedAt: at,
+    );
     store.cgyyOrders.seed(
       ReadResult<CgyyOrdersPage>(
         data: const CgyyOrdersPage(

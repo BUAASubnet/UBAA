@@ -18,7 +18,13 @@ import '../features/assistant/entry.dart';
 import '../features/bhpan/view.dart' show BhpanAccess, BhpanBackHandle;
 import '../features/bhpan/write_flow.dart';
 import '../features/bykc/agenda_conflicts.dart';
-import '../features/bykc/detail_view.dart';
+import '../features/bykc/page.dart'
+    show
+        BykcChosenDetailPage,
+        BykcCourseDetailPage,
+        BykcPage,
+        BykcProfilePage,
+        BykcTab;
 import '../features/bykc/write_coordinator.dart';
 import '../features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
 import '../features/cgyy/page.dart' show CgyyOrderDetailPage, CgyyPage, CgyyTab;

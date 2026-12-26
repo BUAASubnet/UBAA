@@ -26,18 +26,81 @@ FakeBridgeAdapter createBoyaAdapter({
     return ActionResult(operation: operation, success: true, message: '合成选退成功');
   }
 
+  bool takeEmpty() {
+    final empty = log.emptyNext || state == 'empty';
+    log.emptyNext = false;
+    return empty;
+  }
+
   return featureAdapter(
-    read: (feature, query) async {
-      if (feature != FeatureId.bykc) {
-        return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+    read: (_, _) =>
+        const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
+    readBykcChosen: () async {
+      log.boyaReads.add(
+        const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
+      );
+      return boyaChosenData(
+        state,
+        empty: takeEmpty(),
+        selections: log.selections,
+      );
+    },
+    readBykc: (key) async {
+      switch (key) {
+        case BykcCoursesKey(:final page, :final size):
+          if (log.commitCalls > 0) {
+            await beforeRefresh?.call(page);
+          }
+          log.boyaReads.add(
+            FeatureQuery(
+              view: FeatureQueryView.summary,
+              page: page,
+              size: size,
+            ),
+          );
+          return boyaCatalogData(
+            page: page,
+            size: size,
+            state: state,
+            empty: takeEmpty(),
+            selections: log.selections,
+          );
+        case BykcCourseDetailKey(:final courseId):
+          log.boyaReads.add(
+            FeatureQuery(
+              view: FeatureQueryView.bykcDetail,
+              courseId: '$courseId',
+            ),
+          );
+          return boyaCourseDetailData(
+            courseId,
+            state: state,
+            selections: log.selections,
+          );
+        case BykcChosenDetailKey(:final courseId):
+          log.boyaReads.add(
+            FeatureQuery(
+              view: FeatureQueryView.bykcChosenCourses,
+              courseId: '$courseId',
+            ),
+          );
+          return boyaChosenDetailData(
+            courseId,
+            state: state,
+            empty: takeEmpty(),
+            selections: log.selections,
+          );
+        case BykcStatisticsKey():
+          log.boyaReads.add(
+            const FeatureQuery(view: FeatureQueryView.bykcStatistics),
+          );
+          return boyaStatisticsData(state, empty: takeEmpty());
+        case BykcProfileKey():
+          log.boyaReads.add(
+            const FeatureQuery(view: FeatureQueryView.bykcProfile),
+          );
+          return boyaProfileData(state);
       }
-      if (log.commitCalls > 0 && query.view == FeatureQueryView.summary) {
-        await beforeRefresh?.call(query.page);
-      }
-      log.boyaReads.add(query);
-      final empty = log.emptyNext || state == 'empty';
-      log.emptyNext = false;
-      return boyaData(query, state, empty: empty, selections: log.selections);
     },
     configure: (client) {
       client.onBykcSelect = (id) => select(id, true);
@@ -55,170 +118,223 @@ FakeBridgeAdapter createBoyaAdapter({
   );
 }
 
-FeatureResult boyaData(
-  FeatureQuery query,
+String _suffix(String state) =>
+    state == 'long' ? ' 与跨学科创新实践及大学生活专题研讨的较长名称' * 3 : '';
+
+ReadResult<BykcCourseCatalogPage> boyaCatalogData({
+  required int page,
+  required int size,
+  required String state,
+  bool empty = false,
+  Map<int, bool> selections = const {},
+}) {
+  final effectivePage = page <= 0 ? 1 : page;
+  final effectiveSize = size.clamp(1, 100);
+  if (empty) {
+    return ReadResult<BykcCourseCatalogPage>(
+      resolvedRoute: ConnectionMode.direct,
+      data: BykcCourseCatalogPage(
+        complete: true,
+        content: const <BykcCourseCatalogItem>[],
+        totalElements: 0,
+        totalPages: 0,
+        size: effectiveSize,
+        number: effectivePage,
+      ),
+      pagination: PageInfo(
+        page: effectivePage,
+        size: effectiveSize,
+        total: 0,
+        totalPages: 0,
+        hasMore: false,
+      ),
+    );
+  }
+  final suffix = _suffix(state);
+  final count = state == 'many' ? 42 : 7;
+  final totalPages = (count / effectiveSize).ceil();
+  return ReadResult<BykcCourseCatalogPage>(
+    resolvedRoute: ConnectionMode.direct,
+    data: BykcCourseCatalogPage(
+      complete: true,
+      content: [
+        for (
+          var i = (effectivePage - 1) * effectiveSize;
+          i < count && i < effectivePage * effectiveSize;
+          i++
+        )
+          _catalogItem(i, suffix, selection: selections[101 + i]),
+      ],
+      totalElements: count,
+      totalPages: totalPages,
+      size: effectiveSize,
+      number: effectivePage,
+    ),
+    pagination: PageInfo(
+      page: effectivePage,
+      size: effectiveSize,
+      total: count,
+      totalPages: totalPages,
+      hasMore: effectivePage * effectiveSize < count,
+    ),
+  );
+}
+
+ReadResult<BykcCourseFullDetail> boyaCourseDetailData(
+  int id, {
+  required String state,
+  Map<int, bool> selections = const {},
+}) {
+  if (id < 101 || id > 142) {
+    throw const BackendException(UbaaErrorCode.invalidInput);
+  }
+  return ReadResult<BykcCourseFullDetail>(
+    resolvedRoute: ConnectionMode.direct,
+    data: _fullDetail(id - 101, _suffix(state), selection: selections[id]),
+  );
+}
+
+ReadResult<List<BykcChosenCourse>> boyaChosenData(
   String state, {
   bool empty = false,
   Map<int, bool> selections = const {},
 }) {
-  final suffix = state == 'long' ? ' 与跨学科创新实践及大学生活专题研讨的较长名称' * 3 : '';
-  if (empty && query.view != FeatureQueryView.bykcStatistics) {
-    return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
+  if (empty) {
+    return const ReadResult<List<BykcChosenCourse>>(
+      resolvedRoute: ConnectionMode.direct,
+      data: <BykcChosenCourse>[],
+    );
   }
-  switch (query.view) {
-    case FeatureQueryView.summary:
-      final count = state == 'many' ? 42 : 7;
-      final page = query.page <= 0 ? 1 : query.page;
-      final size = query.size.clamp(1, 100);
-      return FeatureResult.success(
-        resolvedRoute: ConnectionMode.direct,
-        details: [
-          for (var i = (page - 1) * size; i < count && i < page * size; i++)
-            _course(i, suffix, selection: selections[101 + i]),
-        ],
-        pagination: FeaturePagination(
-          page: page,
-          size: size,
-          total: count,
-          totalPages: (count / size).ceil(),
-          hasMore: page * size < count,
-        ),
-      );
-    case FeatureQueryView.bykcDetail:
-      final id = int.tryParse(query.courseId ?? '') ?? 0;
-      if (id < 101 || id > 142) {
-        throw const BackendException(UbaaErrorCode.invalidInput);
-      }
-      return FeatureResult.success(
-        resolvedRoute: ConnectionMode.direct,
-        details: [
-          _course(id - 101, suffix, isDetail: true, selection: selections[id]),
-        ],
-      );
-    case FeatureQueryView.bykcChosenCourses:
-      return FeatureResult.success(
-        resolvedRoute: ConnectionMode.direct,
-        details: [
-          for (var i = 0; i < (state == 'many' ? 42 : 3); i++)
-            if (selections[101 + i] != false)
-              FeatureDetail(
-                title: '合成已选课 ${i + 1}$suffix',
-                presentation: BykcChosenPresentation(
-                  recordId: 9001 + i,
-                  courseId: 101 + i,
-                  courseName: '合成已选课 ${i + 1}$suffix',
-                  courseTeacher: '合成教师$suffix',
-                  coursePosition: '合成教学楼$suffix',
-                  courseStartDate: '2026-09-09 08:00:00',
-                  courseEndDate: '2026-09-09 10:00:00',
-                  courseCancelEndDate: '2026-09-08 18:00:00',
-                  selectDate: '2026-09-01 08:00:00',
-                  category: '博雅课程',
-                  subCategory: '美育',
-                  checkin: i == 0
-                      ? 5
-                      : i == 1
-                      ? 1
-                      : null,
-                  pass: i == 1 ? 1 : null,
-                  score: i == 0
-                      ? 0
-                      : i == 1
-                      ? 95
-                      : null,
-                  signStartDate: '2026-09-09 07:50:00',
-                  signEndDate: '2026-09-09 08:10:00',
-                  signOutStartDate: '2026-09-09 09:50:00',
-                  signOutEndDate: '2026-09-09 10:10:00',
-                  signPointCount: i == 2 ? null : 1,
-                  courseSignType: 3,
-                  fullDetail: query.courseId == '${101 + i}'
-                      ? _course(i, suffix, isDetail: true).presentation!
-                            as BykcCoursePresentation
-                      : null,
-                ),
-                fields: const [FeatureField(label: '课程 ID', value: '999')],
-                actions: [
-                  BykcDeselectAction(
-                    courseId: 101 + i,
-                    eligibility: i == 0
-                        ? ActionEligibility.allowed
-                        : i == 1
-                        ? ActionEligibility.denied
-                        : ActionEligibility.unknown,
-                  ),
-                  BykcSignAction(
-                    courseId: 101 + i,
-                    kind: BykcSignKind.signIn,
-                    eligibility: i == 0
-                        ? ActionEligibility.allowed
-                        : ActionEligibility.denied,
-                    requiresCoordinates: false,
-                  ),
-                  BykcSignAction(
-                    courseId: 101 + i,
-                    kind: BykcSignKind.signOut,
-                    eligibility: i == 0
-                        ? ActionEligibility.allowed
-                        : ActionEligibility.unknown,
-                    requiresCoordinates: false,
-                  ),
-                ],
-              ),
-        ],
-      );
-    case FeatureQueryView.bykcStatistics:
-      return FeatureResult.success(
-        resolvedRoute: ConnectionMode.direct,
-        details: [
-          FeatureDetail(
-            title: '总体净有效次数',
-            presentation: BykcStatisticsPresentation(
-              totalValidCount: empty ? null : 0,
-            ),
-          ),
-          if (!empty)
-            for (var i = 0; i < (state == 'many' ? 42 : 5); i++)
-              FeatureDetail(
-                title: '分类 ${i + 1}$suffix',
-                presentation: BykcCategoryPresentation(
+  final suffix = _suffix(state);
+  return ReadResult<List<BykcChosenCourse>>(
+    resolvedRoute: ConnectionMode.direct,
+    data: [
+      for (var i = 0; i < (state == 'many' ? 42 : 3); i++)
+        if (selections[101 + i] != false) _chosenCourse(i, suffix),
+    ],
+  );
+}
+
+ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)> boyaChosenDetailData(
+  int courseId, {
+  required String state,
+  bool empty = false,
+  Map<int, bool> selections = const {},
+}) {
+  final chosenList = boyaChosenData(
+    state,
+    empty: empty,
+    selections: selections,
+  ).data;
+  final matches = chosenList.where((item) => item.courseId == courseId);
+  if (matches.length != 1) {
+    return const ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
+      resolvedRoute: ConnectionMode.direct,
+      data: (null, null),
+    );
+  }
+  return ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
+    resolvedRoute: ConnectionMode.direct,
+    data: (
+      matches.single,
+      _fullDetail(
+        courseId - 101,
+        _suffix(state),
+        selection: selections[courseId],
+      ),
+    ),
+  );
+}
+
+ReadResult<BykcStatistics> boyaStatisticsData(
+  String state, {
+  bool empty = false,
+}) {
+  final suffix = _suffix(state);
+  return ReadResult<BykcStatistics>(
+    resolvedRoute: ConnectionMode.direct,
+    data: BykcStatistics(
+      totalValidCount: empty ? null : 0,
+      categories: empty
+          ? const <BykcStatistic>[]
+          : [
+              for (var i = 0; i < (state == 'many' ? 42 : 5); i++)
+                BykcStatistic(
                   categoryName: '博雅课程$suffix',
                   subCategoryName: '分类 ${i + 1}$suffix',
                   requiredCount: i == 4 ? null : 1,
                   passedCount: i == 4 ? null : 9,
                   qualified: i == 4 ? null : i.isOdd,
                 ),
-              ),
-        ],
-      );
-    case FeatureQueryView.bykcProfile:
-      return FeatureResult.success(
-        resolvedRoute: ConnectionMode.direct,
-        details: [
-          FeatureDetail(
-            title: '合成博雅同学$suffix',
-            presentation: BykcProfilePresentation(
-              id: 1,
-              realName: '合成博雅同学$suffix',
-              studentNo: 'synthetic-student',
-              collegeName: '合成学院$suffix',
-            ),
-            fields: [
-              const FeatureField(label: '学号', value: 'synthetic-student'),
-              FeatureField(label: '学院', value: '合成学院$suffix'),
             ],
-          ),
-        ],
-      );
-    default:
-      throw const BackendException(UbaaErrorCode.invalidInput);
-  }
+    ),
+  );
 }
 
-FeatureDetail _course(
+ReadResult<BykcUserProfile> boyaProfileData(String state) {
+  final suffix = _suffix(state);
+  return ReadResult<BykcUserProfile>(
+    resolvedRoute: ConnectionMode.direct,
+    data: BykcUserProfile(
+      id: 1,
+      realName: '合成博雅同学$suffix',
+      studentNo: 'synthetic-student',
+      collegeName: '合成学院$suffix',
+    ),
+  );
+}
+
+BykcChosenCourse _chosenCourse(int i, String suffix) => BykcChosenCourse(
+  id: 9001 + i,
+  courseId: 101 + i,
+  courseName: '合成已选课 ${i + 1}$suffix',
+  courseTeacher: '合成教师$suffix',
+  coursePosition: '合成教学楼$suffix',
+  courseStartDate: '2026-09-09 08:00:00',
+  courseEndDate: '2026-09-09 10:00:00',
+  courseCancelEndDate: '2026-09-08 18:00:00',
+  selectDate: '2026-09-01 08:00:00',
+  category: BykcCourseCategory.boya,
+  subCategory: BykcCourseSubCategory.aesthetic,
+  checkin: i == 0
+      ? 5
+      : i == 1
+      ? 1
+      : null,
+  pass: i == 1 ? 1 : null,
+  score: i == 0
+      ? 0
+      : i == 1
+      ? 95
+      : null,
+  signEligibility: i == 0
+      ? ActionEligibility.allowed
+      : ActionEligibility.denied,
+  signOutEligibility: i == 0
+      ? ActionEligibility.allowed
+      : ActionEligibility.unknown,
+  deselectEligibility: i == 0
+      ? ActionEligibility.allowed
+      : i == 1
+      ? ActionEligibility.denied
+      : ActionEligibility.unknown,
+  signConfig: BykcSignConfig(
+    signStartDate: '2026-09-09 07:50:00',
+    signEndDate: '2026-09-09 08:10:00',
+    signOutStartDate: '2026-09-09 09:50:00',
+    signOutEndDate: '2026-09-09 10:10:00',
+    signPoints: i == 2
+        ? const <BykcSignPoint>[]
+        : const <BykcSignPoint>[
+            BykcSignPoint(lat: 40.0, lng: 116.3, radius: 50),
+          ],
+  ),
+  courseSignType: 3,
+);
+
+BykcCourseCatalogItem _catalogItem(
   int index,
   String suffix, {
-  bool isDetail = false,
   bool? selection,
 }) {
   final id = 101 + index;
@@ -235,9 +351,8 @@ FeatureDetail _course(
           BykcCourseStatus.ended,
           BykcCourseStatus.expired,
         ][index % 7];
-  return FeatureDetail(
-    title: '合成课程 ${index + 1}$suffix',
-    presentation: BykcCoursePresentation(
+  return BykcCourseCatalogItem(
+    course: BykcCourse(
       id: id,
       courseName: '合成课程 ${index + 1}$suffix',
       status: status,
@@ -255,62 +370,39 @@ FeatureDetail _course(
           ? 3
           : 1,
       courseMaxCount: 3,
-      isDetail: isDetail,
-      category: BykcCourseCategory.boya,
-      subCategory: BykcCourseSubCategory.aesthetic,
-      audienceCampuses: const ['沙河校区'],
-      hasSignPoints: true,
-      supplement: isDetail
-          ? const BykcCourseSupplement(
-              courseContact: '合成课程联系人',
-              courseContactMobile: '000-TEST-02',
-              organizerCollegeName: '合成开课单位',
-              descriptionPlainText: '合成课程简介',
-              audienceColleges: ['合成学院'],
-              audienceTerms: ['合成年级'],
-              audienceGroups: ['合成人群'],
-              signConfig: BykcSignDisplayConfig(
-                signStartDate: '2026-09-09T07:50:00',
-                signEndDate: '2026-09-09T08:10:00',
-                signOutStartDate: '2026-09-09T09:50:00',
-                signOutEndDate: '2026-09-09T10:10:00',
-                signPointCount: 1,
-              ),
-            )
-          : null,
+      selectEligibility: status == BykcCourseStatus.selected
+          ? ActionEligibility.denied
+          : index % 7 == 0
+          ? ActionEligibility.allowed
+          : index % 7 == 4
+          ? ActionEligibility.unknown
+          : ActionEligibility.denied,
+      deselectEligibility: status == BykcCourseStatus.selected
+          ? ActionEligibility.allowed
+          : ActionEligibility.denied,
     ),
-    fields: const [FeatureField(label: '课程 ID', value: '999')],
-    readNavigation: isDetail
-        ? status == BykcCourseStatus.selected
-              ? const FeatureReadNavigation(
-                  feature: FeatureId.bykc,
-                  query: FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
-                )
-              : null
-        : FeatureReadNavigation(
-            feature: FeatureId.bykc,
-            query: FeatureQuery(
-              view: FeatureQueryView.bykcDetail,
-              courseId: '$id',
-            ),
-          ),
-    actions: [
-      BykcSelectAction(
-        courseId: id,
-        eligibility: status == BykcCourseStatus.selected
-            ? ActionEligibility.denied
-            : index % 7 == 0
-            ? ActionEligibility.allowed
-            : index % 7 == 4
-            ? ActionEligibility.unknown
-            : ActionEligibility.denied,
-      ),
-      BykcDeselectAction(
-        courseId: id,
-        eligibility: status == BykcCourseStatus.selected
-            ? ActionEligibility.allowed
-            : ActionEligibility.denied,
-      ),
-    ],
+    category: BykcCourseCategory.boya,
+    subCategory: BykcCourseSubCategory.aesthetic,
+    audienceCampuses: const ['沙河校区'],
+    hasSignPoints: true,
   );
 }
+
+BykcCourseFullDetail _fullDetail(int index, String suffix, {bool? selection}) =>
+    BykcCourseFullDetail(
+      course: _catalogItem(index, suffix, selection: selection),
+      courseContact: '合成课程联系人',
+      courseContactMobile: '000-TEST-02',
+      organizerCollegeName: '合成开课单位',
+      descriptionPlainText: '合成课程简介',
+      audienceColleges: const ['合成学院'],
+      audienceTerms: const ['合成年级'],
+      audienceGroups: const ['合成人群'],
+      signConfig: const BykcSignConfig(
+        signStartDate: '2026-09-09T07:50:00',
+        signEndDate: '2026-09-09T08:10:00',
+        signOutStartDate: '2026-09-09T09:50:00',
+        signOutEndDate: '2026-09-09T10:10:00',
+        signPoints: [BykcSignPoint(lat: 40.0, lng: 116.3, radius: 50)],
+      ),
+    );

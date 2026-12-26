@@ -210,9 +210,7 @@ class PagedResults {
       _expected = null;
       // 空续页缺分页信息时，保留最后有分页信息的页，结束续载。
       final page = incoming.pagination ?? previous.pagination!;
-      final endOfList =
-          incoming.pagination == null ||
-          (incoming.feature == FeatureId.bykc && _details.length == oldCount);
+      final endOfList = incoming.pagination == null;
       _base = incoming.copyWith(
         details: details,
         status: _details.isEmpty ? incoming.status : FeatureLoadStatus.success,
@@ -240,8 +238,5 @@ class PagedResults {
     return incoming;
   }
 
-  Object? _key(FeatureDetail detail) => switch (detail.presentation) {
-    BykcCoursePresentation value => ('bykc', value.id),
-    _ => null,
-  };
+  Object? _key(FeatureDetail detail) => null;
 }

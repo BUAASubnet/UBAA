@@ -2,16 +2,12 @@
 library;
 
 import 'grade_record.dart' show GradeRecord;
-import 'presentation/bykc_models.dart';
 import 'spoc_files.dart';
-
-export 'presentation/bykc_models.dart';
 
 part 'presentation/schedule.dart';
 part 'presentation/exam.dart';
 part 'presentation/grade.dart';
 part 'presentation/assignment.dart';
-part 'presentation/bykc.dart';
 
 sealed class FeaturePresentation {
   const FeaturePresentation();

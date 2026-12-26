@@ -73,6 +73,7 @@ class ResourcePageScaffold<T> extends StatefulWidget {
     this.onOpenFilter,
     this.hasActiveFilter = false,
     this.overviewBuilder,
+    this.allowManualRetry = false,
   });
 
   final SlotState<ReadResult<T>> state;
@@ -94,6 +95,7 @@ class ResourcePageScaffold<T> extends StatefulWidget {
   final VoidCallback? onOpenFilter;
   final bool hasActiveFilter;
   final Widget Function(BuildContext context, T data)? overviewBuilder;
+  final bool allowManualRetry;
 
   @override
   State<ResourcePageScaffold<T>> createState() =>
@@ -347,6 +349,7 @@ class _ResourcePageScaffoldState<T> extends State<ResourcePageScaffold<T>> {
                 child: FriendlyErrorCard(
                   error: state.issue!,
                   onRetry: widget.onRetry,
+                  allowManualRetry: widget.allowManualRetry,
                 ),
               ),
             ),

@@ -1,3 +1,6 @@
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BykcChosenCourse, BykcCourse;
+
 import 'models.dart';
 import 'school.dart';
 
@@ -12,6 +15,12 @@ final class BykcCourseInterval {
         ? BykcCourseInterval(a, b)
         : null;
   }
+
+  static BykcCourseInterval? fromCourse(BykcCourse course) =>
+      parse(course.courseStartDate, course.courseEndDate);
+
+  static BykcCourseInterval? fromChosen(BykcChosenCourse course) =>
+      parse(course.courseStartDate, course.courseEndDate);
 
   bool overlaps(BykcCourseInterval other) =>
       start.isBefore(other.end) && other.start.isBefore(end);
@@ -55,6 +64,26 @@ List<AgendaEntry> bykcAgendaConflicts(
       if (_interval(entry) case final interval?)
         if (course.overlaps(interval)) entry,
 ];
+
+List<AgendaEntry> bykcCourseAgendaConflicts(
+  BykcCourse course,
+  Iterable<AgendaEntry> entries,
+) {
+  final interval = BykcCourseInterval.fromCourse(course);
+  return interval == null
+      ? const []
+      : bykcAgendaConflicts(interval, entries, courseId: course.id);
+}
+
+List<AgendaEntry> bykcChosenAgendaConflicts(
+  BykcChosenCourse course,
+  Iterable<AgendaEntry> entries,
+) {
+  final interval = BykcCourseInterval.fromChosen(course);
+  return interval == null
+      ? const []
+      : bykcAgendaConflicts(interval, entries, courseId: course.courseId);
+}
 
 BykcCourseInterval? _interval(AgendaEntry entry) {
   if (entry.local?.content.kind == AgendaKind.task) return null;

@@ -1,11 +1,16 @@
-import 'package:ubaa_app/src/ui/common/detail_paging.dart';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/src/ui/features/bykc/detail_view.dart';
 import 'package:ubaa_app/src/ui/features/agenda/format.dart';
 import 'package:ubaa_app/src/ui/features/bykc/agenda_conflicts.dart';
+import 'package:ubaa_app/src/ui/features/bykc/catalog_view.dart';
+import 'package:ubaa_app/src/ui/features/bykc/course_detail_page.dart';
+import 'package:ubaa_app/ubaa_app.dart'
+    show BykcCourseDetailKey, BykcCoursesKey, ResourceStore;
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
 import '../../agenda/support.dart';
 import 'direct_actions_test.dart' as direct;
 
@@ -34,6 +39,7 @@ void main() {
     expect(h.targets, [(WriteOperation.bykcSelectCourse, 71)]);
     expect(h.commits, 1);
   });
+
   for (final detail in [false, true]) {
     testWidgets('列表与详情选课前检查日程，取消不提交，继续只提交一次：详情=$detail', (tester) async {
       final h = Harness(detail: detail);
@@ -62,6 +68,7 @@ void main() {
       expect(h.writes, [(WriteOperation.bykcSelectCourse, 1)]);
     });
   }
+
   testWidgets('筛选只隐藏相交课程，日程变更重新计算，关闭恢复原顺序', (tester) async {
     final h = Harness()..hide = true;
     await h.mount(tester);
@@ -85,6 +92,7 @@ void main() {
       lessThan(tester.getTopLeft(find.text('合成博雅2')).dy),
     );
   });
+
   testWidgets('前页全部与日程冲突时继续加载后页，课程保留原始分页范围', (tester) async {
     final h = Harness()
       ..hide = true
@@ -95,18 +103,23 @@ void main() {
     expect(find.text('合成博雅2'), findsOneWidget);
     expect(h.backend.reads, 2);
   });
+
   testWidgets('追加课程检查期间不重新显示已确认冲突的前页课程', (tester) async {
     final h = Harness()..hide = true;
     await h.mount(tester);
     h.backend.gate = Completer<AgendaQueryResult>();
-    h.update(() => h.count = 4);
-    await tester.pumpAndSettle();
+    h.count = 4;
+    h.reseed();
+    h.update(() {});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('合成博雅1'), findsNothing);
     expect(find.text('正在检查日程冲突…'), findsOneWidget);
     h.backend.gate!.complete(h.backend.result());
     await tester.pumpAndSettle();
     expect(find.text('合成博雅1'), findsNothing);
   });
+
   testWidgets('账号切换后旧筛选结果不能隐藏新账号课程', (tester) async {
     final h = Harness()..hide = true;
     final old = Completer<AgendaQueryResult>();
@@ -122,6 +135,7 @@ void main() {
     expect(find.text('合成博雅1'), findsOneWidget);
     expect(find.text('日程读取失败，尚未隐藏冲突课程'), findsNothing);
   });
+
   testWidgets('筛选结果不会复用到选课确认，点击时重新读取最新日程', (tester) async {
     final h = Harness()..hide = true;
     h.backend.entries = [];
@@ -135,6 +149,7 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
   });
+
   testWidgets('日程失败保留课程并提示，重试成功后筛选生效', (tester) async {
     final h = Harness()..hide = true;
     h.backend.fail = true;
@@ -152,6 +167,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('合成博雅1'), findsNothing);
   });
+
   testWidgets('学校日程没有同步记录时说明检查范围，已知冲突仍可筛除', (tester) async {
     final h = Harness()..hide = true;
     h.backend.sources.add(
@@ -174,6 +190,7 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
   });
+
   for (final whileDialog in [false, true]) {
     testWidgets('离开页面后迟到检查或确认均不能提交：弹窗已显示=$whileDialog', (tester) async {
       final h = Harness();
@@ -189,6 +206,7 @@ void main() {
       expect(h.writes, isEmpty);
     });
   }
+
   testWidgets('无冲突直接提交，缺时间需明确继续，退选不进行日程检查', (tester) async {
     final h = Harness();
     h.backend.entries = [];
@@ -202,7 +220,9 @@ void main() {
     await tester.tap(find.text('继续选课'));
     await tester.pumpAndSettle();
     expect(h.writes.last, (WriteOperation.bykcSelectCourse, 3));
-    h.update(() => h.selected = true);
+    h.selected = true;
+    h.reseed();
+    h.update(() {});
     await tester.pumpAndSettle();
     final reads = h.backend.reads;
     await tester.tap(find.text('退选').first);
@@ -217,12 +237,85 @@ class Harness {
   final bool detail;
   final backend = _Agenda();
   late AgendaService service;
+  late ResourceStore store;
   late StateSetter update;
   bool hide = false, visible = true, selected = false;
   int epoch = 0, moreReads = 0;
   bool paged = false;
-  int pages = 1, count = 3;
+  int count = 3;
   final writes = <(WriteOperation, int)>[];
+
+  BykcCourseCatalogItem _item(int id) => BykcCourseCatalogItem(
+    course: BykcCourse(
+      id: id,
+      courseName: id == 3 ? '时间未知课程' : '合成博雅$id',
+      courseStartDate: id == 3
+          ? null
+          : '2026-11-18 ${id == 1 ? '14' : '16'}:00:00',
+      courseEndDate: id == 3
+          ? null
+          : '2026-11-18 ${id == 1 ? '16' : '18'}:00:00',
+      status: BykcCourseStatus.available,
+      selected: selected,
+      selectEligibility: ActionEligibility.allowed,
+      deselectEligibility: ActionEligibility.allowed,
+    ),
+    audienceCampuses: const <String>[],
+    hasSignPoints: false,
+  );
+
+  void reseed() {
+    if (detail) {
+      store
+          .dynamicSlot<ReadResult<BykcCourseFullDetail>>(
+            const BykcCourseDetailKey(courseId: 1, full: true),
+          )
+          .seed(
+            ReadResult<BykcCourseFullDetail>(
+              resolvedRoute: ConnectionMode.direct,
+              data: BykcCourseFullDetail(
+                course: _item(1),
+                audienceColleges: const <String>[],
+                audienceTerms: const <String>[],
+                audienceGroups: const <String>[],
+              ),
+            ),
+            updatedAt: DateTime(2026, 11, 18),
+            preserveNewer: false,
+          );
+    } else {
+      final pageSize = paged ? 1 : 20;
+      store
+          .dynamicSlot<ReadResult<BykcCourseCatalogPage>>(
+            BykcCoursesKey(page: 1, size: pageSize, all: true),
+          )
+          .seed(
+            ReadResult<BykcCourseCatalogPage>(
+              resolvedRoute: ConnectionMode.direct,
+              pagination: PageInfo(
+                page: 1,
+                size: pageSize,
+                total: paged ? 2 : count,
+                totalPages: paged ? 2 : 1,
+                hasMore: paged,
+              ),
+              data: BykcCourseCatalogPage(
+                complete: true,
+                content: [
+                  for (var id = 1; id <= (paged ? 1 : count); id++) _item(id),
+                ],
+                totalElements: paged ? 2 : count,
+                totalPages: paged ? 2 : 1,
+                size: pageSize,
+                number: 1,
+              ),
+            ),
+            updatedAt: DateTime(2026, 11, 18),
+            preserveNewer: false,
+          );
+    }
+  }
+
   Future<void> mount(WidgetTester tester) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
@@ -235,83 +328,68 @@ class Harness {
       await tester.pump();
       await closing;
     });
+    final client = FakeBridgeSessionClient()
+      ..onFetchDynamicSlot = (key, _, _) async {
+        if (key is BykcCoursesKey && key.page == 2) {
+          moreReads++;
+          return ReadResult<BykcCourseCatalogPage>(
+            resolvedRoute: ConnectionMode.direct,
+            pagination: const PageInfo(
+              page: 2,
+              size: 1,
+              total: 2,
+              totalPages: 2,
+              hasMore: false,
+            ),
+            data: BykcCourseCatalogPage(
+              complete: true,
+              content: [_item(2)],
+              totalElements: 2,
+              totalPages: 2,
+              size: 1,
+              number: 2,
+            ),
+          );
+        }
+        return null;
+      };
+    store = ResourceStore(client: client);
+    addTearDown(store.dispose);
+    reseed();
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: StatefulBuilder(
             builder: (context, change) {
               update = change;
-              return BykcDetailView(
-                visible: visible,
-                paging: FeatureDetailPaging(
-                  hasMore: paged && pages == 1,
-                  onLoadMore: paged
-                      ? () async {
-                          moreReads++;
-                          update(() => pages = 2);
-                        }
-                      : null,
-                ),
-                snapshot: FeatureSnapshot(
-                  feature: FeatureId.bykc,
-                  status: FeatureLoadStatus.success,
-                  details: [
-                    for (
-                      var id = 1;
-                      id <=
-                          (detail
-                              ? 1
-                              : paged
-                              ? pages
-                              : count);
-                      id++
-                    )
-                      FeatureDetail(
-                        title: id == 3 ? '时间未知课程' : '合成博雅$id',
-                        presentation: BykcCoursePresentation(
-                          id: id,
-                          courseName: id == 3 ? '时间未知课程' : '合成博雅$id',
-                          courseStartDate: id == 3
-                              ? null
-                              : '2026-11-18 ${id == 1 ? '14' : '16'}:00:00',
-                          courseEndDate: id == 3
-                              ? null
-                              : '2026-11-18 ${id == 1 ? '16' : '18'}:00:00',
-                          status: BykcCourseStatus.available,
-                          isDetail: detail,
-                          selected: selected,
-                        ),
-                        actions: [
-                          BykcSelectAction(
-                            courseId: id,
-                            eligibility: ActionEligibility.allowed,
-                          ),
-                          BykcDeselectAction(
-                            courseId: id,
-                            eligibility: ActionEligibility.allowed,
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-                query: FeatureQuery(
-                  view: detail
-                      ? FeatureQueryView.bykcDetail
-                      : FeatureQueryView.summary,
-                ),
-                onBack: () {},
-                onRetry: () async {},
-                agenda: BykcAgendaContext(
-                  access: AgendaAccess(service: service, term: '2026-2027-1'),
-                  route: ConnectionMode.direct,
-                  epoch: epoch,
-                ),
-                filters: BykcCourseFilters(hideAgendaConflicts: hide),
-                onFiltersChanged: (_) {},
-                onWrite: (operation, id) async {
-                  writes.add((operation, id));
-                },
+              final agenda = BykcAgendaContext(
+                access: AgendaAccess(service: service, term: '2026-2027-1'),
+                route: ConnectionMode.direct,
+                epoch: epoch,
               );
+              return detail
+                  ? BykcCourseDetailPage(
+                      store: store,
+                      cacheEpoch: 0,
+                      courseId: 1,
+                      visible: visible,
+                      agenda: agenda,
+                      onWrite: (operation, id, {refreshAfterWrite}) async {
+                        writes.add((operation, id));
+                      },
+                    )
+                  : BykcCatalogView(
+                      store: store,
+                      cacheEpoch: 0,
+                      pageSize: paged ? 1 : 20,
+                      visible: visible,
+                      agenda: agenda,
+                      filters: BykcCourseFilters(hideAgendaConflicts: hide),
+                      onFiltersChanged: (_) {},
+                      onWrite: (operation, id, {refreshAfterWrite}) async {
+                        writes.add((operation, id));
+                      },
+                    );
             },
           ),
         ),

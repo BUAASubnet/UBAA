@@ -118,6 +118,17 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
       }
     }
   }
+  if (request.bykcChosen case final bykcSlot?) {
+    final result = bykcSlot.data;
+    if (result != null &&
+        (!bykcSlot.isBusy ||
+            bykcSlot.updatedAt != null ||
+            result.evidence != null)) {
+      for (final course in result.data) {
+        collector.bykc.add(_homeBykc(course));
+      }
+    }
+  }
   return collector.build();
 }
 
@@ -150,8 +161,6 @@ final class _AgendaCollector {
   ) {
     final p = detail.presentation;
     switch ((snapshot.feature, p)) {
-      case (FeatureId.bykc, BykcChosenPresentation p):
-        bykc.add(_homeBykc(p));
       case (FeatureId.spoc, SpocAssignmentPresentation p) when !p.isDetail:
         spoc.add(
           BridgeHomeSpoc(
@@ -199,7 +208,7 @@ final class _AgendaCollector {
   }
 }
 
-BridgeHomeBykc _homeBykc(BykcChosenPresentation p) => BridgeHomeBykc(
+BridgeHomeBykc _homeBykc(BykcChosenCourse p) => BridgeHomeBykc(
   courseId: p.courseId,
   title: p.courseName,
   teacher: p.courseTeacher,
@@ -254,12 +263,11 @@ bool homeAgendaSource(FeatureSnapshot snapshot) {
       query == null ||
           query.view == FeatureQueryView.summary ||
           query.view == FeatureQueryView.examArranged,
-    FeatureId.bykc =>
-      query == null || query.view == FeatureQueryView.bykcChosenCourses,
     FeatureId.spoc ||
     FeatureId.judge => query == null || query.view == FeatureQueryView.summary,
     FeatureId.schedule ||
     FeatureId.grades ||
+    FeatureId.bykc ||
     FeatureId.classroom ||
     FeatureId.libbook ||
     FeatureId.signin ||

@@ -39,6 +39,43 @@ FakeBridgeAdapter createHomeAdapter({
       }
       return _homeCgyy(state);
     },
+    readBykcChosen: () {
+      log.homeQueries.add((
+        FeatureId.bykc,
+        const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
+      ));
+      return _homeBykcChosen(state);
+    },
+    readBykc: (key) {
+      if (key is BykcCourseDetailKey) {
+        log.homeQueries.add((
+          FeatureId.bykc,
+          FeatureQuery(
+            view: FeatureQueryView.bykcDetail,
+            courseId: '${key.courseId}',
+          ),
+        ));
+        return _homeBykcDetail(state);
+      }
+      return const ReadResult<BykcCourseCatalogPage>(
+        resolvedRoute: ConnectionMode.direct,
+        data: BykcCourseCatalogPage(
+          complete: true,
+          content: <BykcCourseCatalogItem>[],
+          totalElements: 0,
+          totalPages: 0,
+          size: 8,
+          number: 1,
+        ),
+        pagination: PageInfo(
+          page: 1,
+          size: 8,
+          total: 0,
+          totalPages: 0,
+          hasMore: false,
+        ),
+      );
+    },
     homeTodos: () async {
       FeatureSnapshot snap(
         FeatureId feature, [
@@ -62,10 +99,6 @@ FakeBridgeAdapter createHomeAdapter({
           FeatureId.schedule: snap(FeatureId.schedule),
           FeatureId.spoc: snap(FeatureId.spoc),
           FeatureId.judge: snap(FeatureId.judge),
-          FeatureId.bykc: snap(
-            FeatureId.bykc,
-            const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
-          ),
           FeatureId.exam: snap(FeatureId.exam),
         },
         ygdk: SlotState<ReadResult<YgdkOverview>>(data: _homeYgdk(state)),
@@ -74,6 +107,9 @@ FakeBridgeAdapter createHomeAdapter({
         ),
         cgyyOrders: SlotState<ReadResult<CgyyOrdersPage>>(
           data: _homeCgyy(state),
+        ),
+        bykcChosen: SlotState<ReadResult<List<BykcChosenCourse>>>(
+          data: _homeBykcChosen(state),
         ),
         now: DateTime.now(),
         currentWeek: const WeekPresentation(
@@ -271,35 +307,6 @@ FeatureResult _homeData(String state, FeatureId feature, FeatureQuery query) {
         ),
       ),
     );
-  } else if (feature == FeatureId.bykc &&
-      query.view == FeatureQueryView.bykcChosenCourses) {
-    details.add(
-      FeatureDetail(
-        title: '合成博雅待办',
-        presentation: BykcChosenPresentation(
-          recordId: 10,
-          courseId: 20,
-          courseName: title('合成博雅待办'),
-          courseStartDate: time(60),
-          courseEndDate: time(120),
-        ),
-      ),
-    );
-  } else if (feature == FeatureId.bykc &&
-      query.view == FeatureQueryView.bykcDetail) {
-    details.add(
-      FeatureDetail(
-        title: title('合成博雅待办'),
-        presentation: BykcCoursePresentation(
-          id: 20,
-          courseName: title('合成博雅待办'),
-          status: BykcCourseStatus.selected,
-          isDetail: true,
-          courseStartDate: time(60),
-          courseEndDate: time(120),
-        ),
-      ),
-    );
   }
   if (state == 'many' &&
       feature == FeatureId.spoc &&
@@ -416,5 +423,68 @@ ReadResult<CgyyOrdersPage> _homeCgyy(String state) {
       number: 0,
     ),
     pagination: const PageInfo(page: 1, size: 20, total: 1, totalPages: 1),
+  );
+}
+
+ReadResult<List<BykcChosenCourse>> _homeBykcChosen(String state) {
+  if (state == 'empty') {
+    return const ReadResult<List<BykcChosenCourse>>(
+      resolvedRoute: ConnectionMode.direct,
+      data: <BykcChosenCourse>[],
+    );
+  }
+  String title(String value) =>
+      state == 'long' ? '$value 校园课程和近期学习任务的较长说明 校园课程和近期学习任务的较长说明' : value;
+  String time(int minutes) =>
+      homeCampusTime(DateTime.now())
+          .add(Duration(minutes: minutes))
+          .toIso8601String()
+          .substring(0, 19);
+  return ReadResult<List<BykcChosenCourse>>(
+    resolvedRoute: ConnectionMode.direct,
+    data: [
+      BykcChosenCourse(
+        id: 10,
+        courseId: 20,
+        courseName: title('合成博雅待办'),
+        courseStartDate: time(60),
+        courseEndDate: time(120),
+        signEligibility: ActionEligibility.unknown,
+        signOutEligibility: ActionEligibility.unknown,
+        deselectEligibility: ActionEligibility.unknown,
+      ),
+    ],
+  );
+}
+
+ReadResult<BykcCourseFullDetail> _homeBykcDetail(String state) {
+  String title(String value) =>
+      state == 'long' ? '$value 校园课程和近期学习任务的较长说明 校园课程和近期学习任务的较长说明' : value;
+  String time(int minutes) =>
+      homeCampusTime(DateTime.now())
+          .add(Duration(minutes: minutes))
+          .toIso8601String()
+          .substring(0, 19);
+  return ReadResult<BykcCourseFullDetail>(
+    resolvedRoute: ConnectionMode.direct,
+    data: BykcCourseFullDetail(
+      course: BykcCourseCatalogItem(
+        course: BykcCourse(
+          id: 20,
+          courseName: title('合成博雅待办'),
+          status: BykcCourseStatus.selected,
+          selected: true,
+          courseStartDate: time(60),
+          courseEndDate: time(120),
+          selectEligibility: ActionEligibility.denied,
+          deselectEligibility: ActionEligibility.unknown,
+        ),
+        audienceCampuses: const <String>[],
+        hasSignPoints: false,
+      ),
+      audienceColleges: const <String>[],
+      audienceTerms: const <String>[],
+      audienceGroups: const <String>[],
+    ),
   );
 }

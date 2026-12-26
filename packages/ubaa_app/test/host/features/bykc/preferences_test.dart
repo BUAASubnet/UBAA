@@ -343,7 +343,9 @@ Future<void> _openBykc(WidgetTester tester) =>
     openFeature(tester, FeatureId.bykc);
 
 Future<void> _openFilters(WidgetTester tester) async {
-  await tester.tap(find.byKey(const ValueKey<String>('feature-filter-button')));
+  await tester.tap(
+    find.byKey(const ValueKey<String>('resource-filter-button')),
+  );
   await tester.pumpAndSettle();
 }
 
@@ -371,40 +373,51 @@ bool _selected(WidgetTester tester, String label) =>
 
 FakeBridgeAdapter _bykcAdapter() {
   FakeBridgeSessionClient buildClient({String accountId = 'fixture-a'}) {
-    return FakeBridgeSessionClient(accountId: accountId)
+    late final FakeBridgeSessionClient client;
+    client = FakeBridgeSessionClient(accountId: accountId)
       ..onFetchDynamicSlot = (key, _, _) async {
         if (key is! BykcCoursesKey) {
-          return const FeatureResult.empty(
-            resolvedRoute: ConnectionMode.direct,
-          );
+          return client.defaultDynamicValue(key);
         }
-        return const FeatureResult.success(
-          summary: '合成博雅列表',
+        return const ReadResult<BykcCourseCatalogPage>(
           resolvedRoute: ConnectionMode.direct,
-          details: [
-            FeatureDetail(
-              title: '合成美育沙河',
-              presentation: BykcCoursePresentation(
-                id: 901,
-                courseName: '合成美育沙河',
-                status: BykcCourseStatus.available,
+          pagination: PageInfo(page: 1, size: 8, total: 2, totalPages: 1),
+          data: BykcCourseCatalogPage(
+            complete: true,
+            content: <BykcCourseCatalogItem>[
+              BykcCourseCatalogItem(
+                course: BykcCourse(
+                  id: 901,
+                  courseName: '合成美育沙河',
+                  status: BykcCourseStatus.available,
+                  selectEligibility: ActionEligibility.unknown,
+                  deselectEligibility: ActionEligibility.unknown,
+                ),
                 subCategory: BykcCourseSubCategory.aesthetic,
-                audienceCampuses: ['沙河校区'],
+                audienceCampuses: <String>['沙河校区'],
+                hasSignPoints: false,
               ),
-            ),
-            FeatureDetail(
-              title: '合成德育学院路',
-              presentation: BykcCoursePresentation(
-                id: 902,
-                courseName: '合成德育学院路',
-                status: BykcCourseStatus.available,
+              BykcCourseCatalogItem(
+                course: BykcCourse(
+                  id: 902,
+                  courseName: '合成德育学院路',
+                  status: BykcCourseStatus.available,
+                  selectEligibility: ActionEligibility.unknown,
+                  deselectEligibility: ActionEligibility.unknown,
+                ),
                 subCategory: BykcCourseSubCategory.moral,
-                audienceCampuses: ['学院路校区'],
+                audienceCampuses: <String>['学院路校区'],
+                hasSignPoints: false,
               ),
-            ),
-          ],
+            ],
+            totalElements: 2,
+            totalPages: 1,
+            size: 8,
+            number: 1,
+          ),
         );
       };
+    return client;
   }
 
   return FakeBridgeAdapter(

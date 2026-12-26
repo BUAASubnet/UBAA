@@ -67,13 +67,6 @@ final class HostSessionBindings {
   AgendaService? get _agendaService => _store.agendaService;
   final Map<FeatureId, ValueNotifier<FeatureSnapshot>> snapshotListenables = {};
   final Map<FeatureId, _FeatureBinding> _features = {};
-  int _bykcWriteGeneration = 0;
-  int _bykcChosenFetchedGeneration = 0;
-  final Map<DynamicResourceKey, int> _bykcFetchedGenerations = {};
-
-  void markBykcDynamicInvalidated() {
-    _bykcWriteGeneration++;
-  }
 
   late final _auth = _session.current;
   late final _store = _auth.store;
@@ -114,6 +107,7 @@ final class HostSessionBindings {
     FeatureId.signin,
     FeatureId.cgyy,
     FeatureId.hangzhouCgyy,
+    FeatureId.bykc,
   };
 
   void _initFeatures() {
@@ -272,29 +266,16 @@ final class HostSessionBindings {
     binding.requestRevision++;
     binding.notifier.value = _projectBindingSnapshot(feature, binding);
     if (target is DynamicResourceKey) {
-      final isBykcKey = target is BykcKey;
-      final staleAfterWrite =
-          isBykcKey &&
-          (_bykcFetchedGenerations[target] ?? 0) < _bykcWriteGeneration;
-      if (isBykcKey) {
-        _bykcFetchedGenerations[target] = _bykcWriteGeneration;
-      }
       await _store.refreshDynamicSlot<FeatureResult>(
         target,
         userInitiated: query.fullRefresh,
-        forceRefresh: query.fullRefresh || staleAfterWrite,
+        forceRefresh: query.fullRefresh,
       );
     } else if (target is CoreSlotId) {
-      final staleAfterWrite =
-          target == CoreSlotId.bykcChosen &&
-          _bykcChosenFetchedGeneration < _bykcWriteGeneration;
-      if (target == CoreSlotId.bykcChosen) {
-        _bykcChosenFetchedGeneration = _bykcWriteGeneration;
-      }
       await _store.refreshCoreSlot(
         target,
         userInitiated: query.fullRefresh,
-        forceRefresh: query.fullRefresh || staleAfterWrite,
+        forceRefresh: query.fullRefresh,
       );
     }
   }
@@ -306,6 +287,7 @@ final class HostSessionBindings {
       FeatureId.ygdk => CoreSlotId.ygdk,
       FeatureId.signin => CoreSlotId.signinToday,
       FeatureId.cgyy => CoreSlotId.cgyyOrders,
+      FeatureId.bykc => CoreSlotId.bykcChosen,
       _ => null,
     };
     if (typedCore != null) {
@@ -420,7 +402,6 @@ final class HostSessionBindings {
     businessCacheEpoch++;
     _home.onCacheCleared();
     agendaRevision.value++;
-    _bykcFetchedGenerations.clear();
     for (final binding in _features.values) {
       if (binding.activeTarget case final DynamicResourceKey key) {
         if (!identical(binding.activeSlot, binding.landingSlot)) {

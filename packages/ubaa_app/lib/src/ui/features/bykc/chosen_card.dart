@@ -1,17 +1,20 @@
-import '../../shared/when.dart' show uiCampusNow, uiParseCampusTime;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
-import 'card_parts.dart' show BykcCardTags, BykcCardInfo, BykcCardFooter;
+
+import '../../shared/when.dart' show uiCampusNow, uiParseCampusTime;
+import 'card_parts.dart' show BykcCardFooter, BykcCardInfo, BykcCardTags;
 import 'display.dart'
-    show uiBykcCheckinLabel, uiBykcPassLabel, uiBykcRange, uiBykcDate;
+    show uiBykcCheckinLabel, uiBykcDate, uiBykcPassLabel, uiBykcRange;
 
 class BykcChosenCard extends StatelessWidget {
   const BykcChosenCard({
     required this.course,
     required this.onTap,
     this.action,
+    super.key,
   });
-  final BykcChosenPresentation course;
+
+  final BykcChosenCourse course;
   final VoidCallback? onTap;
   final Widget? action;
 
@@ -36,9 +39,8 @@ class BykcChosenCard extends StatelessWidget {
                 ),
               ),
               BykcCardTags(
-                category: course.subCategory,
-                selfSign:
-                    course.hasSignPoints ?? (course.signPointCount ?? 0) > 0,
+                category: course.subCategory?.displayName,
+                selfSign: course.hasValidSignPoints,
               ),
               BykcCardInfo(
                 teacher: course.courseTeacher,

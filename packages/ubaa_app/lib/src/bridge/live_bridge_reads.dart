@@ -3,7 +3,6 @@ import 'package:ubaa_app/domain.dart';
 
 import '../store/resource_keys.dart';
 import 'features/academic/projection.dart';
-import 'features/bykc/projection.dart';
 import 'features/schedule/today_result.dart';
 import 'features/spoc/files.dart';
 import 'features/spoc/home_read.dart';
@@ -71,13 +70,7 @@ Future<Object?> readLiveLocalCoreSlot(
     case CoreSlotId.ygdk:
       return _readLocalYgdk(client, accountId: accountId);
     case CoreSlotId.bykcChosen:
-      final r = await client.bykcChosenCourses(mode: BridgeReadMode.cached);
-      if (r == null) return null;
-      final (data, meta) = r;
-      return bridgeWithEvidence(
-        bridgeProjectCachedBykcChosen(data, meta.route),
-        bridgePersistedEvidence(meta.fetchedAt ?? 0, meta.complete, accountId),
-      );
+      return _readLocalBykcChosen(client, accountId: accountId);
     case CoreSlotId.cgyyOrders:
       return read(const CgyyOrdersKey());
     case CoreSlotId.signinToday:
@@ -137,6 +130,24 @@ Future<ReadResult<YgdkOverview>?> _readLocalYgdk(
   if (r == null) return null;
   final (data, meta) = r;
   return ReadResult<YgdkOverview>(
+    data: data,
+    resolvedRoute: meta.route,
+    evidence: bridgePersistedEvidence(
+      meta.fetchedAt ?? 0,
+      meta.complete,
+      accountId,
+    ),
+  );
+}
+
+Future<ReadResult<List<BykcChosenCourse>>?> _readLocalBykcChosen(
+  BridgeClient client, {
+  String accountId = '',
+}) async {
+  final r = await client.bykcChosenCourses(mode: BridgeReadMode.cached);
+  if (r == null) return null;
+  final (data, meta) = r;
+  return ReadResult<List<BykcChosenCourse>>(
     data: data,
     resolvedRoute: meta.route,
     evidence: bridgePersistedEvidence(
@@ -278,7 +289,17 @@ Future<Object?> fetchLiveCoreSlot(
       final (data, meta) = bridgeRequireOnlineRead(
         await client.bykcChosenCourses(mode: BridgeReadMode.auto),
       );
-      return bridgeProjectBykcChosen(data, meta.route);
+      return ReadResult<List<BykcChosenCourse>>(
+        data: data,
+        resolvedRoute: meta.route,
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: meta.complete,
+          savedForOffline: true,
+        ),
+      );
     case CoreSlotId.cgyyOrders:
       return fetch(const CgyyOrdersKey());
     case CoreSlotId.signinToday:

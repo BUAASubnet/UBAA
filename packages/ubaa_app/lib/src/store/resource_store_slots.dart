@@ -32,8 +32,8 @@ mixin CoreResourceSlots {
       _core<ReadResult<EvaluationCoursesResponse>>(CoreSlotId.evaluation);
   ResourceSlot<ReadResult<YgdkOverview>> get ygdk =>
       _core<ReadResult<YgdkOverview>>(CoreSlotId.ygdk);
-  ResourceSlot<FeatureResult> get bykcChosen =>
-      _core<FeatureResult>(CoreSlotId.bykcChosen);
+  ResourceSlot<ReadResult<List<BykcChosenCourse>>> get bykcChosen =>
+      _core<ReadResult<List<BykcChosenCourse>>>(CoreSlotId.bykcChosen);
   ResourceSlot<ReadResult<CgyyOrdersPage>> get cgyyOrders =>
       _core<ReadResult<CgyyOrdersPage>>(CoreSlotId.cgyyOrders);
   ResourceSlot<ReadResult<List<SigninClass>>> get signinToday =>

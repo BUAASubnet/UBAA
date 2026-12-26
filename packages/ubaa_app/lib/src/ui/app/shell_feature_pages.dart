@@ -8,7 +8,8 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
       feature == FeatureId.ygdk ||
       feature == FeatureId.signin ||
       feature == FeatureId.cgyy ||
-      feature == FeatureId.hangzhouCgyy;
+      feature == FeatureId.hangzhouCgyy ||
+      feature == FeatureId.bykc;
 
   FeatureFeedController? _currentFeatureController(FeatureId feature) {
     for (var i = _featureControllers.length - 1; i >= 0; i--) {
@@ -46,9 +47,8 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
     required bool fromHome,
     required bool recordVisit,
     bool replaceTopFeature = false,
-    (int, int)? bykcChosenKey,
-    FeatureSnapshot? bykcCatalog,
-    ValueChanged<FeatureSnapshot>? onParentSnapshotUpdated,
+    BykcCourseCatalogItem? bykcPreviewItem,
+    int? bykcChosenRecordId,
   }) {
     if (_wideAbout) _updateShell(() => _wideAbout = false);
     _navigationGeneration++;
@@ -77,6 +77,8 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 feature: feature,
                 initialQuery: initialQuery,
                 isRootRoute: isRootRoute,
+                bykcPreviewItem: bykcPreviewItem,
+                bykcChosenRecordId: bykcChosenRecordId,
               )
             : _FeatureRouteHost(
                 shell: this,
@@ -88,9 +90,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 forceInitialQuery: forceInitialQuery,
                 restoreDetailAsList: restoreDetailAsList,
                 isRootRoute: isRootRoute,
-                bykcChosenKey: bykcChosenKey,
-                bykcCatalog: bykcCatalog,
-                onParentSnapshotUpdated: onParentSnapshotUpdated,
               ),
       );
       if (replaceTopFeature && observer.topInfo is FeatureRouteInfo) {
@@ -104,7 +103,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
 
   Widget _buildFeaturePageBody(FeatureId feature, FeatureReadPage page) =>
       switch (feature) {
-        FeatureId.bykc => _buildBykcDetail(page),
         FeatureId.spoc || FeatureId.judge => _buildAssignmentDetail(page),
         FeatureId.schedule => ScheduleDetailView.forPage(
           page,
@@ -128,6 +126,7 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           readCacheEpoch: _contentEpoch,
           loadAllGrades: _host.loadAllGrades,
         ),
+        FeatureId.bykc ||
         FeatureId.classroom ||
         FeatureId.evaluation ||
         FeatureId.libbook ||
@@ -150,28 +149,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           : null,
     );
   }
-
-  BykcDetailView _buildBykcDetail(FeatureReadPage page) =>
-      BykcDetailView.forPage(
-        page,
-        visible: page.isCurrent,
-        readCacheEpoch: _contentEpoch,
-        writeBusy: _directWriteActive != null,
-        chosenDetail: page.bykc.chosenDetail,
-        listCourse: page.bykc.listCourse,
-        pendingCourseId: _bykcWriteActive?.$2,
-        openChosen: page.bykc.openChosen,
-        filters: _bykcPrefs.value,
-        onFiltersChanged: (value) => unawaited(_saveBykcFilters(value)),
-        filterError: _bykcPrefs.error,
-        agenda: _bykcAgendaContext,
-        onWrite: !_hasWriteCommands || _host.bykcCourseAction == null
-            ? null
-            : _startBykcWrite,
-        onSign: !_hasWriteCommands || _host.bykcSign == null
-            ? null
-            : _startBykcSignWrite,
-      );
 }
 
 class _FeatureRouteHost extends StatefulWidget {
@@ -185,9 +162,6 @@ class _FeatureRouteHost extends StatefulWidget {
     required this.forceInitialQuery,
     required this.restoreDetailAsList,
     required this.isRootRoute,
-    required this.bykcChosenKey,
-    required this.bykcCatalog,
-    required this.onParentSnapshotUpdated,
   });
 
   final _UbaaMainShellState shell;
@@ -199,9 +173,6 @@ class _FeatureRouteHost extends StatefulWidget {
   final bool forceInitialQuery;
   final bool restoreDetailAsList;
   final bool isRootRoute;
-  final (int, int)? bykcChosenKey;
-  final FeatureSnapshot? bykcCatalog;
-  final ValueChanged<FeatureSnapshot>? onParentSnapshotUpdated;
 
   @override
   State<_FeatureRouteHost> createState() => _FeatureRouteHostState();
@@ -254,8 +225,6 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
           forceInitialQuery: widget.forceInitialQuery,
           restoreDetailAsList: widget.restoreDetailAsList,
           isRootRoute: widget.isRootRoute,
-          bykcChosenKey: widget.bykcChosenKey,
-          bykcCatalog: widget.bykcCatalog,
           backLabel: widget.isRootRoute ? '返回功能列表' : '返回上一层',
           isCurrentRoute: isCurrentRoute,
           staleFromPriorEpoch: staleFromPriorEpoch,
@@ -266,7 +235,6 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
           onQuerySaved: widget.isRootRoute
               ? (query) => memory.activeQuery = query
               : null,
-          onParentSnapshotUpdated: widget.onParentSnapshotUpdated,
           onVisibleSnapshot: (snap, title) {
             if (widget.visiblePage.value != (snap, title)) {
               widget.visiblePage.value = (snap, title);
@@ -283,14 +251,6 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
           onNavigate: host.queryFeature == null
               ? null
               : (target) async {
-                  final catalog =
-                      target.feature == FeatureId.bykc &&
-                          target.query.view == FeatureQueryView.bykcDetail &&
-                          (_controller?.query?.view ??
-                                  FeatureQueryView.summary) ==
-                              FeatureQueryView.summary
-                      ? (_controller?.feed.snapshot ?? _controller?.snapshot)
-                      : null;
                   shell._pushFeatureRoute(
                     target.feature,
                     initialQuery: target.query,
@@ -299,31 +259,8 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
                     isRootRoute: false,
                     fromHome: false,
                     recordVisit: false,
-                    bykcCatalog: catalog,
                   );
                 },
-          onOpenBykcChosen: (detail, parent) {
-            final value = detail.presentation;
-            if (value is! BykcChosenPresentation ||
-                value.courseId <= 0 ||
-                host.queryFeature == null) {
-              return;
-            }
-            shell._pushFeatureRoute(
-              FeatureId.bykc,
-              initialQuery: FeatureQuery(
-                view: FeatureQueryView.bykcChosenCourses,
-                courseId: '${value.courseId}',
-              ),
-              forceInitialQuery: true,
-              restoreDetailAsList: false,
-              isRootRoute: false,
-              fromHome: false,
-              recordVisit: false,
-              bykcChosenKey: (value.recordId, value.courseId),
-              onParentSnapshotUpdated: parent.applyExternalChosenSnapshot,
-            );
-          },
           pageBuilder: (page) => PullToRefresh(
             onRefresh: () => shell._pull(
               () => shell._refreshFeature(
@@ -393,7 +330,7 @@ class _FeatureRouteHostState extends State<_FeatureRouteHost> {
   }
 }
 
-/// 面向已迁移类型化功能页（`classroom`、`evaluation`、`libbook`、`ygdk`、`signin`、`cgyy`、`hangzhouCgyy`）的轻量路由宿主。
+/// 面向已迁移类型化功能页（`classroom`、`evaluation`、`libbook`、`ygdk`、`signin`、`cgyy`、`hangzhouCgyy`、`bykc`）的轻量路由宿主。
 class _TypedFeatureRouteHost extends StatefulWidget {
   const _TypedFeatureRouteHost({
     required this.shell,
@@ -402,6 +339,8 @@ class _TypedFeatureRouteHost extends StatefulWidget {
     required this.feature,
     required this.initialQuery,
     required this.isRootRoute,
+    this.bykcPreviewItem,
+    this.bykcChosenRecordId,
   });
 
   final _UbaaMainShellState shell;
@@ -410,6 +349,8 @@ class _TypedFeatureRouteHost extends StatefulWidget {
   final FeatureId feature;
   final FeatureQuery? initialQuery;
   final bool isRootRoute;
+  final BykcCourseCatalogItem? bykcPreviewItem;
+  final int? bykcChosenRecordId;
 
   @override
   State<_TypedFeatureRouteHost> createState() => _TypedFeatureRouteHostState();
@@ -470,9 +411,25 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
       widget.initialQuery?.view == FeatureQueryView.cgyyOrderDetail &&
       widget.initialQuery?.orderId != null;
 
+  bool get _isBykcCourseDetail =>
+      widget.feature == FeatureId.bykc &&
+      widget.initialQuery?.view == FeatureQueryView.bykcDetail &&
+      widget.initialQuery?.courseId != null;
+
+  bool get _isBykcChosenDetail =>
+      widget.feature == FeatureId.bykc &&
+      widget.initialQuery?.view == FeatureQueryView.bykcChosenCourses &&
+      widget.initialQuery?.courseId != null;
+
+  bool get _isBykcProfile =>
+      widget.feature == FeatureId.bykc &&
+      widget.initialQuery?.view == FeatureQueryView.bykcProfile;
+
   String? get _titleOverride {
     if (_isCgyyLockCode) return '查看密码';
     if (_isCgyyOrderDetail) return '预约详情';
+    if (_isBykcCourseDetail || _isBykcChosenDetail) return '课程详情';
+    if (_isBykcProfile) return '博雅资料';
     return null;
   }
 
@@ -570,6 +527,61 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
         onCancel: shell._hasWriteCommands && host.cgyyCancel != null
             ? shell._startCgyyCancelWrite
             : null,
+        writeBusy: shell._writeBusy,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      );
+    }
+    if (_isBykcCourseDetail) {
+      return BykcCourseDetailPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        courseId: int.tryParse(widget.initialQuery!.courseId!) ?? 0,
+        previewItem: widget.bykcPreviewItem,
+        visible: isCurrentRoute,
+        agenda: shell._bykcAgendaContext,
+        pendingCourseId: shell._bykcWriteActive?.$2,
+        writeBusy: shell._directWriteActive != null,
+        onOpenChosenList: () => shell._pushFeatureRoute(
+          FeatureId.bykc,
+          initialQuery: const FeatureQuery(
+            view: FeatureQueryView.bykcChosenCourses,
+          ),
+          forceInitialQuery: true,
+          restoreDetailAsList: false,
+          isRootRoute: false,
+          fromHome: false,
+          recordVisit: false,
+        ),
+        onWrite: !shell._hasWriteCommands || host.bykcCourseAction == null
+            ? null
+            : shell._startBykcWrite,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      );
+    }
+    if (_isBykcChosenDetail) {
+      return BykcChosenDetailPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        courseId: int.tryParse(widget.initialQuery!.courseId!) ?? 0,
+        recordId: widget.bykcChosenRecordId,
+        pendingCourseId: shell._bykcWriteActive?.$2,
+        writeBusy: shell._directWriteActive != null,
+        onWrite: !shell._hasWriteCommands || host.bykcCourseAction == null
+            ? null
+            : shell._startBykcWrite,
+        onSign: !shell._hasWriteCommands || host.bykcSign == null
+            ? null
+            : shell._startBykcSignWrite,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      );
+    }
+    if (_isBykcProfile) {
+      return BykcProfilePage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
         writeBusy: shell._writeBusy,
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,
@@ -717,6 +729,56 @@ class _TypedFeatureRouteHostState extends State<_TypedFeatureRouteHost> {
               )
             : null,
         writeBusy: shell._writeBusy,
+        onRegisterRefresh: _registerRefresh,
+        onSyncSlotChanged: _setSyncSlot,
+      ),
+      FeatureId.bykc => BykcPage(
+        store: store,
+        cacheEpoch: shell._contentEpoch,
+        initialTab: switch (widget.initialQuery?.view) {
+          FeatureQueryView.bykcChosenCourses => BykcTab.chosen,
+          FeatureQueryView.bykcStatistics => BykcTab.statistics,
+          _ => BykcTab.catalog,
+        },
+        visible: isCurrentRoute,
+        filters: shell._bykcPrefs.value,
+        onFiltersChanged: (value) => unawaited(shell._saveBykcFilters(value)),
+        filterError: shell._bykcPrefs.error,
+        agenda: shell._bykcAgendaContext,
+        pendingCourseId: shell._bykcWriteActive?.$2,
+        writeBusy: shell._directWriteActive != null,
+        onOpenCourseDetail: (item) => shell._pushFeatureRoute(
+          FeatureId.bykc,
+          initialQuery: FeatureQuery(
+            view: FeatureQueryView.bykcDetail,
+            courseId: '${item.course.id}',
+          ),
+          forceInitialQuery: true,
+          restoreDetailAsList: false,
+          isRootRoute: false,
+          fromHome: false,
+          recordVisit: false,
+          bykcPreviewItem: item,
+        ),
+        onOpenChosenDetail: (course) => shell._pushFeatureRoute(
+          FeatureId.bykc,
+          initialQuery: FeatureQuery(
+            view: FeatureQueryView.bykcChosenCourses,
+            courseId: '${course.courseId}',
+          ),
+          forceInitialQuery: true,
+          restoreDetailAsList: false,
+          isRootRoute: false,
+          fromHome: false,
+          recordVisit: false,
+          bykcChosenRecordId: course.id,
+        ),
+        onWrite: !shell._hasWriteCommands || host.bykcCourseAction == null
+            ? null
+            : shell._startBykcWrite,
+        onSign: !shell._hasWriteCommands || host.bykcSign == null
+            ? null
+            : shell._startBykcSignWrite,
         onRegisterRefresh: _registerRefresh,
         onSyncSlotChanged: _setSyncSlot,
       ),

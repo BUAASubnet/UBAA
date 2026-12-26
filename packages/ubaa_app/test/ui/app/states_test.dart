@@ -1,34 +1,71 @@
 import 'package:ubaa_app/src/ui/features/coursework/assignment_view.dart';
-import 'package:ubaa_app/src/ui/features/bykc/detail_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/ui/features/bykc/page.dart' show BykcTab;
+import 'package:ubaa_app/src/ui/features/cgyy/page.dart' show CgyyTab;
+import 'package:ubaa_app/ubaa_app.dart'
+    show
+        BykcChosenDetailKey,
+        BykcCoursesKey,
+        CgyyOrdersKey,
+        CoreSlotId,
+        ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/common/feature_detail.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import '../support/write_harness.dart';
 import 'package:ubaa_test_support/navigation.dart';
 
+ResourceStore _bykcStore(List<BykcCourseCatalogItem> items) {
+  final client = FakeBridgeSessionClient()
+    ..remoteDynamicData[const BykcCoursesKey(
+      page: 1,
+      size: 20,
+      all: true,
+    )] = ReadResult<BykcCourseCatalogPage>(
+      resolvedRoute: ConnectionMode.direct,
+      pagination: PageInfo(
+        page: 1,
+        size: 20,
+        total: items.length,
+        totalPages: 1,
+      ),
+      data: BykcCourseCatalogPage(
+        complete: true,
+        content: items,
+        totalElements: items.length,
+        totalPages: 1,
+        size: 20,
+        number: 1,
+      ),
+    );
+  return ResourceStore(client: client);
+}
+
 Future<int> fixturePumpBykcError(WidgetTester tester, Object error) async {
   var writeCompletedCalls = 0;
+  final store = _bykcStore(const [
+    BykcCourseCatalogItem(
+      course: BykcCourse(
+        id: 42,
+        courseName: '课程',
+        status: BykcCourseStatus.available,
+        selected: false,
+        selectEligibility: ActionEligibility.allowed,
+        deselectEligibility: ActionEligibility.denied,
+      ),
+      audienceCampuses: <String>[],
+      hasSignPoints: false,
+    ),
+  ]);
+  addTearDown(store.dispose);
   final snapshots = <FeatureId, FeatureSnapshot>{
     for (final feature in FeatureId.values)
       feature: FeatureSnapshot(
         feature: feature,
         status: FeatureLoadStatus.success,
         summary: '已加载',
-        details: feature == FeatureId.bykc
-            ? const <FeatureDetail>[
-                FeatureDetail(
-                  title: '课程',
-                  actions: <FeatureAction>[
-                    BykcSelectAction(
-                      courseId: 42,
-                      eligibility: ActionEligibility.allowed,
-                    ),
-                  ],
-                ),
-              ]
-            : const <FeatureDetail>[],
       ),
   };
   await tester.pumpWidget(
@@ -36,6 +73,7 @@ Future<int> fixturePumpBykcError(WidgetTester tester, Object error) async {
       theme: UbaaTheme.light(),
       home: coordinatedShell(
         user: const UserSummary(username: 'student'),
+        store: store,
         snapshots: snapshots,
         onRefresh: () async {},
         onRetryFeature: (_) async {},
@@ -48,7 +86,7 @@ Future<int> fixturePumpBykcError(WidgetTester tester, Object error) async {
   );
   await openFeature(tester, FeatureId.bykc);
   await tester.pumpAndSettle();
-  await tester.tap(find.text('选课'));
+  await tester.tap(find.text('选课').last);
   await tester.pumpAndSettle();
   final confirm = find.widgetWithText(FilledButton, '确认');
   if (confirm.evaluate().isNotEmpty) {
@@ -60,29 +98,27 @@ Future<int> fixturePumpBykcError(WidgetTester tester, Object error) async {
 
 void _registerBykcStateTests() {
   testWidgets('博雅选课只使用 typed action 且不依赖展示字段名称和值', (tester) async {
+    final store = _bykcStore(const [
+      BykcCourseCatalogItem(
+        course: BykcCourse(
+          id: 73,
+          courseName: '展示字段已改名的课程',
+          status: BykcCourseStatus.available,
+          selected: false,
+          selectEligibility: ActionEligibility.allowed,
+          deselectEligibility: ActionEligibility.denied,
+        ),
+        audienceCampuses: <String>[],
+        hasSignPoints: false,
+      ),
+    ]);
+    addTearDown(store.dispose);
     final snapshots = <FeatureId, FeatureSnapshot>{
       for (final feature in FeatureId.values)
         feature: FeatureSnapshot(
           feature: feature,
           status: FeatureLoadStatus.success,
           summary: '已加载',
-          details: feature == FeatureId.bykc
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '展示字段已改名的课程',
-                    fields: <FeatureField>[
-                      FeatureField(label: '任意展示编号', value: '不是操作参数'),
-                      FeatureField(label: '任意展示状态', value: '看起来不可选'),
-                    ],
-                    actions: <FeatureAction>[
-                      BykcSelectAction(
-                        courseId: 73,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
         ),
     };
     var prepareCalls = 0;
@@ -91,6 +127,7 @@ void _registerBykcStateTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
+          store: store,
           snapshots: snapshots,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
@@ -112,43 +149,39 @@ void _registerBykcStateTests() {
     await openFeature(tester, FeatureId.bykc);
     await tester.pumpAndSettle();
 
-    final select = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, '选课'),
+    final select = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '选课'),
     );
     expect(select.onPressed, isNotNull);
-    await tester.tap(find.text('选课'));
+    await tester.tap(find.widgetWithText(FilledButton, '选课'));
     await tester.pumpAndSettle();
     expect(prepareCalls, 1);
   });
 
   testWidgets('博雅列表里人数已满的课程按钮说明已满且不可点', (tester) async {
+    final store = _bykcStore(const [
+      BykcCourseCatalogItem(
+        course: BykcCourse(
+          id: 74,
+          courseName: '合成已满课程',
+          status: BykcCourseStatus.available,
+          selected: false,
+          courseCurrentCount: 20,
+          courseMaxCount: 20,
+          selectEligibility: ActionEligibility.allowed,
+          deselectEligibility: ActionEligibility.denied,
+        ),
+        audienceCampuses: <String>[],
+        hasSignPoints: false,
+      ),
+    ]);
+    addTearDown(store.dispose);
     final snapshots = <FeatureId, FeatureSnapshot>{
       for (final feature in FeatureId.values)
         feature: FeatureSnapshot(
           feature: feature,
           status: FeatureLoadStatus.success,
           summary: '已加载',
-          details: feature == FeatureId.bykc
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '合成已满课程',
-                    presentation: BykcCoursePresentation(
-                      id: 74,
-                      courseName: '合成已满课程',
-                      status: BykcCourseStatus.available,
-                      selected: false,
-                      courseCurrentCount: 20,
-                      courseMaxCount: 20,
-                    ),
-                    actions: <FeatureAction>[
-                      BykcSelectAction(
-                        courseId: 74,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
         ),
     };
     await tester.pumpWidget(
@@ -156,6 +189,7 @@ void _registerBykcStateTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
+          store: store,
           snapshots: snapshots,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
@@ -178,52 +212,41 @@ void _registerBykcStateTests() {
   testWidgets('博雅选退课 action 缺失或资格非 allowed 时统一禁用', (tester) async {
     await tester.binding.setSurfaceSize(const Size(800, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.bykc
-              ? const <FeatureDetail>[
-                  FeatureDetail(title: '缺失 action'),
-                  FeatureDetail(
-                    title: '资格未知',
-                    actions: <FeatureAction>[
-                      BykcSelectAction(
-                        courseId: 42,
-                        eligibility: ActionEligibility.unknown,
-                      ),
-                      BykcDeselectAction(
-                        courseId: 42,
-                        eligibility: ActionEligibility.unknown,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '明确拒绝',
-                    actions: <FeatureAction>[
-                      BykcSelectAction(
-                        courseId: 43,
-                        eligibility: ActionEligibility.denied,
-                      ),
-                      BykcDeselectAction(
-                        courseId: 43,
-                        eligibility: ActionEligibility.denied,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
+    final store = _bykcStore(const [
+      BykcCourseCatalogItem(
+        course: BykcCourse(
+          id: 42,
+          courseName: '资格未知',
+          status: BykcCourseStatus.available,
+          selected: false,
+          selectEligibility: ActionEligibility.unknown,
+          deselectEligibility: ActionEligibility.unknown,
         ),
-    };
+        audienceCampuses: <String>[],
+        hasSignPoints: false,
+      ),
+      BykcCourseCatalogItem(
+        course: BykcCourse(
+          id: 43,
+          courseName: '明确拒绝',
+          status: BykcCourseStatus.selected,
+          selected: true,
+          selectEligibility: ActionEligibility.denied,
+          deselectEligibility: ActionEligibility.denied,
+        ),
+        audienceCampuses: <String>[],
+        hasSignPoints: false,
+      ),
+    ]);
+    addTearDown(store.dispose);
     var prepareCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcCourseAction: (_, __) async {
@@ -238,61 +261,70 @@ void _registerBykcStateTests() {
     await openFeature(tester, FeatureId.bykc);
     await tester.pumpAndSettle();
 
-    // 缺失 typed presentation 与 action 的行不再依据旧字符串字段渲染按钮；其余两行统一禁用。
-    final selects = tester.widgetList<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, '选课'),
+    final select = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '选课'),
     );
-    expect(selects, hasLength(2));
-    expect(selects.every((button) => button.onPressed == null), isTrue);
-    final deselects = tester.widgetList<OutlinedButton>(
+    expect(select.onPressed, isNull);
+    final deselect = tester.widget<OutlinedButton>(
       find.widgetWithText(OutlinedButton, '退选'),
     );
-    expect(deselects, hasLength(2));
-    expect(deselects.every((button) => button.onPressed == null), isTrue);
+    expect(deselect.onPressed, isNull);
     expect(prepareCalls, 0);
   });
 
   testWidgets('博雅上课只按 typed action 提交，缺签到点的下课按钮保留但禁用', (tester) async {
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.bykc
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '展示字段已改名的已选课程',
-                    fields: <FeatureField>[
-                      FeatureField(label: '任意展示编号', value: '不是操作参数'),
-                      FeatureField(label: '任意展示资格', value: '看起来不可用'),
-                    ],
-                    actions: <FeatureAction>[
-                      BykcSignAction(
-                        courseId: 73,
-                        kind: BykcSignKind.signIn,
-                        eligibility: ActionEligibility.allowed,
-                        requiresCoordinates: false,
-                      ),
-                      BykcSignAction(
-                        courseId: 73,
-                        kind: BykcSignKind.signOut,
-                        eligibility: ActionEligibility.allowed,
-                        requiresCoordinates: true,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
+    const course = BykcChosenCourse(
+      id: 901,
+      courseId: 73,
+      courseName: '展示字段已改名的已选课程',
+      signEligibility: ActionEligibility.allowed,
+      signOutEligibility: ActionEligibility.denied,
+      deselectEligibility: ActionEligibility.allowed,
+      signConfig: BykcSignConfig(
+        signPoints: <BykcSignPoint>[
+          BykcSignPoint(lat: 40.0, lng: 116.3, radius: 50),
+        ],
+      ),
+    );
+    const full = BykcCourseFullDetail(
+      course: BykcCourseCatalogItem(
+        course: BykcCourse(
+          id: 73,
+          courseName: '展示字段已改名的已选课程',
+          status: BykcCourseStatus.selected,
+          selected: true,
+          selectEligibility: ActionEligibility.denied,
+          deselectEligibility: ActionEligibility.allowed,
         ),
-    };
+        audienceCampuses: <String>[],
+        hasSignPoints: true,
+      ),
+      audienceColleges: <String>[],
+      audienceTerms: <String>[],
+      audienceGroups: <String>[],
+    );
+    final client = FakeBridgeSessionClient()
+      ..remoteCoreData[CoreSlotId.bykcChosen] =
+          const ReadResult<List<BykcChosenCourse>>(
+            resolvedRoute: ConnectionMode.direct,
+            data: <BykcChosenCourse>[course],
+          )
+      ..remoteDynamicData[const BykcChosenDetailKey(
+        73,
+      )] = const ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
+        resolvedRoute: ConnectionMode.direct,
+        data: (course, full),
+      );
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
     final calls = <(int, int, bool)>[];
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcSign: (action) async {
@@ -313,6 +345,14 @@ void _registerBykcStateTests() {
       ),
     );
     await openFeature(tester, FeatureId.bykc);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SegmentedButton<BykcTab>),
+        matching: find.text('已选'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Card, '展示字段已改名的已选课程'));
     await tester.pumpAndSettle();
 
     final signIn = tester.widget<OutlinedButton>(
@@ -332,69 +372,58 @@ void _registerBykcStateTests() {
   });
 
   testWidgets('博雅上课 action 资格 unknown 或 denied 时统一禁用', (tester) async {
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.bykc
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '资格未知',
-                    fields: <FeatureField>[
-                      FeatureField(label: '课程 ID', value: '41'),
-                      FeatureField(label: '可上课', value: '是'),
-                      FeatureField(label: '可下课', value: '是'),
-                    ],
-                    actions: <FeatureAction>[
-                      BykcSignAction(
-                        courseId: 74,
-                        kind: BykcSignKind.signIn,
-                        eligibility: ActionEligibility.unknown,
-                        requiresCoordinates: false,
-                      ),
-                      BykcSignAction(
-                        courseId: 74,
-                        kind: BykcSignKind.signOut,
-                        eligibility: ActionEligibility.unknown,
-                        requiresCoordinates: false,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '明确拒绝',
-                    fields: <FeatureField>[
-                      FeatureField(label: '课程 ID', value: '42'),
-                      FeatureField(label: '可上课', value: '是'),
-                      FeatureField(label: '可下课', value: '是'),
-                    ],
-                    actions: <FeatureAction>[
-                      BykcSignAction(
-                        courseId: 75,
-                        kind: BykcSignKind.signIn,
-                        eligibility: ActionEligibility.denied,
-                        requiresCoordinates: false,
-                      ),
-                      BykcSignAction(
-                        courseId: 75,
-                        kind: BykcSignKind.signOut,
-                        eligibility: ActionEligibility.denied,
-                        requiresCoordinates: false,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
+    const course = BykcChosenCourse(
+      id: 902,
+      courseId: 74,
+      courseName: '资格未知',
+      signEligibility: ActionEligibility.unknown,
+      signOutEligibility: ActionEligibility.denied,
+      deselectEligibility: ActionEligibility.denied,
+      signConfig: BykcSignConfig(
+        signPoints: <BykcSignPoint>[
+          BykcSignPoint(lat: 40.0, lng: 116.3, radius: 50),
+        ],
+      ),
+    );
+    const full = BykcCourseFullDetail(
+      course: BykcCourseCatalogItem(
+        course: BykcCourse(
+          id: 74,
+          courseName: '资格未知',
+          status: BykcCourseStatus.selected,
+          selected: true,
+          selectEligibility: ActionEligibility.denied,
+          deselectEligibility: ActionEligibility.denied,
         ),
-    };
+        audienceCampuses: <String>[],
+        hasSignPoints: true,
+      ),
+      audienceColleges: <String>[],
+      audienceTerms: <String>[],
+      audienceGroups: <String>[],
+    );
+    final client = FakeBridgeSessionClient()
+      ..remoteCoreData[CoreSlotId.bykcChosen] =
+          const ReadResult<List<BykcChosenCourse>>(
+            resolvedRoute: ConnectionMode.direct,
+            data: <BykcChosenCourse>[course],
+          )
+      ..remoteDynamicData[const BykcChosenDetailKey(
+        74,
+      )] = const ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
+        resolvedRoute: ConnectionMode.direct,
+        data: (course, full),
+      );
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
     var prepareCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcSign: (_) async {
@@ -407,54 +436,50 @@ void _registerBykcStateTests() {
       ),
     );
     await openFeature(tester, FeatureId.bykc);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SegmentedButton<BykcTab>),
+        matching: find.text('已选'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Card, '资格未知'));
     await tester.pumpAndSettle();
 
-    final signIns = tester.widgetList<OutlinedButton>(
+    final signIn = tester.widget<OutlinedButton>(
       find.widgetWithText(OutlinedButton, '博雅上课'),
     );
-    final signOuts = tester.widgetList<OutlinedButton>(
+    final signOut = tester.widget<OutlinedButton>(
       find.widgetWithText(OutlinedButton, '博雅下课'),
     );
-    expect(signIns, hasLength(2));
-    expect(signIns.every((button) => button.onPressed == null), isTrue);
-    expect(signOuts, hasLength(2));
-    expect(signOuts.every((button) => button.onPressed == null), isTrue);
+    expect(signIn.onPressed, isNull);
+    expect(signOut.onPressed, isNull);
     expect(prepareCalls, 0);
   });
 
   testWidgets('普通博雅摘要详情缺失上课 action 时不显示上课入口', (tester) async {
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.bykc
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '普通博雅课程详情',
-                    fields: <FeatureField>[
-                      FeatureField(label: '课程 ID', value: '42'),
-                      FeatureField(label: '可上课', value: '是'),
-                      FeatureField(label: '可下课', value: '是'),
-                    ],
-                    actions: <FeatureAction>[
-                      BykcSelectAction(
-                        courseId: 42,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
+    final store = _bykcStore(const [
+      BykcCourseCatalogItem(
+        course: BykcCourse(
+          id: 42,
+          courseName: '普通博雅课程详情',
+          status: BykcCourseStatus.available,
+          selected: false,
+          selectEligibility: ActionEligibility.allowed,
+          deselectEligibility: ActionEligibility.denied,
         ),
-    };
+        audienceCampuses: <String>[],
+        hasSignPoints: false,
+      ),
+    ]);
+    addTearDown(store.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcSign: (_) async => throw StateError('普通博雅摘要详情不应提供上课入口'),
@@ -475,90 +500,72 @@ void _registerCgyyStateTest() {
   testWidgets('场馆取消入口只遵守 Core typed 资格和目标一致性', (tester) async {
     await tester.binding.setSurfaceSize(const Size(800, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.cgyy
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '已取消订单',
-                    actions: <FeatureAction>[
-                      CgyyCancelAction(
-                        orderId: 18,
-                        state: CgyyOrderState.cancelled,
-                        targetOrderId: null,
-                        eligibility: ActionEligibility.denied,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '审批驳回订单',
-                    actions: <FeatureAction>[
-                      CgyyCancelAction(
-                        orderId: 19,
-                        state: CgyyOrderState.rejected,
-                        targetOrderId: null,
-                        eligibility: ActionEligibility.denied,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '待审核订单',
-                    actions: <FeatureAction>[
-                      CgyyCancelAction(
-                        orderId: 20,
-                        state: CgyyOrderState.pending,
-                        targetOrderId: 20,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '截止时间已过',
-                    actions: <FeatureAction>[
-                      CgyyCancelAction(
-                        orderId: 21,
-                        state: CgyyOrderState.established,
-                        targetOrderId: null,
-                        eligibility: ActionEligibility.denied,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '未知状态订单',
-                    actions: <FeatureAction>[
-                      CgyyCancelAction(
-                        orderId: 22,
-                        state: CgyyOrderState.unknown,
-                        targetOrderId: null,
-                        eligibility: ActionEligibility.unknown,
-                      ),
-                    ],
-                  ),
-                  FeatureDetail(
-                    title: '目标不一致订单',
-                    actions: <FeatureAction>[
-                      CgyyCancelAction(
-                        orderId: 23,
-                        state: CgyyOrderState.pending,
-                        targetOrderId: 24,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
-        ),
-    };
+    final client = FakeBridgeSessionClient()
+      ..remoteDynamicData[const CgyyOrdersKey()] =
+          const ReadResult<CgyyOrdersPage>(
+            resolvedRoute: ConnectionMode.direct,
+            pagination: PageInfo(page: 1, size: 20, total: 6, totalPages: 1),
+            data: CgyyOrdersPage(
+              complete: true,
+              content: <CgyyOrder>[
+                CgyyOrder(
+                  id: 18,
+                  venueName: '已取消订单',
+                  orderStatus: 2,
+                  checkStatus: 1,
+                  cancelEligibility: ActionEligibility.denied,
+                ),
+                CgyyOrder(
+                  id: 19,
+                  venueName: '审批驳回订单',
+                  orderStatus: 1,
+                  checkStatus: -2,
+                  cancelEligibility: ActionEligibility.denied,
+                ),
+                CgyyOrder(
+                  id: 20,
+                  venueName: '待审核订单',
+                  orderStatus: 1,
+                  checkStatus: 2,
+                  cancelEligibility: ActionEligibility.allowed,
+                  cancelTarget: CgyyCancelOrderTarget(orderId: 20),
+                ),
+                CgyyOrder(
+                  id: 21,
+                  venueName: '截止时间已过',
+                  orderStatus: 1,
+                  checkStatus: 1,
+                  cancelEligibility: ActionEligibility.denied,
+                ),
+                CgyyOrder(
+                  id: 22,
+                  venueName: '未知状态订单',
+                  cancelEligibility: ActionEligibility.unknown,
+                ),
+                CgyyOrder(
+                  id: 23,
+                  venueName: '目标不一致订单',
+                  orderStatus: 1,
+                  checkStatus: 2,
+                  cancelEligibility: ActionEligibility.allowed,
+                  cancelTarget: CgyyCancelOrderTarget(orderId: 24),
+                ),
+              ],
+              totalElements: 6,
+              totalPages: 1,
+              size: 20,
+              number: 0,
+            ),
+          );
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onCancelCgyy: (_) async {
@@ -572,6 +579,12 @@ void _registerCgyyStateTest() {
     await tester.tap(find.byIcon(UiDestination.campus.icon));
     await tester.pumpAndSettle();
     await openFeature(tester, FeatureId.cgyy);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SegmentedButton<CgyyTab>),
+        matching: find.text('我的预约'),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('取消预约'), findsOneWidget);
@@ -687,14 +700,7 @@ void _registerSharedStateTests() {
           MaterialApp(
             theme: UbaaTheme.light(),
             home: Scaffold(
-              body: feature == FeatureId.bykc
-                  ? BykcDetailView(
-                      key: ValueKey((feature, status)),
-                      snapshot: snapshot,
-                      onBack: () {},
-                      onRetry: () async => retryCalls++,
-                    )
-                  : feature == FeatureId.spoc || feature == FeatureId.judge
+              body: feature == FeatureId.spoc || feature == FeatureId.judge
                   ? AssignmentDetailView(
                       key: ValueKey((feature, status)),
                       feature: feature,

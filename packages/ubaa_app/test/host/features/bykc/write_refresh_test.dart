@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_app/src/ui/features/bykc/detail_view.dart';
 
 import '../../support/host_harness.dart';
 
@@ -24,9 +24,7 @@ void main() {
         ..savedSession = true
         ..onFetchDynamicSlot = (key, _, _) async {
           if (key is! BykcCoursesKey) {
-            return const FeatureResult.empty(
-              resolvedRoute: ConnectionMode.direct,
-            );
+            return client.defaultDynamicValue(key);
           }
           final committed = client.writeOperations.isNotEmpty;
           if (committed) {
@@ -35,30 +33,41 @@ void main() {
               throw const BackendException(UbaaErrorCode.networkError);
             }
           }
-          return FeatureResult.success(
+          return ReadResult<BykcCourseCatalogPage>(
             resolvedRoute: ConnectionMode.direct,
-            pagination: FeaturePagination(page: key.page, size: 20, total: 1),
-            details: [
-              FeatureDetail(
-                title: '合成课程',
-                presentation: BykcCoursePresentation(
-                  id: 42,
-                  courseName: '合成课程',
-                  status: committed
-                      ? BykcCourseStatus.selected
-                      : BykcCourseStatus.available,
-                  selected: committed,
+            pagination: PageInfo(
+              page: key.page,
+              size: 20,
+              total: 1,
+              totalPages: 1,
+            ),
+            data: BykcCourseCatalogPage(
+              complete: true,
+              content: <BykcCourseCatalogItem>[
+                BykcCourseCatalogItem(
+                  course: BykcCourse(
+                    id: 42,
+                    courseName: '合成课程',
+                    status: committed
+                        ? BykcCourseStatus.selected
+                        : BykcCourseStatus.available,
+                    selected: committed,
+                    selectEligibility: committed
+                        ? ActionEligibility.denied
+                        : ActionEligibility.allowed,
+                    deselectEligibility: committed
+                        ? ActionEligibility.allowed
+                        : ActionEligibility.denied,
+                  ),
+                  audienceCampuses: const <String>[],
+                  hasSignPoints: false,
                 ),
-                actions: committed
-                    ? const []
-                    : const [
-                        BykcSelectAction(
-                          courseId: 42,
-                          eligibility: ActionEligibility.allowed,
-                        ),
-                      ],
-              ),
-            ],
+              ],
+              totalElements: 1,
+              totalPages: 1,
+              size: 20,
+              number: key.page,
+            ),
           );
         };
       await tester.pumpWidget(
@@ -80,19 +89,19 @@ void main() {
 
       expect(client.writeOperations, [WriteOperation.bykcSelectCourse]);
       expect(postWriteReads, greaterThan(0));
-      final snapshot = tester
-          .widget<BykcDetailView>(find.byType(BykcDetailView))
-          .snapshot;
+      final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+      final slotState = shell.host.store!
+          .dynamicSlot<ReadResult<BykcCourseCatalogPage>>(
+            const BykcCoursesKey(page: 1, size: 20, all: true),
+          )
+          .value;
       if (failRefresh) {
-        expect(snapshot.error?.code, UbaaErrorCode.networkError);
+        expect(slotState.issue?.code, UbaaErrorCode.networkError);
+        expect(find.text('选课成功，列表暂未更新'), findsOneWidget);
       } else {
         expect(find.text('选课成功'), findsOneWidget);
-        expect(snapshot.error, isNull);
-        expect(
-          (snapshot.details.single.presentation! as BykcCoursePresentation)
-              .selected,
-          isTrue,
-        );
+        expect(slotState.issue, isNull);
+        expect(slotState.data!.data.content.single.course.selected, isTrue);
       }
       await tester.pump(const Duration(seconds: 3));
       expect(client.writeOperations, [WriteOperation.bykcSelectCourse]);

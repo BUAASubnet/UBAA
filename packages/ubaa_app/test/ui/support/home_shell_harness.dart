@@ -661,6 +661,7 @@ class HomeProjectionController {
             ygdk: currentStore?.ygdk.value,
             signinToday: currentStore?.signinToday.value,
             cgyyOrders: currentStore?.cgyyOrders.value,
+            bykcChosen: currentStore?.bykcChosen.value,
             now: now,
             accountId: accountId(),
             currentWeek: week?.details

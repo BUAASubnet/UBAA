@@ -22,9 +22,8 @@ class _SignClient extends FakeBridgeSessionClient {
 void main() {
   test('AppSession 直接调用也拒绝缺点、失效和无编号的动作，有效动作不传坐标', () async {
     final client = _SignClient()
-      ..remoteCoreData[CoreSlotId.bykcChosen] = const FeatureResult.success(
-        summary: '已选 1 门',
-      );
+      ..remoteCoreData[CoreSlotId.bykcChosen] =
+          const ReadResult<List<BykcChosenCourse>>(data: <BykcChosenCourse>[]);
     final session = AppSession(
       configDir: '/tmp/ubaa-test-bykc-sign',
       bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
@@ -122,9 +121,10 @@ void main() {
     '直接写操作直连 Bridge 执行并触发对应槽位轻量刷新（无 WriteIntent / OutcomeUnknown）',
     () async {
       final client = FakeBridgeSessionClient(accountId: 'writer')
-        ..remoteCoreData[CoreSlotId.bykcChosen] = const FeatureResult.success(
-          summary: '已选 1 门',
-        );
+        ..remoteCoreData[CoreSlotId.bykcChosen] =
+            const ReadResult<List<BykcChosenCourse>>(
+              data: <BykcChosenCourse>[],
+            );
       final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
       final accounts = MemoryLocalAccountStore(
         initialAccount: const LocalAccount(id: 'id-w', username: 'writer'),

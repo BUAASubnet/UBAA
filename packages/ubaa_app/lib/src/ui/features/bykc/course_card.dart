@@ -1,19 +1,27 @@
 import 'package:flutter/material.dart';
-import '../../theme.dart' show UbaaTheme;
 import 'package:ubaa_app/domain.dart';
-import 'card_parts.dart' show BykcCardTags, BykcCardInfo, BykcCardFooter;
+
+import '../../theme.dart' show UbaaTheme;
+import 'card_parts.dart' show BykcCardFooter, BykcCardInfo, BykcCardTags;
 import 'display.dart'
     show BykcStatusChip, uiBykcDisplayStatus, uiBykcRange, uiBykcSelectTime;
 
 class BykcCourseCard extends StatelessWidget {
-  const BykcCourseCard({required this.course, this.onTap, this.action});
-  final BykcCoursePresentation course;
+  const BykcCourseCard({
+    required this.item,
+    this.onTap,
+    this.action,
+    super.key,
+  });
+
+  final BykcCourseCatalogItem item;
   final VoidCallback? onTap;
   final Widget? action;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final course = item.course;
     final count = course.courseCurrentCount, capacity = course.courseMaxCount;
     final selectTime = uiBykcSelectTime(course);
     return Card(
@@ -48,9 +56,9 @@ class BykcCourseCard extends StatelessWidget {
                 ],
               ),
               BykcCardTags(
-                category: course.categoryDisplayName,
-                campuses: course.audienceCampuses,
-                selfSign: course.hasSignPoints,
+                category: item.categoryDisplayName,
+                campuses: item.audienceCampuses,
+                selfSign: item.hasSignPoints,
               ),
               BykcCardInfo(
                 teacher: course.courseTeacher,

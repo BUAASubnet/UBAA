@@ -121,6 +121,32 @@ Future<void> mount(
     updatedAt: DateTime.utc(2026, 9, 20, 15),
     stale: true,
   );
+  store.bykcChosen.seed(
+    ReadResult<List<BykcChosenCourse>>(
+      resolvedRoute: ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: 'synthetic',
+        origin: DataOrigin.persisted,
+        fetchedAt: DateTime.utc(2026, 9, 20, 15),
+        complete: true,
+        savedForOffline: true,
+      ),
+      data: const <BykcChosenCourse>[
+        BykcChosenCourse(
+          id: 1,
+          courseId: 42,
+          courseName: '缓存博雅待办',
+          courseStartDate: '2026-09-21 08:00:00',
+          courseEndDate: '2026-09-21 10:00:00',
+          signEligibility: ActionEligibility.unknown,
+          signOutEligibility: ActionEligibility.unknown,
+          deselectEligibility: ActionEligibility.unknown,
+        ),
+      ],
+    ),
+    updatedAt: DateTime.utc(2026, 9, 20, 15),
+    stale: true,
+  );
   await withClock(Clock.fixed(DateTime.utc(2026, 9, 20, 16, 5)), () async {
     await tester.pumpWidget(
       MaterialApp(
@@ -141,28 +167,6 @@ Future<void> mount(
             snapshots: {
               for (final id in FeatureId.values)
                 id: FeatureSnapshot(feature: id),
-              FeatureId.bykc: CachedFeatureProjection(
-                feature: FeatureId.bykc,
-                query: const FeatureQuery(
-                  view: FeatureQueryView.bykcChosenCourses,
-                ),
-                accountId: 'synthetic',
-                route: ConnectionMode.direct,
-                fetchedAt: DateTime.utc(2026, 9, 20, 15),
-                complete: true,
-                details: const [
-                  FeatureDetail(
-                    title: '缓存博雅待办',
-                    presentation: BykcChosenPresentation(
-                      recordId: 1,
-                      courseId: 42,
-                      courseName: '缓存博雅待办',
-                      courseStartDate: '2026-09-21 08:00:00',
-                      courseEndDate: '2026-09-21 10:00:00',
-                    ),
-                  ),
-                ],
-              ).toSnapshot(),
               FeatureId.judge: partial || cacheFailure
                   ? FeatureSnapshot(
                       feature: FeatureId.judge,

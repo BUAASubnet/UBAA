@@ -477,18 +477,10 @@ final class HostFeatureAccess {
   Future<ActionResult> bykcCourseAction(
     WriteOperation operation,
     int courseId,
-  ) => _afterBykc(() => _auth.changeBykcCourse(operation, courseId));
+  ) => _auth.guard(() => _auth.changeBykcCourse(operation, courseId));
 
   Future<ActionResult> bykcSign(BykcSignAction action) =>
-      _afterBykc(() => _auth.bykcSignCourse(action));
-
-  Future<ActionResult> _afterBykc(Future<ActionResult> Function() write) async {
-    final result = await _auth.guard(write);
-    if (result.success && _auth.isActive) {
-      _bindings.markBykcDynamicInvalidated();
-    }
-    return result;
-  }
+      _auth.guard(() => _auth.bykcSignCourse(action));
 }
 
 final class _SessionFinanceService implements FinanceService {

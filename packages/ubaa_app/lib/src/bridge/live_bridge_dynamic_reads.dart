@@ -5,7 +5,6 @@ import '../store/resource_keys.dart';
 import 'assignments/projection.dart';
 import 'features/academic/graduate_projection.dart';
 import 'features/academic/projection.dart';
-import 'features/bykc/projection.dart';
 import 'features/spoc/judge_scan_projection.dart';
 import 'features/spoc/projection.dart';
 import 'support/mapping.dart';
@@ -316,7 +315,7 @@ Future<Object> _fetchCgyy(
   }
 }
 
-Future<FeatureResult> _fetchBykc(
+Future<Object> _fetchBykc(
   BridgeClient client,
   BykcKey key,
   String accountId,
@@ -328,53 +327,106 @@ Future<FeatureResult> _fetchBykc(
         size: key.size,
         all: key.all,
       );
-      return bridgeOnlineRead(
-        bridgeProjectBykcCatalog(data, meta.route, key),
-        complete: meta.complete && data.complete,
-        accountId: accountId,
+      final complete = meta.complete && data.complete;
+      return ReadResult<BykcCourseCatalogPage>(
+        data: data,
+        resolvedRoute: meta.route,
+        pagination: PageInfo(
+          page: key.page,
+          size: key.size <= 0 ? 1 : key.size,
+          total: data.totalElements < 0 ? 0 : data.totalElements,
+          totalPages: data.totalPages > 0 ? data.totalPages : null,
+        ),
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: complete,
+          savedForOffline: false,
+        ),
+        partialError: complete
+            ? null
+            : const UiError(
+                code: UbaaErrorCode.upstreamUnavailable,
+                title: '读取不完整',
+                message: '学校只返回了部分数据。',
+                retryable: true,
+              ),
       );
     case BykcCourseDetailKey():
       if (key.full) {
         final (data, meta) = await client.bykcCourseFullDetail(
           id: key.courseId,
         );
-        return bridgeProjectBykcFullDetail(data, meta.route);
+        return ReadResult<BykcCourseFullDetail>(
+          data: data,
+          resolvedRoute: meta.route,
+        );
       }
       final (data, meta) = await client.bykcCourseDetail(id: key.courseId);
-      return bridgeProjectBykcDetail(data, meta.route);
+      return ReadResult<BykcCourseFullDetail>(
+        data: BykcCourseFullDetail(
+          course: BykcCourseCatalogItem(
+            course: data,
+            audienceCampuses: const <String>[],
+            hasSignPoints: false,
+          ),
+          audienceColleges: const <String>[],
+          audienceTerms: const <String>[],
+          audienceGroups: const <String>[],
+        ),
+        resolvedRoute: meta.route,
+      );
     case BykcStatisticsKey():
       final (data, meta) = await client.bykcStatistics();
-      return bridgeProjectBykcStatistics(data, meta.route);
+      return ReadResult<BykcStatistics>(data: data, resolvedRoute: meta.route);
     case BykcProfileKey():
       final (data, meta) = await client.bykcProfile();
-      return bridgeProjectBykcProfile(data, meta.route);
+      return ReadResult<BykcUserProfile>(data: data, resolvedRoute: meta.route);
     case BykcChosenDetailKey():
-      return _fetchDynamicBykcChosenDetail(client, key);
+      return _fetchDynamicBykcChosenDetail(client, key, accountId);
   }
 }
 
-Future<FeatureResult> _fetchDynamicBykcChosenDetail(
+Future<ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>>
+_fetchDynamicBykcChosenDetail(
   BridgeClient client,
   BykcChosenDetailKey key,
+  String accountId,
 ) async {
   final (chosenData, chosenMeta) = bridgeRequireOnlineRead(
     await client.bykcChosenCourses(mode: BridgeReadMode.auto),
   );
+  final matches = chosenData
+      .where((item) => item.courseId == key.courseId)
+      .toList(growable: false);
   // 退选后课程已不在已选列表中，跳过多余的课程详情请求。
-  if (chosenData.every((item) => item.courseId != key.courseId)) {
-    return bridgeProjectBykcChosen(chosenData, chosenMeta.route);
+  if (matches.length != 1) {
+    return ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
+      data: (null, null),
+      resolvedRoute: chosenMeta.route,
+      evidence: DataEvidence(
+        accountId: accountId,
+        origin: DataOrigin.online,
+        fetchedAt: DateTime.now(),
+        complete: chosenMeta.complete,
+        savedForOffline: false,
+      ),
+    );
   }
-  final (fullData, _) = await client.bykcCourseFullDetail(id: key.courseId);
-  final fullPresentation = bridgeBykcCoursePresentation(
-    fullData.course.course,
-    isDetail: true,
-    catalog: fullData.course,
-    supplement: bridgeBykcSupplement(fullData),
+  final (fullData, fullMeta) = await client.bykcCourseFullDetail(
+    id: key.courseId,
   );
-  return bridgeProjectBykcChosen(
-    chosenData,
-    chosenMeta.route,
-    fullDetail: fullPresentation,
+  return ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
+    data: (matches.single, fullData),
+    resolvedRoute: chosenMeta.route,
+    evidence: DataEvidence(
+      accountId: accountId,
+      origin: DataOrigin.online,
+      fetchedAt: DateTime.now(),
+      complete: chosenMeta.complete && fullMeta.complete,
+      savedForOffline: false,
+    ),
   );
 }
 

@@ -2,54 +2,91 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/ui/features/bykc/page.dart' show BykcTab;
 import 'package:ubaa_app/src/ui/features/coursework/signin_qr_sheet.dart';
-import 'package:ubaa_app/ubaa_app.dart' show ResourceStore;
+import 'package:ubaa_app/ubaa_app.dart'
+    show BykcChosenDetailKey, BykcCoursesKey, CoreSlotId, ResourceStore;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
 import '../support/write_harness.dart';
 
 void _registerInitialWriteTests() {
   testWidgets('博雅上课下课选课一点即完成，退选先弹窗确认', (tester) async {
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.bykc
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '课程',
-                    fields: <FeatureField>[
-                      FeatureField(label: '课程 ID', value: '42'),
-                    ],
-                    actions: <FeatureAction>[
-                      BykcSelectAction(
-                        courseId: 42,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                      BykcDeselectAction(
-                        courseId: 42,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                      BykcSignAction(
-                        courseId: 42,
-                        kind: BykcSignKind.signIn,
-                        eligibility: ActionEligibility.allowed,
-                        requiresCoordinates: false,
-                      ),
-                      BykcSignAction(
-                        courseId: 42,
-                        kind: BykcSignKind.signOut,
-                        eligibility: ActionEligibility.allowed,
-                        requiresCoordinates: false,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
+    const chosenCourse = BykcChosenCourse(
+      id: 901,
+      courseId: 42,
+      courseName: '课程',
+      signEligibility: ActionEligibility.allowed,
+      signOutEligibility: ActionEligibility.allowed,
+      deselectEligibility: ActionEligibility.allowed,
+      signConfig: BykcSignConfig(
+        signPoints: <BykcSignPoint>[
+          BykcSignPoint(lat: 40.0, lng: 116.3, radius: 50),
+        ],
+      ),
+    );
+    const fullDetail = BykcCourseFullDetail(
+      course: BykcCourseCatalogItem(
+        course: BykcCourse(
+          id: 42,
+          courseName: '课程',
+          status: BykcCourseStatus.selected,
+          selected: true,
+          selectEligibility: ActionEligibility.denied,
+          deselectEligibility: ActionEligibility.allowed,
         ),
-    };
+        audienceCampuses: <String>[],
+        hasSignPoints: true,
+      ),
+      audienceColleges: <String>[],
+      audienceTerms: <String>[],
+      audienceGroups: <String>[],
+    );
+    final client = FakeBridgeSessionClient()
+      ..remoteDynamicData[const BykcCoursesKey(
+        page: 1,
+        size: 20,
+        all: true,
+      )] = const ReadResult<BykcCourseCatalogPage>(
+        resolvedRoute: ConnectionMode.direct,
+        pagination: PageInfo(page: 1, size: 20, total: 1, totalPages: 1),
+        data: BykcCourseCatalogPage(
+          complete: true,
+          content: <BykcCourseCatalogItem>[
+            BykcCourseCatalogItem(
+              course: BykcCourse(
+                id: 42,
+                courseName: '课程',
+                status: BykcCourseStatus.available,
+                selected: false,
+                selectEligibility: ActionEligibility.allowed,
+                deselectEligibility: ActionEligibility.denied,
+              ),
+              audienceCampuses: <String>[],
+              hasSignPoints: true,
+            ),
+          ],
+          totalElements: 1,
+          totalPages: 1,
+          size: 20,
+          number: 1,
+        ),
+      )
+      ..remoteCoreData[CoreSlotId.bykcChosen] =
+          const ReadResult<List<BykcChosenCourse>>(
+            resolvedRoute: ConnectionMode.direct,
+            data: <BykcChosenCourse>[chosenCourse],
+          )
+      ..remoteDynamicData[const BykcChosenDetailKey(
+        42,
+      )] = const ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
+        resolvedRoute: ConnectionMode.direct,
+        data: (chosenCourse, fullDetail),
+      );
+    final store = ResourceStore(client: client);
+    addTearDown(store.dispose);
     var selectCalls = 0;
     var deselectCalls = 0;
     var signCalls = 0;
@@ -60,7 +97,8 @@ void _registerInitialWriteTests() {
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
+          store: store,
+          snapshots: const {},
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onBykcCourseAction: (operation, courseId) async {
@@ -101,6 +139,20 @@ void _registerInitialWriteTests() {
     );
     await openFeature(tester, FeatureId.bykc);
     await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '选课'));
+    await tester.pumpAndSettle();
+    expect(selectCalls, 1);
+    expect(find.text('确认博雅选课'), findsNothing);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SegmentedButton<BykcTab>),
+        matching: find.text('已选'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Card, '课程'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('博雅上课'));
     await tester.pumpAndSettle();
     expect(signCalls, 1);
@@ -111,10 +163,6 @@ void _registerInitialWriteTests() {
     expect(signCalls, 2);
     expect(signTypes, <int>[1, 2]);
     expect(completedCalls, 2);
-    await tester.tap(find.text('选课'));
-    await tester.pumpAndSettle();
-    expect(selectCalls, 1);
-    expect(find.text('确认博雅选课'), findsNothing);
 
     await tester.tap(find.text('退选'));
     await tester.pumpAndSettle();

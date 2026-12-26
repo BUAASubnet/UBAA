@@ -647,6 +647,63 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
         total: 0,
       ),
     ),
+    BykcCoursesKey(:final page, :final size) =>
+      ReadResult<BykcCourseCatalogPage>(
+        data: BykcCourseCatalogPage(
+          complete: true,
+          content: const <BykcCourseCatalogItem>[],
+          totalElements: 0,
+          totalPages: 0,
+          size: size,
+          number: page,
+        ),
+        resolvedRoute: ConnectionMode.direct,
+        pagination: PageInfo(
+          page: page,
+          size: size <= 0 ? 1 : size,
+          total: 0,
+          totalPages: 0,
+        ),
+        evidence: DataEvidence(
+          accountId: accountId,
+          origin: DataOrigin.online,
+          fetchedAt: DateTime.now(),
+          complete: true,
+          savedForOffline: false,
+        ),
+      ),
+    BykcCourseDetailKey(:final courseId) => ReadResult<BykcCourseFullDetail>(
+      data: BykcCourseFullDetail(
+        course: BykcCourseCatalogItem(
+          course: BykcCourse(
+            id: courseId,
+            courseName: '',
+            status: BykcCourseStatus.available,
+            selectEligibility: ActionEligibility.unknown,
+            deselectEligibility: ActionEligibility.unknown,
+          ),
+          audienceCampuses: const <String>[],
+          hasSignPoints: false,
+        ),
+        audienceColleges: const <String>[],
+        audienceTerms: const <String>[],
+        audienceGroups: const <String>[],
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    BykcChosenDetailKey() =>
+      const ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>(
+        data: (null, null),
+        resolvedRoute: ConnectionMode.direct,
+      ),
+    BykcStatisticsKey() => const ReadResult<BykcStatistics>(
+      data: BykcStatistics(categories: <BykcStatistic>[]),
+      resolvedRoute: ConnectionMode.direct,
+    ),
+    BykcProfileKey() => const ReadResult<BykcUserProfile>(
+      data: BykcUserProfile(id: 0),
+      resolvedRoute: ConnectionMode.direct,
+    ),
     _ => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
   };
 
@@ -719,6 +776,10 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       ),
       resolvedRoute: ConnectionMode.direct,
       pagination: PageInfo(page: 1, size: 20, total: 0),
+    ),
+    CoreSlotId.bykcChosen => const ReadResult<List<BykcChosenCourse>>(
+      data: <BykcChosenCourse>[],
+      resolvedRoute: ConnectionMode.direct,
     ),
     CoreSlotId.scheduleToday => FeatureResult.empty(
       resolvedRoute: ConnectionMode.direct,

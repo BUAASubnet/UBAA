@@ -18,42 +18,6 @@ final class SpocTermOverview extends FeatureOverview {
   final String? termName;
 }
 
-final class BykcOverview extends FeatureOverview {
-  BykcOverview({
-    Iterable<BykcCourseRecord> courses = const [],
-    Iterable<({String category, int? completed, int? required})> progress =
-        const [],
-  }) : courses = List.unmodifiable(courses),
-       progress = List.unmodifiable(progress);
-  final List<BykcCourseRecord> courses;
-  final List<({String category, int? completed, int? required})> progress;
-}
-
-final class BykcCourseRecord {
-  const BykcCourseRecord({
-    required this.id,
-    required this.title,
-    this.recordId,
-    this.category,
-    this.start,
-    this.end,
-    this.campus = const [],
-    this.location,
-    this.status,
-    this.capacity,
-    this.selected,
-    this.checkin,
-    this.selectable,
-    this.alreadySelected,
-  });
-  final int id;
-  final String title;
-  final int? recordId, capacity, selected, checkin;
-  final String? category, start, end, location, status;
-  final List<String> campus;
-  final bool? selectable, alreadySelected;
-}
-
 /// 单学期完整成绩集合，独立于已出/待出视图与本地搜索。
 final class GradesTermOverview extends FeatureOverview {
   const GradesTermOverview({
@@ -70,15 +34,6 @@ final class GradesTermOverview extends FeatureOverview {
   GradeStatistics get summary => statistics == null
       ? calculated ?? GradeStatistics.credits(grades)
       : GradeStatistics.fromGraduate(statistics!, grades);
-}
-
-/// 已选博雅查询实际使用的学校学期范围，不推断当前学期。
-final class BykcChosenOverview extends FeatureOverview {
-  const BykcChosenOverview({
-    required this.semesterStart,
-    required this.semesterEnd,
-  });
-  final String semesterStart, semesterEnd;
 }
 
 /// 完整周课表的节次元数据，空周和本地筛选仍保留完整时间轴。

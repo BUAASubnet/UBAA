@@ -24,7 +24,6 @@ class FeatureReadPage {
     required this.onRetry,
     this.onQuery,
     this.onNavigate,
-    required this.bykc,
     this.onScheduleTitle,
     this.scheduleFlowKey,
     this.onSwitchView,
@@ -34,12 +33,6 @@ class FeatureReadPage {
   final GlobalKey<ScheduleFlowState>? scheduleFlowKey;
   final ValueChanged<FeatureQueryView>? onSwitchView;
   final FeatureDetailPaging paging;
-  final ({
-    bool chosenDetail,
-    BykcCoursePresentation? listCourse,
-    ValueChanged<FeatureDetail> openChosen,
-  })
-  bykc;
   final GlobalKey<FeatureDetailViewState> pageKey;
   final bool isCurrent;
   final FeatureSnapshot snapshot;
@@ -78,21 +71,6 @@ bool uiIsAssignmentDetailSnapshot(
 /// 判断当前快照是否只包含详情页内容（重新从功能入口打开时应恢复列表/目录页）。
 bool uiIsDetailOnlySnapshot(FeatureSnapshot snapshot, FeatureQuery? query) {
   if (uiIsAssignmentDetailSnapshot(snapshot, query)) return true;
-  if (snapshot.feature == FeatureId.bykc) {
-    if (query?.view == FeatureQueryView.bykcDetail) return true;
-    if (query?.view == FeatureQueryView.bykcChosenCourses &&
-        query?.courseId != null) {
-      return true;
-    }
-    if (snapshot.details.any(
-      (detail) => switch (detail.presentation) {
-        BykcCoursePresentation p => p.isDetail,
-        _ => false,
-      },
-    )) {
-      return true;
-    }
-  }
   if ((snapshot.feature == FeatureId.cgyy ||
           snapshot.feature == FeatureId.hangzhouCgyy) &&
       query?.view == FeatureQueryView.cgyyOrderDetail) {
@@ -106,17 +84,11 @@ class FeatureFeedController extends ChangeNotifier {
   FeatureFeedController({
     required FeatureSnapshot initialSnapshot,
     required FeatureQuery? initialQuery,
-    this.bykcChosenKey,
-    this.bykcCatalog,
-    this.onParentSnapshotUpdated,
     this.onQuerySaved,
   }) : _snapshot = initialSnapshot,
        _query = initialQuery;
 
-  final (int, int)? bykcChosenKey;
-  final ValueChanged<FeatureSnapshot>? onParentSnapshotUpdated;
   final ValueChanged<FeatureQuery>? onQuerySaved;
-  FeatureSnapshot? bykcCatalog;
 
   final PagedResults feed = PagedResults();
   int paginationGeneration = 0;
@@ -124,7 +96,6 @@ class FeatureFeedController extends ChangeNotifier {
   bool get requestingMore => requestingMoreGeneration == feed.generation;
   bool moreInterrupted = false;
   bool needsReload = false;
-  bool writeLocked = false;
   int? _externalAfterRevision;
   bool _disposed = false;
 
@@ -135,87 +106,13 @@ class FeatureFeedController extends ChangeNotifier {
   final pageKey = GlobalKey<FeatureDetailViewState>();
   final scheduleFlowKey = GlobalKey<ScheduleFlowState>();
 
-  FeatureSnapshot? _chosenSource, _chosenSnapshot;
-  Completer<FeatureSnapshot?>? _refreshWaiter;
-  FeatureQuery? _refreshQuery;
-
   FeatureSnapshot get snapshot => _snapshot;
   FeatureQuery? get query => _query;
 
-  BykcCoursePresentation? get bykcListCourse {
-    final catalog = bykcCatalog;
-    if (_snapshot.status != FeatureLoadStatus.loading ||
-        _snapshot.details.isNotEmpty ||
-        catalog == null ||
-        catalog.status != FeatureLoadStatus.success ||
-        catalog.evidence?.origin == DataOrigin.persisted) {
-      return null;
-    }
-    final matches = catalog.details
-        .map((detail) => detail.presentation)
-        .whereType<BykcCoursePresentation>()
-        .where((course) => '${course.id}' == _query?.courseId)
-        .toList();
-    return matches.length == 1 ? matches.single : null;
-  }
-
-  FeatureSnapshot get visibleSnapshot {
-    final key = bykcChosenKey;
-    if (key == null) return _snapshot;
-    if (!identical(_chosenSource, _snapshot)) {
-      final matches = _snapshot.details
-          .where(
-            (d) =>
-                d.presentation is BykcChosenPresentation &&
-                (
-                      (d.presentation! as BykcChosenPresentation).recordId,
-                      (d.presentation! as BykcChosenPresentation).courseId,
-                    ) ==
-                    key,
-          )
-          .toList();
-      final unique = matches.length == 1;
-      final full = unique
-          ? (matches.single.presentation! as BykcChosenPresentation).fullDetail
-          : null;
-      final complete = full?.id == key.$2 && full?.supplement != null;
-      _chosenSource = _snapshot;
-      if (unique &&
-          _snapshot.status == FeatureLoadStatus.success &&
-          !complete) {
-        _chosenSnapshot = _snapshot.copyWith(
-          status: FeatureLoadStatus.failure,
-          clearDetails: true,
-          clearPagination: true,
-          error:
-              _snapshot.error ??
-              const UiError(
-                code: UbaaErrorCode.upstreamChanged,
-                title: '详情读取失败',
-                message: '详情未加载，请刷新。',
-                retryable: true,
-              ),
-        );
-        return _chosenSnapshot!;
-      }
-      _chosenSnapshot = _snapshot.copyWith(
-        details: unique
-            ? _snapshot.status == FeatureLoadStatus.stale
-                  ? readonlyFeatureDetails(matches)
-                  : matches
-            : const [],
-        clearPagination: true,
-        status: !unique && _snapshot.status == FeatureLoadStatus.success
-            ? FeatureLoadStatus.empty
-            : _snapshot.status,
-      );
-    }
-    return _chosenSnapshot!;
-  }
+  FeatureSnapshot get visibleSnapshot => _snapshot;
 
   String get pageTitle {
     final visible = visibleSnapshot;
-    if (bykcChosenKey != null) return '课程详情';
     if (visible.feature == FeatureId.schedule) return '课表';
     return scheduleTitle ?? uiReadPageTitle(visible.feature, _query);
   }
@@ -247,71 +144,6 @@ class FeatureFeedController extends ChangeNotifier {
     _notify();
   }
 
-  /// 外部写入（如博雅选退课）开始时锁定当前订阅，避免中间刷新打乱列表。
-  void beginExternalWrite() {
-    writeLocked = true;
-    if (requestingMore || feed.loading) {
-      moreInterrupted = true;
-    }
-  }
-
-  void cancelExternalWrite() {
-    writeLocked = false;
-    _refreshQuery = null;
-    final waiter = _refreshWaiter;
-    _refreshWaiter = null;
-    if (waiter != null && !waiter.isCompleted) waiter.complete(null);
-  }
-
-  void endExternalWrite() {
-    writeLocked = false;
-    _refreshQuery = null;
-    final waiter = _refreshWaiter;
-    _refreshWaiter = null;
-    if (waiter != null && !waiter.isCompleted) waiter.complete(null);
-  }
-
-  void expectRefreshQuery(FeatureQuery query) {
-    _refreshQuery = query;
-    _refreshWaiter = Completer<FeatureSnapshot?>();
-  }
-
-  Future<FeatureSnapshot?> waitForRefreshSnapshot(
-    FeatureQuery query,
-    FeatureSnapshot Function() readLatest,
-  ) async {
-    final latest = readLatest();
-    if (latest.readContext?.hasSameQuery(query) == true &&
-        latest.status != FeatureLoadStatus.loading) {
-      _refreshQuery = null;
-      _refreshWaiter = null;
-      return latest;
-    }
-    await WidgetsBinding.instance.endOfFrame;
-    final afterFrame = readLatest();
-    if (afterFrame.readContext?.hasSameQuery(query) == true &&
-        afterFrame.status != FeatureLoadStatus.loading) {
-      _refreshQuery = null;
-      _refreshWaiter = null;
-      return afterFrame;
-    }
-    final waiter = _refreshWaiter;
-    _refreshQuery = null;
-    _refreshWaiter = null;
-    if (waiter != null && waiter.isCompleted) return waiter.future;
-    if (waiter != null) waiter.complete(null);
-    return null;
-  }
-
-  void applyRefreshSnapshot(FeatureSnapshot next, FeatureQuery query) {
-    _snapshot = next;
-    _query = query;
-    needsReload = false;
-    _externalAfterRevision = null;
-    onParentSnapshotUpdated?.call(next);
-    _notify();
-  }
-
   void failRefresh(UiError error, {FeatureQuery? query}) {
     resetFeed(preservePosition: true);
     needsReload = false;
@@ -325,13 +157,6 @@ class FeatureFeedController extends ChangeNotifier {
     _notify();
   }
 
-  /// 由已选详情子路由回传最新已选快照，避免返回父列表后复活旧记录。
-  void applyExternalChosenSnapshot(FeatureSnapshot incoming) {
-    _snapshot = incoming;
-    needsReload = false;
-    _notify();
-  }
-
   bool applyEpochInvalidation({
     required Object oldCacheEpoch,
     required Object newCacheEpoch,
@@ -342,8 +167,6 @@ class FeatureFeedController extends ChangeNotifier {
   }) {
     var changed = false;
     if (oldBusinessEpoch != newBusinessEpoch) {
-      cancelExternalWrite();
-      bykcCatalog = null;
       resetFeed();
       needsReload = false;
       _snapshot = FeatureSnapshot(
@@ -353,8 +176,7 @@ class FeatureFeedController extends ChangeNotifier {
       _externalAfterRevision = null;
       changed = true;
     }
-    if (oldCacheEpoch != newCacheEpoch && !writeLocked) {
-      bykcCatalog = null;
+    if (oldCacheEpoch != newCacheEpoch) {
       if (!(_snapshot.feature == FeatureId.schedule &&
           uiIsWeeklyScheduleQuery(_query) &&
           _snapshot.evidence?.complete == true)) {
@@ -382,19 +204,7 @@ class FeatureFeedController extends ChangeNotifier {
     bool isCurrentRoute = true,
   }) {
     final context = incoming.readContext;
-    if (writeLocked) {
-      if (_refreshQuery != null &&
-          context?.hasSameQuery(_refreshQuery) == true &&
-          incoming.status != FeatureLoadStatus.loading) {
-        final waiter = _refreshWaiter;
-        _refreshWaiter = null;
-        _refreshQuery = null;
-        if (waiter != null && !waiter.isCompleted) waiter.complete(incoming);
-      }
-      return false;
-    }
-    if ((bykcChosenKey != null ||
-            PagedResults.supports(incoming.feature, _query)) &&
+    if (PagedResults.supports(incoming.feature, _query) &&
         _externalAfterRevision != null &&
         (context?.requestRevision ?? -1) <= _externalAfterRevision!) {
       return false;
@@ -405,7 +215,7 @@ class FeatureFeedController extends ChangeNotifier {
       _externalAfterRevision = null;
       if (!context.hasSameQuery(_query)) {
         // 仅当前可见的非子路由接受宿主主动切查询，后台路由不得被子页查询替换。
-        if (bykcChosenKey == null && isCurrentRoute) {
+        if (isCurrentRoute) {
           _query = context.query;
           resetFeed();
           _snapshot = incoming;
@@ -414,25 +224,9 @@ class FeatureFeedController extends ChangeNotifier {
         return false;
       }
     }
-    final isChosenParentRead =
-        bykcChosenKey != null &&
-        context?.query?.view == FeatureQueryView.bykcChosenCourses &&
-        context?.query?.courseId == null;
-    if (!sameIdentity &&
-        (context == null ||
-            context.hasSameQuery(_query) ||
-            isChosenParentRead)) {
+    if (!sameIdentity && (context == null || context.hasSameQuery(_query))) {
       needsReload = false;
-      _snapshot =
-          incoming.feature == FeatureId.bykc &&
-              incoming.status == FeatureLoadStatus.stale
-          ? incoming.copyWith(details: readonlyFeatureDetails(incoming.details))
-          : feed.accept(incoming, _query);
-      if (bykcChosenKey != null &&
-          context != null &&
-          incoming.status != FeatureLoadStatus.loading) {
-        onParentSnapshotUpdated?.call(incoming);
-      }
+      _snapshot = feed.accept(incoming, _query);
       _notify();
       return incoming.status != FeatureLoadStatus.loading;
     }
@@ -444,31 +238,14 @@ class FeatureFeedController extends ChangeNotifier {
     required Future<void> Function(FeatureQuery)? onQuery,
     bool saveToMemory = true,
   }) async {
-    if (onQuery == null || writeLocked) return;
+    if (onQuery == null) return;
     _externalAfterRevision = null;
-    bykcCatalog = null;
     final previousQuery = _query ?? const FeatureQuery();
-    final refreshCatalog =
-        _snapshot.feature == FeatureId.bykc &&
-        nextQuery.view == FeatureQueryView.summary &&
-        nextQuery.page == PagedResults.firstPage(FeatureId.bykc) &&
-        nextQuery
-            .copyWith(page: 0, fullRefresh: false)
-            .hasSameParameters(
-              previousQuery.copyWith(page: 0, fullRefresh: false),
-            ) &&
-        _snapshot.details.isNotEmpty;
-    if (refreshCatalog) {
-      if (feed.snapshot == null) feed.accept(_snapshot, previousQuery);
-      feed.cancelPending();
-      _snapshot = feed.snapshot!;
-    } else {
-      final switchingScheduleWeek =
-          _snapshot.feature == FeatureId.schedule &&
-          uiIsWeeklyScheduleQuery(previousQuery) &&
-          uiIsWeeklyScheduleQuery(nextQuery);
-      resetFeed(preservePosition: switchingScheduleWeek);
-    }
+    final switchingScheduleWeek =
+        _snapshot.feature == FeatureId.schedule &&
+        uiIsWeeklyScheduleQuery(previousQuery) &&
+        uiIsWeeklyScheduleQuery(nextQuery);
+    resetFeed(preservePosition: switchingScheduleWeek);
     needsReload = false;
     if (_query == null || !nextQuery.hasSameParameters(_query!)) {
       scheduleTitle = null;
@@ -483,9 +260,8 @@ class FeatureFeedController extends ChangeNotifier {
     FeatureQueryView view, {
     required Future<void> Function(FeatureQuery)? onQuery,
   }) async {
-    if (onQuery == null || writeLocked) return;
+    if (onQuery == null) return;
     _externalAfterRevision = null;
-    bykcCatalog = null;
     resetFeed();
     needsReload = false;
     scheduleTitle = null;
@@ -504,7 +280,6 @@ class FeatureFeedController extends ChangeNotifier {
     required Future<void> Function() onRetry,
     required Future<void> Function(FeatureQuery)? onQuery,
   }) {
-    if (writeLocked) return Future.value();
     final detailsRefresh = pageKey.currentState?.refreshDetails();
     if (detailsRefresh != null) return detailsRefresh;
     if (onQuery != null && PagedResults.supports(_snapshot.feature, _query)) {
@@ -528,7 +303,6 @@ class FeatureFeedController extends ChangeNotifier {
   }) async {
     if (!isAliveAndVisible() ||
         onQuery == null ||
-        writeLocked ||
         requestingMore ||
         _snapshot.status == FeatureLoadStatus.loading) {
       return;
@@ -569,9 +343,6 @@ class FeatureFeedController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    final waiter = _refreshWaiter;
-    _refreshWaiter = null;
-    if (waiter != null && !waiter.isCompleted) waiter.complete(null);
     super.dispose();
   }
 }
@@ -589,16 +360,12 @@ class FeatureFeedView extends StatefulWidget {
     this.onVisibleSnapshot,
     this.onQuery,
     this.onNavigate,
-    this.onOpenBykcChosen,
     this.onQuerySaved,
     this.onControllerChanged,
-    this.onParentSnapshotUpdated,
     this.initialQuery,
     this.forceInitialQuery = false,
     this.restoreDetailAsList = false,
     this.isRootRoute = true,
-    this.bykcChosenKey,
-    this.bykcCatalog,
     this.backLabel = '返回上一层',
     this.isCurrentRoute = true,
     this.staleFromPriorEpoch = false,
@@ -612,19 +379,14 @@ class FeatureFeedView extends StatefulWidget {
   final Future<void> Function() onRetry;
   final Future<void> Function(FeatureQuery)? onQuery;
   final Future<void> Function(FeatureReadNavigation)? onNavigate;
-  final void Function(FeatureDetail detail, FeatureFeedController parent)?
-  onOpenBykcChosen;
   final void Function(FeatureSnapshot, String)? onVisibleSnapshot;
   final ValueChanged<FeatureQuery>? onQuerySaved;
   final ValueChanged<FeatureFeedController?>? onControllerChanged;
-  final ValueChanged<FeatureSnapshot>? onParentSnapshotUpdated;
   final Widget Function(FeatureReadPage) pageBuilder;
   final FeatureQuery? initialQuery;
   final bool forceInitialQuery;
   final bool restoreDetailAsList;
   final bool isRootRoute;
-  final (int, int)? bykcChosenKey;
-  final FeatureSnapshot? bykcCatalog;
   final String backLabel;
   final bool isCurrentRoute;
   final bool staleFromPriorEpoch;
@@ -657,9 +419,6 @@ class FeatureFeedViewState extends State<FeatureFeedView> {
     controller = FeatureFeedController(
       initialSnapshot: initial.snapshot,
       initialQuery: initial.query,
-      bykcChosenKey: widget.bykcChosenKey,
-      bykcCatalog: widget.bykcCatalog,
-      onParentSnapshotUpdated: widget.onParentSnapshotUpdated,
       onQuerySaved: widget.isRootRoute ? widget.onQuerySaved : null,
     )..addListener(_onControllerUpdated);
     widget.onControllerChanged?.call(controller);
@@ -712,16 +471,6 @@ class FeatureFeedViewState extends State<FeatureFeedView> {
   ({FeatureSnapshot snapshot, FeatureQuery? query, bool needsListFetch})
   _initialState() {
     final feature = widget.snapshot.feature;
-    if (widget.bykcChosenKey != null) {
-      return (
-        snapshot: widget.snapshot.copyWith(
-          status: FeatureLoadStatus.loading,
-          clearDetails: true,
-        ),
-        query: widget.initialQuery,
-        needsListFetch: false,
-      );
-    }
     if (widget.forceInitialQuery && widget.onQuery != null) {
       return (
         snapshot: FeatureSnapshot(
@@ -894,8 +643,7 @@ class FeatureFeedViewState extends State<FeatureFeedView> {
   }
 
   void _scheduleInvalidatedReload() {
-    if (controller.writeLocked ||
-        _reloadScheduled ||
+    if (_reloadScheduled ||
         !controller.needsReload ||
         widget.onQuery == null ||
         !_tickerEnabled ||
@@ -996,14 +744,11 @@ class FeatureFeedViewState extends State<FeatureFeedView> {
         pageKey: controller.pageKey,
         paging: FeatureDetailPaging(
           generation: controller.paginationGeneration,
-          loading:
-              !controller.writeLocked &&
-              (controller.feed.loading || controller.requestingMore),
-          error: controller.writeLocked ? null : controller.feed.error,
-          hasMore: !controller.writeLocked && controller.canLoadMore,
+          loading: controller.feed.loading || controller.requestingMore,
+          error: controller.feed.error,
+          hasMore: controller.canLoadMore,
           onLoadMore:
-              controller.writeLocked ||
-                  widget.onQuery == null ||
+              widget.onQuery == null ||
                   !PagedResults.supports(
                     controller.snapshot.feature,
                     controller.query,
@@ -1015,22 +760,6 @@ class FeatureFeedViewState extends State<FeatureFeedView> {
         onScheduleTitle: controller.updateScheduleTitle,
         isCurrent: widget.isCurrentRoute,
         snapshot: controller.visibleSnapshot,
-        bykc: (
-          chosenDetail: controller.bykcChosenKey != null,
-          listCourse: controller.bykcListCourse,
-          openChosen: (detail) {
-            final open = widget.onOpenBykcChosen;
-            if (open == null ||
-                controller.snapshot.feature != FeatureId.bykc ||
-                (controller.snapshot.status == FeatureLoadStatus.loading &&
-                    !controller.snapshot.refining &&
-                    !uiReadableCachedContent(controller.snapshot)) ||
-                !controller.snapshot.details.any((d) => identical(d, detail))) {
-              return;
-            }
-            open(detail, controller);
-          },
-        ),
         query: controller.query,
         backLabel: widget.backLabel,
         onBack: widget.onBack,
@@ -1045,7 +774,6 @@ class FeatureFeedViewState extends State<FeatureFeedView> {
         onSwitchView:
             widget.onQuery == null ||
                 !widget.isRootRoute ||
-                controller.bykcChosenKey != null ||
                 !uiShowsFeatureTabs(
                   controller.snapshot.feature,
                   controller.query,

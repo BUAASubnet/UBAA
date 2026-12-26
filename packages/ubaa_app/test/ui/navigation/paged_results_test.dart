@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/ui/common/paged_list.dart';
 import 'package:ubaa_app/src/ui/common/paged_results.dart';
 
 FeatureSnapshot page(
@@ -11,17 +12,7 @@ FeatureSnapshot page(
   status: FeatureLoadStatus.success,
   resolvedRoute: route,
   pagination: FeaturePagination(page: number, size: 2, total: 6),
-  details: [
-    for (final id in ids)
-      FeatureDetail(
-        title: '订单$id',
-        presentation: BykcCoursePresentation(
-          id: id,
-          courseName: '订单$id',
-          status: BykcCourseStatus.available,
-        ),
-      ),
-  ],
+  details: [for (final id in ids) FeatureDetail(title: '订单$id')],
 );
 
 void main() {
@@ -50,40 +41,49 @@ void main() {
     <int>[],
     [1, 2],
   ]) {
-    test('博雅空页或没有新增课程时结束续载，手动刷新可以重新发现课程：$ids', () {
-      final feed = PagedResults();
-      const query = FeatureQuery(page: 1);
-      FeatureSnapshot courses(int number, List<int> values) => FeatureSnapshot(
-        feature: FeatureId.bykc,
-        status: values.isEmpty
-            ? FeatureLoadStatus.empty
-            : FeatureLoadStatus.success,
-        pagination: FeaturePagination(page: number, size: 2, total: 20),
-        details: [
-          for (final id in values)
-            FeatureDetail(
-              title: '课程$id',
-              presentation: BykcCoursePresentation(
-                id: id,
-                courseName: '课程$id',
-                status: BykcCourseStatus.available,
-              ),
-            ),
-        ],
+    test('博雅空页或没有新增课程时终止重复续载，重置刷新可重新发现课程：$ids', () {
+      final paged = PagedList<BykcCourseCatalogItem>(
+        keyOf: (item) => item.course.id,
+        firstPage: 1,
       );
-      final first = courses(1, [1, 2]);
-      feed.accept(first, query);
-      final next = feed.begin(first, query)!;
-      final shown = feed.accept(courses(2, ids), next);
-      expect(shown.details.map((d) => d.title), ['课程1', '课程2']);
-      expect(feed.error, isNull);
-      expect(feed.hasMore, isFalse);
-      expect(feed.begin(shown, next), isNull);
-      feed.cancelPending();
-      feed.accept(courses(1, [1, 2]), query);
-      final refreshed = feed.accept(courses(2, [3, 4]), feed.recoveryQuery);
-      expect(refreshed.details, hasLength(4));
-      expect(feed.hasMore, isTrue);
+      List<BykcCourseCatalogItem> items(List<int> values) => [
+        for (final id in values)
+          BykcCourseCatalogItem(
+            course: BykcCourse(
+              id: id,
+              courseName: '课程$id',
+              status: BykcCourseStatus.available,
+              selectEligibility: ActionEligibility.unknown,
+              deselectEligibility: ActionEligibility.unknown,
+            ),
+            audienceCampuses: const <String>[],
+            hasSignPoints: false,
+          ),
+      ];
+      paged.acceptPage(
+        items([1, 2]),
+        pagination: const PageInfo(page: 1, size: 2, total: 20),
+      );
+      expect(paged.beginNextPage(), 2);
+      paged.acceptPage(
+        items(ids),
+        pagination: const PageInfo(page: 2, size: 2, total: 20),
+      );
+      expect(paged.items.map((i) => i.course.courseName), ['课程1', '课程2']);
+      expect(paged.error, isNotNull);
+      paged.beginRecovery();
+      expect(paged.beginNextPage(), 1);
+      paged.acceptPage(
+        items([1, 2]),
+        pagination: const PageInfo(page: 1, size: 2, total: 20),
+      );
+      expect(paged.beginNextPage(), 2);
+      paged.acceptPage(
+        items([3, 4]),
+        pagination: const PageInfo(page: 2, size: 2, total: 20),
+      );
+      expect(paged.items, hasLength(4));
+      expect(paged.canLoadNext, isTrue);
     });
   }
 
@@ -136,21 +136,24 @@ void main() {
   });
 
   test('零基请求续载去重，失败保留前页且重试原页', () {
-    final feed = PagedResults();
-    final first = page(1, [1, 2]);
-    const query = FeatureQuery(view: FeatureQueryView.cgyyOrders);
-    feed.accept(first, query);
-    final next = feed.begin(first, query)!;
-    expect(next.page, 1);
-    expect(feed.begin(first, query), isNull);
-    feed.fail();
-    expect(feed.details.map((d) => d.title), ['订单1', '订单2']);
-    expect(feed.begin(first, query)!.page, 1);
-    final merged = feed.accept(page(2, [2, 3]), next);
-    expect(merged.details.map((d) => d.title), ['订单1', '订单2', '订单3']);
-    expect(feed.error, isNull);
-    expect(merged.pagination!.total, 6);
-    expect(merged.pagination!.page, 2);
+    final paged = PagedList<int>(keyOf: (id) => id, firstPage: 0);
+    paged.acceptPage(const [
+      1,
+      2,
+    ], pagination: const PageInfo(page: 1, size: 2, total: 6));
+    expect(paged.beginNextPage(), 1);
+    expect(paged.beginNextPage(), isNull);
+    paged.fail();
+    expect(paged.items, const [1, 2]);
+    expect(paged.beginNextPage(), 1);
+    paged.acceptPage(const [
+      2,
+      3,
+    ], pagination: const PageInfo(page: 2, size: 2, total: 6));
+    expect(paged.items, const [1, 2, 3]);
+    expect(paged.error, isNull);
+    expect(paged.pageInfo!.total, 6);
+    expect(paged.pageInfo!.page, 2);
   });
 
   test('缺页码的空续页符合零基来件查询时，发布已复核的首页', () {

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
+import 'package:ubaa_app/ubaa_app.dart' show BykcChosenDetailKey, CoreSlotId;
 import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_app/src/ui/features/bykc/page.dart' show BykcTab;
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -75,12 +77,14 @@ void main() {
     await tapVisible(tester, find.widgetWithText(Card, '合成已选课 1'));
     backend.emptyNext = true;
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.host.queryFeature!(
-      FeatureId.bykc,
-      const FeatureQuery(
-        view: FeatureQueryView.bykcChosenCourses,
-        fullRefresh: true,
-      ),
+    await shell.host.store!.refreshDynamicSlot<
+      ReadResult<(BykcChosenCourse?, BykcCourseFullDetail?)>
+    >(const BykcChosenDetailKey(101), userInitiated: true, forceRefresh: true);
+    backend.emptyNext = true;
+    await shell.host.store!.refreshCoreSlot(
+      CoreSlotId.bykcChosen,
+      userInitiated: true,
+      forceRefresh: true,
     );
     await tester.pumpAndSettle();
     expect(find.text('退选'), findsNothing);
@@ -117,7 +121,7 @@ Future<BoyaTrace> _open(WidgetTester tester, {bool chosen = true}) async {
     await tapVisible(
       tester,
       find.descendant(
-        of: find.byType(SegmentedButton<FeatureQueryView>),
+        of: find.byType(SegmentedButton<BykcTab>),
         matching: find.text('已选'),
       ),
     );

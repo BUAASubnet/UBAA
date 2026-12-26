@@ -119,12 +119,20 @@ Future<void> openFeature(
 }
 
 /// 列表顶部常驻的搜索框；搜索不再藏在面板中。
-final searchField = find.byKey(const ValueKey<String>('feature-search-field'));
+final searchField = find.byWidgetPredicate(
+  (widget) =>
+      widget.key == const ValueKey<String>('feature-search-field') ||
+      widget.key == const ValueKey<String>('resource-search-field'),
+);
 
 /// 打开当前列表的筛选面板；没有可调条件的页面只有常驻搜索框，调用即失败。
 Future<void> openQueryPanel(WidgetTester tester) async {
   if (find.byTooltip('关闭筛选').hitTestable().evaluate().isNotEmpty) return;
-  final button = find.byKey(const ValueKey<String>('feature-filter-button'));
+  final button = find.byWidgetPredicate(
+    (widget) =>
+        widget.key == const ValueKey<String>('feature-filter-button') ||
+        widget.key == const ValueKey<String>('resource-filter-button'),
+  );
   if (button.hitTestable().evaluate().isEmpty) {
     fail('找不到可点击的筛选入口；测试不得直接修改页面内部状态');
   }

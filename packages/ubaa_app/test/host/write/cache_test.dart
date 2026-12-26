@@ -38,38 +38,39 @@ void main() {
               : null;
         }
         if (!writeGate.isCompleted) {
-          return const FeatureResult.success(
-            summary: '博雅课程',
-            details: <FeatureDetail>[
-              FeatureDetail(
-                title: '合成博雅',
-                actions: <FeatureAction>[
-                  BykcSelectAction(
-                    courseId: 42,
-                    eligibility: ActionEligibility.allowed,
-                  ),
-                ],
-              ),
-            ],
+          return const ReadResult<List<BykcChosenCourse>>(
+            resolvedRoute: ConnectionMode.direct,
+            data: <BykcChosenCourse>[],
           );
         }
         return readbackGate.future;
       }
       ..onFetchDynamicSlot = (key, _, _) async {
+        if (key is! BykcCoursesKey) return client.defaultDynamicValue(key);
         if (!writeGate.isCompleted) {
-          return const FeatureResult.success(
-            summary: '博雅课程',
-            details: <FeatureDetail>[
-              FeatureDetail(
-                title: '合成博雅',
-                actions: <FeatureAction>[
-                  BykcSelectAction(
-                    courseId: 42,
-                    eligibility: ActionEligibility.allowed,
+          return const ReadResult<BykcCourseCatalogPage>(
+            resolvedRoute: ConnectionMode.direct,
+            pagination: PageInfo(page: 1, size: 8, total: 1, totalPages: 1),
+            data: BykcCourseCatalogPage(
+              complete: true,
+              content: <BykcCourseCatalogItem>[
+                BykcCourseCatalogItem(
+                  course: BykcCourse(
+                    id: 42,
+                    courseName: '合成博雅',
+                    status: BykcCourseStatus.available,
+                    selectEligibility: ActionEligibility.allowed,
+                    deselectEligibility: ActionEligibility.denied,
                   ),
-                ],
-              ),
-            ],
+                  audienceCampuses: <String>[],
+                  hasSignPoints: false,
+                ),
+              ],
+              totalElements: 1,
+              totalPages: 1,
+              size: 8,
+              number: 1,
+            ),
           );
         }
         return readbackGate.future;
@@ -90,16 +91,16 @@ void main() {
     await accounts.settle(tester);
     await tester.pumpAndSettle();
     await openFeature(tester, FeatureId.bykc);
-    expect(find.widgetWithText(OutlinedButton, '选课'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '选课'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, '选课'));
+    await tester.tap(find.widgetWithText(FilledButton, '选课'));
     await tester.pump();
     expect(client.writeOperations, <WriteOperation>[
       WriteOperation.bykcSelectCourse,
     ]);
     expect(
       tester
-          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '选课中…'))
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '选课中…'))
           .onPressed,
       isNull,
     );

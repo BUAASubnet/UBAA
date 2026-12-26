@@ -14,6 +14,8 @@ FakeBridgeAdapter featureAdapter({
   readYgdkRecords,
   FutureOr<ReadResult<List<SigninClass>>> Function()? readSigninToday,
   FutureOr<Object> Function(CgyyKey)? readCgyy,
+  FutureOr<ReadResult<List<BykcChosenCourse>>> Function()? readBykcChosen,
+  FutureOr<Object> Function(BykcKey)? readBykc,
   Future<List<HomeTodo>> Function()? homeTodos,
   void Function(FakeBridgeSessionClient)? configure,
   int mutationSeq = 1,
@@ -78,10 +80,8 @@ FakeBridgeAdapter featureAdapter({
         const FeatureQuery(view: FeatureQueryView.examTerms),
       ),
       CoreSlotId.grades => read(FeatureId.grades, const FeatureQuery()),
-      CoreSlotId.bykcChosen => read(
-        FeatureId.bykc,
-        const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
-      ),
+      CoreSlotId.bykcChosen =>
+        readBykcChosen?.call() ?? client.defaultCoreValue(id),
       CoreSlotId.cgyyOrders =>
         readCgyy?.call(const CgyyOrdersKey()) ?? client.defaultCoreValue(id),
       CoreSlotId.spocAssignments => read(FeatureId.spoc, const FeatureQuery()),
@@ -117,19 +117,7 @@ FakeBridgeAdapter featureAdapter({
         FeatureId.grades,
         FeatureQuery(term: term),
       ),
-      BykcCoursesKey(:final page, :final size) => read(
-        FeatureId.bykc,
-        FeatureQuery(view: FeatureQueryView.summary, page: page, size: size),
-      ),
-      BykcCourseDetailKey(:final courseId, :final full) => read(
-        FeatureId.bykc,
-        FeatureQuery(
-          view: full
-              ? FeatureQueryView.bykcDetail
-              : FeatureQueryView.bykcChosenCourses,
-          courseId: '$courseId',
-        ),
-      ),
+      BykcKey() => readBykc?.call(key) ?? client.defaultDynamicValue(key),
       ClassroomsKey() =>
         readClassrooms?.call(key) ?? client.defaultDynamicValue(key),
       SpocDetailKey(:final assignmentId) => read(
@@ -152,21 +140,6 @@ FakeBridgeAdapter featureAdapter({
       CgyyKey() => readCgyy?.call(key) ?? client.defaultDynamicValue(key),
       LibbookKey() => readLibrary?.call(key) ?? client.defaultDynamicValue(key),
       LibraryLoansKey() => client.defaultDynamicValue(key),
-      BykcStatisticsKey() => read(
-        FeatureId.bykc,
-        const FeatureQuery(view: FeatureQueryView.bykcStatistics),
-      ),
-      BykcProfileKey() => read(
-        FeatureId.bykc,
-        const FeatureQuery(view: FeatureQueryView.bykcProfile),
-      ),
-      BykcChosenDetailKey(:final courseId) => read(
-        FeatureId.bykc,
-        FeatureQuery(
-          view: FeatureQueryView.bykcChosenCourses,
-          courseId: '$courseId',
-        ),
-      ),
       JudgeSummariesKey(:final includeExpired) => read(
         FeatureId.judge,
         FeatureQuery(includeExpired: includeExpired),

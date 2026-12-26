@@ -4,9 +4,10 @@ import 'package:ubaa_app/domain.dart';
 import 'display.dart' show BykcInfoLine;
 
 class BykcSection extends StatelessWidget {
-  const BykcSection(this.title, this.children);
+  const BykcSection(this.title, this.children, {super.key});
   final String title;
   final List<Widget> children;
+
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
@@ -23,7 +24,7 @@ class BykcSection extends StatelessWidget {
   );
 }
 
-List<Widget> bykcCourseCountLines(BykcCoursePresentation course) => [
+List<Widget> bykcCourseCountLines(BykcCourse course) => [
   BykcInfoLine('已报名', course.courseCurrentCount?.toString()),
   BykcInfoLine('人数上限', course.courseMaxCount?.toString()),
 ];

@@ -77,11 +77,6 @@ FeatureOverview? readonlyFeatureOverview(FeatureOverview? overview) =>
         code: value.code,
         sectionTimes: List.unmodifiable(value.sectionTimes),
       ),
-      BykcOverview value => value,
-      BykcChosenOverview value => BykcChosenOverview(
-        semesterStart: value.semesterStart,
-        semesterEnd: value.semesterEnd,
-      ),
       GraduateGradesOverview value => GraduateGradesOverview(
         grades: List.unmodifiable(value.grades),
         terms: List.unmodifiable(value.terms),
