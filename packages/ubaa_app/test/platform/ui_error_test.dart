@@ -118,6 +118,26 @@ void main() {
       expect(error.retryable, isTrue);
     });
 
+    test('iHome 未激活 414 提示先使用浏览器访问激活', () {
+      final error = const UiErrorMapper().fromCore(
+        CoreErrorPayload(
+          code: UbaaErrorCode.businessRejected,
+          kind: UbaaErrorKind.upstream,
+          retryable: false,
+          diagnostic: ErrorDiagnostic.parse(
+            '{"source":"crates/ubaa_core/src/features/ihome/mod.rs:111",'
+            '"stage":"response","reason":"ihome_not_activated","status":414}',
+          ),
+        ),
+      );
+
+      expect(error.code, UbaaErrorCode.businessRejected);
+      expect(error.title, 'iHome 尚未激活');
+      expect(error.message, '请先使用浏览器访问i.buaa.edu.cn激活');
+      expect(error.actionLabel, isNull);
+      expect(error.retryable, isFalse);
+    });
+
     test('云打印服务不可用与图书馆预约时段使用不同的恢复建议', () {
       final error = mapCoreError(code: UbaaErrorCode.businessUnavailable);
       expect(error.code, UbaaErrorCode.businessUnavailable);

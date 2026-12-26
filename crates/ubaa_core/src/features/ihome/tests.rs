@@ -64,6 +64,7 @@ struct Scenario {
     lose_post: bool,
     lose_readback: bool,
     external: bool,
+    not_activated: bool,
 }
 fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
     FnTransport(move |request: HttpRequest| {
@@ -112,6 +113,11 @@ fn transport(shared: Arc<Mutex<Scenario>>) -> impl HttpTransport + Clone {
         if s.unauthorized > 0 {
             s.unauthorized -= 1;
             response.status = 401;
+            return Ok(response);
+        }
+        if s.not_activated {
+            response.status = 414;
+            response.body = br#""account not activated""#.to_vec();
             return Ok(response);
         }
         if request.method == HttpMethod::Post {
@@ -388,4 +394,36 @@ fn diagnostics_contract_ihome区分业务失败语法错误与缺失数据() {
     let error = parser::envelope(r#"{"code":20000,"success":true}"#).unwrap_err();
     assert_eq!(error.code, ErrorCode::UpstreamChanged);
     assert_eq!(error.diagnostic().reason.as_deref(), Some("data_missing"));
+}
+
+#[test]
+fn ihome_414提示先在浏览器访问激活() {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+                let (mut runtime, _state, _root) = fixture(
+                    mode,
+                    Scenario {
+                        not_activated: true,
+                        ..Scenario::default()
+                    },
+                );
+                let error = get_page(&mut runtime, &IhomeQuery::default())
+                    .await
+                    .unwrap_err();
+                assert_eq!(error.code, ErrorCode::BusinessRejected);
+                assert_eq!(error.kind, ErrorKind::Upstream);
+                assert!(!error.retryable);
+                assert_eq!(error.message, "请先使用浏览器访问i.buaa.edu.cn激活");
+                assert_eq!(error.diagnostic().stage.as_deref(), Some("response"));
+                assert_eq!(
+                    error.diagnostic().reason.as_deref(),
+                    Some("ihome_not_activated")
+                );
+                assert_eq!(error.diagnostic().status, Some(414));
+            }
+        });
 }
