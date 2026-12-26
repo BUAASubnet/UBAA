@@ -467,6 +467,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeReadMode mode,
   });
 
+  /// 宿主前台恢复通知；按后台停留时长与网络变化决定是否重建连接池并触发路由探测。
+  ///
+  /// # Errors
+  /// 客户端已销毁时返回 `ClientDisposed`。
+  void onForegroundResumed({
+    required int backgroundMs,
+    required bool networkChanged,
+  });
+
   /// 宿主网络变化通知；仅在恢复联网时失效旧连接池并触发后台探针，不取消健康在途请求。
   ///
   /// # Errors

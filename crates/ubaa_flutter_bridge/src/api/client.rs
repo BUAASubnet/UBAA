@@ -414,6 +414,24 @@ impl BridgeClient {
         Ok(())
     }
 
+    /// 宿主前台恢复通知；按后台停留时长与网络变化决定是否重建连接池并触发路由探测。
+    ///
+    /// # Errors
+    /// 客户端已销毁时返回 `ClientDisposed`。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn on_foreground_resumed(
+        &self,
+        background_ms: u32,
+        network_changed: bool,
+    ) -> Result<(), BridgeError> {
+        let client = self.current_client()?;
+        client.on_foreground_resumed(
+            std::time::Duration::from_millis(u64::from(background_ms)),
+            network_changed,
+        );
+        Ok(())
+    }
+
     /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
     pub async fn export_raw_diagnostics(&self) -> String {
         let diagnostics = self.raw_diagnostics.clone();

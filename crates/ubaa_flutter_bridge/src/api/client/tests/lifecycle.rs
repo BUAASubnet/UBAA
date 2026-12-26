@@ -619,6 +619,53 @@ async fn routing_controls_and_account_fence_isolation() {
 }
 
 #[tokio::test]
+async fn foreground_resume_control_respects_client_lifecycle() {
+    let root = fixture();
+    let probe = CountingProbe::default();
+    let core_client = UbaaClient::with_routing(
+        StubTransport,
+        StubTransport,
+        FileSessionStore::new(root.join("core")).unwrap(),
+        None,
+        probe.clone(),
+    )
+    .unwrap();
+    let bridge = BridgeClient::from_core_at(root.join("core"), core_client);
+
+    bridge.on_foreground_resumed(1_500, false).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(probe.0.load(Ordering::SeqCst), 0);
+
+    bridge.on_foreground_resumed(10_000, false).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while probe.0.load(Ordering::SeqCst) < 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(probe.0.load(Ordering::SeqCst), 1);
+
+    bridge.on_foreground_resumed(0, true).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while probe.0.load(Ordering::SeqCst) < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(probe.0.load(Ordering::SeqCst), 2);
+
+    bridge.dispose().await.unwrap();
+    assert_eq!(
+        bridge.on_foreground_resumed(5_000, false).unwrap_err().code,
+        BridgeErrorCode::ClientDisposed
+    );
+    drop(bridge);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn 共享运行时关闭恢复许可时不向宿主取凭据() {
     let root = fixture();
     let client = UbaaClient::with_routing(
