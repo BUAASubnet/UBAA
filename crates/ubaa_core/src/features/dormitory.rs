@@ -5,21 +5,40 @@ mod parser;
 #[cfg(test)]
 mod tests;
 
-use crate::domain::{
-    DormitoryInfo, DormitorySnapshot, ElectricityMeter, ElectricityMeters, MeterKind,
-};
+use crate::cache::{CachedDormitoryMeter, CachedDormitoryMeters};
+use crate::domain::{DormitoryInfo, DormitorySnapshot, ElectricityMeter, MeterKind};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::internal::route_state::DormitoryCredential;
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 use md5::{Digest, Md5};
+use parser::{MeterCandidate, MeterSource};
 
 const PERSON_DETAIL: &str =
     "https://gy.buaa.edu.cn/appou/person/search/queryPersonDetailInfoByPersonsn";
-const METER_HOST: &str = "shsd.buaa.edu.cn";
-const METER_CATALOG: &str = "http://shsd.buaa.edu.cn/PubBuaa/QueryIdData";
-const XUEYUAN_AC_CATALOG: &str = "https://xylktsd.buaa.edu.cn/PubBuaa/QueryIdData";
-const METER_DETAIL: &str = "/BuaaPay/Meter";
+
+/// 宿舍位置、匹配电表读数及电表部分的诊断错误。
+#[derive(Debug)]
+pub struct DormitorySnapshotRead {
+    pub snapshot: DormitorySnapshot,
+    pub meter_error: Option<UbaaError>,
+}
+
+/// 本次读取对电表绑定缓存（L1 内存 + L2 本地 SQLite）的更新指令。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum MeterCacheUpdate {
+    Keep,
+    Store(CachedDormitoryMeters),
+    Invalidate,
+    None,
+}
+
+/// 带缓存更新指令的内部读取结果。
+#[derive(Debug)]
+pub(crate) struct DormitoryReadOutcome {
+    pub(crate) read: DormitorySnapshotRead,
+    pub(crate) cache: MeterCacheUpdate,
+}
 
 pub(crate) async fn info(runtime: &mut ClientRuntime) -> Result<DormitoryInfo> {
     for attempt in 0..2 {
@@ -36,17 +55,35 @@ pub(crate) async fn info(runtime: &mut ClientRuntime) -> Result<DormitoryInfo> {
     Err(parser::failure("dormitory_auth", "recovery_exhausted"))
 }
 
-pub(crate) async fn meters(runtime: &mut ClientRuntime) -> Result<ElectricityMeters> {
+#[cfg(test)]
+pub(crate) async fn meters(
+    runtime: &mut ClientRuntime,
+) -> Result<crate::domain::ElectricityMeters> {
     let snapshot = snapshot(runtime).await?;
-    Ok(ElectricityMeters {
+    Ok(crate::domain::ElectricityMeters {
         meters: snapshot.meters,
         meter_notice: snapshot.meter_notice,
     })
 }
 
+#[cfg(test)]
 pub(crate) async fn snapshot(runtime: &mut ClientRuntime) -> Result<DormitorySnapshot> {
+    snapshot_read(runtime).await.map(|read| read.snapshot)
+}
+
+#[cfg(test)]
+pub(crate) async fn snapshot_read(runtime: &mut ClientRuntime) -> Result<DormitorySnapshotRead> {
+    snapshot_read_with_cache(runtime, None)
+        .await
+        .map(|outcome| outcome.read)
+}
+
+pub(crate) async fn snapshot_read_with_cache(
+    runtime: &mut ClientRuntime,
+    cached_binding: Option<&CachedDormitoryMeters>,
+) -> Result<DormitoryReadOutcome> {
     for attempt in 0..2 {
-        let result = read(runtime).await;
+        let result = read(runtime, cached_binding).await;
         if let Err(error) = &result
             && error.is_business_authentication()
             && attempt == 0
@@ -66,16 +103,49 @@ async fn read_info(runtime: &mut ClientRuntime) -> Result<DormitoryInfo> {
     fetch_dormitory(runtime, &credential, generation, had_cached).await
 }
 
-async fn read(runtime: &mut ClientRuntime) -> Result<DormitorySnapshot> {
+async fn read(
+    runtime: &mut ClientRuntime,
+    cached_binding: Option<&CachedDormitoryMeters>,
+) -> Result<DormitoryReadOutcome> {
     let had_cached = runtime.feature_state().dormitory.credential().is_some();
     let credential = auth::ensure_credential(runtime).await?;
     let generation = runtime.feature_state().dormitory.generation();
     let dormitory = fetch_dormitory(runtime, &credential, generation, had_cached).await?;
-    let (meters, meter_notice) = fetch_meters(runtime, &dormitory, generation).await?;
-    Ok(DormitorySnapshot {
-        dormitory,
-        meters,
-        meter_notice,
+    let had_previous_cache = cached_binding.is_some();
+    if let Some(binding) = cached_binding.filter(|b| b.valid() && b.matches_dormitory(&dormitory)) {
+        match try_cached_meters(runtime, binding, generation).await? {
+            CachedReadResult::Used {
+                meters,
+                meter_notice,
+                meter_error,
+            } => {
+                return Ok(DormitoryReadOutcome {
+                    read: DormitorySnapshotRead {
+                        snapshot: DormitorySnapshot {
+                            dormitory,
+                            meters,
+                            meter_notice,
+                        },
+                        meter_error,
+                    },
+                    cache: MeterCacheUpdate::Keep,
+                });
+            }
+            CachedReadResult::Stale => {}
+        }
+    }
+    let (meters, meter_notice, meter_error, cache) =
+        fetch_meters(runtime, &dormitory, generation, had_previous_cache).await?;
+    Ok(DormitoryReadOutcome {
+        read: DormitorySnapshotRead {
+            snapshot: DormitorySnapshot {
+                dormitory,
+                meters,
+                meter_notice,
+            },
+            meter_error,
+        },
+        cache,
     })
 }
 
@@ -153,89 +223,316 @@ async fn fetch_dormitory(
     }
 }
 
+#[derive(Default)]
+struct HostHttps {
+    shsd: bool,
+    xylktsd: bool,
+}
+
+impl HostHttps {
+    const fn get(&self, source: MeterSource) -> bool {
+        match source {
+            MeterSource::Shsd => self.shsd,
+            MeterSource::Xylktsd => self.xylktsd,
+        }
+    }
+
+    fn set(&mut self, source: MeterSource, upgraded: bool) {
+        if upgraded {
+            match source {
+                MeterSource::Shsd => self.shsd = true,
+                MeterSource::Xylktsd => self.xylktsd = true,
+            }
+        }
+    }
+}
+
+async fn fetch_catalog(
+    runtime: &mut ClientRuntime,
+    source: MeterSource,
+    generation: u64,
+) -> Result<(Vec<MeterCandidate>, bool)> {
+    let catalog_url = url::Url::parse(parser::source_catalog_url(source))
+        .map_err(|_| parser::failure("meter_catalog", "url_invalid"))?;
+    let (response, upgraded_https) = get_meter_resource(
+        runtime,
+        &catalog_url,
+        parser::source_host(source),
+        generation,
+        "宿舍电表目录",
+    )
+    .await?;
+    let candidates = parser::candidates(&response.body, source)
+        .map_err(|error| error.with_response(&response.body, Some(response.status)))?;
+    Ok((candidates, upgraded_https))
+}
+
+struct CatalogBatch {
+    candidates: Vec<MeterCandidate>,
+    https: HostHttps,
+    expected_kinds: &'static [MeterKind],
+    ac_error: Option<UbaaError>,
+    lighting_error: Option<UbaaError>,
+}
+
+async fn load_catalogs(
+    runtime: &mut ClientRuntime,
+    dormitory: &DormitoryInfo,
+    generation: u64,
+) -> Result<CatalogBatch> {
+    if dormitory.campus != parser::XUEYUANLU_CAMPUS {
+        let (candidates, shsd_https) =
+            fetch_catalog(runtime, MeterSource::Shsd, generation).await?;
+        return Ok(CatalogBatch {
+            candidates,
+            https: HostHttps {
+                shsd: shsd_https,
+                xylktsd: false,
+            },
+            expected_kinds: &[MeterKind::AirConditioning, MeterKind::Lighting],
+            ac_error: None,
+            lighting_error: None,
+        });
+    }
+    // 学院路照明表在 shsd.buaa.edu.cn，空调表在 xylktsd.buaa.edu.cn。
+    let shsd = match fetch_catalog(runtime, MeterSource::Shsd, generation).await {
+        Ok(value) => Ok(value),
+        Err(error) if is_catalog_side_failure(&error) => Err(error),
+        Err(error) => return Err(error),
+    };
+    let xyl = match fetch_catalog(runtime, MeterSource::Xylktsd, generation).await {
+        Ok(value) => Ok(value),
+        Err(error) if is_catalog_side_failure(&error) => Err(error),
+        Err(error) => return Err(error),
+    };
+    match (shsd, xyl) {
+        (Ok((mut shsd_rows, shsd_https)), Ok((xyl_rows, xyl_https))) => {
+            shsd_rows.extend(xyl_rows);
+            Ok(CatalogBatch {
+                candidates: shsd_rows,
+                https: HostHttps {
+                    shsd: shsd_https,
+                    xylktsd: xyl_https,
+                },
+                expected_kinds: &[MeterKind::AirConditioning, MeterKind::Lighting],
+                ac_error: None,
+                lighting_error: None,
+            })
+        }
+        (Ok((shsd_rows, shsd_https)), Err(xyl_err)) => Ok(CatalogBatch {
+            candidates: shsd_rows,
+            https: HostHttps {
+                shsd: shsd_https,
+                xylktsd: false,
+            },
+            expected_kinds: &[MeterKind::Lighting],
+            ac_error: Some(xyl_err),
+            lighting_error: None,
+        }),
+        (Err(shsd_err), Ok((xyl_rows, xyl_https))) => Ok(CatalogBatch {
+            candidates: xyl_rows,
+            https: HostHttps {
+                shsd: false,
+                xylktsd: xyl_https,
+            },
+            expected_kinds: &[MeterKind::AirConditioning],
+            ac_error: None,
+            lighting_error: Some(shsd_err),
+        }),
+        (Err(shsd_err), Err(_)) => Err(shsd_err),
+    }
+}
+
+async fn read_single_meter(
+    runtime: &mut ClientRuntime,
+    target: &CachedDormitoryMeter,
+    https: &mut HostHttps,
+    generation: u64,
+) -> Result<ElectricityMeter> {
+    let mut url = url::Url::parse(parser::source_detail_url(target.source))
+        .map_err(|_| parser::failure("meter_detail", "url_invalid"))?;
+    if https.get(target.source) {
+        url.set_scheme("https")
+            .map_err(|()| parser::failure("meter_detail", "url_invalid"))?;
+    }
+    url.query_pairs_mut()
+        .append_pair("id", &target.id.to_string());
+    let (response, upgraded) = get_meter_resource(
+        runtime,
+        &url,
+        parser::source_host(target.source),
+        generation,
+        "宿舍电表读数",
+    )
+    .await?;
+    https.set(target.source, upgraded);
+    parser::meter(&response.body, target)
+        .map_err(|error| error.with_response(&response.body, Some(response.status)))
+}
+
+enum CachedReadResult {
+    Used {
+        meters: Vec<ElectricityMeter>,
+        meter_notice: Option<String>,
+        meter_error: Option<UbaaError>,
+    },
+    Stale,
+}
+
+async fn try_cached_meters(
+    runtime: &mut ClientRuntime,
+    cached: &CachedDormitoryMeters,
+    generation: u64,
+) -> Result<CachedReadResult> {
+    let mut https = HostHttps::default();
+    let mut meters = Vec::with_capacity(cached.meters.len());
+    let mut problems = Vec::new();
+    let mut meter_error = None;
+    for target in &cached.meters {
+        match read_single_meter(runtime, target, &mut https, generation).await {
+            Ok(meter) => meters.push(meter),
+            Err(error) if is_stale_cached_meter_error(&error) => {
+                tracing::info!(
+                    meter = parser::meter_kind_label(target.kind),
+                    code = ?error.code,
+                    status = error.diagnostic().status,
+                    reason = error.diagnostic().reason.as_deref(),
+                    "缓存的宿舍电表绑定已失效，回源重拉目录"
+                );
+                return Ok(CachedReadResult::Stale);
+            }
+            Err(error) if is_meter_read_failure(&error) => {
+                record_meter_error(
+                    parser::meter_kind_label(target.kind),
+                    error,
+                    &mut problems,
+                    &mut meter_error,
+                );
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    let meter_notice = (!problems.is_empty()).then(|| problems.join("；"));
+    Ok(CachedReadResult::Used {
+        meters,
+        meter_notice,
+        meter_error,
+    })
+}
+
+fn record_meter_error(
+    label: &'static str,
+    error: UbaaError,
+    problems: &mut Vec<String>,
+    meter_error: &mut Option<UbaaError>,
+) {
+    tracing::warn!(
+        meter = label,
+        code = ?error.code,
+        status = error.diagnostic().status,
+        reason = error.diagnostic().reason.as_deref(),
+        "宿舍电表读取失败"
+    );
+    if meter_error.is_none() {
+        *meter_error = Some(error.for_facade());
+    }
+    problems.push(format!("{label}电表读取失败，请稍后刷新"));
+}
+
 async fn fetch_meters(
     runtime: &mut ClientRuntime,
     dormitory: &DormitoryInfo,
     generation: u64,
-) -> Result<(Vec<ElectricityMeter>, Option<String>)> {
-    // 学院路按站点分表，沙河在同一目录里按地址后缀分表。ID 只在各自站点内唯一。
-    let sources: &[(&str, Option<MeterKind>)] = if dormitory.campus == "学院路校区" {
-        &[
-            (XUEYUAN_AC_CATALOG, Some(MeterKind::AirConditioning)),
-            (METER_CATALOG, Some(MeterKind::Lighting)),
-        ]
-    } else {
-        &[(METER_CATALOG, None)]
-    };
-    let mut meters = Vec::with_capacity(2);
+    had_previous_cache: bool,
+) -> Result<(
+    Vec<ElectricityMeter>,
+    Option<String>,
+    Option<UbaaError>,
+    MeterCacheUpdate,
+)> {
+    // 电表目录与读数接口为公开只读请求，绝不附带公寓 token 或 SSO 凭据。
+    let mut batch = load_catalogs(runtime, dormitory, generation).await?;
+    let (selected, match_problems, match_error) =
+        parser::select_meters_for_kinds(dormitory, batch.candidates, batch.expected_kinds);
     let mut problems = Vec::new();
-    let mut catalog_failure = None;
-    for &(source, fixed_kind) in sources {
-        // 目录与详情共用原站点，保留同站 HTTPS 升级。公开请求不附带公寓令牌。
-        let mut url =
-            url::Url::parse(source).map_err(|_| parser::failure("meter_catalog", "url_invalid"))?;
-        let catalog = match get_meter_resource(runtime, &url, generation, "宿舍电表目录").await
-        {
-            Ok((response, upgraded_https)) => {
-                if upgraded_https {
-                    url.set_scheme("https")
-                        .map_err(|()| parser::failure("meter_catalog", "url_invalid"))?;
-                }
-                parser::candidates(&response.body)
-                    .map_err(|error| error.with_response(&response.body, Some(response.status)))
-            }
-            Err(error) if is_meter_read_failure(&error) => Err(error),
-            Err(error) => return Err(error),
-        };
-        let candidates = match catalog {
-            Ok(candidates) => candidates,
-            Err(error) if let Some(kind) = fixed_kind => {
-                problems.push(format!(
-                    "{}电表目录读取失败，请稍后刷新",
-                    parser::label(kind)
-                ));
-                catalog_failure = Some(error);
-                continue;
-            }
-            Err(error) => return Err(error),
-        };
-        let (selected, notices) = parser::select_meters(dormitory, candidates, fixed_kind);
-        problems.extend(notices);
-        url.set_path(METER_DETAIL);
-        for (kind, candidate) in selected {
-            let label = parser::label(kind);
-            url.query_pairs_mut()
-                .clear()
-                .append_pair("id", &candidate.id.to_string());
-            // 单表故障不影响另一块表。会话、路线恢复和跳转校验错误仍交给调用方。
-            let reading = match get_meter_resource(runtime, &url, generation, "宿舍电表读数").await
+    let mut meter_error = None;
+    if let Some(error) = batch.ac_error {
+        record_meter_error("空调", error, &mut problems, &mut meter_error);
+    }
+    problems.extend(match_problems);
+    if let Some(error) = batch.lighting_error {
+        record_meter_error("照明", error, &mut problems, &mut meter_error);
+    }
+    if meter_error.is_none() {
+        meter_error = match_error;
+    }
+
+    let mut meters = Vec::with_capacity(selected.len());
+    for target in &selected {
+        // 单表故障不影响另一块表。会话、路线恢复和跳转校验错误仍交给调用方。
+        let reading = match read_single_meter(runtime, target, &mut batch.https, generation).await {
+            Ok(meter) => Ok(meter),
+            Err(error)
+                if is_meter_read_failure(&error)
+                    || (error.code == ErrorCode::UpstreamChanged
+                        && error.diagnostic().stage.as_deref() == Some("meter_detail")) =>
             {
-                Ok((response, _)) => parser::meter(&response.body, &candidate, kind),
-                Err(error) if is_meter_read_failure(&error) => Err(error),
-                Err(error) => return Err(error),
-            };
-            match reading {
-                Ok(meter) => meters.push(meter),
-                Err(error) => {
-                    tracing::warn!(
-                        meter = label,
-                        code = ?error.code,
-                        status = error.diagnostic().status,
-                        reason = error.diagnostic().reason.as_deref(),
-                        "宿舍电表读取失败"
-                    );
-                    problems.push(format!("{label}电表读取失败，请稍后刷新"));
-                }
+                Err(error)
             }
+            Err(error) => return Err(error),
+        };
+        match reading {
+            Ok(meter) => meters.push(meter),
+            Err(error) => record_meter_error(
+                parser::meter_kind_label(target.kind),
+                error,
+                &mut problems,
+                &mut meter_error,
+            ),
         }
     }
-    if meters.is_empty()
-        && let Some(error) = catalog_failure
-    {
-        return Err(error);
-    }
     let meter_notice = (!problems.is_empty()).then(|| problems.join("；"));
-    Ok((meters, meter_notice))
+    let cache = next_cache_update(
+        dormitory,
+        selected,
+        meters.len(),
+        meter_error.is_none(),
+        had_previous_cache,
+    );
+    Ok((meters, meter_notice, meter_error, cache))
+}
+
+fn next_cache_update(
+    dormitory: &DormitoryInfo,
+    selected: Vec<CachedDormitoryMeter>,
+    read_count: usize,
+    no_error: bool,
+    had_previous_cache: bool,
+) -> MeterCacheUpdate {
+    if no_error && selected.len() == 2 && read_count == 2 {
+        let binding = CachedDormitoryMeters::from_dormitory(dormitory, selected);
+        if binding.valid() {
+            return MeterCacheUpdate::Store(binding);
+        }
+    }
+    if had_previous_cache {
+        MeterCacheUpdate::Invalidate
+    } else {
+        MeterCacheUpdate::None
+    }
+}
+
+fn is_catalog_side_failure(error: &UbaaError) -> bool {
+    is_meter_read_failure(error)
+        || (error.code == ErrorCode::UpstreamChanged
+            && error.diagnostic().stage.as_deref() == Some("meter_catalog"))
+}
+
+fn is_stale_cached_meter_error(error: &UbaaError) -> bool {
+    error.code == ErrorCode::BusinessRejected
+        || error.diagnostic().status == Some(500)
+        || (error.code == ErrorCode::UpstreamChanged
+            && error.diagnostic().stage.as_deref() == Some("meter_detail"))
 }
 
 fn is_meter_read_failure(error: &UbaaError) -> bool {
@@ -268,6 +565,7 @@ fn meter_status_error(response: &HttpResponse, feature: &str) -> UbaaError {
 async fn get_meter_resource(
     runtime: &mut ClientRuntime,
     direct_url: &url::Url,
+    allowed_host: &str,
     generation: u64,
     feature: &'static str,
 ) -> Result<(HttpResponse, bool)> {
@@ -281,14 +579,14 @@ async fn get_meter_resource(
     if response.status == 200 {
         return Ok((response, direct_url.scheme() == "https"));
     }
-    // 校外公网出口访问 shsd.buaa.edu.cn 时，HTTP 会 302 升级至同路径 HTTPS；
-    // 校内路径仍直接返回 HTTP 200（HTTPS 端可能 TLS EOF），因此仅在收到 3xx 时按白名单升级一次。
+    // 校外公网出口访问 shsd/xylktsd.buaa.edu.cn 时，HTTP 会 302 升级至同路径 HTTPS；
+    // 校内路径可能直接返回 HTTP 200（HTTPS 端可能 TLS EOF），因此仅在收到 3xx 时按同主机白名单升级一次。
     if direct_url.scheme() == "http" && matches!(response.status, 301 | 302 | 303 | 307 | 308) {
         let location = response.header_first("location").ok_or_else(|| {
             parser::failure("meter_redirect", "location_missing").with_http_status(response.status)
         })?;
         let upgraded = auth::next_target(&response.final_url, location, runtime.mode())?;
-        if !is_valid_meter_https_upgrade(direct_url, &upgraded) {
+        if !is_valid_meter_https_upgrade(direct_url, &upgraded, allowed_host) {
             return Err(parser::failure("meter_redirect", "target_not_allowed")
                 .with_http_status(response.status));
         }
@@ -307,9 +605,9 @@ async fn get_meter_resource(
     Err(meter_status_error(&response, feature))
 }
 
-fn is_valid_meter_https_upgrade(origin: &url::Url, target: &url::Url) -> bool {
+fn is_valid_meter_https_upgrade(origin: &url::Url, target: &url::Url, allowed_host: &str) -> bool {
     origin.scheme() == "http"
-        && crate::connection::is_valid_auth_target(target, &[METER_HOST], true, &[])
+        && crate::connection::is_valid_auth_target(target, &[allowed_host], true, &[])
         && target.fragment().is_none()
         && target.path() == origin.path()
         && target.query() == origin.query()

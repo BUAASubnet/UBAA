@@ -112,7 +112,7 @@ fn auth_response_cases(route: ConnectionMode) -> Vec<(HttpRequest, HttpResponse)
                 ),
                 Vec::new(),
             ),
-            &json!({"code":0,"personvo":{"name":"fixture-private-dorm-name","personsn":"fixture-private-dorm-sn","bedCode":"fixture-private-dorm-bed","dormitoryinfo":"fixture-private-dorm-info"}}),
+            &json!({"code":0,"personvo":{"name":"fixture-private-dorm-name","personsn":"fixture-private-dorm-sn","address":"fixture-private-home-address","bedCode":"fixture-bed-code","dormitoryinfo":"测试校区-东区-03公寓-2层-250-3号床"}}),
         ),
     ]
 }
@@ -152,16 +152,78 @@ async fn 业务认证诊断遮蔽已证端点的凭据和身份字段() {
         assert_eq!(response_json(&records[12])["user"], "[已隐藏]");
         assert_eq!(response_json(&records[13])["personvo"]["name"], "[已隐藏]");
         assert_eq!(
-            response_json(&records[13])["personvo"]["dormitoryinfo"],
+            response_json(&records[13])["personvo"]["personsn"],
             "[已隐藏]"
         );
         assert_eq!(
-            response_json(&records[13])["personvo"]["bedCode"],
+            response_json(&records[13])["personvo"]["address"],
             "[已隐藏]"
+        );
+        assert_eq!(
+            response_json(&records[13])["personvo"]["dormitoryinfo"],
+            "测试校区-东区-03公寓-2层-250-3号床"
+        );
+        assert_eq!(
+            response_json(&records[13])["personvo"]["bedCode"],
+            "fixture-bed-code"
         );
         let detail_url = records[13]["url"].as_str().unwrap();
         assert!(detail_url.contains("personsn=[已隐藏]"), "{detail_url}");
         assert!(detail_url.contains("accessKey=[已隐藏]"), "{detail_url}");
+    }
+}
+
+#[tokio::test]
+async fn 宿舍电表诊断保留完整目录与公开电表地址() {
+    let catalog: Vec<Value> = (0..650)
+        .map(|index| {
+            json!({
+                "id": 1000 + index,
+                "address": format!("3公寓中楼-2-{index:03}[空调]"),
+                "campus": "测试校区",
+                "building": "测试3号公寓中楼",
+                "floor": "2",
+                "room": format!("{index:03}"),
+            })
+        })
+        .collect();
+    let catalog_body = serde_json::to_vec(&catalog).unwrap();
+    assert!(
+        catalog_body.len() > 64 * 1024,
+        "测试夹具需超过 64 KiB 以验证目录不截断"
+    );
+    let meter_body = json!({
+        "id": 1649,
+        "meterNo": "*0649",
+        "address": "3公寓中楼-2-649[空调]",
+        "readingTime": "2026-01-02T00:00:00",
+        "remain": 112.0,
+        "price": 0.48
+    });
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let catalog_url = route_url(route, "http://shsd.buaa.edu.cn/PubBuaa/QueryIdData");
+        let meter_url = route_url(route, "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=1649");
+        let text = record_exchanges(
+            route,
+            vec![
+                (
+                    HttpRequest::get(&catalog_url),
+                    HttpResponse::new(200, &catalog_url, catalog_body.clone()),
+                ),
+                json_exchange(HttpRequest::get(&meter_url), &meter_body),
+            ],
+        )
+        .await;
+        let records = records(&text);
+        let exported_catalog = response_json(&records[0]);
+        let rows = exported_catalog
+            .as_array()
+            .expect("完整目录应为有效 JSON 数组");
+        assert_eq!(rows.len(), catalog.len());
+        assert_eq!(rows[0]["address"], "3公寓中楼-2-000[空调]");
+        assert_eq!(rows[649]["address"], "3公寓中楼-2-649[空调]");
+        let exported_meter = response_json(&records[1]);
+        assert_eq!(exported_meter["address"], "3公寓中楼-2-649[空调]");
     }
 }
 

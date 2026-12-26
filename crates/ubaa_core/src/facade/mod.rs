@@ -49,6 +49,7 @@ pub use crate::domain::{
     DormitoryInfo, DormitorySnapshot, ElectricityMeter, ElectricityMeters, MeterKind,
 };
 pub use crate::domain::{HealthCloudEvent, HealthCloudPage, HealthCloudReport, HealthCloudYear};
+pub use dormitory::DormitorySnapshotRead;
 mod interactive_auth;
 mod read;
 pub use crate::domain::{
@@ -138,10 +139,10 @@ pub use crate::cache::{
     CachePublication, CacheQuery, CacheRecord, CacheResult, CacheScope, CacheUsage, CacheWriteMode,
     CachedBykcChosen, CachedBykcChosenCourse, CachedBykcSignWindow, CachedCampusItem,
     CachedCampusMetrics, CachedCgyyOrder, CachedCgyyOrdersPage, CachedDisplayProfile,
-    CachedEvaluationCourse, CachedEvaluationCourses, CachedGradeScoreBaseline,
-    CachedGradeScoreEntry, CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass,
-    CachedYgdkItem, CachedYgdkOverview, CommitOutcome, GradeBaselineDegree, OfflineRepository,
-    ReadFence, SubscopeFailure,
+    CachedDormitoryMeter, CachedDormitoryMeters, CachedEvaluationCourse, CachedEvaluationCourses,
+    CachedGradeScoreBaseline, CachedGradeScoreEntry, CachedMaskedProfile, CachedMeterSource,
+    CachedSemesterSchedule, CachedSigninClass, CachedYgdkItem, CachedYgdkOverview, CommitOutcome,
+    DORMITORY_METERS_TTL_SECS, GradeBaselineDegree, OfflineRepository, ReadFence, SubscopeFailure,
 };
 
 mod finance;

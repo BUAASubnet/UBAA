@@ -120,8 +120,6 @@ fn personal_key(key: &str) -> bool {
             | "teachername"
             | "student"
             | "personsn"
-            | "dormitoryinfo"
-            | "bedcode"
     )
 }
 

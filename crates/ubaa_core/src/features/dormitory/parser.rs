@@ -1,11 +1,45 @@
 //! 宿舍详情、电表目录与单表读数解析。
 
+use crate::cache::{CachedDormitoryMeter, CachedMeterSource};
 use crate::domain::{DormitoryInfo, ElectricityMeter, MeterKind};
 use crate::error::{Result, UbaaError};
 use serde_json::Value;
 
+pub(super) const XUEYUANLU_CAMPUS: &str = "学院路校区";
+
+pub(super) type MeterSource = CachedMeterSource;
+
+pub(super) const fn source_host(source: MeterSource) -> &'static str {
+    match source {
+        MeterSource::Shsd => "shsd.buaa.edu.cn",
+        MeterSource::Xylktsd => "xylktsd.buaa.edu.cn",
+    }
+}
+
+pub(super) const fn source_catalog_url(source: MeterSource) -> &'static str {
+    match source {
+        MeterSource::Shsd => "http://shsd.buaa.edu.cn/PubBuaa/QueryIdData",
+        MeterSource::Xylktsd => "https://xylktsd.buaa.edu.cn/PubBuaa/QueryIdData",
+    }
+}
+
+pub(super) const fn source_detail_url(source: MeterSource) -> &'static str {
+    match source {
+        MeterSource::Shsd => "http://shsd.buaa.edu.cn/BuaaPay/Meter",
+        MeterSource::Xylktsd => "https://xylktsd.buaa.edu.cn/BuaaPay/Meter",
+    }
+}
+
+pub(super) const fn meter_kind_label(kind: MeterKind) -> &'static str {
+    match kind {
+        MeterKind::AirConditioning => "空调",
+        MeterKind::Lighting => "照明",
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct MeterCandidate {
+    pub source: MeterSource,
     pub id: i64,
     pub address: String,
     pub campus: String,
@@ -181,7 +215,16 @@ pub(super) fn dormitory(bytes: &[u8]) -> Result<DormitoryInfo> {
     }
 }
 
-pub(super) fn candidates(bytes: &[u8]) -> Result<Vec<MeterCandidate>> {
+fn normalize_address(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| !matches!(ch, '\r' | '\n'))
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+pub(super) fn candidates(bytes: &[u8], source: MeterSource) -> Result<Vec<MeterCandidate>> {
     let root: Value =
         serde_json::from_slice(bytes).map_err(|_| failure("meter_catalog", "json_invalid"))?;
     let rows = root
@@ -195,10 +238,12 @@ pub(super) fn candidates(bytes: &[u8]) -> Result<Vec<MeterCandidate>> {
                 .and_then(Value::as_i64)
                 .filter(|value| *value >= 0)
                 .ok_or_else(|| failure("meter_catalog", "id_required"))?;
+            let address = normalize_address(&required_string(row, "address", "meter_catalog")?);
             // 非宿舍公共区域行可能缺少楼层或房间文案，保留字段类型校验但不因空字符串中断整个目录。
             Ok(MeterCandidate {
+                source,
                 id,
-                address: required_string(row, "address", "meter_catalog")?,
+                address,
                 campus: required_string(row, "campus", "meter_catalog")?,
                 building: string_field(row, "building", "meter_catalog")?,
                 floor: string_field(row, "floor", "meter_catalog")?,
@@ -208,30 +253,64 @@ pub(super) fn candidates(bytes: &[u8]) -> Result<Vec<MeterCandidate>> {
         .collect()
 }
 
-pub(super) fn label(kind: MeterKind) -> &'static str {
-    match kind {
-        MeterKind::AirConditioning => "空调",
-        MeterKind::Lighting => "照明",
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Wing {
+    North,
+    South,
+    Center,
+    East,
+    West,
+}
+
+fn parse_strict_digits(value: &str) -> Option<u32> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty() && trimmed.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| trimmed.parse().ok())
+        .flatten()
+}
+
+fn address_room_segment(candidate: &MeterCandidate) -> Option<&str> {
+    let base = match candidate.source {
+        MeterSource::Shsd => candidate
+            .address
+            .strip_suffix("[空调]")
+            .or_else(|| candidate.address.strip_suffix("[照明]"))
+            .unwrap_or(&candidate.address),
+        MeterSource::Xylktsd => &candidate.address,
+    };
+    base.rsplit_once('-').map(|(_, room)| room.trim())
+}
+
+fn candidate_room_number(candidate: &MeterCandidate) -> Option<u32> {
+    let room = candidate.room.trim();
+    // 核对目录 address 末段与 room 字段一致，防止上游错录房号导致串表（如沙河2公寓中楼405/406）。
+    if address_room_segment(candidate) != Some(room) {
+        return None;
+    }
+    match candidate.source {
+        MeterSource::Shsd => parse_strict_digits(room),
+        MeterSource::Xylktsd => room.strip_suffix("空调").and_then(parse_strict_digits),
     }
 }
 
-fn meter_room(
-    candidate: &MeterCandidate,
-    fixed_kind: Option<MeterKind>,
-) -> Option<(MeterKind, &str)> {
-    let room = candidate.room.as_str();
-    let address = &candidate.address;
-    match fixed_kind {
-        Some(kind) if address.rsplit_once('-')?.1 == room => {
-            let number = match kind {
-                MeterKind::AirConditioning => room.strip_suffix("空调")?,
-                MeterKind::Lighting => room,
-            };
-            Some((kind, number))
+fn kind(candidate: &MeterCandidate) -> Option<MeterKind> {
+    match candidate.source {
+        MeterSource::Shsd => {
+            if candidate.address.ends_with("[空调]") {
+                Some(MeterKind::AirConditioning)
+            } else if candidate.address.ends_with("[照明]") {
+                Some(MeterKind::Lighting)
+            } else if candidate.campus == XUEYUANLU_CAMPUS && !candidate.address.ends_with(']') {
+                // shsd.buaa.edu.cn 官方定位为「学院路照明表及沙河照明空调表」，学院路条目无方括号后缀且全为照明表。
+                Some(MeterKind::Lighting)
+            } else {
+                None
+            }
         }
-        None if address.ends_with("[空调]") => Some((MeterKind::AirConditioning, room)),
-        None if address.ends_with("[照明]") => Some((MeterKind::Lighting, room)),
-        _ => None,
+        MeterSource::Xylktsd => {
+            // xylktsd.buaa.edu.cn 官方定位为「学院路空调表」，仅匹配数字房号空调表并跳过值班室/备用项。
+            candidate_room_number(candidate).map(|_| MeterKind::AirConditioning)
+        }
     }
 }
 
@@ -244,64 +323,214 @@ fn first_number(value: &str) -> Option<u32> {
     (!digits.is_empty()).then(|| digits.parse().ok()).flatten()
 }
 
-fn normalized_room(value: &str) -> String {
-    value
-        .trim()
-        .trim_end_matches(|ch: char| ch.is_ascii_alphabetic())
-        .to_owned()
+fn wing_from_building(value: &str) -> Option<Wing> {
+    let trimmed = value.trim();
+    let trimmed = trimmed.strip_suffix("空调").unwrap_or(trimmed).trim();
+    if trimmed.contains("北楼") {
+        Some(Wing::North)
+    } else if trimmed.contains("南楼") {
+        Some(Wing::South)
+    } else if trimmed.contains("中楼") {
+        Some(Wing::Center)
+    } else if trimmed.ends_with('东') || trimmed.ends_with("东楼") {
+        Some(Wing::East)
+    } else if trimmed.ends_with('西') || trimmed.ends_with("西楼") {
+        Some(Wing::West)
+    } else {
+        None
+    }
 }
 
+fn wing_from_letter(letter: u8) -> Option<Wing> {
+    match letter.to_ascii_uppercase() {
+        b'B' => Some(Wing::North),
+        b'N' => Some(Wing::South),
+        b'Z' => Some(Wing::Center),
+        _ => None,
+    }
+}
+
+fn parse_dormitory_room(value: &str) -> Option<(u32, Option<Wing>)> {
+    let trimmed = value.trim();
+    if let Some(number) = parse_strict_digits(trimmed) {
+        return Some((number, None));
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 {
+        if bytes[bytes.len() - 1].is_ascii_alphabetic() {
+            let (digits, suffix) = trimmed.split_at(bytes.len() - 1);
+            if let Some(number) = parse_strict_digits(digits) {
+                return Some((number, wing_from_letter(suffix.as_bytes()[0])));
+            }
+        }
+        if bytes[0].is_ascii_alphabetic() {
+            let (prefix, digits) = trimmed.split_at(1);
+            if let Some(number) = parse_strict_digits(digits) {
+                return Some((number, wing_from_letter(prefix.as_bytes()[0])));
+            }
+        }
+    }
+    let stripped = trimmed.trim_end_matches(|ch: char| ch.is_ascii_alphabetic());
+    parse_strict_digits(stripped).map(|number| (number, None))
+}
+
+fn building_matches(
+    dorm_building: &str,
+    dorm_building_num: Option<u32>,
+    candidate: &MeterCandidate,
+) -> bool {
+    if let Some(target) = dorm_building_num {
+        return first_number(&candidate.building) == Some(target);
+    }
+    let dorm = dorm_building.trim();
+    if dorm.is_empty() {
+        return false;
+    }
+    let addr_prefix = candidate
+        .address
+        .split('-')
+        .next()
+        .map_or_default(str::trim);
+    candidate.building == dorm || addr_prefix == dorm
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum MeterMatchOutcome {
+    Matched,
+    NotFound,
+    Ambiguous,
+}
+
+#[cfg(test)]
 pub(super) fn select_meters(
     dormitory: &DormitoryInfo,
     candidates: Vec<MeterCandidate>,
-    fixed_kind: Option<MeterKind>,
-) -> (Vec<(MeterKind, MeterCandidate)>, Vec<String>) {
-    let building = first_number(&dormitory.building);
+) -> (Vec<CachedDormitoryMeter>, Vec<String>, Option<UbaaError>) {
+    select_meters_for_kinds(
+        dormitory,
+        candidates,
+        &[MeterKind::AirConditioning, MeterKind::Lighting],
+    )
+}
+
+pub(super) fn select_meters_for_kinds(
+    dormitory: &DormitoryInfo,
+    candidates: Vec<MeterCandidate>,
+    expected_kinds: &[MeterKind],
+) -> (Vec<CachedDormitoryMeter>, Vec<String>, Option<UbaaError>) {
+    let building_num = first_number(&dormitory.building);
+    let building_text = dormitory.building.trim();
     let floor = first_number(&dormitory.floor);
-    let room = normalized_room(&dormitory.room);
-    if building.is_none() || floor.is_none() || room.is_empty() {
-        return (Vec::new(), vec!["宿舍位置缺少可匹配的电表字段".into()]);
+    let room_parsed = parse_dormitory_room(&dormitory.room);
+    let building_wing = wing_from_building(&dormitory.building);
+    let Some((room_number, room_wing)) = room_parsed else {
+        return location_unmatchable();
+    };
+    if (building_num.is_none() && building_text.is_empty()) || floor.is_none() {
+        return location_unmatchable();
     }
-    let matching = candidates
+    if let (Some(bw), Some(rw)) = (building_wing, room_wing)
+        && bw != rw
+    {
+        return location_unmatchable();
+    }
+
+    let mut matching = candidates
         .into_iter()
         .filter(|candidate| {
             candidate.campus == dormitory.campus
-                && first_number(&candidate.building) == building
+                && building_matches(&dormitory.building, building_num, candidate)
                 && first_number(&candidate.floor) == floor
-        })
-        .filter_map(|candidate| {
-            let (kind, candidate_room) = meter_room(&candidate, fixed_kind)?;
-            (normalized_room(candidate_room) == room).then_some((kind, candidate))
+                && candidate_room_number(candidate) == Some(room_number)
         })
         .collect::<Vec<_>>();
+
+    if let Some(wing) = building_wing {
+        matching.retain(|candidate| wing_from_building(&candidate.building) == Some(wing));
+    } else if let Some(wing) = room_wing
+        && matching.iter().any(|candidate| {
+            matches!(
+                wing_from_building(&candidate.building),
+                Some(Wing::North | Wing::South | Wing::Center)
+            )
+        })
+    {
+        matching.retain(|candidate| wing_from_building(&candidate.building) == Some(wing));
+    }
+
     let mut selected = Vec::new();
     let mut problems = Vec::new();
-    for expected in [MeterKind::AirConditioning, MeterKind::Lighting] {
-        if fixed_kind.is_some_and(|kind| kind != expected) {
-            continue;
-        }
-        let label = label(expected);
+    let mut ac_outcome = MeterMatchOutcome::Matched;
+    let mut lighting_outcome = MeterMatchOutcome::Matched;
+    for &expected in expected_kinds {
+        let label = meter_kind_label(expected);
         let mut matches = matching
             .iter()
-            .filter(|(kind, _)| *kind == expected)
-            .map(|(_, candidate)| candidate.clone())
+            .filter(|candidate| kind(candidate) == Some(expected))
+            .cloned()
             .collect::<Vec<_>>();
-        matches.sort_by_key(|candidate| candidate.id);
-        matches.dedup_by_key(|candidate| candidate.id);
-        match matches.len() {
-            1 => selected.push((expected, matches.remove(0))),
-            0 => problems.push(format!("未找到{label}电表")),
-            _ => problems.push(format!("{label}电表不唯一，请人工核对")),
+        matches.sort_by_key(|candidate| (candidate.source, candidate.id));
+        matches.dedup_by_key(|candidate| (candidate.source, candidate.id));
+        let outcome = match matches.len() {
+            1 => {
+                let candidate = matches.remove(0);
+                selected.push(CachedDormitoryMeter {
+                    source: candidate.source,
+                    id: candidate.id,
+                    kind: expected,
+                    address: candidate.address,
+                });
+                MeterMatchOutcome::Matched
+            }
+            0 => {
+                problems.push(format!("未找到{label}电表"));
+                MeterMatchOutcome::NotFound
+            }
+            _ => {
+                problems.push(format!("{label}电表不唯一，请人工核对"));
+                MeterMatchOutcome::Ambiguous
+            }
+        };
+        match expected {
+            MeterKind::AirConditioning => ac_outcome = outcome,
+            MeterKind::Lighting => lighting_outcome = outcome,
         }
     }
-    (selected, problems)
+    let reason = match (ac_outcome, lighting_outcome) {
+        (MeterMatchOutcome::Matched, MeterMatchOutcome::Matched) => None,
+        (MeterMatchOutcome::Ambiguous, MeterMatchOutcome::Ambiguous) => {
+            Some("both_meters_ambiguous")
+        }
+        (MeterMatchOutcome::Ambiguous, MeterMatchOutcome::Matched) => {
+            Some("air_conditioning_ambiguous")
+        }
+        (MeterMatchOutcome::Matched, MeterMatchOutcome::Ambiguous) => Some("lighting_ambiguous"),
+        (MeterMatchOutcome::NotFound, MeterMatchOutcome::NotFound) => Some("both_meters_not_found"),
+        (MeterMatchOutcome::NotFound, MeterMatchOutcome::Matched) => {
+            Some("air_conditioning_not_found")
+        }
+        (MeterMatchOutcome::Matched, MeterMatchOutcome::NotFound) => Some("lighting_not_found"),
+        (MeterMatchOutcome::Ambiguous, MeterMatchOutcome::NotFound)
+        | (MeterMatchOutcome::NotFound, MeterMatchOutcome::Ambiguous) => Some("meter_match_mixed"),
+    };
+    let match_error = reason.map(|reason| {
+        UbaaError::upstream_changed("宿舍电表未能唯一匹配").with_diagnostic("meter_match", reason)
+    });
+    (selected, problems, match_error)
 }
 
-pub(super) fn meter(
-    bytes: &[u8],
-    candidate: &MeterCandidate,
-    kind: MeterKind,
-) -> Result<ElectricityMeter> {
+fn location_unmatchable() -> (Vec<CachedDormitoryMeter>, Vec<String>, Option<UbaaError>) {
+    (
+        Vec::new(),
+        vec!["宿舍位置缺少可匹配的电表字段".into()],
+        Some(
+            UbaaError::upstream_changed("宿舍位置缺少可匹配的电表字段")
+                .with_diagnostic("meter_match", "location_unmatchable"),
+        ),
+    )
+}
+
+pub(super) fn meter(bytes: &[u8], target: &CachedDormitoryMeter) -> Result<ElectricityMeter> {
     let root: Value =
         serde_json::from_slice(bytes).map_err(|_| failure("meter_detail", "json_invalid"))?;
     let root = object(&root, "meter_detail")?;
@@ -310,11 +539,11 @@ pub(super) fn meter(
         .and_then(Value::as_i64)
         .filter(|value| *value >= 0)
         .ok_or_else(|| failure("meter_detail", "id_required"))?;
-    if id != candidate.id {
+    if id != target.id {
         return Err(failure("meter_detail", "id_mismatch"));
     }
-    let address = required_string(root, "address", "meter_detail")?;
-    if address != candidate.address {
+    let address = normalize_address(&required_string(root, "address", "meter_detail")?);
+    if address != target.address {
         return Err(failure("meter_detail", "address_mismatch"));
     }
     let remaining_kwh = nonnegative_number(root, "remain", "meter_detail")?;
@@ -338,7 +567,7 @@ pub(super) fn meter(
     Ok(ElectricityMeter {
         id,
         meter_no: required_string(root, "meterNo", "meter_detail")?,
-        kind,
+        kind: target.kind,
         address,
         remaining_kwh,
         unit_price_ten_thousandths,
