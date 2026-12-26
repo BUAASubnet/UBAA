@@ -151,7 +151,7 @@ void main() {
 
 class _RecycleFiles extends Files {
   @override
-  Future<BhpanPage> read(BhpanRead query) async {
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) async {
     if (query.view != BhpanReadView.recycle) return super.read(query);
     reads.add(query);
     return page([
@@ -167,7 +167,7 @@ class _RecycleFiles extends Files {
 
 class _ReboundFiles extends Files {
   @override
-  Future<BhpanPage> read(BhpanRead query) async {
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) async {
     reads.add(query);
     if (query.view == BhpanReadView.personalRoot)
       return page([

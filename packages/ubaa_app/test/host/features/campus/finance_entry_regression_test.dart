@@ -12,37 +12,43 @@ import '../../support/host_harness.dart';
 
 const _account = 'c1b2c3d4e5f678901234567890abcdef';
 
-FinanceSnapshot _snapshot({required bool cached}) => FinanceSnapshot(
-  entries: [
-    FinanceIncome(
-      id: 'fixture-income',
-      description: cached ? '合成旧补助' : '合成新补助',
-      recordedDate: '2026-10-15',
-      year: '2026',
-      month: '10',
-      paidCents: 10000,
-    ),
-  ],
-  total: 1,
-  route: cached ? ConnectionMode.webVpn : ConnectionMode.direct,
-  fetchedAt: DateTime.utc(2026, 10, 15),
-  fromCache: cached,
-  savedForOffline: true,
+ReadResult<FinanceIncomes> _snapshot({required bool cached}) => ReadResult(
+  data: FinanceIncomes(
+    entries: [
+      FinanceIncome(
+        id: 'fixture-income',
+        description: cached ? '合成旧补助' : '合成新补助',
+        recordedDate: '2026-10-15',
+        year: '2026',
+        month: '10',
+        paidCents: 10000,
+      ),
+    ],
+    total: 1,
+  ),
+  resolvedRoute: cached ? ConnectionMode.webVpn : ConnectionMode.direct,
+  evidence: DataEvidence(
+    accountId: 'fixture',
+    complete: true,
+    fetchedAt: DateTime.utc(2026, 10, 15),
+    origin: cached ? DataOrigin.persisted : DataOrigin.online,
+    savedForOffline: true,
+  ),
 );
 
 final class _FinanceClient extends FakeBridgeSessionClient {
   _FinanceClient() : super(accountId: _account);
-  final fresh = Completer<FinanceSnapshot>();
+  final fresh = Completer<ReadResult<FinanceIncomes>>();
   final reads = <String>[];
 
   @override
-  Future<FinanceSnapshot?> readCachedFinance() async {
+  Future<ReadResult<FinanceIncomes>?> readCachedFinance() async {
     reads.add('缓存');
     return _snapshot(cached: true);
   }
 
   @override
-  Future<FinanceSnapshot> fetchFinanceIncomes() {
+  Future<ReadResult<FinanceIncomes>> fetchFinanceIncomes() {
     reads.add('在线');
     return fresh.future;
   }

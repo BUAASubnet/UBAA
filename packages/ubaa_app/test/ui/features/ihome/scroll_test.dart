@@ -11,9 +11,9 @@ final _tail = List.generate(40, (i) => '后续内容第$i段').join('\n');
 
 class _ScrollService extends Service {
   @override
-  Future<IhomeResult<IhomeNotice>> notice(int id) async => IhomeResult(
-    IhomeNotice(id: id, title: '通知', content: '$_body\n$_tail', date: ''),
-    ConnectionMode.direct,
+  Future<ReadResult<IhomeNotice>> notice(int id) async => ReadResult(
+    data: IhomeNotice(id: id, title: '通知', content: '$_body\n$_tail', date: ''),
+    resolvedRoute: ConnectionMode.direct,
   );
 }
 
@@ -45,8 +45,8 @@ void main() {
             42,
             history: [IhomeHistory(content: _body, createdAt: '')],
           )
-          ..load = (_) async => IhomeResult(
-            IhomePage(
+          ..load = (_) async => ReadResult(
+            data: IhomePage(
               entries: [
                 IhomeEntry(
                   appeal: appeal(
@@ -73,7 +73,7 @@ void main() {
               lastPage: 1,
               total: 2,
             ),
-            ConnectionMode.direct,
+            resolvedRoute: ConnectionMode.direct,
           );
         await _mount(tester, service, platform);
         if (area == '处理进度') {

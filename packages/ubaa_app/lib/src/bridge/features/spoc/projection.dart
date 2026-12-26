@@ -1,5 +1,4 @@
-import 'package:ubaa_bindings/ubaa_bindings.dart'
-    hide SpocAttachment, SpocSubmitAction;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide SpocSubmitAction;
 import 'package:ubaa_app/domain.dart';
 import '../../assignments/projection.dart' show bridgeSpocStatus;
 import '../../support/mapping.dart'
@@ -96,22 +95,8 @@ FeatureResult bridgeMapSpocHomeDetail(
           statusText: item.submissionStatusText,
           contentPlainText: item.contentPlainText,
           submittedAt: item.submittedAt,
-          attachment: switch (item.attachment) {
-            final file? => SpocAttachment(
-              fileId: file.fileId,
-              fileName: file.fileName,
-              sizeText: file.sizeText,
-              extension: file.extension_,
-            ),
-            null => null,
-          },
-          submittedFile: switch (item.submittedFile) {
-            final file? => SpocSubmittedFile(
-              fileId: file.fileId,
-              fileName: file.fileName,
-            ),
-            null => null,
-          },
+          attachment: item.attachment,
+          submittedFile: item.submittedFile,
           submissionCount: item.submissionCount,
           submitModes: List.unmodifiable(item.submitModes),
           allowedExtensions: List.unmodifiable(item.allowedExtensions),

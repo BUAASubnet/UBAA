@@ -2,11 +2,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PanicException;
-import 'package:ubaa_bindings/ubaa_bindings.dart' hide BhpanPage, PrintRecords;
+import 'package:ubaa_bindings/ubaa_bindings.dart' hide PrintRecords;
 import 'package:ubaa_app/domain.dart';
 
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
-import '../bhpan/projection.dart';
 import '../bridge_exceptions.dart';
 import '../live_bridge_mappers.dart' show throwMappedBridgeError;
 import '../support/mapping.dart' show bridgeMapError;
@@ -73,7 +72,7 @@ final class LiveBhpanService implements BhpanService {
   Future<void> login() => _run(_client.bhpanLogin);
 
   @override
-  Future<BhpanPage> read(BhpanRead query) => _run(() async {
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) => _run(() async {
     final q = BridgeBhpanQuery(
       view: switch (query.view) {
         BhpanReadView.personalRoot => BridgeBhpanReadView.personalRoot,
@@ -87,7 +86,8 @@ final class LiveBhpanService implements BhpanService {
       link: query.link,
       password: query.password,
     );
-    return bhpanPage(await _client.bhpanRead(query: q));
+    final page = await _client.bhpanRead(query: q);
+    return ReadResult(data: page, resolvedRoute: page.route);
   });
 
   @override
@@ -131,7 +131,7 @@ final class LiveBhpanService implements BhpanService {
           name: uploadName,
           transfer: owned,
         );
-        return _mapReceipt(receipt);
+        return mapBhpanReceipt(receipt);
       } finally {
         if (!identical(
           transfer is LiveBhpanTransferTask ? transfer.control : null,
@@ -142,7 +142,7 @@ final class LiveBhpanService implements BhpanService {
       }
     }
     final receipt = await _client.bhpanWrite(request: mapBhpanWrite(request));
-    return _mapReceipt(receipt);
+    return mapBhpanReceipt(receipt);
   });
 }
 
@@ -176,10 +176,8 @@ BridgeBhpanWrite mapBhpanWrite(BhpanMutation request) => BridgeBhpanWrite(
         ),
 );
 
-BhpanReceipt _mapReceipt(BhpanWriteReceipt receipt) => BhpanReceipt(
-  item: receipt.item == null ? null : bhpanItem(receipt.item!),
-  share: receipt.share,
-);
+BhpanReceipt mapBhpanReceipt(BhpanWriteReceipt receipt) =>
+    BhpanReceipt(item: receipt.item, share: receipt.share);
 
 final class LiveBhpanTransferTask implements BhpanTransferTask {
   LiveBhpanTransferTask(this.client, this.control);

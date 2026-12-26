@@ -32,12 +32,12 @@ IhomeAppeal appeal(
   evaluations: const [],
   history: history,
 );
-IhomeResult<IhomePage> page(
+ReadResult<IhomePage> page(
   int id, {
   int current = 1,
   String content = '测试诉求',
-}) => IhomeResult(
-  IhomePage(
+}) => ReadResult(
+  data: IhomePage(
     entries: [
       IhomeEntry(appeal: appeal(id, content: content), evaluation: null),
     ],
@@ -45,69 +45,71 @@ IhomeResult<IhomePage> page(
     lastPage: 3,
     total: 3,
   ),
-  ConnectionMode.webVpn,
+  resolvedRoute: ConnectionMode.webVpn,
 );
 
 class Service implements IhomeService {
   final queries = <IhomeQuery>[];
-  Future<IhomeResult<IhomePage>> Function(IhomeQuery)? load;
+  Future<ReadResult<IhomePage>> Function(IhomeQuery)? load;
   int detailCalls = 0;
   IhomeAppeal? detailValue;
   final writes = <(int, IhomeReaction, bool, ConnectionMode)>[];
   bool failWrite = false;
   ConnectionMode? responseRoute;
   @override
-  Future<IhomeResult<IhomePage>> page(IhomeQuery q) async {
+  Future<ReadResult<IhomePage>> page(IhomeQuery q) async {
     queries.add(q);
     return load?.call(q) ??
         Future.value(
-          IhomeResult(
-            IhomePage(
+          ReadResult(
+            data: IhomePage(
               entries: [IhomeEntry(appeal: appeal(42), evaluation: null)],
               page: 1,
               lastPage: 3,
               total: 3,
             ),
-            ConnectionMode.webVpn,
+            resolvedRoute: ConnectionMode.webVpn,
           ),
         );
   }
 
   @override
-  Future<IhomeResult<IhomeConfig>> config() async => const IhomeResult(
-    IhomeConfig(
+  Future<ReadResult<IhomeConfig>> config() async => const ReadResult(
+    data: IhomeConfig(
       supportEnabled: true,
       supportLabel: '支持',
       categories: [IhomeCategory(id: 7, name: '生活服务')],
     ),
-    ConnectionMode.webVpn,
+    resolvedRoute: ConnectionMode.webVpn,
   );
   @override
-  Future<IhomeResult<IhomeAppeal>> detail(int id, {bool mine = false}) async {
+  Future<ReadResult<IhomeAppeal>> detail(int id, {bool mine = false}) async {
     detailCalls++;
-    return IhomeResult(
-      detailValue ??
+    return ReadResult(
+      data:
+          detailValue ??
           appeal(
             id,
             history: const [
               IhomeHistory(content: '已分办', createdAt: '2026-10-25'),
             ],
           ),
-      ConnectionMode.webVpn,
+      resolvedRoute: ConnectionMode.webVpn,
     );
   }
 
   @override
-  Future<IhomeResult<List<IhomeNotice>>> notices() async => const IhomeResult([
-    IhomeNotice(id: 8, title: '通知', content: '', date: '2026-10-25'),
-  ], ConnectionMode.webVpn);
-  @override
-  Future<IhomeResult<IhomeNotice>> notice(int id) async => IhomeResult(
-    IhomeNotice(id: id, title: '通知', content: '公告正文', date: '2026-10-25'),
-    ConnectionMode.webVpn,
+  Future<ReadResult<List<IhomeNotice>>> notices() async => const ReadResult(
+    data: [IhomeNotice(id: 8, title: '通知', content: '', date: '2026-10-25')],
+    resolvedRoute: ConnectionMode.webVpn,
   );
   @override
-  Future<IhomeResult<IhomeAppeal>> setReaction(
+  Future<ReadResult<IhomeNotice>> notice(int id) async => ReadResult(
+    data: IhomeNotice(id: id, title: '通知', content: '公告正文', date: '2026-10-25'),
+    resolvedRoute: ConnectionMode.webVpn,
+  );
+  @override
+  Future<ReadResult<IhomeAppeal>> setReaction(
     int id,
     IhomeReaction reaction,
     bool enabled,
@@ -120,13 +122,13 @@ class Service implements IhomeService {
         title: '结果未知',
         message: '操作结果未确认，请刷新详情后核对',
       );
-    return IhomeResult(
-      appeal(
+    return ReadResult(
+      data: appeal(
         id,
         followed: reaction == IhomeReaction.follow && enabled,
         supported: reaction == IhomeReaction.support && enabled,
       ),
-      responseRoute ?? route,
+      resolvedRoute: responseRoute ?? route,
     );
   }
 }
@@ -181,13 +183,13 @@ void main() {
 
   testWidgets('iHome 空列表下拉刷新且按钮加入同一进行中读取', (tester) async {
     final service = Service()
-      ..load = (_) async => const IhomeResult(
-        IhomePage(entries: [], page: 1, lastPage: 1, total: 0),
-        ConnectionMode.direct,
+      ..load = (_) async => const ReadResult(
+        data: IhomePage(entries: [], page: 1, lastPage: 1, total: 0),
+        resolvedRoute: ConnectionMode.direct,
       );
     await mount(tester, service);
     final before = service.queries.length;
-    final gate = Completer<IhomeResult<IhomePage>>();
+    final gate = Completer<ReadResult<IhomePage>>();
     service.load = (_) => gate.future;
     await tester.drag(find.byType(ListView), const Offset(0, 350));
     await tester.pump(const Duration(seconds: 1));
@@ -205,8 +207,8 @@ void main() {
     final content = List.generate(8, (i) => '诉求第$i段：完整展示并支持选择复制。').join('\n');
     final reply = List.generate(6, (i) => '回复第$i段：说明处理结果和后续安排。').join('\n');
     final service = Service()
-      ..load = (q) async => IhomeResult(
-        IhomePage(
+      ..load = (q) async => ReadResult(
+        data: IhomePage(
           entries: [
             IhomeEntry(
               appeal: appeal(
@@ -228,7 +230,7 @@ void main() {
           lastPage: 1,
           total: 1,
         ),
-        ConnectionMode.direct,
+        resolvedRoute: ConnectionMode.direct,
       );
     await mount(tester, service);
     final copied = _mockClipboard();
@@ -309,8 +311,8 @@ void main() {
   });
   testWidgets('同一诉求的不同评价均保留且刷新失败保留内容', (tester) async {
     final service = Service();
-    service.load = (q) async => IhomeResult(
-      IhomePage(
+    service.load = (q) async => ReadResult(
+      data: IhomePage(
         entries: [
           for (final id in [1, 2])
             IhomeEntry(
@@ -330,7 +332,7 @@ void main() {
         lastPage: 1,
         total: 2,
       ),
-      ConnectionMode.direct,
+      resolvedRoute: ConnectionMode.direct,
     );
     await mount(tester, service);
     await tester.tap(find.text('我的评价'));
@@ -358,7 +360,7 @@ void main() {
   testWidgets('迟到的公共搜索不会覆盖已切换的个人列表', (tester) async {
     final service = Service();
     await mount(tester, service);
-    final delayed = Completer<IhomeResult<IhomePage>>();
+    final delayed = Completer<ReadResult<IhomePage>>();
     service.load = (q) => q.scope == IhomeScope.public
         ? delayed.future
         : Future.value(page(9, content: '我的诉求内容'));

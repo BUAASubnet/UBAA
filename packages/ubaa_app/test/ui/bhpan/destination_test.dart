@@ -62,7 +62,7 @@ class _DelayedRoot extends Files {
   final finishRoot = Completer<void>();
 
   @override
-  Future<BhpanPage> read(BhpanRead query) async {
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) async {
     if (query.view != BhpanReadView.personalRoot) return super.read(query);
     reads.add(query);
     await finishRoot.future.timeout(const Duration(seconds: 5));

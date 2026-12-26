@@ -27,14 +27,14 @@ class _Files implements SpocFilesService {
   final emptyRoots = <String>{};
 
   @override
-  Future<SpocRead<List<SpocCourseFile>>> courseFiles(
+  Future<ReadResult<List<SpocCourseFile>>> courseFiles(
     String courseId, {
     String? folderId,
   }) async {
     calls.add(courseId);
     if (errors[courseId] case final error?) throw error;
-    return (
-      route: ConnectionMode.direct,
+    return ReadResult(
+      resolvedRoute: ConnectionMode.direct,
       data: [
         if (!emptyRoots.contains(courseId))
           SpocCourseFile(
@@ -160,7 +160,10 @@ void main() {
         sessions: [],
       );
       fixture.readCatalog = (id) async => id == _lab.courseId
-          ? (route: fixture.demoCatalog.route, data: labCatalog)
+          ? ReadResult(
+              resolvedRoute: fixture.demoCatalog.resolvedRoute,
+              data: labCatalog,
+            )
           : fixture.demoCatalog;
       await _classroomTab(
         tester,

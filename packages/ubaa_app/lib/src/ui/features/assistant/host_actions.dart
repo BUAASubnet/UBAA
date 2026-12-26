@@ -181,7 +181,8 @@ class AssistantActions implements AssistantHostActions {
       () async {
         final fresh = await access.service.catalog(course.courseId);
         if (!await current() ||
-            fresh.route != catalog.route ||
+            catalog.resolvedRoute == null ||
+            fresh.resolvedRoute != catalog.resolvedRoute ||
             fresh.data.courseId != catalog.data.courseId) {
           return null;
         }

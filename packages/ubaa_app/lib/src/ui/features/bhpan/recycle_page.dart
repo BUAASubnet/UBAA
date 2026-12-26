@@ -61,9 +61,9 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
       _selected.clear();
     });
     try {
-      final page = await widget.service.read(
+      final page = (await widget.service.read(
         const BhpanRead(BhpanReadView.recycle),
-      );
+      )).data;
       if (_current(generation)) setState(() => _page = page);
     } on Object catch (e) {
       if (_current(generation)) setState(() => _error = e);
@@ -131,9 +131,9 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
   Future<void> _reload() async {
     final generation = _generation;
     try {
-      final page = await widget.service.read(
+      final page = (await widget.service.read(
         const BhpanRead(BhpanReadView.recycle),
-      );
+      )).data;
       if (_current(generation)) setState(() => _page = page);
     } on Object catch (_) {
       // 回读失败时保留当前列表，用户可下拉重试。

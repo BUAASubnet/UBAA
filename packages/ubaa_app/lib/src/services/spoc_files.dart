@@ -33,7 +33,7 @@ final class SpocFilesDelivery {
   Future<SpocDownloadReceipt?> _save(
     bool Function() current,
     String name,
-    Future<SpocRead<SpocDownloadReceipt>> Function(String path) run,
+    Future<ReadResult<SpocDownloadReceipt>> Function(String path) run,
   ) async {
     if (!current()) return null;
     // 上游文件名只用于建议名，去掉分隔符后再交给系统保存面板。

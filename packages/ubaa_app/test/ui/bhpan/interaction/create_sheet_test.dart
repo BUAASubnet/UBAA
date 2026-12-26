@@ -14,7 +14,7 @@ const sharedFolder = BhpanItem(
 
 class SharedFiles extends Files {
   @override
-  Future<BhpanPage> read(BhpanRead query) async {
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) async {
     reads.add(query);
     if (query.view == BhpanReadView.roots &&
         query.root == BhpanRootKind.shared) {

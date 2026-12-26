@@ -34,18 +34,21 @@ FinanceIncome income(
   month: month,
 );
 
-FinanceSnapshot snapshot(
+ReadResult<FinanceIncomes> snapshot(
   List<FinanceIncome> entries, {
   bool fromCache = false,
   CacheMaintenanceFailure? saveError,
-}) => FinanceSnapshot(
-  entries: entries,
-  total: entries.length,
-  route: ConnectionMode.direct,
-  fetchedAt: DateTime.utc(2026, 11, 8, 14, 30),
-  fromCache: fromCache,
-  savedForOffline: saveError == null,
-  saveError: saveError,
+}) => ReadResult(
+  data: FinanceIncomes(entries: entries, total: entries.length),
+  resolvedRoute: ConnectionMode.direct,
+  evidence: DataEvidence(
+    accountId: 'fixture',
+    complete: true,
+    fetchedAt: DateTime.utc(2026, 11, 8, 14, 30),
+    origin: fromCache ? DataOrigin.persisted : DataOrigin.online,
+    savedForOffline: saveError == null,
+    cacheFailure: saveError,
+  ),
 );
 
 FinancePrivateReimbursement privateReimbursement(
@@ -70,42 +73,48 @@ FinancePrivateReimbursement privateReimbursement(
   statusText: statusText,
 );
 
-FinancePrivateReimbursementSnapshot privateReimbursementSnapshot(
+ReadResult<FinancePrivateReimbursements> privateReimbursementSnapshot(
   List<FinancePrivateReimbursement> entries, {
   bool fromCache = false,
   CacheMaintenanceFailure? saveError,
-}) => FinancePrivateReimbursementSnapshot(
-  entries: entries,
-  total: entries.length,
-  route: ConnectionMode.direct,
-  fetchedAt: DateTime.utc(2026, 11, 8, 14, 30),
-  fromCache: fromCache,
-  savedForOffline: saveError == null,
-  saveError: saveError,
+}) => ReadResult(
+  data: FinancePrivateReimbursements(entries: entries, total: entries.length),
+  resolvedRoute: ConnectionMode.direct,
+  evidence: DataEvidence(
+    accountId: 'fixture',
+    complete: true,
+    fetchedAt: DateTime.utc(2026, 11, 8, 14, 30),
+    origin: fromCache ? DataOrigin.persisted : DataOrigin.online,
+    savedForOffline: saveError == null,
+    cacheFailure: saveError,
+  ),
 );
 
 class Service implements FinanceService {
-  Future<FinanceSnapshot?> Function()? onCached;
-  Future<FinanceSnapshot> Function()? onRefresh;
-  Future<FinancePrivateReimbursementSnapshot?> Function()? onCachedPrivate;
-  Future<FinancePrivateReimbursementSnapshot> Function()? onRefreshPrivate;
+  Future<ReadResult<FinanceIncomes>?> Function()? onCached;
+  Future<ReadResult<FinanceIncomes>> Function()? onRefresh;
+  Future<ReadResult<FinancePrivateReimbursements>?> Function()? onCachedPrivate;
+  Future<ReadResult<FinancePrivateReimbursements>> Function()? onRefreshPrivate;
   int refreshes = 0;
 
   @override
-  Future<FinanceSnapshot?> cached() => onCached?.call() ?? Future.value(null);
+  Future<ReadResult<FinanceIncomes>?> cached() =>
+      onCached?.call() ?? Future.value(null);
 
   @override
-  Future<FinanceSnapshot> refresh() {
+  Future<ReadResult<FinanceIncomes>> refresh() {
     refreshes++;
     return onRefresh?.call() ?? Future.value(snapshot(const []));
   }
 
   @override
-  Future<FinancePrivateReimbursementSnapshot?> cachedPrivateReimbursements() =>
+  Future<ReadResult<FinancePrivateReimbursements>?>
+  cachedPrivateReimbursements() =>
       onCachedPrivate?.call() ?? Future.value(null);
 
   @override
-  Future<FinancePrivateReimbursementSnapshot> refreshPrivateReimbursements() =>
+  Future<ReadResult<FinancePrivateReimbursements>>
+  refreshPrivateReimbursements() =>
       onRefreshPrivate?.call() ??
       Future.value(privateReimbursementSnapshot(const []));
 }
@@ -178,8 +187,8 @@ void main() {
   });
 
   testWidgets('连接恢复后旧缓存读取失败不会重复刷新两类记录', (tester) async {
-    final oldIncome = Completer<FinanceSnapshot?>();
-    final oldPrivate = Completer<FinancePrivateReimbursementSnapshot?>();
+    final oldIncome = Completer<ReadResult<FinanceIncomes>?>();
+    final oldPrivate = Completer<ReadResult<FinancePrivateReimbursements>?>();
     var privateRefreshes = 0;
     final service = Service()
       ..onCached = (() => oldIncome.future)
@@ -398,7 +407,7 @@ void main() {
   });
 
   testWidgets('报销款先失败且学生收入仍在加载时不提前整页报错，随后仅提示报销失败', (tester) async {
-    final pendingIncome = Completer<FinanceSnapshot>();
+    final pendingIncome = Completer<ReadResult<FinanceIncomes>>();
     final service = Service()
       ..onRefresh = (() => pendingIncome.future)
       ..onRefreshPrivate = () async => throw const UiError(
@@ -428,7 +437,7 @@ void main() {
   });
 
   testWidgets('报销款先返回空列表且学生收入仍在加载时不闪现暂无记录，收入失败后展示错误态', (tester) async {
-    final pendingIncome = Completer<FinanceSnapshot>();
+    final pendingIncome = Completer<ReadResult<FinanceIncomes>>();
     final service = Service()
       ..onRefresh = (() => pendingIncome.future)
       ..onRefreshPrivate = () async => privateReimbursementSnapshot(const []);
@@ -492,7 +501,8 @@ void main() {
     await pump(tester, service, scopeKey: 'same-account');
     expect(find.text('国家助学金'), findsOneWidget);
 
-    final pendingPrivate = Completer<FinancePrivateReimbursementSnapshot>();
+    final pendingPrivate =
+        Completer<ReadResult<FinancePrivateReimbursements>>();
     final rebuilt = Service()
       ..onRefresh = (() async => snapshot([income('income')]))
       ..onCachedPrivate = (() async => privateReimbursementSnapshot([
@@ -525,7 +535,7 @@ void main() {
     await pump(tester, first, scopeKey: 'same-account');
     await tester.tap(find.widgetWithText(ChoiceChip, '2025年'));
     await tester.pumpAndSettle();
-    final pending = Completer<FinanceSnapshot>();
+    final pending = Completer<ReadResult<FinanceIncomes>>();
     final second = Service()..onRefresh = () => pending.future;
     await tester.pumpWidget(
       MaterialApp(
@@ -552,7 +562,7 @@ void main() {
   });
 
   testWidgets('先显示离线记录再替换为在线结果，按月分组并合计当年实发', (tester) async {
-    final online = Completer<FinanceSnapshot>();
+    final online = Completer<ReadResult<FinanceIncomes>>();
     final service = Service()
       ..onCached = (() async => snapshot([income('old')], fromCache: true))
       ..onRefresh = () => online.future;
@@ -723,11 +733,11 @@ void main() {
   });
 
   testWidgets('刷新保留已显示记录且进行中不重复读取', (tester) async {
-    var online = Completer<FinanceSnapshot>()
+    var online = Completer<ReadResult<FinanceIncomes>>()
       ..complete(snapshot([income('a')]));
     final service = Service()..onRefresh = () => online.future;
     await pump(tester, service);
-    online = Completer<FinanceSnapshot>();
+    online = Completer<ReadResult<FinanceIncomes>>();
     await tester.tap(find.byTooltip('刷新'));
     await tester.pump();
     await tester.tap(find.byTooltip('刷新'), warnIfMissed: false);
@@ -740,7 +750,7 @@ void main() {
   });
 
   testWidgets('切换账号后丢弃旧服务迟到的结果', (tester) async {
-    final late = Completer<FinanceSnapshot>();
+    final late = Completer<ReadResult<FinanceIncomes>>();
     final first = Service()..onRefresh = () => late.future;
     final second = Service()
       ..onRefresh = () async => snapshot([income('n', description: '新账号记录')]);

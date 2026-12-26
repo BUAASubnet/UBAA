@@ -264,11 +264,11 @@ class _DestinationState extends State<_Destination> {
     });
     try {
       final target = _trail.lastOrNull;
-      var page = await widget.service.read(
+      var page = (await widget.service.read(
         target == null
             ? const BhpanRead(BhpanReadView.personalRoot)
             : BhpanRead(BhpanReadView.directory, target: target.handle),
-      );
+      )).data;
       if (!current()) return;
       if (target == null &&
           page.items.length == 1 &&
@@ -276,9 +276,9 @@ class _DestinationState extends State<_Destination> {
         // 与主界面一致：自动进入唯一的个人根目录。
         _trail.add(page.items.single);
         _baseDepth = 1;
-        page = await widget.service.read(
+        page = (await widget.service.read(
           BhpanRead(BhpanReadView.directory, target: page.items.single.handle),
-        );
+        )).data;
       }
       if (!current()) return;
       setState(

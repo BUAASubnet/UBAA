@@ -19,9 +19,9 @@ const received = BhpanItem(
 
 class ReceivedFiles extends Files {
   bool denied = false;
-  Completer<BhpanPage>? pendingShare;
+  Completer<ReadResult<BhpanPage>>? pendingShare;
   @override
-  Future<BhpanPage> read(BhpanRead query) async {
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) async {
     if (query.view == BhpanReadView.receivedShare) {
       reads.add(query);
       if (denied) {
@@ -79,7 +79,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final pending = Completer<BhpanPage>();
+    final pending = Completer<ReadResult<BhpanPage>>();
     final old = ReceivedFiles()..pendingShare = pending;
     final next = ReceivedFiles();
     Future<void> mount(ReceivedFiles files, String account) async {

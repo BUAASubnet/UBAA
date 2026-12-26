@@ -1,14 +1,11 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     show
+        BhpanItem,
         BhpanItemKind,
-        BhpanListRange,
         BhpanPermission,
         BhpanRootKind,
-        BhpanScope,
         BhpanShare,
         BhpanTransferProgress;
-
-import '../common/route.dart';
 
 export 'package:ubaa_bindings/ubaa_bindings.dart'
     show
@@ -16,8 +13,10 @@ export 'package:ubaa_bindings/ubaa_bindings.dart'
         BhpanCapability,
         BhpanDownloadPreparation,
         BhpanDownloadReceipt,
+        BhpanItem,
         BhpanItemKind,
         BhpanListRange,
+        BhpanPage,
         BhpanPermission,
         BhpanRootKind,
         BhpanScope,
@@ -44,35 +43,13 @@ enum BhpanMutationKind {
   upload,
 }
 
-final class BhpanItem {
-  const BhpanItem({
-    required this.handle,
-    required this.name,
-    required this.kind,
-    required this.scope,
-    this.bytes,
-    this.createdAt,
-    this.modifiedAt,
-  });
-  final String handle, name;
-  final BhpanItemKind kind;
-  final BhpanScope scope;
-  final int? bytes;
-  final DateTime? createdAt, modifiedAt;
+extension BhpanItemX on BhpanItem {
   bool get isFolder => kind == BhpanItemKind.folder;
-}
-
-final class BhpanPage {
-  const BhpanPage({
-    required this.items,
-    required this.range,
-    required this.route,
-    required this.fetchedAt,
-  });
-  final List<BhpanItem> items;
-  final BhpanListRange range;
-  final ConnectionMode route;
-  final DateTime fetchedAt;
+  DateTime? get createdAtTime => _time(createdAt);
+  DateTime? get modifiedAtTime => _time(modifiedAt);
+  static DateTime? _time(int? seconds) => seconds == null
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true);
 }
 
 /// 来源 wire 值，用于分享表单和默认设置。

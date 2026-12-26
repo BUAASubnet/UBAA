@@ -23,7 +23,8 @@ String bhpanShortDate(DateTime time, {DateTime? now}) {
 /// 列表行副标题：文件显示大小，有时间时追加短时间。
 String bhpanItemMeta(BhpanItem item, {String datePrefix = ''}) => [
   if (!item.isFolder) bhpanBytes(item.bytes ?? 0),
-  if (item.modifiedAt != null) '$datePrefix${bhpanShortDate(item.modifiedAt!)}',
+  if (item.modifiedAtTime != null)
+    '$datePrefix${bhpanShortDate(item.modifiedAtTime!)}',
 ].join(' · ');
 
 /// 将云盘条目映射为通用文件行，业务操作仍由云盘页面决定。

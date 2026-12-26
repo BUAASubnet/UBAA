@@ -19,7 +19,7 @@ final class SpocClassroomAccess {
   });
 
   final ClassroomService service;
-  final Future<SpocRead<List<SpocCourse>>> Function() courses;
+  final Future<ReadResult<List<SpocCourse>>> Function() courses;
   final Future<void> Function(Uri url) openExternal;
   final ClassroomPlayerCapability? playback;
   final Future<ClassroomSlideExportSession> Function(

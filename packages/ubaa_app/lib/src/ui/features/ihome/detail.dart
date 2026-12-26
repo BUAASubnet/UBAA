@@ -253,7 +253,7 @@ class _IhomeNoticeCard extends StatefulWidget {
 }
 
 class _IhomeNoticeCardState extends State<_IhomeNoticeCard> {
-  Future<IhomeResult<IhomeNotice>>? _future;
+  Future<ReadResult<IhomeNotice>>? _future;
   bool _expanded = false;
   @override
   void didUpdateWidget(covariant _IhomeNoticeCard oldWidget) {
@@ -286,7 +286,7 @@ class _IhomeNoticeCardState extends State<_IhomeNoticeCard> {
         if (_expanded)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: FutureBuilder<IhomeResult<IhomeNotice>>(
+            child: FutureBuilder<ReadResult<IhomeNotice>>(
               future: _future,
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done)

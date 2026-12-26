@@ -1,3 +1,4 @@
+import '../store/read_result.dart';
 import 'models.dart';
 
 abstract interface class BhpanService {
@@ -16,7 +17,7 @@ abstract interface class BhpanService {
   BhpanTransferTask createTransfer();
   Future<BhpanCapabilities> capabilities();
   Future<void> login();
-  Future<BhpanPage> read(BhpanRead query);
+  Future<ReadResult<BhpanPage>> read(BhpanRead query);
   Future<BhpanSize> size(String item);
   Future<String> suggestName(String parent, String name);
   Future<List<BhpanShare>> shares({String? item});

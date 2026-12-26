@@ -2,12 +2,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PanicException;
 import 'package:ubaa_bindings/ubaa_bindings.dart'
     as rust
-    show
-        BridgeClient,
-        BridgeError,
-        BridgeReadMeta,
-        BridgeSpocDownloadKind,
-        SpocDownloadReceipt;
+    show BridgeClient, BridgeError, BridgeReadMeta, BridgeSpocDownloadKind;
 import 'package:ubaa_app/domain.dart';
 
 import '../../../controller/error_mapper.dart' show UbaaErrorMapper;
@@ -18,9 +13,12 @@ final class BridgeSpocFilesService implements SpocFilesService {
   const BridgeSpocFilesService(this.client);
   final rust.BridgeClient client;
 
-  Future<T> _read<T>(Future<T> Function() call) async {
+  Future<ReadResult<T>> _read<T>(
+    Future<(T, rust.BridgeReadMeta)> Function() call,
+  ) async {
     try {
-      return await call();
+      final (data, meta) = await call();
+      return ReadResult(data: data, resolvedRoute: meta.route);
     } on rust.BridgeError catch (error, stack) {
       Error.throwWithStackTrace(
         UbaaErrorMapper.fromObject(bridgeMapError(error)),
@@ -35,71 +33,41 @@ final class BridgeSpocFilesService implements SpocFilesService {
   }
 
   @override
-  Future<SpocRead<List<SpocCourse>>> courses() => _read(() async {
-    final (data, meta) = await client.spocCourses();
-    return (route: meta.route, data: data);
-  });
-
+  Future<ReadResult<List<SpocCourse>>> courses() => _read(client.spocCourses);
   @override
-  Future<SpocRead<List<SpocCourseFile>>> courseFiles(
+  Future<ReadResult<List<SpocCourseFile>>> courseFiles(
     String courseId, {
     String? folderId,
-  }) => _read(() async {
-    final (data, meta) = await client.spocCourseFiles(
-      courseId: courseId,
-      folderId: folderId,
-    );
-    return (
-      route: meta.route,
-      data: [
-        for (final item in data)
-          SpocCourseFile(
-            id: item.id,
-            name: item.name,
-            isFolder: item.isFolder,
-            downloadAllowed: item.downloadAllowed,
-            sizeText: item.sizeText,
-            extension: item.extension_,
-            uploadedAtText: item.uploadedAtText,
-          ),
-      ],
-    );
-  });
-
-  SpocRead<SpocDownloadReceipt> _receipt(
-    (rust.SpocDownloadReceipt, rust.BridgeReadMeta) result,
-  ) => (route: result.$2.route, data: result.$1);
+  }) => _read(
+    () => client.spocCourseFiles(courseId: courseId, folderId: folderId),
+  );
 
   @override
-  Future<SpocRead<SpocDownloadReceipt>> downloadAssignmentFile(
+  Future<ReadResult<SpocDownloadReceipt>> downloadAssignmentFile(
     SpocSubmittedFile file,
     String destPath,
   ) => _read(
-    () async => _receipt(
-      await client.spocDownload(
-        kind: rust.BridgeSpocDownloadKind.assignmentFile,
-        id: file.fileId,
-        name: file.fileName,
-        destPath: destPath,
-      ),
+    () => client.spocDownload(
+      kind: rust.BridgeSpocDownloadKind.assignmentFile,
+      id: file.fileId,
+      name: file.fileName,
+      destPath: destPath,
     ),
   );
 
   @override
-  Future<SpocRead<SpocDownloadReceipt>> downloadCourseFile(
+  Future<ReadResult<SpocDownloadReceipt>> downloadCourseFile(
     SpocCourseFile file,
     String destPath,
   ) => _read(() async {
     if (file.isFolder || !file.downloadAllowed) {
       throw const BackendException(UbaaErrorCode.invalidInput);
     }
-    return _receipt(
-      await client.spocDownload(
-        kind: rust.BridgeSpocDownloadKind.courseFile,
-        id: file.id,
-        name: file.name,
-        destPath: destPath,
-      ),
+    return client.spocDownload(
+      kind: rust.BridgeSpocDownloadKind.courseFile,
+      id: file.id,
+      name: file.name,
+      destPath: destPath,
     );
   });
 }

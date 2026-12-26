@@ -22,11 +22,14 @@ const file = BhpanItem(
   scope: BhpanScope.personal,
   bytes: 120,
 );
-BhpanPage page(List<BhpanItem> items) => BhpanPage(
-  items: items,
-  range: BhpanListRange.unknown,
-  route: ConnectionMode.direct,
-  fetchedAt: DateTime.utc(2026, 11, 5),
+ReadResult<BhpanPage> page(List<BhpanItem> items) => ReadResult(
+  resolvedRoute: ConnectionMode.direct,
+  data: BhpanPage(
+    items: items,
+    range: BhpanListRange.unknown,
+    route: ConnectionMode.direct,
+    fetchedAt: DateTime.utc(2026, 11, 5).millisecondsSinceEpoch ~/ 1000,
+  ),
 );
 
 class Files implements BhpanService {
@@ -48,9 +51,9 @@ class Files implements BhpanService {
   ) async => throw UnimplementedError();
   final reads = <BhpanRead>[];
   List<BhpanItem> contents = [folder, file];
-  Completer<BhpanPage>? gate;
+  Completer<ReadResult<BhpanPage>>? gate;
   @override
-  Future<BhpanPage> read(BhpanRead query) async {
+  Future<ReadResult<BhpanPage>> read(BhpanRead query) async {
     reads.add(query);
     if (gate != null) return gate!.future;
     if (query.view == BhpanReadView.personalRoot) return page([root]);

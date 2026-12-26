@@ -165,15 +165,15 @@ class _DetailsSheetState extends State<_DetailsSheet> {
                   : '正在统计内容…',
             ),
           ),
-        if (item.modifiedAt != null)
+        if (item.modifiedAtTime != null)
           UiInfoRow(
             icon: Icons.update,
-            text: '修改于 ${bhpanDate(item.modifiedAt!)}',
+            text: '修改于 ${bhpanDate(item.modifiedAtTime!)}',
           ),
-        if (item.createdAt != null)
+        if (item.createdAtTime != null)
           UiInfoRow(
             icon: Icons.event_outlined,
-            text: '创建于 ${bhpanDate(item.createdAt!)}',
+            text: '创建于 ${bhpanDate(item.createdAtTime!)}',
           ),
         if (widget.location case final location?)
           UiInfoRow(icon: Icons.folder_outlined, text: location),

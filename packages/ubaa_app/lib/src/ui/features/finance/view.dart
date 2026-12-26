@@ -61,8 +61,8 @@ class FinanceView extends StatefulWidget {
 class _FinanceViewState extends State<FinanceView> {
   static const _all = '';
   final _search = TextEditingController();
-  FinanceSnapshot? _snapshot;
-  FinancePrivateReimbursementSnapshot? _privateSnapshot;
+  ReadResult<FinanceIncomes>? _snapshot;
+  ReadResult<FinancePrivateReimbursements>? _privateSnapshot;
   bool _incomeLoading = false;
   bool _privateLoading = false;
   UiError? _error;
@@ -383,9 +383,9 @@ class _FinanceViewState extends State<FinanceView> {
 
   @override
   Widget build(BuildContext context) {
-    final incomeEntries = _snapshot?.entries ?? const <FinanceIncome>[];
+    final incomeEntries = _snapshot?.data.entries ?? const <FinanceIncome>[];
     final privateEntries =
-        _privateSnapshot?.entries ?? const <FinancePrivateReimbursement>[];
+        _privateSnapshot?.data.entries ?? const <FinancePrivateReimbursement>[];
     final allEntries = <_FinanceStreamEntry>[
       for (final entry in incomeEntries) _FinanceStreamEntry.income(entry),
       for (final entry in privateEntries)
@@ -617,8 +617,8 @@ class _FinanceFooter extends StatelessWidget {
     required this.count,
     required this.refreshing,
   });
-  final FinanceSnapshot? income;
-  final FinancePrivateReimbursementSnapshot? privateReimbursements;
+  final ReadResult<FinanceIncomes>? income;
+  final ReadResult<FinancePrivateReimbursements>? privateReimbursements;
   final int count;
   final bool refreshing;
 
@@ -628,15 +628,16 @@ class _FinanceFooter extends StatelessWidget {
     final style = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final snapshots = <FinanceQuerySnapshot<Object>>[
-      ?income,
-      ?privateReimbursements,
+    final snapshots = <DataEvidence>[
+      ?income?.evidence,
+      ?privateReimbursements?.evidence,
     ];
+    if (snapshots.isEmpty) return Text('共 $count 条', style: style);
     final capacity = snapshots.any(
-      (s) => s.saveError == CacheMaintenanceFailure.capacity,
+      (s) => s.cacheFailure == CacheMaintenanceFailure.capacity,
     );
     final cachedSnapshots = snapshots
-        .where((snapshot) => snapshot.fromCache)
+        .where((snapshot) => snapshot.origin == DataOrigin.persisted)
         .toList();
     final cached = cachedSnapshots.isNotEmpty;
     final reference = (cached ? cachedSnapshots : snapshots)
