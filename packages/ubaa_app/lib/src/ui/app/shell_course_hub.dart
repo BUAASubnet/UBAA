@@ -7,12 +7,15 @@ extension _ShellCourseHub on _UbaaMainShellState {
       _atActiveRoot;
 
   void _openHub(CourseHubPage page, [String? key]) {
-    if (_writeBusy || _host.courseHub == null) return;
-    final snapshot = _host.courseHub!.value;
+    final hub = _host.courseHub;
+    if (_writeBusy || hub == null) return;
+    if (page == CourseHubPage.course && (key == null || key.isEmpty)) return;
+    final snapshot = hub.value;
     if (key != null && !snapshot.courses.any((item) => item.key == key)) return;
     final term = snapshot.termCode;
     _selectTab(UiDestination.study.index);
     _runOnTabNavigator(UiDestination.study, (navigator) {
+      if (_host.courseHub == null) return;
       unawaited(
         navigator.push(
           shellRoute<void>(
@@ -38,37 +41,66 @@ extension _ShellCourseHub on _UbaaMainShellState {
     required CourseHubPage page,
     required String? courseKey,
     required String? term,
-  }) => ValueListenableBuilder<CourseHubSnapshot>(
-    valueListenable: _host.courseHub!,
-    builder: (context, snapshot, _) {
-      final wide = MediaQuery.sizeOf(context).width >= 600;
-      final touchRefresh = uiIsTouchPlatform(context);
-      final title = page.pageTitle(snapshot, courseKey);
-      return Builder(
-        builder: (context) {
-          _ShellEnvScope.depend(context);
-          return PopScope<void>(
-            canPop: !_writeBusy,
-            child: Material(
-              color: Theme.of(context).scaffoldBackgroundColor,
-              child: uiShellPane(
-                maxWidth: UbaaTheme.pageMaxWidth,
+  }) => Builder(
+    builder: (context) {
+      _ShellEnvScope.depend(context);
+      final hub = _host.courseHub;
+      if (hub == null) {
+        return _buildCourseHubShell(
+          context,
+          page: page,
+          courseKey: courseKey,
+          term: term,
+          snapshot: null,
+        );
+      }
+      return ValueListenableBuilder<CourseHubSnapshot>(
+        valueListenable: hub,
+        builder: (context, snapshot, _) => _buildCourseHubShell(
+          context,
+          page: page,
+          courseKey: courseKey,
+          term: term,
+          snapshot: snapshot,
+        ),
+      );
+    },
+  );
+
+  Widget _buildCourseHubShell(
+    BuildContext context, {
+    required CourseHubPage page,
+    required String? courseKey,
+    required String? term,
+    required CourseHubSnapshot? snapshot,
+  }) {
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    final touchRefresh = uiIsTouchPlatform(context);
+    final title = page.pageTitle(snapshot, courseKey);
+    return PopScope<void>(
+      canPop: !_writeBusy,
+      child: Material(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: uiShellPane(
+          maxWidth: UbaaTheme.pageMaxWidth,
+          wide: wide,
+          header:
+              _buildHeaderSpec(
+                touchRefresh: touchRefresh,
+                goBack: () {
+                  if (!_writeBusy) Navigator.of(context).maybePop();
+                },
+              ).build(
+                context,
                 wide: wide,
-                header:
-                    _buildHeaderSpec(
-                      touchRefresh: touchRefresh,
-                      goBack: () {
-                        if (!_writeBusy) Navigator.of(context).maybePop();
-                      },
-                    ).build(
-                      context,
-                      wide: wide,
-                      atRoot: false,
-                      feature: null,
-                      rootTitle: title,
-                      refreshAction: _courseHubRefreshAction,
-                    ),
-                body: page.build(
+                atRoot: false,
+                feature: null,
+                rootTitle: title,
+                refreshAction: _courseHubRefreshAction,
+              ),
+          body: snapshot == null
+              ? const Center(child: Text('课程数据暂不可用'))
+              : page.build(
                   snapshot,
                   courseKey: courseKey,
                   term: term,
@@ -86,13 +118,10 @@ extension _ShellCourseHub on _UbaaMainShellState {
                     courseHub: _host.courseHub,
                   ),
                 ),
-              ),
-            ),
-          );
-        },
-      );
-    },
-  );
+        ),
+      ),
+    );
+  }
 
   Future<void> Function()? get _courseHubRefreshAction {
     final refresh = _host.refreshCourseHub;

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
 import '../../app/account/account_scope.dart' show AccountScopeScope;
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../common/section.dart'
     show UiEntryCard, UiEntryList, UiSectionHeader;
+import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/refresh.dart' show PullToRefresh;
@@ -214,17 +216,76 @@ class CourseHubLanding extends StatelessWidget {
   List<Widget> _warnings(BuildContext context, CourseHubSnapshot hub) {
     final failed = [
       for (final entry in hub.sources.entries)
-        if (entry.value.state == CourseHubSourceState.failed) entry.key,
+        if (entry.value.state == CourseHubSourceState.failed) entry,
     ];
     if (failed.isEmpty) return const [];
+    final distinctIssues = <String, UiError>{
+      for (final entry in failed)
+        if (entry.value.error case final err?)
+          if (uiErrorDetailsAction(context, err) != null && err.issueId != null)
+            err.issueId!: err,
+    };
+    final VoidCallback? onErrorDetails = switch (distinctIssues.length) {
+      0 => null,
+      1 => uiErrorDetailsAction(context, distinctIssues.values.single),
+      _ => () => _showFailedSourcesSheet(context, failed),
+    };
     return [
       _SourceWarning(
-        message: '${failed.map(_label).join('、')}暂未加载，课程信息可能不全',
+        message: '${failed.map((e) => _label(e.key)).join('、')}暂未加载，课程信息可能不全',
         onRetry: onRefresh,
+        onErrorDetails: onErrorDetails,
       ),
       const SizedBox(height: 12),
     ];
   }
+
+  static Future<void> _showFailedSourcesSheet(
+    BuildContext context,
+    List<MapEntry<CourseHubSource, CourseHubSourceStatus>> failed,
+  ) => showUiSheet<void>(
+    context,
+    builder: (sheetContext) {
+      final muted = Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
+        color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
+      );
+      return UiSheetBody(
+        title: '学习来源加载状态',
+        children: [
+          for (final entry in failed)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${_label(entry.key)}：${entry.value.error?.title ?? '加载失败'}',
+                  ),
+                  if (entry.value.error case final error?) ...[
+                    Text(error.message, style: muted),
+                    if (uiErrorDetailsAction(sheetContext, error)
+                        case final action?)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: action,
+                          child: const Text('错误详情'),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      );
+    },
+  );
 
   static String _label(CourseHubSource source) => switch (source) {
     CourseHubSource.schedule => '课表',
@@ -462,9 +523,14 @@ class _EmptyCourses extends StatelessWidget {
 }
 
 class _SourceWarning extends StatelessWidget {
-  const _SourceWarning({required this.message, required this.onRetry});
+  const _SourceWarning({
+    required this.message,
+    required this.onRetry,
+    this.onErrorDetails,
+  });
   final String message;
   final Future<void> Function() onRetry;
+  final VoidCallback? onErrorDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -480,6 +546,12 @@ class _SourceWarning extends StatelessWidget {
             Icon(Icons.info_outline, size: 20, color: scheme.onSurfaceVariant),
             const SizedBox(width: 8),
             Expanded(child: Text(message)),
+            if (onErrorDetails != null)
+              TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                onPressed: onErrorDetails,
+                child: const Text('错误详情'),
+              ),
             TextButton(
               style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
               onPressed: onRetry,

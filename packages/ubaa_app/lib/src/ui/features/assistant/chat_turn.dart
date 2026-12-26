@@ -23,6 +23,7 @@ final class AiChatTurn {
   bool effectStarted = false;
   bool stopped = false;
   String? error;
+  String? errorIssueId;
   VoidCallback? destination;
   ChatTaskView? task;
 

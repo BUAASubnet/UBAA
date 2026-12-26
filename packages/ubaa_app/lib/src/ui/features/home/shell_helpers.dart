@@ -166,7 +166,47 @@ void showHomeSyncDetails(
                   ),
                 ),
               if (home.scheduleWeeks?.data != null || weeksError != null)
-                Text('当前教学周：${weeksError?.title ?? '已取得数据'}'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('当前教学周：${weeksError?.title ?? '已取得数据'}'),
+                      if (weeksError != null) ...[
+                        Text(
+                          weeksError.message,
+                          style: Theme.of(dialogContext).textTheme.bodySmall,
+                        ),
+                        if ((weeksError.action == UiErrorAction.login &&
+                                login != null) ||
+                            uiErrorDetailsAction(dialogContext, weeksError) !=
+                                null)
+                          Wrap(
+                            children: [
+                              if (weeksError.action == UiErrorAction.login &&
+                                  login != null)
+                                TextButton(
+                                  onPressed: () {
+                                    Navigator.pop(dialogContext);
+                                    if (context.mounted) login(context);
+                                  },
+                                  child: const Text('重新登录'),
+                                ),
+                              if (uiErrorDetailsAction(
+                                    dialogContext,
+                                    weeksError,
+                                  )
+                                  case final action?)
+                                TextButton(
+                                  onPressed: action,
+                                  child: const Text('错误详情'),
+                                ),
+                            ],
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
               if (projectionIssue != null &&
                   (showProjectionLogin || projectionDetails != null)) ...[
                 Text('待办更新失败：${projectionIssue.message}'),

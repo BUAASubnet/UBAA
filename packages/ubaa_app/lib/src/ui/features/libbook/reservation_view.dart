@@ -849,9 +849,13 @@ class LibbookReservationViewState extends State<LibbookReservationView> {
                 TextButton(
                   onPressed: _busy || _areaId == null
                       ? null
-                      : () => unawaited(
-                          _loadSchedule(_areaId!, forceRefresh: true),
-                        ),
+                      : () {
+                          if (_areaId case final areaId?) {
+                            unawaited(
+                              _loadSchedule(areaId, forceRefresh: true),
+                            );
+                          }
+                        },
                   child: const Text('刷新'),
                 ),
               ],
@@ -1185,7 +1189,7 @@ class LibbookReservationViewState extends State<LibbookReservationView> {
                           widget.onReserve != null
                       ? () {
                           Navigator.of(sheetContext).pop();
-                          widget.onReserve!(action);
+                          widget.onReserve?.call(action);
                         }
                       : null,
                   icon: const Icon(Icons.event_available),

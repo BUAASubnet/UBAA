@@ -383,5 +383,57 @@ void main() {
       await tester.pumpAndSettle();
       expect(harness.log, ['check']);
     });
+
+    testWidgets('更新弹窗在携带 issueId 的下载/安装错误框中提供内联错误详情入口', (tester) async {
+      final harness = _FakeUpdateHarness(
+        AppUpdateUiSnapshot(
+          stage: AppUpdateUiStage.available,
+          update: update(),
+          supportsDirectUpdate: true,
+          downloadError: '北航云盘下载失败',
+          issueId: 'UBAA-update-1',
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UbaaTheme.light(),
+          home: UiDiagnosticsScope(
+            child: Builder(
+              builder: (context) => TextButton(
+                onPressed: () =>
+                    uiShowUpdateDialog(context, controls: harness.controls),
+                child: const Text('打开更新弹窗'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开更新弹窗'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('错误详情'), findsOneWidget);
+      await tester.tap(find.text('错误详情'));
+      await tester.pumpAndSettle();
+      expect(find.text('错误编号：UBAA-update-1'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      harness.notifier.value = AppUpdateUiSnapshot(
+        stage: AppUpdateUiStage.installFailed,
+        update: update(),
+        supportsDirectUpdate: true,
+        installError: '安装包校验失败',
+        issueId: 'UBAA-update-2',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('update-install-failed-dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('错误详情'), findsOneWidget);
+      await tester.tap(find.text('错误详情'));
+      await tester.pumpAndSettle();
+      expect(find.text('错误编号：UBAA-update-2'), findsOneWidget);
+    });
   });
 }

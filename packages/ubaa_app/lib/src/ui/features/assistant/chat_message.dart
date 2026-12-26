@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import 'chat_campus.dart';
 import 'chat_files.dart' show aiFileIcon;
 import 'chat_markdown.dart';
@@ -21,13 +22,26 @@ class ChatThinking extends StatelessWidget {
 }
 
 class ChatNotice extends StatelessWidget {
-  const ChatNotice(this.text, {this.error = false, super.key});
+  const ChatNotice(this.text, {this.error = false, this.issueId, super.key});
   final String text;
   final bool error;
+  final String? issueId;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final fg = error ? colors.onErrorContainer : colors.onSurfaceVariant;
+    final showDetails = error && issueId != null
+        ? uiErrorDetailsAction(
+            context,
+            UiError(
+              code: UbaaErrorCode.upstreamUnavailable,
+              title: '助手请求失败',
+              message: text,
+              issueId: issueId,
+            ),
+          )
+        : null;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
       padding: const EdgeInsets.all(12),
@@ -35,11 +49,28 @@ class ChatNotice extends StatelessWidget {
         color: error ? colors.errorContainer : colors.surfaceContainer,
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Text(
-        text,
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: error ? colors.onErrorContainer : colors.onSurfaceVariant,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(text, style: theme.textTheme.bodyMedium?.copyWith(color: fg)),
+          if (showDetails != null) ...[
+            const SizedBox(height: 4),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: fg,
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+                textStyle: theme.textTheme.labelMedium,
+              ),
+              onPressed: showDetails,
+              icon: const Icon(Icons.info_outline, size: 16),
+              label: const Text('错误详情'),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -52,11 +83,13 @@ class AiChatMessage extends StatelessWidget {
     required this.generating,
     required this.stopped,
     this.error,
+    this.errorIssueId,
     super.key,
   });
   final String model, answer;
   final bool generating, stopped;
   final String? error;
+  final String? errorIssueId;
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +106,8 @@ class AiChatMessage extends StatelessWidget {
             SelectionArea(child: ChatMarkdown(answer))
           else if (generating)
             const ChatThinking(),
-          if (error case final message?) ChatNotice(message, error: true),
+          if (error case final message?)
+            ChatNotice(message, error: true, issueId: errorIssueId),
           if ((answer.isNotEmpty && !generating) || stopped)
             Row(
               children: [

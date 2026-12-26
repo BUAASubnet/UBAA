@@ -378,8 +378,10 @@ final class AssistantChatSession extends ChangeNotifier {
           : error is AiException
           ? error.message
           : '回答中断。';
+      turn.errorIssueId = error is AiException ? error.issueId : null;
     } else if (!turn.delivered) {
       turn.error = turn.blocksReplay ? '请先核对业务结果，不要重复提交。' : '没有收到回答，请重新提问';
+      turn.errorIssueId = null;
     } else if (task == null || task.finish?.historySaved == true) {
       title ??= aiConversationTitle(
         turn.prompt,

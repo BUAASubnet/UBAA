@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import '../../common/error_card.dart' show uiErrorDetailsAction;
 import 'update_controls.dart';
 
 final _changelogUrl = Uri.parse('https://www.ubaa.top/changelog/');
@@ -620,6 +621,16 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
                         ),
                         child: const Text('浏览器手动下载'),
                       ),
+                      if (_updateErrorDetailsAction(
+                            context,
+                            message: error,
+                            issueId: state.issueId,
+                          )
+                          case final showDetails?)
+                        TextButton(
+                          onPressed: showDetails,
+                          child: const Text('错误详情'),
+                        ),
                     ],
                   ),
                 ],
@@ -815,6 +826,12 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
     required bool isRequired,
   }) {
     final fallbackUrl = state.update?.url ?? _downloadPageUrl;
+    final errorMessage = state.installError ?? '安装未能完成，请重试或前往官网手动下载。';
+    final showDetails = _updateErrorDetailsAction(
+      context,
+      message: errorMessage,
+      issueId: state.issueId,
+    );
     return AlertDialog(
       key: const ValueKey('update-install-failed-dialog'),
       icon: Icon(
@@ -822,7 +839,27 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
         color: Theme.of(context).colorScheme.error,
       ),
       title: const Text('未能完成更新'),
-      content: Text(state.installError ?? '安装未能完成，请重试或前往官网手动下载。'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(errorMessage),
+          if (showDetails != null) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: showDetails,
+              icon: const Icon(Icons.info_outline, size: 16),
+              label: const Text('错误详情'),
+            ),
+          ],
+        ],
+      ),
       actions: [
         TextButton(
           onPressed: () =>
@@ -841,6 +878,22 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
     );
   }
 }
+
+VoidCallback? _updateErrorDetailsAction(
+  BuildContext context, {
+  required String message,
+  required String? issueId,
+}) => issueId == null
+    ? null
+    : uiErrorDetailsAction(
+        context,
+        UiError(
+          code: UbaaErrorCode.upstreamUnavailable,
+          title: '应用更新失败',
+          message: message,
+          issueId: issueId,
+        ),
+      );
 
 /// 用户主动访问学校时被门控拒绝后的提示。返回 true 表示选择前往更新。
 Future<bool> uiShowUpdateRequired(

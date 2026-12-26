@@ -95,7 +95,8 @@ class ChatTaskPanel extends StatelessWidget {
                 task.finish?.error != null ||
                 task.finish?.stop == AiTaskStop.failed,
           ),
-        if (turn.error case final error?) ChatNotice(error, error: true),
+        if (turn.error case final error?)
+          ChatNotice(error, error: true, issueId: turn.errorIssueId),
         if (turn.stopped) ChatNotice(_stopped(task)),
         if (task.finish?.historySaved == false)
           const ChatNotice('本轮未保存到历史，请保留需要的结果。'),

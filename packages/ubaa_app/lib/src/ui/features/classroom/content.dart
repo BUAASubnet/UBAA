@@ -199,15 +199,17 @@ class _ClassroomContentState extends State<ClassroomContent> {
         onSelected: widget.onChangeQuery == null
             ? null
             : (newCampus) {
+                if (!mounted) return;
                 setState(() => _selectedBuilding = null);
                 UiPlaceMemory.write(
                   context,
                   UiPlaceKeys.classroomCampus,
                   '$newCampus',
                 );
-                unawaited(
-                  widget.onChangeQuery!(campus: newCampus, date: dateObj),
-                );
+                final callback = widget.onChangeQuery;
+                if (callback != null) {
+                  unawaited(callback(campus: newCampus, date: dateObj));
+                }
               },
       ),
     );

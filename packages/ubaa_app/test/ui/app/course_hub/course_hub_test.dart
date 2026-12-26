@@ -329,6 +329,139 @@ void main() {
     expect(find.byType(CourseHubCoursePage), findsOneWidget);
     expect(find.widgetWithText(AppBar, '合成课程'), findsOneWidget);
   });
+
+  testWidgets('学习页来源警告在单/多来源失败时提供内联错误详情入口', (tester) async {
+    const spocError = UiError(
+      code: UbaaErrorCode.timeout,
+      title: 'SPOC 课程超时',
+      message: '请求超时，请重试',
+      issueId: 'UBAA-hub-spoc-1',
+    );
+    const judgeError = UiError(
+      code: UbaaErrorCode.upstreamUnavailable,
+      title: '希冀作业不可用',
+      message: '希冀服务暂不可用',
+      issueId: 'UBAA-hub-judge-2',
+    );
+
+    // 单个来源失败：点“错误详情”直接打开该问题的详情面板
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: UiDiagnosticsScope(
+          child: Scaffold(
+            body: CourseHubLanding(
+              snapshot: const CourseHubSnapshot(
+                sources: {
+                  CourseHubSource.spocCourses: CourseHubSourceStatus(
+                    CourseHubSourceState.failed,
+                    spocError,
+                  ),
+                },
+              ),
+              onOpenFeature: (_) {},
+              onOpenCourse: (_) {},
+              onOpenAssignments: () {},
+              onOpenSources: () {},
+              onRefresh: () async {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final warning = find.byKey(const ValueKey('course-hub-source-warning'));
+    expect(
+      find.descendant(of: warning, matching: find.text('错误详情')),
+      findsOneWidget,
+    );
+    await tester.tap(find.descendant(of: warning, matching: find.text('错误详情')));
+    await tester.pumpAndSettle();
+    expect(find.text('错误编号：UBAA-hub-spoc-1'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    // 多个来源失败：点“错误详情”打开来源状态汇总面板，可分别点进各来源错误详情
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: UiDiagnosticsScope(
+          child: Scaffold(
+            body: CourseHubLanding(
+              snapshot: const CourseHubSnapshot(
+                sources: {
+                  CourseHubSource.spocCourses: CourseHubSourceStatus(
+                    CourseHubSourceState.failed,
+                    spocError,
+                  ),
+                  CourseHubSource.judgeAssignments: CourseHubSourceStatus(
+                    CourseHubSourceState.failed,
+                    judgeError,
+                  ),
+                },
+              ),
+              onOpenFeature: (_) {},
+              onOpenCourse: (_) {},
+              onOpenAssignments: () {},
+              onOpenSources: () {},
+              onRefresh: () async {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: warning, matching: find.text('错误详情')));
+    await tester.pumpAndSettle();
+    expect(find.text('学习来源加载状态'), findsOneWidget);
+    expect(find.text('SPOC 课程：SPOC 课程超时'), findsOneWidget);
+    expect(find.text('希冀作业：希冀作业不可用'), findsOneWidget);
+    await tester.tap(find.text('错误详情').last);
+    await tester.pumpAndSettle();
+    expect(find.text('错误编号：UBAA-hub-judge-2'), findsOneWidget);
+  });
+
+  testWidgets('打开课程主页后 courseHub 变为 null 不抛出空断言崩溃且可安全返回', (tester) async {
+    final hub = ValueNotifier<CourseHubSnapshot>(snapshot);
+    addTearDown(hub.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: ShellFixture(
+          initialDestination: UiDestination.study,
+          courseHub: hub,
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('其他课程（1）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('合成课程'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CourseHubCoursePage), findsOneWidget);
+
+    // 模拟宿主重建时 courseHub 置空，路由重建不得抛出 _TypeError
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: ShellFixture(
+          initialDestination: UiDestination.study,
+          courseHub: null,
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('课程数据暂不可用'), findsOneWidget);
+
+    // 仍可安全返回学习根页
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('课程数据暂不可用'), findsNothing);
+  });
 }
 
 Future<void> _mountCourseHub(

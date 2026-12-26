@@ -33,6 +33,7 @@ final class AppUpdateUiSnapshot {
     this.canFallbackMirror = false,
     this.checkError,
     this.installError,
+    this.issueId,
     this.installNotice,
     this.hasAttentionBadge = false,
   });
@@ -51,6 +52,7 @@ final class AppUpdateUiSnapshot {
   final bool canFallbackMirror;
   final String? checkError;
   final String? installError;
+  final String? issueId;
   final String? installNotice;
   final bool hasAttentionBadge;
 

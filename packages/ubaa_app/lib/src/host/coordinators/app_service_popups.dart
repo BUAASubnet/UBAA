@@ -35,6 +35,7 @@ final class HostAppServicePopups {
       _ownsUpdater = false;
     } else if (appService case final AppUpdateBackend updateBackend) {
       _updater = AppUpdateController(
+        diagnostics: diagnostics,
         backend: updateBackend,
         preferences: preferences,
         openExternal: openExternalUrl,
@@ -276,6 +277,7 @@ final class HostAppServicePopups {
         canFallbackMirror: updater.canFallbackMirror,
         checkError: updater.checkError,
         installError: updater.installError,
+        issueId: updater.issueId,
         installNotice: updater.installNotice,
         hasAttentionBadge: updater.hasAttentionBadge,
       );

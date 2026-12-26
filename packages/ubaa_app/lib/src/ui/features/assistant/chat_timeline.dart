@@ -182,6 +182,7 @@ extension _Timeline on _AiChatPageState {
                 (turn.explanation.isNotEmpty || turn.cards.isEmpty),
             stopped: turn.stopped,
             error: task == null ? turn.error : null,
+            errorIssueId: task == null ? turn.errorIssueId : null,
           ),
         ...turn.resultCards(),
         if (task != null)

@@ -6,9 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/services/assistant_failure.dart'
+    show assistantFailure;
 import 'package:ubaa_app/src/ui/features/assistant/chat.dart';
 import 'package:ubaa_app/src/ui/features/assistant/settings.dart';
 import 'package:ubaa_app/src/ui/theme.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart'
+    show BridgeAiError, BridgeAiFailure;
 
 import 'chat/harness.dart';
 
@@ -208,6 +212,30 @@ void _streamTests() {
     expect(tester.widget<TextField>(chatInput).controller!.text, '再次提问');
     expect(service.prompts, ['问题', '再次提问']);
     expect(find.byTooltip('发送'), findsOneWidget);
+  });
+
+  testWidgets('AiException 携带 issueId 时在错误提示内显示错误详情并可打开详情面板', (tester) async {
+    final service = _Service();
+    await _mount(tester, service);
+    await _ask(tester, '查一下课表');
+    service.output.addError(
+      const AiException('本机工作区文件读写失败，请重试', issueId: 'UBAA-ai-err-1'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('本机工作区文件读写失败，请重试'), findsOneWidget);
+    expect(find.text('错误详情'), findsOneWidget);
+
+    await tester.tap(find.text('错误详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('错误编号：UBAA-ai-err-1'), findsOneWidget);
+  });
+
+  test('BridgeAiFailure.workspace 映射为安全的中文错误提示', () {
+    final failure = assistantFailure(
+      const BridgeAiError(failure: BridgeAiFailure.workspace),
+    );
+    expect(failure.message, '本机工作区文件读写失败，请重试');
   });
 
   testWidgets('服务实例切换和退出页面取消订阅，不沿用旧内容或草稿', (tester) async {

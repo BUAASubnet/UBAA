@@ -61,7 +61,7 @@ enum CourseHubPage {
     required String? term,
     required CourseHubCallbacks callbacks,
   }) => switch (this) {
-    course when term != snapshot.termCode => const Center(
+    course when courseKey == null || term != snapshot.termCode => const Center(
       child: Text('课程所属学期已变化'),
     ),
     course => CourseHubCoursePage(

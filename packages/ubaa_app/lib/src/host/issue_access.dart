@@ -1,9 +1,6 @@
 import 'dart:convert';
 
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_app/domain.dart';
-import 'package:ubaa_app/platform.dart';
-import 'package:ubaa_app/ui.dart';
 
 UiIssueAccess issueAccess(
   LocalDiagnostics diagnostics,
@@ -12,13 +9,16 @@ UiIssueAccess issueAccess(
 }) => UiIssueAccess(
   share: exporter.supportsSharing,
   markReadback: diagnostics.markReadback,
+  formatSummaryText: diagnostics.formatSummaryText,
   recent: () async {
     await diagnostics.flushed;
-    return diagnostics.recent.map(_project).toList();
+    return diagnostics.recent
+        .map((issue) => _project(issue, diagnostics))
+        .toList();
   },
   lookup: (id) {
     final issue = diagnostics.issue(id);
-    return issue == null ? null : _project(issue);
+    return issue == null ? null : _project(issue, diagnostics);
   },
   clear: () async {
     diagnostics.clear();
@@ -32,17 +32,13 @@ UiIssueAccess issueAccess(
   prepareFull: session == null
       ? null
       : () => _preview(diagnostics, session, exporter),
-  rawCaptureEnabled: session == null ? null : session.rawDiagnosticsEnabled,
-  setRawCaptureEnabled: session == null
-      ? null
-      : session.setRawDiagnosticsEnabled,
+  rawCaptureEnabled: session?.rawDiagnosticsEnabled,
+  setRawCaptureEnabled: session?.setRawDiagnosticsEnabled,
 );
 
-UiRecentIssue _project(DiagnosticIssue issue) {
+UiRecentIssue _project(DiagnosticIssue issue, LocalDiagnostics diagnostics) {
   final row = issue.event;
-  final route = ConnectionMode.values
-      .where((r) => r.name == row['route'])
-      .firstOrNull;
+  final route = issue.route;
   final error = const UiErrorMapper().fromCore(
     CoreErrorPayload(
       code: issue.code,
@@ -56,6 +52,7 @@ UiRecentIssue _project(DiagnosticIssue issue) {
       },
       resolvedRoute: route,
       issueId: issue.issueId,
+      authStage: AuthFailureStage.parse(row['stage'] as String?),
       authReason: AuthFailureReason.parse(row['reason'] as String?),
       diagnostic: ErrorDiagnostic.parse(jsonEncode(row['diagnostic'])),
     ),
@@ -64,20 +61,18 @@ UiRecentIssue _project(DiagnosticIssue issue) {
     error: error,
     time: issue.time,
     count: issue.count,
-    operation:
-        issue.writeOperation?.title ??
-        (issue.operation == DiagnosticOperation.read
-            ? issue.feature?.title
-            : null) ??
-        _operation(issue.operation),
+    operation: issue.title,
     details: [
       '操作：${issue.operation.name}',
       if (route != null) '连接：${route.label}',
       if (row['latency_ms'] case final ms?) '用时：$ms 毫秒',
       if (row['file_index'] case final index?) '第 $index 项',
-      if (row['recovery_attempts'] case final attempts?) '恢复尝试：$attempts 次',
-      if (row['app_version'] case final version?) '应用版本：$version',
-      if (row['platform'] case final platform?) '系统：$platform',
+      if (row['exception_type'] case final type?) '异常：$type',
+      if (row['status'] case final status?) 'HTTP 状态码：$status',
+      if (row['app_version'] ?? diagnostics.appVersion case final version?)
+        '应用版本：$version',
+      if (row['platform'] ?? diagnostics.platform case final platform?)
+        '系统：$platform',
       if (row['initialization_stage'] ?? row['stage'] ?? error.diagnostic?.stage
           case final stage?)
         '阶段：$stage',
@@ -87,86 +82,6 @@ UiRecentIssue _project(DiagnosticIssue issue) {
     ],
   );
 }
-
-String _operation(DiagnosticOperation op) => switch (op) {
-  DiagnosticOperation.initialization => '应用启动',
-  DiagnosticOperation.crash => '应用运行',
-  DiagnosticOperation.appService => '应用服务',
-  DiagnosticOperation.cache => '本机缓存',
-  DiagnosticOperation.gradeWatch => '成绩更新',
-  DiagnosticOperation.login => '登录',
-  DiagnosticOperation.reauthentication => '重新验证',
-  DiagnosticOperation.logout => '退出登录',
-  DiagnosticOperation.routeChange => '网络连接',
-  DiagnosticOperation.accountScope => '账号信息',
-  DiagnosticOperation.courseHub => '课程汇总',
-  DiagnosticOperation.homeTodos => '首页待办',
-  DiagnosticOperation.portalIdentity => '个人资料',
-  DiagnosticOperation.portalMetrics => '校园账户',
-  DiagnosticOperation.networkUsage => '校园网流量',
-  DiagnosticOperation.financeRefresh => '财务',
-  DiagnosticOperation.financeCache => '财务缓存',
-  DiagnosticOperation.dormitoryRead => '宿舍查询',
-  DiagnosticOperation.healthCloudRead => '健康云',
-  DiagnosticOperation.agenda => '日程',
-  DiagnosticOperation.libraryLoans => '图书借阅',
-  DiagnosticOperation.readback => '核对状态',
-  DiagnosticOperation.bhpanCapabilities ||
-  DiagnosticOperation.bhpanDelivery ||
-  DiagnosticOperation.bhpanDownload ||
-  DiagnosticOperation.bhpanDownloadPreparation ||
-  DiagnosticOperation.bhpanList ||
-  DiagnosticOperation.bhpanLogin ||
-  DiagnosticOperation.bhpanShareLink ||
-  DiagnosticOperation.bhpanShares ||
-  DiagnosticOperation.bhpanSize ||
-  DiagnosticOperation.bhpanSuggestName ||
-  DiagnosticOperation.bhpanWrite => '北航云盘',
-  DiagnosticOperation.ihomeConfig ||
-  DiagnosticOperation.ihomeDetail ||
-  DiagnosticOperation.ihomeList ||
-  DiagnosticOperation.ihomeNotice ||
-  DiagnosticOperation.ihomeNotices ||
-  DiagnosticOperation.ihomeReaction => 'iHome',
-  DiagnosticOperation.repairBuildings ||
-  DiagnosticOperation.repairCampuses ||
-  DiagnosticOperation.repairCommunities ||
-  DiagnosticOperation.repairCreate ||
-  DiagnosticOperation.repairDetail ||
-  DiagnosticOperation.repairList ||
-  DiagnosticOperation.repairPhoto ||
-  DiagnosticOperation.repairRepairForm ||
-  DiagnosticOperation.repairRequestForm ||
-  DiagnosticOperation.repairReview ||
-  DiagnosticOperation.repairReviewSubmit => '随手拍',
-  DiagnosticOperation.cloudPrintDocuments ||
-  DiagnosticOperation.cloudPrintDelete ||
-  DiagnosticOperation.cloudPrintPreview ||
-  DiagnosticOperation.cloudPrintRecords ||
-  DiagnosticOperation.cloudPrintScan ||
-  DiagnosticOperation.cloudPrintScanPdf ||
-  DiagnosticOperation.cloudPrintStations ||
-  DiagnosticOperation.cloudPrintUpload => '云打印',
-  DiagnosticOperation.signinQr ||
-  DiagnosticOperation.signinScan ||
-  DiagnosticOperation.signinSave => '扫码签到',
-  DiagnosticOperation.cgyyCaptcha ||
-  DiagnosticOperation.cgyyLock ||
-  DiagnosticOperation.cgyyPurposes => '空间预约',
-  DiagnosticOperation.classroomCatalog ||
-  DiagnosticOperation.classroomPlayback ||
-  DiagnosticOperation.classroomSlides ||
-  DiagnosticOperation.classroomSummary ||
-  DiagnosticOperation.classroomTranscript => 'SPOC 课堂',
-  DiagnosticOperation.spocFiles ||
-  DiagnosticOperation.spocCourses ||
-  DiagnosticOperation.spocDownload => 'SPOC 文件',
-  DiagnosticOperation.writeCommit ||
-  DiagnosticOperation.writeDiscard ||
-  DiagnosticOperation.writePrepare => '提交操作',
-  DiagnosticOperation.read => '读取数据',
-  DiagnosticOperation.telemetry || DiagnosticOperation.disposal => '应用服务',
-};
 
 String _time(int milliseconds) => DateTime.fromMillisecondsSinceEpoch(
   milliseconds,
@@ -178,11 +93,11 @@ Future<UiReportPreview> _preview(
   AppSession session,
   DiagnosticReportExporter exporter,
 ) async {
-  final client = session.activeClient;
+  final client = session.diagnosticsClient;
   final scope = session.authenticated;
   bool current() =>
       !session.isDisposed &&
-      identical(client, session.activeClient) &&
+      identical(client, session.diagnosticsClient) &&
       identical(scope, session.authenticated);
   await diagnostics.flushed;
   if (!current()) throw StateError('账号已变化');

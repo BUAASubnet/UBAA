@@ -2,6 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
+import 'package:ubaa_app/src/ui/app/home.dart' show HomeView;
+import 'package:ubaa_app/src/ui/features/home/shell_helpers.dart'
+    show showHomeSyncDetails;
 import 'package:ubaa_app/ui.dart';
 import 'package:ubaa_app/src/ui/common/error_card.dart'
     show uiDiagnosticsGuidance, uiErrorMessageRestatesTitle;
@@ -241,5 +244,158 @@ void main() {
     expect(find.text('链接未能打开'), findsOneWidget);
     expect(find.text('https://qm.qq.com/q/CrGh68jCvY'), findsOneWidget);
     expect(find.text('复制地址'), findsOneWidget);
+  });
+
+  testWidgets('登录页报错且具备 prepareFull 时，诊断信息打开完整诊断而非仅摘要模式', (tester) async {
+    var captureEnabled = true;
+    var preparedFull = 0;
+    final access = UiIssueAccess(
+      recent: () async => const [],
+      lookup: (_) => null,
+      clear: () async {},
+      export: (_) async => null,
+      share: true,
+      markReadback: (_, _, _) {},
+      prepareFull: () async {
+        preparedFull++;
+        return (coverage: '包含 1 条登录错误摘要和 3 条脱敏请求记录。', send: () async => null);
+      },
+      rawCaptureEnabled: () => captureEnabled,
+      setRawCaptureEnabled: (v) => captureEnabled = v,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: UiDiagnosticsScope(
+          issues: access,
+          exportLabel: '分享完整诊断',
+          exportReport: (_) async => null,
+          child: UbaaLoginView(
+            username: '20260001',
+            password: 'secret',
+            captcha: '',
+            rememberPassword: false,
+            autoLogin: false,
+            error: const UiError(
+              code: UbaaErrorCode.networkError,
+              title: '登录失败',
+              message: '无法连接统一认证服务',
+              issueId: 'UBAA-login-1',
+            ),
+            isLoading: false,
+            credentialPersistenceAvailable: true,
+            onUsernameChanged: (_) {},
+            onPasswordChanged: (_) {},
+            onCaptchaChanged: (_) {},
+            onRememberPasswordChanged: (_) {},
+            onAutoLoginChanged: (_) {},
+            onSubmit: () {},
+            privacyAccepted: true,
+            onAcceptPrivacy: () async {},
+            onReadDiagnostics: () => '{}',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('诊断信息'));
+    await tester.tap(find.text('诊断信息'));
+    await tester.pumpAndSettle();
+
+    // 确认未强制 summaryOnly: true，显示请求记录开关并走完整诊断确认流
+    expect(find.text('记录本次运行请求（脱敏）'), findsOneWidget);
+    await tester.tap(find.text('分享完整诊断'));
+    await tester.pumpAndSettle();
+    expect(preparedFull, 1);
+    expect(find.text('确认诊断范围'), findsOneWidget);
+    expect(find.text('包含 1 条登录错误摘要和 3 条脱敏请求记录。'), findsOneWidget);
+  });
+
+  testWidgets('首页待办失败提示与教学周失败状态均提供内联错误详情入口', (tester) async {
+    final now = DateTime(2026, 12, 27, 9);
+    const todoError = UiError(
+      code: UbaaErrorCode.timeout,
+      title: '考试加载超时',
+      message: '暂时无法获取考试安排',
+      issueId: 'UBAA-home-todo-1',
+    );
+    const weeksError = UiError(
+      code: UbaaErrorCode.upstreamUnavailable,
+      title: '教学周暂不可用',
+      message: '学校教学周接口异常',
+      issueId: 'UBAA-home-weeks-1',
+    );
+    final homeState = HomeState(
+      now: now,
+      projected: true,
+      exams: const SlotState<ReadResult<ExamArrangement>>(issue: todoError),
+      scheduleWeeks: const SlotState<ReadResult<List<Week>>>(issue: weeksError),
+      schedule: const HomeScheduleState(
+        date: '2026-12-27',
+        remote: true,
+        slot: SlotState<ReadResult<BridgeTodaySchedule>>(
+          data: ReadResult<BridgeTodaySchedule>(
+            data: BridgeTodaySchedule(classes: [], date: '2026-12-27'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: UiDiagnosticsScope(
+          child: Scaffold(
+            body: HomeView(
+              state: homeState,
+              visible: true,
+              onFeatureTap: (_) {},
+              onRetryFeature: (_) async {},
+              onRefresh: () async {},
+              onTodoTap: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final todoFailedCard = find.byKey(const ValueKey('home-todos-failed'));
+    final todoDetailsButton = find.descendant(
+      of: todoFailedCard,
+      matching: find.text('错误详情'),
+    );
+    expect(todoDetailsButton, findsOneWidget);
+    await tester.tap(todoDetailsButton);
+    await tester.pumpAndSettle();
+    expect(find.text('错误编号：UBAA-home-todo-1'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    // 同步状态弹窗中的 weeksError 也提供错误详情入口
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: UiDiagnosticsScope(
+          child: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showHomeSyncDetails(context, homeState),
+                child: const Text('打开同步状态'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开同步状态'));
+    await tester.pumpAndSettle();
+    expect(find.text('当前教学周：教学周暂不可用'), findsOneWidget);
+    expect(find.text('学校教学周接口异常'), findsOneWidget);
+    await tester.tap(find.text('错误详情').last);
+    await tester.pumpAndSettle();
+    expect(find.text('错误编号：UBAA-home-weeks-1'), findsOneWidget);
   });
 }

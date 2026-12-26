@@ -19,6 +19,7 @@ class UiIssueAccess {
     required this.export,
     required this.share,
     required this.markReadback,
+    this.formatSummaryText,
     this.prepareFull,
     this.rawCaptureEnabled,
     this.setRawCaptureEnabled,
@@ -29,6 +30,7 @@ class UiIssueAccess {
   final Future<String?> Function(String) export;
   final bool share;
   final void Function(WriteOperation, UiError, UiError?) markReadback;
+  final String Function(String)? formatSummaryText;
   final Future<UiReportPreview> Function()? prepareFull;
   final bool Function()? rawCaptureEnabled;
   final void Function(bool)? setRawCaptureEnabled;
@@ -102,53 +104,89 @@ Future<void> _issueSheet(
   final id = _safeIssueId(error);
   if (id == null) return;
   final issue = access?.lookup(id);
+  final summary = issue == null
+      ? null
+      : access?.formatSummaryText?.call(id) ??
+            [
+              '操作：${issue.operation}',
+              '时间：${_issueTime(issue.time)}',
+              '错误：${issue.error.code.wireName}',
+              ...issue.details,
+              '编号：$id',
+            ].join('\n');
   await showUiSheet<void>(
     context,
     builder: (context) {
       final muted = Theme.of(context).textTheme.bodySmall;
+      Future<void> copyText(String text, String successMessage) async {
+        try {
+          await Clipboard.setData(ClipboardData(text: text));
+          if (context.mounted) {
+            if (ScaffoldMessenger.maybeOf(context) case final messenger?) {
+              uiShowFeedbackNotice(messenger, successMessage);
+            }
+          }
+        } on Object {
+          if (context.mounted) {
+            if (ScaffoldMessenger.maybeOf(context) case final messenger?) {
+              uiShowFeedbackNotice(messenger, '复制失败，可长按编号手动复制');
+            }
+          }
+        }
+      }
+
+      final fullExport = access?.prepareFull == null
+          ? null
+          : _ReportExportButton(
+              secondary: true,
+              report: () => id,
+              export: (_) => _confirmFull(context, access!),
+              label: '导出完整诊断',
+            );
       return UiSheetBody(
         title: '错误详情',
         subtitle: issue == null
             ? error.title
             : '${issue.operation} · ${_issueTime(issue.time)}',
         primaryAction: issue == null || access == null
-            ? null
+            ? fullExport
             : _ReportExportButton(
                 report: () => id,
                 export: access.export,
                 label: access.share ? '分享本次问题' : '保存本次问题',
               ),
+        actions: [if (issue != null && fullExport != null) fullExport],
         children: [
           Text(error.message),
           const SizedBox(height: 16),
           SelectableText('错误编号：$id', style: muted),
-          TextButton.icon(
-            onPressed: () async {
-              try {
-                await Clipboard.setData(ClipboardData(text: id));
-                if (context.mounted) {
-                  uiShowFeedbackNotice(ScaffoldMessenger.of(context), '编号已复制');
-                }
-              } on Object {
-                if (context.mounted) {
-                  uiShowFeedbackNotice(
-                    ScaffoldMessenger.of(context),
-                    '复制失败，可长按编号手动复制',
-                  );
-                }
-              }
-            },
-            icon: const Icon(Icons.copy_outlined, size: 18),
-            label: const Text('复制编号'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              if (summary != null)
+                FilledButton.tonalIcon(
+                  onPressed: () => copyText(summary, '诊断摘要已复制'),
+                  icon: const Icon(Icons.copy_all_outlined, size: 18),
+                  label: const Text('复制诊断摘要'),
+                ),
+              TextButton.icon(
+                onPressed: () => copyText(id, '编号已复制'),
+                icon: const Icon(Icons.copy_outlined, size: 18),
+                label: const Text('复制编号'),
+              ),
+            ],
           ),
           if (issue != null) ...[
+            const SizedBox(height: 8),
             const Text('仅包含本次问题和关联操作的错误摘要，不含请求记录或其他问题。'),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               title: const Text('技术信息'),
               children: [
                 for (final line in [
-                  '错误代码：${error.code.wireName}',
+                  '错误代码：${issue.error.code.wireName}',
                   ...issue.details,
                 ])
                   Align(

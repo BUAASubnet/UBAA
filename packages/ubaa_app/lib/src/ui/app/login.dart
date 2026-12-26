@@ -8,7 +8,11 @@ import '../shared/loading.dart' show LoadingGlyph;
 import '../shared/layout/rail_identity.dart' show UiAppIcon;
 import '../common/app_links.dart' show uiShowAppLinkFailure;
 import '../common/error_card.dart'
-    show FriendlyErrorCard, uiDiagnosticsGuidance, uiShowDiagnosticsDialog;
+    show
+        FriendlyErrorCard,
+        UiDiagnosticsScope,
+        uiDiagnosticsGuidance,
+        uiShowDiagnosticsDialog;
 
 /// 登录表单。状态由应用协调器持有，组件本身不保存密码。
 class UbaaLoginView extends StatefulWidget {
@@ -292,7 +296,14 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
                                 onPressed: () => uiShowDiagnosticsDialog(
                                   context,
                                   widget.onReadDiagnostics!,
-                                  summaryOnly: true,
+                                  summaryOnly:
+                                      context
+                                          .getInheritedWidgetOfExactType<
+                                            UiDiagnosticsScope
+                                          >()
+                                          ?.issues
+                                          ?.prepareFull ==
+                                      null,
                                 ),
                                 icon: const Icon(Icons.bug_report_outlined),
                                 label: const Text('诊断信息'),
