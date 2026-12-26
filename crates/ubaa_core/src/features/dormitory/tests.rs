@@ -19,8 +19,16 @@ fn fixture_dormitory() -> DormitoryInfo {
     .unwrap()
 }
 
+#[derive(Clone, Copy, Default)]
+enum Campus {
+    #[default]
+    Test,
+    Xueyuan,
+}
+
 #[derive(Default)]
 struct Scenario {
+    campus: Campus,
     requests: Vec<HttpRequest>,
     cas_logins: usize,
     user_info_calls: usize,
@@ -117,6 +125,25 @@ fn redirect_meter_to_https(url: &url::Url, webvpn: bool, response: &mut HttpResp
     response.body = b"<html><head><title>302 Found</title></head></html>".to_vec();
 }
 
+fn fixture_catalog(campus: Campus, host: &str) -> serde_json::Value {
+    match (campus, host) {
+        (Campus::Xueyuan, "shsd.buaa.edu.cn") => json!([
+            {"id":101,"address":"3-2-250","campus":"学院路校区","building":"本部南区3号楼","floor":"2","room":"250"},
+            {"id":102,"address":"3公寓北楼-2-250[空调]","campus":"沙河校区","building":"沙河3号公寓北楼","floor":"2","room":"250"}
+        ]),
+        (Campus::Xueyuan, "xylktsd.buaa.edu.cn") => json!([
+            {"id":101,"address":"3-2-250空调","campus":"学院路校区","building":"学生公寓3号楼空调","floor":"2","room":"250空调"},
+            {"id":103,"address":"3-2-备用250空调","campus":"学院路校区","building":"学生公寓3号楼空调","floor":"2","room":"备用250"}
+        ]),
+        (Campus::Test, "shsd.buaa.edu.cn") => json!([
+            {"id": 101, "address": "3公寓中楼-2-250[空调]", "campus": "测试校区", "building": "测试3号公寓中楼", "floor": "2", "room": "250"},
+            {"id": 102, "address": "3公寓中楼-2-250[照明]", "campus": "测试校区", "building": "测试3号公寓中楼", "floor": "2", "room": "250"},
+            {"id": 999, "address": "走廊公共电表", "campus": "测试校区", "building": "", "floor": "", "room": ""}
+        ]),
+        _ => panic!("意外目录来源: {host}"),
+    }
+}
+
 fn handle_data_route(
     scenario: &mut Scenario,
     request: &HttpRequest,
@@ -146,7 +173,10 @@ fn handle_data_route(
                 "personvo": {
                     "name": "private-student",
                     "bedCode": "fixture-bed-code",
-                    "dormitoryinfo": "测试校区-测试东区-测试03公寓-2层-250Z-3号床"
+                    "dormitoryinfo": match scenario.campus {
+                        Campus::Xueyuan => "学院路校区-测试区-学生03公寓-2层-250-3号床",
+                        Campus::Test => "测试校区-测试东区-测试03公寓-2层-250Z-3号床",
+                    }
                 }
             })
             .to_string()
@@ -165,13 +195,9 @@ fn handle_data_route(
                 redirect_meter_to_https(url, webvpn, response);
                 return;
             }
-            response.body = json!([
-                {"id": 101, "address": "3公寓中楼-2-250[空调]", "campus": "测试校区", "building": "测试3号公寓中楼", "floor": "2", "room": "250"},
-                {"id": 102, "address": "3公寓中楼-2-250[照明]", "campus": "测试校区", "building": "测试3号公寓中楼", "floor": "2", "room": "250"},
-                {"id": 999, "address": "走廊公共电表", "campus": "测试校区", "building": "", "floor": "", "room": ""}
-            ])
-            .to_string()
-            .into_bytes();
+            response.body = fixture_catalog(scenario.campus, url.host_str().unwrap())
+                .to_string()
+                .into_bytes();
         }
         "/BuaaPay/Meter" => {
             assert!(
@@ -192,10 +218,16 @@ fn handle_data_route(
                 .1
                 .parse()
                 .unwrap();
-            let (meter_no, address, remain) = match id {
-                101 => ("*0001", "3公寓中楼-2-250[空调]", 112.0),
-                102 => ("*0002", "3公寓中楼-2-250[照明]", 188.5),
-                _ => panic!("意外电表 ID: {id}"),
+            let (meter_no, address, remain) = match (scenario.campus, url.host_str().unwrap(), id) {
+                (Campus::Xueyuan, "xylktsd.buaa.edu.cn", 101) => ("*0003", "3-2-250空调", 23.0),
+                (Campus::Xueyuan, "shsd.buaa.edu.cn", 101) => ("*0004", "3-2-250", 45.0),
+                (Campus::Test, "shsd.buaa.edu.cn", 101) => {
+                    ("*0001", "3公寓中楼-2-250[空调]", 112.0)
+                }
+                (Campus::Test, "shsd.buaa.edu.cn", 102) => {
+                    ("*0002", "3公寓中楼-2-250[照明]", 188.5)
+                }
+                _ => panic!("意外电表请求: {url}"),
             };
             response.body = json!({
                 "id": id,
@@ -298,7 +330,7 @@ fn selects_air_conditioning_and_lighting_for_normalized_room() {
         ]"#.as_bytes(),
     )
     .unwrap();
-    let (selected, notice) = select_meters(&fixture_dormitory(), list);
+    let (selected, notice) = select_meters(&fixture_dormitory(), list, None);
     assert_eq!(
         selected.iter().map(|(_, v)| v.id).collect::<Vec<_>>(),
         [101, 102]
@@ -315,7 +347,7 @@ fn ambiguous_meters_are_not_guessed() {
         ]"#.as_bytes(),
     )
     .unwrap();
-    let (selected, notice) = select_meters(&fixture_dormitory(), list);
+    let (selected, notice) = select_meters(&fixture_dormitory(), list, None);
     assert_eq!(selected, Vec::new());
     assert!(notice.iter().any(|text| text.contains("空调电表不唯一")));
 }
@@ -345,6 +377,7 @@ fn parses_remaining_energy_and_four_decimal_price_reference_amount() {
     let value = meter(
         r#"{"id":101,"meterNo":"*0000","address":"3公寓中楼-2-250[空调]","readingTime":"2026-01-02T00:00:00","remain":112,"price":0.48}"#.as_bytes(),
         &list[0],
+        MeterKind::AirConditioning,
     )
     .unwrap();
     assert_eq!(value.remaining_kwh, 112.0);
@@ -355,6 +388,7 @@ fn parses_remaining_energy_and_four_decimal_price_reference_amount() {
     let precise = meter(
         r#"{"id":101,"meterNo":"*0000","address":"3公寓中楼-2-250[空调]","readingTime":"2026-01-02T00:00:00","remain":100,"price":0.4883}"#.as_bytes(),
         &list[0],
+        MeterKind::AirConditioning,
     )
     .unwrap();
     assert_eq!(precise.unit_price_ten_thousandths, 4883);
@@ -388,6 +422,130 @@ fn computes_person_detail_access_key() {
         super::access_key("fixture-user", "20260102030405"),
         "fcc1890795824643c229c7006608e74b"
     );
+}
+
+#[tokio::test]
+async fn 学院路从各自站点读取同号空调和照明表() {
+    for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let (mut runtime, state, _root) = fixture_runtime(
+            mode,
+            Scenario {
+                campus: Campus::Xueyuan,
+                meter_http_redirects_to_https: true,
+                ..Scenario::default()
+            },
+        );
+        let result = super::snapshot(&mut runtime).await.unwrap();
+        assert_eq!(result.meter_notice, None);
+        let readings = result
+            .meters
+            .iter()
+            .map(|m| (m.kind, m.remaining_kwh, m.meter_no.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            readings,
+            [
+                (MeterKind::AirConditioning, 23.0, "*0003"),
+                (MeterKind::Lighting, 45.0, "*0004")
+            ]
+        );
+        let guard = state.lock().unwrap();
+        let mut details = Vec::new();
+        for req in &guard.requests {
+            let url = crate::connection::from_webvpn_url(&req.url).unwrap();
+            if url.contains("xylktsd.buaa.edu.cn") {
+                assert!(url.starts_with("https://xylktsd.buaa.edu.cn/"));
+                assert!(!req.headers.contains_key("token"));
+                assert!(!req.headers.contains_key("Authorization"));
+            }
+            if url.contains("/BuaaPay/Meter") {
+                details.push(url);
+            }
+        }
+        details.sort();
+        assert_eq!(
+            details,
+            [
+                "https://shsd.buaa.edu.cn/BuaaPay/Meter?id=101",
+                "https://xylktsd.buaa.edu.cn/BuaaPay/Meter?id=101"
+            ]
+        );
+    }
+}
+
+#[tokio::test]
+async fn 学院路空调表房号冲突或匹配不唯一时只读照明() {
+    for (catalog, notice) in [
+        (
+            r#"[{"id":101,"address":"3-2-251空调","campus":"学院路校区","building":"学生公寓3号楼空调","floor":"2","room":"250空调"}]"#,
+            "未找到空调电表",
+        ),
+        (
+            r#"[
+                {"id":101,"address":"3-2-250空调","campus":"学院路校区","building":"学生公寓3号楼空调","floor":"2","room":"250空调"},
+                {"id":102,"address":"3-2-250空调","campus":"学院路校区","building":"学生公寓3号楼空调","floor":"2","room":"250空调"}
+            ]"#,
+            "空调电表不唯一",
+        ),
+    ] {
+        let (mut runtime, state, _root) = fixture_runtime(
+            ConnectionMode::Direct,
+            Scenario {
+                campus: Campus::Xueyuan,
+                override_response: Some((super::XUEYUAN_AC_CATALOG, 200, None, catalog)),
+                ..Scenario::default()
+            },
+        );
+        let snapshot = super::snapshot(&mut runtime).await.unwrap();
+        assert_eq!(snapshot.meters.len(), 1);
+        assert_eq!(snapshot.meters[0].kind, MeterKind::Lighting);
+        assert!(snapshot.meter_notice.unwrap().contains(notice));
+        assert!(state.lock().unwrap().requests.iter().all(|request| {
+            !request
+                .url
+                .starts_with("https://xylktsd.buaa.edu.cn/BuaaPay/Meter")
+        }));
+    }
+}
+
+#[tokio::test]
+async fn 学院路单侧目录失败另一侧仍可读取() {
+    for (failed, status, body, kept, label) in [
+        (
+            "https://xylktsd.buaa.edu.cn/PubBuaa/QueryIdData",
+            503,
+            "",
+            MeterKind::Lighting,
+            "空调",
+        ),
+        (
+            "http://shsd.buaa.edu.cn/PubBuaa/QueryIdData",
+            503,
+            "",
+            MeterKind::AirConditioning,
+            "照明",
+        ),
+        (
+            "http://shsd.buaa.edu.cn/PubBuaa/QueryIdData",
+            200,
+            "{}",
+            MeterKind::AirConditioning,
+            "照明",
+        ),
+    ] {
+        let (mut runtime, _state, _root) = fixture_runtime(
+            ConnectionMode::Direct,
+            Scenario {
+                campus: Campus::Xueyuan,
+                override_response: Some((failed, status, None, body)),
+                ..Scenario::default()
+            },
+        );
+        let snapshot = super::snapshot(&mut runtime).await.unwrap();
+        assert_eq!(snapshot.meters.len(), 1);
+        assert_eq!(snapshot.meters[0].kind, kept);
+        assert!(snapshot.meter_notice.unwrap().contains(label));
+    }
 }
 
 #[tokio::test]

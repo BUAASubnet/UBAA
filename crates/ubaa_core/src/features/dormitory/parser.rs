@@ -208,13 +208,30 @@ pub(super) fn candidates(bytes: &[u8]) -> Result<Vec<MeterCandidate>> {
         .collect()
 }
 
-fn kind(candidate: &MeterCandidate) -> Option<MeterKind> {
-    if candidate.address.ends_with("[空调]") {
-        Some(MeterKind::AirConditioning)
-    } else if candidate.address.ends_with("[照明]") {
-        Some(MeterKind::Lighting)
-    } else {
-        None
+pub(super) fn label(kind: MeterKind) -> &'static str {
+    match kind {
+        MeterKind::AirConditioning => "空调",
+        MeterKind::Lighting => "照明",
+    }
+}
+
+fn meter_room(
+    candidate: &MeterCandidate,
+    fixed_kind: Option<MeterKind>,
+) -> Option<(MeterKind, &str)> {
+    let room = candidate.room.as_str();
+    let address = &candidate.address;
+    match fixed_kind {
+        Some(kind) if address.rsplit_once('-')?.1 == room => {
+            let number = match kind {
+                MeterKind::AirConditioning => room.strip_suffix("空调")?,
+                MeterKind::Lighting => room,
+            };
+            Some((kind, number))
+        }
+        None if address.ends_with("[空调]") => Some((MeterKind::AirConditioning, room)),
+        None if address.ends_with("[照明]") => Some((MeterKind::Lighting, room)),
+        _ => None,
     }
 }
 
@@ -237,7 +254,8 @@ fn normalized_room(value: &str) -> String {
 pub(super) fn select_meters(
     dormitory: &DormitoryInfo,
     candidates: Vec<MeterCandidate>,
-) -> (Vec<(&'static str, MeterCandidate)>, Vec<String>) {
+    fixed_kind: Option<MeterKind>,
+) -> (Vec<(MeterKind, MeterCandidate)>, Vec<String>) {
     let building = first_number(&dormitory.building);
     let floor = first_number(&dormitory.floor);
     let room = normalized_room(&dormitory.room);
@@ -250,24 +268,28 @@ pub(super) fn select_meters(
             candidate.campus == dormitory.campus
                 && first_number(&candidate.building) == building
                 && first_number(&candidate.floor) == floor
-                && normalized_room(&candidate.room) == room
+        })
+        .filter_map(|candidate| {
+            let (kind, candidate_room) = meter_room(&candidate, fixed_kind)?;
+            (normalized_room(candidate_room) == room).then_some((kind, candidate))
         })
         .collect::<Vec<_>>();
     let mut selected = Vec::new();
     let mut problems = Vec::new();
-    for (expected, label) in [
-        (MeterKind::AirConditioning, "空调"),
-        (MeterKind::Lighting, "照明"),
-    ] {
+    for expected in [MeterKind::AirConditioning, MeterKind::Lighting] {
+        if fixed_kind.is_some_and(|kind| kind != expected) {
+            continue;
+        }
+        let label = label(expected);
         let mut matches = matching
             .iter()
-            .filter(|candidate| kind(candidate) == Some(expected))
-            .cloned()
+            .filter(|(kind, _)| *kind == expected)
+            .map(|(_, candidate)| candidate.clone())
             .collect::<Vec<_>>();
         matches.sort_by_key(|candidate| candidate.id);
         matches.dedup_by_key(|candidate| candidate.id);
         match matches.len() {
-            1 => selected.push((label, matches.remove(0))),
+            1 => selected.push((expected, matches.remove(0))),
             0 => problems.push(format!("未找到{label}电表")),
             _ => problems.push(format!("{label}电表不唯一，请人工核对")),
         }
@@ -275,7 +297,11 @@ pub(super) fn select_meters(
     (selected, problems)
 }
 
-pub(super) fn meter(bytes: &[u8], candidate: &MeterCandidate) -> Result<ElectricityMeter> {
+pub(super) fn meter(
+    bytes: &[u8],
+    candidate: &MeterCandidate,
+    kind: MeterKind,
+) -> Result<ElectricityMeter> {
     let root: Value =
         serde_json::from_slice(bytes).map_err(|_| failure("meter_detail", "json_invalid"))?;
     let root = object(&root, "meter_detail")?;
@@ -312,7 +338,7 @@ pub(super) fn meter(bytes: &[u8], candidate: &MeterCandidate) -> Result<Electric
     Ok(ElectricityMeter {
         id,
         meter_no: required_string(root, "meterNo", "meter_detail")?,
-        kind: kind(candidate).ok_or_else(|| failure("meter_detail", "kind_required"))?,
+        kind,
         address,
         remaining_kwh,
         unit_price_ten_thousandths,

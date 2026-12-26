@@ -201,6 +201,7 @@ pub(crate) fn is_allowed_domain(domain: &str) -> bool {
             | "zfw.buaa.edu.cn"
             | "gy.buaa.edu.cn"
             | "shsd.buaa.edu.cn"
+            | "xylktsd.buaa.edu.cn"
     )
 }
 
@@ -243,9 +244,12 @@ pub(crate) fn domains_for(target: RouteTarget) -> &'static [&'static str] {
             ReadonlyFeature::Portal => &["it.buaa.edu.cn"],
             ReadonlyFeature::Network => &["zfw.buaa.edu.cn"],
             ReadonlyFeature::Finance => &["icw.buaa.edu.cn", "chaxun.icw.buaa.edu.cn"],
-            ReadonlyFeature::Dormitory => {
-                &["app.buaa.edu.cn", "gy.buaa.edu.cn", "shsd.buaa.edu.cn"]
-            }
+            ReadonlyFeature::Dormitory => &[
+                "app.buaa.edu.cn",
+                "gy.buaa.edu.cn",
+                "shsd.buaa.edu.cn",
+                "xylktsd.buaa.edu.cn",
+            ],
         },
     }
 }
